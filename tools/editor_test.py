@@ -170,18 +170,38 @@ def main() -> int:
             game.run(lua)
 
         def supplies(bx, by):
-            return game.run("local out = {} for _, e in pairs(game.surfaces['linked-blueprints-lab'].find_entities_filtered{name='infinity-chest', "
-                            "area={{%s, %s}, {%s, %s}}}) do local fs = e.infinity_container_filters if #fs > 0 then out[#out + 1] = #fs .. ':' .. fs[1].name end end "
-                            "table.sort(out) rcon.print(table.concat(out, ','))" % (bx - 5, by - 5, bx + 12, by + 5)).strip()
+            found = game.call("supply_slots", "linked-blueprints-lab", bx - 5, by - 5, bx + 12, by + 5)["supplies"]
+            return ",".join(found)
 
         ax, ay = ox - 35, oy - 45
         circuits_row(ax, ay, True)
         circuits_row(ax, ay + 25, False)
         game.call("wire_run")
         t.check("what the design makes itself is not supplied: the belt next to the cable maker gets iron only",
-                supplies(ax, ay) == "1:iron-plate", supplies(ax, ay))
-        t.check("two items needed from one belt get a chest each",
-                supplies(ax, ay + 25) == "1:copper-cable,1:iron-plate", supplies(ax, ay + 25))
+                supplies(ax, ay) == "L:iron-plate R:iron-plate", supplies(ax, ay))
+        game.wait_ticks(180)
+        lanes = game.run("local s = game.surfaces['linked-blueprints-lab'] local b = s.find_entities_filtered{name='transport-belt', position={x=%s, y=%s}, radius=0.4}[1] "
+                         "for lane = 1, 2 do local names = {} for _, c in ipairs(b.get_transport_line(lane).get_contents()) do names[#names + 1] = c.name end "
+                         "table.sort(names) rcon.print(lane .. '=' .. table.concat(names, '+') .. ' ') end" % (ax + 4.5, ay + 25.5)).strip()
+        t.check("the supply puts one item on each lane of the belt", "1=copper-cable" in lanes and "2=iron-plate" in lanes, lanes)
+        t.check("two items needed from one belt are one supply, one item for each lane",
+                supplies(ax, ay + 25) == "L:copper-cable R:iron-plate", supplies(ax, ay + 25))
+        # A machine fed from two belts: each item goes on one belt, the heavier one on the belt whose inserter is faster.
+        cx, cy = ox - 35, oy + 20
+        game.run("local s = game.surfaces['linked-blueprints-lab'] local f = game.players[1].force local d = defines.direction "
+                 "local m = s.create_entity{name='assembling-machine-2', position={x=%s, y=%s}, force=f} m.set_recipe('electronic-circuit') "
+                 "for i = 0, 7 do s.create_entity{name='transport-belt', position={x=%s + i, y=%s}, direction=d.east, force=f} "
+                 "s.create_entity{name='transport-belt', position={x=%s + i, y=%s}, direction=d.east, force=f} end "
+                 "s.create_entity{name='fast-inserter', position={x=%s, y=%s}, direction=d.north, force=f} "
+                 "s.create_entity{name='inserter', position={x=%s, y=%s}, direction=d.south, force=f}"
+                 % (cx + 0.5, cy + 0.5, cx - 3.5, cy - 2.5, cx - 3.5, cy + 3.5, cx + 0.5, cy - 1.5, cx + 0.5, cy + 2.5))
+        fed = game.call("wire_run")
+        north = supplies(cx - 3, cy - 2)
+        south = supplies(cx - 3, cy + 3)
+        # Cable is wanted faster (4.5 a second) than the fast inserter brings (2.3): the rest goes on the other belt too.
+        t.check("what one inserter cannot bring goes on the second belt as well, and the shortfall is told",
+                north == "L:copper-cable R:iron-plate" and south == "L:copper-cable R:copper-cable"
+                and any("too slowly" in reason for reason in fed["skipped"]), (north, south, fed["skipped"]))
         # A machine with fluid ingredients gets an infinity pipe for each fluid it takes in.
         game.run("local s = game.surfaces['linked-blueprints-lab'] local m = s.create_entity{name='chemical-plant', "
                  "position={x=%s, y=%s}, force=game.players[1].force} m.set_recipe('sulfur')" % (ox + 30.5, oy + 30.5))
@@ -235,6 +255,21 @@ def main() -> int:
         t.check("a loop's count is changed afterwards, from the same first copy",
                 len(looped) == 10 and min(l["position"]["x"] for l in looped) == first["position"]["x"], len(looped))
         game.call("gui_click", "lb-discard")
+        # A long loop makes the editing area grow instead of stopping at its edge.
+        game.call("lab_open_player", parent)
+        small = game.call("lab_area_size")["size"]
+        first = [l for l in game.call("links", parent)["links"] if l.get("loop")][0]
+        game.call("gui_click", "lb-loop-set", {"link": first["id"], "direction": "east"})
+        game.run("local function find(e) if e.name == 'lb-repeat-count' then return e end for _, c in pairs(e.children) do "
+                 "local f = find(c) if f then return f end end end "
+                 "local f = find(game.players[1].gui.screen['lb-repeat']) f.text = '60' local function gap(e) if e.name == 'lb-repeat-gap' then return e end for _, c in pairs(e.children) do "
+                 "local g = gap(c) if g then return g end end end gap(game.players[1].gui.screen['lb-repeat']).text = '10'")
+        game.call("gui_click", "lb-repeat-apply", {"link": first["id"], "direction": "east"})
+        t.check("a loop of sixty copies is laid in full, and the editing area grew to hold it",
+                game.call("lab_pending_now")["pending"] == 60 and game.call("lab_area_size")["size"] > small,
+                (game.call("lab_pending_now"), small, game.call("lab_area_size")))
+        game.call("gui_click", "lb-discard")
+        game.call("gui_click", "lb-do-discard")
         game.call("lab_open_player", parent)
         t.check("a design with a loop of sub-designs opens without changes: their real buildings are not its own",
                 game.call("lab_changes")["changes"] is False, game.call("lab_changes"))
@@ -252,7 +287,8 @@ def main() -> int:
         game.call("gui_click", "lb-test-setup-input", {"kind": "input"})
         game.call("place_from_cursor", origin["x"] + 62.0, origin["y"] + 60.5, 0)
         built = around(origin["x"] + 60, origin["y"] + 60)
-        t.check("the input setup is an infinity chest and an output loader", "chest:false" in built and ":output" in built, built)
+        supplies_there = game.call("supply_slots", "linked-blueprints-lab", origin["x"] + 59, origin["y"] + 58, origin["x"] + 66, origin["y"] + 64)
+        t.check("the input setup is one supply, set in its own window", len(supplies_there["supplies"]) == 1, supplies_there)
         game.call("gui_click", "lb-test-setup-output", {"kind": "output"})
         game.call("place_from_cursor", origin["x"] + 82.0, origin["y"] + 60.5, 0)
         built = around(origin["x"] + 80, origin["y"] + 60)

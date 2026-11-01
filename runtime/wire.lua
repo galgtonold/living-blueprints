@@ -8,6 +8,7 @@
 --
 -- What cannot be decided (a furnace without a recipe, a curved belt start, no room) is reported, not guessed.
 local lab = require("runtime.lab")
+local supply = require("runtime.supply")
 
 local wire = {}
 
@@ -68,13 +69,13 @@ local function belt_lines(belts)
       join(belt, other)
     end
     if belt.type == "underground-belt" then
-      join(belt, belt.neighbours)
+      join(belt, belt.underground_belt_neighbour)
     end
   end
   local lines = {}
   for _, belt in ipairs(belts) do
     local id = find(belt.unit_number)
-    lines[id] = lines[id] or { belts = {}, set = {}, starts = {}, ends = {}, consumers = {}, producers = false }
+    lines[id] = lines[id] or { belts = {}, set = {}, starts = {}, ends = {}, items = {}, wants = false, producers = false }
     local line = lines[id]
     line.belts[#line.belts + 1] = belt
     line.set[belt.unit_number] = belt
@@ -182,6 +183,36 @@ for direction, vector in pairs(VECTOR) do
   DIRECTION_OF[vector.x .. "," .. vector.y] = direction
 end
 
+-- Items per second a machine takes of an ingredient.
+local function demand_of(machine, name)
+  local ok, value = pcall(function()
+    local recipe = machine.get_recipe()
+    for _, ingredient in pairs(recipe.ingredients) do
+      if ingredient.name == name and ingredient.type == "item" then
+        return ingredient.amount * machine.crafting_speed / recipe.energy
+      end
+    end
+    return 0
+  end)
+  return ok and value or 0
+end
+
+-- Items per second an inserter moves (its swing speed, and what it carries in one swing).
+local INSERTER_SPEED = { inserter = 0.83, ["long-handed-inserter"] = 1.15, ["fast-inserter"] = 2.31,
+  ["bulk-inserter"] = 4.62, ["stack-inserter"] = 4.62 }
+
+local function inserter_throughput(inserter)
+  return INSERTER_SPEED[inserter.name] or 0.83
+end
+
+-- Items per second one lane of a belt carries: a belt moves `belt_speed` tiles a tick, four items to a tile.
+local function lane_capacity(belt)
+  local ok, speed = pcall(function()
+    return belt.prototype.belt_speed
+  end)
+  return (ok and speed or 0.03125) * 60 * 4
+end
+
 -- The first tiles of a belt line, from its start, as far as it runs straight.
 local function first_tiles(line)
   local tiles = { line.starts[1] }
@@ -195,59 +226,127 @@ local function first_tiles(line)
   return tiles
 end
 
--- Several items on one belt: a chest holds one item in practice (the loader takes from its first slot), so each
--- item gets its own loader at the side of the belt, which fills the lane on that side. The sides alternate, so
--- two items fill one lane each; more share lanes. Tries the first tiles of the line for room.
-local function place_side_inputs(surface, force, line, items, report)
+-- The supply of a belt line: one part holding the items for each lane (taking turns by share), so a single item is
+-- one part, and two items one lane each are one part as well: nothing is added to the belt itself. A supply stands on
+-- a free tile next to the first tiles of the line, behind its start by preference, facing the belt. `entries` says for
+-- each item its lane (1 left, 2 right, or both) and its share. Returns how many supplies were placed.
+local function place_supplies(surface, force, line, entries, report)
   local tiles = first_tiles(line)
   local vector = VECTOR[tiles[1].direction]
-  local sides = { { x = -vector.y, y = vector.x }, { x = vector.y, y = -vector.x } }
+  local spots = { { at = { x = tiles[1].position.x - vector.x, y = tiles[1].position.y - vector.y }, toward = tiles[1].direction } }
+  for _, belt in ipairs(tiles) do
+    for _, side in ipairs({ { x = -vector.y, y = vector.x }, { x = vector.y, y = -vector.x } }) do
+      spots[#spots + 1] = { at = { x = belt.position.x + side.x, y = belt.position.y + side.y },
+        toward = DIRECTION_OF[(-side.x) .. "," .. (-side.y)] }
+    end
+  end
+  -- The items of each lane.
+  local lanes = { {}, {} }
+  for _, entry in ipairs(entries) do
+    for _, lane in ipairs(entry.lanes) do
+      table.insert(lanes[lane], { name = entry.item, share = entry.share })
+    end
+  end
   local placed = 0
-  for index, item in ipairs(items) do
-    local done = false
-    for attempt = 0, 1 do
-      local side = sides[(index + attempt - 1) % 2 + 1]
-      for _, belt in ipairs(tiles) do
-        local toward = DIRECTION_OF[(-side.x) .. "," .. (-side.y)]
-        local places = {
-          loader = { x = belt.position.x + side.x * 1.5, y = belt.position.y + side.y * 1.5 },
-          chest = { x = belt.position.x + side.x * 3, y = belt.position.y + side.y * 3 },
-          direction = toward,
-        }
-        if place_pair(surface, force, belt, places, "input", { item }) then
-          done = true
-          break
+  local left, right = lanes[1], lanes[2]
+  local made = false
+  for _, spot in ipairs(spots) do
+    if free(surface, supply.NAME, spot.at, spot.toward, force) then
+      local entity = surface.create_entity({ name = supply.NAME, position = spot.at, direction = spot.toward, force = force,
+        raise_built = false })
+      if entity then
+        supply.register(entity)
+        supply.configure(entity, left, right)
+        made = true
+        placed = placed + 1
+        for _, list in ipairs({ left, right }) do
+          for _, item in ipairs(list) do
+            report.items[#report.items + 1] = item.name
+          end
         end
-      end
-      if done then
         break
       end
     end
-    if done then
-      placed = placed + 1
-      report.items[#report.items + 1] = item
-    else
-      report.skipped[#report.skipped + 1] = "no room beside the belt for the " .. item .. " supply"
-    end
+  end
+  if not made then
+    report.skipped[#report.skipped + 1] = "no room beside the belt for a supply"
   end
   return placed
+end
+
+-- Which lane each item of a line goes on. The heaviest items are placed first, each on the lane with less demand so
+-- far; an item one lane cannot carry goes on both. Warns where a lane still cannot carry what is wanted.
+local function plan_lanes(line, report)
+  local items = {}
+  for name, rate in pairs(line.items) do
+    items[#items + 1] = { item = name, rate = rate }
+  end
+  table.sort(items, function(a, b)
+    if a.rate ~= b.rate then
+      return a.rate > b.rate
+    end
+    return a.item < b.item
+  end)
+  local capacity = lane_capacity(line.starts[1])
+  local load = { 0, 0 }
+  local entries = {}
+  for _, item in ipairs(items) do
+    local entry = { item = item.item, lanes = {}, share = math.max(1, math.floor(item.rate * 10 + 0.5)) }
+    if item.rate > capacity then
+      entry.lanes = { 1, 2 }
+      load[1], load[2] = load[1] + item.rate / 2, load[2] + item.rate / 2
+    else
+      local lane = load[1] <= load[2] and 1 or 2
+      entry.lanes = { lane }
+      load[lane] = load[lane] + item.rate
+    end
+    entries[#entries + 1] = entry
+  end
+  for lane = 1, 2 do
+    if load[lane] > capacity + 1e-6 then
+      report.skipped[#report.skipped + 1] = string.format("a lane of the belt carries %.1f items a second, the machines "
+        .. "on it want %.1f: they cannot all work all the time", capacity, load[lane])
+      break
+    end
+  end
+  return entries
+end
+
+-- A belt that turns (only plain belts have a shape): a loader cannot be put behind its start or beyond its end.
+local function is_curve(belt)
+  return belt.type == "transport-belt" and belt.belt_shape ~= "straight"
 end
 
 -- Whether a supply already stands at the start of a line, so running the wiring again does not add a second one.
 local function has_supply(surface, tiles)
   local vector = VECTOR[tiles[1].direction] or { x = 0, y = 0 }
-  local spots = { { x = tiles[1].position.x - vector.x * 3, y = tiles[1].position.y - vector.y * 3 } }
+  local near = { { x = tiles[1].position.x - vector.x, y = tiles[1].position.y - vector.y } }
+  local far = { { x = tiles[1].position.x - vector.x * 3, y = tiles[1].position.y - vector.y * 3 } }
   for _, belt in ipairs(tiles) do
     for _, side in ipairs({ { x = -vector.y, y = vector.x }, { x = vector.y, y = -vector.x } }) do
-      spots[#spots + 1] = { x = belt.position.x + side.x * 3, y = belt.position.y + side.y * 3 }
+      near[#near + 1] = { x = belt.position.x + side.x, y = belt.position.y + side.y }
+      far[#far + 1] = { x = belt.position.x + side.x * 3, y = belt.position.y + side.y * 3 }
     end
   end
-  for _, spot in ipairs(spots) do
+  -- A supply next to the belt, or the loader-and-chest input an older version placed or the player built.
+  for _, spot in ipairs(near) do
+    if #surface.find_entities_filtered({ name = supply.NAME, position = spot, radius = 0.4 }) > 0 then
+      return true
+    end
+  end
+  for _, spot in ipairs(far) do
     if #surface.find_entities_filtered({ name = "infinity-chest", position = spot, radius = 0.6 }) > 0 then
       return true
     end
   end
   return false
+end
+
+-- Whether an output already stands at the end of a belt (so a second run does not add another).
+local function has_drain(surface, belt)
+  local vector = VECTOR[belt.direction] or { x = 0, y = 0 }
+  local spot = { x = belt.position.x + vector.x * 2, y = belt.position.y + vector.y * 2 }
+  return #surface.find_entities_filtered({ name = "infinity-chest", position = spot, radius = 3 }) > 0
 end
 
 local PIPE_TYPES = { pipe = true, ["pipe-to-ground"] = true, ["storage-tank"] = true, pump = true, valve = true,
@@ -418,6 +517,9 @@ function wire.run(player)
       end
     end
   end
+  -- What each machine takes from belts, and by which inserters. An item goes on the belt whose inserters can bring the
+  -- most of it: a machine fed from two belts does not get everything from both.
+  local feeds, feed_order = {}, {}
   for _, inserter in ipairs(inserters) do
     local picks = line_of(inserter.pickup_target)
     if picks then
@@ -428,20 +530,87 @@ function wire.run(player)
           filters[#filters + 1] = filter.name or filter
         end
       end
+      picks.wants = true
       local target = inserter.drop_target
-      local supplied = setmetatable({}, { __index = function(_, name)
-        return (picks.products and picks.products[name])
-          or (target and target.valid and target.unit_number and direct[target.unit_number] and direct[target.unit_number][name])
-      end })
-      local wanted = #filters > 0 and filters or wanted_items(target, supplied)
-      if #wanted == 0 then
-        report.skipped[#report.skipped + 1] = "an inserter takes from a belt but what it needs is not known"
+      if #filters > 0 then
+        for _, name in ipairs(filters) do
+          picks.items[name] = picks.items[name] or 0
+        end
+      elseif target and target.valid and target.unit_number then
+        local feed = feeds[target.unit_number]
+        if not feed then
+          feed = { target = target, lines = {} }
+          feeds[target.unit_number] = feed
+          feed_order[#feed_order + 1] = feed
+        end
+        feed.lines[picks] = (feed.lines[picks] or 0) + inserter_throughput(inserter)
       end
-      picks.consumers[#picks.consumers + 1] = wanted
     end
     local drops = line_of(inserter.drop_target)
     if drops then
       drops.producers = true
+    end
+  end
+  local without_recipe = {}
+  for _, feed in ipairs(feed_order) do
+    local target = feed.target
+    local supplied = setmetatable({}, { __index = function(_, name)
+      for line in pairs(feed.lines) do
+        if line.products and line.products[name] then
+          return true
+        end
+      end
+      return direct[target.unit_number] and direct[target.unit_number][name]
+    end })
+    local names = wanted_items(target, supplied)
+    if #names == 0 and (target.type == "assembling-machine" or target.type == "furnace") then
+      -- A chest, a wagon or the like needs nothing; a machine without a recipe is something to tell.
+      local ok_recipe, recipe = pcall(function()
+        return target.get_recipe()
+      end)
+      if not (ok_recipe and recipe) then
+        without_recipe[target.name] = (without_recipe[target.name] or 0) + 1
+      end
+    end
+    -- Heaviest first, each onto the belt with the most inserter capacity left; what one belt's inserters cannot bring
+    -- goes on the next belt too.
+    local wanted = {}
+    for _, name in ipairs(names) do
+      wanted[#wanted + 1] = { name = name, rate = demand_of(target, name) }
+    end
+    table.sort(wanted, function(a, b)
+      if a.rate ~= b.rate then
+        return a.rate > b.rate
+      end
+      return a.name < b.name
+    end)
+    local left = {}
+    for line, throughput in pairs(feed.lines) do
+      left[#left + 1] = { line = line, left = throughput }
+    end
+    for _, item in ipairs(wanted) do
+      table.sort(left, function(a, b)
+        if a.left ~= b.left then
+          return a.left > b.left
+        end
+        return a.line.belts[1].unit_number < b.line.belts[1].unit_number
+      end)
+      local remaining = item.rate
+      for _, slot in ipairs(left) do
+        local share = math.min(remaining, math.max(slot.left, 0))
+        if share > 0 or slot == left[1] then
+          slot.line.items[item.name] = (slot.line.items[item.name] or 0) + share
+          slot.left = slot.left - share
+          remaining = remaining - share
+        end
+        if remaining <= 1e-9 then
+          break
+        end
+      end
+      if remaining > 1e-6 then
+        report.skipped[#report.skipped + 1] = string.format("the inserters of %s bring %s too slowly: %.2f a second "
+          .. "wanted, %.2f short", target.name, item.name, item.rate, remaining)
+      end
     end
   end
   for _, drill in ipairs(drills) do
@@ -458,35 +627,42 @@ function wire.run(player)
   table.sort(ordered, function(a, b)
     return a.belts[1].unit_number < b.belts[1].unit_number
   end)
+  for name, count in pairs(without_recipe) do
+    -- A furnace picks its recipe from what it is given, so there is nothing to read yet.
+    report.skipped[#report.skipped + 1] = string.format("%d %s take from belts but have no recipe yet, so what they need is not known", count, name)
+  end
+  report.lines = #ordered
   for _, line in ipairs(ordered) do
-    if #line.consumers > 0 and #line.starts > 0 and not has_supply(surface, first_tiles(line)) then
-      local items = {}
-      for _, wanted in ipairs(line.consumers) do
-        for _, name in ipairs(wanted) do
-          items[#items + 1] = name
-        end
+    if line.wants then
+      report.wanting = (report.wanting or 0) + 1
+    end
+    if line.wants and #line.starts > 0 then
+      report.startable = (report.startable or 0) + 1
+    end
+    if line.producers then
+      report.producing = (report.producing or 0) + 1
+    end
+  end
+  report.feeds = #feed_order
+  for _, line in ipairs(ordered) do
+    if line.wants and next(line.items) and #line.starts > 0 and not has_supply(surface, first_tiles(line)) then
+      local names = {}
+      for name in pairs(line.items) do
+        names[#names + 1] = name
       end
-      items = sorted_unique(items)
-      local start = line.starts[1]
-      if start.belt_shape and start.belt_shape ~= "straight" then
-        report.skipped[#report.skipped + 1] = "a belt line starts in a curve"
-      elseif #items > 1 then
-        report.inputs = report.inputs + place_side_inputs(surface, force, line, items, report)
+      names = sorted_unique(names)
+      if #names > 1 then
+        report.inputs = report.inputs + place_supplies(surface, force, line, plan_lanes(line, report), report)
       else
-        local placed, reason = place_setup(surface, force, start, -1, "input", items)
-        if placed then
-          report.inputs = report.inputs + 1
-          for _, name in ipairs(items) do
-            report.items[#report.items + 1] = name
-          end
-        else
-          report.skipped[#report.skipped + 1] = "an input was not placed: " .. tostring(reason)
-        end
+        -- One item: it goes on both lanes.
+        local rate = line.items[names[1]] or 0
+        report.inputs = report.inputs + place_supplies(surface, force, line,
+          { { item = names[1], lanes = { 1, 2 }, share = math.max(1, math.floor(rate * 10 + 0.5)) } }, report)
       end
     end
-    if line.producers and #line.ends > 0 then
+    if line.producers and #line.ends > 0 and not has_drain(surface, line.ends[1]) then
       local finish = line.ends[1]
-      if finish.belt_shape and finish.belt_shape ~= "straight" then
+      if is_curve(finish) then
         report.skipped[#report.skipped + 1] = "a belt line ends in a curve"
       else
         local placed, reason = place_setup(surface, force, finish, 1, "output")

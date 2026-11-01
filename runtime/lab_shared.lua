@@ -62,7 +62,7 @@ end
 -- editing area every time it is opened, and are never part of the design the world gets.
 local LOADERS = { "loader", "fast-loader", "express-loader", "turbo-loader" }
 local TEST_SET = {}
-for _, name in ipairs({ "infinity-chest", "infinity-pipe", "electric-energy-interface", "heat-interface" }) do
+for _, name in ipairs({ "infinity-chest", "infinity-pipe", "electric-energy-interface", "heat-interface", "lb-supply" }) do
   TEST_SET[name] = true
 end
 for _, name in ipairs(LOADERS) do
@@ -88,7 +88,7 @@ end
 
 -- The single parts offered in the bar (the input and output setups come as blueprints, see part_entities).
 function lab.test_parts()
-  return { "infinity-chest", "infinity-pipe", "electric-energy-interface", "heat-interface" }
+  return { "lb-supply", "infinity-chest", "infinity-pipe", "electric-energy-interface", "heat-interface" }
 end
 
 -- The fastest loader there is.
@@ -109,11 +109,8 @@ end
 function lab.part_entities(kind)
   local loader = fastest_loader()
   if kind == "input" then
-    return {
-      { entity_number = 1, name = "infinity-chest", position = { x = 0.5, y = 0.5 },
-        infinity_settings = { remove_unfiltered_items = false, filters = {} } },
-      { entity_number = 2, name = loader, position = { x = 2, y = 0.5 }, direction = defines.direction.east, type = "output" },
-    }
+    -- One part: it faces the belt it feeds; the items for the left and the right lane are set in its window.
+    return { { entity_number = 1, name = "lb-supply", position = { x = 0.5, y = 0.5 }, direction = defines.direction.east } }
   end
   return {
     { entity_number = 1, name = loader, position = { x = 1, y = 0.5 }, direction = defines.direction.east, type = "input" },
@@ -128,6 +125,8 @@ local function read_test_part(entity, origin)
   if entity.name == "infinity-chest" then
     data.filters = entity.infinity_container_filters
     data.remove_unfiltered = entity.remove_unfiltered_items
+  elseif entity.name == "lb-supply" then
+    data.supply = shared.supply.read(entity)
   elseif entity.name == "infinity-pipe" then
     data.filter = entity.get_infinity_pipe_filter()
   elseif entity.name == "electric-energy-interface" then
@@ -161,6 +160,11 @@ local function make_test_part(lab_surface, force, origin, part)
     if part.name == "infinity-chest" then
       entity.infinity_container_filters = data.filters or {}
       entity.remove_unfiltered_items = data.remove_unfiltered or false
+    elseif part.name == "lb-supply" then
+      shared.supply.register(entity)
+      if data.supply then
+        shared.supply.configure(entity, data.supply.left, data.supply.right)
+      end
     elseif part.name == "infinity-pipe" and data.filter then
       entity.set_infinity_pipe_filter(data.filter)
     elseif part.name == "electric-energy-interface" then
@@ -185,6 +189,7 @@ shared.expand = expand
 shared.map = map
 shared.canonical = canonical
 shared.lab = lab
+shared.supply = require("runtime.supply")
 shared.SURFACE_NAME = SURFACE_NAME
 shared.SLOT_SPACING = SLOT_SPACING
 shared.SLOT_SIZE = SLOT_SIZE

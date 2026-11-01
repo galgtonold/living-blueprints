@@ -77,7 +77,7 @@ local MAX_SIZE = SLOT_SPACING - 2 * MARGIN - 16
 
 local function size_at(origin)
   local sizes = state_root().sizes
-  return sizes and sizes[origin.x] or SLOT_SIZE
+  return sizes and sizes[origin.x .. ":" .. origin.y] or SLOT_SIZE
 end
 
 -- Makes the area of a slot at least `wanted` wide and tall (never smaller than it was). Returns the new size.
@@ -86,7 +86,7 @@ local function grow_area(lab_surface, origin, wanted)
   root.sizes = root.sizes or {}
   local size = math.min(MAX_SIZE, math.max(size_at(origin), math.ceil(wanted / 40) * 40))
   if size ~= size_at(origin) then
-    root.sizes[origin.x] = size
+    root.sizes[origin.x .. ":" .. origin.y] = size
     -- The ground under the larger area (only the new part is laid; see ensure_ground).
     shared.ensure_ground(lab_surface, { x = origin.x - MARGIN, y = origin.y - MARGIN }, size + 2 * MARGIN)
   end
@@ -116,11 +116,29 @@ local function beyond_outline(definition_id, definitions)
   return needed_size(definition_id, definitions) > MAX_SIZE
 end
 
+-- The place of a design's editing area. A slot of a design that no longer exists is given to the next one, so
+-- deleting designs does not use up places; new places lie in rows of 32 below the first one, far enough apart that an
+-- area can grow, and within the limits of the map.
+local SLOTS_PER_ROW = 32
+
 local function slot_origin(definition_id)
   local root = state_root()
   if not root.slots[definition_id] then
-    root.slots[definition_id] = { x = root.next_slot * SLOT_SPACING, y = 0 }
-    root.next_slot = root.next_slot + 1
+    local reused
+    for other_id, slot in pairs(root.slots) do
+      if not library.exists(other_id) and not shared.lab.is_open(other_id) then
+        reused = other_id
+        break
+      end
+    end
+    if reused then
+      root.slots[definition_id] = root.slots[reused]
+      root.slots[reused] = nil
+    else
+      local index = root.next_slot
+      root.slots[definition_id] = { x = (index % SLOTS_PER_ROW) * SLOT_SPACING, y = (1 + math.floor(index / SLOTS_PER_ROW)) * SLOT_SPACING }
+      root.next_slot = index + 1
+    end
   end
   return root.slots[definition_id]
 end

@@ -85,7 +85,7 @@ def start_server(from_save=None) -> Rcon:
         "--server-settings", str(SERVER_SETTINGS),
         "--mod-directory", str(MODS), "--rcon-port", str(RCON_PORT),
         "--rcon-password", RCON_PASSWORD, "--port", "34197",
-    ], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    ], stdout=open(ITEST / "server.out", "w"), stderr=subprocess.STDOUT)  # the server's own log, for a crash
     PID_FILE.write_text(str(process.pid))
     for _ in range(60):
         try:

@@ -35,6 +35,7 @@ function lab.make_real(ghost)
       proxy.destroy()
     end
     deliver_requests(revived, requests)
+    shared.supply.register(revived)
     return revived
   end
   if not ghost.valid then
@@ -47,6 +48,7 @@ function lab.make_real(ghost)
   if ok and created and created.valid then
     ghost.destroy()
     deliver_requests(created, requests)
+    shared.supply.register(created)
     return created
   end
   return ghost

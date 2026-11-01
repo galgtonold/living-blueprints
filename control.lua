@@ -12,6 +12,7 @@ local map_actions = require("runtime.map_actions")
 local alerts = require("runtime.alerts")
 local adopt = require("runtime.adopt")
 local infinity = require("runtime.infinity")
+local supply = require("runtime.supply")
 local nesting = require("runtime.nesting")
 local expand = require("core.expand")
 
@@ -507,6 +508,7 @@ script.on_event(defines.events.on_pre_build, function(event)
 end)
 
 script.on_event(defines.events.on_built_entity, function(event)
+  supply.register(event.entity)
   track(event.entity, tags_of(event.entity, event.tags), event.tick, event.player_index, event.stack)
   adopt.note(event)
   mark_changed(event.entity)
@@ -523,11 +525,13 @@ script.on_event(defines.events.on_built_entity, function(event)
 end)
 
 script.on_event(defines.events.on_robot_built_entity, function(event)
+  supply.register(event.entity)
   track(event.entity, tags_of(event.entity, event.tags), event.tick)
   mark_changed(event.entity)
 end)
 
 script.on_event(defines.events.script_raised_built, function(event)
+  supply.register(event.entity)
   track(event.entity, tags_of(event.entity), event.tick)
   mark_changed(event.entity)
 end)
@@ -612,6 +616,11 @@ script.on_nth_tick(RESOLVE_INTERVAL, function()
 end)
 
 -- The quick actions over the map follow the picked placements as the camera moves.
+-- The supplies of the editing area put their items on the belts in front of them.
+script.on_nth_tick(2, function(event)
+  supply.tick(event.tick)
+end)
+
 script.on_nth_tick(10, function()
   map_actions.refresh()
   -- Item plans made in the editing area (modules, items for a chest) are carried out at once.

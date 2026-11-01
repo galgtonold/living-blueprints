@@ -129,3 +129,11 @@ hold the game's lock file) and does the clicking and screenshots.
 folder is large, `.itest/client-data/script-output/` and `.itest/sandbox-out/` are safe to delete.
 Do not delete `.itest/client-data/player-data.json` casually: it holds the Factorio login used by the
 test client and must never be committed or shared.
+
+## Wiring up against real blueprints (corpus test)
+`python tools/corpus_test.py [--only=16,22]` imports every blueprint string in `.itest/bp_corpus/*.txt` (plain text
+files, not part of the project; for example the strings of a public GitHub collection), opens each one in the editing
+area, waits a few ticks (inserters find their targets a tick after being built), wires it up twice and closes it. It
+writes `.itest/corpus_report.json` and prints a summary: errors, designs that could not open, designs where a second run
+added more, and the most common reasons things were not wired. A design of more than 3000 parts is skipped (opening it
+stops the server long enough for the client to be dropped). The client is started again when the server drops it.

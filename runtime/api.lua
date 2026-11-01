@@ -10,6 +10,7 @@ local rates = require("runtime.rates")
 local production = require("runtime.production")
 local dependencies = require("runtime.dependencies")
 local wire = require("runtime.wire")
+local supply = require("runtime.supply")
 local exchange = require("runtime.exchange")
 local adopt = require("runtime.adopt")
 local world = require("runtime.world")
@@ -419,6 +420,12 @@ function api.lab_meta(name, description, icons)
   return json({ changes = lab.has_changes(player) })
 end
 
+-- The side of the open design's editing area, in tiles.
+function api.lab_area_size()
+  local surface, area = lab.editing_area(game.players[1])
+  return json({ size = area and (area.right_bottom.x - area.left_top.x) or 0 })
+end
+
 -- Whether the open design differs from the stored one.
 function api.lab_changes()
   return json({ changes = lab.has_changes(game.players[1]) })
@@ -760,6 +767,34 @@ function api.lab_clear_items()
   return json({ belt_items = left, before = before })
 end
 
+-- Test hooks for the supply: places one with items for the lanes, and lists what the supplies in an area are set to.
+function api.supply_place(surface_name, x, y, direction, left, right)
+  local surface = game.surfaces[surface_name]
+  local entity = surface.create_entity({ name = "lb-supply", position = { x = x, y = y }, direction = direction,
+    force = game.forces.player })
+  supply.register(entity)
+  local ok = supply.configure(entity, left, right)
+  return json({ placed = entity ~= nil, configured = ok, read = supply.read(entity) })
+end
+
+function api.supply_slots(surface_name, x1, y1, x2, y2)
+  local list = {}
+  for _, entity in pairs(game.surfaces[surface_name].find_entities_filtered({ name = "lb-supply",
+      area = { { x1, y1 }, { x2, y2 } } })) do
+    local settings = supply.read(entity)
+    local function names(items)
+      local out = {}
+      for _, item in ipairs(items) do
+        out[#out + 1] = item.name
+      end
+      return table.concat(out, "+")
+    end
+    list[#list + 1] = "L:" .. names(settings.left) .. " R:" .. names(settings.right)
+  end
+  table.sort(list)
+  return json({ supplies = list })
+end
+
 function api.wire_run()
   return json(wire.run(game.players[1]))
 end
@@ -866,6 +901,117 @@ function api.exchange(ids)
     out.designs[#out.designs + 1] = { name = definition.name, parts = names, trains = #(definition.trains or {}), wires = #(definition.wires or {}), tiles = #(definition.tiles or {}) }
   end
   return json(out)
+end
+
+-- Corpus test: blueprint strings too long for one rcon command are sent in pieces, then imported, opened in the
+-- editing area, wired up and closed again, one design at a time. Returns what happened to each design.
+function api.corpus_append(piece, restart)
+  storage.lb.corpus_text = (restart and "" or storage.lb.corpus_text or "") .. piece
+  return json({ length = #storage.lb.corpus_text })
+end
+
+-- The place an error came from, on one line.
+local function corpus_trace()
+  local trace = debug.traceback("", 3):gsub(string.char(10) .. "%s*", " | ")
+  return trace:sub(1, 400)
+end
+
+-- Stage 1: imports the pieces sent and lists the designs made.
+function api.corpus_begin()
+  local text = storage.lb.corpus_text or ""
+  storage.lb.corpus_text = nil
+  local player = game.players[1]
+  -- The long run must not be cut short by something killing the player's character.
+  if player.character then
+    player.character.destructible = false
+  end
+  local created, reason = exchange.import(text)
+  if not created then
+    return json({ error = reason, designs = {} })
+  end
+  local designs = {}
+  for _, id in ipairs(created) do
+    local definition = library.read(id)
+    local parts = 0
+    for _ in pairs(definition.elements) do
+      parts = parts + 1
+    end
+    designs[#designs + 1] = { id = id, name = definition.name, parts = parts, trains = #(definition.trains or {}) }
+  end
+  return json({ designs = designs })
+end
+
+-- Stage 2: opens one design in the editing area. (Inserters find their targets on the next ticks, so the wiring waits.)
+function api.corpus_open(id, parts)
+  if parts > 3000 then
+    -- Opening tens of thousands of parts stops the server for so long that the client is dropped.
+    return json({ too_big = true })
+  end
+  local player = game.players[1]
+  local entry = {}
+  local ok, err = xpcall(function()
+    local opened, why = lab.open(player, id)
+    if not opened then
+      entry.open_failed = type(why) == "table" and tostring(why[1]) or tostring(why)
+      entry.player = { connected = player.connected, character = player.character ~= nil, driving = player.driving }
+    end
+  end, function(message)
+    return tostring(message) .. " @ " .. corpus_trace()
+  end)
+  if not ok then
+    entry.error = tostring(err)
+    pcall(lab.discard, player)
+  end
+  return json(entry)
+end
+
+-- Stage 3: wires the open design up twice, reports what stands in it, and closes it.
+function api.corpus_wire(id)
+  local player = game.players[1]
+  local entry = {}
+  local ok, err = xpcall(function()
+    local surface, area = lab.editing_area(player)
+    local function count(filter)
+      filter.area = area
+      return surface.count_entities_filtered(filter)
+    end
+    entry.belts = count({ type = { "transport-belt", "underground-belt", "splitter" } })
+    entry.inserters = count({ type = "inserter" })
+    entry.crafters = count({ type = { "assembling-machine", "furnace" } })
+    entry.fluid_machines = count({ type = { "chemical-plant", "oil-refinery" } })
+    entry.pipes = count({ type = { "pipe", "pipe-to-ground" } })
+    entry.chests_before = count({ name = "infinity-chest" })
+    entry.pick_nil, entry.pick_belt, entry.pick_other = 0, 0, 0
+    for _, inserter in pairs(surface.find_entities_filtered({ area = area, type = "inserter" })) do
+      local target = inserter.pickup_target
+      if not target then
+        entry.pick_nil = entry.pick_nil + 1
+      elseif target.type == "transport-belt" or target.type == "underground-belt" or target.type == "splitter" then
+        entry.pick_belt = entry.pick_belt + 1
+      else
+        entry.pick_other = entry.pick_other + 1
+      end
+    end
+    local report = wire.run(player)
+    entry.inputs, entry.outputs = report.inputs, report.outputs
+    entry.fluid_inputs, entry.fluid_outputs = report.fluid_inputs, report.fluid_outputs
+    entry.items, entry.skipped = report.items, report.skipped
+    entry.lines, entry.wanting, entry.startable, entry.producing, entry.feeds = report.lines, report.wanting,
+      report.startable, report.producing, report.feeds
+    entry.chests_after = count({ name = "infinity-chest" })
+    -- A second run must not add a second supply.
+    local again = wire.run(player)
+    entry.rerun_added = again.inputs + again.outputs + again.fluid_inputs + again.fluid_outputs
+    lab.discard(player)
+  end, function(message)
+    return tostring(message) .. " @ " .. corpus_trace()
+  end)
+  if not ok then
+    entry.error = tostring(err)
+    pcall(lab.discard, player)
+  end
+  library.remove(id)
+  return json(entry)
 end
 
 function api.import_text(text)

@@ -161,3 +161,44 @@ data:extend({
   { type = "custom-input", name = "lb-key-inventory", key_sequence = "", linked_game_control = "open-character-gui",
     consuming = "none", action = "lua" },
 })
+
+-- The supply for trying designs out (see runtime/supply.lua): a constant combinator that puts the items set in its
+-- slots on the belt in front of it, one lane each. It has no recipe: it is placed in the editing area.
+do
+  local base = data.raw["constant-combinator"]["constant-combinator"]
+  local supply = table.deepcopy(base)
+  supply.name = "lb-supply"
+  supply.minable = { mining_time = 0.1, result = "lb-supply" }
+  supply.placeable_by = { item = "lb-supply", count = 1 }
+  supply.localised_name = { "entity-name.lb-supply" }
+  supply.localised_description = { "entity-description.lb-supply" }
+  supply.fast_replaceable_group = nil
+  supply.next_upgrade = nil
+  supply.circuit_wire_max_distance = 9
+
+  -- Orange, so it is told from a combinator at a glance.
+  local function tint(node)
+    if type(node) ~= "table" then
+      return
+    end
+    if node.filename and not (node.draw_as_shadow or node.draw_as_light) then
+      node.tint = { r = 1, g = 0.62, b = 0.25 }
+    end
+    for _, child in pairs(node) do
+      tint(child)
+    end
+  end
+  tint(supply.sprites)
+
+  local item = table.deepcopy(data.raw.item["constant-combinator"])
+  item.name = "lb-supply"
+  item.place_result = "lb-supply"
+  item.hidden = true
+  item.hidden_in_factoriopedia = true
+  item.localised_name = { "entity-name.lb-supply" }
+  item.localised_description = { "entity-description.lb-supply" }
+  item.icons = { { icon = item.icon, icon_size = item.icon_size, tint = { r = 1, g = 0.62, b = 0.25 } } }
+  item.icon = nil
+  item.subgroup = item.subgroup
+  data:extend({ supply, item })
+end
