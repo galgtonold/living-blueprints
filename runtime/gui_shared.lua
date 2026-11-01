@@ -380,10 +380,43 @@ local function open_search(frame, name)
   show_search(frame, name, true)
 end
 
--- The magnifier: opens the field, or closes it again while it holds nothing.
-local function toggle_search(frame, name)
+-- Ends a search: the field is emptied and hidden, and what it filtered shows everything again.
+local function cancel_search(player, frame, name)
   local field = shared.find_named(frame, name)[1]
-  show_search(frame, name, not (field and field.visible and field.text == ""))
+  if not field then
+    return
+  end
+  local had_text = field.text ~= ""
+  field.text = ""
+  show_search(frame, name, false)
+  if had_text then
+    shared.gui.meta_text_changed(player, field)
+  end
+end
+
+-- The magnifier: opens the field, or ends the search while it is open.
+local function toggle_search(player, frame, name)
+  local field = shared.find_named(frame, name)[1]
+  if field and field.visible then
+    cancel_search(player, frame, name)
+  else
+    show_search(frame, name, true)
+  end
+end
+
+-- Escape in a window whose search field is open ends the search instead of closing the window. True when it did.
+local SEARCH_FIELDS = { ["lb-frame"] = "lb-design-search", ["lb-picker"] = "lb-picker-search" }
+local function escape_search(player, frame)
+  local name = SEARCH_FIELDS[frame.name]
+  local field = name and shared.find_named(frame, name)[1]
+  if not (field and field.visible) then
+    return false
+  end
+  cancel_search(player, frame, name)
+  storage.lb.switching = player.index
+  player.opened = frame
+  storage.lb.switching = nil
+  return true
 end
 
 -- Title bar: the window's name, a drag handle, and the standard close button.
@@ -530,6 +563,7 @@ shared.info_icon = info_icon
 shared.search_box = search_box
 shared.open_search = open_search
 shared.toggle_search = toggle_search
+shared.escape_search = escape_search
 shared.title_bar = title_bar
 shared.dialog_content = dialog_content
 shared.dialog_footer = dialog_footer

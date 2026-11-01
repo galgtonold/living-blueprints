@@ -12,15 +12,7 @@ function gui.meta_text_changed(player, element)
     storage.lb.design_view = storage.lb.design_view or {}
     storage.lb.design_view[player.index] = storage.lb.design_view[player.index] or {}
     storage.lb.design_view[player.index].text = element.text
-    gui.build(player)
-    -- The list is built again; the search box keeps the cursor.
-    local frame = player.gui.screen[FRAME]
-    local box = frame and find_named(frame, "lb-design-search")[1]
-    if box then
-      box.visible = true
-      box.focus()
-      box.select(#box.text + 1, #box.text)
-    end
+    gui.refresh_design_list(player)
   elseif element.name == "lb-picker-search" then
     gui.picker_changed(player, element)
   elseif element.name == "lb-meta-name" then
@@ -150,26 +142,24 @@ function gui.build_panel(player, list)
   end
 end
 
--- Moves the camera to a placement without moving the character, and offers a way back.
+-- Moves the camera to a placement without moving the character. The windows stay open; the map key or Escape
+-- in the remote view brings the camera back to the character.
 local function look_at(player, position, surface)
-  -- The big window would cover what is being looked at, so it gives way to a small bar; coming back
-  -- reopens it where it was (the bar from an earlier look keeps what was open before that one).
-  storage.lb.reopen = storage.lb.reopen or {}
-  if not player.gui.screen[RETURN] then
-    storage.lb.reopen[player.index] = player.gui.screen[FRAME] and "frame" or player.gui.screen[PANEL] and "panel" or nil
-  end
-  destroy(player, FRAME)
-  destroy(player, PANEL)
-  destroy(player, MERGE)
+  local had_frame, had_panel = player.gui.screen[FRAME] ~= nil, player.gui.screen[PANEL] ~= nil
   player.set_controller({ type = defines.controllers.remote, position = position, surface = surface })
-  destroy(player, RETURN)
-  local frame = player.gui.screen.add({ type = "frame", name = RETURN, direction = "horizontal" })
-  frame.auto_center = false
-  -- Below the editing banner, so the banner's Save and Cancel stay visible while looking around.
-  frame.location = { x = 8, y = 130 }
-  frame.style.vertical_align = "center"
-  frame.add({ type = "label", caption = { "lb.looking" } })
-  frame.add({ type = "button", name = "lb-back", caption = { "lb.back" }, style = "back_button" })
+  -- The game closes the window that is "opened" when the view changes; it is opened again where it was.
+  if had_frame and not player.gui.screen[FRAME] then
+    gui.build(player)
+  end
+  if had_panel and not player.gui.screen[PANEL] then
+    local list = {}
+    for _, id in ipairs(storage.lb.panel and storage.lb.panel[player.index] or {}) do
+      list[#list + 1] = instances.get(id)
+    end
+    if #list > 0 then
+      gui.build_panel(player, list)
+    end
+  end
 end
 
 -- Rebuilds the placement panel from current state, if it is open.

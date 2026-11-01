@@ -183,8 +183,8 @@ script.on_event("lb-open-object", function(event)
   end
 end)
 
--- In the editing area a building under the cursor is taken away at once by the right mouse button, with nothing to hold
--- down; what is mined is not kept, since editing has unlimited items.
+-- In the editing area a building under the cursor is taken away at once by the right mouse button, whatever is in the
+-- hand; what is mined is not kept, since editing has unlimited items.
 script.on_event("lb-quick-mine", function(event)
   local player = game.get_player(event.player_index)
   if not (player and player.valid and lab.open_for(player) and player.surface.name == lab.surface_name()) then
@@ -195,9 +195,7 @@ script.on_event("lb-quick-mine", function(event)
   if not (selected and selected.valid) or (opened ~= nil and not (opened.object_name == "LuaGuiElement" and opened.name == "lb-banner")) then
     return
   end
-  if player.cursor_stack and player.cursor_stack.valid_for_read or player.cursor_ghost or player.cursor_record then
-    return
-  end
+  -- With something in the hand too: the game mines slowly then, and this is instant.
   if selected.type == "entity-ghost" or selected.type == "tile-ghost" then
     selected.destroy({ raise_destroy = true })
   elseif selected.minable then
@@ -248,7 +246,9 @@ script.on_event(defines.events.on_gui_switch_state_changed, function(event)
   if not (player and event.element and event.element.valid) then
     return
   end
-  infinity.changed(player, event.element)
+  if not infinity.changed(player, event.element) and event.element.name:sub(1, 9) == "lb-merge-" then
+    gui.click(player, event.element)
+  end
 end)
 
 -- In the editing area, marking something for deconstruction (Alt+D, or the planner) removes it at once:
@@ -346,7 +346,7 @@ end)
 
 -- Escape closes the mod's windows, as it does for vanilla windows.
 local CLOSABLE = { ["lb-frame"] = true, ["lb-capture"] = true, ["lb-panel"] = true,
-  ["lb-confirm"] = true, ["lb-merge"] = true, ["lb-supply-window"] = true, ["lb-pipe-window"] = true,
+  ["lb-confirm"] = true, ["lb-merge"] = true, ["lb-merge-part"] = true, ["lb-supply-window"] = true, ["lb-pipe-window"] = true,
   ["lb-picker"] = true, ["lb-repeat"] = true, ["lb-exchange-window"] = true, ["lb-tree-window"] = true }
 -- Which game control was pressed this tick. Opening the blueprint library (B) or the inventory (E) closes
 -- the editing panel as far as the game is concerned, exactly as Escape does; the key tells them apart.
@@ -470,6 +470,11 @@ script.on_event(defines.events.on_gui_closed, function(event)
     lab_player.opened = lab_player.gui.screen["lb-banner"]
     return
   end
+  -- Escape in a window with an open search ends the search; the window stays.
+  if element and element.valid and lab_player and storage.lb.switching ~= event.player_index
+      and (element.name == "lb-frame" or element.name == "lb-picker") and gui.escape_search(lab_player, element) then
+    return
+  end
   if element and element.valid and element.name == "lb-picker" then
     storage.lb.picker_closed = storage.lb.picker_closed or {}
     storage.lb.picker_closed[event.player_index] = event.tick
@@ -492,6 +497,9 @@ script.on_event(defines.events.on_gui_closed, function(event)
   if element and element.valid and CLOSABLE[element.name] and top == element.name then
     if element.name == "lb-merge" and storage.lb.merge then
       storage.lb.merge[event.player_index] = nil
+    end
+    if element.name == "lb-merge-part" then
+      gui.merge_part_close(game.get_player(event.player_index))
     end
     element.destroy()
     storage.lb.top[event.player_index] = nil

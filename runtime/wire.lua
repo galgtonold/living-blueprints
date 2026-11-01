@@ -337,21 +337,36 @@ local function wire_fluids(surface, force, machines, report)
       prototype = prototype and (prototype.production_type and prototype or prototype[1])
       local kind = prototype and prototype.production_type
       if ok and fluid and (kind == "input" or kind == "output") then
+        -- Pipes already leading away from any of the connections come first: a connection left open next to them
+        -- is an alternative place for the same pipe, not one more to supply or drain.
+        local ordered = {}
+        local piped, open = {}, {}
         for _, connection in ipairs(connections) do
+          local target = connection.target
+          table.insert(target and target.valid and piped or open, connection)
+        end
+        for _, connection in ipairs(piped) do
+          ordered[#ordered + 1] = connection
+        end
+        for _, connection in ipairs(open) do
+          ordered[#ordered + 1] = connection
+        end
+        for _, connection in ipairs(ordered) do
           local fits = (kind == "input" and connection.flow_direction ~= "output")
             or (kind == "output" and connection.flow_direction ~= "input")
           local target = connection.target
+          local already = target and target.valid and done[target.unit_number]
           if fits and not (target and target.valid) then
             if place_infinity_pipe(surface, force, end_of(connection), fluid, kind, report) then
               break
             end
             report.skipped[#report.skipped + 1] = "no room for the " .. fluid .. " connection of " .. machine.name
-          elseif fits and PIPE_TYPES[target.type] and not done[target.unit_number] then
+          elseif fits and PIPE_TYPES[target.type] then
             local ends, supplied, seen = pipe_network(target)
             for unit in pairs(seen) do
               done[unit] = true
             end
-            if not supplied then
+            if not supplied and not already then
               local placed = false
               for _, position in ipairs(ends) do
                 if place_infinity_pipe(surface, force, position, fluid, kind, report) then
@@ -374,7 +389,7 @@ end
 -- Wires up the design the player is editing. Returns {inputs, outputs, fluid_inputs, fluid_outputs, items, skipped}.
 function wire.run(player)
   local surface, area = lab.editing_area(player)
-  local report = { inputs = 0, outputs = 0, fluid_inputs = 0, fluid_outputs = 0, items = {}, skipped = {} }
+  local report = { inputs = 0, outputs = 0, fluid_inputs = 0, fluid_outputs = 0, items = {}, skipped = {}, slow = {} }
   if not surface then
     return report
   end
@@ -463,11 +478,12 @@ function wire.run(player)
       elseif target and target.valid and target.unit_number then
         local feed = feeds[target.unit_number]
         if not feed then
-          feed = { target = target, lines = {} }
+          feed = { target = target, lines = {}, inserters = {} }
           feeds[target.unit_number] = feed
           feed_order[#feed_order + 1] = feed
         end
         feed.lines[picks] = (feed.lines[picks] or 0) + inserter_throughput(inserter)
+        feed.inserters[#feed.inserters + 1] = inserter
       end
     end
     local drops = line_of(inserter.drop_target)
@@ -569,7 +585,10 @@ function wire.run(player)
         end
         if rest > 1e-6 then
           report.skipped[#report.skipped + 1] = string.format("the inserters of %s bring %s too slowly: %.2f a second "
-            .. "wanted, %.2f short", target.name, item.name, item.rate, rest)
+            .. "wanted, %.2f short (ringed in red)", target.name, item.name, item.rate, rest)
+          for _, inserter in ipairs(feed.inserters) do
+            report.slow[inserter.unit_number] = inserter
+          end
         end
       end
     end

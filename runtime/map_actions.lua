@@ -1,12 +1,13 @@
 -- Clicks on the buttons drawn next to the placements in the map (see runtime/map.lua).
 local map = require("runtime.map")
+local gui = require("runtime.gui")
 
 local map_actions = {}
 
 local PANEL = "lb-ma-panel"
 
 -- Windows of the mod that stay on screen without being a dialog: they never take the map's clicks away.
-local PERSISTENT = { ["lb-banner"] = true, ["lb-toolbar"] = true, ["lb-return"] = true }
+local PERSISTENT = { ["lb-banner"] = true, ["lb-toolbar"] = true, ["lb-return"] = true, ["lb-merge-part"] = true }
 
 -- Whether a dialog is open, the mod's own or one of the game's (inventory, blueprint library, a chest...).
 -- While one is, a click is for the dialog and the map's buttons are ignored.
@@ -68,6 +69,29 @@ function map_actions.queue(player, position, tick)
     tick = tick, blocked = blocked })
 end
 
+-- A click on a part that is ringed for a conflict opens the visual merge of it. The part's own window may open as well
+-- (a machine), so this is looked at whatever is selected; any window of the mod other than the merge itself gets
+-- the click instead.
+function map_actions.conflict_click(player, position)
+  if not position or map.in_map(player) or player.surface.name == "linked-blueprints-lab" then
+    return false
+  end
+  if player.cursor_stack and player.cursor_stack.valid_for_read or player.cursor_record or player.cursor_ghost then
+    return false
+  end
+  for _, child in pairs(player.gui.screen.children) do
+    if child.name:sub(1, 3) == "lb-" and not PERSISTENT[child.name] and child.name ~= "lb-frame" and child.name ~= "lb-panel" then
+      return false
+    end
+  end
+  local instance, item = gui.conflict_at(player, position)
+  if not instance then
+    return false
+  end
+  gui.build_merge_part(player, instance.id, item.element_id)
+  return true
+end
+
 function map_actions.flush(tick, press)
   local queue = storage.lb.map_clicks
   if not queue or #queue == 0 then
@@ -77,8 +101,10 @@ function map_actions.flush(tick, press)
   for _, entry in ipairs(queue) do
     local player = game.get_player(entry.player_index)
     local clicked = storage.lb.gui_click_tick and storage.lb.gui_click_tick[entry.player_index]
-    if player and player.valid and not entry.blocked and not (clicked and clicked >= entry.tick) then
-      map_actions.click(player, entry.position, press)
+    if player and player.valid and not (clicked and clicked >= entry.tick) then
+      if not map_actions.conflict_click(player, entry.position) and not entry.blocked then
+        map_actions.click(player, entry.position, press)
+      end
     end
   end
 end

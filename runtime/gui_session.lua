@@ -13,6 +13,10 @@ function gui.focus_search(player)
   end
 end
 
+function gui.escape_search(player, frame)
+  return shared.escape_search(player, frame)
+end
+
 -- The map overlay is each player's own choice.
 function gui.set_overlay(player, state)
   map.set(player, state)

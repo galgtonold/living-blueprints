@@ -31,17 +31,18 @@ function gui.fill_icon_preview(frame, icons)
   background.style.stretch_image_to_widget_size = true
   -- The icons lie over the picture: a box of the same size pulled up over it.
   local box = stack.add({ type = "flow", name = "lb-meta-icon-box", direction = "vertical" })
-  box.style.vertical_spacing = 0
+  -- Wide gaps between the icons and none at the edge, as the game's own blueprint icon lays them out.
+  box.style.vertical_spacing = 4
   box.style.width, box.style.height = SIZE, SIZE
   box.style.top_margin = -SIZE
   box.style.vertical_align = "center"
   -- Rows of icons: [1], [1 2], [1 2 / 3], [1 2 / 3 4].
   local rows = #list <= 1 and { { 1 } } or #list == 2 and { { 1, 2 } } or #list == 3 and { { 1, 2 }, { 3 } } or { { 1, 2 }, { 3, 4 } }
-  local cell = #list <= 1 and 30 or 20
+  local cell = #list <= 1 and 40 or 26
   for row_index, row in ipairs(rows) do
     if list[row[1]] then
       local line = box.add({ type = "flow", name = "row" .. row_index, direction = "horizontal" })
-      line.style.horizontal_spacing = 0
+      line.style.horizontal_spacing = 4
       line.style.horizontal_align = "center"
       line.style.width = SIZE
       for _, index in ipairs(row) do

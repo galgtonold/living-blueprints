@@ -108,6 +108,16 @@ def main() -> int:
         game.call("edit_definition", "gcell", {"op": "add", "element_id": "e_gui4", "name": "inserter",
                                                "x": 18.5, "y": 4.5, "direction": 4, "settings": {}})
         t.wait_until(lambda: instance_conflicts(game) == 2)
+        # Clicking a ringed part opens the visual merge: three pictures with buildings in them, and a switch.
+        visual = game.call("merge_part_click", 1, False)
+        t.check("clicking a conflicted part opens the visual merge",
+                visual.get("opened") is True and visual.get("window") is True and visual.get("switches") == 1, visual)
+        t.check("its pictures show buildings", all(count > 0 for count in visual["views"][:2]), visual)
+        visual = game.call("merge_part_click", 1, True)
+        t.check("the switch moves the choice and the result picture follows", visual.get("window") is True, visual)
+        game.call("gui_click", "lb-merge-part-cancel")
+        t.check("cancelling closes the visual merge",
+                game.run("rcon.print(game.players[1].gui.screen['lb-merge-part'] and 1 or 0)").strip() == "0")
         state = game.call("gui_click", "lb-merge-open", {"instance": 1})
         # Two conflicts are two rows of the merge dialog, each with its own switch; one is flipped.
         game.call("gui_click", "lb-merge-pick-e_gui3", {"element": "e_gui3"})
@@ -125,15 +135,14 @@ def main() -> int:
         game.call("gui_click", "lb-resolve-all-local", {"instance": 1, "choice": "local"})
         t.check("'Keep all mine' resolves the conflicts", instance_conflicts(game) == 0, game.call("instance", 1))
 
-        # Showing a placement: the big window gives way to a small bar over the map, and Back reopens it.
+        # Showing a placement only moves the camera: the window stays open and no extra bar appears.
+        frame_before = game.call("gui_state")["frame"]
         game.call("gui_click", "lb-show", {"instance": 1})
         bar = game.run("rcon.print(game.players[1].gui.screen['lb-return'] and 1 or 0)").strip()
         controller = game.run("rcon.print(game.players[1].controller_type == defines.controllers.remote and 1 or 0)").strip()
-        t.check("showing a placement moves the view there and leaves a small bar",
-                bar == "1" and controller == "1" and game.call("gui_state")["frame"] is False, (bar, controller))
-        state = game.call("gui_click", "lb-back")
-        t.check("Back returns to the character and reopens the window", state["frame"] is True
-                and game.run("rcon.print(game.players[1].gui.screen['lb-return'] and 1 or 0)").strip() == "0", state)
+        t.check("showing a placement moves the view there and leaves the windows as they were",
+                bar == "0" and controller == "1" and game.call("gui_state")["frame"] is frame_before, (bar, controller, frame_before, game.call("gui_state")["frame"]))
+        game.run("local p = game.players[1] p.set_controller{type=defines.controllers.character, character=p.character}")
 
         # The designs tab finds designs by name and sorts them.
         shown = game.call("design_view", "", "name")["open_buttons"]

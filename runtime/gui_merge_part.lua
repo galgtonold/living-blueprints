@@ -1,0 +1,258 @@
+local shared = require("runtime.gui_shared")
+local instances, library, commands, map, gui, expand, world = shared.instances, shared.library, shared.commands, shared.map, shared.gui, shared.expand, shared.world
+local open_window, destroy, find_named, title_bar, entity_caption = shared.open_window, shared.destroy, shared.find_named, shared.title_bar, shared.entity_caption
+local dialog_content, dialog_footer = shared.dialog_content, shared.dialog_footer
+local preview = require("runtime.merge_preview")
+
+-- The visual merge of one conflicted part (and the parts it touches): three pictures, the design's, the world's and
+-- the result of the choices, and a switch for each part that is in dispute. It opens when a ringed part is clicked.
+local PART = "lb-merge-part"
+local VIEW_WIDTH, VIEW_HEIGHT = 230, 210
+local MARGIN = 1.5
+
+local function side_of(item)
+  local states = item.states or {}
+  return states.design or states.mine or states.base
+end
+
+local function box_of(element_state)
+  local hx, hy = world.half_extents(element_state)
+  return { left = element_state.position.x - hx, top = element_state.position.y - hy,
+    right = element_state.position.x + hx, bottom = element_state.position.y + hy }
+end
+
+local function boxes_touch(a, b, gap)
+  return a.left < b.right + gap and b.left < a.right + gap and a.top < b.bottom + gap and b.top < a.bottom + gap
+end
+
+-- The conflict under a position, as the instance and the conflict, or nil.
+function gui.conflict_at(player, position)
+  for _, instance in ipairs(instances.sorted()) do
+    if instance.surface_index == player.surface.index then
+      for _, item in ipairs(instance.conflicts) do
+        local element_state = item.element_id and side_of(item)
+        if element_state then
+          local box = box_of(element_state)
+          if position.x >= box.left - 0.4 and position.x <= box.right + 0.4 and position.y >= box.top - 0.4
+              and position.y <= box.bottom + 0.4 then
+            return instance, item
+          end
+        end
+      end
+    end
+  end
+  return nil
+end
+
+-- The conflicts that belong together with the clicked one: those whose parts touch it, and those that touch those.
+local function group_of(instance, first)
+  local group, taken = { first }, { [first.element_id] = true }
+  local grew = true
+  while grew do
+    grew = false
+    for _, item in ipairs(instance.conflicts) do
+      local element_state = item.element_id and not taken[item.element_id] and side_of(item)
+      if element_state then
+        for _, member in ipairs(group) do
+          if boxes_touch(box_of(element_state), box_of(side_of(member)), 0.1) then
+            group[#group + 1] = item
+            taken[item.element_id] = true
+            grew = true
+            break
+          end
+        end
+      end
+    end
+  end
+  return group
+end
+
+-- The states the world has in an area, and the design's parts there that are not in dispute.
+local function surroundings(player, instance, area, group_ids)
+  local definitions = library.read_all()
+  local surface = game.surfaces[instance.surface_index]
+  local present = {}
+  for _, entry in ipairs(world.capture(surface, player.force, area, true)) do
+    present[#present + 1] = entry.state
+  end
+  local intended = {}
+  local ok, placed = pcall(expand.instance_elements, definitions, instance.definition,
+    { position = instance.anchor, rotation = instance.rotation })
+  local window = { left = area[1][1], top = area[1][2], right = area[2][1], bottom = area[2][2] }
+  for element_id, element_state in pairs(ok and placed or {}) do
+    if not group_ids[element_id] and boxes_touch(box_of(element_state), window, 0) then
+      intended[#intended + 1] = element_state
+    end
+  end
+  return present, intended
+end
+
+local function same_place(a, b)
+  return a.name == b.name and math.abs(a.position.x - b.position.x) < 0.01 and math.abs(a.position.y - b.position.y) < 0.01
+end
+
+-- The three pictures: what the design has, what the world has, and the world after the choices are applied.
+local function draw_views(player, frame, session)
+  local instance = instances.get(session.instance)
+  if not instance then
+    return
+  end
+  local group_ids, left, top, right, bottom = {}, math.huge, math.huge, -math.huge, -math.huge
+  for _, item in ipairs(session.group) do
+    group_ids[item.element_id] = true
+    for _, element_state in pairs({ item.states.design, item.states.mine, item.states.base }) do
+      local box = box_of(element_state)
+      left, top = math.min(left, box.left), math.min(top, box.top)
+      right, bottom = math.max(right, box.right), math.max(bottom, box.bottom)
+    end
+  end
+  left, top, right, bottom = left - MARGIN, top - MARGIN, right + MARGIN, bottom + MARGIN
+  local center = { x = (left + right) / 2, y = (top + bottom) / 2 }
+  local zoom = math.max(0.2, math.min(1, VIEW_WIDTH / (32 * (right - left)), VIEW_HEIGHT / (32 * (bottom - top))))
+  local present, intended = surroundings(player, instance, { { left, top }, { right, bottom } }, group_ids)
+
+  -- The design: its parts around, and its version of each part in dispute.
+  local design = {}
+  for _, element_state in ipairs(intended) do
+    design[#design + 1] = element_state
+  end
+  for _, item in ipairs(session.group) do
+    if item.states.design then
+      design[#design + 1] = item.states.design
+    end
+  end
+  -- The result: the world, with what the player takes from the design put in the place of what stands there.
+  local result = {}
+  for _, element_state in ipairs(present) do
+    local replaced = false
+    for _, item in ipairs(session.group) do
+      if session.choices[item.element_id] == "master" then
+        local mine, wanted = item.states.mine, item.states.design
+        if (mine and same_place(element_state, mine)) or (wanted and world.overlaps(element_state, wanted)) then
+          replaced = true
+        end
+      end
+    end
+    if not replaced then
+      result[#result + 1] = element_state
+    end
+  end
+  for _, item in ipairs(session.group) do
+    if session.choices[item.element_id] == "master" and item.states.design then
+      result[#result + 1] = item.states.design
+    end
+  end
+
+  for view, states in ipairs({ design, present, result }) do
+    local scratch, at = preview.draw(player, view, states, center)
+    local camera = find_named(frame, "lb-merge-view-" .. view)[1]
+    if camera then
+      camera.position = at
+      camera.surface_index = scratch.index
+      camera.zoom = zoom
+    end
+  end
+end
+
+-- Opens (or rebuilds) the visual merge for the conflict of a part of an instance.
+function gui.build_merge_part(player, instance_id, element_id)
+  local instance = instances.get(instance_id)
+  if not instance then
+    return
+  end
+  local first
+  for _, item in ipairs(instance.conflicts) do
+    if item.element_id == element_id then
+      first = item
+    end
+  end
+  if not (first and side_of(first)) then
+    return
+  end
+  storage.lb.merge_part = storage.lb.merge_part or {}
+  local session = storage.lb.merge_part[player.index]
+  local old = player.gui.screen[PART]
+  if not (session and session.instance == instance_id and session.first == element_id) then
+    local group = group_of(instance, first)
+    session = { instance = instance_id, first = element_id, group = group, choices = {} }
+    for _, item in ipairs(group) do
+      session.choices[item.element_id] = item.code == "blocked" and "local" or "master"
+    end
+    storage.lb.merge_part[player.index] = session
+  end
+  local location = old and old.location
+  destroy(player, PART)
+  local frame = player.gui.screen.add({ type = "frame", name = PART, direction = "vertical" })
+  frame.auto_center = false
+  local resolution, scale = player.display_resolution, player.display_scale or 1
+  frame.location = location or { x = math.max(0, resolution.width / 2 - 380 * scale), y = math.max(0, resolution.height / 2 - 200 * scale) }
+  title_bar(frame, { "lb.merge-part-title", entity_caption(side_of(first).name) })
+  open_window(player, frame)
+  local inner = dialog_content(frame)
+  -- As a merge tool shows it: the design on the left, what stands in the world on the right, the result between them.
+  -- (The views are numbered design 1, world 2, result 3.)
+  local columns = inner.add({ type = "flow", direction = "horizontal" })
+  columns.style.horizontal_spacing = 8
+  for _, entry in ipairs({ { 1, "lb.merge-view-design" }, { 3, "lb.merge-view-result" }, { 2, "lb.merge-view-mine" } }) do
+    local view, caption = entry[1], entry[2]
+    local column = columns.add({ type = "flow", direction = "vertical" })
+    local head = column.add({ type = "label", caption = { caption }, style = "caption_label" })
+    if view == 3 then
+      head.style.font_color = { r = 0.3, g = 0.9, b = 0.4 }
+    end
+    local holder = column.add({ type = "frame", style = "deep_frame_in_shallow_frame" })
+    local camera = holder.add({ type = "camera", name = "lb-merge-view-" .. view, position = { 0, 0 }, surface_index = 1, zoom = 1 })
+    camera.style.size = { VIEW_WIDTH, VIEW_HEIGHT }
+  end
+  -- A choice for each part in dispute.
+  inner.add({ type = "line" })
+  for _, item in ipairs(session.group) do
+    local blocked = item.code == "blocked"
+    local row = inner.add({ type = "flow", direction = "horizontal" })
+    row.style.vertical_align = "center"
+    local label = row.add({ type = "label", caption = entity_caption(side_of(item).name) })
+    label.style.maximal_width = 90
+    row.add({ type = "empty-widget" }).style.horizontally_stretchable = true
+    local pick = row.add({ type = "switch", name = "lb-merge-part-pick-" .. item.element_id,
+      switch_state = session.choices[item.element_id] == "master" and "left" or "right",
+      left_label_caption = { "lb.merge-pick-design" }, right_label_caption = { "lb.merge-pick-mine" },
+      allow_none_state = false, tags = { element = item.element_id } })
+    pick.enabled = not blocked
+    if blocked then
+      pick.tooltip = { "lb.use-design-blocked-tip" }
+    end
+  end
+  dialog_footer(frame, { name = "lb-merge-part-cancel", caption = { "lb.cancel" } },
+    { name = "lb-merge-part-apply", caption = { "lb.merge-apply" } })
+  draw_views(player, frame, session)
+end
+
+function gui.merge_part_pick(player, element_id, choice)
+  local session = storage.lb.merge_part and storage.lb.merge_part[player.index]
+  if session then
+    session.choices[element_id] = choice
+    gui.build_merge_part(player, session.instance, session.first)
+  end
+end
+
+function gui.merge_part_close(player)
+  destroy(player, PART)
+  if storage.lb.merge_part then
+    storage.lb.merge_part[player.index] = nil
+  end
+  preview.clear(player)
+end
+
+function gui.merge_part_apply(player)
+  local session = storage.lb.merge_part and storage.lb.merge_part[player.index]
+  if session then
+    for element_id, choice in pairs(session.choices) do
+      commands.resolve_element(session.instance, element_id, choice)
+    end
+  end
+  gui.merge_part_close(player)
+  map.refresh()
+  gui.refresh_open()
+end
+
+shared.MERGE_PART = PART

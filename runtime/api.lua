@@ -1227,6 +1227,37 @@ function api.map_click(x, y)
     count = #(storage.lb.map_buttons and storage.lb.map_buttons[1] or {}) })
 end
 
+-- Clicks on the first conflicted part of a placement, as a player does in the world, and says what the visual merge
+-- window then shows: its pictures, the buildings set up in each, and its switches.
+function api.merge_part_click(instance_id, pick)
+  local player = game.players[1]
+  local instance = instances.get(instance_id)
+  local item = instance and instance.conflicts[1]
+  local side = item and (item.states.design or item.states.mine or item.states.base)
+  if not side then
+    return json({ error = "no conflict" })
+  end
+  player.clear_cursor()
+  local opened = map_actions.conflict_click(player, side.position)
+  local frame = player.gui.screen["lb-merge-part"]
+  if frame and pick then
+    gui.click(player, { name = "lb-merge-part-pick-" .. item.element_id, tags = { element = item.element_id }, valid = true })
+    frame = player.gui.screen["lb-merge-part"]
+  end
+  local views = {}
+  for view = 1, 3 do
+    local camera = frame and shared_find(frame, "lb-merge-view-" .. view)
+    local count = 0
+    if camera then
+      local scratch = game.surfaces[camera.surface_index]
+      count = #scratch.find_entities_filtered({ position = camera.position, radius = 6 })
+    end
+    views[view] = count
+  end
+  return json({ opened = opened, window = frame ~= nil, views = views,
+    switches = frame and #find_named(frame, "lb-merge-part-pick-" .. item.element_id) or 0, element = item.element_id })
+end
+
 -- Chooses an icon in a slot of the editing panel, as the player does; says how many icons the preview draws and
 -- whether the editor's action buttons sit at the right of the pen.
 function api.icon_pick(slot, name)

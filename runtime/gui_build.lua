@@ -16,7 +16,10 @@ function gui.build(player)
   end
   title_bar(frame, { "lb.title" })
 
-  local tabs = frame.add({ type = "tabbed-pane", name = "lb-tabs" })
+  -- As the game's own tabbed windows (production, trains) are built: the tabs sit in an inside deep frame.
+  local deep = frame.add({ type = "frame", style = "inside_deep_frame", direction = "vertical" })
+  local tabs = deep.add({ type = "tabbed-pane", name = "lb-tabs" })
+  tabs.style.horizontally_stretchable = true
   local designs_content = tabs.add({ type = "flow", direction = "vertical" })
   local placements_content = tabs.add({ type = "flow", direction = "vertical" })
   local production_content = tabs.add({ type = "flow", direction = "vertical" })

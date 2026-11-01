@@ -68,25 +68,13 @@ local function muted(label)
   return label
 end
 
-local function designs_tab(content, player)
+-- The rows of the list: the folder being looked at, its sub folders and its designs. Filled again in place while a
+-- search is typed, so the search field itself is never rebuilt and no key typed in it is lost.
+local function fill_designs(scroll, player)
+  scroll.clear()
   local list = sorted_definitions(player)
   local definitions = library.read_all()
   local view = storage.lb.design_view and storage.lb.design_view[player.index] or {}
-  local scroll = list_frame(content, function(bar)
-    bar.style.vertical_align = "center"
-    -- The hint for the tool is on its button; the strip only says how many designs there are.
-    muted(bar.add({ type = "label", caption = counted(#list, "lb.designs-one", "lb.designs-many"),
-      style = "subheader_caption_label" }))
-    bar.add({ type = "empty-widget" }).style.horizontally_stretchable = true
-    -- Find a design by name or group, and the order of the list.
-    shared.search_box(bar, "lb-design-search", view.text)
-    bar.add({ type = "drop-down", name = "lb-design-sort", selected_index = view.sort == "placed" and 2 or view.sort == "size" and 3 or 1,
-      items = { { "lb.sort-name" }, { "lb.sort-placed" }, { "lb.sort-size" } }, style = "dropdown" }).style.width = 120
-    tool_button(bar, "lb-new-design", "utility/add", { "lb.new-design" })
-    tool_button(bar, "lb-exchange", "utility/import", { "lb.exchange-tip" })
-    tool_button(bar, "lb-get-tool", "item/lb-selection-tool", { "", { "lb.get-tool" }, "\n", { "lb.tool-hint" } })
-  end)
-
   if #list == 0 then
     local empty = muted(scroll.add({ type = "label", caption = { "lb.no-designs" } }))
     empty.style.single_line = false
@@ -101,6 +89,7 @@ local function designs_tab(content, player)
     local trail = scroll.add({ type = "flow", name = "lb-folder-trail", direction = "horizontal" })
     trail.style.vertical_align = "center"
     trail.style.horizontal_spacing = 4
+    trail.style.minimal_height = 28
     local up = trail.add({ type = "sprite-button", name = "lb-folder-go", sprite = "utility/left_arrow",
       style = "tool_button", tooltip = { "lb.folder-up" }, tags = { path = folders.join(steps, #steps - 1) } })
     up.enabled = #steps > 0
@@ -111,6 +100,7 @@ local function designs_tab(content, player)
       local crumb = trail.add({ type = "button", name = "lb-folder-crumb-" .. index, caption = index == 0 and { "lb.folder-root" } or steps[index],
         tags = { path = folders.join(steps, index) }, style = "list_box_item" })
       crumb.style.minimal_width = 0
+      crumb.style.height = 28
       crumb.style.horizontally_stretchable = false
       crumb.enabled = index < #steps
     end
@@ -119,7 +109,9 @@ local function designs_tab(content, player)
       local line = card.add({ type = "flow", direction = "horizontal" })
       line.style.vertical_align = "center"
       line.style.horizontal_spacing = 6
-      line.add({ type = "sprite", sprite = "item/blueprint-book" })
+      local book = line.add({ type = "sprite", sprite = "item/blueprint-book" })
+      book.style.size = 24
+      book.style.stretch_image_to_widget_size = true
       local open = line.add({ type = "button", name = "lb-folder-go-" .. child.name, caption = short(child.name),
         tooltip = child.path, tags = { path = child.path }, style = "list_box_item" })
       open.style.horizontally_stretchable = true
@@ -224,7 +216,7 @@ local function designs_tab(content, player)
         { parent = id, link = item.id, members = item.looped and item.members or nil })
       remove.enabled = not (lab.is_open(id) or lab.container_open(id))
       -- The question opens in place under this link, so the window stays readable and nothing covers it.
-      local pending = storage.lb.unlinking and storage.lb.unlinking[content.player_index]
+      local pending = storage.lb.unlinking and storage.lb.unlinking[scroll.player_index]
       if pending and pending.parent == id and pending.link == item.id then
         -- While the question is open, its own Unlink button is off, so a second click cannot ask again.
         remove.enabled = false
@@ -243,6 +235,42 @@ local function designs_tab(content, player)
       end
     end
     ::next_design::
+  end
+end
+
+local function designs_tab(content, player)
+  local list = sorted_definitions(player)
+  local view = storage.lb.design_view and storage.lb.design_view[player.index] or {}
+  local scroll = list_frame(content, function(bar)
+    bar.style.vertical_align = "center"
+    -- The hint for the tool is on its button; the strip only says how many designs there are.
+    local count = bar.add({ type = "label", name = "lb-design-count", style = "subheader_caption_label",
+      caption = counted(#list, "lb.designs-one", "lb.designs-many") })
+    muted(count)
+    bar.add({ type = "empty-widget" }).style.horizontally_stretchable = true
+    -- Find a design by name or group, and the order of the list.
+    shared.search_box(bar, "lb-design-search", view.text)
+    bar.add({ type = "drop-down", name = "lb-design-sort", selected_index = view.sort == "placed" and 2 or view.sort == "size" and 3 or 1,
+      items = { { "lb.sort-name" }, { "lb.sort-placed" }, { "lb.sort-size" } }, style = "dropdown" }).style.width = 120
+    tool_button(bar, "lb-new-design", "utility/add", { "lb.new-design" })
+    tool_button(bar, "lb-exchange", "utility/import", { "lb.exchange-tip" })
+    tool_button(bar, "lb-get-tool", "item/lb-selection-tool", { "", { "lb.get-tool" }, "\n", { "lb.tool-hint" } })
+  end)
+  scroll.name = "lb-design-list"
+  fill_designs(scroll, player)
+end
+
+-- A search was typed: the list is filled again, the rest of the window stays as it is.
+function gui.refresh_design_list(player)
+  local frame = player.gui.screen[FRAME]
+  local scroll = frame and shared.find_named(frame, "lb-design-list")[1]
+  if not scroll then
+    return
+  end
+  fill_designs(scroll, player)
+  local count = shared.find_named(frame, "lb-design-count")[1]
+  if count then
+    count.caption = counted(#sorted_definitions(player), "lb.designs-one", "lb.designs-many")
   end
 end
 
@@ -329,7 +357,6 @@ local function placements_tab(content, player)
       state = map.enabled(player),
     })
     bar.add({ type = "empty-widget" }).style.horizontally_stretchable = true
-    tool_button(bar, "lb-sync", "utility/refresh", { "", { "lb.check-all" }, "\n", { "lb.check-all-tip" } })
   end)
 
   local all = {}

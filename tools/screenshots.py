@@ -115,6 +115,21 @@ def main() -> int:
         game.call("gui_click", "lb-close")
         mark(game, "06-conflict-on-map")
 
+        # 6b. A click on the ringed part: the visual merge with its three pictures.
+        merge = game.call("merge_part_click", 1, False)
+        t.check("the visual merge opens on the conflicted part", merge.get("window") is True, merge)
+        time.sleep(2)
+        mark(game, "06b-visual-merge")
+        game.call("gui_click", "lb-merge-part-cancel")
+
+        # 6c. The folder window of a design.
+        game.call("gui_click", "lb-toggle")
+        game.call("gui_click", "lb-move-def", {"definition": design})
+        time.sleep(1)
+        mark(game, "06c-folder-window")
+        game.call("gui_click", "lb-fp-cancel")
+        game.call("gui_click", "lb-close")
+
         # 7. Select the placement with the tool: its panel lists the decision.
         game.call("tool", "select", 18, 16, 36, 30)
         mark(game, "07-tool-select-panel")

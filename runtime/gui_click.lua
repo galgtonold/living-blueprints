@@ -17,6 +17,9 @@ local function close_window(player, window)
   if window == MERGE and storage.lb.merge then
     storage.lb.merge[player.index] = nil
   end
+  if window == shared.MERGE_PART then
+    gui.merge_part_close(player)
+  end
   if was_top then
     storage.lb.top[player.index] = nil
     gui.restore_under(player)
@@ -62,7 +65,7 @@ local function on_search_toggle(player, element, tags, name)
     frame = frame.parent
   end
   if frame then
-    shared.toggle_search(frame, tags.field)
+    shared.toggle_search(player, frame, tags.field)
   end
 end
 HANDLERS["lb-search-toggle"] = on_search_toggle
@@ -122,6 +125,23 @@ PREFIX_HANDLERS[#PREFIX_HANDLERS + 1] = { "lb-merge-pick-", function(player, ele
     gui.build_merge(player, session.instance)
   end
 end }
+
+PREFIX_HANDLERS[#PREFIX_HANDLERS + 1] = { "lb-merge-part-pick-", function(player, element, tags, name)
+  gui.merge_part_pick(player, tags.element, element.switch_state == "left" and "master" or "local")
+end }
+
+HANDLERS["lb-merge-part-cancel"] = function(player)
+  close_window(player, shared.MERGE_PART)
+end
+
+HANDLERS["lb-merge-part-apply"] = function(player)
+  local was_top = storage.lb.top and storage.lb.top[player.index] == shared.MERGE_PART
+  gui.merge_part_apply(player)
+  if was_top then
+    storage.lb.top[player.index] = nil
+    gui.restore_under(player)
+  end
+end
 
 local function on_merge_cancel(player, element, tags, name)
   close_window(player, MERGE)
@@ -201,6 +221,8 @@ local function on_wire(player, element, tags, name)
   for _, reason in ipairs(report.skipped) do
     say(player, "msg-text", reason)
   end
+  -- The inserters that are too slow are ringed in red where they stand.
+  lab.mark_slow(player, report.slow or {})
 end
 HANDLERS["lb-wire"] = on_wire
 
@@ -645,23 +667,6 @@ local function on_show(player, element, tags, name)
 end
 HANDLERS["lb-show"] = on_show
 
-local function on_back(player, element, tags, name)
-  if player.character then
-    player.set_controller({ type = defines.controllers.character, character = player.character })
-  end
-  destroy(player, RETURN)
-  -- The window that was open when the player went looking is open again.
-  storage.lb.reopen = storage.lb.reopen or {}
-  local reopen = storage.lb.reopen[player.index]
-  storage.lb.reopen[player.index] = nil
-  if reopen == "frame" then
-    gui.build(player)
-  elseif reopen == "panel" then
-    gui.refresh_panel(player)
-  end
-end
-HANDLERS["lb-back"] = on_back
-
 local function on_detach(player, element, tags, name)
   -- The question can be switched off in the mod settings; then the placement is untracked at once.
   if player.mod_settings["lb-confirm-untrack"].value then
@@ -677,11 +682,6 @@ local function on_do_detach(player, element, tags, name)
 end
 HANDLERS["lb-do-detach"] = on_do_detach
 
-local function on_sync(player, element, tags, name)
-  commands.dispatch("lb-sync", player, "")
-  gui.build(player)
-end
-HANDLERS["lb-sync"] = on_sync
 
 PREFIX_HANDLERS[#PREFIX_HANDLERS + 1] = { "lb-rate-unit-", function(player, element, tags, name)
     gui.set_rate_unit(player, tags.unit)
@@ -735,6 +735,8 @@ function gui.confirmed(player, element)
   local button
   if element.name == "lb-capture-name" then
     button = player.gui.screen[CAPTURE] and find_named(player.gui.screen[CAPTURE], "lb-create")[1]
+  elseif element.name == "lb-fp-name" then
+    button = player.gui.screen[FOLDER] and find_named(player.gui.screen[FOLDER], "lb-fp-new")[1]
   elseif element.name == "lb-repeat-count" or element.name == "lb-repeat-gap" then
     button = player.gui.screen["lb-repeat"] and find_named(player.gui.screen["lb-repeat"], "lb-repeat-apply")[1]
   end

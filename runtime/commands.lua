@@ -316,7 +316,9 @@ local function give(player, parts)
     return say(player, "usage: /lb-give <id>")
   end
   local entities = stack.get_blueprint_entities()
-  if not entities or #entities == 0 then
+  -- A design of floor tiles only has no parts, but it is a blueprint all the same.
+  local tiles = stack.get_blueprint_tiles()
+  if (not entities or #entities == 0) and (not tiles or #tiles == 0) then
     local empty = library.read(parts[1])
     return say(player, { "lb.msg-no-parts", empty and empty.name or { "lb.a-design" } })
   end
@@ -334,7 +336,12 @@ local function give(player, parts)
     player.cursor_stack.import_stack(stack.export_stack())
   end)
   if not copied then
-    player.cursor_stack.set_blueprint_entities(entities)
+    if entities and #entities > 0 then
+      player.cursor_stack.set_blueprint_entities(entities)
+    end
+    if tiles and #tiles > 0 then
+      player.cursor_stack.set_blueprint_tiles(tiles)
+    end
   end
   local design = library.read(parts[1])
   player.cursor_stack.label = design and design.name or parts[1]
