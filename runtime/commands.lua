@@ -1,0 +1,417 @@
+-- Console commands. The window is the main way to use the mod; these are for power users.
+local library = require("runtime.library")
+local instances = require("runtime.instances")
+local sync = require("runtime.sync")
+local lab = require("runtime.lab")
+local map = require("runtime.map")
+local expand = require("core.expand")
+local world = require("runtime.world")
+local nesting = require("runtime.nesting")
+
+local commands = {}
+
+local function split(text)
+  local parts = {}
+  for word in string.gmatch(text or "", "%S+") do
+    parts[#parts + 1] = word
+  end
+  return parts
+end
+
+local function same_point(a, b)
+  return math.abs(a.x - b.x) < 0.01 and math.abs(a.y - b.y) < 0.01
+end
+
+-- Two entities are versions of the same part when they are the same, or when Factorio
+-- itself treats them as fast-replaceable (a basic and a fast belt, say). Anything else
+-- standing on the spot is a different thing, and is not removed.
+local function same_part(name_a, name_b)
+  if name_a == name_b then
+    return true
+  end
+  local ok, group_a, group_b = pcall(function()
+    return prototypes.entity[name_a].fast_replaceable_group, prototypes.entity[name_b].fast_replaceable_group
+  end)
+  return ok and group_a ~= nil and group_a == group_b
+end
+
+-- Accepts plain text or a localised string.
+local function say(player, text)
+  player.print({ "", { "lb.prefix" }, " ", text })
+end
+
+-- Plain text for a count: "1 conflict" or "3 conflicts", using the one and many keys.
+local function counted_text(count, one, many)
+  if count == 1 then
+    return { one }
+  end
+  return { many, count }
+end
+
+local function summary_text(summary)
+  if summary.queued then
+    return { "lb.msg-checking" }
+  end
+  return { "lb.msg-synced", counted_text(summary.instances, "lb.placements-one", "lb.placements-many"),
+    counted_text(summary.conflicts, "lb.conflict-one", "lb.conflict-many") }
+end
+
+local function capture(player, parts)
+  local definition_id = parts[1]
+  local x1, y1, x2, y2 = tonumber(parts[2]), tonumber(parts[3]), tonumber(parts[4]), tonumber(parts[5])
+  if not (definition_id and x1 and y1 and x2 and y2) then
+    return say(player, "usage: /lb-capture <id> <x1> <y1> <x2> <y2>")
+  end
+  if library.exists(definition_id) then
+    return say(player, "definition " .. definition_id .. " already exists")
+  end
+  local area = { left_top = { x = math.min(x1, x2), y = math.min(y1, y2) }, right_bottom = { x = math.max(x1, x2), y = math.max(y1, y2) } }
+  local definition = lab.capture(player.surface, player.force, definition_id, definition_id, area)
+  local count = 0
+  for _ in pairs(definition.elements) do
+    count = count + 1
+  end
+  say(player, string.format("captured %s with %d element(s)", definition_id, count))
+end
+
+local function list(player)
+  local definitions = library.read_all()
+  local ids = {}
+  for id in pairs(definitions) do
+    ids[#ids + 1] = id
+  end
+  table.sort(ids)
+  if #ids == 0 then
+    return say(player, "no definitions yet; use /lb-capture")
+  end
+  for _, id in ipairs(ids) do
+    local definition = definitions[id]
+    local tracked = instances.of_definition(id)
+    local conflicts = 0
+    for _, instance in ipairs(tracked) do
+      conflicts = conflicts + #instance.conflicts
+    end
+    say(player, string.format("%s v%d: %d instance(s), %d conflict(s)", id, definition.version, #tracked, conflicts))
+  end
+end
+
+local function link(player, parts)
+  local parent, child = parts[1], parts[2]
+  local x, y, rotation = tonumber(parts[3]), tonumber(parts[4]), tonumber(parts[5] or 0)
+  if not (parent and child and x and y) then
+    return say(player, "usage: /lb-link <parent> <child> <x> <y> [quarter_turns]")
+  end
+  local summary, info = nesting.link(parent, child, x, y, rotation)
+  if not summary then
+    return say(player, { "", "cannot link: ", info })
+  end
+  say(player, { "", string.format("linked %s into %s as %s; ", child, parent, info), summary_text(summary) })
+end
+
+local function unlink(player, parts)
+  local parent, link_id = parts[1], parts[2]
+  if not (parent and link_id) then
+    return say(player, "usage: /lb-unlink <parent> <link>")
+  end
+  local summary, err = nesting.unlink(parent, link_id)
+  if not summary then
+    return say(player, { "", "cannot unlink: ", err })
+  end
+  say(player, { "", string.format("unlinked %s from %s; ", link_id, parent), summary_text(summary) })
+end
+
+local function track(player, parts)
+  local definition_id, x, y, rotation = parts[1], tonumber(parts[2]), tonumber(parts[3]), tonumber(parts[4] or 0)
+  if not (definition_id and x and y and library.exists(definition_id)) then
+    return say(player, "usage: /lb-track <id> <x> <y> [quarter_turns]")
+  end
+  local definitions = library.read_all()
+  local instance = instances.register(definitions, definition_id, player.surface, player.force.name,
+    { x = x, y = y }, rotation % 4)
+  map.refresh()
+  say(player, "tracking instance #" .. instance.id .. " of " .. definition_id)
+end
+
+local function describe(player, instance)
+  say(player, string.format("instance #%d of %s, %d conflict(s)", instance.id, instance.definition, #instance.conflicts))
+  for _, item in ipairs(instance.conflicts) do
+    say(player, string.format("  %s: %s", item.element_id, item.reason))
+  end
+  for _, element_id in ipairs(instance.local_changes or {}) do
+    say(player, "  local change kept: " .. element_id)
+  end
+end
+
+-- Without an instance number, describe every instance; with one, describe that instance.
+local function status(player, parts)
+  local instance_id = tonumber(parts[1])
+  if instance_id then
+    local instance = instances.get(instance_id)
+    if not instance then
+      return say(player, "no instance #" .. instance_id)
+    end
+    return describe(player, instance)
+  end
+  local all = instances.sorted()
+  if #all == 0 then
+    return say(player, "no tracked instances yet")
+  end
+  for _, instance in ipairs(all) do
+    describe(player, instance)
+  end
+end
+
+-- Resolves a conflict for one element: "master" builds the master version,
+-- "local" keeps what is in the world and stops flagging it.
+-- Resolves one conflict on an instance. Returns {ok, key, detail, pending}.
+local function resolve_core(instance, element_id, choice)
+  local definitions = library.read_all()
+  local master = expand.instance_elements(definitions, instance.definition,
+    { position = instance.anchor, rotation = instance.rotation })[element_id]
+  if not master then
+    -- The design removed this part. "Use design" removes the player's version of it;
+    -- "Keep mine" stops tracking it and leaves it where it is.
+    local base = instance.base[element_id]
+    if not base then
+      return { ok = false, key = "msg-element-missing" }
+    end
+    if choice == "master" then
+      local surface = game.surfaces[instance.surface_index]
+      local force = game.forces[instance.force]
+      local area = {
+        left_top = { x = base.position.x - 1, y = base.position.y - 1 },
+        right_bottom = { x = base.position.x + 1, y = base.position.y + 1 },
+      }
+      for _, entry in ipairs(world.capture(surface, force, area, true)) do
+        if entry.state.name == base.name and same_point(entry.state.position, base.position) then
+          world.mark_for_removal(entry.world, force)
+        end
+      end
+    end
+    instance.base[element_id] = nil
+    local remaining = {}
+    for _, item in ipairs(instance.conflicts) do
+      if item.element_id ~= element_id then
+        remaining[#remaining + 1] = item
+      end
+    end
+    instance.conflicts = remaining
+    map.refresh()
+    return { ok = true }
+  end
+  local surface = game.surfaces[instance.surface_index]
+  local force = game.forces[instance.force]
+
+  if choice == "master" then
+    local area = {
+      left_top = { x = master.position.x - 2, y = master.position.y - 2 },
+      right_bottom = { x = master.position.x + 2, y = master.position.y + 2 },
+    }
+    -- Anything else on the footprint must be moved or removed by the player first;
+    -- the mod does not delete a player's entity to make room.
+    local blockers = {}
+    for _, entry in ipairs(world.capture(surface, force, area)) do
+      -- The player's version of this part (the same, or fast-replaceable with it) is replaced;
+      -- anything else on the footprint blocks the build.
+      local is_own_version = same_point(entry.state.position, master.position)
+        and same_part(entry.state.name, master.name)
+      if not is_own_version and world.overlaps(master, entry.state) then
+        blockers[#blockers + 1] = entry.state.name
+      end
+    end
+    if #blockers > 0 then
+      return { ok = false, key = "msg-blocked", blocker = blockers[1] }
+    end
+    -- The player's own version of this element is deconstructed (so its items come back),
+    -- and the master version is built once it is gone, exactly as a sync does.
+    local old = {}
+    for _, entry in ipairs(world.capture(surface, force, area, true)) do
+      if same_point(entry.state.position, master.position) and same_part(entry.state.name, master.name) then
+        old[#old + 1] = entry.world
+      end
+    end
+    if #old > 0 then
+      for _, world_entity in ipairs(old) do
+        world.mark_for_removal(world_entity, force)
+      end
+      instance.pending = instance.pending or {}
+      instance.pending[element_id] = true
+      -- The decision is made; the placement now waits for the removal, and shows that.
+      local remaining = {}
+      for _, item in ipairs(instance.conflicts) do
+        if item.element_id ~= element_id then
+          remaining[#remaining + 1] = item
+        end
+      end
+      instance.conflicts = remaining
+      map.refresh()
+      return { ok = true, pending = true }
+    end
+    sync.lay_foundation_for(instance, master)
+    local built, reason = world.build_element(surface, force, instance.definition, element_id, master)
+    if not built then
+      return { ok = false, key = "msg-could-not-build", detail = tostring(reason) }
+    end
+  end
+
+  -- "Keep mine" after a "Use design" that is still waiting: cancel the removal that was
+  -- ordered, so the design's version is not built against the player's choice.
+  if choice == "local" and instance.pending and instance.pending[element_id] then
+    local surface = game.surfaces[instance.surface_index]
+    local force = game.forces[instance.force]
+    local area = {
+      left_top = { x = master.position.x - 1, y = master.position.y - 1 },
+      right_bottom = { x = master.position.x + 1, y = master.position.y + 1 },
+    }
+    -- Looked up directly: a blueprint capture does not reliably include entities marked for removal.
+    for _, marked in pairs(surface.find_entities_filtered({ area = area, to_be_deconstructed = true,
+      force = force })) do
+      if marked.valid and same_part(marked.name, master.name) and same_point(marked.position, master.position) then
+        marked.cancel_deconstruction(force)
+      end
+    end
+    instance.pending[element_id] = nil
+  end
+
+  instance.base[element_id] = master
+  local remaining = {}
+  for _, item in ipairs(instance.conflicts) do
+    if item.element_id ~= element_id then
+      remaining[#remaining + 1] = item
+    end
+  end
+  instance.conflicts = remaining
+  map.refresh()
+  return { ok = true }
+end
+
+-- Resolves one conflict. Returns {ok, key, detail, pending}. The interface uses this and
+-- shows localised messages; the chat command below prints English.
+function commands.resolve_element(instance_id, element_id, choice)
+  local instance = instances.get(instance_id)
+  if not (instance and element_id and (choice == "master" or choice == "local")) then
+    return { ok = false, key = "msg-resolve-usage" }
+  end
+  return resolve_core(instance, element_id, choice)
+end
+
+local function resolve(player, parts)
+  local instance = tonumber(parts[1]) and instances.get(tonumber(parts[1]))
+  local element_id, choice = parts[2], parts[3]
+  if not (instance and element_id and (choice == "master" or choice == "local")) then
+    return say(player, "usage: /lb-resolve <instance> <element> master|local")
+  end
+  local result = resolve_core(instance, element_id, choice)
+  if result.ok then
+    return say(player, element_id .. " resolved with " .. choice .. (result.pending and " (rebuilding)" or ""))
+  end
+  say(player, "could not resolve " .. element_id .. ": " .. (result.detail or result.key))
+end
+
+-- Puts a copy of the definition's blueprint on the cursor. Its entities carry the
+-- definition and element tags, which is what placement tracking reads.
+local function give(player, parts)
+  local stack = library.stack(parts[1] or "")
+  if not stack then
+    return say(player, "usage: /lb-give <id>")
+  end
+  local entities = stack.get_blueprint_entities()
+  if not entities or #entities == 0 then
+    local empty = library.read(parts[1])
+    return say(player, { "lb.msg-no-parts", empty and empty.name or { "lb.a-design" } })
+  end
+  local hand = player.cursor_stack
+  if not hand then
+    return say(player, { "lb.msg-no-room" })
+  end
+  player.clear_cursor()
+  if hand.valid_for_read then
+    return say(player, { "lb.msg-give-hand-full" })
+  end
+  hand.set_stack({ name = "blueprint", count = 1 })
+  player.cursor_stack.set_blueprint_entities(entities)
+  local design = library.read(parts[1])
+  player.cursor_stack.label = design and design.name or parts[1]
+  say(player, { "lb.msg-given", design and design.name or parts[1] })
+end
+
+local handlers = {
+  ["lb-capture"] = capture,
+  ["lb-give"] = give,
+  ["lb-list"] = list,
+  ["lb-open"] = function(player, parts)
+    local ok, err = lab.open(player, parts[1] or "")
+    if ok then
+      say(player, "opened " .. parts[1] .. " in the lab; run /lb-commit when done")
+    else
+      say(player, err)
+    end
+  end,
+  ["lb-commit"] = function(player)
+    local summary, err = lab.commit(player)
+    if not summary then
+      return say(player, err)
+    end
+    if summary.problems then
+      return say(player, "definition is invalid: " .. table.concat(summary.problems, "; "))
+    end
+    map.refresh()
+    say(player, "committed; " .. summary_text(summary))
+    if (summary.ignored_child_entities or 0) > 0 then
+      say(player, string.format("%d child entit%s in the lab belong to other definitions and were left alone",
+        summary.ignored_child_entities, summary.ignored_child_entities == 1 and "y" or "ies"))
+    end
+  end,
+  ["lb-track"] = track,
+  ["lb-link"] = link,
+  ["lb-unlink"] = unlink,
+  ["lb-sync"] = function(player, parts)
+    local definitions = library.read_all()
+    local summary
+    if parts[1] then
+      summary = sync.definition_changed(parts[1])
+    else
+      -- Queued and spread over the next ticks, like the periodic sweep.
+      local queue = {}
+      for _, instance in ipairs(instances.sorted()) do
+        queue[#queue + 1] = instance.id
+      end
+      storage.lb.sweep = queue
+      summary = { instances = #queue, conflicts = 0, queued = true }
+    end
+    map.refresh()
+    say(player, summary_text(summary))
+  end,
+  ["lb-status"] = status,
+  ["lb-resolve"] = resolve,
+  ["lb-overlay"] = function(player)
+    say(player, "overlay " .. (map.toggle(player) and "on" or "off"))
+  end,
+}
+
+function commands.names()
+  local names = {}
+  for name in pairs(handlers) do
+    names[#names + 1] = name
+  end
+  table.sort(names)
+  return names
+end
+
+-- Commands that skip the interface's rules (confirmations, the save-only rule for nesting,
+-- the already-tracked check) are for administrators only. Everyone else uses the interface.
+local ADMIN_ONLY = { ["lb-track"] = true, ["lb-link"] = true, ["lb-unlink"] = true, ["lb-capture"] = true,
+  ["lb-commit"] = true, ["lb-open"] = true }
+
+function commands.dispatch(name, player, text)
+  local handler = handlers[name]
+  if not handler then
+    return
+  end
+  if ADMIN_ONLY[name] and player and player.admin == false then
+    return say(player, "this command is for administrators; use the Linked blueprints window instead")
+  end
+  handler(player, split(text))
+end
+
+return commands

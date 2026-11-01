@@ -1,0 +1,155 @@
+"""GUI test through a real joined player.
+
+Starts the headless server and a windowed client that joins it, sets up a tracked cell
+with a conflict, and drives the player's interface through the remote test hooks:
+toggle the frame, resolve with "Keep local", resolve with "Use master" while blocked,
+then again after the blocker is removed, and close the frame.
+
+Usage: python tools/gui_test.py [--keep]
+  --keep  leave the server and window running afterwards so the result can be looked at.
+"""
+import sys
+import time
+
+import integration_test as t
+import player_test as pt
+
+ANCHOR = (24.0, 24.0)
+CONFLICT_POS = (31.5, 22.5)
+SECOND_POS = (33.5, 26.5)  # local (12.5, 4.5) from the anchor at (21, 22)
+
+
+def setup(game: "t.Game") -> None:
+    game.call("ensure_character")
+    game.run("game.players[1].teleport({x=20, y=20})")
+    game.call("clear_area", 0, 0, 40, 40)
+    game.call("place", "transport-belt", 4.5, 4.5, 0)
+    game.call("place", "inserter", 6.5, 6.5, 4)
+    game.call("place", "assembling-machine-1", 9.5, 6.5, 0, "iron-gear-wheel")
+    game.call("capture", "gcell", 4, 4, 12, 12)
+    game.call("clear_area", 20, 20, 40, 40)
+    game.call("give", "gcell")
+    game.call("place_from_cursor", ANCHOR[0], ANCHOR[1], 0)
+    t.wait_until(lambda: [i for i in game.call("instances") if i["definition"] == "gcell"])
+
+
+def make_conflict(game: "t.Game") -> None:
+    game.call("place", "small-electric-pole", CONFLICT_POS[0], CONFLICT_POS[1], 0)
+    game.call("edit_definition", "gcell", {"op": "add", "element_id": "e_gui", "name": "inserter",
+                                           "x": 10.5, "y": 0.5, "direction": 4, "settings": {}})
+    t.wait_until(lambda: instance_conflicts(game) >= 1)
+
+
+def instance_conflicts(game: "t.Game") -> int:
+    return [i for i in game.call("instances") if i["definition"] == "gcell"][0]["conflicts"]
+
+
+def main() -> int:
+    keep = "--keep" in sys.argv
+    rcon = t.start_server()
+    game = t.Game(rcon)
+    try:
+        pt.start_client()
+        pt.wait_for_player(game)
+        setup(game)
+        instances_now = [i for i in game.call("instances") if i["definition"] == "gcell"]
+        t.check("example cell is tracked", len(instances_now) == 1, instances_now)
+
+        state = game.call("gui_state")
+        t.check("the window is closed at the start and nothing sits in the top bar (it opens from the shortcut bar)",
+                state["button"] is False and state["frame"] is False, state)
+
+        make_conflict(game)
+        t.check("conflict is recorded on the instance", instance_conflicts(game) == 1)
+        def alerts():
+            text = game.run("local n = 0 for _, by_surface in pairs(game.players[1].get_alerts{type = defines.alert_type.custom}) do "
+                            "for _, list in pairs(by_surface) do n = n + #list end end rcon.print(n)").strip()
+            return text.isdigit() and int(text) >= 1
+        t.wait_until(alerts, 8)
+        alert_count = game.run("local n = 0 for _, by_surface in pairs(game.players[1].get_alerts{type = defines.alert_type.custom}) do "
+                               "for _, list in pairs(by_surface) do n = n + #list end end rcon.print(n)").strip()
+        t.check("a conflict raises an alert in the alert bar", alert_count.isdigit() and int(alert_count) >= 1, alert_count)
+
+        state = game.call("gui_click", "lb-toggle")
+        t.check("button opens the frame", state["frame"] is True, state)
+        t.check("frame shows a resolve button per conflict", state["resolve_buttons"] == 2, state)
+
+        state = game.call("gui_overlay", True)
+        t.check("overlay checkbox turns the map boxes on", state["overlay"] is True, state)
+
+        game.call("gui_click", "lb-use-master", {"instance": 1, "element": "e_gui", "choice": "master"})
+        t.check("'Use master' is refused while the pole blocks it",
+                instance_conflicts(game) == 1, game.call("instance", 1))
+        t.check("the conflict stays on the frame after a refused master",
+                game.call("gui_state")["resolve_buttons"] == 2)
+
+        game.call("destroy_at", "small-electric-pole", CONFLICT_POS[0], CONFLICT_POS[1])
+        state = game.call("gui_click", "lb-use-master", {"instance": 1, "element": "e_gui", "choice": "master"})
+        t.check("'Use master' succeeds once the pole is gone", instance_conflicts(game) == 0,
+                game.call("instance", 1))
+        t.check("frame no longer shows that conflict", state["resolve_buttons"] == 0, state)
+
+        # A second, independent conflict, resolved with "Keep local".
+        game.call("place", "small-electric-pole", SECOND_POS[0], SECOND_POS[1], 0)
+        game.call("edit_definition", "gcell", {"op": "add", "element_id": "e_gui2", "name": "inserter",
+                                               "x": 12.5, "y": 4.5, "direction": 4, "settings": {}})
+        t.wait_until(lambda: instance_conflicts(game) == 1)
+        t.check("second conflict is recorded", instance_conflicts(game) == 1, game.call("instance", 1))
+        state = game.call("gui_click", "lb-keep-local", {"instance": 1, "element": "e_gui2", "choice": "local"})
+        t.check("'Keep local' clears the second conflict", instance_conflicts(game) == 0,
+                game.call("instance", 1))
+        t.check("frame shows no resolve buttons after 'Keep local'", state["resolve_buttons"] == 0, state)
+
+        # Merge: a third conflict, gone through side by side and applied.
+        game.call("place", "small-electric-pole", SECOND_POS[0] + 3, SECOND_POS[1], 0)
+        game.call("edit_definition", "gcell", {"op": "add", "element_id": "e_gui3", "name": "inserter",
+                                               "x": 15.5, "y": 4.5, "direction": 4, "settings": {}})
+        t.wait_until(lambda: instance_conflicts(game) == 1)
+        state = game.call("gui_click", "lb-merge-open", {"instance": 1})
+        merge_open = game.run("rcon.print(game.players[1].gui.screen['lb-merge'] and 1 or 0)").strip()
+        t.check("the merge dialog opens for a placement with conflicts", merge_open == "1", merge_open)
+        game.call("gui_click", "lb-merge-apply", {"instance": 1})
+        t.check("applying the merge resolves the conflict", instance_conflicts(game) == 0, game.call("instance", 1))
+        t.check("the merge dialog closes after applying",
+                game.run("rcon.print(game.players[1].gui.screen['lb-merge'] and 1 or 0)").strip() == "0")
+        # The quick buttons: keep everything as it is.
+        game.call("place", "small-electric-pole", SECOND_POS[0] + 6, SECOND_POS[1], 0)
+        game.call("edit_definition", "gcell", {"op": "add", "element_id": "e_gui4", "name": "inserter",
+                                               "x": 18.5, "y": 4.5, "direction": 4, "settings": {}})
+        t.wait_until(lambda: instance_conflicts(game) == 1)
+        game.call("gui_click", "lb-resolve-all-local", {"instance": 1, "choice": "local"})
+        t.check("'Keep all mine' resolves the conflicts", instance_conflicts(game) == 0, game.call("instance", 1))
+
+        # Showing a placement: the big window gives way to a small bar over the map, and Back reopens it.
+        game.call("gui_click", "lb-show", {"instance": 1})
+        bar = game.run("rcon.print(game.players[1].gui.screen['lb-return'] and 1 or 0)").strip()
+        controller = game.run("rcon.print(game.players[1].controller_type == defines.controllers.remote and 1 or 0)").strip()
+        t.check("showing a placement moves the view there and leaves a small bar",
+                bar == "1" and controller == "1" and game.call("gui_state")["frame"] is False, (bar, controller))
+        state = game.call("gui_click", "lb-back")
+        t.check("Back returns to the character and reopens the window", state["frame"] is True
+                and game.run("rcon.print(game.players[1].gui.screen['lb-return'] and 1 or 0)").strip() == "0", state)
+
+        # The designs tab finds designs by name and sorts them.
+        shown = game.call("design_view", "", "name")["open_buttons"]
+        none = game.call("design_view", "no such design", "name")["open_buttons"]
+        t.check("the search hides designs that do not match", shown > none, (shown, none))
+        game.call("design_view", "gcell", "placed")
+        t.check("a search by name finds the design", game.call("gui_state")["open_buttons"] >= 1)
+        game.call("design_view", "", "name")
+
+        state = game.call("gui_click", "lb-close")
+        t.check("close button hides the frame", state["frame"] is False, state)
+    finally:
+        rcon.close()
+        if not keep:
+            t.stop_server()
+            pt.subprocess.run(["taskkill", "/PID", pt.CLIENT_PID.read_text().strip(), "/F"], capture_output=True)
+
+    failed = [name for name, ok, _ in t.RESULTS if not ok]
+    print(f"\n{len(t.RESULTS) - len(failed)} passed, {len(failed)} failed")
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

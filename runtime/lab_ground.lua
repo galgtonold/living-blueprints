@@ -1,0 +1,138 @@
+local shared = require("runtime.lab_shared")
+local library, expand, SURFACE_NAME, SLOT_SPACING, SLOT_SIZE, MARGIN = shared.library, shared.expand, shared.SURFACE_NAME, shared.SLOT_SPACING, shared.SLOT_SIZE, shared.MARGIN
+local state_root, hide_from_surface_list = shared.state_root, shared.hide_from_surface_list
+
+local function surface()
+  local existing = game.surfaces[SURFACE_NAME]
+  if existing then
+    -- It is always day in the editing area, also on a surface made before that was set.
+    if not existing.always_day then
+      existing.always_day = true
+    end
+    hide_from_surface_list(existing)
+    return existing
+  end
+  local created = game.create_surface(SURFACE_NAME, {
+    default_enable_all_autoplace_controls = false,
+    autoplace_settings = {
+      entity = { treat_missing_as_default = false, settings = {} },
+      -- Only the editing floor is placed by map generation: no grass, water or anything else.
+      tile = { treat_missing_as_default = false,
+               settings = { ["lb-floor-1"] = {}, ["lb-floor-2"] = {} } },
+    },
+    property_expression_names = { lb_lab_floor = "1" },
+    water = "none",
+    seed = 1,
+  })
+  -- The editing area is a plain stage: no clouds drift over it.
+  pcall(function()
+    created.show_clouds = false
+    created.always_day = true
+  end)
+  hide_from_surface_list(created)
+  return created
+end
+
+-- Gives a slot buildable ground so entities can be placed on it. Only the area the
+-- definition needs is tiled, and only once per slot: in multiplayer every client has
+-- to replay this work, and a full slot on every open made clients fall behind.
+local function ensure_ground(lab_surface, origin, needed)
+  local root = state_root()
+  root.tiled = root.tiled or {}
+  local key = origin.x .. ":" .. origin.y
+  if root.tiled[key] and root.tiled[key] >= needed then
+    return
+  end
+  -- The radius is in chunks (32 tiles), not tiles; a tile radius would generate far too much.
+  -- Every chunk the player can see is tiled, not only the editing area, so no grass shows around it.
+  local reach = math.ceil(needed / 2 / 32) + 1
+  local centre_x = math.floor((origin.x + needed / 2) / 32)
+  local centre_y = math.floor((origin.y + needed / 2) / 32)
+  lab_surface.request_to_generate_chunks({ x = origin.x + needed / 2, y = origin.y + needed / 2 }, reach + 1)
+  lab_surface.force_generate_chunk_requests()
+  -- Map generation lays the editing floor by itself. A surface made before that (an older save) has
+  -- grass instead, and is tiled by hand.
+  local probe = lab_surface.get_tile(origin.x + math.floor(needed / 2), origin.y + math.floor(needed / 2))
+  if probe.name:sub(1, 8) == "lb-floor" then
+    root.tiled[key] = needed
+    return
+  end
+  local tiles = {}
+  for x = (centre_x - reach) * 32, (centre_x + reach + 1) * 32 - 1 do
+    for y = (centre_y - reach) * 32, (centre_y + reach + 1) * 32 - 1 do
+      -- The two lab tiles alternate like the checkerboard of the map editor's floor.
+      tiles[#tiles + 1] = { name = (x + y) % 2 == 0 and "lab-dark-1" or "lab-dark-2", position = { x = x, y = y } }
+    end
+  end
+  lab_surface.set_tiles(tiles)
+  root.tiled[key] = needed
+end
+
+-- A part's footprint must stay on the ground, so points are kept this far inside the outline's edges.
+local FOOTPRINT = 2
+
+-- True when a point (local to the slot origin) lies inside the outline, with room for its footprint.
+local function inside_outline(position)
+  return position.x >= -MARGIN + FOOTPRINT and position.y >= -MARGIN + FOOTPRINT
+    and position.x <= SLOT_SIZE + MARGIN - FOOTPRINT and position.y <= SLOT_SIZE + MARGIN - FOOTPRINT
+end
+
+-- True when any part of a definition's expanded elements lies outside the outline. Such a design
+-- cannot be laid out in the editing area, so it is refused rather than placed partly off the ground.
+local function beyond_outline(definition_id, definitions)
+  local ok, elements = pcall(expand.local_elements, definitions or library.read_all(), definition_id)
+  if not ok then
+    return false
+  end
+  for _, element_state in pairs(elements) do
+    if not inside_outline(element_state.position) then
+      return true
+    end
+  end
+  return false
+end
+
+local function slot_origin(definition_id)
+  local root = state_root()
+  if not root.slots[definition_id] then
+    root.slots[definition_id] = { x = root.next_slot * SLOT_SPACING, y = 0 }
+    root.next_slot = root.next_slot + 1
+  end
+  return root.slots[definition_id]
+end
+
+-- Empties a slot. What stands there was made from nothing (editing has unlimited items), so it is
+-- removed without a trace: nothing goes into the player's inventory or onto the ground.
+local function clear_area(lab_surface, origin)
+  -- The whole editing area is cleared, so nothing is left behind. Slots are 256 tiles apart, so no
+  -- other design's area is reached.
+  local reach = MARGIN
+  local area = {
+    left_top = { x = origin.x - reach, y = origin.y - reach },
+    right_bottom = { x = origin.x + SLOT_SIZE + reach, y = origin.y + SLOT_SIZE + reach },
+  }
+  for _, entity in pairs(lab_surface.find_entities(area)) do
+    if entity.valid and entity.type ~= "character" then
+      entity.destroy()
+    end
+  end
+  -- Tiles laid there (concrete, landfill...) go as well, or a discarded edit would leave them for the next one.
+  local floor = {}
+  for _, tile in pairs(lab_surface.find_tiles_filtered({ area = area })) do
+    local name = tile.name
+    if name:sub(1, 8) ~= "lb-floor" and name:sub(1, 8) ~= "lab-dark" then
+      floor[#floor + 1] = { name = (tile.position.x + tile.position.y) % 2 == 0 and "lb-floor-1" or "lb-floor-2",
+        position = tile.position }
+    end
+  end
+  if #floor > 0 then
+    lab_surface.set_tiles(floor)
+  end
+end
+
+shared.surface = surface
+shared.ensure_ground = ensure_ground
+shared.inside_outline = inside_outline
+shared.beyond_outline = beyond_outline
+shared.slot_origin = slot_origin
+shared.clear_area = clear_area

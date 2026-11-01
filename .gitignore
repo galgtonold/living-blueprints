@@ -1,0 +1,8 @@
+.itest/
+dist/
+__pycache__/
+*.pyc
+screenshots/
+tools/sandbox/mods/
+tools/sandbox/saves/
+*.zip

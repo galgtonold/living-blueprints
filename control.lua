@@ -1,0 +1,760 @@
+-- Entry point: wires Factorio events and console commands to the mod modules.
+local instances = require("runtime.instances")
+local sync = require("runtime.sync")
+local library = require("runtime.library")
+local map = require("runtime.map")
+local console = require("runtime.commands")
+local api = require("runtime.api")
+local gui = require("runtime.gui")
+local tool = require("runtime.tool")
+local lab = require("runtime.lab")
+local map_actions = require("runtime.map_actions")
+local alerts = require("runtime.alerts")
+local adopt = require("runtime.adopt")
+local infinity = require("runtime.infinity")
+local nesting = require("runtime.nesting")
+local expand = require("core.expand")
+
+-- Parts that cannot turn keep their direction in rotated placements (see core/expand.lua).
+expand.is_rotatable = function(name)
+  local ok, prototype = pcall(function()
+    return prototypes.entity[name]
+  end)
+  if ok and prototype then
+    return prototype.supports_direction ~= false
+  end
+  return true
+end
+
+-- Changes in the world (a building placed, mined or destroyed) queue the placements they touch for a
+-- check, so a conflict appears and goes away without anyone pressing Recheck.
+local function mark_changed(entity)
+  if not (entity and entity.valid) or entity.surface.name == lab.surface_name() then
+    return
+  end
+  local changed = storage.lb.changed
+  if not changed then
+    changed = {}
+    storage.lb.changed = changed
+  end
+  if #changed < 200 then
+    changed[#changed + 1] = { surface_index = entity.surface.index, x = entity.position.x, y = entity.position.y }
+  end
+end
+
+local RESOLVE_INTERVAL = 30
+local SYNC_INTERVAL = 3600
+
+local function ensure_storage()
+  storage.lb = storage.lb or {}
+  storage.lb.library = storage.lb.library or {}
+  storage.lb.instances = storage.lb.instances or {}
+  storage.lb.next_instance = storage.lb.next_instance or 1
+  storage.lb.pending = storage.lb.pending or {}
+  storage.lb.render = storage.lb.render or {}
+  -- The per-player window state that is read often, keyed by player index. Other per-player tables (pick and
+  -- bar requests, held items, overlay, ...) are created by the code that first writes them, and every reader
+  -- copes with one missing, as does a save made before the key existed.
+  for _, key in ipairs({ "top", "stack", "merge", "filter", "tabs", "panel", "design_view", "rate_unit", "picker",
+      "edit_stack", "unlinking", "renaming_meta" }) do
+    storage.lb[key] = storage.lb[key] or {}
+  end
+end
+
+-- Player-placed ghosts carry their tags on the entity; event.tags is only set for some builds.
+local function tags_of(entity, event_tags)
+  if event_tags then
+    return event_tags
+  end
+  local ok, tags = pcall(function()
+    return entity.tags
+  end)
+  return ok and tags or nil
+end
+
+local function track(entity, tags, tick, player_index, stack)
+  if storage.lb.suppress_tracking or not tags or not tags.lb_def then
+    return
+  end
+  if not (entity and entity.valid) then
+    return
+  end
+  -- Placements in the lab edit a design; everything else is a tracked placement.
+  if entity.surface.name == lab.surface_name() then
+    nesting.note_lab_placement(player_index, tags, entity, tick)
+    return
+  end
+  -- A copy of one part (copied from a placement) is not a new placement: only a copy of the whole
+  -- design is tracked, so the blueprint has to hold all of the design's own parts. The size comes
+  -- from the blueprint in the hand (the build events of ghosts do not carry it).
+  local count
+  if stack and stack.valid_for_read and stack.is_blueprint_setup() then
+    count = stack.get_blueprint_entity_count()
+  elseif player_index then
+    count = adopt.held_count(player_index, tick)
+  end
+  if count then
+    -- The part count the blueprint was made with; a blueprint saved before the design grew still
+    -- counts as a whole copy. Older blueprints without it use the design's current own parts.
+    local expected = tags.lb_total
+    if not expected then
+      expected = 0
+      local definition = library.read_all()[tags.lb_def]
+      for _ in pairs(definition and definition.elements or {}) do
+        expected = expected + 1
+      end
+    end
+    if count < expected then
+      return
+    end
+  end
+  instances.note_placement(tags.lb_def, tags.lb_el, entity, tick, player_index)
+end
+
+local function ensure_buttons()
+  for _, player in pairs(game.players) do
+    gui.add_button(player)
+  end
+end
+
+script.on_init(function()
+  ensure_storage()
+  ensure_buttons()
+end)
+script.on_configuration_changed(function()
+  ensure_storage()
+  ensure_buttons()
+end)
+
+script.on_event(defines.events.on_player_created, function(event)
+  gui.add_button(game.get_player(event.player_index))
+end)
+
+script.on_event(defines.events.on_player_joined_game, function(event)
+  local player = game.get_player(event.player_index)
+  if player then
+    lab.restore_force(player)
+    gui.add_button(player)
+    gui.on_join(player)
+    -- Boxes are drawn for the player straight away, not after the next refresh.
+    map.refresh()
+  end
+end)
+
+script.on_event(defines.events.on_gui_click, function(event)
+  local player = game.get_player(event.player_index)
+  if player and event.element and event.element.valid then
+    gui.click(player, event.element)
+  end
+end)
+
+script.on_event("lb-map-click", function(event)
+  local player = game.get_player(event.player_index)
+  if player and player.valid then
+    map_actions.click(player, event.cursor_position, gui.click)
+  end
+end)
+
+-- The shortcut bar entry and its hotkey open and close the window.
+local function toggle_window(player_index)
+  local player = game.get_player(player_index)
+  if player and player.valid then
+    gui.click(player, { name = "lb-toggle", tags = {}, valid = true })
+  end
+end
+
+script.on_event(defines.events.on_lua_shortcut, function(event)
+  if event.prototype_name == "lb-window" then
+    toggle_window(event.player_index)
+  end
+end)
+
+script.on_event("lb-focus-search", function(event)
+  local player = game.get_player(event.player_index)
+  if player then
+    gui.focus_search(player)
+  end
+end)
+
+script.on_event("lb-toggle-window", function(event)
+  toggle_window(event.player_index)
+end)
+
+script.on_event(defines.events.on_player_configured_blueprint, function(event)
+  local player = game.get_player(event.player_index)
+  if player and player.valid and library.take_native_settings(player) then
+    map.refresh()
+  end
+end)
+
+script.on_event(defines.events.on_gui_text_changed, function(event)
+  local player = game.get_player(event.player_index)
+  if player and event.element and event.element.valid and not infinity.changed(player, event.element) then
+    gui.meta_text_changed(player, event.element)
+  end
+end)
+
+script.on_event(defines.events.on_gui_switch_state_changed, function(event)
+  local player = game.get_player(event.player_index)
+  if not (player and event.element and event.element.valid) then
+    return
+  end
+  infinity.changed(player, event.element)
+end)
+
+-- In the editing area, marking something for deconstruction (Alt+D, or the planner) removes it at once:
+-- there is nobody to carry the order out, and nothing is mined into the inventory.
+script.on_event(defines.events.on_marked_for_deconstruction, function(event)
+  local entity = event.entity
+  if entity and entity.valid and entity.surface.name == lab.surface_name() then
+    entity.destroy()
+  end
+end)
+
+-- In the editing area, an upgrade (the upgrade planner) is carried out at once, in place: nobody is there to do it.
+script.on_event(defines.events.on_marked_for_upgrade, function(event)
+  local entity, target = event.entity, event.target
+  if not (entity and entity.valid and target and entity.surface.name == lab.surface_name()) then
+    return
+  end
+  local surface, position, force = entity.surface, entity.position, entity.force
+  local direction = event.direction or entity.direction
+  local ghost = entity.type == "entity-ghost"
+  local quality = entity.quality
+  local ok = pcall(function()
+    if ghost then
+      entity.destroy()
+      surface.create_entity({ name = "entity-ghost", ghost_name = target.name, position = position, direction = direction,
+        force = force, quality = quality, raise_built = true })
+    else
+      surface.create_entity({ name = target.name, position = position, direction = direction, force = force,
+        quality = quality, fast_replace = true, spill = false, raise_built = true })
+    end
+  end)
+  if not ok and entity.valid then
+    entity.cancel_upgrade(force)
+  end
+end)
+
+script.on_event(defines.events.on_gui_elem_changed, function(event)
+  local player = game.get_player(event.player_index)
+  if player and event.element and event.element.valid and not infinity.changed(player, event.element) then
+    gui.meta_icon_changed(player, event.element)
+  end
+end)
+
+script.on_event(defines.events.on_gui_confirmed, function(event)
+  local player = game.get_player(event.player_index)
+  if player and event.element and event.element.valid then
+    gui.confirmed(player, event.element)
+  end
+end)
+
+script.on_event(defines.events.on_player_selected_area, function(event)
+  if event.item ~= tool.ITEM then
+    return
+  end
+  local player = game.get_player(event.player_index)
+  if player then
+    tool.select(player, event.area)
+  end
+end)
+
+for _, selected in ipairs({ defines.events.on_player_alt_selected_area,
+    defines.events.on_player_reverse_selected_area }) do
+  script.on_event(selected, function(event)
+    if event.item ~= tool.ITEM then
+      return
+    end
+    local player = game.get_player(event.player_index)
+    if player then
+      tool.alt_select(player, event.area)
+    end
+  end)
+end
+
+-- A player who leaves mid-edit: their editing session ends, so the design is not left locked.
+-- Leaving the camera view by any means (the Escape or map keys included) removes its window.
+script.on_event(defines.events.on_player_controller_changed, function(event)
+  local player = game.get_player(event.player_index)
+  if player and player.controller_type ~= defines.controllers.remote then
+    local frame = player.gui.screen["lb-return"]
+    if frame then
+      frame.destroy()
+    end
+  end
+end)
+
+-- Before the player leaves, so their character and items are still there to be returned.
+script.on_event(defines.events.on_pre_player_left_game, function(event)
+  lab.abandon(event.player_index)
+end)
+
+-- Escape closes the mod's windows, as it does for vanilla windows.
+local CLOSABLE = { ["lb-frame"] = true, ["lb-capture"] = true, ["lb-panel"] = true,
+  ["lb-confirm"] = true, ["lb-merge"] = true,
+  ["lb-picker"] = true, ["lb-repeat"] = true, ["lb-exchange-window"] = true, ["lb-tree-window"] = true }
+-- Which game control was pressed this tick. Opening the blueprint library (B) or the inventory (E) closes
+-- the editing panel as far as the game is concerned, exactly as Escape does; the key tells them apart.
+for key, control in pairs({ library = "toggle-blueprint-library", inventory = "open-character-gui" }) do
+  script.on_event("lb-key-" .. key, function(event)
+    storage.lb.last_key = storage.lb.last_key or {}
+    storage.lb.last_key[event.player_index] = { key = key, tick = event.tick }
+    -- E in the editing area is for the item picker; what the game itself does with the key is sorted out next tick.
+    if key == "inventory" then
+      local player = game.get_player(event.player_index)
+      if player and lab.open_for(player) then
+        storage.lb.pick_request = storage.lb.pick_request or {}
+        storage.lb.pick_request[event.player_index] = event.tick
+      end
+    end
+  end)
+end
+
+-- A quick bar button pressed in the editing area: the game takes the item from the inventory, which is empty here,
+-- so the item of the slot is put in the hand as a ghost (placed, it is built at once like everything made here).
+for number = 1, 10 do
+  for _, suffix in ipairs({ "", "-secondary" }) do
+    script.on_event("lb-bar-" .. number .. suffix, function(event)
+      local player = game.get_player(event.player_index)
+      if player and lab.open_for(player) then
+        storage.lb.bar_request = storage.lb.bar_request or {}
+        storage.lb.bar_request[event.player_index] = { tick = event.tick, slot = number }
+      end
+    end)
+  end
+end
+
+local function opened_by_other_window(player_index, tick)
+  local last = storage.lb.last_key and storage.lb.last_key[player_index]
+  if last ~= nil and math.abs(tick - last.tick) <= 1 then
+    return last.key
+  end
+  return nil
+end
+
+-- Decides what closed the editing panel: Escape discards, another window just takes over for a while.
+script.on_event(defines.events.on_tick, function(event)
+  local bar = storage.lb and storage.lb.bar_request
+  if bar and next(bar) then
+    for player_index, request in pairs(bar) do
+      if event.tick > request.tick then
+        bar[player_index] = nil
+        local player = game.get_player(player_index)
+        if player and player.valid and lab.open_for(player) then
+          gui.hotbar_pressed(player, request.slot)
+        end
+      end
+    end
+  end
+  -- E in the editing area: the item picker opens, or closes if the key closed it; the character's inventory, which
+  -- the game may have opened for the same key, never stays.
+  local requests = storage.lb and storage.lb.pick_request
+  if requests and next(requests) then
+    for player_index, tick in pairs(requests) do
+      if event.tick > tick then
+        requests[player_index] = nil
+        local player = game.get_player(player_index)
+        if player and player.valid and lab.open_for(player) then
+          local closed = storage.lb.picker_closed and storage.lb.picker_closed[player_index]
+          if closed and closed >= tick - 1 then
+            -- The key closed an open picker: that is all it was for.
+            if player.gui.screen["lb-banner"] then
+              player.opened = player.gui.screen["lb-banner"]
+            end
+          else
+            gui.open_picker(player)
+          end
+        end
+      end
+    end
+  end
+  local pending = storage.lb and storage.lb.pending_escape
+  if not (pending and next(pending)) then
+    return
+  end
+  for player_index, tick in pairs(pending) do
+    if event.tick > tick then
+      pending[player_index] = nil
+      local player = game.get_player(player_index)
+      if player and player.valid and lab.open_for(player) then
+        local other = opened_by_other_window(player_index, tick)
+        if other == "inventory" then
+          -- E: handled by the picker request (see above).
+        elseif not other and player.opened == nil then
+          gui.click(player, { name = "lb-discard", tags = {}, valid = true })
+          if player.gui.screen["lb-banner"] and player.opened == nil then
+            player.opened = player.gui.screen["lb-banner"]
+          end
+        end
+      end
+    end
+  end
+end)
+
+script.on_event(defines.events.on_gui_closed, function(event)
+  local element = event.element
+  if event.entity and event.entity.valid and event.entity.name == "infinity-chest" then
+    infinity.close(game.get_player(event.player_index))
+  end
+  local top = storage.lb.top and storage.lb.top[event.player_index]
+  local lab_player = game.get_player(event.player_index)
+  -- A game window (library, inventory) the player opened over the editing panel has closed: the panel
+  -- takes Escape again.
+  if lab_player and not (element and element.valid) and lab.open_for(lab_player) and lab_player.opened == nil
+      and storage.lb.switching ~= event.player_index and lab_player.gui.screen["lb-banner"] then
+    lab_player.opened = lab_player.gui.screen["lb-banner"]
+    return
+  end
+  if element and element.valid and element.name == "lb-picker" then
+    storage.lb.picker_closed = storage.lb.picker_closed or {}
+    storage.lb.picker_closed[event.player_index] = event.tick
+    element.destroy()
+    if lab_player and lab.open_for(lab_player) and lab_player.gui.screen["lb-banner"] then
+      lab_player.opened = lab_player.gui.screen["lb-banner"]
+    end
+    return
+  end
+  if element and element.valid and element.name == "lb-banner" then
+    -- Closed by Escape, or because the game opened another window over it (the library, the inventory, a
+    -- machine's own window). Which one is only known a moment later, so it is decided on the next tick.
+    local player = game.get_player(event.player_index)
+    if player and storage.lb.switching ~= event.player_index and lab.open_for(player) then
+      storage.lb.pending_escape = storage.lb.pending_escape or {}
+      storage.lb.pending_escape[event.player_index] = event.tick
+    end
+    return
+  end
+  if element and element.valid and CLOSABLE[element.name] and top == element.name then
+    if element.name == "lb-merge" and storage.lb.merge then
+      storage.lb.merge[event.player_index] = nil
+    end
+    element.destroy()
+    storage.lb.top[event.player_index] = nil
+    -- Escape goes back to the window this one was opened over, but only when nothing else has
+    -- taken focus: a chest or another GUI the player just opened keeps it.
+    local player = game.get_player(event.player_index)
+    if player and player.opened == nil then
+      gui.restore_under(player)
+    end
+  end
+end)
+
+-- Remembers where the player dragged the main window, so a rebuild keeps it there.
+script.on_event(defines.events.on_gui_location_changed, function(event)
+  if event.element and event.element.valid and event.element.name == "lb-frame" then
+    storage.lb.placed = storage.lb.placed or {}
+    storage.lb.placed[event.player_index] = event.element.location
+  end
+end)
+
+script.on_event(defines.events.on_gui_selection_state_changed, function(event)
+  local player = game.get_player(event.player_index)
+  if player and event.element and event.element.valid and event.element.name == "lb-design-sort" then
+    storage.lb.design_view = storage.lb.design_view or {}
+    storage.lb.design_view[event.player_index] = storage.lb.design_view[event.player_index] or {}
+    storage.lb.design_view[event.player_index].sort = ({ "name", "placed", "size" })[event.element.selected_index]
+    gui.build(player)
+  end
+end)
+
+script.on_event(defines.events.on_gui_selected_tab_changed, function(event)
+  if event.element and event.element.valid and event.element.name == "lb-tabs" then
+    storage.lb.tabs = storage.lb.tabs or {}
+    storage.lb.tabs[event.player_index] = event.element.selected_tab_index
+  end
+end)
+
+script.on_event(defines.events.on_gui_checked_state_changed, function(event)
+  local element = event.element
+  if not (element and element.valid) then
+    return
+  end
+  if element.name == "lb-overlay" then
+    gui.set_overlay(game.get_player(event.player_index), element.state)
+  elseif element.name:sub(1, 8) == "lb-meta-" then
+    gui.meta_state_changed(game.get_player(event.player_index), element)
+  end
+end)
+
+-- A window opened over the editing panel (a machine's or a chest's own window, say) closes the panel as
+-- far as the game is concerned. It is noted here, so that is not taken for Escape.
+script.on_event(defines.events.on_gui_opened, function(event)
+  local player = game.get_player(event.player_index)
+  if player and event.entity and event.entity.valid and event.entity.name == "infinity-chest" then
+    infinity.open(player, event.entity)
+  end
+  if player and lab.open_for(player) then
+    storage.lb.last_key = storage.lb.last_key or {}
+    if event.gui_type == defines.gui_type.controller then
+      storage.lb.last_key[event.player_index] = { key = "inventory", tick = event.tick }
+    elseif not (event.element and event.element.valid and event.element.name:sub(1, 3) == "lb-") then
+      storage.lb.last_key[event.player_index] = { key = "window", tick = event.tick }
+    end
+  end
+end)
+
+script.on_event(defines.events.on_pre_build, function(event)
+  adopt.begin(event)
+  -- Buildings made directly (drills and pumps need ore or water) raise no build event; they join the group.
+  for _, entity in ipairs(lab.pre_build(event)) do
+    adopt.note({ player_index = event.player_index, entity = entity, tick = event.tick })
+  end
+end)
+
+script.on_event(defines.events.on_built_entity, function(event)
+  track(event.entity, tags_of(event.entity, event.tags), event.tick, event.player_index, event.stack)
+  adopt.note(event)
+  mark_changed(event.entity)
+  -- Editing has unlimited items: what a build used is given back.
+  if event.entity and event.entity.valid and event.entity.surface.name == lab.surface_name() then
+    lab.apply_pasted(event.entity, event.tick)
+    if event.entity.type == "entity-ghost" or event.entity.type == "tile-ghost" then
+      -- Made real at once; what the pasted blueprint said about the part is applied to the building.
+      lab.apply_pasted(lab.realise(event.player_index, event.entity), event.tick)
+    else
+      lab.refill(event.player_index, event.entity)
+    end
+  end
+end)
+
+script.on_event(defines.events.on_robot_built_entity, function(event)
+  track(event.entity, tags_of(event.entity, event.tags), event.tick)
+  mark_changed(event.entity)
+end)
+
+script.on_event(defines.events.script_raised_built, function(event)
+  track(event.entity, tags_of(event.entity), event.tick)
+  mark_changed(event.entity)
+end)
+
+for _, removed in ipairs({ defines.events.on_player_mined_entity, defines.events.on_robot_mined_entity,
+    defines.events.on_entity_died, defines.events.script_raised_destroy }) do
+  script.on_event(removed, function(event)
+    mark_changed(event.entity)
+  end)
+end
+
+-- A turn, a flip or pasted settings change a building without building or removing it; the placement it
+-- belongs to is checked soon after, like for a build.
+for _, event_name in ipairs({ "on_player_rotated_entity", "on_player_flipped_entity", "on_entity_settings_pasted" }) do
+  if defines.events[event_name] then
+    script.on_event(defines.events[event_name], function(event)
+      mark_changed(event.entity or event.destination)
+    end)
+  end
+end
+
+-- Groups recent placements into instances once their entities are all reported.
+script.on_nth_tick(RESOLVE_INTERVAL, function()
+  library.update_blueprints()
+  -- Alerts fade after a few seconds, so those that still hold are raised again.
+  if game.tick % (RESOLVE_INTERVAL * 2) == 0 then
+    alerts.refresh()
+  end
+  -- The panel lists the children waiting to be added; it is drawn again when that list changed.
+  for _, player in pairs(game.connected_players) do
+    if lab.open_for(player) then
+      lab.prune_links(player)
+    end
+    if lab.take_dirty(player.index) then
+      gui.build_banner(player)
+    end
+  end
+  -- Placements touched by recent changes are queued for the sweep, which checks them a few at a time.
+  local changed = storage.lb.changed
+  if changed and #changed > 0 then
+    storage.lb.changed = nil
+    local definitions = library.read_all()
+    local queue = storage.lb.sweep or {}
+    local queued = {}
+    for _, id in ipairs(queue) do
+      queued[id] = true
+    end
+    for _, instance in ipairs(instances.sorted()) do
+      if not queued[instance.id] then
+        local left, top, right, bottom = map.box_for(definitions, instance)
+        for _, spot in ipairs(left and changed or {}) do
+          if spot.surface_index == instance.surface_index and spot.x >= left - 1 and spot.x <= right + 1
+            and spot.y >= top - 1 and spot.y <= bottom + 1 then
+            queue[#queue + 1] = instance.id
+            break
+          end
+        end
+      end
+    end
+    storage.lb.sweep = queue
+  end
+  -- The orange box around an editing area follows what is placed in it. Kept in this handler, since
+  -- Factorio keeps one handler per interval.
+  lab.update_outlines()
+  if #instances.resolve_pending() > 0 then
+    map.refresh()
+  end
+  if adopt.resolve(game.tick) > 0 then
+    map.refresh()
+  end
+  local outcomes = nesting.resolve_lab_placements()
+  if #outcomes > 0 then
+    map.refresh()
+    -- Refresh the editing banner, so its count of waiting child designs is current.
+    for _, outcome in ipairs(outcomes) do
+      local player = outcome.player_index and game.get_player(outcome.player_index)
+      if player then
+        gui.build_banner(player)
+      end
+    end
+  end
+end)
+
+-- The quick actions over the map follow the picked placements as the camera moves.
+script.on_nth_tick(10, function()
+  map_actions.refresh()
+  -- Item plans made in the editing area (modules, items for a chest) are carried out at once.
+  if storage.lb.lab and next(storage.lb.lab.open) then
+    lab.fulfil_requests()
+  end
+end)
+
+-- Periodic sweep picks up local changes made in the world.
+-- The periodic sweep queues every placement, then works through a few per step, so a
+-- large base never does all its work in one tick.
+local SWEEP_STEP = 6
+local PER_STEP = 2
+
+script.on_nth_tick(SYNC_INTERVAL, function()
+  -- An unfinished sweep is kept; a new one starts only when the last has finished.
+  if storage.lb.sweep and #storage.lb.sweep > 0 then
+    return
+  end
+  local queue = {}
+  for _, instance in ipairs(instances.sorted()) do
+    queue[#queue + 1] = instance.id
+  end
+  storage.lb.sweep = queue
+end)
+
+-- Checks one placement. Protected: one bad placement must not stop a sweep for everyone, so a failure is
+-- logged and the plan is nil.
+local function check_placement(id, definitions, what)
+  local ok, plan = pcall(sync.instance, id, definitions)
+  if not ok then
+    log("linked-blueprints: " .. what .. " failed for " .. id .. ": " .. tostring(plan))
+    return nil
+  end
+  return plan
+end
+
+-- A replacement waiting for its old part to be removed is checked every second, not left
+-- until the periodic sweep, so the new part follows as soon as the old one is gone.
+script.on_nth_tick(60, function()
+  -- The rates in the editing panel follow what is built in the editing area.
+  for _, player in pairs(game.connected_players) do
+    if lab.open_for(player) then
+      gui.update_rates(player)
+    end
+  end
+  local definitions = nil
+  local changed = false
+  for _, instance in ipairs(instances.sorted()) do
+    if instance.pending and next(instance.pending) ~= nil then
+      definitions = definitions or library.read_all()
+      local plan = check_placement(instance.id, definitions, "replacement check")
+      if plan and #plan.actions > 0 then
+        changed = true
+      end
+    end
+  end
+  -- Boxes are redrawn only when a part was actually placed or removed, not every second.
+  if changed then
+    map.refresh()
+    gui.refresh_open()
+  end
+end)
+
+-- A placement that shows conflicts is looked at again every few seconds: a conflict often settles by itself
+-- (a part moved into a sub-design, a removal that has happened), and it should not wait for the full sweep.
+script.on_nth_tick(300, function()
+  local definitions = nil
+  local changed = false
+  for _, instance in ipairs(instances.sorted()) do
+    if #instance.conflicts > 0 then
+      definitions = definitions or library.read_all()
+      local before = #instance.conflicts
+      local plan = check_placement(instance.id, definitions, "conflict re-check")
+      if plan and (#plan.actions > 0 or #instance.conflicts ~= before) then
+        changed = true
+      end
+    end
+  end
+  if changed then
+    map.refresh()
+    gui.refresh_open()
+  end
+end)
+
+-- What the map and the windows show about a placement: its conflicts and waiting parts.
+local function shown_state(id)
+  local instance = instances.get(id)
+  if not instance then
+    return ""
+  end
+  local waiting = 0
+  for _ in pairs(instance.pending or {}) do
+    waiting = waiting + 1
+  end
+  return #instance.conflicts .. "/" .. waiting
+end
+
+script.on_nth_tick(SWEEP_STEP, function()
+  local queue = storage.lb.sweep
+  if not queue or #queue == 0 then
+    return
+  end
+  local definitions = library.read_all()
+  for _ = 1, PER_STEP do
+    local id = table.remove(queue, 1)
+    if not id then
+      break
+    end
+    local before = shown_state(id)
+    local checked = instances.get(id)
+    if checked then
+      checked.checked_tick = game.tick
+    end
+    local result = check_placement(id, definitions, "sweep")
+    if (result and #result.actions > 0) or shown_state(id) ~= before then
+      storage.lb.sweep_changed = true
+    end
+  end
+  if #queue == 0 then
+    -- The map is redrawn only when the sweep changed something it shows; an unchanged base
+    -- costs nothing here.
+    if storage.lb.sweep_changed then
+      storage.lb.sweep_changed = false
+      map.refresh()
+      gui.refresh_open()
+    end
+  end
+end)
+
+-- The test interface is only registered when the test-only harness mod is present; every
+-- test run loads it, and a player's game never does.
+-- The interface carries the help pages for Informatron (it ignores a mod without them, and the interface costs
+-- nothing when Informatron is not there); in a test run it carries the test functions as well.
+local interface = require("runtime.docs").interface()
+if script.active_mods["lb-screenshot-probe"] then
+  for name, handler in pairs(api) do
+    interface[name] = handler
+  end
+end
+remote.add_interface("linked-blueprints", interface)
+
+for _, name in ipairs(console.names()) do
+  commands.add_command(name, "linked-blueprints command", function(command)
+    local player = game.get_player(command.player_index)
+    if player then
+      console.dispatch(name, player, command.parameter)
+    end
+  end)
+end

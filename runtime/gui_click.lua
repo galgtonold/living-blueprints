@@ -1,0 +1,651 @@
+local shared = require("runtime.gui_shared")
+local instances, library, commands, lab, map, nesting = shared.instances, shared.library, shared.commands, shared.lab, shared.map, shared.nesting
+local sync, wire, exchange, gui, counted, flash = shared.sync, shared.wire, shared.exchange, shared.gui, shared.counted, shared.flash
+local delete_blocker, name_taken, PICKER, MERGE, TOGGLE, FRAME = shared.delete_blocker, shared.name_taken, shared.PICKER, shared.MERGE, shared.TOGGLE, shared.FRAME
+local BANNER, CAPTURE, PANEL, CONFIRM, RETURN = shared.BANNER, shared.CAPTURE, shared.PANEL, shared.CONFIRM, shared.RETURN
+local entity_caption, say, destroy, find_named, plain, ask = shared.entity_caption, shared.say, shared.destroy, shared.find_named, shared.plain, shared.ask
+local EXCHANGE, REPEAT, ghost_in_hand, look_at, text_in = shared.EXCHANGE, shared.REPEAT, shared.ghost_in_hand, shared.look_at, shared.text_in
+local resume_parent, commit_edit, edit_child, resolve_all, say_resolved, stop_tracking = shared.resume_parent, shared.commit_edit, shared.edit_child, shared.resolve_all, shared.say_resolved, shared.stop_tracking
+local open_for_editing, next_design_name = shared.open_for_editing, shared.next_design_name
+
+-- Closes one of the stacked windows. When it was the one Escape would close, Escape goes back to the window
+-- beneath it; a merge window also ends its session.
+local function close_window(player, window)
+  local was_top = storage.lb.top and storage.lb.top[player.index] == window
+  destroy(player, window)
+  if window == MERGE and storage.lb.merge then
+    storage.lb.merge[player.index] = nil
+  end
+  if was_top then
+    storage.lb.top[player.index] = nil
+    gui.restore_under(player)
+  end
+end
+
+-- What each button does, by its name; buttons that share a name prefix (one per item, setup...) are listed by prefix.
+local HANDLERS = {}
+local PREFIX_HANDLERS = {}
+
+local function on_toggle(player, element, tags, name)
+  if player.gui.screen[FRAME] then
+    -- Closes the way the Close button does: the filter ends, and Escape goes back to what was beneath.
+    local was_top = storage.lb.top and storage.lb.top[player.index] == FRAME
+    destroy(player, FRAME)
+    if storage.lb.filter then
+      storage.lb.filter[player.index] = nil
+    end
+    if was_top then
+      storage.lb.top[player.index] = nil
+      gui.restore_under(player)
+    end
+  else
+    gui.build(player)
+  end
+end
+HANDLERS[TOGGLE] = on_toggle
+
+local function on_close(player, element, tags, name)
+  local window = tags.window or FRAME
+  close_window(player, window)
+  -- Closing the main window ends a filtered view, so it does not carry over to the next opening.
+  if window == FRAME and storage.lb.filter then
+    storage.lb.filter[player.index] = nil
+  end
+end
+HANDLERS["lb-close"] = on_close
+HANDLERS["lb-close-window"] = on_close
+
+local function on_search_toggle(player, element, tags, name)
+  local frame = element.parent
+  while frame and frame.parent ~= player.gui.screen do
+    frame = frame.parent
+  end
+  if frame then
+    shared.open_search(frame, tags.field)
+  end
+end
+HANDLERS["lb-search-toggle"] = on_search_toggle
+
+local function on_close_panel(player, element, tags, name)
+  close_window(player, PANEL)
+end
+HANDLERS["lb-close-panel"] = on_close_panel
+
+local function on_confirm_no(player, element, tags, name)
+  destroy(player, CONFIRM)
+  gui.restore_under(player)
+end
+HANDLERS["lb-confirm-no"] = on_confirm_no
+
+local function on_resolve_all_master(player, element, tags, name)
+  local done, total, failure = resolve_all(player, tags.instance, tags.choice)
+  map.refresh()
+  say_resolved(player, done, total, failure)
+  if player.gui.screen[FRAME] then
+    gui.build(player)
+  end
+  gui.refresh_panel(player)
+end
+HANDLERS["lb-resolve-all-master"] = on_resolve_all_master
+HANDLERS["lb-resolve-all-local"] = on_resolve_all_master
+
+local function on_merge_open(player, element, tags, name)
+  if storage.lb.merge then
+    storage.lb.merge[player.index] = nil
+  end
+  gui.build_merge(player, tags.instance)
+end
+HANDLERS["lb-merge-open"] = on_merge_open
+
+local function on_merge_all_master(player, element, tags, name)
+  local session = storage.lb.merge and storage.lb.merge[player.index]
+  if session then
+    session.choices = {}
+    local instance = instances.get(session.instance)
+    for _, item in ipairs(instance and instance.conflicts or {}) do
+      if item.element_id then
+        session.choices[item.element_id] = (tags.choice == "master" and item.code ~= "blocked") and "master" or "local"
+      end
+    end
+    gui.build_merge(player, session.instance)
+  end
+end
+HANDLERS["lb-merge-all-master"] = on_merge_all_master
+HANDLERS["lb-merge-all-local"] = on_merge_all_master
+
+local function on_merge_pick(player, element, tags, name)
+  local session = storage.lb.merge and storage.lb.merge[player.index]
+  if session then
+    session.choices[tags.element] = element.switch_state == "left" and "master" or "local"
+    gui.build_merge(player, session.instance)
+  end
+end
+HANDLERS["lb-merge-pick"] = on_merge_pick
+
+local function on_merge_cancel(player, element, tags, name)
+  close_window(player, MERGE)
+end
+HANDLERS["lb-merge-cancel"] = on_merge_cancel
+
+local function on_merge_apply(player, element, tags, name)
+  local session = storage.lb.merge and storage.lb.merge[player.index]
+  local done = 0
+  if session then
+    for element_id, choice in pairs(session.choices) do
+      if commands.resolve_element(session.instance, element_id, choice).ok then
+        done = done + 1
+      end
+    end
+  end
+  close_window(player, MERGE)
+  map.refresh()
+  say(player, "msg-resolved-many", done)
+  if player.gui.screen[FRAME] then
+    gui.build(player)
+  end
+  gui.refresh_panel(player)
+end
+HANDLERS["lb-merge-apply"] = on_merge_apply
+
+local function on_keep_local(player, element, tags, name)
+  local choice = tags.choice
+  local result = commands.resolve_element(tags.instance, tags.element, choice)
+  map.refresh()
+  if result.ok then
+    say(player, result.pending and "msg-rebuilding" or "msg-resolved")
+  elseif result.blocker then
+    say(player, "msg-blocked", entity_caption(result.blocker))
+  else
+    say(player, result.key)
+  end
+  -- Rebuild only the windows that are open; a decision never opens a new one.
+  if player.gui.screen[FRAME] then
+    gui.build(player)
+  end
+  gui.refresh_panel(player)
+end
+HANDLERS["lb-keep-local"] = on_keep_local
+HANDLERS["lb-use-master"] = on_keep_local
+
+local function on_show_placements(player, element, tags, name)
+  storage.lb.tabs = storage.lb.tabs or {}
+  storage.lb.tabs[player.index] = 2
+  storage.lb.filter = storage.lb.filter or {}
+  storage.lb.filter[player.index] = tags.definition
+  gui.build(player)
+end
+HANDLERS["lb-show-placements"] = on_show_placements
+
+local function on_clear_filter(player, element, tags, name)
+  if storage.lb.filter then
+    storage.lb.filter[player.index] = nil
+  end
+  gui.build(player)
+end
+HANDLERS["lb-clear-filter"] = on_clear_filter
+
+local function on_open_picker(player, element, tags, name)
+  gui.open_picker(player)
+end
+HANDLERS["lb-open-picker"] = on_open_picker
+
+local function on_wire(player, element, tags, name)
+  local report = wire.run(player)
+  if report.inputs + report.outputs + report.fluid_inputs + report.fluid_outputs == 0 and #report.skipped == 0 then
+    say(player, "msg-wired-nothing")
+  else
+    say(player, "msg-wired", report.inputs, report.outputs, report.fluid_inputs + report.fluid_outputs,
+      #report.items > 0 and table.concat(report.items, ", ") or "-")
+  end
+  for _, reason in ipairs(report.skipped) do
+    say(player, "msg-text", reason)
+  end
+end
+HANDLERS["lb-wire"] = on_wire
+
+local function on_exchange(player, element, tags, name)
+  gui.build_exchange(player, nil)
+end
+HANDLERS["lb-exchange"] = on_exchange
+
+local function on_export(player, element, tags, name)
+  gui.build_exchange(player, tags.definition)
+end
+HANDLERS["lb-export"] = on_export
+
+local function on_exchange_close(player, element, tags, name)
+  close_window(player, EXCHANGE)
+end
+HANDLERS["lb-exchange-close"] = on_exchange_close
+
+local function on_give_book(player, element, tags, name)
+  local ids = {}
+  if tags.single then
+    ids[1] = tags.single
+  else
+    for id in pairs(library.read_all()) do
+      ids[#ids + 1] = id
+    end
+  end
+  local count = exchange.give_book(player, ids)
+  if count > 0 then
+    say(player, "msg-book-given", count)
+  else
+    say(player, "msg-hand-full")
+  end
+end
+HANDLERS["lb-give-book"] = on_give_book
+
+local function on_import_apply(player, element, tags, name)
+  local frame = player.gui.screen[EXCHANGE]
+  local created, reason = exchange.import(text_in(frame, "lb-import-text"))
+  if created then
+    destroy(player, EXCHANGE)
+    say(player, "msg-imported", #created)
+    map.refresh()
+    gui.build(player)
+  else
+    say(player, reason)
+  end
+end
+HANDLERS["lb-import-apply"] = on_import_apply
+
+local function on_duplicate(player, element, tags, name)
+  local id = library.duplicate(tags.definition)
+  if id then
+    say(player, "msg-duplicated", library.read(id).name)
+    gui.build(player)
+  end
+end
+HANDLERS["lb-duplicate"] = on_duplicate
+
+local function on_tree(player, element, tags, name)
+  gui.build_tree(player, tags.definition)
+end
+HANDLERS["lb-tree"] = on_tree
+
+local function on_child_repeat(player, element, tags, name)
+  gui.build_repeat(player, tags.definition)
+end
+HANDLERS["lb-child-repeat"] = on_child_repeat
+
+local function on_repeat_cancel(player, element, tags, name)
+  close_window(player, REPEAT)
+end
+HANDLERS["lb-repeat-cancel"] = on_repeat_cancel
+
+local function on_repeat_apply(player, element, tags, name)
+  local frame = player.gui.screen[REPEAT]
+  local count = tonumber(text_in(frame, "lb-repeat-count")) or 1
+  local gap = tonumber(text_in(frame, "lb-repeat-gap")) or 0
+  local dropdown = frame and find_named(frame, "lb-repeat-direction")[1]
+  local direction = lab.REPEAT_DIRECTIONS[dropdown and dropdown.selected_index or 1]
+  destroy(player, REPEAT)
+  local added = lab.repeat_child(player, tags.definition, math.min(count, 500), direction, gap)
+  local wanted = math.max(0, count - 1)
+  if added < wanted then
+    say(player, "msg-repeat-some", added, wanted)
+  else
+    say(player, "msg-repeat-done", added)
+  end
+  gui.build_banner(player)
+end
+HANDLERS["lb-repeat-apply"] = on_repeat_apply
+
+local function on_open_def(player, element, tags, name)
+  -- A design opened by itself starts a new line of editing; no parent waits for it.
+  storage.lb.edit_stack = storage.lb.edit_stack or {}
+  storage.lb.edit_stack[player.index] = nil
+  open_for_editing(player, tags.definition)
+end
+HANDLERS["lb-open-def"] = on_open_def
+
+local function on_give(player, element, tags, name)
+  commands.dispatch("lb-give", player, tags.definition)
+end
+HANDLERS["lb-give"] = on_give
+
+local function on_get_tool(player, element, tags, name)
+  -- No hand (a dead or spectating player) means nothing can be given.
+  local hand = player.cursor_stack
+  if not hand then
+    return say(player, "msg-hand-full")
+  end
+  player.clear_cursor()
+  -- If the hand cannot be emptied, keep what is in it rather than overwrite it.
+  if hand.valid_for_read then
+    say(player, "msg-hand-full")
+    return
+  end
+  player.cursor_stack.set_stack({ name = "lb-selection-tool", count = 1 })
+end
+HANDLERS["lb-get-tool"] = on_get_tool
+
+local function on_delete(player, element, tags, name)
+  local id = tags.definition
+  local design = library.read(id)
+  if not design then
+    return
+  end
+  local blocked_key, blocked_arg = delete_blocker(id, library.read_all())
+  if blocked_key then
+    return say(player, blocked_key, blocked_arg)
+  end
+  ask(player, { "lb.delete-question", design.name }, "delete", { definition = id }, "lb.delete", "lb.keep-it")
+end
+HANDLERS["lb-delete"] = on_delete
+
+local function on_do_delete(player, element, tags, name)
+  -- Checked again at confirmation: placements or containing designs may have appeared since.
+  local id = tags.definition
+  local blocked_key, blocked_arg = delete_blocker(id)
+  if blocked_key then
+    return say(player, blocked_key, blocked_arg)
+  end
+  library.remove(id)
+  map.refresh()
+  gui.build(player)
+end
+HANDLERS["lb-do-delete"] = on_do_delete
+
+local function on_unlink(player, element, tags, name)
+  storage.lb.unlinking = storage.lb.unlinking or {}
+  storage.lb.unlinking[player.index] = { parent = tags.parent, link = tags.link }
+  gui.build(player)
+end
+HANDLERS["lb-unlink"] = on_unlink
+
+local function on_cancel_unlink(player, element, tags, name)
+  if storage.lb.unlinking then
+    storage.lb.unlinking[player.index] = nil
+  end
+  gui.build(player)
+end
+HANDLERS["lb-cancel-unlink"] = on_cancel_unlink
+
+local function on_do_unlink(player, element, tags, name)
+  if storage.lb.unlinking then
+    storage.lb.unlinking[player.index] = nil
+  end
+  local summary, err = nesting.unlink(tags.parent, tags.link)
+  if summary then
+    map.refresh()
+    say(player, "msg-unlinked")
+  else
+    say(player, "msg-text", err)
+  end
+  gui.build(player)
+end
+HANDLERS["lb-do-unlink"] = on_do_unlink
+
+local function on_meta_name_edit(player, element, tags, name)
+  storage.lb.renaming_meta = storage.lb.renaming_meta or {}
+  storage.lb.renaming_meta[player.index] = true
+  gui.build_banner(player)
+end
+HANDLERS["lb-meta-name-edit"] = on_meta_name_edit
+
+local function on_meta_name_ok(player, element, tags, name)
+  if storage.lb.renaming_meta then
+    storage.lb.renaming_meta[player.index] = nil
+  end
+  gui.build_banner(player)
+end
+HANDLERS["lb-meta-name-ok"] = on_meta_name_ok
+
+local function on_child_detach(player, element, tags, name)
+  lab.detach_link(player, tags.link, tags.pending)
+  gui.build_banner(player)
+end
+HANDLERS["lb-child-detach"] = on_child_detach
+
+local function on_new_design(player, element, tags, name)
+  local id = library.next_id()
+  library.create(id, next_design_name())
+  if not open_for_editing(player, id) then
+    library.remove(id)
+  end
+end
+HANDLERS["lb-new-design"] = on_new_design
+
+local function on_child_unlink(player, element, tags, name)
+  lab.remove_saved_link(player, tags.link)
+  gui.build_banner(player)
+end
+HANDLERS["lb-child-unlink"] = on_child_unlink
+
+local function on_child_edit(player, element, tags, name)
+  if lab.has_changes(player) then
+    -- Save and edit is the main choice; the changes can also be thrown away, or the edit carried on.
+    ask(player, { "lb.edit-child-question" }, "editchildsave", { definition = tags.definition },
+      "lb.save-and-open", "lb.keep-editing", "lb.edit-child-title",
+      { name = "lb-do-editchild", caption = "lb.discard-and-open", style = "red_confirm_button", tags = { definition = tags.definition } })
+  else
+    local parent_id = lab.open_for(player)
+    lab.discard(player)
+    edit_child(player, parent_id, tags.definition)
+  end
+end
+HANDLERS["lb-child-edit"] = on_child_edit
+
+local function on_do_editchildsave(player, element, tags, name)
+  local parent_id = lab.open_for(player)
+  if commit_edit(player) then
+    edit_child(player, parent_id, tags.definition)
+  end
+end
+HANDLERS["lb-do-editchildsave"] = on_do_editchildsave
+
+local function on_do_editchild(player, element, tags, name)
+  local parent_id = lab.open_for(player)
+  lab.discard(player)
+  edit_child(player, parent_id, tags.definition)
+end
+HANDLERS["lb-do-editchild"] = on_do_editchild
+
+local function on_drop_link(player, element, tags, name)
+  lab.remove_pending_link(player, tags.link)
+  gui.build_banner(player)
+end
+HANDLERS["lb-drop-link"] = on_drop_link
+
+local function on_commit(player, element, tags, name)
+  local meta = lab.meta(player)
+  local typed = meta and (meta.name or ""):match("^%s*(.-)%s*$")
+  if typed and (typed == "" or name_taken(typed, lab.open_for(player))) then
+    if typed == "" then
+      say(player, "msg-need-name")
+    else
+      say(player, "msg-name-taken", typed)
+    end
+  else
+    local open_id = lab.open_for(player)
+    local design = open_id and library.read(open_id)
+    -- Placements of designs that contain this one are affected too.
+    local count = 0
+    if open_id then
+      local definitions = library.read_all()
+      for _, instance in ipairs(instances.sorted()) do
+        if instance.definition == open_id or sync.depends_on(definitions, instance.definition, open_id) then
+          count = count + 1
+        end
+      end
+    end
+    local name = design and design.name or { "lb.this-design" }
+    local question = count > 0 and { "lb.save-question", name, counted(count, "lb.placements-one", "lb.placements-many") }
+      or { "lb.save-question-none", name }
+    ask(player, question, "commit", {},
+      "lb.save-changes", "lb.keep-editing")
+  end
+end
+HANDLERS["lb-commit"] = on_commit
+
+local function on_do_commit(player, element, tags, name)
+  if commit_edit(player) then
+    resume_parent(player)
+  end
+end
+HANDLERS["lb-do-commit"] = on_do_commit
+
+local function on_do_commitforce(player, element, tags, name)
+  if commit_edit(player, true) then
+    resume_parent(player)
+  end
+end
+HANDLERS["lb-do-commitforce"] = on_do_commitforce
+
+local function on_discard(player, element, tags, name)
+  if not lab.has_changes(player) then
+    -- Nothing was changed, so there is nothing to lose: the editing ends without asking.
+    local ok, err = lab.discard(player)
+    if ok then
+      flash(player, "msg-discarded")
+    else
+      say(player, "msg-text", err)
+    end
+    destroy(player, BANNER)
+    resume_parent(player)
+  else
+    local open_id = lab.open_for(player)
+    local design = open_id and library.read(open_id)
+    -- The child-design sentence is only true when some were added in this edit.
+    local key = #lab.pending_links(player) > 0 and "lb.discard-question" or "lb.discard-question-plain"
+    ask(player, { key, design and design.name or { "lb.this-design" } }, "discard", {},
+      "lb.discard-edits", "lb.keep-editing", "lb.discard-title")
+  end
+end
+HANDLERS["lb-discard"] = on_discard
+
+local function on_do_discard(player, element, tags, name)
+  local ok, err = lab.discard(player)
+  if ok then
+    say(player, "msg-discarded")
+    flash(player, "msg-discarded")
+  else
+    say(player, "msg-text", err)
+  end
+  destroy(player, BANNER)
+  resume_parent(player)
+end
+HANDLERS["lb-do-discard"] = on_do_discard
+
+local function on_show(player, element, tags, name)
+  local instance = instances.get(tags.instance)
+  if instance then
+    -- A conflict's own part when it has a position, otherwise the placement's anchor.
+    local position = tags.x and tags.y and { x = tags.x, y = tags.y } or instance.anchor
+    look_at(player, position, game.surfaces[instance.surface_index])
+  end
+end
+HANDLERS["lb-show"] = on_show
+
+local function on_back(player, element, tags, name)
+  if player.character then
+    player.set_controller({ type = defines.controllers.character, character = player.character })
+  end
+  destroy(player, RETURN)
+  -- The window that was open when the player went looking is open again.
+  storage.lb.reopen = storage.lb.reopen or {}
+  local reopen = storage.lb.reopen[player.index]
+  storage.lb.reopen[player.index] = nil
+  if reopen == "frame" then
+    gui.build(player)
+  elseif reopen == "panel" then
+    gui.refresh_panel(player)
+  end
+end
+HANDLERS["lb-back"] = on_back
+
+local function on_detach(player, element, tags, name)
+  -- The question can be switched off in the mod settings; then the placement is untracked at once.
+  if player.mod_settings["lb-confirm-untrack"].value then
+    ask(player, { "lb.stop-question" }, "detach", { instance = tags.instance }, "lb.stop-tracking", "lb.keep-tracking")
+  else
+    stop_tracking(player, tags.instance)
+  end
+end
+HANDLERS["lb-detach"] = on_detach
+
+local function on_do_detach(player, element, tags, name)
+  stop_tracking(player, tags.instance)
+end
+HANDLERS["lb-do-detach"] = on_do_detach
+
+local function on_sync(player, element, tags, name)
+  commands.dispatch("lb-sync", player, "")
+  gui.build(player)
+end
+HANDLERS["lb-sync"] = on_sync
+
+PREFIX_HANDLERS[#PREFIX_HANDLERS + 1] = { "lb-rate-unit-", function(player, element, tags, name)
+    gui.set_rate_unit(player, tags.unit)
+end }
+
+PREFIX_HANDLERS[#PREFIX_HANDLERS + 1] = { "lb-prod-unit-", function(player, element, tags, name)
+    storage.lb.rate_unit = storage.lb.rate_unit or {}
+    storage.lb.rate_unit[player.index] = tags.unit
+    storage.lb.tabs = storage.lb.tabs or {}
+    storage.lb.tabs[player.index] = 3
+    gui.build(player)
+end }
+
+PREFIX_HANDLERS[#PREFIX_HANDLERS + 1] = { "lb-picker-item-", function(player, element, tags, name)
+    ghost_in_hand(player, tags.item)
+    destroy(player, PICKER)
+    if lab.open_for(player) and player.gui.screen[BANNER] then
+      player.opened = player.gui.screen[BANNER]
+    end
+end }
+
+PREFIX_HANDLERS[#PREFIX_HANDLERS + 1] = { "lb-picker-group-", function(player, element, tags, name)
+    gui.picker_group(player, tags.group)
+end }
+
+PREFIX_HANDLERS[#PREFIX_HANDLERS + 1] = { "lb-test-setup-", function(player, element, tags, name)
+    -- The setup is a copy, not a design: it is built as it is (see adopt).
+    player.clear_cursor()
+    local hand = player.cursor_stack
+    if hand and not hand.valid_for_read then
+      hand.set_stack({ name = "blueprint", count = 1 })
+      player.cursor_stack.set_blueprint_entities(lab.part_entities(tags.kind))
+      pcall(function()
+        player.cursor_stack_temporary = true
+      end)
+    end
+end }
+
+PREFIX_HANDLERS[#PREFIX_HANDLERS + 1] = { "lb-test-part-", function(player, element, tags, name)
+    ghost_in_hand(player, tags.part)
+end }
+
+-- Handles a click. `element` is the clicked element (its name and tags).
+function gui.click(player, element)
+  local name = element.name
+  local tags = element.tags or {}
+  -- Any confirmed action closes its confirmation and hands Escape back to the window beneath.
+  if name:sub(1, 6) == "lb-do-" and player.gui.screen[CONFIRM] then
+    destroy(player, CONFIRM)
+    gui.restore_under(player)
+  end
+  local handler = HANDLERS[name]
+  if not handler then
+    for _, entry in ipairs(PREFIX_HANDLERS) do
+      if name:sub(1, #entry[1]) == entry[1] then
+        handler = entry[2]
+        break
+      end
+    end
+  end
+  if handler then
+    handler(player, element, tags, name)
+  end
+end
+
+-- Enter in a name field presses that window's button, so the name is saved without a click.
+function gui.confirmed(player, element)
+  local window = element.name == "lb-capture-name" and CAPTURE
+  local button = window and player.gui.screen[window] and find_named(player.gui.screen[window], "lb-create")[1]
+  if button then
+    gui.click(player, button)
+  end
+end

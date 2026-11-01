@@ -1,0 +1,12 @@
+{
+  "name": "linked-blueprints",
+  "version": "0.1.0",
+  "title": "Linked Blueprints",
+  "author": "Philipp",
+  "factorio_version": "2.1",
+  "description": "Blueprint definitions that stay linked to their placed instances. Fix a design once; compatible instances update, conflicting local edits are flagged.",
+  "dependencies": [
+    "base >= 2.1.0",
+    "? informatron"
+  ]
+}

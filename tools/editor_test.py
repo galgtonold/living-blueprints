@@ -1,0 +1,334 @@
+"""The editing area: item plans become items, rates, designs made from a selection, and editing a sub-design.
+
+Usage: python tools/editor_test.py
+"""
+import sys
+
+import integration_test as t
+import player_test as pt
+
+ORIGIN = 500
+
+
+def main() -> int:
+    rcon = t.start_server()
+    game = t.Game(rcon)
+    try:
+        pt.start_client()
+        pt.wait_for_player(game)
+        game.call("ensure_character")
+        game.run("game.surfaces.nauvis.request_to_generate_chunks({x=%d,y=%d}, 3) game.surfaces.nauvis.force_generate_chunk_requests()"
+                 % (ORIGIN, ORIGIN))
+        game.call("clear_area", ORIGIN - 5, ORIGIN - 5, ORIGIN + 40, ORIGIN + 40)
+        game.call("place", "transport-belt", ORIGIN + 4.5, ORIGIN + 4.5, 0)
+        game.call("place", "transport-belt", ORIGIN + 5.5, ORIGIN + 4.5, 0)
+        child = game.call("create_design", "Belt pair", ORIGIN + 4, ORIGIN + 4, ORIGIN + 8, ORIGIN + 8)["id"]
+        game.call("clear_area", ORIGIN - 5, ORIGIN - 5, ORIGIN + 40, ORIGIN + 40)
+        game.call("place", "inserter", ORIGIN + 4.5, ORIGIN + 4.5, 0)
+        parent = game.call("create_design", "Inserter cell", ORIGIN + 4, ORIGIN + 4, ORIGIN + 8, ORIGIN + 8)["id"]
+        game.call("link", parent, child, 6, 0, 0)
+
+        # ---- item plans in the editing area
+        t.check("the player opens the design", game.call("lab_open_player", parent).get("ok") is True)
+        origin = game.call("lab_origin", parent)
+        spot = "{x=%s, y=%s}" % (origin["x"] + 30.5, origin["y"] + 30.5)
+        game.run("local s = game.surfaces['linked-blueprints-lab'] local f = game.players[1].force "
+                 "local m = s.create_entity{name='assembling-machine-2', position=%s, force=f} m.set_recipe('iron-gear-wheel') "
+                 "s.create_entity{name='item-request-proxy', position=m.position, force=f, target=m, "
+                 "modules={{id={name='speed-module'}, items={in_inventory={{inventory=defines.inventory.crafter_modules, stack=0},"
+                 "{inventory=defines.inventory.crafter_modules, stack=1}}}}}}" % spot)
+
+        def modules():
+            return game.run("local m = game.surfaces['linked-blueprints-lab'].find_entities_filtered{name='assembling-machine-2', "
+                            "position=%s, radius=1}[1] rcon.print(tostring(m.get_module_inventory().get_item_count('speed-module')))"
+                            % spot).strip()
+        t.wait_until(lambda: modules() == "2", 6)
+        t.check("a plan to insert modules is carried out at once in the editing area", modules() == "2", modules())
+        proxies = game.run("rcon.print(#game.surfaces['linked-blueprints-lab'].find_entities_filtered{type='item-request-proxy'})").strip()
+        t.check("no item plan is left standing", proxies == "0", proxies)
+
+        # ---- rates: 0.75 crafting speed, +20% per speed module, 0.5 s per gear
+        t.wait_until(lambda: game.call("lab_rates")["machines"] == 1, 4)
+        figures = game.call("lab_rates")
+        gears = [e for e in figures["outputs"] if e["name"] == "iron-gear-wheel"]
+        plates = [e for e in figures["inputs"] if e["name"] == "iron-plate"]
+        t.check("the design makes gear wheels at the machine's speed with its modules",
+                bool(gears) and abs(gears[0]["rate"] * 60 - 126) < 0.5, figures)
+        t.check("and needs iron plates for them", bool(plates) and abs(plates[0]["rate"] * 60 - 252) < 0.5, figures)
+
+        t.check("the design's most electric power counts the modules' extra consumption (150 kW, +100%)",
+                abs(figures["power"] - 300000) < 30000, figures["power"])
+        game.call("gui_click", "lb-rate-unit-hour", {"unit": "hour"})
+        pressed = game.run("local function find(e, n) if e.name == n then return e end for _, c in pairs(e.children) do local r = find(c, n) if r then return r end end end "
+                           "local b = find(game.players[1].gui.screen['lb-banner'], 'lb-rate-unit-hour') rcon.print(b and tostring(b.toggled) or 'none')").strip()
+        t.check("the chosen unit is the one pressed in", pressed == "true", pressed)
+
+        # ---- right click on a module takes it out
+        game.run("local m = game.surfaces['linked-blueprints-lab'].find_entities_filtered{name='assembling-machine-2', position=%s, radius=1}[1] "
+                 "game.surfaces['linked-blueprints-lab'].create_entity{name='item-request-proxy', position=m.position, force=game.players[1].force, target=m, "
+                 "removal_plan={{id={name='speed-module'}, items={in_inventory={{inventory=defines.inventory.crafter_modules, stack=0}}}}}}" % spot)
+        t.wait_until(lambda: modules() == "1", 6)
+        t.check("a module marked for removal is taken out and stays out", modules() == "1", modules())
+
+        # ---- a pasted infinity chest keeps its contents
+        chest = "{x=%s, y=%s}" % (origin["x"] + 20.5, origin["y"] + 20.5)
+        game.run("local s = game.surfaces['linked-blueprints-lab'] local p = game.players[1] local f = p.force "
+                 "local c = s.create_entity{name='infinity-chest', position=%s, force=f} "
+                 "c.infinity_container_filters = {{name='iron-plate', count=100, mode='exactly', index=1}} "
+                 "p.clear_cursor() p.cursor_stack.set_stack{name='blueprint'} "
+                 "p.cursor_stack.create_blueprint{surface=s, force=f, area={{c.position.x - 0.5, c.position.y - 0.5}, "
+                 "{c.position.x + 0.5, c.position.y + 0.5}}} p.cursor_stack_temporary = true" % chest)
+        game.call("place_from_cursor", origin["x"] + 25.5, origin["y"] + 20.5, 0)
+        copied = game.run("local c = game.surfaces['linked-blueprints-lab'].find_entities_filtered{name='infinity-chest', "
+                          "position={x=%s, y=%s}, radius=0.5}[1] rcon.print(c and serpent.line(c.infinity_container_filters) or 'none')"
+                          % (origin["x"] + 25.5, origin["y"] + 20.5)).strip()
+        t.check("a copied and pasted infinity chest keeps what it provides", "iron-plate" in copied, copied)
+        game.run("game.players[1].clear_cursor()")
+
+        # ---- a quick bar slot with an item nobody has is in the hand as a ghost
+        pressed = game.call("hotbar_press", 3, "stone-furnace")
+        t.check("a quick bar item that is not in the inventory is in the hand as a ghost", pressed.get("ghost") == "stone-furnace", pressed)
+        game.run("game.players[1].clear_cursor()")
+
+        # ---- the item picker (E) holds the game's own chooser
+        game.call("picker_open")
+        found = game.call("picker_open")
+        t.check("the picker lists the items of a group", found.get("chooser") is True, found)
+
+        # ---- a design made from the selected parts
+        before = game.call("links", parent)["links"]
+        selection = game.call("tool", "alt", origin["x"] + 28, origin["y"] + 28, origin["x"] + 34, origin["y"] + 34)
+        t.check("selecting parts in the editing area makes a sub-design waiting to be saved",
+                game.call("lab_pending_now")["pending"] == 1, selection)
+        t.check("the machine is no longer a building of this design",
+                game.run("rcon.print(#game.surfaces['linked-blueprints-lab'].find_entities_filtered{name='assembling-machine-2', "
+                         "position=%s, radius=1})" % spot).strip() == "0")
+        game.call("lab_commit_player")
+        links = game.call("links", parent)["links"]
+        t.check("saving keeps the new sub-design as a child", len(links) == len(before) + 1, links)
+
+        # ---- editing a sub-design from its parent, and back
+        t.check("the player opens the parent again", game.call("lab_open_player", parent).get("ok") is True)
+        game.call("gui_click", "lb-child-edit", {"definition": child})
+        t.check("the sub-design opens for editing", game.call("lab_state")["open"] == child, game.call("lab_state"))
+        banner = game.run("rcon.print(game.players[1].gui.screen['lb-banner'] and 1 or 0)").strip()
+        t.check("the editing panel is shown for the sub-design", banner == "1", banner)
+        game.call("gui_click", "lb-discard")
+        t.check("finishing the sub-design returns to the parent", game.call("lab_state")["open"] == parent, game.call("lab_state"))
+
+        # With unsaved changes there is a choice of three; saving comes first.
+        game.call("lab_build_from_cursor", parent, "wooden-chest", 40.5, 40.5, 0)
+        game.call("gui_click", "lb-child-edit", {"definition": child})
+        confirm = game.run("rcon.print(game.players[1].gui.screen['lb-confirm'] and 1 or 0)").strip()
+        t.check("changes to the parent are asked about before a sub-design opens",
+                confirm == "1" and game.call("lab_state")["open"] == parent)
+        game.call("gui_click", "lb-do-editchildsave", {"definition": child})
+        names = [e["name"] for e in game.call("definition", parent)["elements"]]
+        t.check("save and edit saves the parent's changes", "wooden-chest" in names, names)
+        t.check("and opens the sub-design", game.call("lab_state")["open"] == child, game.call("lab_state"))
+        game.call("gui_click", "lb-discard")
+        t.check("finishing it returns to the saved parent", game.call("lab_state")["open"] == parent)
+        game.call("gui_click", "lb-discard")
+        back = game.call("controller_player")
+        t.check("after a stack of sub-design edits the player has one character and controls it",
+                back.get("characters") == 1 and back.get("has_character") and back.get("controller") == 1, back)
+
+        # ---- wiring up: a belt that a machine takes from gets an input, a belt it puts onto gets an output
+        t.check("the player opens the parent to wire it up", game.call("lab_open_player", parent).get("ok") is True)
+        origin = game.call("lab_origin", parent)
+        ox, oy = origin["x"] + 90, origin["y"] + 90
+        game.run("local s = game.surfaces['linked-blueprints-lab'] local f = game.players[1].force local d = defines.direction "
+                 "for i = 0, 2 do s.create_entity{name='transport-belt', position={x=%s + i, y=%s}, direction=d.east, force=f} end "
+                 "s.create_entity{name='inserter', position={x=%s, y=%s}, direction=d.south, force=f} "
+                 "local m = s.create_entity{name='assembling-machine-2', position={x=%s, y=%s}, force=f} m.set_recipe('iron-gear-wheel') "
+                 "s.create_entity{name='inserter', position={x=%s, y=%s}, direction=d.south, force=f} "
+                 "for i = 0, 1 do s.create_entity{name='transport-belt', position={x=%s + i, y=%s}, direction=d.east, force=f} end"
+                 % (ox + 0.5, oy + 0.5, ox + 1.5, oy + 1.5, ox + 1.5, oy + 3.5, ox + 1.5, oy + 5.5, ox + 0.5, oy + 6.5))
+        picked = game.run("local s = game.surfaces['linked-blueprints-lab'] local i = s.find_entities_filtered{name='inserter', position={x=%s, y=%s}, radius=0.4}[1] "
+                          "rcon.print(tostring(i.pickup_target and i.pickup_target.name) .. ' -> ' .. tostring(i.drop_target and i.drop_target.name))"
+                          % (ox + 1.5, oy + 1.5)).strip()
+        wired = game.call("wire_run")
+        t.check("wiring up places an input for the belt a machine takes from, an output for the one it fills",
+                wired["inputs"] == 1 and wired["outputs"] == 1, (picked, wired))
+        t.check("the input provides what the machine needs", wired["items"] == ["iron-plate"], wired)
+        again = game.call("wire_run")
+        t.check("wiring up twice does not place a second set", again["inputs"] == 0 and again["outputs"] == 0, again)
+        # Two items needed from one belt get a chest each, one on each side of the belt; what a machine of the design
+        # makes (cable for the circuits) is not asked for.
+        def circuits_row(bx, by, with_cable_maker):
+            lua = ("local s = game.surfaces['linked-blueprints-lab'] local f = game.players[1].force local d = defines.direction "
+                   "for i = 0, 7 do s.create_entity{name='transport-belt', position={x=%s + i, y=%s}, direction=d.east, force=f} end "
+                   "s.create_entity{name='inserter', position={x=%s, y=%s}, direction=d.north, force=f} "
+                   "local m = s.create_entity{name='assembling-machine-2', position={x=%s, y=%s}, force=f} m.set_recipe('electronic-circuit') "
+                   % (bx + 0.5, by + 0.5, bx + 5.5, by + 1.5, bx + 5.5, by + 3.5))
+            if with_cable_maker:
+                lua += ("local c = s.create_entity{name='assembling-machine-2', position={x=%s, y=%s}, force=f} c.set_recipe('copper-cable') "
+                        "s.create_entity{name='inserter', position={x=%s, y=%s}, direction=d.east, force=f}"
+                        % (bx + 9.5, by + 3.5, bx + 7.5, by + 3.5))
+            game.run(lua)
+
+        def supplies(bx, by):
+            return game.run("local out = {} for _, e in pairs(game.surfaces['linked-blueprints-lab'].find_entities_filtered{name='infinity-chest', "
+                            "area={{%s, %s}, {%s, %s}}}) do local fs = e.infinity_container_filters if #fs > 0 then out[#out + 1] = #fs .. ':' .. fs[1].name end end "
+                            "table.sort(out) rcon.print(table.concat(out, ','))" % (bx - 5, by - 5, bx + 12, by + 5)).strip()
+
+        ax, ay = ox - 35, oy - 45
+        circuits_row(ax, ay, True)
+        circuits_row(ax, ay + 25, False)
+        game.call("wire_run")
+        t.check("what the design makes itself is not supplied: the belt next to the cable maker gets iron only",
+                supplies(ax, ay) == "1:iron-plate", supplies(ax, ay))
+        t.check("two items needed from one belt get a chest each",
+                supplies(ax, ay + 25) == "1:copper-cable,1:iron-plate", supplies(ax, ay + 25))
+        # A machine with fluid ingredients gets an infinity pipe for each fluid it takes in.
+        game.run("local s = game.surfaces['linked-blueprints-lab'] local m = s.create_entity{name='chemical-plant', "
+                 "position={x=%s, y=%s}, force=game.players[1].force} m.set_recipe('sulfur')" % (ox + 30.5, oy + 30.5))
+        fluid = game.call("wire_run")
+        t.check("open fluid connections of a machine get infinity pipes", fluid["fluid_inputs"] >= 2, fluid)
+        pipes = game.run("local out = {} for _, e in pairs(game.surfaces['linked-blueprints-lab'].find_entities_filtered{name='infinity-pipe'}) do "
+                         "local f = e.get_infinity_pipe_filter() out[#out + 1] = f and f.name or 'none' end table.sort(out) rcon.print(table.concat(out, ','))").strip()
+        t.check("the pipes carry the fluids of the recipe", "water" in pipes and "petroleum-gas" in pipes, pipes)
+        game.call("gui_click", "lb-discard")
+        game.call("gui_click", "lb-do-discard")
+
+        # ---- a sub-design repeated along a direction
+        t.check("the player opens the parent to repeat a sub-design", game.call("lab_open_player", parent).get("ok") is True)
+        game.call("gui_click", "lb-child-repeat", {"definition": child})
+        game.call("gui_click", "lb-repeat-apply", {"definition": child})
+        t.check("repeating a sub-design adds the copies as links waiting to be saved",
+                game.call("lab_pending_now")["pending"] == 3, game.call("lab_pending_now"))
+        game.call("lab_commit_player")
+        positions = sorted(link["position"]["x"] for link in game.call("links", parent)["links"] if link["definition"] == child)
+        t.check("the copies follow one another by the width of the design", positions[-4:] == [6.0, 8.0, 10.0, 12.0], positions)
+
+        # ---- the input and output setups, and a concrete ghost
+        t.check("the player opens the parent for the setups", game.call("lab_open_player", parent).get("ok") is True)
+        origin = game.call("lab_origin", parent)
+
+        def around(x, y):
+            return game.run("local out = {} for _, e in pairs(game.surfaces['linked-blueprints-lab'].find_entities_filtered{"
+                            "area={{%s, %s}, {%s, %s}}}) do if e.type == 'loader' then out[#out + 1] = e.name .. ':' .. e.loader_type "
+                            "elseif e.name == 'infinity-chest' then out[#out + 1] = 'chest:' .. tostring(e.remove_unfiltered_items) end end "
+                            "table.sort(out) rcon.print(table.concat(out, ' '))" % (x - 1, y - 2, x + 5, y + 3)).strip()
+        game.call("gui_click", "lb-test-setup-input", {"kind": "input"})
+        game.call("place_from_cursor", origin["x"] + 62.0, origin["y"] + 60.5, 0)
+        built = around(origin["x"] + 60, origin["y"] + 60)
+        t.check("the input setup is an infinity chest and an output loader", "chest:false" in built and ":output" in built, built)
+        game.call("gui_click", "lb-test-setup-output", {"kind": "output"})
+        game.call("place_from_cursor", origin["x"] + 82.0, origin["y"] + 60.5, 0)
+        built = around(origin["x"] + 80, origin["y"] + 60)
+        t.check("the output setup is an input loader and a voiding infinity chest", "chest:true" in built and ":input" in built, built)
+        game.run("game.surfaces['linked-blueprints-lab'].create_entity{name='tile-ghost', ghost_name='concrete', "
+                 "position={x=%s, y=%s}, force=game.players[1].force}" % (origin["x"] + 40.5, origin["y"] + 70.5))
+        game.wait_ticks(30)
+        tile = game.run("rcon.print(game.surfaces['linked-blueprints-lab'].get_tile(%d, %d).name)"
+                        % (origin["x"] + 40, origin["y"] + 70)).strip()
+        t.check("a concrete ghost placed in the editing area becomes concrete", tile == "concrete", tile)
+        game.run("game.players[1].clear_cursor()")
+        game.call("gui_click", "lb-discard")
+        game.call("gui_click", "lb-do-discard")
+        # A discarded edit leaves no tiles behind for the next time the design is opened.
+        game.call("lab_open_player", parent)
+        origin = game.call("lab_origin", parent)
+        left = game.run("rcon.print(game.surfaces['linked-blueprints-lab'].get_tile(%d, %d).name)"
+                        % (origin["x"] + 40, origin["y"] + 70)).strip()
+        t.check("a tile laid in a discarded edit is gone when the design is opened again", left.startswith("lb-floor"), left)
+        t.check("and the design shows no changes", game.call("lab_meta", None, None, None)["changes"] is False)
+        game.call("gui_click", "lb-discard")
+
+        # ---- a change to a sub-design that would put parts on top of its container's own parts is asked about
+        game.call("create_definition", "ov_child")
+        game.call("edit_definition", "ov_child", {"op": "add", "element_id": "b", "name": "transport-belt",
+                                                  "x": 0.5, "y": 0.5, "direction": 0, "settings": {}})
+        game.call("create_definition", "ov_parent")
+        game.call("edit_definition", "ov_parent", {"op": "add", "element_id": "own", "name": "inserter",
+                                                   "x": 4.5, "y": 0.5, "direction": 0, "settings": {}})
+        game.call("link", "ov_parent", "ov_child", 2, 0, 0)
+        game.call("lab_open_player", "ov_child")
+        game.call("lab_build_from_cursor", "ov_child", "wooden-chest", 2.5, 0.5, 0)
+        game.call("gui_click", "lb-commit")
+        game.call("gui_click", "lb-do-commit")
+        asked = game.run("rcon.print(game.players[1].gui.screen['lb-confirm'] and 1 or 0)").strip()
+        unchanged = len(game.call("definition", "ov_child")["elements"])
+        t.check("saving a change that overlaps a container's parts asks first", asked == "1" and unchanged == 1, (asked, unchanged))
+        game.call("gui_click", "lb-do-commitforce")
+        t.check("saving anyway saves it", len(game.call("definition", "ov_child")["elements"]) == 2)
+
+        # ---- the help pages for Informatron
+        menu = game.run("local m = remote.call('linked-blueprints', 'informatron_menu', {player_index = 1}) "
+                        "local n = 0 for _ in pairs(m) do n = n + 1 end rcon.print(n)").strip()
+        t.check("the mod offers a menu of help pages", menu == "6", menu)
+        pages = game.run("local f = game.players[1].gui.screen.add{type='flow', name='lb-doc-test'} local out = {} "
+                         "for _, page in ipairs({'linked-blueprints','designs','editor','testparts','rates','placements','production','library','settings'}) do "
+                         "f.clear() remote.call('linked-blueprints', 'informatron_page_content', {page_name = page, element = f, player_index = 1}) "
+                         "out[#out + 1] = #f.children end f.destroy() rcon.print(table.concat(out, ','))").strip()
+        t.check("every help page has content", pages and "0" not in pages.split(","), pages)
+
+        # ---- the production tab adds up the placements
+        game.call("create_definition", "prod_cell")
+        game.call("edit_definition", "prod_cell", {"op": "add", "element_id": "m", "name": "assembling-machine-2",
+                                                   "x": 1.5, "y": 1.5, "direction": 0, "settings": {"recipe": "iron-gear-wheel"}})
+        game.call("track", "prod_cell", ORIGIN + 70, ORIGIN + 70, 0)
+        game.call("track", "prod_cell", ORIGIN + 80, ORIGIN + 70, 0)
+        totals = game.call("production")
+        gear = totals["produced"].get("item/iron-gear-wheel", 0)
+        plates = totals["consumed"].get("item/iron-plate", 0)
+        t.check("the production tab adds the machines of every placement",
+                abs(gear - 3.0) < 0.01 and abs(plates - 6.0) < 0.01 and totals["machines"] == 2, totals)
+        opened = game.call("gui_click", "lb-toggle")
+        game.call("gui_click", "lb-prod-unit-hour", {"unit": "hour"})
+        shown = game.run("local function find(e, n) if e.name == n then return e end for _, c in pairs(e.children) do local r = find(c, n) if r then return r end end end "
+                         "local b = find(game.players[1].gui.screen['lb-frame'], 'lb-prod-unit-hour') rcon.print(b and tostring(b.toggled) or 'none')").strip()
+        t.check("the production tab is built and shows the chosen unit", shown == "true", shown)
+        game.call("gui_click", "lb-close")
+
+        # ---- dependencies: what a design contains, what contains it, who makes what it needs
+        game.call("create_definition", "dep_plates")
+        game.call("edit_definition", "dep_plates", {"op": "add", "element_id": "f", "name": "stone-furnace",
+                                                    "x": 1, "y": 1, "direction": 0, "settings": {"recipe": "iron-plate"}})
+        game.call("create_definition", "dep_user")
+        game.call("edit_definition", "dep_user", {"op": "add", "element_id": "m", "name": "assembling-machine-2",
+                                                  "x": 1.5, "y": 1.5, "direction": 0, "settings": {"recipe": "iron-gear-wheel"}})
+        game.call("create_definition", "dep_outer")
+        game.call("link", "dep_outer", "dep_user", 0, 0, 0)
+        deps = game.call("dependencies", "dep_user")
+        t.check("a design is listed in the design that contains it", len(deps["used_by"]) == 1 and deps["used_by"][0].startswith("dep_outer"), deps["used_by"])
+        gears = [e for e in deps["needs"] if e["key"] == "item/iron-plate"]
+        t.check("a design that needs plates lists the design that makes them", bool(gears) and len(gears[0]["designs"]) == 1, deps["needs"])
+        game.call("gui_click", "lb-tree", {"definition": "dep_user"})
+        tree = game.run("rcon.print(game.players[1].gui.screen['lb-tree-window'] and 1 or 0)").strip()
+        t.check("the dependency window opens", tree == "1", tree)
+        game.run("local f = game.players[1].gui.screen['lb-tree-window'] if f then f.destroy() end")
+
+        # ---- designs go out as blueprint strings and come back in; a copy of a design is a design
+        exported = game.call("exchange", [parent])
+        t.check("a design exported as a string is imported as a design with the same parts",
+                len(exported["designs"]) == 1 and exported["designs"][0]["parts"] == ["inserter", "transport-belt", "transport-belt"]
+                or len(exported["designs"]) == 1 and len(exported["designs"][0]["parts"]) >= 3, exported)
+        both = game.call("exchange", [parent, child])
+        t.check("a book of two designs is imported as two designs", len(both["designs"]) == 2, both)
+        refused = game.call("import_text", "this is not a blueprint string")
+        t.check("a string that is not a blueprint is refused", refused["created"] == 0 and refused["reason"] == "msg-import-invalid", refused)
+        copy = game.call("duplicate", parent)
+        t.check("a copy of a design has its own name", copy["id"] is not None and copy["name"].endswith("copy"), copy)
+
+        # ---- the map buttons give way to a dialog
+        instance = game.call("track", parent, ORIGIN + 20, ORIGIN + 20, 0)["instance"]
+        game.run("game.players[1].set_controller{type=defines.controllers.remote, position={x=%d,y=%d}}" % (ORIGIN + 22, ORIGIN + 22))
+        t.wait_until(lambda: "x" in game.call("map_button", "lb-open-def"), 4)
+        stop = game.call("map_button", "lb-detach")
+        game.call("gui_click", "lb-detach", {"instance": instance})
+        hit = game.call("map_click", stop["x"], stop["y"])
+        t.check("a map button is not pressed while a dialog is open", hit["pressed"] is False, hit)
+    finally:
+        rcon.close()
+        t.stop_server()
+        pt.subprocess.run(["taskkill", "/PID", pt.CLIENT_PID.read_text().strip(), "/F"], capture_output=True)
+
+    failed = [name for name, ok, _ in t.RESULTS if not ok]
+    print(f"\n{len(t.RESULTS) - len(failed)} passed, {len(failed)} failed")
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

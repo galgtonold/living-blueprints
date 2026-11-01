@@ -1,0 +1,14 @@
+-- The mod's windows, split by area: runtime/gui_shared.lua holds what they all use; each module below
+-- adds its functions to the one `gui` table.
+local shared = require("runtime.gui_shared")
+require("runtime.gui_tabs")
+require("runtime.gui_build")
+require("runtime.gui_banner")
+require("runtime.gui_dialogs")
+require("runtime.gui_picker")
+require("runtime.gui_panel")
+require("runtime.gui_edit")
+require("runtime.gui_click")
+require("runtime.gui_session")
+
+return shared.gui

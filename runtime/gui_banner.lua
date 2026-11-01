@@ -1,0 +1,369 @@
+local shared = require("runtime.gui_shared")
+local library, lab, rates, gui, BANNER, ICON = shared.library, shared.lab, shared.rates, shared.gui, shared.BANNER, shared.ICON
+local open_window, tool_button, destroy, find_named, plain, dialog_footer = shared.open_window, shared.tool_button, shared.destroy, shared.find_named, shared.plain, shared.dialog_footer
+local design_sprite, short, muted, RATE_UNITS = shared.design_sprite, shared.short, shared.muted, shared.RATE_UNITS
+local item_label = shared.item_label
+
+-- One block of the panel: a recessed frame holding a heading and its content, as the blueprint dialog groups them.
+local function section(parent, title)
+  local frame = parent.add({ type = "frame", style = "bordered_frame", direction = "vertical" })
+  frame.style.horizontally_stretchable = true
+  frame.style.bottom_margin = 8
+  if title then
+    frame.add({ type = "label", caption = title, style = "caption_label" }).style.bottom_margin = 4
+  end
+  return frame
+end
+
+-- Banner for the design open in the lab, with save and cancel. Anchored at the left, just below
+-- the top bar: it must stay clear of the minimap and the top bar's buttons, and a centred
+-- position depends on a resolution Factorio reports differently at each UI scale.
+function gui.build_banner(player)
+  destroy(player, BANNER)
+  local definition_id = lab.open_for(player)
+  if not definition_id then
+    return
+  end
+  local definition = library.read(definition_id)
+  local meta = lab.meta(player) or {}
+  local banner = player.gui.screen.add({ type = "frame", name = BANNER, direction = "vertical" })
+  banner.auto_center = false
+  -- Locked to the top left corner and as tall as the screen: it cannot be dragged.
+  banner.location = { x = 0, y = 0 }
+  banner.style.width = 400
+  local header = banner.add({ type = "flow", direction = "horizontal" })
+  header.style.vertical_align = "center"
+  header.add({ type = "label", caption = { "lb.editing-title-plain" }, style = "frame_title" })
+  local filler = header.add({ type = "empty-widget" })
+  filler.style.horizontally_stretchable = true
+  filler.style.height = 24
+
+  -- The window's content is a recessed frame, as in the blueprint dialog: a dark strip with the name on top,
+  -- the sections below it. The name's pen swaps in a text field.
+  local inset = banner.add({ type = "frame", style = "inside_shallow_frame", direction = "vertical" })
+  inset.style.horizontally_stretchable = true
+  -- Editing a sub-design from its parent: the designs waiting for it, as crumbs above its name.
+  local waiting = storage.lb.edit_stack and storage.lb.edit_stack[player.index] or {}
+  if #waiting > 0 then
+    local names = {}
+    for _, id in ipairs(waiting) do
+      local waiting_design = library.read(id)
+      names[#names + 1] = short(waiting_design and waiting_design.name or "?", 18)
+    end
+    local crumbs = inset.add({ type = "frame", style = "subheader_frame" })
+    crumbs.style.horizontally_stretchable = true
+    local trail = crumbs.add({ type = "label", caption = table.concat(names, "  ›  ") .. "  ›" })
+    trail.style.font_color = { r = 0.75, g = 0.75, b = 0.75 }
+    trail.tooltip = { "lb.crumbs-tip" }
+  end
+  local strip = inset.add({ type = "frame", style = "subheader_frame" })
+  strip.style.horizontally_stretchable = true
+  strip.style.height = 36
+  local renaming = storage.lb.renaming_meta and storage.lb.renaming_meta[player.index]
+  local name_row = strip.add({ type = "flow", direction = "horizontal" })
+  name_row.style.vertical_align = "center"
+  name_row.style.horizontally_stretchable = true
+  if renaming then
+    local name_field = name_row.add({ type = "textfield", name = "lb-meta-name", text = meta.name or "" })
+    name_field.style.horizontally_stretchable = true
+    name_field.focus()
+    name_field.select_all()
+    tool_button(name_row, "lb-meta-name-ok", "utility/check_mark", { "lb.meta-name-ok" })
+  else
+    name_row.add({ type = "label", caption = meta.name or "", style = "subheader_caption_label" })
+    local pen = tool_button(name_row, "lb-meta-name-edit", "utility/rename_icon", { "lb.meta-name-edit" })
+    pen.style.size = 22
+    pen.style.padding = 1
+    -- What is done with the design as a whole sits here, not on its card in the list.
+    local open_id = lab.open_for(player)
+    if open_id then
+      tool_button(name_row, "lb-tree", "item/blueprint-book", { "lb.tree-tip" }, { definition = open_id })
+      tool_button(name_row, "lb-duplicate", "utility/copy", { "lb.duplicate" }, { definition = open_id })
+      tool_button(name_row, "lb-export", "utility/export", { "lb.export-one" }, { definition = open_id })
+    end
+  end
+
+  local scroll = inset.add({ type = "scroll-pane", style = "naked_scroll_pane", horizontal_scroll_policy = "never" })
+  scroll.style.horizontally_stretchable = true
+  -- As tall as its content, up to about two thirds of the screen, so chat and messages stay visible.
+  scroll.style.maximal_height = math.floor(player.display_resolution.height / (player.display_scale or 1) * 0.62)
+  scroll.style.padding = 8
+
+  -- Icon: a large preview of the first icon, and the four slots in their recessed container.
+  local icon_section = section(scroll, { "lb.meta-icons" })
+  local icon_row = icon_section.add({ type = "flow", direction = "horizontal" })
+  icon_row.style.vertical_align = "center"
+  icon_row.style.horizontal_spacing = 8
+  local preview = icon_row.add({ type = "frame", style = "deep_frame_in_shallow_frame" })
+  local first = meta.icons and meta.icons[1]
+  local preview_sprite = preview.add({ type = "sprite", sprite = first and ((first.type == "virtual" and "virtual-signal" or first.type)
+    .. "/" .. first.name) or ICON })
+  preview_sprite.style.size = 56
+  preview_sprite.style.stretch_image_to_widget_size = true
+  local container = icon_row.add({ type = "frame", style = "slot_button_deep_frame" })
+  local slots = container.add({ type = "flow", direction = "horizontal" })
+  slots.style.horizontal_spacing = 0
+  for slot = 1, 4 do
+    local icon = meta.icons and meta.icons[slot]
+    local button = slots.add({
+      type = "choose-elem-button",
+      name = "lb-meta-icon-" .. slot,
+      elem_type = "signal",
+      style = "slot_button",
+    })
+    if icon then
+      button.elem_value = { type = icon.type, name = icon.name }
+    end
+  end
+
+  -- Group: designs of one group are listed together.
+  local group_section = section(scroll, { "lb.group-label" })
+  group_section.add({ type = "textfield", name = "lb-meta-group", text = meta.group or "" }).style.horizontally_stretchable = true
+
+  -- Description
+  local description_section = section(scroll, { "lb.meta-description" })
+  local description = description_section.add({ type = "text-box", name = "lb-meta-desc", text = meta.description or "",
+    style = "edit_blueprint_description_textbox" })
+  description.style.horizontally_stretchable = true
+  description.style.height = 90
+
+  -- Snap to grid, laid out as in the blueprint dialog.
+  local snap = meta.snap or {}
+  local snapping = snap.x ~= nil and snap.x > 0
+  local snap_section = section(scroll)
+  snap_section.add({ type = "checkbox", name = "lb-meta-snap", caption = { "lb.meta-snap" }, state = snapping,
+    style = "caption_checkbox" })
+  do
+    -- As in the blueprint dialog: each option is a line with its label on the left and its fields on the right.
+    local function line_in(top)
+      local line = snap_section.add({ type = "flow", direction = "horizontal" })
+      line.style.vertical_align = "center"
+      line.style.top_margin = top or 4
+      line.style.horizontal_spacing = 6
+      return line
+    end
+    local function field(parent, name, value, enabled)
+      local box = parent.add({ type = "textfield", name = name, text = tostring(value), numeric = true, allow_negative = true })
+      box.style.width = 44
+      box.style.horizontal_align = "center"
+      box.enabled = enabled
+      return box
+    end
+    local function labelled(parent, caption, enabled)
+      local label = parent.add({ type = "label", caption = caption })
+      label.style.font_color = enabled and { r = 0.9, g = 0.9, b = 0.9 } or { r = 0.55, g = 0.55, b = 0.55 }
+      return label
+    end
+    -- The captions in front of the fields have one width, so the fields of every row line up in two columns.
+    local function column_label(parent, caption, enabled)
+      local label = labelled(parent, caption, enabled)
+      label.style.width = 50
+      label.style.horizontal_align = "right"
+      return label
+    end
+    local absolute = snap.absolute or false
+    local size = line_in(1)
+    labelled(size, { "lb.meta-grid-size" }, snapping).tooltip = { "lb.meta-grid-size-tip" }
+    size.add({ type = "empty-widget" }).style.horizontally_stretchable = true
+    column_label(size, { "lb.meta-width" }, snapping)
+    field(size, "lb-meta-snap-x", snap.x or 1, snapping)
+    column_label(size, { "lb.meta-height" }, snapping)
+    field(size, "lb-meta-snap-y", snap.y or 1, snapping)
+    local position = line_in(1)
+    labelled(position, { "lb.meta-grid-position" }, snapping and absolute).tooltip = { "lb.meta-grid-position-tip" }
+    position.add({ type = "empty-widget" }).style.horizontally_stretchable = true
+    column_label(position, "X:", snapping and absolute)
+    field(position, "lb-meta-rel-x", snap.rx or 0, snapping and absolute)
+    column_label(position, "Y:", snapping and absolute)
+    field(position, "lb-meta-rel-y", snap.ry or 0, snapping and absolute)
+    local function radio(name, state, label, tooltip)
+      local line = line_in(4)
+      local button = line.add({ type = "radiobutton", name = name, state = state, caption = label, tooltip = tooltip })
+      button.enabled = snapping
+      return line
+    end
+    local absolute_line = radio("lb-meta-mode-absolute", absolute, { "lb.meta-absolute" }, { "lb.meta-absolute-tip" })
+    -- As in the blueprint dialog the absolute row has its own X and Y; the game keeps one offset, so they show and
+    -- change the same numbers as the Grid position row.
+    absolute_line.add({ type = "empty-widget" }).style.horizontally_stretchable = true
+    column_label(absolute_line, "X:", snapping and absolute)
+    field(absolute_line, "lb-meta-abs-x", snap.rx or 0, snapping and absolute)
+    column_label(absolute_line, "Y:", snapping and absolute)
+    field(absolute_line, "lb-meta-abs-y", snap.ry or 0, snapping and absolute)
+    radio("lb-meta-mode-relative", not absolute, { "lb.meta-relative" }, { "lb.meta-relative-tip" })
+  end
+
+  -- Components: what the design is made of, as native item slots with their counts.
+  local components = lab.components(definition_id)
+  local component_section = section(scroll, { "lb.meta-components" })
+  local component_frame = component_section.add({ type = "frame", style = "slot_button_deep_frame" })
+  local component_table = component_frame.add({ type = "table", column_count = 8 })
+  component_table.style.horizontal_spacing = 0
+  component_table.style.vertical_spacing = 0
+  local shown = 0
+  for _, component in ipairs(components) do
+    if prototypes.item[component.name] or prototypes.entity[component.name] then
+      local item_name = prototypes.item[component.name] and component.name or nil
+      local button = component_table.add({
+        type = "sprite-button", style = "slot_button",
+        sprite = (item_name and "item/" or "entity/") .. component.name,
+        number = component.count,
+        tooltip = { "", item_name and prototypes.item[item_name].localised_name or prototypes.entity[component.name].localised_name,
+          " × ", component.count },
+      })
+      shown = shown + 1
+    end
+  end
+  for _ = shown + 1, math.max(8, math.ceil(shown / 8) * 8) do
+    component_table.add({ type = "sprite-button", style = "slot_button" }).enabled = false
+  end
+
+  -- Designs inside this one, as an overview: each design once, with how many times it is placed. Taking one
+  -- out is done on its box in the editing area.
+  local counts, order = {}, {}
+  local function count(definition_id)
+    if not counts[definition_id] then
+      counts[definition_id] = 0
+      order[#order + 1] = definition_id
+    end
+    counts[definition_id] = counts[definition_id] + 1
+  end
+  for _, entry in ipairs(lab.live_children(player)) do
+    count(entry.link.definition)
+  end
+  for _, link in ipairs(lab.pending_links(player)) do
+    count(link.definition)
+  end
+  if #order > 0 then
+    local contains = section(scroll, { "lb.meta-contains" })
+    for _, definition_id in ipairs(order) do
+      local child = library.read(definition_id)
+      local line = contains.add({ type = "flow", direction = "horizontal" })
+      line.style.vertical_align = "center"
+      line.style.horizontal_spacing = 6
+      line.add({ type = "sprite", sprite = design_sprite(child) })
+      line.add({ type = "label", caption = short(child and child.name or "?", 24), tooltip = child and child.name })
+      muted(line.add({ type = "label", caption = { "", "×", counts[definition_id] } }))
+      line.add({ type = "empty-widget" }).style.horizontally_stretchable = true
+      tool_button(line, "lb-child-repeat", "utility/add", { "lb.repeat-tip" }, { definition = definition_id })
+      tool_button(line, "lb-child-edit", "utility/rename_icon", { "lb.edit-design" }, { definition = definition_id })
+    end
+  end
+
+  -- What the design makes and needs, from the machines in it.
+  local rate_section = section(scroll)
+  local rate_head = rate_section.add({ type = "flow", direction = "horizontal" })
+  rate_head.style.vertical_align = "center"
+  rate_head.add({ type = "label", caption = { "lb.meta-rates" }, style = "caption_label" })
+  rate_head.add({ type = "empty-widget" }).style.horizontally_stretchable = true
+  -- The unit, one of three; the chosen one is pressed in.
+  local unit = storage.lb.rate_unit and storage.lb.rate_unit[player.index] or "minute"
+  for _, choice in ipairs({ { "second", "lb.unit-second" }, { "minute", "lb.unit-minute" }, { "hour", "lb.unit-hour" } }) do
+    local button = rate_head.add({ type = "button", name = "lb-rate-unit-" .. choice[1], caption = { choice[2] },
+      style = "tool_button", tags = { unit = choice[1] }, toggled = unit == choice[1] })
+    button.style.minimal_width = 40
+    button.style.horizontal_align = "center"
+  end
+  rate_section.add({ type = "flow", name = "lb-rates-body", direction = "vertical" })
+  storage.lb.rates_key = storage.lb.rates_key or {}
+  storage.lb.rates_key[player.index] = nil
+  gui.update_rates(player)
+
+  dialog_footer(banner, { name = "lb-discard", caption = { "lb.discard-edits" } },
+    { name = "lb-commit", caption = { "lb.save-changes" } }, true)
+  -- Escape leaves the editing area as the Discard button does (asking first when there is something to lose).
+  open_window(player, banner)
+  gui.build_toolbar(player)
+end
+
+
+local function format_rate(amount)
+  if amount >= 100 then
+    return string.format("%d", math.floor(amount + 0.5))
+  elseif amount >= 10 then
+    return string.format("%.1f", amount)
+  end
+  return string.format("%.2f", amount)
+end
+
+local function format_power(watts)
+  if watts >= 1e6 then
+    return string.format("%.2f MW", watts / 1e6)
+  end
+  return string.format("%.0f kW", watts / 1e3)
+end
+
+-- Fills the rates in the panel from what stands in the editing area; only when they changed, so it is cheap to call.
+function gui.update_rates(player)
+  local banner = player.gui.screen[BANNER]
+  local body = banner and find_named(banner, "lb-rates-body")[1]
+  local surface, area = lab.editing_area(player)
+  if not (body and surface) then
+    return
+  end
+  -- A panel's figures must never stop the game: when they cannot be worked out, the section stays as it is.
+  local ok, result = pcall(rates.of_area, surface, area)
+  if not ok then
+    log("linked-blueprints: rates failed: " .. tostring(result))
+    return
+  end
+  local unit = storage.lb.rate_unit and storage.lb.rate_unit[player.index] or "minute"
+  -- Efficiency: the share of the time the machines are working, smoothed over the last readings.
+  local working, machines = rates.activity(surface, area)
+  storage.lb.efficiency = storage.lb.efficiency or {}
+  local efficiency = nil
+  if machines > 0 then
+    local previous = storage.lb.efficiency[player.index]
+    efficiency = previous and (previous * 0.8 + 0.2 * working / machines) or working / machines
+    storage.lb.efficiency[player.index] = efficiency
+  else
+    storage.lb.efficiency[player.index] = nil
+  end
+  local percent = efficiency and math.floor(efficiency * 100 + 0.5) or nil
+  local parts = { unit, tostring(result.machines), string.format("%.0f", result.power), tostring(percent) }
+  for _, list in ipairs({ result.inputs, result.outputs }) do
+    for _, entry in ipairs(list) do
+      parts[#parts + 1] = entry.key .. string.format(":%.4f", entry.rate)
+    end
+    parts[#parts + 1] = "|"
+  end
+  local key = table.concat(parts, ",")
+  storage.lb.rates_key = storage.lb.rates_key or {}
+  if storage.lb.rates_key[player.index] == key then
+    return
+  end
+  storage.lb.rates_key[player.index] = key
+  body.clear()
+  if result.machines == 0 and result.power == 0 then
+    local none = muted(body.add({ type = "label", caption = { "lb.rates-none" } }))
+    none.style.single_line = false
+    none.style.maximal_width = 340
+    return
+  end
+  -- Inputs, then outputs; each line is the item with its name and its rate.
+  for _, group in ipairs({ { result.inputs, "lb.rates-input" }, { result.outputs, "lb.rates-output" } }) do
+    local column = body.add({ type = "flow", direction = "vertical" })
+    column.add({ type = "label", caption = { group[2] }, style = "caption_label" })
+    for _, entry in ipairs(group[1]) do
+      local row = column.add({ type = "flow", direction = "horizontal" })
+      row.add({ type = "label", caption = item_label(entry.type, entry.name) })
+      row.add({ type = "empty-widget" }).style.horizontally_stretchable = true
+      row.add({ type = "label", caption = format_rate(entry.rate * RATE_UNITS[unit]) })
+    end
+  end
+  if result.power > 0 then
+    local power = body.add({ type = "label", caption = { "lb.rates-power", format_power(result.power) } })
+    power.style.top_margin = 6
+  end
+  if percent then
+    local line = body.add({ type = "label", caption = { "lb.rates-efficiency", percent }, tooltip = { "lb.rates-efficiency-tip" } })
+    line.style.font_color = percent >= 90 and { r = 0.5, g = 0.9, b = 0.5 } or percent >= 50 and { r = 1, g = 0.8, b = 0.3 }
+      or { r = 1, g = 0.45, b = 0.4 }
+  end
+end
+
+function gui.set_rate_unit(player, unit)
+  storage.lb.rate_unit = storage.lb.rate_unit or {}
+  storage.lb.rate_unit[player.index] = unit
+  gui.build_banner(player)
+end

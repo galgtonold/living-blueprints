@@ -1,0 +1,196 @@
+local shared = require("runtime.lab_shared")
+local world, lab, SLOT_SIZE, MARGIN, TEST_SET, test_names = shared.world, shared.lab, shared.SLOT_SIZE, shared.MARGIN, shared.TEST_SET, shared.test_names
+local read_test_part, clear_children = shared.read_test_part, shared.clear_children
+local state_root, EDITOR_FORCE, surface, clear_area = shared.state_root, shared.EDITOR_FORCE, shared.surface, shared.clear_area
+
+-- Ends an editing session and removes its outline.
+local function close_session(root, index)
+  local session = root.open[index]
+  if session then
+    clear_children(session, index)
+  end
+  for _, object in ipairs(session and session.edge or {}) do
+    if object.valid then
+      object.destroy()
+    end
+  end
+  if session and session.fill and session.fill.valid then
+    session.fill.destroy()
+  end
+  root.open[index] = nil
+end
+
+-- Puts the player back where they were before the lab edit started.
+local function return_player(player, open)
+  local function restore_force()
+    local original = open.original_force and game.forces[open.original_force]
+    if player.valid and original then
+      player.force = original
+      -- The character is left behind in the editing area's force while the player is a god; it is set too.
+      local character = open.character or player.character
+      if character and character.valid then
+        character.force = original
+      end
+    end
+  end
+  restore_force()
+  -- Whatever the editing left in the hand is items made out of nothing: it goes away, not into the
+  -- character's inventory.
+  if player.valid and player.controller_type == defines.controllers.god and player.cursor_stack then
+    player.cursor_stack.clear()
+  end
+  local back = open.return_to
+  local target = back and game.surfaces[back.surface_index]
+  -- Looking through the camera (Show) must end first: a teleport in camera view moves only the
+  -- camera, and the character would be left in the editing area with no session open.
+  local character = open.character or player.character
+  -- The player first moves to the return spot, and the character to the same place, so control is
+  -- only handed back when both are on the same surface.
+  if player.valid and target then
+    player.teleport(back.position, target)
+  end
+  if player.valid and character and character.valid then
+    if target then
+      character.teleport(back.position, target)
+    end
+    if player.controller_type ~= defines.controllers.character then
+      player.set_controller({ type = defines.controllers.character, character = character })
+    end
+  end
+  -- Last, so a teleport or a camera change cannot reset the zoom the player had before.
+  if player.valid and open.zoom then
+    player.zoom = open.zoom
+  end
+  if player.valid and open.cheat ~= nil then
+    player.cheat_mode = open.cheat
+  end
+  -- Taking the character back can bring its force along; the player's own is set again last.
+  restore_force()
+  -- The hand holds again what it held before the editing started.
+  local held = open.held
+  if player.valid and held and player.cursor_stack and not player.cursor_stack.valid_for_read then
+    if held.string then
+      player.cursor_stack.import_stack(held.string)
+    elseif held.count then
+      player.cursor_stack.set_stack(held.count)
+    end
+  end
+end
+
+-- The parts standing in the editing area, without the test parts: those are kept apart.
+local function capture_parts(lab_surface, force, area)
+  local parts = {}
+  for _, entry in ipairs(world.capture(lab_surface, force, area)) do
+    if not TEST_SET[entry.state.name] then
+      parts[#parts + 1] = entry
+    end
+  end
+  return parts
+end
+
+-- Tiles a player can place (concrete, landfill...) in an area, relative to an origin. Natural ground is not
+-- one of them, so a design is not made of the terrain it happened to stand on.
+local function tiles_in(surface_ref, area, origin)
+  local list = {}
+  for _, tile in ipairs(surface_ref.find_tiles_filtered({ area = area })) do
+    local place = tile.prototype.items_to_place_this
+    if place and #place > 0 then
+      list[#list + 1] = { name = tile.name, x = tile.position.x - origin.x, y = tile.position.y - origin.y }
+    end
+  end
+  table.sort(list, function(a, b)
+    if a.x ~= b.x then return a.x < b.x end
+    if a.y ~= b.y then return a.y < b.y end
+    return a.name < b.name
+  end)
+  return list
+end
+
+local function tiles_key(list)
+  local keys = {}
+  for _, tile in ipairs(list or {}) do
+    keys[#keys + 1] = tile.name .. "@" .. tile.x .. "," .. tile.y
+  end
+  return table.concat(keys, "|")
+end
+
+-- How many placeable tiles an area holds.
+function lab.tile_count(surface_ref, area)
+  return #tiles_in(surface_ref, area, { x = 0, y = 0 })
+end
+
+-- The test parts standing in the editing area, as data relative to the slot.
+local function test_parts_in(lab_surface, origin)
+  local list = {}
+  local found = lab_surface.find_entities_filtered({
+    area = { left_top = { x = origin.x - MARGIN, y = origin.y - MARGIN },
+      right_bottom = { x = origin.x + SLOT_SIZE + MARGIN, y = origin.y + SLOT_SIZE + MARGIN } },
+    name = test_names(),
+  })
+  for _, entity in ipairs(found) do
+    if entity.valid then
+      list[#list + 1] = read_test_part(entity, origin)
+    end
+  end
+  table.sort(list, function(a, b)
+    if a.x ~= b.x then return a.x < b.x end
+    if a.y ~= b.y then return a.y < b.y end
+    return a.name < b.name
+  end)
+  return list
+end
+
+local function next_element_id()
+  storage.lb.element_counter = (storage.lb.element_counter or 0) + 1
+  return "e" .. storage.lb.element_counter
+end
+
+-- Element ids are reused for entities that are still at the same place.
+local function reuse_id(previous, element_state)
+  for element_id, old in pairs(previous) do
+    if old.name == element_state.name and math.abs(old.position.x - element_state.position.x) < 0.01
+      and math.abs(old.position.y - element_state.position.y) < 0.01 then
+      return element_id
+    end
+  end
+  return nil
+end
+
+-- Ends an editing session whose player has left the game: the slot is emptied and the
+-- session dropped, so the design is not left locked.
+function lab.abandon(player_index)
+  local root = state_root()
+  local open = root.open[player_index]
+  if not open then
+    return
+  end
+  local leaving = game.get_player(player_index)
+  clear_area(surface(), open.origin)
+  -- The character goes back to where the edit started, leaving camera view first, so the player
+  -- does not rejoin stranded on the editing ground.
+  if leaving and leaving.valid then
+    return_player(leaving, open)
+  end
+  close_session(root, player_index)
+end
+
+function lab.restore_force(player)
+  if player.force.name == EDITOR_FORCE and not state_root().open[player.index] then
+    local origin = storage.lb.editor_origin and storage.lb.editor_origin[player.index]
+    player.force = game.forces[origin or "player"] or game.forces.player
+  end
+end
+
+function lab.open_for(player)
+  local open = state_root().open[player.index]
+  return open and open.definition or nil
+end
+
+shared.close_session = close_session
+shared.return_player = return_player
+shared.capture_parts = capture_parts
+shared.tiles_in = tiles_in
+shared.tiles_key = tiles_key
+shared.test_parts_in = test_parts_in
+shared.next_element_id = next_element_id
+shared.reuse_id = reuse_id

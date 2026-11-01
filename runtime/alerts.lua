@@ -1,0 +1,47 @@
+-- Conflicts are raised as alerts in the game's own alert bar, the way a missing item for construction is:
+-- they show at the top right with an icon, and clicking one goes to the placement. They are refreshed
+-- while the conflict lasts and disappear when it is resolved.
+local library = require("runtime.library")
+local instances = require("runtime.instances")
+local map = require("runtime.map")
+
+local alerts = {}
+
+local ICON = { type = "item", name = "blueprint" }
+
+-- Something standing in the placement that the alert can point at.
+local function target_of(instance, surface, definitions)
+  local left, top, right, bottom = map.box_for(definitions, instance)
+  if not left then
+    return nil
+  end
+  local found = surface.find_entities_filtered({
+    area = { left_top = { x = left, y = top }, right_bottom = { x = right, y = bottom } },
+    limit = 5,
+  })
+  for _, entity in ipairs(found) do
+    if entity.valid and entity.type ~= "character" then
+      return entity
+    end
+  end
+  return nil
+end
+
+-- Raises an alert for every placement with a conflict, for every player. Called on a timer.
+function alerts.refresh()
+  local definitions = library.read_all()
+  for _, instance in ipairs(instances.sorted()) do
+    local definition = definitions[instance.definition]
+    local surface = game.surfaces[instance.surface_index]
+    if definition and surface and #instance.conflicts > 0 then
+      local entity = target_of(instance, surface, definitions)
+      if entity then
+        for _, player in pairs(game.connected_players) do
+          player.add_custom_alert(entity, ICON, { "lb.alert-conflict", definition.name, #instance.conflicts }, true)
+        end
+      end
+    end
+  end
+end
+
+return alerts

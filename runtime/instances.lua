@@ -1,0 +1,238 @@
+-- Instance registry and placement tracking.
+--
+-- An instance is one placed copy of a definition: anchor position, rotation,
+-- the base states it was last synchronised to, and its current conflicts.
+-- Placements are detected from tagged entities (ghosts or built entities) and
+-- grouped into clusters by finding the anchor and rotation that explain them.
+local expand = require("core.expand")
+local library = require("runtime.library")
+
+local instances = {}
+
+local function registry()
+  storage.lb.instances = storage.lb.instances or {}
+  storage.lb.next_instance = storage.lb.next_instance or 1
+  return storage.lb.instances
+end
+
+function instances.all()
+  return registry()
+end
+
+function instances.get(instance_id)
+  return registry()[instance_id]
+end
+
+function instances.sorted()
+  local list = {}
+  for _, instance in pairs(registry()) do
+    list[#list + 1] = instance
+  end
+  table.sort(list, function(a, b)
+    return a.id < b.id
+  end)
+  return list
+end
+
+function instances.of_definition(definition_id)
+  local list = {}
+  for _, instance in pairs(registry()) do
+    if instance.definition == definition_id then
+      list[#list + 1] = instance
+    end
+  end
+  table.sort(list, function(a, b)
+    return a.id < b.id
+  end)
+  return list
+end
+
+-- Creates an instance whose base is the definition's current expansion.
+function instances.register(definitions, definition_id, surface, force_name, anchor, rotation)
+  local id = storage.lb.next_instance
+  storage.lb.next_instance = id + 1
+  local base = expand.instance_elements(definitions, definition_id, { position = anchor, rotation = rotation })
+  local instance = {
+    id = id,
+    definition = definition_id,
+    surface_index = surface.index,
+    force = force_name,
+    anchor = { x = anchor.x, y = anchor.y },
+    rotation = rotation,
+    base = base,
+    conflicts = {},
+  }
+  registry()[id] = instance
+  return instance
+end
+
+-- A placement the player stopped tracking is remembered, so tagged ghosts built later
+-- (by robots, say) are not tracked again.
+local function placement_key(definition_id, surface_index, anchor, rotation)
+  return string.format("%s|%d|%g|%g|%d", definition_id, surface_index, anchor.x, anchor.y, rotation)
+end
+
+function instances.remove(instance_id)
+  local instance = registry()[instance_id]
+  if instance then
+    storage.lb.detached = storage.lb.detached or {}
+    storage.lb.detached[placement_key(instance.definition, instance.surface_index, instance.anchor,
+      instance.rotation)] = true
+  end
+  registry()[instance_id] = nil
+end
+
+function instances.is_detached(definition_id, surface_index, anchor, rotation)
+  local detached = storage.lb.detached or {}
+  return detached[placement_key(definition_id, surface_index, anchor, rotation)] == true
+end
+
+function instances.find(definition_id, anchor, rotation, surface_index)
+  for _, instance in pairs(registry()) do
+    if instance.definition == definition_id and instance.rotation == rotation
+      and (surface_index == nil or instance.surface_index == surface_index)
+      and math.abs(instance.anchor.x - anchor.x) < 0.01 and math.abs(instance.anchor.y - anchor.y) < 0.01 then
+      return instance
+    end
+  end
+  return nil
+end
+
+-- Pending placements, collected in events and resolved on a later tick.
+function instances.note_placement(definition_id, element_id, entity, tick, player_index)
+  storage.lb.pending = storage.lb.pending or {}
+  local pending = storage.lb.pending
+  pending[#pending + 1] = {
+    definition = definition_id,
+    element_id = element_id,
+    position = { x = entity.position.x, y = entity.position.y },
+    direction = entity.direction,
+    surface_index = entity.surface.index,
+    force = entity.force.name,
+    tick = tick,
+    player_index = player_index,
+  }
+end
+
+local function same_point(a, b)
+  return math.abs(a.x - b.x) < 0.01 and math.abs(a.y - b.y) < 0.01
+end
+instances.same_point = same_point
+
+-- Expanded element states for a definition, cached per call.
+-- A placement of a design that no longer exists (or a copy from another save) has no
+-- expansion; it is skipped rather than raising an error in the periodic handler.
+local function expansion_cache(definitions)
+  local cache = {}
+  return function(definition_id, element_id)
+    if cache[definition_id] == nil then
+      local ok, elements = pcall(expand.local_elements, definitions, definition_id)
+      cache[definition_id] = ok and elements or false
+    end
+    return cache[definition_id] and cache[definition_id][element_id] or nil
+  end
+end
+
+-- Groups placement entries into clusters. Entries that agree on one anchor and
+-- rotation (position and direction both match the definition) form one cluster.
+-- `skip(entry)` lets a caller drop entries it already knows about.
+-- Returns a list of {definition, anchor, rotation, surface_index, force, player_index, members}.
+function instances.cluster(definitions, pending, skip)
+  local element_state = expansion_cache(definitions)
+  local clusters = {}
+  local assigned = {}
+
+  for index, entry in ipairs(pending) do
+    local local_state = element_state(entry.definition, entry.element_id)
+    if local_state and skip and skip(entry) then
+      assigned[index] = true
+    end
+    if local_state and not assigned[index] then
+      local best_rotation, best_members, best_anchor = nil, nil, nil
+      for rotation = 0, 3 do
+        local rotated = expand.rotate_position(local_state.position, rotation)
+        local anchor = { x = entry.position.x - rotated.x, y = entry.position.y - rotated.y }
+        local members = {}
+        for other_index, other in ipairs(pending) do
+          local other_state = element_state(other.definition, other.element_id)
+          if other_state and not assigned[other_index] and other.definition == entry.definition then
+            local other_rotated = expand.rotate_position(other_state.position, rotation)
+            local other_anchor = { x = other.position.x - other_rotated.x, y = other.position.y - other_rotated.y }
+            local expected_direction = expand.placed_direction(other_state, rotation)
+            if same_point(other_anchor, anchor) and expected_direction == other.direction then
+              members[#members + 1] = other_index
+            end
+          end
+        end
+        if not best_members or #members > #best_members then
+          best_rotation, best_members, best_anchor = rotation, members, anchor
+        end
+      end
+
+      if best_members and #best_members > 0 then
+        for _, member in ipairs(best_members) do
+          assigned[member] = true
+        end
+        clusters[#clusters + 1] = {
+          definition = entry.definition,
+          anchor = best_anchor,
+          rotation = best_rotation,
+          surface_index = entry.surface_index,
+          force = entry.force,
+          player_index = entry.player_index,
+          members = best_members,
+        }
+      end
+    end
+  end
+  return clusters
+end
+
+-- Turns pending placements into instances, skipping placements a tracked instance already explains.
+function instances.resolve_pending()
+  local pending = storage.lb.pending or {}
+  storage.lb.pending = {}
+  if #pending == 0 then
+    return {}
+  end
+
+  local definitions = library.read_all()
+  local created = {}
+
+  -- An entry already explained by a tracked instance (e.g. a ghost built later) is skipped.
+  local function covered(entry)
+    for _, instance in ipairs(instances.of_definition(entry.definition)) do
+      if instance.surface_index ~= entry.surface_index then
+        goto continue
+      end
+      local placed = expand.instance_elements(definitions, entry.definition,
+        { position = instance.anchor, rotation = instance.rotation })[entry.element_id]
+      if placed and same_point(placed.position, entry.position) and placed.direction == entry.direction then
+        return true
+      end
+      ::continue::
+    end
+    return false
+  end
+
+  for _, cluster in ipairs(instances.cluster(definitions, pending, covered)) do
+    -- The player placing the design again on purpose is a new decision: it is tracked.
+    -- Robots rebuilding a stopped placement are not.
+    if cluster.player_index and instances.is_detached(cluster.definition, cluster.surface_index,
+      cluster.anchor, cluster.rotation) then
+      storage.lb.detached[string.format("%s|%d|%g|%g|%d", cluster.definition, cluster.surface_index,
+        cluster.anchor.x, cluster.anchor.y, cluster.rotation)] = nil
+    end
+    if not instances.find(cluster.definition, cluster.anchor, cluster.rotation, cluster.surface_index)
+      and not instances.is_detached(cluster.definition, cluster.surface_index, cluster.anchor, cluster.rotation) then
+      local surface = game.surfaces[cluster.surface_index]
+      if surface then
+        created[#created + 1] = instances.register(definitions, cluster.definition, surface, cluster.force,
+          cluster.anchor, cluster.rotation)
+      end
+    end
+  end
+  return created
+end
+
+return instances

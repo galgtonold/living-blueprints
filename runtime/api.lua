@@ -1,0 +1,962 @@
+-- Remote interface "linked-blueprints". Used by the integration tests (tools/)
+-- and available to other mods. Functions return JSON strings so they can be
+-- printed over RCON.
+local library = require("runtime.library")
+local instances = require("runtime.instances")
+local sync = require("runtime.sync")
+local lab = require("runtime.lab")
+local infinity = require("runtime.infinity")
+local rates = require("runtime.rates")
+local production = require("runtime.production")
+local dependencies = require("runtime.dependencies")
+local wire = require("runtime.wire")
+local exchange = require("runtime.exchange")
+local adopt = require("runtime.adopt")
+local world = require("runtime.world")
+local canonical = require("core.canonical")
+local expand_core = require("core.expand")
+local map = require("runtime.map")
+local map_actions = require("runtime.map_actions")
+local console = require("runtime.commands")
+local gui = require("runtime.gui")
+local nesting = require("runtime.nesting")
+local tool = require("runtime.tool")
+
+local api = {}
+
+local function json(value)
+  return helpers.table_to_json(value)
+end
+
+local function area_of(x1, y1, x2, y2)
+  return {
+    left_top = { x = math.min(x1, x2), y = math.min(y1, y2) },
+    right_bottom = { x = math.max(x1, x2), y = math.max(y1, y2) },
+  }
+end
+
+local function element_summary(element_id, element_state)
+  return { id = element_id, name = element_state.name, x = element_state.position.x, y = element_state.position.y,
+    direction = element_state.direction, settings = element_state.settings }
+end
+
+-- Captures an area of the nauvis surface as a new definition.
+function api.capture(definition_id, x1, y1, x2, y2)
+  local surface = game.surfaces.nauvis
+  local definition = lab.capture(surface, game.forces.player, definition_id, definition_id, area_of(x1, y1, x2, y2))
+  local count = 0
+  for _ in pairs(definition.elements) do
+    count = count + 1
+  end
+  return json({ id = definition_id, version = definition.version, elements = count })
+end
+
+function api.definition(definition_id)
+  local definition = library.read(definition_id)
+  if not definition then
+    return json({ error = "unknown definition" })
+  end
+  local elements = {}
+  for element_id, element_state in pairs(definition.elements) do
+    elements[#elements + 1] = element_summary(element_id, element_state)
+  end
+  return json({ id = definition.id, version = definition.version, elements = elements, wires = #(definition.wires or {}),
+    trains = #(definition.trains or {}) })
+end
+
+-- Registers an instance at an anchor, as if the player had placed it.
+function api.track(definition_id, x, y, rotation)
+  local definitions = library.read_all()
+  local instance = instances.register(definitions, definition_id, game.surfaces.nauvis, "player",
+    { x = x, y = y }, rotation or 0)
+  map.refresh()
+  return json({ instance = instance.id })
+end
+
+local function summarise(plan)
+  local actions = {}
+  for _, action in ipairs(plan.actions) do
+    actions[#actions + 1] = { op = action.op, element = action.element_id }
+  end
+  local conflicts = {}
+  for _, item in ipairs(plan.conflicts) do
+    conflicts[#conflicts + 1] = { element = item.element_id, reason = item.reason }
+  end
+  return { actions = actions, conflicts = conflicts }
+end
+
+-- Synchronises one instance and reports what was applied.
+function api.sync_instance(instance_id)
+  local definitions = library.read_all()
+  local plan = sync.instance(instance_id, definitions)
+  if not plan then
+    return json({ error = "no such instance" })
+  end
+  map.refresh()
+  return json(summarise(plan))
+end
+
+function api.instance(instance_id)
+  local instance = instances.get(instance_id)
+  if not instance then
+    return json({ error = "no such instance" })
+  end
+  local conflicts = {}
+  for _, item in ipairs(instance.conflicts) do
+    conflicts[#conflicts + 1] = { element = item.element_id, reason = item.reason }
+  end
+  return json({ id = instance.id, definition = instance.definition, anchor = instance.anchor,
+    rotation = instance.rotation, conflicts = conflicts, local_changes = instance.local_changes or {} })
+end
+
+-- Edits a definition the way a lab commit would: add, remove or replace an element.
+-- `change` is {op = "add"|"remove"|"replace", element_id, name, x, y, direction, settings}.
+function api.edit_definition(definition_id, change)
+  local definition = library.read(definition_id)
+  if not definition then
+    return json({ error = "unknown definition" })
+  end
+  if change.op == "remove" then
+    definition.elements[change.element_id] = nil
+  else
+    local element_id = change.element_id or ("e" .. (storage.lb.element_counter or 0) + 1)
+    storage.lb.element_counter = math.max(storage.lb.element_counter or 0, tonumber(string.match(element_id, "%d+")) or 0)
+    definition.elements[element_id] = {
+      name = change.name,
+      quality = "normal",
+      direction = change.direction or 0,
+      position = { x = change.x, y = change.y },
+      settings = change.settings or {},
+    }
+  end
+  definition.version = definition.version + 1
+  library.write(definition)
+  local summary = sync.definition_changed(definition_id)
+  map.refresh()
+  return json({ version = definition.version, summary = summary })
+end
+
+-- Lists world entities in an area of nauvis (for assertions).
+function api.entities(x1, y1, x2, y2)
+  local list = {}
+  for _, entity in pairs(game.surfaces.nauvis.find_entities(area_of(x1, y1, x2, y2))) do
+    if entity.type ~= "character" then
+      local ok, recipe = pcall(entity.get_recipe)
+      local is_ghost = entity.type == "entity-ghost"
+      list[#list + 1] = {
+        name = is_ghost and entity.ghost_name or entity.name,
+        ghost = is_ghost,
+        x = entity.position.x,
+        y = entity.position.y,
+        direction = entity.direction,
+        recipe = ok and recipe and recipe.name or nil,
+        to_be_deconstructed = (not is_ghost) and entity.to_be_deconstructed(game.forces.player) or false,
+      }
+    end
+  end
+  return json(list)
+end
+
+-- Creates an entity directly, as a test stand-in for a player placing it.
+function api.place(name, x, y, direction, recipe)
+  local entity = game.surfaces.nauvis.create_entity({
+    name = name,
+    position = { x = x, y = y },
+    direction = direction or defines.direction.north,
+    force = game.forces.player,
+    -- As a player's build would: other parts of the mod hear about it.
+    raise_built = true,
+  })
+  if recipe and entity and entity.set_recipe then
+    entity.set_recipe(recipe)
+  end
+  return json({ placed = entity ~= nil })
+end
+
+-- Sets a recipe on an existing machine, as a player edit would.
+function api.set_recipe(x, y, recipe)
+  for _, entity in pairs(game.surfaces.nauvis.find_entities_filtered({ position = { x = x, y = y }, radius = 0.5 })) do
+    if entity.set_recipe then
+      entity.set_recipe(recipe)
+      return json({ ok = true })
+    end
+  end
+  return json({ ok = false })
+end
+
+-- Headless servers have no player, so lab tests use a stand-in with the fields the lab reads.
+local function stand_in_player()
+  return {
+    index = 0,
+    force = game.forces.player,
+    teleport = function() end,
+  }
+end
+
+function api.lab_open(definition_id)
+  local ok, err = lab.open(stand_in_player(), definition_id)
+  return json({ ok = ok, error = err })
+end
+
+-- Places an entity inside a definition's lab slot, as the editing player would.
+function api.lab_place(definition_id, name, x, y, direction, recipe)
+  local slot = storage.lb.lab.slots[definition_id]
+  -- A real player in the editing area is on the editor force; the stand-in is on the ordinary one.
+  local editing = game.players[1] and storage.lb.lab.open[1] and game.players[1].force or game.forces.player
+  local entity = game.surfaces["linked-blueprints-lab"].create_entity({
+    name = name,
+    position = { x = slot.x + x, y = slot.y + y },
+    direction = direction or defines.direction.north,
+    force = editing,
+  })
+  if recipe and entity and entity.set_recipe then
+    entity.set_recipe(recipe)
+  end
+  return json({ placed = entity ~= nil })
+end
+
+-- Lab with the joined player: open, build from the cursor inside the slot, commit.
+function api.lab_open_player(definition_id)
+  local player = game.players[1]
+  local ok, err = lab.open(player, definition_id)
+  return json({ ok = ok, error = err })
+end
+
+function api.lab_build_from_cursor(definition_id, name, x, y, direction)
+  local player = game.players[1]
+  local slot = storage.lb.lab.slots[definition_id]
+  player.clear_cursor()
+  player.cursor_stack.set_stack({ name = name, count = 1 })
+  player.build_from_cursor({
+    position = { x = slot.x + x, y = slot.y + y },
+    direction = direction or defines.direction.north,
+  })
+  player.clear_cursor()
+  local found = game.surfaces["linked-blueprints-lab"].find_entities_filtered({
+    name = name, position = { x = slot.x + x, y = slot.y + y }, radius = 0.5,
+  })
+  return json({ placed = #found > 0 })
+end
+
+-- Places a building at a local point past the outline, standing next to it so the player can reach.
+function api.lab_build_beyond(definition_id, name, x, y)
+  local player = game.players[1]
+  local slot = storage.lb.lab.slots[definition_id]
+  local position = { x = slot.x + x, y = slot.y + y }
+  player.teleport({ x = position.x - 2, y = position.y }, game.surfaces["linked-blueprints-lab"])
+  player.clear_cursor()
+  player.cursor_stack.set_stack({ name = name, count = 1 })
+  player.build_from_cursor({ position = position, direction = defines.direction.north })
+  player.clear_cursor()
+  local found = game.surfaces["linked-blueprints-lab"].find_entities_filtered({
+    name = name, position = position, radius = 0.5,
+  })
+  return json({ placed = #found > 0 })
+end
+
+-- Places a design's blueprint inside the open design's editing area, as a player would.
+function api.lab_place_child(parent_id, child_id, x, y)
+  local player = game.players[1]
+  local slot = storage.lb.lab.slots[parent_id]
+  local position = { x = slot.x + x, y = slot.y + y }
+  player.teleport({ x = position.x - 2, y = position.y }, game.surfaces["linked-blueprints-lab"])
+  console.dispatch("lb-give", player, child_id)
+  player.build_from_cursor({ position = position, direction = defines.direction.north })
+  player.clear_cursor()
+  return json({ pending = lab.pending_link_count(player) })
+end
+
+-- Pending child links of the real player's open edit.
+function api.lab_pending_now()
+  return json({ pending = lab.pending_link_count(game.players[1]) })
+end
+
+-- Position and name of the first ghost inside a design's editing area.
+function api.lab_first_ghost(parent_id)
+  local slot = storage.lb.lab.slots[parent_id]
+  local ghosts = game.surfaces["linked-blueprints-lab"].find_entities_filtered({
+    type = "entity-ghost", area = { left_top = { x = slot.x - 40, y = slot.y - 40 },
+      right_bottom = { x = slot.x + 180, y = slot.y + 180 } } })
+  local ghost = ghosts[1]
+  if not ghost then
+    return json({ found = false })
+  end
+  return json({ found = true, name = ghost.ghost_name, x = ghost.position.x - slot.x, y = ghost.position.y - slot.y })
+end
+
+-- Builds one item by hand at a point inside a design's editing area.
+function api.lab_build_by_hand(parent_id, name, x, y)
+  local player = game.players[1]
+  local slot = storage.lb.lab.slots[parent_id]
+  local position = { x = slot.x + x, y = slot.y + y }
+  player.teleport({ x = position.x - 2, y = position.y }, game.surfaces["linked-blueprints-lab"])
+  player.clear_cursor()
+  player.cursor_stack.set_stack({ name = name, count = 1 })
+  player.build_from_cursor({ position = position, direction = defines.direction.north })
+  player.clear_cursor()
+  return json({ pending = lab.pending_link_count(player) })
+end
+
+-- Clears the mod's saved designs, placements, editing slots and windows, and the editing ground's
+-- contents, so one test session can run each suite from the same clean state.
+function api.reset_all()
+  -- Any edit still open is ended first, so its items and character go back to the player.
+  for index in pairs((storage.lb.lab or {}).open or {}) do
+    lab.abandon(index)
+  end
+  for _, player in pairs(game.players) do
+    for _, child in pairs(player.gui.screen.children) do
+      if string.sub(child.name, 1, 3) == "lb-" then
+        child.destroy()
+      end
+    end
+  end
+  for _, object in pairs(storage.lb.render or {}) do
+    if object.valid then
+      object.destroy()
+    end
+  end
+  storage.lb.definitions = {}
+  storage.lb.mirrors = {}
+  storage.lb.id_counter = 0
+  storage.lb.element_counter = 0
+  storage.lb.next_instance = 1
+  storage.lb.instances = {}
+  storage.lb.detached = {}
+  storage.lb.pending = {}
+  storage.lb.render = {}
+  storage.lb.lab = nil
+  storage.lb.lab_pending = {}
+  storage.lb.overlay = {}
+  storage.lb.panel = {}
+  storage.lb.top = {}
+  storage.lb.stack = {}
+  storage.lb.tabs = {}
+  storage.lb.filter = {}
+  storage.lb.placed = {}
+  storage.lb.sweep = nil
+  storage.lb.sweep_changed = nil
+  storage.lb.suppress_tracking = false
+  storage.lb.lab_pending = {}
+  local lab_surface = game.surfaces["linked-blueprints-lab"]
+  if lab_surface then
+    for _, entity in pairs(lab_surface.find_entities()) do
+      if entity.valid and entity.type ~= "character" then
+        entity.destroy()
+      end
+    end
+  end
+  return json({ reset = true })
+end
+
+-- Fills the real player's main inventory with plates, so nothing more can be picked up.
+function api.fill_inventory()
+  local inventory = game.players[1].get_main_inventory()
+  for index = 1, #inventory do
+    inventory[index].set_stack({ name = "iron-plate", count = 100 })
+  end
+  return json({ filled = #inventory })
+end
+
+-- Cancels the real player's open edit, as the Cancel button does.
+function api.discard_player()
+  local ok, err = lab.discard(game.players[1])
+  return json({ ok = ok, error = err })
+end
+
+-- How many loose item stacks lie within a radius of a point, on the named surface (default: the main one).
+function api.ground_items(x, y, radius, surface_name)
+  local found = game.surfaces[surface_name or "nauvis"].find_entities_filtered({
+    type = "item-entity",
+    position = { x = x, y = y },
+    radius = radius,
+  })
+  return json({ count = #found })
+end
+
+-- How many outline objects the real player's open editing session holds (0 when closed).
+function api.lab_edge_count()
+  local session = storage.lb.lab and storage.lb.lab.open[game.players[1].index]
+  local count = session and #session.edge or 0
+  return json({ edges = count })
+end
+
+-- Looks around from a point with the real player's camera, as "Go to placement" does.
+function api.remote_view_player(x, y)
+  local player = game.players[1]
+  player.set_controller({ type = defines.controllers.remote, position = { x = x, y = y }, surface = player.surface })
+  return json({ controller = player.controller_type })
+end
+
+-- The real player's controller type (1 = character, 2 = remote view with camera).
+function api.controller_player()
+  local characters = 0
+  for _, surface in pairs(game.surfaces) do
+    characters = characters + #surface.find_entities_filtered({ type = "character" })
+  end
+  return json({ controller = game.players[1].controller_type, characters = characters,
+    has_character = game.players[1].character ~= nil })
+end
+
+-- The real player's zoom (smaller is further out).
+function api.zoom_player()
+  return json({ zoom = game.players[1].zoom })
+end
+
+-- Sets what the metadata panel holds for the joined player's open design, as typing in it would.
+function api.lab_meta(name, description, icons)
+  local player = game.players[1]
+  if name ~= nil then lab.set_meta(player, "name", name) end
+  if description ~= nil then lab.set_meta(player, "description", description) end
+  if icons ~= nil then
+    -- Given as "type:name,type:name", since the test channel passes only plain values.
+    local list = {}
+    for kind, icon_name in string.gmatch(icons, "([%w%-]+):([%w%-]+)") do
+      list[#list + 1] = { type = kind, name = icon_name }
+    end
+    lab.set_meta(player, "icons", list)
+  end
+  return json({ changes = lab.has_changes(player) })
+end
+
+-- Test stand-in for typing in the grid fields and ticking the box.
+function api.lab_snap(x, y, absolute)
+  lab.set_meta(game.players[1], "snap", { x = x, y = y, absolute = absolute })
+  return json({ changes = lab.has_changes(game.players[1]) })
+end
+
+function api.mirror_snap(definition_id)
+  local stack = library.stack(definition_id)
+  local grid = stack and stack.valid_for_read and stack.blueprint_snap_to_grid
+  return json({ x = grid and grid.x, y = grid and grid.y, absolute = stack and stack.blueprint_absolute_snapping })
+end
+
+-- Test stand-in for the blueprint dialog: the cursor blueprint gets a new label, description and icon.
+function api.native_edit(label, description, icon_name)
+  local stack = game.players[1].cursor_stack
+  stack.label = label
+  stack.blueprint_description = description
+  stack.preview_icons = { { index = 1, signal = { type = "item", name = icon_name } } }
+  return json({ taken = library.take_native_settings(game.players[1]) })
+end
+
+-- How many tiles a design holds, and how many its blueprint carries.
+function api.tile_counts(definition_id)
+  local definition = library.read(definition_id)
+  local stack = library.stack(definition_id)
+  local carried = stack and stack.valid_for_read and #(stack.get_blueprint_tiles() or {}) or 0
+  return json({ stored = #(definition and definition.tiles or {}), carried = carried })
+end
+
+-- What a design's blueprint carries: label, description and icons.
+function api.mirror_meta(definition_id)
+  local stack = library.stack(definition_id)
+  if not (stack and stack.valid_for_read) then
+    return json({})
+  end
+  local icons = {}
+  for _, icon in ipairs(stack.preview_icons or {}) do
+    icons[#icons + 1] = icon.signal.name
+  end
+  return json({ label = stack.label, description = stack.blueprint_description, icons = icons })
+end
+
+-- Draws the metadata panel again for the joined player, as after any change that rebuilds it.
+function api.rebuild_banner()
+  gui.build_banner(game.players[1])
+  return json({ ok = true })
+end
+
+-- The check that drops a child whose parts are all gone, as the timer makes it.
+function api.lab_prune()
+  return json({ dropped = lab.prune_links(game.players[1]) })
+end
+
+function api.lab_commit_player()
+  local summary, err = lab.commit(game.players[1])
+  if not summary then
+    return json({ error = err })
+  end
+  return json(summary)
+end
+
+function api.lab_commit()
+  local summary, err = lab.commit(stand_in_player())
+  if not summary then
+    return json({ error = err })
+  end
+  return json(summary)
+end
+
+-- Player-path tests: give the joined player the blueprint, then place it from the cursor.
+function api.ensure_character()
+  local player = game.players[1]
+  if not player.character then
+    if player.controller_type ~= defines.controllers.god then
+      player.set_controller({ type = defines.controllers.god })
+    end
+    player.create_character()
+  end
+  return json({ character = player.character ~= nil })
+end
+
+function api.give(definition_id)
+  local player = game.players[1]
+  console.dispatch("lb-give", player, definition_id)
+  return json({ cursor = player.cursor_stack.valid_for_read and player.cursor_stack.name or nil })
+end
+
+-- The pre-build event only comes from real input, so tests feed the same event to the handler.
+function api.pre_build(x, y, direction)
+  lab.pre_build({ player_index = 1, position = { x = x, y = y }, direction = direction or 0 })
+  return json({ ok = true })
+end
+
+function api.place_from_cursor(x, y, direction)
+  local player = game.players[1]
+  -- The pre-build event only comes from real input, so it is fed to the handlers here.
+  local event = { player_index = 1, position = { x = x, y = y }, direction = direction or 0, tick = game.tick }
+  adopt.begin(event)
+  -- What a pasted part carries is noted as in the real event; the direct builds stay out (the test builds them itself).
+  lab.pre_build(event, true)
+  local built = player.build_from_cursor({
+    position = { x = x, y = y },
+    direction = direction or defines.direction.north,
+  })
+  return json({ built = built })
+end
+
+-- UX tests: links, lab state, naming, creating from an area, and the selection tool.
+function api.links(definition_id)
+  local definition = library.read(definition_id)
+  if not definition then
+    return json({ error = "unknown definition" })
+  end
+  local list = {}
+  for link_id, link in pairs(definition.children or {}) do
+    list[#list + 1] = { id = link_id, definition = link.definition, position = link.position }
+  end
+  return json({ name = definition.name, links = list })
+end
+
+-- Entities in a design's lab slot, positioned relative to the slot origin.
+function api.lab_entities(definition_id)
+  local origin = lab.origin_of(definition_id)
+  local list = {}
+  for _, entity in pairs(game.surfaces["linked-blueprints-lab"].find_entities_filtered({
+    area = { left_top = { x = origin.x - 0.5, y = origin.y - 0.5 },
+             right_bottom = { x = origin.x + 140, y = origin.y + 140 } },
+  })) do
+    if entity.type ~= "character" then
+      local is_ghost = entity.type == "entity-ghost"
+      list[#list + 1] = { name = is_ghost and entity.ghost_name or entity.name, x = entity.position.x - origin.x,
+        y = entity.position.y - origin.y, ghost = is_ghost }
+    end
+  end
+  return json(list)
+end
+
+function api.lab_origin(definition_id)
+  return json(lab.origin_of(definition_id))
+end
+
+function api.lab_state()
+  return json({ open = lab.open_for(game.players[1]) or false })
+end
+
+function api.rename(definition_id, name)
+  return json({ renamed = library.rename(definition_id, name) })
+end
+
+-- Creates a design from an area, the way the capture dialog does.
+function api.create_design(name, x1, y1, x2, y2)
+  local id = library.next_id()
+  local area = {
+    left_top = { x = math.min(x1, x2), y = math.min(y1, y2) },
+    right_bottom = { x = math.max(x1, x2), y = math.max(y1, y2) },
+  }
+  lab.capture(game.surfaces.nauvis, game.forces.player, id, name, area)
+  return json({ id = id })
+end
+
+-- Drives the selection tool's handlers as the player's selection would.
+function api.tool(kind, x1, y1, x2, y2)
+  local area = {
+    left_top = { x = math.min(x1, x2), y = math.min(y1, y2) },
+    right_bottom = { x = math.max(x1, x2), y = math.max(y1, y2) },
+  }
+  if kind == "select" then
+    tool.select(game.players[1], area)
+  else
+    tool.alt_select(game.players[1], area)
+  end
+  local player = game.players[1]
+  return json({ panel = player.gui.screen["lb-panel"] ~= nil, capture = false, editing = lab.open_for(player) and true or false })
+end
+
+-- Nested definitions.
+function api.create_definition(definition_id)
+  library.create(definition_id, definition_id)
+  return json({ id = definition_id })
+end
+
+function api.link(parent_id, child_id, x, y, rotation)
+  local summary, info = nesting.link(parent_id, child_id, x, y, rotation)
+  if not summary then
+    return json({ error = info })
+  end
+  return json({ link = info, summary = summary })
+end
+
+function api.unlink(parent_id, link_id)
+  local summary, err = nesting.unlink(parent_id, link_id)
+  if not summary then
+    return json({ error = err })
+  end
+  return json({ summary = summary })
+end
+
+-- Diagnostic: pending placements and the tags on entities in an area.
+function api.debug_placement(x1, y1, x2, y2)
+  local entities = {}
+  for _, entity in pairs(game.surfaces.nauvis.find_entities(area_of(x1, y1, x2, y2))) do
+    if entity.type ~= "character" then
+      local ok, tags = pcall(function() return entity.tags end)
+      entities[#entities + 1] = { name = entity.name, type = entity.type,
+        x = entity.position.x, y = entity.position.y, direction = entity.direction,
+        tags = ok and tags or nil }
+    end
+  end
+  return json({ pending = storage.lb.pending or {}, entities = entities,
+    suppress = storage.lb.suppress_tracking or false })
+end
+
+function api.instances()
+  local list = {}
+  for _, instance in ipairs(instances.sorted()) do
+    list[#list + 1] = { id = instance.id, definition = instance.definition, anchor = instance.anchor,
+      conflicts = #instance.conflicts }
+  end
+  return json(list)
+end
+
+-- GUI tests: inspect and click the joined player's interface.
+local function find_named(element, name, found)
+  found = found or {}
+  if element.name == name then
+    found[#found + 1] = element
+  end
+  for _, child in pairs(element.children) do
+    find_named(child, name, found)
+  end
+  return found
+end
+
+function api.gui_state()
+  local player = game.players[1]
+  local frame = player.gui.screen["lb-frame"]
+  local resolve = frame and (#find_named(frame, "lb-keep-local") + #find_named(frame, "lb-use-master")) or 0
+  return json({
+    button = player.gui.top["lb-toggle"] ~= nil,
+    frame = frame ~= nil,
+    resolve_buttons = resolve,
+    open_buttons = frame and #find_named(frame, "lb-open-def") or 0,
+    unlink_buttons = frame and #find_named(frame, "lb-unlink") or 0,
+    overlay = map.enabled(game.players[1]),
+  })
+end
+
+-- What the design being edited makes and needs, per second.
+function api.lab_rates()
+  local surface, area = lab.editing_area(game.players[1])
+  return json(rates.of_area(surface, area))
+end
+
+-- Puts an item in a quick bar slot (page 1) and presses the slot's button, as the hotkey event does.
+function api.hotbar_press(slot, item)
+  local player = game.players[1]
+  player.clear_cursor()
+  player.set_quick_bar_slot(1, slot, item)
+  player.set_active_quick_bar_page(1, 1)
+  gui.hotbar_pressed(player, slot)
+  local ghost = player.cursor_ghost
+  return json({ ghost = ghost and (ghost.name.name or ghost.name) or nil })
+end
+
+-- Opens the item picker as E does, and says whether it holds the game's own item chooser.
+function api.picker_open(keep)
+  local player = game.players[1]
+  gui.open_picker(player)
+  local frame = player.gui.screen["lb-picker"]
+  local function has_chooser(element)
+    if element.name == "lb-picker-body" then
+      return #element.children > 0
+    end
+    for _, child in pairs(element.children) do
+      if has_chooser(child) then
+        return true
+      end
+    end
+    return false
+  end
+  local found = frame ~= nil and has_chooser(frame)
+  if frame and not keep then
+    frame.destroy()
+  end
+  return json({ chooser = found })
+end
+
+-- The totals of the production tab, as numbers per second.
+function api.production()
+  local totals = production.totals()
+  return json({ produced = totals.produced, consumed = totals.consumed, machines = totals.machines, power = totals.power,
+    placements = totals.placements, designs = #totals.designs })
+end
+
+-- The dependencies of a design, as the tree window shows them (names only).
+function api.dependencies(definition_id)
+  local data = dependencies.of(definition_id)
+  local function names(node, list)
+    for _, child in ipairs(node.children) do
+      list[#list + 1] = child.name .. "x" .. child.count
+      names(child, list)
+    end
+    return list
+  end
+  local function supplies(list)
+    local out = {}
+    for _, entry in ipairs(list) do
+      local made_by = {}
+      for _, design in ipairs(entry.designs) do
+        made_by[#made_by + 1] = design.name
+      end
+      out[#out + 1] = { key = entry.key, designs = made_by }
+    end
+    return out
+  end
+  return json({ contains = names(data.contains, {}), used_by = names(data.used_by, {}), needs = supplies(data.needs),
+    makes = supplies(data.makes) })
+end
+
+-- Wires up the design being edited, as the Wire up button does.
+function api.wire_run()
+  return json(wire.run(game.players[1]))
+end
+
+-- Round-trip tests: what stands in an area as comparable states (positions from the area's own top-left part), the
+-- number of circuit wires, and the two ways a design is built (its blueprint, and part by part as a sync does).
+function api.states(x1, y1, x2, y2)
+  local surface = game.surfaces.nauvis
+  local entries = world.capture(surface, game.forces.player, area_of(x1, y1, x2, y2))
+  local left, top = math.huge, math.huge
+  for _, entry in ipairs(entries) do
+    left, top = math.min(left, entry.state.position.x), math.min(top, entry.state.position.y)
+  end
+  local list = {}
+  for _, entry in ipairs(entries) do
+    local settings = entry.state.settings
+    list[#list + 1] = {
+      name = entry.state.name,
+      x = entry.state.position.x - left,
+      y = entry.state.position.y - top,
+      direction = entry.state.direction,
+      quality = entry.state.quality,
+      settings = canonical.of(settings or {}),
+    }
+  end
+  table.sort(list, function(a, b)
+    if a.name ~= b.name then
+      return a.name < b.name
+    end
+    if a.x ~= b.x then
+      return a.x < b.x
+    end
+    return a.y < b.y
+  end)
+  return json(list)
+end
+
+function api.wire_count(x1, y1, x2, y2)
+  local count = 0
+  for _, entity in pairs(game.surfaces.nauvis.find_entities(area_of(x1, y1, x2, y2))) do
+    if entity.type ~= "character" and entity.type ~= "entity-ghost" then
+      local ok, connectors = pcall(entity.get_wire_connectors, true)
+      for _, connector in pairs(ok and connectors or {}) do
+        for _, connection in pairs(connector.connections) do
+          if connection.origin == defines.wire_origin.player then
+            count = count + 1
+          end
+        end
+      end
+    end
+  end
+  return json({ count = count })
+end
+
+function api.build_mirror(definition_id, x, y)
+  local stack = library.stack(definition_id)
+  local built = stack.build_blueprint({ surface = game.surfaces.nauvis, force = game.forces.player,
+    position = { x = x, y = y }, build_mode = defines.build_mode.forced, raise_built = false })
+  return json({ built = #(built or {}) })
+end
+
+function api.build_by_sync(definition_id, x, y)
+  local definitions = library.read_all()
+  local placed = expand_core.instance_elements(definitions, definition_id, { position = { x = x, y = y }, rotation = 0 })
+  local count, failed = 0, {}
+  for element_id, element_state in pairs(placed) do
+    local ok, reason = world.build_element(game.surfaces.nauvis, game.forces.player, definition_id, element_id, element_state)
+    if ok then
+      count = count + 1
+    else
+      failed[#failed + 1] = element_state.name .. ": " .. tostring(reason)
+    end
+  end
+  -- As a sync does after building: the design's circuit wires between what stands there.
+  world.connect_wires(game.surfaces.nauvis, game.forces.player, expand_core.local_wires(definitions, definition_id), placed)
+  return json({ built = count, failed = failed })
+end
+
+function api.revive_ghosts(x1, y1, x2, y2)
+  local count = 0
+  for _ = 1, 3 do
+    for _, ghost in pairs(game.surfaces.nauvis.find_entities_filtered({ area = area_of(x1, y1, x2, y2), type = "entity-ghost" })) do
+      local _, revived = ghost.revive({ raise_revive = false })
+      if revived then
+        count = count + 1
+      end
+    end
+  end
+  return json({ revived = count })
+end
+
+-- Exports designs as a string and imports it again; returns what came out.
+function api.exchange(ids)
+  local text = exchange.export_string(ids)
+  local created, reason = exchange.import(text)
+  local out = { length = text and #text or 0, text = text, reason = reason, designs = {} }
+  for _, id in ipairs(created or {}) do
+    local definition = library.read(id)
+    local names = {}
+    for _, element_state in pairs(definition.elements) do
+      names[#names + 1] = element_state.name
+    end
+    table.sort(names)
+    out.designs[#out.designs + 1] = { name = definition.name, parts = names, trains = #(definition.trains or {}), wires = #(definition.wires or {}), tiles = #(definition.tiles or {}) }
+  end
+  return json(out)
+end
+
+function api.import_text(text)
+  local created, reason = exchange.import(text)
+  return json({ created = created and #created or 0, reason = reason })
+end
+
+-- Sets the designs tab's search text and sort order, as the player does, and shows the window.
+function api.design_view(text, sort)
+  storage.lb.design_view = storage.lb.design_view or {}
+  storage.lb.design_view[1] = { text = text, sort = sort }
+  gui.build(game.players[1])
+  return api.gui_state()
+end
+
+function api.duplicate(definition_id)
+  local id = library.duplicate(definition_id)
+  return json({ id = id, name = id and library.read(id).name })
+end
+
+-- Fills the infinity chest panel as a player would (the item of one slot, and the sink switch) and lets the
+-- mod react to it; a script cannot raise the interface's own events.
+function api.infinity_set(slot, item, sink)
+  local player = game.players[1]
+  local frame = player.gui.relative["lb-infinity-a"] or player.gui.relative["lb-infinity-b"]
+  if not frame then
+    return json({ error = "no panel" })
+  end
+  local button = frame.children[1]["lb-inf-slots"]["lb-inf-item-" .. slot]
+  button.elem_value = item
+  frame["lb-inf-mode"].switch_state = sink and "right" or "left"
+  infinity.changed(player, button)
+  return json({ filters = player.opened.infinity_container_filters })
+end
+
+-- Test stand-in for a click: the element is just its name and tags (no parent).
+function api.gui_click(name, tags)
+  gui.click(game.players[1], { name = name, tags = tags or {} })
+  return api.gui_state()
+end
+
+-- Test stand-in for a click on the map at a world position; lists the buttons drawn there.
+function api.map_click(x, y)
+  local player = game.players[1]
+  local button = map.button_at(player, { x = x, y = y })
+  local pressed = map_actions.click(player, { x = x, y = y }, gui.click)
+  return json({ hit = button ~= nil, action = button and button.action, pressed = pressed,
+    count = #(storage.lb.map_buttons and storage.lb.map_buttons[1] or {}) })
+end
+
+-- The first button drawn on the map for the joined player, as its centre.
+function api.map_button(action)
+  map.refresh()
+  for _, button in ipairs(storage.lb.map_buttons and storage.lb.map_buttons[1] or {}) do
+    if button.action == action then
+      return json({ x = (button.left + button.right) / 2, y = (button.top + button.bottom) / 2,
+        surface_index = button.surface_index })
+    end
+  end
+  return json({})
+end
+
+-- Runs a chat command as the joined player, so its output appears in their chat.
+function api.command(name, text)
+  console.dispatch(name, game.players[1], text or "")
+  return json({ ran = name })
+end
+
+-- Chooses a tab of the main window (1 = Designs, 2 = Placements) and rebuilds it.
+function api.gui_tab(index)
+  local player = game.players[1]
+  storage.lb.tabs = storage.lb.tabs or {}
+  storage.lb.tabs[player.index] = index
+  gui.build(player)
+  return api.gui_state()
+end
+
+function api.gui_overlay(state)
+  gui.set_overlay(game.players[1], state)
+  local player = game.players[1]
+  if player.gui.screen["lb-frame"] then
+    gui.build(player)
+  end
+  return api.gui_state()
+end
+
+-- Stand-in for a finished deconstruction: destroys the entity with this name at this point.
+function api.destroy_at(name, x, y)
+  for _, entity in pairs(game.surfaces.nauvis.find_entities_filtered({ position = { x = x, y = y }, radius = 0.5 })) do
+    if entity.name == name then
+      entity.destroy()
+      return json({ destroyed = true })
+    end
+  end
+  return json({ destroyed = false })
+end
+
+function api.clear_area(x1, y1, x2, y2)
+  -- Generate the chunks first, then clear natural obstacles (trees, cliffs) as well,
+  -- so test areas are predictable.
+  local area = area_of(x1, y1, x2, y2)
+  local surface = game.surfaces.nauvis
+  -- The radius is in chunks (32 tiles), not tiles: a tile radius generated thousands of chunks and stalled the server.
+  surface.request_to_generate_chunks({ x = (x1 + x2) / 2, y = (y1 + y2) / 2 },
+    math.ceil(math.max(x2 - x1, y2 - y1) / 2 / 32) + 1)
+  surface.force_generate_chunk_requests()
+  for _, entity in pairs(surface.find_entities(area)) do
+    if entity.type ~= "character" then
+      entity.destroy()
+    end
+  end
+  return json({ ok = true })
+end
+
+return api

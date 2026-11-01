@@ -1,0 +1,169 @@
+"""Placement tracking test with a real joined player.
+
+Starts the headless server (RCON) and a windowed client that joins it, then drives
+the player over RCON: give the blueprint, place it with build_from_cursor, and check
+that the mod tracked the placement as an instance.
+
+Only the server and client started here are stopped; the user's own game is not touched.
+
+Usage: python tools/player_test.py
+"""
+import pathlib
+import subprocess
+import sys
+import time
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import integration_test as t  # noqa: E402
+
+ITEST = t.ITEST
+CLIENT_CONFIG = ITEST / "config-client.ini"
+CLIENT_PID = ITEST / "gui.pid"
+ANCHOR = (24.0, 24.0)
+
+
+def stop_old_clients() -> None:
+    """Ends every test client still running, not only the one in the pid file: a second client left connected
+    to the same server is a second player, with a second character."""
+    script = ("Get-CimInstance Win32_Process -Filter \"Name='factorio.exe'\" | "
+              "Where-Object { $_.CommandLine -like '*config-client.ini*' } | "
+              "ForEach-Object { Stop-Process -Id $_.ProcessId -Force }")
+    subprocess.run(["powershell", "-NoProfile", "-Command", script], capture_output=True)
+    CLIENT_PID.unlink(missing_ok=True)
+    time.sleep(2)
+
+
+def start_client() -> None:
+    stop_old_clients()
+    import os
+    import shutil
+    # Pictures from earlier runs are not needed again; clearing them keeps the folder from growing.
+    shutil.rmtree(t.ITEST / "client-data" / "script-output" / "lb-probe", ignore_errors=True)
+    env = dict(os.environ, SteamAppId="427520", SteamGameId="427520")
+    client = subprocess.Popen([str(t.FACTORIO), "--config", str(CLIENT_CONFIG), "--mp-connect",
+                               "127.0.0.1:34197", "--mod-directory", str(t.MODS)], env=env)
+    CLIENT_PID.write_text(str(client.pid))
+
+
+def wait_for_player(game: "t.Game") -> None:
+    for _ in range(90):
+        text = game.rcon.command('/c rcon.print(#game.connected_players)').strip()
+        if text == "1":
+            time.sleep(5)  # let the joined player finish loading before the first action
+            game.rcon.command('/c for _, p in pairs(game.connected_players) do pcall(p.exit_cutscene, p) end')
+            return
+        time.sleep(2)
+    raise RuntimeError("no player joined the server")
+
+
+def main() -> int:
+    rcon = t.start_server()
+    game = t.Game(rcon)
+    try:
+        start_client()
+        wait_for_player(game)
+        t.check("a real player joined the server", True)
+
+        character = game.call("ensure_character")
+        t.check("joined player has a character to build with", character.get("character") is True, character)
+        game.run("game.players[1].teleport({x=20, y=20})")
+        game.call("clear_area", 0, 0, 40, 40)
+        game.call("place", "transport-belt", 4.5, 4.5, 0)
+        game.call("place", "inserter", 6.5, 6.5, 4)
+        game.call("place", "assembling-machine-1", 9.5, 6.5, 0, "iron-gear-wheel")
+        game.call("clear_area", 20, 20, 40, 40)
+        captured = game.call("capture", "pcell", 4, 4, 12, 12)
+        t.check("captured the test cell", captured.get("elements") == 3, captured)
+
+        game.call("clear_area", 20, 20, 40, 40)
+        given = game.call("give", "pcell")
+        t.check("blueprint is on the player's cursor", given.get("cursor") == "blueprint", given)
+
+        # build_from_cursor returns no result, so success is judged from the world and the tracker below.
+        game.call("place_from_cursor", ANCHOR[0], ANCHOR[1], 0)
+
+        # Waits for the tracker to pick the placement up, instead of a fixed pause.
+        t.wait_until(lambda: [i for i in game.call("instances") if i["definition"] == "pcell"])
+        debug = game.call("debug_placement", 20, 20, 40, 40)
+        listed = game.call("instances")
+        matching = [i for i in listed if i["definition"] == "pcell"]
+
+        # Factorio re-centres a placed blueprint, so the expected anchor comes from the ghosts themselves:
+        # the element e1 is at local (0.5, 0.5), so the anchor is its ghost position minus that.
+        ghosts = [e for e in debug["entities"] if e.get("tags")]
+        e1 = [g for g in ghosts if g["tags"]["lb_el"] == "e1"]
+        expected = {"x": e1[0]["x"] - 0.5, "y": e1[0]["y"] - 0.5} if e1 else None
+        t.check("placement by the player is tracked as one instance",
+                len(matching) == 1 and expected is not None
+                and abs(matching[0]["anchor"]["x"] - expected["x"]) < 0.01
+                and abs(matching[0]["anchor"]["y"] - expected["y"]) < 0.01, listed)
+
+        entities = game.call("entities", 20, 20, 40, 40)
+        t.check("the cell appeared in the world (built or ghost)", len(entities) >= 3, entities)
+
+        # Lab with the real player: add an inserter inside the tiled area, commit, and expect the
+        # placed instance to receive it. The player stands at the centre of the tiled area,
+        # so the inserter goes within build reach of that point.
+        opened = game.call("lab_open_player", "pcell")
+        t.check("real player opens the definition in the lab", opened.get("ok") is True, opened)
+        zoom = game.call("zoom_player")
+        t.check("the lab view frames the design: close enough to work in, never closer than 1.2",
+                0.4 <= zoom.get("zoom", 0) <= 1.2, zoom)
+        edges = game.call("lab_edge_count")
+        t.check("the editing area is outlined for the real player", edges.get("edges") == 1, edges)
+        built = game.call("lab_build_from_cursor", "pcell", "inserter", 8.5, 3.5, 4)
+        t.check("real player builds from the cursor inside the lab slot", built.get("placed") is True, built)
+        committed = game.call("lab_commit_player")
+        t.check("lab commit with the real player succeeds", "error" not in committed, committed)
+        edges = game.call("lab_edge_count")
+        t.check("the outline is removed once the edit is saved", edges.get("edges") == 0, edges)
+        back = game.call("controller_player")
+        t.check("after saving the player has one character, and it is theirs",
+                back.get("characters") == 1 and back.get("has_character") and back.get("controller") == 1, back)
+        instance = [i for i in game.call("instances") if i["definition"] == "pcell"][0]
+        t.check("placed instance has no conflicts after the commit", instance["conflicts"] == 0, instance)
+        # The lab inserter at local (8.5, 3.5) lands at the anchor plus that offset: (29.5, 25.5).
+        world_now = game.call("entities", 28, 24, 32, 28)
+        received = [e for e in world_now if e["name"] == "inserter"]
+        t.check("placed instance received the new inserter in the world",
+                len(received) == 1, world_now)
+
+        # Camera mode: looking around from a remote view, then Save and Cancel. Both must put
+        # the player back on the character and close the editing area.
+        opened = game.call("lab_open_player", "pcell")
+        t.check("real player reopens the definition", opened.get("ok") is True, opened)
+        game.call("remote_view_player", 100, 100)
+        view = game.call("controller_player")
+        t.check("camera mode is active before saving", view.get("controller") != 1, view)
+        committed = game.call("lab_commit_player")
+        t.check("save from camera mode succeeds", "error" not in committed, committed)
+        back = game.call("controller_player")
+        t.check("save from camera mode returns the player to the character", back.get("controller") == 1, back)
+        edges = game.call("lab_edge_count")
+        t.check("save from camera mode closes the editing area", edges.get("edges") == 0, edges)
+
+        opened = game.call("lab_open_player", "pcell")
+        t.check("real player reopens the definition for cancel", opened.get("ok") is True, opened)
+        game.call("remote_view_player", 100, 100)
+        cancelled = game.call("discard_player")
+        t.check("cancel from camera mode succeeds", cancelled.get("ok") is True, cancelled)
+        back = game.call("controller_player")
+        t.check("cancel from camera mode returns the player to the character", back.get("controller") == 1, back)
+        edges = game.call("lab_edge_count")
+        t.check("cancel from camera mode closes the editing area", edges.get("edges") == 0, edges)
+        t.check("after cancelling there is still one character and it is the player's",
+                back.get("characters") == 1 and back.get("has_character"), back)
+    finally:
+        rcon.close()
+        t.stop_server()
+        if CLIENT_PID.exists():
+            subprocess.run(["taskkill", "/PID", CLIENT_PID.read_text().strip(), "/F"], capture_output=True)
+            CLIENT_PID.unlink()
+
+    failed = [name for name, ok, _ in t.RESULTS if not ok]
+    print(f"\n{len(t.RESULTS) - len(failed)} passed, {len(failed)} failed")
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

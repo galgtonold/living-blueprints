@@ -1,0 +1,450 @@
+local shared = require("runtime.gui_shared")
+local instances, library, lab, map, sync, production = shared.instances, shared.library, shared.lab, shared.map, shared.sync, shared.production
+local exchange, gui, counted, delete_blocker, FRAME, PANEL = shared.exchange, shared.gui, shared.counted, shared.delete_blocker, shared.FRAME, shared.PANEL
+local ICON, entity_caption, tool_button, decision_row, sorted_definitions, placed_count = shared.ICON, shared.entity_caption, shared.tool_button, shared.decision_row, shared.sorted_definitions, shared.placed_count
+local placed_inside, conflict_count = shared.placed_inside, shared.conflict_count
+
+-- Tab: designs. Each design is a card with its name, its status, and what it contains.
+
+-- The sprite that stands for a design: its first chosen icon, else the plain blueprint.
+local function design_sprite(definition)
+  local icon = definition and definition.icons and definition.icons[1]
+  if icon then
+    return (icon.type == "virtual" and "virtual-signal" or icon.type) .. "/" .. icon.name
+  end
+  return ICON
+end
+
+-- A list inside a shallow frame under a toolbar strip, as the native lists of a window are built.
+local function list_frame(content, toolbar_builder)
+  -- The list sits in its own deep frame inside the tab, as the game's tabbed windows have it.
+  local shallow = content.add({ type = "frame", style = "deep_frame_in_tabbed_pane", direction = "vertical" })
+  shallow.style.horizontally_stretchable = true
+  if toolbar_builder then
+    local bar = shallow.add({ type = "frame", style = "subheader_frame" })
+    bar.style.horizontally_stretchable = true
+    toolbar_builder(bar)
+  end
+  local scroll = shallow.add({ type = "scroll-pane", style = "naked_scroll_pane", horizontal_scroll_policy = "never",
+    vertical_scroll_policy = "auto" })
+  scroll.style.maximal_height = 460
+  scroll.style.minimal_width = 640
+  -- Both tabs show a list of the same height, so the window does not change size when the tab does.
+  scroll.style.minimal_height = 240
+  scroll.style.padding = 8
+  return scroll
+end
+
+-- One row of a list: a bordered frame holding what the item is and what can be done with it.
+local function list_row(scroll)
+  local card = scroll.add({ type = "frame", style = "bordered_frame", direction = "vertical" })
+  card.style.horizontally_stretchable = true
+  return card
+end
+
+-- A name shortened to fit a row, so long names never push the row's buttons out of the window.
+local function short(name, limit)
+  limit = limit or 26
+  if type(name) ~= "string" then
+    return name
+  end
+  if #name <= limit then
+    return name
+  end
+  return name:sub(1, limit - 1) .. "…"
+end
+
+-- A small status icon at the size of a line of text (Factorio's own icons are drawn large by default).
+local function small_icon(parent, sprite, tooltip)
+  local icon = parent.add({ type = "sprite", sprite = sprite, tooltip = tooltip })
+  icon.style.size = 18
+  icon.style.stretch_image_to_widget_size = true
+  return icon
+end
+
+local function muted(label)
+  label.style.font_color = { r = 0.7, g = 0.7, b = 0.7 }
+  return label
+end
+
+local function designs_tab(content, player)
+  local list = sorted_definitions(player)
+  local definitions = library.read_all()
+  local view = storage.lb.design_view and storage.lb.design_view[player.index] or {}
+  local scroll = list_frame(content, function(bar)
+    bar.style.vertical_align = "center"
+    -- The hint for the tool is on its button; the strip only says how many designs there are.
+    muted(bar.add({ type = "label", caption = counted(#list, "lb.designs-one", "lb.designs-many"),
+      style = "subheader_caption_label" }))
+    bar.add({ type = "empty-widget" }).style.horizontally_stretchable = true
+    -- Find a design by name or group, and the order of the list.
+    shared.search_box(bar, "lb-design-search", view.text)
+    bar.add({ type = "drop-down", name = "lb-design-sort", selected_index = view.sort == "placed" and 2 or view.sort == "size" and 3 or 1,
+      items = { { "lb.sort-name" }, { "lb.sort-placed" }, { "lb.sort-size" } }, style = "dropdown" }).style.width = 120
+    tool_button(bar, "lb-new-design", "utility/add", { "lb.new-design" })
+    tool_button(bar, "lb-exchange", "utility/import", { "lb.exchange-tip" })
+    tool_button(bar, "lb-get-tool", "item/lb-selection-tool", { "", { "lb.get-tool" }, "\n", { "lb.tool-hint" } })
+  end)
+
+  if #list == 0 then
+    local empty = muted(scroll.add({ type = "label", caption = { "lb.no-designs" } }))
+    empty.style.single_line = false
+    empty.style.maximal_width = 560
+  end
+  local last_group = nil
+  for _, entry in ipairs(list) do
+    local id, definition = entry.id, entry.definition
+    -- A heading where a group of designs starts.
+    local group = definition.group or ""
+    if group ~= last_group and (group ~= "" or last_group ~= nil) then
+      local heading = scroll.add({ type = "label", caption = group ~= "" and group or { "lb.group-none" }, style = "caption_label" })
+      heading.style.top_margin = 6
+    end
+    last_group = group
+    local card = list_row(scroll)
+
+    local top = card.add({ type = "flow", direction = "horizontal" })
+    -- Icon, name and counts on one line, the actions at its right end.
+    top.style.vertical_align = "center"
+    top.style.horizontal_spacing = 6
+    top.add({ type = "sprite", sprite = design_sprite(definition) })
+    local name_label = top.add({ type = "label", caption = short(definition.name), style = "caption_label",
+      tooltip = definition.name })
+    local times = placed_count(id)
+    local container = not (times > 0) and placed_inside(id) or nil
+    if times > 0 then
+      muted(top.add({ type = "label", caption = { "", "×", times }, tooltip = counted(times, "lb.placements-one", "lb.placements-many") }))
+    elseif container then
+      muted(top.add({ type = "label", caption = { "", "↳ ", short(container.name, 18) }, tooltip = { "lb.placed-inside", container.name } }))
+    end
+    local conflicts = conflict_count(id)
+    if conflicts > 0 then
+      small_icon(top, "utility/warning_icon", counted(conflicts, "lb.conflict-one", "lb.conflict-many"))
+      local amount = top.add({ type = "label", caption = tostring(conflicts) })
+      amount.style.font_color = { r = 1, g = 0.7, b = 0.1 }
+    end
+    top.add({ type = "empty-widget" }).style.horizontally_stretchable = true
+    top.add({ type = "button", name = "lb-open-def", caption = { "lb.edit-short" },
+      tooltip = { "lb.edit-design-tip" }, tags = { definition = id } }).style.minimal_width = 52
+    tool_button(top, "lb-give", "item/blueprint", { "lb.get-blueprint" }, { definition = id })
+    -- Opens the Placements tab filtered to this design; a design with no placements has nothing to show.
+    if times > 0 then
+      tool_button(top, "lb-show-placements", "utility/map",
+        counted(times, "lb.show-placement-one", "lb.show-placement-many"), { definition = id })
+    end
+    -- Disabled while it is in use, with the reason on hover, rather than clickable and then refused.
+    local blocked_key, blocked_arg = delete_blocker(id, definitions)
+    local delete = tool_button(top, "lb-delete", "utility/trash",
+      blocked_key and { "lb." .. blocked_key, blocked_arg } or { "lb.delete" }, { definition = id })
+    delete.enabled = blocked_key == nil
+    if definition.description and definition.description ~= "" then
+      local note = muted(card.add({ type = "label", caption = short(definition.description, 70), tooltip = definition.description }))
+      note.style.maximal_width = 560
+    end
+
+    local links = {}
+    for link_id, link in pairs(definition.children or {}) do
+      links[#links + 1] = { id = link_id, link = link }
+    end
+    table.sort(links, function(a, b)
+      return a.id < b.id
+    end)
+    for _, item in ipairs(links) do
+      local child = library.read(item.link.definition)
+      local row = card.add({ type = "flow", direction = "horizontal" })
+      row.style.vertical_align = "center"
+      row.style.horizontal_spacing = 6
+      row.style.left_margin = 20
+      row.add({ type = "sprite", sprite = design_sprite(child) })
+      row.add({ type = "label", caption = short(child and child.name or item.link.definition), tooltip = child and child.name })
+      row.add({ type = "empty-widget" }).style.horizontally_stretchable = true
+      -- A parent that is being edited cannot lose a child until the edit is saved or cancelled.
+      local remove = tool_button(row, "lb-unlink", "utility/close",
+        (lab.is_open(id) and { "lb.reason-being-edited" })
+          or (lab.container_open(id) and { "lb.reason-container-open" }) or { "lb.unlink" },
+        { parent = id, link = item.id })
+      remove.enabled = not (lab.is_open(id) or lab.container_open(id))
+      -- The question opens in place under this link, so the window stays readable and nothing covers it.
+      local pending = storage.lb.unlinking and storage.lb.unlinking[content.player_index]
+      if pending and pending.parent == id and pending.link == item.id then
+        -- While the question is open, its own Unlink button is off, so a second click cannot ask again.
+        remove.enabled = false
+        local question = card.add({ type = "flow", direction = "horizontal" })
+        question.style.vertical_align = "center"
+        question.style.top_margin = 6
+        local text = question.add({ type = "label", caption = { "lb.remove-question",
+          short(child and child.name or "", 24), short(definition.name, 24) } })
+        text.style.single_line = false
+        text.style.maximal_width = 560
+        local buttons = card.add({ type = "flow", direction = "horizontal" })
+        buttons.add({ type = "button", name = "lb-cancel-unlink", caption = { "lb.keep-link" }, style = "back_button" })
+        buttons.add({ type = "empty-widget" }).style.horizontally_stretchable = true
+        buttons.add({ type = "button", name = "lb-do-unlink", caption = { "lb.unlink" }, style = "red_confirm_button",
+          tags = { parent = id, link = item.id } })
+      end
+    end
+  end
+end
+
+-- Tab: placements. Tracked placements with their conflicts and map options.
+
+-- The part of a placement card that is the same in the tab and in the "Placements here" window:
+-- its status, the parts waiting to be removed, and the decisions still open.
+local function placement_body(card, instance)
+  -- A removal ordered by "Use design" can still be cancelled while it waits. Each waiting part
+  -- is named, whether or not the placement has other conflicts.
+  for element_id in pairs(instance.pending or {}) do
+    local base = instance.base[element_id]
+    local row = card.add({ type = "flow", direction = "horizontal" })
+    row.style.vertical_align = "center"
+    row.add({ type = "label", caption = { "lb.waiting-part",
+      base and entity_caption(base.name) or { "lb.a-part" } } })
+    row.add({
+      type = "button",
+      name = "lb-keep-local",
+      caption = { "lb.keep-mine" },
+      tooltip = { "lb.keep-mine-tip" },
+      tags = { instance = instance.id, element = element_id, choice = "local" },
+    })
+  end
+  -- Quick ways through a pile of conflicts: take the design's version everywhere, keep what stands in the
+  -- world everywhere (the conflict is then resolved), or go through them side by side.
+  if #instance.conflicts > 0 then
+    local bulk = card.add({ type = "flow", direction = "horizontal" })
+    bulk.style.vertical_align = "center"
+    local summary = bulk.add({ type = "label", caption = counted(#instance.conflicts, "lb.conflict-one", "lb.conflict-many") })
+    summary.style.font_color = { r = 1, g = 0.7, b = 0.1 }
+    bulk.add({ type = "empty-widget" }).style.horizontally_stretchable = true
+    bulk.add({ type = "button", name = "lb-resolve-all-master", caption = { "lb.accept-all" }, tooltip = { "lb.accept-all-tip" },
+      tags = { instance = instance.id, choice = "master" } })
+    bulk.add({ type = "button", name = "lb-resolve-all-local", caption = { "lb.keep-all" }, tooltip = { "lb.keep-all-tip" },
+      tags = { instance = instance.id, choice = "local" } })
+    bulk.add({ type = "button", name = "lb-merge-open", caption = { "lb.merge-open" }, tooltip = { "lb.merge-open-tip" },
+      tags = { instance = instance.id } })
+  end
+  -- A few decisions are shown in place; a pile of them is left to the merge dialog.
+  if #instance.conflicts <= 2 then
+    for _, item in ipairs(instance.conflicts) do
+      decision_row(card, instance, item)
+    end
+  else
+    muted(card.add({ type = "label", caption = { "lb.use-merge" } }))
+  end
+end
+
+-- The icon that says how a placement stands: a green check, or a warning with the number of conflicts.
+local function placement_state(row, instance)
+  if #instance.conflicts == 0 and not next(instance.pending or {}) then
+    small_icon(row, "utility/check_mark_green", { "lb.up-to-date" })
+  else
+    small_icon(row, "utility/warning_icon")
+    if #instance.conflicts > 0 then
+      local amount = row.add({ type = "label", caption = tostring(#instance.conflicts) })
+      amount.style.font_color = { r = 1, g = 0.7, b = 0.1 }
+    end
+  end
+end
+
+-- The actions of every placement row, always in the same order, as icons with their meaning on hover.
+local function placement_actions(row, instance)
+  tool_button(row, "lb-show", "utility/center", { "lb.show" }, { instance = instance.id })
+  row.add({ type = "button", name = "lb-open-def", caption = { "lb.edit-design" },
+    tags = { definition = instance.definition } })
+  tool_button(row, "lb-detach", "utility/close", { "lb.stop-tracking" }, { instance = instance.id })
+end
+
+local function placements_tab(content, player)
+  local filter = storage.lb.filter and storage.lb.filter[player.index]
+  local filter_name = filter and library.read(filter) and library.read(filter).name
+  local scroll = list_frame(content, function(bar)
+    bar.style.vertical_align = "center"
+    if filter_name then
+      bar.add({ type = "label", caption = { "lb.showing-only", filter_name }, style = "subheader_caption_label" })
+      bar.add({ type = "button", name = "lb-clear-filter", caption = { "lb.show-all" } })
+    end
+    bar.add({
+      type = "checkbox",
+      name = "lb-overlay",
+      caption = { "lb.show-boxes" },
+      state = map.enabled(player),
+    })
+    bar.add({ type = "empty-widget" }).style.horizontally_stretchable = true
+    tool_button(bar, "lb-sync", "utility/refresh", { "", { "lb.check-all" }, "\n", { "lb.check-all-tip" } })
+  end)
+
+  local all = {}
+  for _, instance in ipairs(instances.sorted()) do
+    if not filter_name or instance.definition == filter then
+      all[#all + 1] = instance
+    end
+  end
+  if #all == 0 then
+    scroll.add({ type = "label", caption = { "lb.no-placements" } })
+  end
+  local definitions = library.read_all()
+  for _, instance in ipairs(all) do
+    local definition = definitions[instance.definition]
+    local card = list_row(scroll)
+    local top_row = card.add({ type = "flow", direction = "horizontal" })
+    top_row.style.vertical_align = "center"
+    top_row.style.horizontal_spacing = 8
+    top_row.add({ type = "sprite", sprite = design_sprite(definition) })
+    top_row.add({ type = "label", caption = short(definition and definition.name or "?"), style = "caption_label",
+      tooltip = definition and definition.name })
+    muted(top_row.add({ type = "label", caption = { "lb.at-short", instance.anchor.x, instance.anchor.y } }))
+    placement_state(top_row, instance)
+    top_row.add({ type = "empty-widget" }).style.horizontally_stretchable = true
+    placement_actions(top_row, instance)
+    placement_body(card, instance)
+  end
+end
+
+-- Rebuilds the main window for each player who has it open, so periodic changes (a finished
+-- sweep, a replacement that was placed) show there without the player reopening it.
+function gui.refresh_open()
+  for _, player in pairs(game.players) do
+    -- A window on top (a confirmation, say) is not covered by a refresh of the main window.
+    local top = storage.lb.top and storage.lb.top[player.index]
+    if player.connected then
+      if top == PANEL then
+        gui.refresh_panel(player)
+      elseif (top == nil or top == FRAME) and player.gui.screen[FRAME] then
+        gui.build(player)
+      end
+    end
+  end
+end
+
+-- An item or fluid as its icon and its name.
+local function item_label(type_name, name)
+  local prototype = prototypes[type_name] and prototypes[type_name][name]
+  return { "", "[" .. type_name .. "=" .. name .. "] ", prototype and prototype.localised_name or name }
+end
+
+-- Seconds each rate unit button stands for, shared by the production tab and the rates panel.
+local RATE_UNITS = { second = 1, minute = 60, hour = 3600 }
+
+-- Tab: production. What all the placements make and use together, from the designs they are made of.
+
+local function production_number(amount)
+  if amount >= 1000 then
+    return string.format("%.1fk", amount / 1000)
+  elseif amount >= 100 then
+    return string.format("%d", math.floor(amount + 0.5))
+  elseif amount >= 10 then
+    return string.format("%.1f", amount)
+  elseif amount > 0 then
+    return string.format("%.2f", amount)
+  end
+  return "0"
+end
+
+local function power_text(watts)
+  if watts >= 1e6 then
+    return string.format("%.2f MW", watts / 1e6)
+  end
+  return string.format("%.0f kW", watts / 1e3)
+end
+
+local function production_tab(content, player)
+  local totals = production.totals()
+  local rows = production.rows(totals)
+  local unit = storage.lb.rate_unit and storage.lb.rate_unit[player.index] or "minute"
+  local factor = RATE_UNITS[unit]
+  local short_items = 0
+  for _, row in ipairs(rows) do
+    if row.balance < -1e-6 then
+      short_items = short_items + 1
+    end
+  end
+
+  if totals.placements == 0 then
+    local empty = muted(content.add({ type = "label", caption = { "lb.production-empty" } }))
+    empty.style.single_line = false
+    empty.style.maximal_width = 560
+    return
+  end
+
+  -- The figures that say how the factory stands, side by side.
+  local kpis = content.add({ type = "table", column_count = 6 })
+  kpis.style.horizontal_spacing = 4
+  kpis.style.top_margin = 4
+  local function kpi(value, caption, warn)
+    local box = kpis.add({ type = "frame", style = "bordered_frame", direction = "vertical" })
+    box.style.minimal_width = 100
+    box.style.padding = 6
+    local number = box.add({ type = "label", caption = value, style = "caption_label" })
+    if warn then
+      number.style.font_color = { r = 1, g = 0.6, b = 0.2 }
+    end
+    muted(box.add({ type = "label", caption = caption }))
+  end
+  kpi(tostring(totals.placements), { "lb.kpi-placements" })
+  kpi(tostring(#totals.designs), { "lb.kpi-designs" })
+  kpi(tostring(totals.machines), { "lb.kpi-machines" })
+  kpi(power_text(totals.power), { "lb.kpi-power" })
+  kpi(tostring(short_items), { "lb.kpi-short" }, short_items > 0)
+  kpi(tostring(totals.conflicts), { "lb.kpi-conflicts" }, totals.conflicts > 0)
+
+  -- The unit of the table.
+  local head = content.add({ type = "flow", direction = "horizontal" })
+  head.style.vertical_align = "center"
+  head.style.top_margin = 8
+  head.add({ type = "label", caption = { "lb.production-items" }, style = "caption_label" })
+  head.add({ type = "empty-widget" }).style.horizontally_stretchable = true
+  for _, choice in ipairs({ { "second", "lb.unit-second" }, { "minute", "lb.unit-minute" }, { "hour", "lb.unit-hour" } }) do
+    local button = head.add({ type = "button", name = "lb-prod-unit-" .. choice[1], caption = { choice[2] },
+      style = "tool_button", tags = { unit = choice[1] }, toggled = unit == choice[1] })
+    button.style.minimal_width = 40
+    button.style.horizontal_align = "center"
+  end
+
+  local scroll = content.add({ type = "scroll-pane", horizontal_scroll_policy = "never", style = "naked_scroll_pane" })
+  scroll.style.maximal_height = 250
+  local list = scroll.add({ type = "table", column_count = 4 })
+  list.style.horizontal_spacing = 16
+  list.style.vertical_spacing = 2
+  for _, heading in ipairs({ "lb.col-item", "lb.col-made", "lb.col-used", "lb.col-balance" }) do
+    local label = list.add({ type = "label", caption = { heading }, style = "caption_label" })
+    label.style.minimal_width = 110
+  end
+  for _, row in ipairs(rows) do
+    list.add({ type = "label", caption = item_label(row.type, row.name) })
+    list.add({ type = "label", caption = production_number(row.produced * factor) })
+    list.add({ type = "label", caption = production_number(row.consumed * factor) })
+    local sign = row.balance > 1e-6 and "+" or (row.balance < -1e-6 and "-" or "")
+    local balance = list.add({ type = "label", caption = sign .. production_number(math.abs(row.balance) * factor) })
+    if row.balance < -1e-6 then
+      balance.style.font_color = { r = 1, g = 0.45, b = 0.4 }
+    elseif row.balance > 1e-6 then
+      balance.style.font_color = { r = 0.5, g = 0.9, b = 0.5 }
+    end
+  end
+
+  content.add({ type = "label", caption = { "lb.production-designs" }, style = "caption_label" }).style.top_margin = 8
+  local designs = content.add({ type = "table", column_count = 4 })
+  designs.style.horizontal_spacing = 16
+  for _, heading in ipairs({ "lb.col-design", "lb.col-placed", "lb.col-machines", "lb.col-power" }) do
+    local label = designs.add({ type = "label", caption = { heading }, style = "caption_label" })
+    label.style.minimal_width = 110
+  end
+  for _, entry in ipairs(totals.designs) do
+    designs.add({ type = "label", caption = short(entry.name, 22), tooltip = entry.name })
+    designs.add({ type = "label", caption = "×" .. entry.count })
+    designs.add({ type = "label", caption = tostring(entry.figures.machines * entry.count) })
+    designs.add({ type = "label", caption = power_text(entry.figures.power * entry.count) })
+  end
+end
+
+shared.design_sprite = design_sprite
+shared.list_frame = list_frame
+shared.list_row = list_row
+shared.short = short
+shared.muted = muted
+shared.designs_tab = designs_tab
+shared.placement_body = placement_body
+shared.placement_actions = placement_actions
+shared.placements_tab = placements_tab
+shared.item_label = item_label
+shared.RATE_UNITS = RATE_UNITS
+shared.production_tab = production_tab

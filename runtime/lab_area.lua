@@ -1,0 +1,290 @@
+local shared = require("runtime.lab_shared")
+local library, world, expand, canonical, lab, SURFACE_NAME = shared.library, shared.world, shared.expand, shared.canonical, shared.lab, shared.SURFACE_NAME
+local SLOT_SIZE, MARGIN, state_root, surface, slot_origin, clear_area = shared.SLOT_SIZE, shared.MARGIN, shared.state_root, shared.surface, shared.slot_origin, shared.clear_area
+local close_session, return_player, capture_parts, tiles_in, tiles_key, test_parts_in = shared.close_session, shared.return_player, shared.capture_parts, shared.tiles_in, shared.tiles_key, shared.test_parts_in
+
+-- The surface and the area of the design being edited, or nil.
+function lab.editing_area(player)
+  local open = state_root().open[player.index]
+  if not open then
+    return nil
+  end
+  return game.surfaces[SURFACE_NAME], {
+    left_top = { x = open.origin.x, y = open.origin.y },
+    right_bottom = { x = open.origin.x + SLOT_SIZE, y = open.origin.y + SLOT_SIZE },
+  }
+end
+
+-- Puts what insert plans name into their places in the target (the plans of a proxy, or of a blueprint's entity).
+local function insert_plans(target, plans, skip)
+  for _, plan in pairs(plans or {}) do
+    local id = plan.id
+    local name = type(id) == "table" and id.name or id
+    local quality = type(id) == "table" and id.quality or nil
+    for _, position in pairs(plan.items and plan.items.in_inventory or {}) do
+      if not (skip and skip[position.inventory .. ":" .. (position.stack or 0)]) then
+        pcall(function()
+          local inventory = target.get_inventory(position.inventory)
+          local slot = inventory and inventory[(position.stack or 0) + 1]
+          local stack = { name = name, count = position.count or 1, quality = quality }
+          if slot and slot.valid_for_read then
+            slot.clear()
+          end
+          if slot then
+            slot.set_stack(stack)
+          else
+            target.insert(stack)
+          end
+        end)
+      end
+    end
+  end
+end
+
+-- A plan to insert items (modules into a machine, items into a chest) is carried out at once in the editing area:
+-- nobody is there to deliver it, and the ghost of an item is not what the design should hold.
+function lab.fulfil_requests()
+  local lab_surface = game.surfaces[SURFACE_NAME]
+  if not lab_surface then
+    return
+  end
+  -- A tile ghost (concrete, landfill) is laid as the tile at once, as buildings are built.
+  for _, ghost in pairs(lab_surface.find_entities_filtered({ type = "tile-ghost" })) do
+    pcall(function()
+      ghost.revive()
+    end)
+  end
+  for _, proxy in pairs(lab_surface.find_entities_filtered({ type = "item-request-proxy" })) do
+    local target = proxy.proxy_target
+    if target and target.valid then
+      -- What was marked to be taken out (a right click on a module) goes first, then what is put in. A right click is
+      -- for taking out: whatever the request also holds for a place that is being emptied is not put in there.
+      local emptied = {}
+      for _, plan in pairs(proxy.removal_plan or {}) do
+        for _, position in pairs(plan.items and plan.items.in_inventory or {}) do
+          emptied[position.inventory .. ":" .. (position.stack or 0)] = true
+          pcall(function()
+            local inventory = target.get_inventory(position.inventory)
+            local slot = inventory and inventory[(position.stack or 0) + 1]
+            if slot and slot.valid_for_read then
+              slot.clear()
+            end
+          end)
+        end
+      end
+      insert_plans(target, proxy.insert_plan, emptied)
+    end
+    proxy.destroy()
+  end
+end
+
+-- The metadata being edited for the open design, or nil.
+function lab.meta(player)
+  local open = state_root().open[player.index]
+  return open and open.meta
+end
+
+-- The names and counts of what the design is made of, for the panel's component list.
+function lab.components(definition_id)
+  local ok, elements = pcall(expand.local_elements, library.read_all(), definition_id)
+  local counts, order = {}, {}
+  for _, element_state in pairs(ok and elements or {}) do
+    if not counts[element_state.name] then
+      counts[element_state.name] = 0
+      order[#order + 1] = element_state.name
+    end
+    counts[element_state.name] = counts[element_state.name] + 1
+  end
+  table.sort(order, function(a, b)
+    if counts[a] ~= counts[b] then return counts[a] > counts[b] end
+    return a < b
+  end)
+  local list = {}
+  for _, name in ipairs(order) do
+    list[#list + 1] = { name = name, count = counts[name] }
+  end
+  return list
+end
+
+-- The banner (panel and toolbar) needs drawing again: something it lists changed.
+function lab.take_dirty(player_index)
+  local open = state_root().open[player_index]
+  if open and open.dirty then
+    open.dirty = nil
+    return true
+  end
+  return false
+end
+
+function lab.set_meta(player, key, value)
+  local open = state_root().open[player.index]
+  if open and open.meta then
+    open.meta[key] = value
+  end
+end
+
+local function snap_equal(a, b)
+  a, b = a or {}, b or {}
+  return a.x == b.x and a.y == b.y and (a.absolute or false) == (b.absolute or false)
+    and (a.rx or 0) == (b.rx or 0) and (a.ry or 0) == (b.ry or 0)
+end
+
+local function icons_equal(a, b)
+  if #a ~= #b then
+    return false
+  end
+  for index = 1, #a do
+    if a[index].type ~= b[index].type or a[index].name ~= b[index].name then
+      return false
+    end
+  end
+  return true
+end
+
+-- True when what stands in the editing area differs from the stored design: parts added, removed or
+-- changed, or child designs waiting to be linked. Used to skip the "discard changes?" question when
+-- there is nothing to lose.
+function lab.has_changes(player)
+  local open = state_root().open[player.index]
+  local definition = open and library.read(open.definition)
+  if not definition then
+    return false
+  end
+  if open.meta and (open.meta.name ~= definition.name or (open.meta.description or "") ~= (definition.description or "")
+      or (open.meta.group or "") ~= (definition.group or "")
+      or not icons_equal(open.meta.icons or {}, definition.icons or {})) then
+    return true
+  end
+  if #lab.pending_links(player) > 0 or next(open.removed or {}) ~= nil then
+    return true
+  end
+  if open.meta and not snap_equal(open.meta.snap, definition.snap) then
+    return true
+  end
+  local area = {
+    left_top = { x = open.origin.x - MARGIN, y = open.origin.y - MARGIN },
+    right_bottom = { x = open.origin.x + SLOT_SIZE + MARGIN, y = open.origin.y + SLOT_SIZE + MARGIN },
+  }
+  local now = {}
+  for _, entry in ipairs(capture_parts(surface(), player.force, area)) do
+    local tags = entry.tags or {}
+    -- Parts of child designs belong to their own designs and are not part of this comparison.
+    local from_child = (tags.lb_el ~= nil and string.find(tags.lb_el, "/", 1, true) ~= nil)
+      or (tags.lb_def ~= nil and tags.lb_def ~= definition.id)
+    if not from_child then
+      local local_state = entry.state
+      local_state.position = { x = local_state.position.x - open.origin.x, y = local_state.position.y - open.origin.y }
+      local signature = canonical.of(local_state)
+      now[signature] = (now[signature] or 0) + 1
+    end
+  end
+  local stored = {}
+  for _, element_state in pairs(definition.elements) do
+    local signature = canonical.of(element_state)
+    stored[signature] = (stored[signature] or 0) + 1
+  end
+  -- Test parts count as a change when they were added, removed or set differently.
+  local function test_key(list)
+    local keys = {}
+    for _, part in ipairs(list) do
+      keys[#keys + 1] = part.name .. "@" .. part.x .. "," .. part.y .. "/" .. part.direction .. "=" .. serpent.line(part.data, { sort = true })
+    end
+    return table.concat(keys, "|")
+  end
+  if test_key(test_parts_in(surface(), open.origin)) ~= test_key(definition.tests or {}) then
+    return true
+  end
+  if tiles_key(tiles_in(surface(), area, open.origin)) ~= tiles_key(definition.tiles) then
+    return true
+  end
+  if #world.capture_trains(surface(), player.force, area, open.origin) ~= #(definition.trains or {}) then
+    return true
+  end
+  for signature, count in pairs(now) do
+    if stored[signature] ~= count then
+      return true
+    end
+  end
+  for signature, count in pairs(stored) do
+    if now[signature] ~= count then
+      return true
+    end
+  end
+  return false
+end
+
+-- Throws away the open design's lab edits; the stored definition is unchanged.
+function lab.discard(player)
+  local root = state_root()
+  local open = root.open[player.index]
+  if not open then
+    return false, { "lb.reason-none-open" }
+  end
+  clear_area(surface(), open.origin)
+  close_session(root, player.index)
+  return_player(player, open)
+  return true
+end
+
+-- Where a design's slot starts on the lab surface.
+function lab.origin_of(definition_id)
+  return slot_origin(definition_id)
+end
+
+function lab.surface_name()
+  return SURFACE_NAME
+end
+
+-- The outer edges of a design's parts, in its own coordinates: left, top, right, bottom; nil for an empty design.
+function lab.extent(definition_id)
+  local ok, contents = pcall(expand.local_elements, library.read_all(), definition_id)
+  if not ok then
+    return nil
+  end
+  local left, top, right, bottom = math.huge, math.huge, -math.huge, -math.huge
+  for _, element_state in pairs(contents) do
+    local half_x, half_y = world.half_extents(element_state)
+    left, top = math.min(left, element_state.position.x - half_x), math.min(top, element_state.position.y - half_y)
+    right, bottom = math.max(right, element_state.position.x + half_x), math.max(bottom, element_state.position.y + half_y)
+  end
+  if left == math.huge then
+    return nil
+  end
+  return left, top, right, bottom
+end
+
+-- Draws a child design as its plan (ghosts) in the editing area, with its own origin at the world position `anchor`
+-- and turned by `rotation` quarter turns, the way the design's own blueprint would be placed.
+function lab.draw_child_plan(player, child_id, anchor, rotation)
+  rotation = rotation or 0
+  local ok, contents = pcall(expand.local_elements, library.read_all(), child_id)
+  local left, top, right, bottom = math.huge, math.huge, -math.huge, -math.huge
+  for _, element_state in pairs(ok and contents or {}) do
+    left, top = math.min(left, element_state.position.x), math.min(top, element_state.position.y)
+    right, bottom = math.max(right, element_state.position.x), math.max(bottom, element_state.position.y)
+  end
+  if left == math.huge then
+    return
+  end
+  local centre = expand.rotate_position({ x = (left + right) / 2, y = (top + bottom) / 2 }, rotation)
+  storage.lb.suppress_tracking = true
+  local child_stack = library.stack(child_id)
+  local grid = child_stack.blueprint_snap_to_grid
+  child_stack.blueprint_snap_to_grid = nil
+  pcall(function()
+    child_stack.build_blueprint({
+      surface = player.surface,
+      force = player.force,
+      position = { x = anchor.x + centre.x, y = anchor.y + centre.y },
+      direction = rotation * 4,
+      build_mode = defines.build_mode.forced,
+      raise_built = false,
+    })
+  end)
+  storage.lb.suppress_tracking = false
+  if grid then
+    child_stack.blueprint_snap_to_grid = grid
+  end
+end
+
+shared.insert_plans = insert_plans

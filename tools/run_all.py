@@ -1,0 +1,250 @@
+"""Runs every player-level test in one session: one headless server and one joined client.
+
+Starting the server and the windowed client costs most of the time in each test, so the
+suites run back to back against the same game instead of restarting it for each one. Each
+test module is unchanged; the runner only stands in for its server, client and shutdown calls.
+The core unit tests run separately (tests/run_core_tests.py), since they need no game.
+
+Usage: python tools/run_all.py                  every suite (do this once before handing over)
+       python tools/run_all.py ux_test gui_test  only these suites, while iterating
+       python tools/run_all.py --changed          only the suites that cover the files changed since
+                                                  the last fully green run (all of them for a file
+                                                  with no entry in AFFECTS)
+       python tools/run_all.py --list             the suites and what covers what
+       add --stop to shut the game down afterwards
+"""
+import hashlib
+import importlib
+import json
+import pathlib
+import subprocess
+import sys
+import time
+
+import integration_test as t
+import player_test as pt
+
+# player_test first: it checks the world as the first suite leaves it, so it runs before the
+# headless suite has placed its own designs there.
+SUITES = [
+    "player_test",
+    "integration_test",
+    "nested_player_test",
+    "gui_test",
+    "ux_test",
+    "dropped_items_test",
+    "resave_test",
+    "reach_test",
+    "hand_ghost_test",
+    "empty_design_test",
+    "subpart_test",
+    "foundation_test",
+    "editor_test",
+    "roundtrip_test",
+]
+
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+KEEP = t.ITEST / "keep.json"
+GREEN = t.ITEST / "last-green.json"
+TIMINGS = t.ITEST / "timings.json"
+# Which suites exercise which source files. A file that is not listed here (or a listed one that matches
+# "*") can affect anything, so a change to it runs every suite.
+AFFECTS = {
+    "runtime/gui.lua": ["gui_test", "ux_test", "empty_design_test", "hand_ghost_test", "editor_test"],
+    "runtime/rates.lua": ["editor_test"],
+    "locale/en/locale.cfg": ["gui_test", "ux_test"],
+    "runtime/map.lua": ["ux_test", "gui_test", "player_test"],
+    "runtime/map_actions.lua": ["ux_test", "gui_test"],
+    "runtime/alerts.lua": ["gui_test", "ux_test"],
+    "runtime/lab.lua": ["ux_test", "nested_player_test", "hand_ghost_test", "dropped_items_test",
+                        "empty_design_test", "reach_test", "editor_test"],
+    "runtime/world.lua": ["foundation_test", "integration_test", "ux_test", "roundtrip_test"],
+    "runtime/library.lua": ["roundtrip_test", "ux_test", "gui_test"],
+    "core/expand.lua": ["roundtrip_test", "integration_test"],
+    "runtime/adopt.lua": ["ux_test", "nested_player_test", "player_test", "dropped_items_test"],
+    "runtime/sync.lua": ["integration_test", "ux_test", "resave_test", "nested_player_test", "subpart_test", "foundation_test"],
+}
+MOD_FILES = ["control.lua", "data.lua", "settings.lua", "info.json", "locale/en/locale.cfg"]
+
+
+def source_files():
+    paths = [ROOT / name for name in MOD_FILES]
+    paths += sorted((ROOT / "runtime").glob("*.lua")) + sorted((ROOT / "core").glob("*.lua"))
+    return paths
+
+
+def file_hashes() -> dict:
+    return {path.relative_to(ROOT).as_posix(): hashlib.sha256(path.read_bytes()).hexdigest() for path in source_files()}
+
+
+def affects_key(name: str) -> str:
+    """The AFFECTS entry for a file: the parts of a split module (runtime/gui_tabs.lua) count as the module."""
+    for module in ("gui", "lab"):
+        if name.startswith(f"runtime/{module}_"):
+            return f"runtime/{module}.lua"
+    return name
+
+
+def changed_suites() -> list:
+    """The suites to run for what changed since the last fully green run."""
+    try:
+        before = json.loads(GREEN.read_text())
+    except (OSError, ValueError):
+        return list(SUITES)
+    now = file_hashes()
+    chosen = set()
+    for name, digest in now.items():
+        if before.get(name) == digest:
+            continue
+        key = affects_key(name)
+        if key not in AFFECTS:
+            return list(SUITES)
+        chosen.update(AFFECTS[key])
+    return [name for name in SUITES if name in chosen]
+
+
+def fingerprint() -> str:
+    """The mod's code and the test probe. A game started from other code is restarted, since the
+    running game does not pick up changed mod files (game.reload_script does not)."""
+    digest = hashlib.sha256()
+    paths = [ROOT / name for name in MOD_FILES]
+    paths += sorted((ROOT / "runtime").glob("*.lua")) + sorted((ROOT / "core").glob("*.lua"))
+    paths.append(t.MODS / "lb-screenshot-probe_0.1.0" / "control.lua")
+    for path in paths:
+        digest.update(path.read_bytes())
+    return digest.hexdigest()
+
+
+def running_game():
+    """The kept server and client, if they still run from the same code and a player is joined."""
+    if not KEEP.exists() or json.loads(KEEP.read_text())["fingerprint"] != fingerprint():
+        return None
+    try:
+        rcon = connect()
+        if rcon.command("/c rcon.print(#game.connected_players)").strip() == "1":
+            return rcon
+        rcon.close()
+    except (ConnectionError, OSError):
+        pass
+    return None
+
+
+def connect() -> t.Rcon:
+    """A new connection to the running server, since a suite may close the one it was given."""
+    rcon = t.Rcon("127.0.0.1", t.RCON_PORT, t.RCON_PASSWORD, timeout=5)
+    rcon.sock.settimeout(180)
+    return rcon
+
+
+def run_suites(game, client_pid: str, suites) -> int:
+    failures = 0
+    timings = {}
+    for name in suites:
+        # Some suites delete the client's pid file when they finish; the next one still reads it.
+        pt.CLIENT_PID.write_text(client_pid)
+        game.call("reset_all")
+        before = len(t.RESULTS)
+        began = time.time()
+        try:
+            importlib.import_module(name).main()
+        except Exception as error:  # a suite that raises counts as failed; the others still run
+            t.check(f"{name} ran to the end ({error})", False)
+        results = t.RESULTS[before:]
+        failed = [label for label, ok, _ in results if not ok]
+        failures += len(failed)
+        timings[name] = round(time.time() - began, 1)
+        print(f"== {name}: {len(results) - len(failed)} passed, {len(failed)} failed, {timings[name]:.1f} s",
+              flush=True)
+    TIMINGS.write_text(json.dumps(timings, indent=1))
+    return failures
+
+
+def selected_suites(argv):
+    names = [a for a in argv if not a.startswith("--")]
+    unknown = [n for n in names if n not in SUITES]
+    if unknown:
+        raise SystemExit(f"unknown suite(s): {', '.join(unknown)}; choose from {', '.join(SUITES)}")
+    if names:
+        return [n for n in SUITES if n in names]
+    if "--changed" in argv:
+        return changed_suites()
+    return list(SUITES)
+
+
+def main() -> int:
+    if "--list" in sys.argv:
+        for name in SUITES:
+            covers = [f for f, suites in AFFECTS.items() if name in suites]
+            print(f"{name:22} {', '.join(covers) or '(only runs for changes to files not listed in AFFECTS)'}")
+        return 0
+    suites = selected_suites(sys.argv[1:])
+    if not suites:
+        print("Nothing changed since the last green run: no suite needs to run.")
+        return 0
+    print(f"== suites: {', '.join(suites)}", flush=True)
+    started = time.time()
+    real_run = subprocess.run
+    real_stop_server = t.stop_server
+    client_pid = None
+    failures = 0
+    game_up = False
+    try:
+        kept = running_game()
+        if kept:
+            kept.close()
+            # The last run left its designs and placements on the test ground; clear it so the
+            # suites start on the same empty ground as a fresh game.
+            cleaner = connect()
+            t.Game(cleaner).call("clear_area", -50, -50, 460, 60)
+            # ... and the player's cursor and inventory, which the suites fill with blueprints.
+            cleaner.command('/c local p = game.players[1] p.clear_cursor() p.get_main_inventory().clear()')
+            cleaner.close()
+            print("== start: reusing the running server and client", flush=True)
+        else:
+            rcon = t.start_server()
+            game = t.Game(rcon)
+            pt.start_client()
+            pt.wait_for_player(game)
+            rcon.close()
+            print(f"== start: server and client joined in {time.time() - started:.1f} s", flush=True)
+        client_pid = pt.CLIENT_PID.read_text().strip()
+        game_up = True
+
+        # The suites ask for a server and a client as usual. These return the shared ones, and
+        # taskkill calls made by the suites are ignored, so they cannot close the game between suites.
+        t.start_server = connect
+        t.stop_server = lambda: None
+        pt.start_client = lambda: None
+        pt.wait_for_player = lambda _game: None
+
+        def ignore_taskkill(args, *rest, **kwargs):
+            if args and args[0] == "taskkill":
+                return None
+            return real_run(args, *rest, **kwargs)
+
+        subprocess.run = ignore_taskkill
+        failures = run_suites(t.Game(connect()), client_pid, suites)
+    finally:
+        subprocess.run = real_run
+        # The game stays up for the next run, so a run without mod changes skips the start-up.
+        # Pass --stop to shut it down.
+        if "--stop" in sys.argv or not game_up:
+            if client_pid:
+                real_run(["taskkill", "/PID", client_pid, "/F"], capture_output=True)
+            real_stop_server()
+            KEEP.unlink(missing_ok=True)
+        elif client_pid:
+            KEEP.write_text(json.dumps({"fingerprint": fingerprint()}))
+
+    total = len(t.RESULTS)
+    elapsed = time.time() - started
+    # Only a run of every suite, with no failures, moves the baseline that --changed compares against.
+    if suites == list(SUITES) and game_up and not failures:
+        GREEN.write_text(json.dumps(file_hashes()))
+    print(f"\nAll suites: {total - failures} passed, {failures} failed, in {elapsed:.0f} s")
+    return 1 if failures else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

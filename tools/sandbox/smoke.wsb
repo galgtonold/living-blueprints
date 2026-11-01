@@ -1,0 +1,10 @@
+<Configuration>
+  <VGpu>Enable</VGpu>
+  <Networking>Disable</Networking>
+  <MappedFolders>
+    <MappedFolder><HostFolder>C:\Program Files (x86)\Steam\steamapps\common\Factorio</HostFolder><SandboxFolder>C:\factorio</SandboxFolder><ReadOnly>true</ReadOnly></MappedFolder>
+    <MappedFolder><HostFolder>C:\Users\Philipp\Documents\linked-blueprints\tools\sandbox</HostFolder><SandboxFolder>C:\scripts</SandboxFolder><ReadOnly>true</ReadOnly></MappedFolder>
+    <MappedFolder><HostFolder>C:\Users\Philipp\Documents\linked-blueprints\.itest\sandbox-out</HostFolder><SandboxFolder>C:\out</SandboxFolder><ReadOnly>false</ReadOnly></MappedFolder>
+  </MappedFolders>
+  <LogonCommand><Command>powershell -ExecutionPolicy Bypass -File C:\scripts\smoke.ps1</Command></LogonCommand>
+</Configuration>

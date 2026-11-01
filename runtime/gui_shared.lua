@@ -1,0 +1,528 @@
+-- Player interface. Players work with names and buttons only; ids stay internal.
+-- All text comes from locale/en/locale.cfg (section [lb]).
+--
+--   Main window (top-bar button): Designs, Placements and Production tabs.
+--   Banner: shown while a design is open for editing; save or cancel.
+--   Capture window: names a new design from an area the player selected.
+--   Rename window: changes a design's name.
+--   Panel: the placements inside a selected area, with decisions and actions.
+--   Confirm window: asks before anything that changes the world or throws work away.
+--   Camera return window: shown while the player is looking at a placement.
+--
+-- Every button calls the same code the chat commands use.
+local instances = require("runtime.instances")
+local library = require("runtime.library")
+local commands = require("runtime.commands")
+local lab = require("runtime.lab")
+local map = require("runtime.map")
+local nesting = require("runtime.nesting")
+local sync = require("runtime.sync")
+local expand = require("core.expand")
+local world = require("runtime.world")
+local rates = require("runtime.rates")
+local production = require("runtime.production")
+local dependencies = require("runtime.dependencies")
+local wire = require("runtime.wire")
+local exchange = require("runtime.exchange")
+
+local shared = {}
+
+local gui = {}
+
+-- Localised count text: picks the singular or plural key.
+local function counted(count, one_key, many_key)
+  if count == 1 then
+    return { one_key }
+  end
+  return { many_key, count }
+end
+
+-- A short message over the player's character, so a save or discard is seen without reading chat.
+local function flash(player, key)
+  pcall(function()
+    player.create_local_flying_text({ text = { "lb." .. key }, position = player.position, time_to_live = 120 })
+  end)
+end
+
+-- Which surface (planet) a placement is on, so the same coordinates on two planets read apart.
+local function planet_of(instance)
+  local surface = game.surfaces[instance.surface_index]
+  if not surface then
+    return "?"
+  end
+  -- The planet's own name when it has one ("Nauvis"), not the internal surface name.
+  if surface.planet then
+    return surface.planet.prototype.localised_name
+  end
+  return surface.name
+end
+
+-- Why a design cannot be deleted right now, as a message key and its argument; nil when it can.
+local function delete_blocker(id, definitions)
+  if lab.is_open(id) or lab.waiting_on(id) then
+    return "msg-delete-open"
+  end
+  local placed = #instances.of_definition(id)
+  if placed > 0 then
+    -- The count goes in as a number, so the message can pick the singular or plural form.
+    return "msg-delete-placed", placed
+  end
+  for _, other in pairs(definitions or library.read_all()) do
+    for _, link in pairs(other.children or {}) do
+      if link.definition == id and other.id ~= id then
+        return "msg-delete-used"
+      end
+    end
+  end
+  return nil
+end
+
+-- Designs are told apart by name, so two designs cannot share one. except_id is the design being renamed.
+local function name_taken(text, except_id)
+  for id, definition in pairs(library.read_all()) do
+    if id ~= except_id and definition.name == text then
+      return true
+    end
+  end
+  return false
+end
+
+local TOOLBAR_WIDTH = 500
+local PICKER = "lb-picker"
+local MERGE = "lb-merge"
+local TOGGLE = "lb-toggle"
+local FRAME = "lb-frame"
+local BANNER = "lb-banner"
+local CAPTURE = "lb-capture"
+local PANEL = "lb-panel"
+local CONFIRM = "lb-confirm"
+local RETURN = "lb-return"
+local ICON = "item/blueprint"
+
+-- The name a part is shown with: the prototype's own localised name when it has one.
+local function entity_caption(name)
+  local ok, prototype = pcall(function()
+    return prototypes.entity[name]
+  end)
+  if ok and prototype and prototype.localised_name then
+    return prototype.localised_name
+  end
+  return { "entity-name." .. name }
+end
+
+local function say(player, key, ...)
+  player.print({ "", { "lb.prefix" }, " ", { "lb." .. key, ... } })
+end
+
+-- Makes a window the one Escape closes. Only the top window is closed by Escape, so
+-- opening a dialog over a panel does not close the panel. The window it opened over is
+-- remembered, so closing it hands Escape back there.
+local function open_window(player, frame)
+  storage.lb.top = storage.lb.top or {}
+  storage.lb.stack = storage.lb.stack or {}
+  local stack = storage.lb.stack[player.index] or {}
+  local previous = storage.lb.top[player.index]
+  if previous and previous ~= frame.name then
+    stack[#stack + 1] = previous
+  end
+  -- A window is never beneath itself (a rebuild of the same window).
+  for index = #stack, 1, -1 do
+    if stack[index] == frame.name then
+      table.remove(stack, index)
+    end
+  end
+  storage.lb.stack[player.index] = stack
+  storage.lb.top[player.index] = frame.name
+  -- Switching windows closes the previous one as far as the game is concerned; that is not an Escape.
+  storage.lb.switching = player.index
+  player.opened = frame
+  storage.lb.switching = nil
+end
+
+local shortcut_state
+
+-- Icon-only button in Factorio's tool button style, with its meaning in the tooltip, as native lists do.
+local function tool_button(parent, name, sprite, tooltip, tags)
+  return parent.add({ type = "sprite-button", name = name, sprite = sprite, style = "tool_button",
+    tooltip = tooltip, tags = tags })
+end
+
+local function destroy(player, name)
+  local element = player.gui.screen[name]
+  if element then
+    element.destroy()
+  end
+  if name == FRAME then
+    shortcut_state(player, false)
+  end
+  if name == BANNER then
+    local toolbar = player.gui.screen["lb-toolbar"]
+    if toolbar then
+      toolbar.destroy()
+    end
+  end
+  -- The selection outline lives as long as the capture dialog it belongs to.
+  if name == CAPTURE and storage.lb.selection and storage.lb.selection[player.index] then
+    local drawing = storage.lb.selection[player.index]
+    if drawing.valid then
+      drawing.destroy()
+    end
+    storage.lb.selection[player.index] = nil
+  end
+end
+
+-- Depth-first search for elements with a given name inside an element.
+local function find_named(element, name, found)
+  found = found or {}
+  if element.name == name then
+    found[#found + 1] = element
+  end
+  for _, child in pairs(element.children) do
+    find_named(child, name, found)
+  end
+  return found
+end
+
+-- Plain-language version of a conflict reason, for players.
+-- Players see wording chosen by the conflict's code; the blocker is shown by its localised name.
+local CONFLICT_TEXT = {
+  blocked = "lb.reason-blocked",
+  changed_both = "lb.reason-changed-both",
+  master_removed = "lb.reason-master-removed",
+  world_removed = "lb.reason-world-removed",
+  could_not_build = "lb.reason-could-not",
+  different_entity = "lb.reason-else",
+}
+
+local function plain(item)
+  if item.code == "blocked" and item.blocker then
+    return { "lb.reason-blocked-by", entity_caption(item.blocker) }
+  end
+  return { CONFLICT_TEXT[item.code] or "lb.reason-else" }
+end
+
+-- Every button in a conflict entry and its placement actions has this width, so they form a grid.
+local CONFLICT_BUTTON_WIDTH = 130
+
+-- One conflict: the affected part by name, why, and the two decisions. "Use design" cannot
+-- place a part while something blocks it, so it is disabled then, with the reason on hover.
+local function decision_row(card, instance, item)
+  local base = instance.base[item.element_id]
+  local blocked = item.code == "blocked"
+  local part = base and base.name or item.part
+  local position = item.position or (base and base.position)
+  -- The reason has a line of its own, so it is not squeezed beside the buttons; the buttons follow.
+  local text = card.add({ type = "label", caption = { "lb.needs-decision",
+    part and entity_caption(part) or { "lb.a-part" }, plain(item) } })
+  text.style.single_line = false
+  text.style.maximal_width = 620
+  -- A conflict is a warning, so it is drawn in the warning colour.
+  text.style.font_color = { r = 1, g = 0.7, b = 0.1 }
+  local row = card.add({ type = "flow", direction = "horizontal" })
+  -- Pushed to the right edge, as the placement's own buttons below it are, so the two rows line up.
+  row.add({ type = "empty-widget" }).style.horizontally_stretchable = true
+  -- Show part first, then the two decisions, so the choices sit together. Equal widths make a grid.
+  row.add({
+    type = "button",
+    name = "lb-show",
+    caption = { "lb.show-part" },
+    style = "button",
+    tags = { instance = instance.id, x = position and position.x, y = position and position.y },
+  }).style.minimal_width = CONFLICT_BUTTON_WIDTH
+  row.add({
+    type = "button",
+    name = "lb-keep-local",
+    -- Where the part is blocked, the player changed nothing: "Skip" says so better than "Keep mine".
+    caption = { blocked and "lb.skip-change" or "lb.keep-mine" },
+    tooltip = { blocked and "lb.skip-change-tip" or "lb.keep-mine-tip" },
+    tags = { instance = instance.id, element = item.element_id, choice = "local" },
+  }).style.minimal_width = CONFLICT_BUTTON_WIDTH
+  -- "Use design" and its muted reason share one column, so the reason sits directly under the button.
+  local use_column = row.add({ type = "flow", direction = "vertical" })
+  use_column.style.vertical_spacing = 0
+  local use = use_column.add({
+    type = "button",
+    name = "lb-use-master",
+    caption = { "lb.use-design" },
+    tooltip = { blocked and "lb.use-design-blocked-tip" or "lb.use-design-tip" },
+    tags = { instance = instance.id, element = item.element_id, choice = "master" },
+  })
+  use.enabled = not blocked
+  use.style.minimal_width = CONFLICT_BUTTON_WIDTH
+  if blocked then
+    local note = use_column.add({ type = "label", caption = { "lb.use-design-blocked-note" } })
+    note.style.single_line = false
+    note.style.maximal_width = CONFLICT_BUTTON_WIDTH
+    note.style.font_color = { r = 0.7, g = 0.7, b = 0.7 }
+  end
+end
+
+-- The window opens from the shortcut bar. An older version put a button in the top left; it is removed.
+function gui.add_button(player)
+  local old = player.gui.top[TOGGLE]
+  if old and old.valid then
+    old.destroy()
+  end
+  pcall(function()
+    player.set_shortcut_toggled("lb-window", player.gui.screen[FRAME] ~= nil)
+  end)
+end
+
+-- Keeps the shortcut pressed while the window is open.
+shortcut_state = function(player, open)
+  pcall(function()
+    player.set_shortcut_toggled("lb-window", open)
+  end)
+end
+
+local function sorted_definitions(player)
+  local all = library.read_all()
+  local view = storage.lb.design_view and player and storage.lb.design_view[player.index] or {}
+  local needle = (view.text or ""):lower()
+  local list = {}
+  for id, definition in pairs(all) do
+    if needle == "" or definition.name:lower():find(needle, 1, true) or (definition.group or ""):lower():find(needle, 1, true) then
+      list[#list + 1] = { id = id, definition = definition }
+    end
+  end
+  local placed = {}
+  if view.sort == "placed" then
+    for _, instance in ipairs(instances.sorted()) do
+      placed[instance.definition] = (placed[instance.definition] or 0) + 1
+    end
+  end
+  table.sort(list, function(a, b)
+    -- Designs in a group stay together, ungrouped ones last.
+    local ga, gb = a.definition.group or "", b.definition.group or ""
+    if ga ~= gb then
+      if ga == "" or gb == "" then
+        return gb == ""
+      end
+      return ga < gb
+    end
+    if view.sort == "placed" and (placed[a.id] or 0) ~= (placed[b.id] or 0) then
+      return (placed[a.id] or 0) > (placed[b.id] or 0)
+    elseif view.sort == "size" then
+      local na, nb = 0, 0
+      for _ in pairs(a.definition.elements) do na = na + 1 end
+      for _ in pairs(b.definition.elements) do nb = nb + 1 end
+      if na ~= nb then
+        return na > nb
+      end
+    end
+    return a.definition.name < b.definition.name
+  end)
+  return list
+end
+
+local function placed_count(definition_id)
+  return #instances.of_definition(definition_id)
+end
+
+-- The design whose placement contains this one, so its parts are built there; nil when none does.
+local function placed_inside(definition_id)
+  local definitions = library.read_all()
+  for _, instance in ipairs(instances.sorted()) do
+    if instance.definition ~= definition_id and sync.depends_on(definitions, instance.definition, definition_id) then
+      return definitions[instance.definition]
+    end
+  end
+  return nil
+end
+
+local function conflict_count(definition_id)
+  local total = 0
+  for _, instance in ipairs(instances.of_definition(definition_id)) do
+    total = total + #instance.conflicts
+  end
+  return total
+end
+
+-- A search box as Factorio's own lists have it: a magnifier that opens the text field, which Ctrl+F opens too.
+-- The field is shown from the start only when it holds text, so a filter that is on is never hidden.
+local function search_box(parent, name, text, button_style)
+  local field = parent.add({ type = "textfield", name = name, text = text or "", style = "search_popup_textfield",
+    tooltip = { "lb.search-tip" } })
+  field.visible = (text or "") ~= ""
+  parent.add({ type = "sprite-button", name = "lb-search-toggle", sprite = "utility/search_icon", tooltip = { "lb.search-tip" },
+    style = button_style or "tool_button", tags = { field = name } })
+  return field
+end
+
+-- Opens the search field of a window and puts the cursor in it (the magnifier, and Ctrl+F).
+local function open_search(frame, name)
+  local field = shared.find_named(frame, name)[1]
+  if field then
+    field.visible = true
+    field.focus()
+    field.select_all()
+  end
+end
+
+-- Title bar: the window's name, a drag handle, and the standard close button.
+local function title_bar(frame, caption, search_name, search_text)
+  local header = frame.add({ type = "flow", direction = "horizontal" })
+  header.style.vertical_align = "center"
+  header.add({ type = "label", caption = caption, style = "frame_title" })
+  local filler = header.add({ type = "empty-widget", style = "draggable_space_header" })
+  filler.style.horizontally_stretchable = true
+  filler.style.height = 16
+  filler.drag_target = frame
+  if search_name then
+    shared.search_box(header, search_name, search_text, "frame_action_button")
+  end
+  header.add({
+    type = "sprite-button",
+    name = "lb-close-window",
+    sprite = "utility/close",
+    style = "frame_action_button",
+    tags = { window = frame.name },
+  })
+  return header
+end
+
+-- The padded inner frame a dialog's content sits in, as Factorio's own dialogs are built.
+local function dialog_content(frame)
+  local inner = frame.add({ type = "frame", style = "inside_shallow_frame_with_padding", direction = "vertical" })
+  inner.style.horizontally_stretchable = true
+  return inner
+end
+
+-- The button row at the foot of a dialog: back on the left, a draggable gap, the action on the right.
+local function dialog_footer(frame, back, action, fixed)
+  local row = frame.add({ type = "flow", style = "dialog_buttons_horizontal_flow", direction = "horizontal" })
+  if not fixed then
+    row.drag_target = frame
+  end
+  row.add({ type = "button", name = back.name, caption = back.caption, style = "back_button" })
+  local filler = row.add(fixed and { type = "empty-widget" } or { type = "empty-widget", style = "draggable_space" })
+  filler.style.horizontally_stretchable = true
+  filler.style.height = 32
+  if not fixed then
+    filler.drag_target = frame
+  end
+  action.type = "button"
+  action.style = action.style or "confirm_button"
+  row.add(action)
+  return row
+end
+
+-- Rough size of a confirm dialog with its question wrapped at 440 pixels.
+local CONFIRM_WIDTH, CONFIRM_HEIGHT = 470, 150
+
+-- Asks before an action that changes the world or throws work away.
+-- The confirm button is named "lb-do-<action>" and carries the action's tags.
+local function ask(player, text, action, tags, confirm_key, cancel_key, title_key, extra)
+  destroy(player, CONFIRM)
+  local frame = player.gui.screen.add({ type = "frame", name = CONFIRM, direction = "vertical" })
+  frame.auto_center = true
+  -- The title names the action (Discard changes, Delete), so the dialog says what it is about.
+  title_bar(frame, { title_key or confirm_key or "lb.confirm-title" })
+  open_window(player, frame)
+  -- A fixed size, so the position below is computed for the frame that is actually shown.
+  frame.style.width = CONFIRM_WIDTH
+  local inner = dialog_content(frame)
+  local question = inner.add({ type = "label", caption = text })
+  question.style.single_line = false
+  question.style.maximal_width = 420
+  -- Destructive actions get the red style, so the choice reads as a warning.
+  local destructive = action == "discard" or action == "editchild" or action == "detach" or action == "unlink" or action == "delete"
+  dialog_footer(frame, { name = "lb-confirm-no", caption = { cancel_key or "lb.cancel" } }, {
+    name = "lb-do-" .. action,
+    caption = { confirm_key or "lb.confirm" },
+    style = destructive and "red_confirm_button" or "confirm_button",
+    tags = tags,
+  })
+  if extra then
+    -- A third choice between the other two, e.g. "Discard and edit".
+    local row = frame.children[#frame.children]
+    row.add({ type = "button", name = extra.name, caption = { extra.caption }, style = extra.style or "red_confirm_button",
+      tags = extra.tags, index = 3 })
+  end
+  -- auto_center is applied before the dialog has its size, and the main window's own position can
+  -- pull it up over the tabs. The dialog is put in the middle of the screen from its size estimate.
+  -- The frame's size is in interface pixels, so it is scaled by the player's interface scale.
+  local resolution = player.display_resolution
+  local scale = player.display_scale or 1
+  frame.auto_center = false
+  frame.location = { x = math.max(0, (resolution.width - CONFIRM_WIDTH * scale) / 2),
+    y = math.max(0, (resolution.height - CONFIRM_HEIGHT * scale) / 2) }
+end
+
+shared.instances = instances
+shared.library = library
+shared.commands = commands
+shared.lab = lab
+shared.map = map
+shared.nesting = nesting
+shared.sync = sync
+shared.expand = expand
+shared.world = world
+shared.rates = rates
+shared.production = production
+shared.dependencies = dependencies
+shared.wire = wire
+shared.exchange = exchange
+shared.gui = gui
+shared.counted = counted
+shared.flash = flash
+shared.planet_of = planet_of
+shared.delete_blocker = delete_blocker
+shared.name_taken = name_taken
+shared.TOOLBAR_WIDTH = TOOLBAR_WIDTH
+shared.PICKER = PICKER
+shared.MERGE = MERGE
+shared.TOGGLE = TOGGLE
+shared.FRAME = FRAME
+shared.BANNER = BANNER
+shared.CAPTURE = CAPTURE
+shared.PANEL = PANEL
+shared.CONFIRM = CONFIRM
+shared.RETURN = RETURN
+shared.ICON = ICON
+shared.entity_caption = entity_caption
+shared.say = say
+shared.open_window = open_window
+shared.shortcut_state = shortcut_state
+shared.tool_button = tool_button
+shared.destroy = destroy
+shared.find_named = find_named
+shared.plain = plain
+shared.decision_row = decision_row
+shared.sorted_definitions = sorted_definitions
+shared.placed_count = placed_count
+shared.placed_inside = placed_inside
+shared.conflict_count = conflict_count
+shared.search_box = search_box
+shared.open_search = open_search
+shared.title_bar = title_bar
+shared.dialog_content = dialog_content
+shared.dialog_footer = dialog_footer
+shared.ask = ask
+
+-- The name for a design made without one: "Design" and the first number nobody has used.
+local function next_design_name()
+  local number = 1
+  while name_taken("Design " .. number) do
+    number = number + 1
+  end
+  return "Design " .. number
+end
+
+-- Opens a design in the editing area and shows its panel.
+local function open_for_editing(player, id)
+  local ok, err = lab.open(player, id)
+  if ok then
+    destroy(player, FRAME)
+    destroy(player, PANEL)
+    gui.build_banner(player)
+  else
+    say(player, "msg-text", err)
+  end
+  return ok
+end
+
+shared.open_for_editing = open_for_editing
+shared.next_design_name = next_design_name
+
+return shared

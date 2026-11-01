@@ -1,0 +1,71 @@
+# Linked Blueprints: guide
+
+## The idea
+A **design** is a blueprint that stays linked to the places where it was built (**placements**). Fix a design once and
+every placement follows; where you changed a placement by hand, the difference is flagged as a **conflict** and you decide.
+
+## Making a design
+- **From the map:** take the selection tool (the button in the window's Designs tab), drag over buildings. The design
+  opens in the editor straight away as "Design N"; rename it with the pen.
+- **From scratch:** the "+" in the Designs tab starts an empty design.
+- **By placing a blueprint:** a blueprint that is not a design becomes one when you place it (setting
+  "Make a design of every blueprint I place"). Copy and paste of loose buildings never does.
+
+## The editing area
+Open a design with its pencil (window, map box or panel). You stand on a checkered floor with the design's own parts;
+the orange box is its area. Everything is researched there and items are free.
+
+- **Items:** press E, click the slot and choose an item (the game's own chooser): it is in your hand as a ghost. Placing a module or item ghost
+  on a machine or chest inserts the real thing; a right click on a module takes it out.
+- **Sub-designs:** place another design's blueprint to put it inside this one (shown as a plan with a box and a name),
+  or select parts with the tool to turn them into a new sub-design. A sub-design's X unlinks it (its buildings become
+  this design's own). Its pencil edits it: unsaved changes can be saved first, and finishing returns to the parent
+  (the panel shows the trail above the name).
+- **Test parts** (top bar): infinity chest (pick items in the panel next to its window; "Takes in" makes it a sink),
+  infinity pipe, electric and heat interfaces, and **Input** and **Output** for a belt. Input is an infinity chest
+  feeding a loader (click the chest to choose the item); Output is a loader taking everything off the belt into an
+  infinity chest that voids it. Both turn with R. A loader fills both lanes; for one item per lane feed the belt from
+  both sides. They stay with the design and are not part of it when it is placed.
+- **Item picker:** E opens it and E closes it again; it lists the items like the game's own chooser. A quick bar
+  slot with an item nobody has also puts it in your hand as a ghost.
+- **Repeat:** the plus next to a sub-design in the panel repeats it: how many in all, which way, how much room.
+- **Wire up** (top bar): places an input where machines take from a belt nothing feeds (set to what they need),
+  an output where machines fill a belt, and infinity pipes on open fluid connections.
+- **Panel:** name, icons, description, snap to grid (as in the blueprint dialog), components, and **Rates**.
+
+### Rates
+What the design takes in and puts out, from every machine's recipe, speed and modules (what one machine makes and
+another uses cancels out). Choose /s, /min or /h. "Power at most" is the electric draw of all parts with their modules.
+Machines with no recipe set, drills and beacons are not counted.
+
+## Production and dependencies
+The **Production** tab adds up every placement: what all machines make and use together per second, minute or hour,
+the balance (shortfalls first), machines, the most power, and placements with conflicts. The book button of a design
+shows what it contains, what contains it, which designs make what it needs and which use what it makes.
+
+## Managing designs
+The Designs tab searches by name or group, sorts (name, most placed, biggest) and groups designs (set in the rename
+dialog); the copy button makes a copy. Export shows a blueprint string and puts a book in your hand to drop in the
+blueprint library ("My blueprints" is kept by the game between saves and over Steam; a script cannot add to it).
+Import makes a design of every blueprint in a string or book, with its snapping, tiles and circuit wires.
+
+What a design carries: recipes, modules, filters, stack sizes, splitter priorities, requests, circuit conditions and
+wires, train stop names, fuel. Trains (locomotives and wagons with fuel and schedule) come with the design's blueprint, the editing area and string export, but a placement never compares or rebuilds them, so a moving train is never a conflict. The contents of chests, turrets and roboports are not part of a design.
+
+## Placements and conflicts
+- The map shows a box and name for every placement (green: in order, amber: conflicts or waiting). The pencil edits
+  its design, the X stops tracking it (the buildings stay). Buttons give way to anything else under the cursor.
+- Saving a sub-design asks first if it would put parts on top of the parts of a design that contains it.
+- A changed design reaches placements automatically: new parts are ghosts, settings and turns apply in place, replaced
+  parts wait for the old one to be removed.
+- A part you changed yourself is a conflict. In the Placements tab: use the design's version or keep yours, for one part,
+  for all, or side by side in **Merge**. Where the ground is missing (water), the design's landfill is laid as foundation.
+- Placements with conflicts are checked again every few seconds, and a build, removal, turn or pasted setting checks
+  the placements around it.
+
+## Settings
+- Make a design of every blueprint I place (per player).
+- Ask before I stop tracking a placement (per player).
+
+## Help in the game
+With the Informatron mod installed (optional), press I: the guide is there as "Linked Blueprints".

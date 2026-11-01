@@ -1,0 +1,416 @@
+-- Definition storage.
+--
+-- The authoritative definition (own elements, version, child links) lives in mod
+-- storage as plain tables. Each definition also has a blueprint item that mirrors
+-- its expanded elements, child elements included: every entity carries the
+-- definition id and its element id (child elements as "link/element") in its tags.
+-- The mirror is what a player gets from /lb-give, and what the lab builds.
+--
+-- Why not keep everything in the blueprint: in Factorio 2.1 a blueprint item has
+-- no item tags and cannot take a description while it is empty, and a parent that
+-- only links children is empty as a blueprint. Storage avoids both limits.
+local state = require("runtime.state")
+local model = require("core.model")
+local expand = require("core.expand")
+
+local library = {}
+
+local function definitions()
+  storage.lb.definitions = storage.lb.definitions or {}
+  return storage.lb.definitions
+end
+
+local function mirrors()
+  storage.lb.mirrors = storage.lb.mirrors or {}
+  return storage.lb.mirrors
+end
+
+local function copy(value)
+  if type(value) ~= "table" then
+    return value
+  end
+  local result = {}
+  for key, item in pairs(value) do
+    result[key] = copy(item)
+  end
+  return result
+end
+
+function library.exists(definition_id)
+  return definitions()[definition_id] ~= nil
+end
+
+-- A name that no design has: the base itself, or with a number.
+function library.unused_name(base)
+  local taken = {}
+  for _, definition in pairs(definitions()) do
+    taken[definition.name] = true
+  end
+  local name, number = base, 1
+  while taken[name] do
+    number = number + 1
+    name = base .. " " .. number
+  end
+  return name
+end
+
+-- A copy of a design under a new name; returns its id, or nil.
+function library.duplicate(definition_id)
+  local source = definitions()[definition_id]
+  if not source then
+    return nil
+  end
+  local id = library.next_id()
+  local definition = model.new_definition(id, library.unused_name(source.name .. " copy"))
+  for _, field in ipairs({ "elements", "children", "tiles", "tests", "trains", "wires", "description", "icons", "snap", "group" }) do
+    definition[field] = copy(source[field])
+  end
+  library.write(definition)
+  return id
+end
+
+-- Blueprint item mirroring a definition's expanded elements; nil when unknown.
+function library.stack(definition_id)
+  local inventory = mirrors()[definition_id]
+  if not inventory then
+    return nil
+  end
+  return inventory[1]
+end
+
+-- Rebuilds one mirror from the expanded elements. Skips definitions whose
+-- expansion fails (for example a link to a missing definition).
+local function refresh_mirror(definition_id)
+  local stored = definitions()[definition_id]
+  if not stored then
+    return
+  end
+  local ok, elements = pcall(expand.local_elements, definitions(), definition_id)
+  if not ok then
+    return
+  end
+
+  local inventory = mirrors()[definition_id]
+  if not inventory then
+    inventory = game.create_inventory(1)
+    inventory[1].set_stack({ name = "blueprint", count = 1 })
+    mirrors()[definition_id] = inventory
+  end
+  local stack = inventory[1]
+  stack.clear_blueprint()
+  stack.label = stored.name
+
+  local ids = {}
+  for element_id in pairs(elements) do
+    ids[#ids + 1] = element_id
+  end
+  table.sort(ids)
+  if #ids == 0 and #(stored.tiles or {}) == 0 then
+    return
+  end
+
+  local entities, number_of = {}, {}
+  for index, element_id in ipairs(ids) do
+    number_of[element_id] = index
+    entities[index] = state.to_blueprint_entity(elements[element_id], index, {
+      lb_def = definition_id,
+      lb_el = element_id,
+      -- How many parts the whole design had, so a copy of one part is told from an older copy of the whole.
+      lb_total = #ids + #(stored.trains or {}),
+    })
+  end
+  -- The design's trains come along in its blueprint (the placement itself never builds or compares them).
+  for _, train in ipairs(stored.trains or {}) do
+    local train_entity = {}
+    for key, value in pairs(train) do
+      train_entity[key] = value
+    end
+    train_entity.tags = { lb_def = definition_id, lb_el = "train" .. train.entity_number, lb_total = #ids + #(stored.trains or {}) }
+    train_entity.entity_number = #ids + train.entity_number
+    if train.stock_connections then
+      train_entity.stock_connections = {}
+      for key, number in pairs(train.stock_connections) do
+        train_entity.stock_connections[key] = #ids + number
+      end
+    end
+    entities[#entities + 1] = train_entity
+  end
+  -- The circuit wires, on both of the parts they join, as a blueprint keeps them.
+  local ok_wires, wires = pcall(expand.local_wires, definitions(), definition_id)
+  for _, wire in ipairs(ok_wires and wires or {}) do
+    local one, two = number_of[wire.a], number_of[wire.b]
+    if one and two then
+      entities[one].wires = entities[one].wires or {}
+      entities[two].wires = entities[two].wires or {}
+      table.insert(entities[one].wires, { one, wire.ca, two, wire.cb })
+      table.insert(entities[two].wires, { two, wire.cb, one, wire.ca })
+    end
+  end
+  -- A part from a mod that is no longer installed cannot be written into a blueprint; that
+  -- must not stop saving, renaming or deleting other designs.
+  local ok = pcall(function()
+    if #entities > 0 then
+      stack.set_blueprint_entities(entities)
+    end
+    if #(stored.tiles or {}) > 0 then
+      local tiles = {}
+      for _, tile in ipairs(stored.tiles) do
+        tiles[#tiles + 1] = { name = tile.name, position = { x = tile.x, y = tile.y } }
+      end
+      stack.set_blueprint_tiles(tiles)
+    end
+  end)
+  if not ok then
+    stack.clear_blueprint()
+    return
+  end
+  -- The description and icons can only be set once the blueprint has parts.
+  pcall(function()
+    stack.blueprint_description = stored.description or ""
+    local icons = {}
+    for index, icon in ipairs(stored.icons or {}) do
+      icons[#icons + 1] = { index = index, signal = { type = icon.type, name = icon.name } }
+    end
+    stack.preview_icons = icons
+    local snap = stored.snap
+    if snap and snap.x and snap.y and snap.x > 0 and snap.y > 0 then
+      stack.blueprint_snap_to_grid = { x = snap.x, y = snap.y }
+      stack.blueprint_absolute_snapping = snap.absolute and true or false
+      if snap.absolute then
+        stack.blueprint_position_relative_to_grid = { x = snap.rx or 0, y = snap.ry or 0 }
+      end
+    else
+      stack.blueprint_snap_to_grid = nil
+    end
+  end)
+end
+
+local function refresh_all_mirrors()
+  for definition_id in pairs(definitions()) do
+    refresh_mirror(definition_id)
+  end
+end
+
+-- Stores a definition and refreshes every mirror, since any of them may include it.
+function library.write(definition)
+  definitions()[definition.id] = copy(definition)
+  refresh_all_mirrors()
+  -- Blueprints players already hold are brought up to date soon after (see library.update_blueprints).
+  storage.lb.blueprints_dirty = true
+end
+
+-- Returns a copy of the stored definition, or nil.
+function library.read(definition_id)
+  local stored = definitions()[definition_id]
+  if not stored then
+    return nil
+  end
+  return copy(stored)
+end
+
+function library.read_all()
+  local all = {}
+  for definition_id in pairs(definitions()) do
+    all[definition_id] = library.read(definition_id)
+  end
+  return all
+end
+
+-- Brings one blueprint (an item or a library record) of a whole design up to date with the design.
+-- Only a blueprint made up entirely of one design's own parts, and with all of them, is replaced: a copy
+-- of a few parts, or a blueprint mixed with other buildings, is left as the player made it.
+local function update_blueprint(holder)
+  local entities = holder.get_blueprint_entities()
+  if not entities or #entities == 0 then
+    return
+  end
+  local first = entities[1].tags
+  local design = first and first.lb_def
+  local total = first and first.lb_total
+  if not design or total ~= #entities then
+    return
+  end
+  for _, entity in ipairs(entities) do
+    if not (entity.tags and entity.tags.lb_def == design) then
+      return
+    end
+  end
+  local mirror = library.stack(design)
+  if not (mirror and mirror.valid_for_read and mirror.is_blueprint_setup()) then
+    return
+  end
+  holder.set_blueprint_entities(mirror.get_blueprint_entities())
+  pcall(function() holder.set_blueprint_tiles(mirror.get_blueprint_tiles() or {}) end)
+  holder.label = mirror.label
+  pcall(function()
+    holder.blueprint_description = mirror.blueprint_description
+    holder.preview_icons = mirror.preview_icons
+    holder.blueprint_snap_to_grid = mirror.blueprint_snap_to_grid
+    holder.blueprint_absolute_snapping = mirror.blueprint_absolute_snapping
+    if mirror.blueprint_absolute_snapping then
+      holder.blueprint_position_relative_to_grid = mirror.blueprint_position_relative_to_grid
+    end
+  end)
+end
+
+local function update_item(stack)
+  if not (stack and stack.valid_for_read) then
+    return
+  end
+  if stack.is_blueprint_book then
+    local inventory = stack.get_inventory(defines.inventory.item_main)
+    for index = 1, inventory and #inventory or 0 do
+      update_item(inventory[index])
+    end
+  elseif stack.is_blueprint and stack.is_blueprint_setup() then
+    update_blueprint(stack)
+  end
+end
+
+local function update_record(record)
+  if not (record and record.valid) then
+    return
+  end
+  if record.type == "blueprint-book" then
+    for _, inner in ipairs(record.contents or {}) do
+      update_record(inner)
+    end
+  elseif record.type == "blueprint" and record.is_blueprint_setup() then
+    update_blueprint(record)
+  end
+end
+
+-- After a design changed, the blueprints players hold of it change with it: those in their inventories and
+-- cursors, in blueprint books, and in the blueprint library. Runs on a timer, not at each write.
+function library.update_blueprints()
+  if not storage.lb.blueprints_dirty then
+    return
+  end
+  storage.lb.blueprints_dirty = nil
+  for _, player in pairs(game.players) do
+    if player.valid then
+      local inventory = player.get_main_inventory()
+      for index = 1, inventory and #inventory or 0 do
+        pcall(update_item, inventory[index])
+      end
+      pcall(update_item, player.cursor_stack)
+      for _, record in ipairs(player.blueprints) do
+        pcall(update_record, record)
+      end
+    end
+  end
+  for _, record in ipairs(game.blueprints) do
+    pcall(update_record, record)
+  end
+end
+
+-- A player changed a blueprint with Factorio's own dialog (name, description, icons, grid): when it is the
+-- whole blueprint of one design, the design takes the new settings, so both stay the same.
+function library.take_native_settings(player)
+  local stack = player.cursor_stack
+  if not (stack and stack.valid_for_read and stack.is_blueprint and stack.is_blueprint_setup()) then
+    return false
+  end
+  local entities = stack.get_blueprint_entities()
+  local first = entities and entities[1] and entities[1].tags
+  local design = first and first.lb_def
+  if not design or first.lb_total ~= #entities or not definitions()[design] then
+    return false
+  end
+  for _, entity in ipairs(entities) do
+    if not (entity.tags and entity.tags.lb_def == design) then
+      return false
+    end
+  end
+  local meta = {}
+  local label = stack.label
+  if label and label ~= "" then
+    local taken = false
+    for id, other in pairs(definitions()) do
+      if id ~= design and other.name == label then
+        taken = true
+      end
+    end
+    if not taken then
+      meta.name = label
+    end
+  end
+  meta.description = stack.blueprint_description or ""
+  local icons = {}
+  for _, icon in ipairs(stack.preview_icons or {}) do
+    icons[#icons + 1] = { type = icon.signal.type or "item", name = icon.signal.name }
+  end
+  meta.icons = icons
+  local grid = stack.blueprint_snap_to_grid
+  local snap = grid and { x = grid.x, y = grid.y, absolute = stack.blueprint_absolute_snapping or false } or nil
+  if snap and snap.absolute then
+    local rel = stack.blueprint_position_relative_to_grid
+    snap.rx, snap.ry = rel and rel.x or 0, rel and rel.y or 0
+  end
+  meta.snap = snap or false
+  library.set_meta(design, meta)
+  return true
+end
+
+-- A fresh internal id. Players see names, never ids.
+function library.next_id()
+  storage.lb.id_counter = (storage.lb.id_counter or 0) + 1
+  return "d" .. storage.lb.id_counter
+end
+
+-- Gives a definition a new display name.
+function library.rename(definition_id, name)
+  local definition = library.read(definition_id)
+  if not definition then
+    return false
+  end
+  definition.name = name
+  library.write(definition)
+  return true
+end
+
+-- Changes a design's name, description and icons together; fields that are not given stay as they are.
+function library.set_meta(definition_id, meta)
+  local definition = library.read(definition_id)
+  if not definition then
+    return false
+  end
+  if meta.name ~= nil and meta.name ~= "" then
+    definition.name = meta.name
+  end
+  if meta.description ~= nil then
+    definition.description = meta.description
+  end
+  if meta.icons ~= nil then
+    definition.icons = meta.icons
+  end
+  -- Group "" and snap false clear the setting; nil leaves it as it is.
+  if meta.group ~= nil then
+    definition.group = meta.group ~= "" and meta.group or nil
+  end
+  if meta.snap ~= nil then
+    definition.snap = meta.snap or nil
+  end
+  library.write(definition)
+  return true
+end
+
+-- Creates an empty definition.
+function library.create(definition_id, name)
+  if library.exists(definition_id) then
+    error("definition already exists: " .. definition_id)
+  end
+  library.write(model.new_definition(definition_id, name))
+end
+
+function library.remove(definition_id)
+  local inventory = mirrors()[definition_id]
+  if inventory then
+    inventory.destroy()
+  end
+  mirrors()[definition_id] = nil
+  definitions()[definition_id] = nil
+  refresh_all_mirrors()
+end
+
+return library

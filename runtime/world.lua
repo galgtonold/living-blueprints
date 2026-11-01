@@ -1,0 +1,324 @@
+-- Everything that touches the actual surface: capturing states, scanning ghosts,
+-- overlap tests and applying actions. Uses the blueprint API for capture and build,
+-- because it carries settings and wires that a plain create_entity call would not.
+local state = require("runtime.state")
+
+local world = {}
+
+local function scratch()
+  local stack = storage.lb.scratch
+  if not (stack and stack.valid) then
+    local inventory = game.create_inventory(1)
+    stack = inventory[1]
+    stack.set_stack({ name = "blueprint", count = 1 })
+    storage.lb.scratch = stack
+  end
+  stack.clear_blueprint()
+  return stack
+end
+
+-- Captures every entity in the area. Returns a list of
+-- {state = element state (absolute position), tags = entity tags, world = LuaEntity}.
+-- With skip_ghosts, ghosts are left out (sync reads them with scan_ghosts instead).
+function world.capture(surface, force, area, skip_ghosts)
+  local stack = scratch()
+  local mapping = stack.create_blueprint({
+    surface = surface,
+    force = force,
+    area = area,
+    include_entities = true,
+    include_fuel = true,
+    include_modules = true,
+    include_station_names = true,
+    include_trains = false,
+  })
+  local captured = {}
+  if not stack.is_blueprint_setup() then
+    -- An area of ghosts alone does not make a Factorio blueprint, so the ghosts are read directly.
+    if not skip_ghosts then
+      for _, entry in ipairs(world.scan_ghosts(surface, force, area)) do
+        captured[#captured + 1] = { state = entry.state, tags = entry.tags, world = entry.world }
+      end
+    end
+    return captured
+  end
+  for _, entity in ipairs(stack.get_blueprint_entities() or {}) do
+    local world_entity = mapping[entity.entity_number]
+    local is_ghost = world_entity and world_entity.valid and world_entity.type == "entity-ghost"
+    if not (skip_ghosts and is_ghost) then
+      captured[#captured + 1] = {
+        state = state.from_blueprint_entity(entity),
+        tags = entity.tags or {},
+        world = world_entity,
+        -- The entity's number in the blueprint and its wires (tuples of numbers and connector ids), from which the
+        -- design keeps the circuit wires between its parts (see wires_between).
+        number = entity.entity_number,
+        wires = entity.wires,
+      }
+    end
+  end
+  return captured
+end
+
+-- The circuit wires between captured parts, each once, as {a, ca, b, cb}: element ids and connector ids. `id_of`
+-- gives the element id of an entry, or nil for one that is not part of the design.
+function world.wires_between(entries, id_of)
+  local by_number = {}
+  for _, entry in ipairs(entries) do
+    local id = id_of(entry)
+    if id and entry.number then
+      by_number[entry.number] = id
+    end
+  end
+  local seen, list = {}, {}
+  for _, entry in ipairs(entries) do
+    local id = id_of(entry)
+    if id and entry.wires then
+      for _, wire in ipairs(entry.wires) do
+        local other = by_number[wire[3]]
+        if wire[1] == entry.number and other then
+          local first, second = { id, wire[2] }, { other, wire[4] }
+          if tostring(first[1]) .. ":" .. first[2] > tostring(second[1]) .. ":" .. second[2] then
+            first, second = second, first
+          end
+          local key = first[1] .. ":" .. first[2] .. "|" .. second[1] .. ":" .. second[2]
+          if not seen[key] then
+            seen[key] = true
+            list[#list + 1] = { a = first[1], ca = first[2], b = second[1], cb = second[2] }
+          end
+        end
+      end
+    end
+  end
+  table.sort(list, function(x, y)
+    return x.a .. x.ca .. x.b .. x.cb < y.a .. y.ca .. y.b .. y.cb
+  end)
+  return list
+end
+
+-- Connects the circuit wires of a design to the buildings (or their ghosts) standing at the parts' places. `states`
+-- maps element ids to states with absolute positions. Wires with a part missing are left for when it exists.
+function world.connect_wires(surface, force, wires, states)
+  local function entity_of(element_state)
+    local found = surface.find_entities_filtered({ position = element_state.position, radius = 0.3, name = element_state.name, force = force })[1]
+    if found then
+      return found
+    end
+    for _, ghost in pairs(surface.find_entities_filtered({ position = element_state.position, radius = 0.3, type = "entity-ghost", force = force })) do
+      if ghost.ghost_name == element_state.name then
+        return ghost
+      end
+    end
+  end
+  local cache = {}
+  local function lookup(id)
+    if cache[id] == nil then
+      cache[id] = states[id] and entity_of(states[id]) or false
+    end
+    return cache[id]
+  end
+  local connected = 0
+  for _, wire in ipairs(wires or {}) do
+    local one, two = lookup(wire.a), lookup(wire.b)
+    if one and two then
+      pcall(function()
+        local first = one.get_wire_connector(wire.ca, true)
+        local second = two.get_wire_connector(wire.cb, true)
+        if not first.is_connected_to(second, defines.wire_origin.player) then
+          if first.connect_to(second, false, defines.wire_origin.player) then
+            connected = connected + 1
+          end
+        end
+      end)
+    end
+  end
+  return connected
+end
+
+local VEHICLE_TYPES = { locomotive = true, ["cargo-wagon"] = true, ["fluid-wagon"] = true, ["artillery-wagon"] = true }
+world.VEHICLE_TYPES = VEHICLE_TYPES
+
+-- The trains standing in an area, as blueprint entities (fuel, schedule, orientation, couplings) with positions
+-- relative to `origin` and numbers from 1. Trains are kept apart from a design's parts: they move, so a placement
+-- never compares or rebuilds them; they come with the design's blueprint and the editing area.
+function world.capture_trains(surface, force, area, origin)
+  local stack = scratch()
+  stack.create_blueprint({ surface = surface, force = force, area = area, include_entities = true, include_fuel = true,
+    include_modules = true, include_trains = true })
+  local kept, renumber = {}, {}
+  for _, entity in ipairs(stack.is_blueprint_setup() and stack.get_blueprint_entities() or {}) do
+    local prototype = prototypes.entity[entity.name]
+    if prototype and VEHICLE_TYPES[prototype.type] then
+      renumber[entity.entity_number] = #kept + 1
+      kept[#kept + 1] = entity
+    end
+  end
+  for index, entity in ipairs(kept) do
+    entity.entity_number = index
+    entity.position = { x = entity.position.x - origin.x, y = entity.position.y - origin.y }
+    entity.tags = nil
+    local connections = entity.stock_connections
+    if connections then
+      local fixed = {}
+      for key, number in pairs(connections) do
+        fixed[key] = key == "stock" and index or renumber[number]
+      end
+      entity.stock_connections = fixed
+    end
+  end
+  return kept
+end
+
+-- Ghosts in the area, as element-like entries without settings.
+function world.scan_ghosts(surface, force, area)
+  local entries = {}
+  for _, ghost in pairs(surface.find_entities_filtered({ area = area, type = "entity-ghost", force = force })) do
+    entries[#entries + 1] = {
+      state = {
+        name = ghost.ghost_name,
+        quality = (ghost.quality and ghost.quality.name) or "normal",
+        direction = ghost.direction,
+        position = { x = ghost.position.x, y = ghost.position.y },
+        settings = nil,
+      },
+      tags = ghost.tags or {},
+      world = ghost,
+      ghost = true,
+    }
+  end
+  return entries
+end
+
+local function half_extents(element_state)
+  local ok, prototype = pcall(function()
+    return prototypes.entity[element_state.name]
+  end)
+  local half_x, half_y = 0.5, 0.5
+  if ok and prototype and prototype.collision_box then
+    local box = prototype.collision_box
+    half_x = (box.right_bottom.x - box.left_top.x) / 2
+    half_y = (box.right_bottom.y - box.left_top.y) / 2
+  end
+  -- Directions are sixteenths of a turn: east and west (4 and 12) are quarter turns, so
+  -- the box is turned on its side there.
+  local quarter = (element_state.direction or 0) % 8
+  if quarter == 4 then
+    half_x, half_y = half_y, half_x
+  end
+  return half_x, half_y
+end
+
+-- Half the width and height of a part's footprint, as placed.
+world.half_extents = half_extents
+
+-- Geometric overlap of two element states using their collision boxes.
+function world.overlaps(a, b)
+  local ax, ay = half_extents(a)
+  local bx, by = half_extents(b)
+  return math.abs(a.position.x - b.position.x) < ax + bx and math.abs(a.position.y - b.position.y) < ay + by
+end
+
+-- Deconstruction is a plan, so the player or bots carry it out. A ghost has nothing
+-- to deconstruct, so it is removed directly.
+function world.mark_for_removal(world_entity, force)
+  if not (world_entity and world_entity.valid) then
+    return
+  end
+  if world_entity.type == "entity-ghost" then
+    world_entity.destroy()
+  else
+    world_entity.order_deconstruction(force)
+  end
+end
+
+-- Entities cannot be built on chunks that were never generated, which happens for
+-- instances far from the player. Generate the chunk under the element first.
+local function ensure_chunk(surface, position)
+  local chunk = { x = math.floor(position.x / 32), y = math.floor(position.y / 32) }
+  if not surface.is_chunk_generated(chunk) then
+    surface.request_to_generate_chunks(position, 1)
+    surface.force_generate_chunk_requests()
+  end
+end
+
+-- True while an entity of this part still stands on its spot, including one marked for removal.
+-- Captures leave marked entities out, so this is what keeps a replacement from being built on top.
+function world.occupied(surface, element_state)
+  return #surface.find_entities_filtered({
+    position = element_state.position,
+    radius = 0.5,
+    name = element_state.name,
+  }) > 0
+end
+
+-- Applies an element's settings (recipe, filters, circuit conditions...) to the entity already standing
+-- there, the way a blueprint pasted over a machine does: in place, nothing is removed or rebuilt.
+function world.apply_settings(surface, force, definition_id, element_id, element_state)
+  local stack = scratch()
+  stack.set_blueprint_entities({
+    state.to_blueprint_entity(element_state, 1, { lb_def = definition_id, lb_el = element_id }),
+  })
+  storage.lb.suppress_tracking = true
+  local ok = pcall(function()
+    stack.build_blueprint({
+      surface = surface,
+      force = force,
+      position = element_state.position,
+      build_mode = defines.build_mode.normal,
+      raise_built = false,
+    })
+  end)
+  storage.lb.suppress_tracking = false
+  return ok
+end
+
+-- Builds one element as a real entity. Returns true, or false and a reason.
+function world.build_element(surface, force, definition_id, element_id, element_state, as_real)
+  ensure_chunk(surface, element_state.position)
+  local stack = scratch()
+  local tags = { lb_def = definition_id, lb_el = element_id }
+  -- A single entity is re-centred by Factorio, which puts it on the build position.
+  stack.set_blueprint_entities({
+    state.to_blueprint_entity(element_state, 1, tags),
+  })
+  -- Our own builds must not be picked up as new player placements.
+  storage.lb.suppress_tracking = true
+  local ok, result = pcall(function()
+    return stack.build_blueprint({
+      surface = surface,
+      force = force,
+      position = element_state.position,
+      build_mode = defines.build_mode.normal,
+      raise_built = true,
+    })
+  end)
+  storage.lb.suppress_tracking = false
+  if not ok then
+    return false, tostring(result)
+  end
+  if not result or #result == 0 then
+    return false, "nothing was built"
+  end
+  -- A new part is left as a ghost, as a blueprint is. A replacement waiting for its old part is
+  -- placed as the real entity, so it is built and not left for someone to build the ghost.
+  if as_real and result[1].type == "entity-ghost" then
+    result[1].destroy()
+    local real = surface.create_entity({
+      name = element_state.name,
+      position = element_state.position,
+      direction = element_state.direction or defines.direction.north,
+      force = force,
+      raise_built = true,
+    })
+    if not real then
+      return false, "could not place " .. element_state.name
+    end
+    local recipe = element_state.settings and element_state.settings.recipe
+    if recipe and real.set_recipe then
+      real.set_recipe(recipe)
+    end
+  end
+  return true
+end
+
+return world

@@ -1,0 +1,479 @@
+-- Synchronises instances with their definitions.
+--
+-- For one instance: expand the current definition at the instance transform,
+-- read the world inside the instance area, run the three-way plan from core.diff,
+-- apply the actions and store the new base for everything that was applied.
+local diff = require("core.diff")
+local expand = require("core.expand")
+local canonical = require("core.canonical")
+local library = require("runtime.library")
+local instances = require("runtime.instances")
+local world = require("runtime.world")
+
+local sync = {}
+
+local MARGIN = 2
+
+local function bounding_area(states)
+  local left, top, right, bottom = math.huge, math.huge, -math.huge, -math.huge
+  for _, element_state in pairs(states) do
+    local p = element_state.position
+    left, top = math.min(left, p.x), math.min(top, p.y)
+    right, bottom = math.max(right, p.x), math.max(bottom, p.y)
+  end
+  return { left_top = { x = left - MARGIN, y = top - MARGIN }, right_bottom = { x = right + MARGIN, y = bottom + MARGIN } }
+end
+
+local function same_point(a, b)
+  return math.abs(a.x - b.x) < 0.01 and math.abs(a.y - b.y) < 0.01
+end
+
+-- Two entity names are the same part when they are equal, or when they are in one
+-- fast-replace group (an upgraded belt or pole is still the same placement).
+local function same_part(name_a, name_b)
+  if name_a == name_b then
+    return true
+  end
+  local ok, group_a, group_b = pcall(function()
+    return prototypes.entity[name_a].fast_replaceable_group, prototypes.entity[name_b].fast_replaceable_group
+  end)
+  return ok and group_a ~= nil and group_a == group_b
+end
+
+-- Matches world entries to element ids. Base positions are tried first, so an
+-- element the player has not moved still matches after the master changed it.
+local function match_locals(base, master, entries)
+  local locals, world_entities, extras = {}, {}, {}
+  local used = {}
+
+  -- An entity already marked for removal is matched last: when a replacement is built on the same
+  -- spot, the new part must not be taken for the old one that is waiting to go.
+  local function marked(index)
+    local world_entity = entries[index].world
+    return world_entity ~= nil and world_entity.valid and world_entity.to_be_deconstructed == true
+  end
+
+  local function find(element_state, element_id)
+    local order = {}
+    for index in ipairs(entries) do
+      if not marked(index) then
+        order[#order + 1] = index
+      end
+    end
+    for index in ipairs(entries) do
+      if marked(index) then
+        order[#order + 1] = index
+      end
+    end
+    for _, index in ipairs(order) do
+      local entry = entries[index]
+      if not used[index] and same_part(entry.state.name, element_state.name)
+        and same_point(entry.state.position, element_state.position) then
+        used[index] = true
+        local entry_state = entry.state
+        if entry.ghost then
+          -- Ghosts carry no settings; assume the intended ones.
+          entry_state = {
+            name = entry_state.name,
+            quality = entry_state.quality,
+            direction = entry_state.direction,
+            position = entry_state.position,
+            -- What was built from the design is what the ghost still holds, not the design's newer version.
+            settings = (base[element_id] or master[element_id] or element_state).settings,
+          }
+        end
+        locals[element_id] = entry_state
+        world_entities[element_id] = entry.world
+        return
+      end
+    end
+  end
+
+  for element_id, element_state in pairs(base) do
+    find(element_state, element_id)
+  end
+  for element_id, element_state in pairs(master) do
+    if not locals[element_id] then
+      find(element_state, element_id)
+    end
+  end
+  for index, entry in ipairs(entries) do
+    if not used[index] then
+      extras[#extras + 1] = entry.state
+    end
+  end
+  return locals, world_entities, extras
+end
+
+local function base_signatures(base)
+  local signatures = {}
+  for element_id, element_state in pairs(base) do
+    signatures[element_id] = canonical.of(element_state)
+  end
+  return signatures
+end
+
+-- The tiles a design lays (landfill, concrete...) with those of its child designs, as they lie for a placement.
+-- Returns a list of {name, x, y} with the tile's centre.
+local function design_tiles(definitions, definition_id, transform, active, result)
+  local definition = definitions[definition_id]
+  if not definition or active[definition_id] then
+    return result
+  end
+  active[definition_id] = true
+  for _, tile in ipairs(definition.tiles or {}) do
+    local rotated = expand.rotate_position({ x = tile.x + 0.5, y = tile.y + 0.5 }, transform.rotation)
+    result[#result + 1] = { name = tile.name, x = rotated.x + transform.position.x, y = rotated.y + transform.position.y }
+  end
+  for _, link in pairs(definition.children or {}) do
+    local offset = expand.rotate_position(link.position, transform.rotation)
+    design_tiles(definitions, link.definition, {
+      position = { x = offset.x + transform.position.x, y = offset.y + transform.position.y },
+      rotation = ((link.rotation or 0) + transform.rotation) % 4,
+    }, active, result)
+  end
+  active[definition_id] = nil
+  return result
+end
+
+local function tile_ghost(surface, force, tile)
+  local position = { x = math.floor(tile.x) + 0.5, y = math.floor(tile.y) + 0.5 }
+  if surface.get_tile(position).name ~= tile.name
+      and #surface.find_entities_filtered({ position = position, type = "tile-ghost", force = force }) == 0 then
+    pcall(surface.create_entity, { name = "tile-ghost", ghost_name = tile.name, position = position, force = force })
+  end
+end
+
+-- The tiles a design gained since the placement was last looked at are laid as ghosts (concrete, stone path...).
+-- What the placement had before is not touched, so a tile the player took away stays away.
+local function sync_tiles(instance, surface, force, tiles)
+  -- A design with very many tiles is not followed tile by tile: remembering them all for every placement is too much.
+  if #tiles > 4000 then
+    instance.tiles_known = nil
+    return
+  end
+  local known = {}
+  local current = instance.tiles_known
+  for _, tile in ipairs(tiles) do
+    local key = tile.name .. "@" .. math.floor(tile.x) .. "," .. math.floor(tile.y)
+    known[key] = true
+    if current and not current[key] then
+      tile_ghost(surface, force, tile)
+    end
+  end
+  -- A placement made before tiles were followed, or just made, starts from what the design holds now.
+  instance.tiles_known = known
+end
+
+-- A part built where the ground is missing (water, say) gets the foundation its design lays there, as a
+-- blueprint places its tiles with its buildings: tile ghosts under the part's footprint.
+local function lay_foundation(surface, force, tiles, element_state)
+  if #tiles == 0 then
+    return
+  end
+  local half_x, half_y = world.half_extents(element_state)
+  for _, tile in ipairs(tiles) do
+    if math.abs(tile.x - element_state.position.x) < half_x and math.abs(tile.y - element_state.position.y) < half_y then
+      tile_ghost(surface, force, tile)
+    end
+  end
+end
+
+-- Lays the foundation under a part about to be built for an instance (a resolved conflict builds one by itself).
+function sync.lay_foundation_for(instance, element_state)
+  local surface = game.surfaces[instance.surface_index]
+  local force = game.forces[instance.force]
+  if not (surface and force) then
+    return
+  end
+  local tiles = design_tiles(library.read_all(), instance.definition,
+    { position = instance.anchor, rotation = instance.rotation }, {}, {})
+  lay_foundation(surface, force, tiles, element_state)
+end
+
+-- Applies one instance. Returns the plan that was executed.
+function sync.instance(instance_id, definitions)
+  local instance = instances.get(instance_id)
+  if not instance then
+    return nil
+  end
+  -- A placement of a design that no longer exists is skipped, not an error.
+  if not definitions[instance.definition] then
+    return nil
+  end
+  local surface = game.surfaces[instance.surface_index]
+  local force = game.forces[instance.force]
+  if not (surface and force) then
+    return nil
+  end
+
+  local transform = { position = instance.anchor, rotation = instance.rotation }
+  local master = expand.instance_elements(definitions, instance.definition, transform)
+  local tiles = design_tiles(definitions, instance.definition, transform, {}, {})
+  sync_tiles(instance, surface, force, tiles)
+  local function build(element_id, target)
+    lay_foundation(surface, force, tiles, target)
+    return world.build_element(surface, force, instance.definition, element_id, target)
+  end
+  local area = bounding_area(master)
+  for _, element_state in pairs(instance.base) do
+    local p = element_state.position
+    area.left_top.x, area.left_top.y = math.min(area.left_top.x, p.x - MARGIN), math.min(area.left_top.y, p.y - MARGIN)
+    area.right_bottom.x, area.right_bottom.y = math.max(area.right_bottom.x, p.x + MARGIN), math.max(area.right_bottom.y, p.y + MARGIN)
+  end
+
+  -- A design with no parts and nothing built from it has nothing to look at (the area would be infinite).
+  if area.left_top.x == math.huge or area.left_top.x ~= area.left_top.x then
+    instance.conflicts = {}
+    return { actions = {}, conflicts = {}, base_updates = {}, local_changes = {} }
+  end
+  local entries = {}
+  for _, entry in ipairs(world.capture(surface, force, area, true)) do
+    entries[#entries + 1] = entry
+  end
+  for _, entry in ipairs(world.scan_ghosts(surface, force, area)) do
+    entries[#entries + 1] = entry
+  end
+
+  local locals, world_entities, extras = match_locals(instance.base, master, entries)
+
+  -- A part marked for removal by an earlier replacement, which the design now wants again exactly as it
+  -- stands there, is kept: the removal is called off. Found by place, since a part swapped and swapped back
+  -- in the editor has a new id.
+  for element_id, wanted in pairs(master) do
+    if not locals[element_id] then
+      local marked = surface.find_entities_filtered({ position = wanted.position, radius = 0.5, name = wanted.name,
+        force = force, to_be_deconstructed = true })[1]
+      if marked and marked.valid and marked.direction == (wanted.direction or defines.direction.north) then
+        marked.cancel_deconstruction(force)
+        world.apply_settings(surface, force, instance.definition, element_id, wanted)
+        instance.base[element_id] = wanted
+        locals[element_id] = wanted
+        world_entities[element_id] = marked
+      end
+    end
+  end
+
+  -- A replacement waits until the old element is gone (deconstructed by the player or bots);
+  -- only then is the new element built.
+  instance.pending = instance.pending or {}
+  local pending_failures = {}
+  for element_id in pairs(instance.pending) do
+    local wanted = master[element_id]
+    -- The design went back to what stands there: the waiting removal is called off, not carried out.
+    local marked = wanted and surface.find_entities_filtered({ position = wanted.position, radius = 0.5,
+      name = wanted.name, force = force, to_be_deconstructed = true })[1]
+    if marked and marked.valid and marked.direction == (wanted.direction or defines.direction.north) then
+      marked.cancel_deconstruction(force)
+      instance.pending[element_id] = nil
+      instance.base[element_id] = wanted
+      world.apply_settings(surface, force, instance.definition, element_id, wanted)
+    elseif not wanted then
+      instance.pending[element_id] = nil
+    elseif not locals[element_id] and not world.occupied(surface, master[element_id]) then
+      -- The replacement is a ghost to build, like any other new part.
+      local built, reason = build(element_id, master[element_id])
+      instance.pending[element_id] = nil
+      if built then
+        instance.base[element_id] = master[element_id]
+      else
+        pending_failures[#pending_failures + 1] = {
+          element_id = element_id,
+          reason = "could not build replacement: " .. tostring(reason),
+          code = "could_not_build",
+        }
+      end
+    end
+  end
+
+  -- A part whose replacement is waiting is not planned again: it is built by the pending step
+  -- above once its old part is gone, so it does not reappear as a conflict every second.
+  local function without_pending(map)
+    local kept = {}
+    for element_id, value in pairs(map) do
+      if not instance.pending[element_id] then
+        kept[element_id] = value
+      end
+    end
+    return kept
+  end
+  local plan = diff.plan({
+    base = base_signatures(without_pending(instance.base)),
+    locals = without_pending(locals),
+    extras = extras,
+    master = without_pending(master),
+  }, { overlaps = world.overlaps })
+
+  -- Name the blocking entity in conflicts, so players see what is in the way.
+  for _, item in ipairs(plan.conflicts) do
+    if item.code == "blocked" then
+      local extra_index = tonumber(string.match(item.blocker_id or "", "^extra:(%d+)$"))
+      local blocker = nil
+      if extra_index and extras[extra_index] then
+        blocker = extras[extra_index]
+      elseif item.blocker_id and locals[item.blocker_id] then
+        blocker = locals[item.blocker_id]
+      end
+      if blocker then
+        item.blocker = blocker.name
+      end
+    end
+  end
+
+  for _, failure in ipairs(pending_failures) do
+    plan.conflicts[#plan.conflicts + 1] = failure
+  end
+
+  local conflicted = {}
+  for _, item in ipairs(plan.conflicts) do
+    conflicted[item.element_id] = true
+  end
+
+  local new_base = {}
+  for element_id, element_state in pairs(instance.base) do
+    new_base[element_id] = element_state
+  end
+
+  for _, action in ipairs(plan.actions) do
+    local element_id = action.element_id
+    if action.op == "remove" then
+      world.mark_for_removal(world_entities[element_id], force)
+      new_base[element_id] = nil
+    elseif action.op == "replace" then
+      local old = world_entities[element_id]
+      local current = locals[element_id]
+      local target = master[element_id]
+      if old and old.valid and old.type == "entity-ghost" then
+        -- A plan, not a building: it is simply drawn again with the new settings.
+        old.destroy()
+        local built, reason = build(element_id, target)
+        if built then
+          new_base[element_id] = target
+        else
+          conflicted[element_id] = true
+          plan.conflicts[#plan.conflicts + 1] = { element_id = element_id, reason = "could not build: " .. tostring(reason),
+            code = "could_not_build" }
+        end
+      elseif old and old.valid and current and current.name == target.name
+        and same_point(current.position, target.position) and current.quality == target.quality
+        and (current.direction == target.direction or pcall(function()
+          -- Turned in place, as a player would rotate it: nothing is rebuilt.
+          old.direction = target.direction
+          assert(old.direction == target.direction)
+        end)) then
+        -- Only its settings or its direction changed: applied in place.
+        world.apply_settings(surface, force, instance.definition, element_id, target)
+        new_base[element_id] = target
+      else
+        -- Ask for the old element to be deconstructed; the new one is built once it is gone.
+        world.mark_for_removal(old, force)
+        instance.pending[element_id] = true
+      end
+    else
+      local built, reason = build(element_id, master[element_id])
+      if built then
+        new_base[element_id] = master[element_id]
+      else
+        conflicted[element_id] = true
+        plan.conflicts[#plan.conflicts + 1] = { element_id = element_id, reason = "could not build: " .. tostring(reason),
+          code = "could_not_build" }
+      end
+    end
+  end
+
+  for element_id, value in pairs(plan.base_updates) do
+    if not conflicted[element_id] and not instance.pending[element_id] then
+      if value == false then
+        new_base[element_id] = nil
+      elseif master[element_id] then
+        new_base[element_id] = master[element_id]
+      end
+    end
+  end
+
+  -- Every conflict keeps its three sides, so they can be shown side by side: what was built from the design
+  -- before, what the design says now, and what stands in the world.
+  for _, item in ipairs(plan.conflicts) do
+    local element_id = item.element_id
+    if element_id then
+      item.states = { base = instance.base[element_id], design = master[element_id], mine = locals[element_id] }
+    end
+  end
+  instance.base = new_base
+  -- The design's circuit wires are connected between the parts that stand there (buildings or their ghosts).
+  local ok_wires, wires = pcall(expand.local_wires, definitions, instance.definition)
+  if ok_wires and #wires > 0 then
+    local placed_states = {}
+    for element_id, element_state in pairs(master) do
+      placed_states[element_id] = element_state
+    end
+    world.connect_wires(surface, force, wires, placed_states)
+  end
+  instance.conflicts = plan.conflicts
+  instance.local_changes = plan.local_changes
+  instance.synced_version = library.read(instance.definition).version
+  return plan
+end
+
+-- True when the definition is, directly or through nesting, built from `target`.
+local function depends_on(definitions, definition_id, target, seen)
+  seen = seen or {}
+  if seen[definition_id] then
+    return false
+  end
+  seen[definition_id] = true
+  local definition = definitions[definition_id]
+  if not definition then
+    return false
+  end
+  for _, link in pairs(definition.children or {}) do
+    if link.definition == target or depends_on(definitions, link.definition, target, seen) then
+      return true
+    end
+  end
+  return false
+end
+sync.depends_on = depends_on
+
+-- Synchronises every instance of the definition and of definitions nested in it.
+-- Cancels the removals still waiting for a placement, before it is stopped: the old parts stay
+-- where they are, instead of being removed and never replaced.
+function sync.cancel_waiting(instance)
+  local surface = game.surfaces[instance.surface_index]
+  local force = game.forces[instance.force]
+  if not (surface and force) then
+    return
+  end
+  for element_id in pairs(instance.pending or {}) do
+    local base = instance.base[element_id]
+    if base then
+      local area = {
+        left_top = { x = base.position.x - 1, y = base.position.y - 1 },
+        right_bottom = { x = base.position.x + 1, y = base.position.y + 1 },
+      }
+      for _, marked in pairs(surface.find_entities_filtered({ area = area, to_be_deconstructed = true,
+        force = force })) do
+        -- Only the part this placement was replacing: a neighbour's removal is left alone.
+        if marked.valid and same_part(marked.name, base.name) and same_point(marked.position, base.position) then
+          marked.cancel_deconstruction(force)
+        end
+      end
+    end
+  end
+  instance.pending = {}
+end
+
+function sync.definition_changed(definition_id)
+  local definitions = library.read_all()
+  local summary = { instances = 0, conflicts = 0 }
+  for _, instance in ipairs(instances.sorted()) do
+    if instance.definition == definition_id or depends_on(definitions, instance.definition, definition_id) then
+      sync.instance(instance.id, definitions)
+      summary.instances = summary.instances + 1
+      summary.conflicts = summary.conflicts + #instances.get(instance.id).conflicts
+    end
+  end
+  return summary
+end
+
+return sync

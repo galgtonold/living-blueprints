@@ -1,0 +1,131 @@
+# Testing the mod
+
+There are four layers, from fast to realistic. Use the lightest one that answers the question.
+
+| Layer | Command | What it checks |
+|---|---|---|
+| Core unit tests | `python tests/run_core_tests.py` | Pure Lua in `core/` (diff, expand, canonical), no game |
+| Game tests | `python tools/run_all.py` | One headless server and one joined client; the whole mod through its test interface |
+| Sample game | `python tools/demo_game.py` | A windowed game to play by hand, with two tracked copies of a design. The built world is saved to `.itest/fixtures/` and loaded next time (about 30 s instead of 70 s); `--rebuild` builds it again, `--sandbox` also copies it to `tools/sandbox/saves/sample.zip` |
+| Real input | `python tools/sandbox.py ...` | The game in Windows Sandbox, driven with a real mouse and keyboard |
+
+Prerequisites: `pip install lupa pillow`, the Steam install of Factorio (path in
+`tools/integration_test.py`). Everything the tests write goes to `.itest/` (git-ignored).
+
+## Game tests (`run_all.py`)
+
+- Runs every suite in one session; each suite also runs alone (`python tools/ux_test.py`).
+- While iterating, run only what you touched; run everything once before handing over:
+  `python tools/run_all.py ux_test gui_test` (named suites), `python tools/run_all.py --changed`
+  (the suites covering the files changed since the last fully green run, via the `AFFECTS` table in
+  `run_all.py`; a file not in the table runs everything), `--list` shows the table.
+  A full green run moves the baseline. Per-suite times of the last run are in `.itest/timings.json`.
+- The game stays up between runs, so a run without code changes starts at once. In a full run `ux_test`
+  is most of the time; in tests wait for a state with `t.wait_until(...)`, and for a check that something
+  did *not* change use `game.wait_ticks(90)` (game ticks, 60 per second), never `time.sleep`.
+- A new game starts without the crash-site cutscene.
+- The test interface (`remote.call("linked-blueprints", ...)`, see `runtime/api.lua`) feeds the same
+  events real input would, for example `place_from_cursor` also raises the pre-build step.
+  It cannot press real keys or click real buttons, so Escape, hotkeys, hovering and dragging need the sandbox.
+- Rcon quirks: a plain `/c` cannot see mod storage, use `/c __linked-blueprints__ ...`; a failing
+  `rcon.print` prints nothing; some map spots refuse ghosts, so tests use spots known to work.
+
+## Round trips (`roundtrip_test.py`)
+
+Builds many kinds of buildings with their settings (modules, filters, wires, train stops, turrets with ammo,
+roboports with robots, requests, fuel...), captures a design, and builds it again from its blueprint and part by
+part, then compares what stands there. Run one case with `python tools/roundtrip_test.py "chests"`. Parts that need
+the ground (mining drills) are left out; the cases set plain grass first so water cannot refuse a part.
+
+## Pictures from the game
+
+The probe mod in `.itest/mods` saves screenshots only after `/lb-probe on` (at most five minutes,
+into `.itest/client-data/script-output/lb-probe/`) and is cleared at the start of each run, so the
+folder does not grow. `python tools/screenshots.py` runs a tour and writes `screenshots/`.
+
+## Real input in Windows Sandbox
+
+Use this when something depends on real mouse or keyboard input: Escape, hotkeys, the shortcut bar,
+clicks on the map, the look of a window, anything a test cannot press.
+
+### One-time setup
+
+1. Turn the feature on (administrator PowerShell), then restart:
+   `Enable-WindowsOptionalFeature -Online -FeatureName "Containers-DisposableClientVM" -All`
+2. Check `wsb --help` works in a normal terminal.
+
+### Every time
+
+Keep the sandbox running between tasks (booting takes about a minute); `launch` starts one only when none
+is usable. Stop it only when asked.
+
+```bash
+python tools/build.py                 # package the current code (dist/2.1)
+python tools/sandbox.py ensure        # starts the sandbox only if none is usable (launch does this too)
+python tools/sandbox.py launch        # copies the mod in and starts the game
+python tools/sandbox.py key "{TAB}"   # dismiss the welcome tip (a second Tab closes the map if it opened)
+python tools/sandbox.py shot NAME     # screenshot -> .itest/sandbox-out/NAME.png (2032x1111)
+python tools/sandbox.py click-ref NAME  # click a stored reference picture, no coordinates needed (see below)
+python tools/sandbox.py click X Y     # also: move X Y, drag X1 Y1 X2 Y2, scroll X Y N, key "<SendKeys text>"
+python tools/sandbox.py log           # copies the game log to .itest/sandbox-out/game.log
+python tools/sandbox.py stop          # shuts the sandbox down
+```
+
+`key` takes Windows SendKeys text: `{ESC}`, `{TAB}`, `^+b` is Ctrl+Shift+B, `q`, `m`.
+Coordinates are pixels of the 2032x1111 screenshot. Read the screenshot, then click.
+
+### Clicking by name
+
+Factorio does not report where the child elements of a window are drawn, so buttons are found by picture:
+`python tools/sandbox.py ref NAME X1 Y1 X2 Y2 [SHOT]` stores a crop of a screenshot as
+`tools/sandbox/refs/NAME.png`; `find NAME` prints where it is on screen now (score 1.0 is exact, below 0.9
+counts as not found); `click-ref NAME` clicks its centre; `wait-ref NAME 15` waits until it appears.
+`refs` lists the stored ones (`editor-save`, `editor-discard`, `editor-name-pen`, `editor-items-switch`).
+Make a reference from a button's face only, with no text that changes, and add one when you need a new
+button. A change of look (theme, resolution other than 2032x1111) means new references.
+
+### Loading a world
+
+`tools/sandbox/saves/sample.zip` is the world `launch` loads (it is copied over `C:\fdata\game.zip`
+inside the sandbox). To refresh it from the host game: `python tools/demo_game.py --sandbox`. The sandbox has no Space Age, so the first load shows a
+"Migrated content" dialog: click Confirm. To get a brand new game instead, delete `C:\fdata\game.zip`
+in the sandbox (`wsb exec`) and move `sample.zip` aside before `launch`.
+
+### How it works
+
+`wsb start` boots a sandbox with three shared folders: the Factorio install (read only, as `C:\factorio`),
+`tools/sandbox/` (scripts, as `C:\scripts`) and `.itest/sandbox-out/` (as `C:\out`). `wsb exec` runs
+`tools/sandbox/ctl.ps1` inside the logged-in session; it sets the Steam app id so the Steam build starts
+without Steam, keeps the game's data on the sandbox's own disk (`C:\fdata`, the shared folder cannot
+hold the game's lock file) and does the clicking and screenshots.
+
+### Pitfalls
+
+- The sandbox screen size is not fixed (2032x1111 in one session, 1006x677 in the next): take a screenshot first and
+  read its size before using coordinates. `launch` sizes the game window to the screen, but a tall dialog (the
+  "Migrated content" confirmation) can still end below the screen; click into the game window first, so keys reach it
+  and not the Windows start menu.
+
+- The sandbox has no Space Age: a part of the game that exists on the host (the turbo loader) may not exist there.
+  A crash found only in the sandbox is such a case; guard with `prototypes.entity[name]`.
+- Never type text with `key` unless a text field is focused (check with a screenshot first): letters are hotkeys
+  (m opens the map, e the picker, i Informatron).
+- `tools/sandbox.py launch` also installs Informatron when it is unpacked in `.itest/informatron_src/` (press I).
+
+- Keep the "Windows Sandbox" window open and not minimized. A minimized session stops the game drawing,
+  so every screenshot is identical. It can sit behind other windows.
+- Never kill sandbox processes. Orphaned virtual machines stay behind and block clean starts. Use
+  `python tools/sandbox.py stop`, or close the window normally.
+- The cursor often holds an item or blueprint, which turns a click into a build. Press `q` first.
+- An autosave overlay ("Saving map") swallows the first click after it; wait a moment and click again.
+- Clicks on things drawn by the mod only count with an empty hand in the normal view.
+- The console opens with `^` on a German layout. Typing a long command by SendKeys triggers hotkeys
+  if the console is not open yet, so use the test interface from the host instead.
+- The sandbox disk is thrown away when the sandbox stops; only `.itest/sandbox-out/` survives.
+
+## Housekeeping
+
+`.itest/` can grow. The probe only runs on request now and is cleared at the start of a run. If the
+folder is large, `.itest/client-data/script-output/` and `.itest/sandbox-out/` are safe to delete.
+Do not delete `.itest/client-data/player-data.json` casually: it holds the Factorio login used by the
+test client and must never be committed or shared.
