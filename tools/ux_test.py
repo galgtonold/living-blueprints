@@ -98,7 +98,7 @@ def main() -> int:
         t.check("a child that still has its parts is kept", len(game.call("links", holder2)["links"]) == 1)
         rcon.command("/c __linked-blueprints__ local s = game.surfaces['linked-blueprints-lab'] local o = storage.lb.lab.slots['%s'] "
                      "for _, e in pairs(s.find_entities_filtered{area={{o.x+8,o.y+8},{o.x+30,o.y+30}}}) do "
-                     "if e.type == 'entity-ghost' then e.destroy() end end" % holder2)
+                     "if e.type ~= 'character' then e.destroy() end end" % holder2)
         # The editor's own timer may drop it first; either way the link must be gone.
         game.call("lab_prune")
         left = int(rcon.command("/c __linked-blueprints__ local o = storage.lb.lab.open[1] local n = 0 "
@@ -261,9 +261,9 @@ def main() -> int:
         t.wait_until(lambda: sum(1 for e in game.call("lab_entities", parent)
                                  if e["ghost"] and e["x"] > origin["x"] + 38) == 3, 6)
         lab_now = game.call("lab_entities", parent)
-        t.check("the pasted plain blueprint is drawn as a plan, not as the design's own buildings",
-                sum(1 for e in lab_now if e["ghost"] and e["x"] > origin["x"] + 38) == 3
-                and not any(not e["ghost"] and e["x"] > origin["x"] + 38 for e in lab_now), lab_now)
+        t.check("the pasted plain blueprint stands as real buildings, the parts of the design it becomes",
+                sum(1 for e in lab_now if not e["ghost"] and e["x"] > origin["x"] + 38) == 3
+                and not any(e["ghost"] and e["x"] > origin["x"] + 38 for e in lab_now), lab_now)
         game.call("lab_commit_player")
         links_after = game.call("links", parent)["links"]
         t.check("a plain blueprint pasted in the editing area becomes a child design", len(links_after) == 2, links_after)
@@ -321,9 +321,9 @@ def main() -> int:
         # The editing area holds real buildings, including parts that normally need ore or water.
         game.call("lab_open_player", parent)
         lab_all = game.call("lab_entities", parent)
-        t.check("the design's own parts stand there as real buildings, a linked child's stay plans",
+        t.check("the design's own parts and a linked child's parts all stand there as real buildings",
                 any(e["name"] == "transport-belt" and not e["ghost"] for e in lab_all)
-                and any(e["name"] == "assembling-machine-1" and e["ghost"] for e in lab_all), lab_all)
+                and any(e["name"] == "assembling-machine-1" and not e["ghost"] for e in lab_all), lab_all)
         origin = game.call("lab_origin", parent)
         bx, by = origin["x"] + 60.5, origin["y"] + 60.5
         rcon.command('/c local p = game.players[1] p.clear_cursor() p.cursor_stack.set_stack{name="blueprint"} '

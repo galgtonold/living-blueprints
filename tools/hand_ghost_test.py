@@ -36,15 +36,13 @@ def main() -> int:
         placed = game.call("lab_pending_now")
         t.check("placing the child blueprint adds one pending link", placed.get("pending") == 1, placed)
 
-        ghost = game.call("lab_first_ghost", "hand_parent")
-        t.check("the child's blueprint left a ghost in the editing area", ghost.get("found") is True, ghost)
-        if ghost.get("found"):
-            built = game.call("lab_build_by_hand", "hand_parent", ghost["name"], ghost["x"], ghost["y"])
-            t.wait_until(lambda: game.call("lab_pending_now").get("pending") == 1)
-            t.check("building a ghost by hand keeps one pending link", built.get("pending") == 1, built)
-
+        parts = [e for e in game.call("lab_entities", "hand_parent") if e["x"] > 25]
+        t.check("the child's blueprint stands in the editing area as real buildings, not ghosts",
+                len(parts) > 0 and not any(e["ghost"] for e in parts), parts)
         saved = game.call("lab_commit_player")
         t.check("the parent is saved", "error" not in saved, saved)
+        own = [e["name"] for e in game.call("definition", "hand_parent")["elements"]]
+        t.check("the child's buildings are not saved as parts of the parent", own == ["inserter"], own)
         links = game.call("links", "hand_parent")["links"]
         t.check("the child is linked once", len(links) == 1, links)
     finally:

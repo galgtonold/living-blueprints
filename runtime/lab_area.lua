@@ -172,6 +172,7 @@ function lab.has_changes(player)
     -- Parts of child designs belong to their own designs and are not part of this comparison.
     local from_child = (tags.lb_el ~= nil and string.find(tags.lb_el, "/", 1, true) ~= nil)
       or (tags.lb_def ~= nil and tags.lb_def ~= definition.id)
+      or lab.is_child_part(open, entry.world)
     if not from_child then
       local local_state = entry.state
       local_state.position = { x = local_state.position.x - open.origin.x, y = local_state.position.y - open.origin.y }
@@ -256,7 +257,7 @@ end
 
 -- Draws a child design as its plan (ghosts) in the editing area, with its own origin at the world position `anchor`
 -- and turned by `rotation` quarter turns, the way the design's own blueprint would be placed.
-function lab.draw_child_plan(player, child_id, anchor, rotation)
+function lab.draw_child_plan(player, child_id, anchor, rotation, key)
   rotation = rotation or 0
   local ok, contents = pcall(expand.local_elements, library.read_all(), child_id)
   local left, top, right, bottom = math.huge, math.huge, -math.huge, -math.huge
@@ -272,8 +273,8 @@ function lab.draw_child_plan(player, child_id, anchor, rotation)
   local child_stack = library.stack(child_id)
   local grid = child_stack.blueprint_snap_to_grid
   child_stack.blueprint_snap_to_grid = nil
-  pcall(function()
-    child_stack.build_blueprint({
+  local ok_built, built = pcall(function()
+    return child_stack.build_blueprint({
       surface = player.surface,
       force = player.force,
       position = { x = anchor.x + centre.x, y = anchor.y + centre.y },
@@ -283,8 +284,53 @@ function lab.draw_child_plan(player, child_id, anchor, rotation)
     })
   end)
   storage.lb.suppress_tracking = false
+  if ok_built and key then
+    lab.adopt_ghosts(player, key, built)
+  end
   if grid then
     child_stack.blueprint_snap_to_grid = grid
+  end
+end
+
+-- A linked child's parts stand in the editing area as real buildings, so the design can be run there. They belong to
+-- the child: each is remembered with the link it came from (key "s:<saved link>" or "p:<waiting link>"), so saving and
+-- comparing leave them out, and taking the link away takes them away.
+function lab.track_child(open, entity, key)
+  open.child_units = open.child_units or {}
+  open.child_units[entity.unit_number] = { entity = entity, key = key }
+end
+
+-- Whether an entity is a part of a linked child (see track_child).
+function lab.is_child_part(open, entity)
+  local entry = entity and entity.valid and entity.unit_number and open and open.child_units
+    and open.child_units[entity.unit_number]
+  return entry ~= nil and entry ~= false
+end
+
+-- The child parts of one link that still stand.
+function lab.child_parts_of(open, key)
+  local found = {}
+  for _, entry in pairs(open.child_units or {}) do
+    if entry.key == key and entry.entity.valid then
+      found[#found + 1] = entry.entity
+    end
+  end
+  return found
+end
+
+-- Builds ghosts of a child's parts as real buildings and remembers them under the link's key.
+function lab.adopt_ghosts(player, key, ghosts)
+  local open = state_root().open[player.index]
+  if not open then
+    return
+  end
+  for _, ghost in pairs(ghosts or {}) do
+    if ghost.valid and ghost.type == "entity-ghost" then
+      local real = lab.make_real(ghost)
+      if real and real.valid and real.type ~= "entity-ghost" then
+        lab.track_child(open, real, key)
+      end
+    end
   end
 end
 

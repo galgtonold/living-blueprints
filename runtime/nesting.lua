@@ -154,6 +154,13 @@ function nesting.resolve_lab_placements()
         cluster.anchor.x - origin.x, cluster.anchor.y - origin.y, cluster.rotation)
       local child = library.read(cluster.definition)
       if added then
+        -- The ghosts the player placed become real parts of the child, remembered under the new link.
+        local ghosts = {}
+        for _, member in ipairs(cluster.members) do
+          ghosts[#ghosts + 1] = pending[member].entity
+        end
+        local waiting = lab.pending_links(player)
+        lab.adopt_ghosts(player, "p:" .. waiting[#waiting].id, ghosts)
         ok, message = true, { "lb.link-added", child and child.name or { "lb.a-design" } }
       else
         ok, message = false, { "lb.reason-could-not-add" }

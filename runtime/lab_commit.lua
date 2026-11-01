@@ -106,6 +106,7 @@ function lab.commit(player, force_overlaps)
     local tag_definition = entry.tags and entry.tags.lb_def
     local from_child = (tag_element ~= nil and string.find(tag_element, "/", 1, true) ~= nil)
       or (tag_definition ~= nil and tag_definition ~= definition.id)
+      or lab.is_child_part(open, entry.world)
     if not from_child and tag_definition == nil then
       for _, child_state in ipairs(child_states) do
         if child_state.name == local_state.name and math.abs(child_state.position.x - local_state.position.x) < 0.01

@@ -149,7 +149,8 @@ function adopt.nest_in_lab(player, id, name, area, parts)
     end
   end
   -- The child is drawn as its plan, the way a design's own blueprint would be placed.
-  lab.draw_child_plan(player, id, anchor, 0)
+  local pending = lab.pending_links(player)
+  lab.draw_child_plan(player, id, anchor, 0, "p:" .. pending[#pending].id)
   player.print({ "", { "lb.prefix" }, " ", { "lb.link-added", name } })
   return true
 end

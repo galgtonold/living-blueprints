@@ -419,6 +419,11 @@ function api.lab_meta(name, description, icons)
   return json({ changes = lab.has_changes(player) })
 end
 
+-- Whether the open design differs from the stored one.
+function api.lab_changes()
+  return json({ changes = lab.has_changes(game.players[1]) })
+end
+
 -- Test stand-in for typing in the grid fields and ticking the box.
 function api.lab_snap(x, y, absolute)
   lab.set_meta(game.players[1], "snap", { x = x, y = y, absolute = absolute })

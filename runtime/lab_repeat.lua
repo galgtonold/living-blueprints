@@ -117,7 +117,8 @@ function lab.set_loop(player, ref, direction, count, gap)
     if lab.add_pending_link(player, child_id, position.x, position.y, rotation) then
       local link = open.links[#open.links]
       link.loop = { id = loop_id, index = copy, count = count, direction = direction, gap = gap or 0 }
-      lab.draw_child_plan(player, child_id, { x = open.origin.x + position.x, y = open.origin.y + position.y }, rotation)
+      lab.draw_child_plan(player, child_id, { x = open.origin.x + position.x, y = open.origin.y + position.y }, rotation,
+        "p:" .. link.id)
       added = added + 1
     end
   end

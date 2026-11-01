@@ -128,6 +128,7 @@ function lab.open(player, definition_id)
   end
   -- The design's own parts stand there as real buildings, as they will be in the world. A linked
   -- child's parts stay plans: they belong to the child design and are only shown here.
+  local child_parts = {}
   for _, ghost in pairs(built or {}) do
     if ghost.valid and ghost.type == "tile-ghost" then
       -- The design's own tiles stand as real tiles, like its buildings.
@@ -138,6 +139,13 @@ function lab.open(player, definition_id)
         and (tags.lb_def == nil or tags.lb_def == definition_id))
       if own then
         lab.make_real(ghost)
+      elseif tags and tags.lb_el and tags.lb_def == definition_id then
+        -- A part of a linked child: it stands as a real building too, remembered by the link it belongs to.
+        local link_id = string.match(tags.lb_el, "^(.-)/")
+        local real = link_id and lab.make_real(ghost)
+        if real and real.valid and real.type ~= "entity-ghost" then
+          child_parts[#child_parts + 1] = { entity = real, key = "s:" .. link_id }
+        end
       end
     end
   end
@@ -176,6 +184,9 @@ function lab.open(player, definition_id)
     zoom = player.zoom,
   }
   root.open[player.index] = session
+  for _, part in ipairs(child_parts) do
+    lab.track_child(session, part.entity, part.key)
+  end
   -- The player builds from the god controller: the character stays where it is, and the editing
   -- area has no visible character on it. Building is not limited by reach there.
   if player.valid and player.controller_type ~= defines.controllers.god then

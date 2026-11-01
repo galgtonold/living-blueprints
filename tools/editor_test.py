@@ -100,10 +100,12 @@ def main() -> int:
         selection = game.call("tool", "alt", origin["x"] + 28, origin["y"] + 28, origin["x"] + 34, origin["y"] + 34)
         t.check("selecting parts in the editing area makes a sub-design waiting to be saved",
                 game.call("lab_pending_now")["pending"] == 1, selection)
-        t.check("the machine is no longer a building of this design",
+        t.check("the machine stands on as a real building of the new sub-design",
                 game.run("rcon.print(#game.surfaces['linked-blueprints-lab'].find_entities_filtered{name='assembling-machine-2', "
-                         "position=%s, radius=1})" % spot).strip() == "0")
+                         "position=%s, radius=1, type='assembling-machine'})" % spot).strip() == "1")
         game.call("lab_commit_player")
+        own_names = [e["name"] for e in game.call("definition", parent)["elements"]]
+        t.check("the machine is no longer saved as a part of this design", "assembling-machine-2" not in own_names, own_names)
         links = game.call("links", parent)["links"]
         t.check("saving keeps the new sub-design as a child", len(links) == len(before) + 1, links)
 
@@ -232,6 +234,10 @@ def main() -> int:
         looped = [link for link in game.call("links", parent)["links"] if link.get("loop")]
         t.check("a loop's count is changed afterwards, from the same first copy",
                 len(looped) == 10 and min(l["position"]["x"] for l in looped) == first["position"]["x"], len(looped))
+        game.call("gui_click", "lb-discard")
+        game.call("lab_open_player", parent)
+        t.check("a design with a loop of sub-designs opens without changes: their real buildings are not its own",
+                game.call("lab_changes")["changes"] is False, game.call("lab_changes"))
         game.call("gui_click", "lb-discard")
 
         # ---- the input and output setups, and a concrete ghost

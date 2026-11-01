@@ -13,6 +13,27 @@ function lab.pending_links(player)
   return open and open.links or {}
 end
 
+-- Takes the real parts of a link out of the editing area (they were built from the child, nobody made them).
+local function remove_child_parts(open, key)
+  for unit, entry in pairs(open.child_units or {}) do
+    if entry.key == key then
+      if entry.entity.valid then
+        entry.entity.destroy()
+      end
+      open.child_units[unit] = nil
+    end
+  end
+end
+
+-- Lets go of a link's parts without removing them: they are the design's own from now on.
+local function forget_child_parts(open, key)
+  for unit, entry in pairs(open.child_units or {}) do
+    if entry.key == key then
+      open.child_units[unit] = nil
+    end
+  end
+end
+
 -- The parts a child design's link would stand for in the editing area, or nil when it cannot be expanded.
 local function link_elements(open, link, definitions)
   local ok, elements = pcall(expand.instance_elements, definitions, link.definition, {
@@ -40,6 +61,7 @@ function lab.remove_pending_link(player, link_id)
   end
   local link = open.links[index]
   table.remove(open.links, index)
+  remove_child_parts(open, "p:" .. link.id)
   -- The child's ghosts placed when it was added are removed with it. Only ghosts are removed:
   -- a real building the player placed there stays.
   local lab_surface = surface()
@@ -71,6 +93,7 @@ function lab.remove_saved_link(player, link_id)
     return false
   end
   open.removed[link_id] = true
+  remove_child_parts(open, "s:" .. link_id)
   local elements = link_elements(open, link, library.read_all())
   local lab_surface = surface()
   for _, element_state in pairs(elements or {}) do
@@ -92,7 +115,10 @@ function lab.prune_links(player)
   end
   local lab_surface = surface()
   local definitions = library.read_all()
-  local function any_left(link)
+  local function any_left(link, key)
+    for _ in pairs(lab.child_parts_of(open, key)) do
+      return true
+    end
     local elements = link_elements(open, link, definitions)
     if not elements or next(elements) == nil then
       return true -- nothing to compare with: left alone
@@ -111,7 +137,7 @@ function lab.prune_links(player)
   open.seen_links = open.seen_links or {}
   for _, link in ipairs({ table.unpack(open.links or {}) }) do
     local key = "pending" .. link.id
-    if any_left(link) then
+    if any_left(link, "p:" .. link.id) then
       open.seen_links[key] = true
     elseif open.seen_links[key] then
       -- It had parts in the editing area and they are all gone now. (A child that never got any, because
@@ -128,7 +154,7 @@ function lab.prune_links(player)
   local definition = library.read(open.definition)
   for link_id, link in pairs(definition and definition.children or {}) do
     if not open.removed[link_id] then
-      if any_left(link) then
+      if any_left(link, "s:" .. link_id) then
         open.seen_links["saved" .. link_id] = true
       elseif open.seen_links["saved" .. link_id] then
         open.removed[link_id] = true
@@ -170,6 +196,8 @@ function lab.detach_link(player, link_id, pending_id)
   if not link then
     return false
   end
+  -- The child's parts stay, now as this design's own: they are no longer remembered as the child's.
+  forget_child_parts(open, pending_id and ("p:" .. pending_id) or ("s:" .. link_id))
   local elements = link_elements(open, link, library.read_all())
   local lab_surface = surface()
   for _, element_state in pairs(elements or {}) do
