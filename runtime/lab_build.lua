@@ -70,7 +70,43 @@ function lab.realise(player_index, ghost)
   if tags and tags.lb_def and tags.lb_def ~= session.definition then
     return ghost
   end
-  return lab.make_real(ghost)
+  local real = lab.make_real(ghost)
+  lab.connect_pole(real)
+  return real
+end
+
+-- A pole made real from a ghost is not connected to the poles around it, as it would be when built by hand: it is joined
+-- to the nearest pole of each network within its reach.
+function lab.connect_pole(entity)
+  if not (entity and entity.valid and entity.type == "electric-pole") then
+    return
+  end
+  local mine = entity.get_wire_connector(defines.wire_connector_id.pole_copper, true)
+  if not mine or mine.connection_count > 0 then
+    return
+  end
+  local ok_reach, reach = pcall(function()
+    return entity.prototype.get_max_wire_distance(entity.quality)
+  end)
+  reach = ok_reach and reach or 7.5
+  local near = entity.surface.find_entities_filtered({ type = "electric-pole", position = entity.position, radius = reach })
+  table.sort(near, function(a, b)
+    local da = (a.position.x - entity.position.x) ^ 2 + (a.position.y - entity.position.y) ^ 2
+    local db = (b.position.x - entity.position.x) ^ 2 + (b.position.y - entity.position.y) ^ 2
+    return da < db
+  end)
+  local joined = {}
+  for _, other in ipairs(near) do
+    local network = other.electric_network_id or ("pole" .. other.unit_number)
+    if other ~= entity and other.valid and not joined[network] then
+      local ok = pcall(function()
+        return mine.connect_to(other.get_wire_connector(defines.wire_connector_id.pole_copper, true))
+      end)
+      if ok then
+        joined[network] = true
+      end
+    end
+  end
 end
 
 -- The blueprint the player holds, whether an item, the active blueprint of a book, or one taken

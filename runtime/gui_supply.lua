@@ -1,28 +1,47 @@
 -- The windows of the supply and of the infinity pipe, which have none in the game: a few slots to choose what they put
 -- out. They open with the key that opens an object's window (see the "lb-open-object" input in control.lua).
 local shared = require("runtime.gui_shared")
-local gui, open_window, destroy, title_bar, dialog_content, muted = shared.gui, shared.open_window, shared.destroy, shared.title_bar, shared.dialog_content, shared.muted
+local gui, open_window, destroy, title_bar = shared.gui, shared.open_window, shared.destroy, shared.title_bar
 local supply = require("runtime.supply")
 
 local SUPPLY_WINDOW = "lb-supply-window"
 local PIPE_WINDOW = "lb-pipe-window"
-local LANE_SLOTS = 3
+local LANE_SLOTS = 1
 
 local function remember(player, entity)
   storage.lb.object_open = storage.lb.object_open or {}
   storage.lb.object_open[player.index] = entity
 end
 
--- A row of slots under a heading.
-local function lane_row(parent, caption, prefix, items)
-  parent.add({ type = "label", caption = caption, style = "caption_label" })
-  local deep = parent.add({ type = "frame", style = "slot_button_deep_frame" })
-  local row = deep.add({ type = "flow", direction = "horizontal" })
-  row.style.horizontal_spacing = 0
-  for slot = 1, LANE_SLOTS do
-    row.add({ type = "choose-elem-button", name = prefix .. slot, elem_type = "item", item = items[slot] and items[slot].name,
-      style = "slot_button" })
-  end
+-- Like the windows of the game's own machines: the status under the title, the picture of the part, then its settings.
+local function entity_frame(frame, entity)
+  local inner = frame.add({ type = "frame", style = "inside_shallow_frame", direction = "vertical" })
+  local status = inner.add({ type = "frame", style = "subheader_frame" })
+  status.style.horizontally_stretchable = true
+  local flow = status.add({ type = "flow", direction = "horizontal" })
+  flow.style.vertical_align = "center"
+  flow.style.horizontal_spacing = 8
+  flow.add({ type = "sprite", sprite = "utility/status_working" })
+  flow.add({ type = "label", caption = { "entity-status.working" } })
+  local body = inner.add({ type = "flow", direction = "vertical" })
+  body.style.padding = 12
+  body.style.horizontal_align = "center"
+  body.style.vertical_spacing = 8
+  local preview = body.add({ type = "entity-preview", style = "wide_entity_button" })
+  preview.entity = entity
+  preview.style.height = 96
+  preview.style.horizontally_stretchable = true
+  return body
+end
+
+-- One slot with its caption above it.
+local function labelled_slot(parent, caption, button)
+  local column = parent.add({ type = "flow", direction = "vertical" })
+  column.style.horizontal_align = "center"
+  column.add({ type = "label", caption = caption })
+  local deep = column.add({ type = "frame", style = "slot_button_deep_frame" })
+  button.style = "slot_button"
+  deep.add(button)
 end
 
 -- Opens the window of a supply or an infinity pipe: the item for each lane, or the fluid.
@@ -37,20 +56,18 @@ function gui.open_object_window(player, entity)
   frame.auto_center = true
   title_bar(frame, { "entity-name." .. entity.name })
   open_window(player, frame)
-  local inner = dialog_content(frame)
+  local body = entity_frame(frame, entity)
   if entity.name == supply.NAME then
     local items = supply.read(entity)
-    lane_row(inner, { "lb.supply-left" }, "lb-supply-L", items.left)
-    local right = inner.add({ type = "flow", direction = "vertical" })
-    right.style.top_margin = 8
-    lane_row(right, { "lb.supply-right" }, "lb-supply-R", items.right)
-    muted(inner.add({ type = "label", caption = { "lb.supply-hint" } })).style.single_line = false
+    local row = body.add({ type = "flow", direction = "horizontal" })
+    row.style.horizontal_spacing = 24
+    labelled_slot(row, { "lb.supply-left" }, { type = "choose-elem-button", name = "lb-supply-L1", elem_type = "item",
+      item = items.left[1] and items.left[1].name, tooltip = { "lb.supply-hint" } })
+    labelled_slot(row, { "lb.supply-right" }, { type = "choose-elem-button", name = "lb-supply-R1", elem_type = "item",
+      item = items.right[1] and items.right[1].name, tooltip = { "lb.supply-hint" } })
   else
-    inner.add({ type = "label", caption = { "lb.pipe-fluid" }, style = "caption_label" })
-    local deep = inner.add({ type = "frame", style = "slot_button_deep_frame" })
-    deep.add({ type = "choose-elem-button", name = "lb-pipe-fluid", elem_type = "fluid", fluid = supply.pipe_fluid(entity),
-      style = "slot_button" })
-    muted(inner.add({ type = "label", caption = { "lb.pipe-hint" } })).style.single_line = false
+    labelled_slot(body, { "lb.pipe-fluid" }, { type = "choose-elem-button", name = "lb-pipe-fluid", elem_type = "fluid",
+      fluid = supply.pipe_fluid(entity), tooltip = { "lb.pipe-hint" } })
   end
   remember(player, entity)
 end

@@ -368,8 +368,22 @@ function gui.update_rates(player)
   end
 end
 
+-- Only the unit buttons and the figures change: the rest of the panel, and where it is scrolled to, stay as they are.
 function gui.set_rate_unit(player, unit)
   storage.lb.rate_unit = storage.lb.rate_unit or {}
   storage.lb.rate_unit[player.index] = unit
-  gui.build_banner(player)
+  local banner = player.gui.screen[BANNER]
+  if not banner then
+    gui.build_banner(player)
+    return
+  end
+  for _, choice in ipairs({ "second", "minute", "hour" }) do
+    local button = find_named(banner, "lb-rate-unit-" .. choice)[1]
+    if button then
+      button.toggled = choice == unit
+    end
+  end
+  storage.lb.rates_key = storage.lb.rates_key or {}
+  storage.lb.rates_key[player.index] = nil
+  gui.update_rates(player)
 end

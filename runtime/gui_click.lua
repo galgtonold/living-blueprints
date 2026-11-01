@@ -618,23 +618,6 @@ PREFIX_HANDLERS[#PREFIX_HANDLERS + 1] = { "lb-picker-group-", function(player, e
     gui.picker_group(player, tags.group)
 end }
 
-PREFIX_HANDLERS[#PREFIX_HANDLERS + 1] = { "lb-test-setup-", function(player, element, tags, name)
-    -- The setup is a copy, not a design: it is built as it is (see adopt).
-    player.clear_cursor()
-    local hand = player.cursor_stack
-    if hand and not hand.valid_for_read then
-      hand.set_stack({ name = "blueprint", count = 1 })
-      player.cursor_stack.set_blueprint_entities(lab.part_entities(tags.kind))
-      pcall(function()
-        player.cursor_stack_temporary = true
-      end)
-    end
-end }
-
-PREFIX_HANDLERS[#PREFIX_HANDLERS + 1] = { "lb-test-part-", function(player, element, tags, name)
-    ghost_in_hand(player, tags.part)
-end }
-
 -- Handles a click. `element` is the clicked element (its name and tags).
 function gui.click(player, element)
   local name = element.name
@@ -660,9 +643,18 @@ end
 
 -- Enter in a name field presses that window's button, so the name is saved without a click.
 function gui.confirmed(player, element)
-  local window = element.name == "lb-capture-name" and CAPTURE
-  local button = window and player.gui.screen[window] and find_named(player.gui.screen[window], "lb-create")[1]
+  local button
+  if element.name == "lb-capture-name" then
+    button = player.gui.screen[CAPTURE] and find_named(player.gui.screen[CAPTURE], "lb-create")[1]
+  elseif element.name == "lb-repeat-count" or element.name == "lb-repeat-gap" then
+    button = player.gui.screen["lb-repeat"] and find_named(player.gui.screen["lb-repeat"], "lb-repeat-apply")[1]
+  end
   if button then
     gui.click(player, button)
   end
+end
+
+-- The first element with a name inside a window, for the keys that press a button.
+function gui.find_in(window, name)
+  return find_named(window, name)[1]
 end

@@ -2,7 +2,8 @@ local shared = require("runtime.gui_shared")
 local lab, gui, TOOLBAR_WIDTH, PICKER, tool_button, destroy = shared.lab, shared.gui, shared.TOOLBAR_WIDTH, shared.PICKER, shared.tool_button, shared.destroy
 local find_named, title_bar = shared.find_named, shared.title_bar
 
--- The bar at the top centre of the editing area: the item picker and the parts for trying a design out.
+-- The bar at the top centre of the editing area: the item picker (the parts for trying a design out are a group in it),
+-- wiring up, and clearing.
 function gui.build_toolbar(player)
   local old = player.gui.screen["lb-toolbar"]
   if old then
@@ -22,21 +23,6 @@ function gui.build_toolbar(player)
   picker.style.minimal_width = 60
   picker.style.horizontal_align = "center"
   bar.add({ type = "empty-widget" }).style.horizontally_stretchable = true
-  -- The parts for trying a design out; they stay with the design and are left out when it is placed.
-  local tests = bar.add({ type = "frame", style = "slot_button_deep_frame" })
-  local test_flow = tests.add({ type = "flow", direction = "horizontal" })
-  test_flow.style.horizontal_spacing = 0
-  for _, name in ipairs(lab.test_parts()) do
-    test_flow.add({ type = "sprite-button", name = "lb-test-part-" .. name, style = "slot_button", sprite = "item/" .. name,
-      tooltip = { "", { "entity-name." .. name }, "\n", { "lb.test-part-tip" } }, tags = { part = name } })
-  end
-  -- An input and an output for a belt, each placed as one blueprint (a chest and a loader).
-  for _, kind in ipairs({ "input", "output" }) do
-    local button = bar.add({ type = "button", name = "lb-test-setup-" .. kind, caption = { "lb.part-" .. kind },
-      tooltip = { "lb.part-" .. kind .. "-tip" }, style = "tool_button", tags = { kind = kind } })
-    button.style.minimal_width = 56
-    button.style.horizontal_align = "center"
-  end
   -- Inputs and outputs where the design is open to the outside, found and placed for the player.
   local wire_button = bar.add({ type = "button", name = "lb-wire", caption = { "lb.wire" }, tooltip = { "lb.wire-tip" },
     style = "tool_button" })
@@ -146,66 +132,87 @@ local function picker_slot(parent, name)
 end
 
 -- Fills the picker's body: the chosen group, or what matches the search in every group.
+-- The items of a group that match the search, by subgroup; the test parts are one subgroup of their own.
+local function matching_subgroups(group, needle)
+  local subgroups = {}
+  for _, sub in ipairs(group.subgroups) do
+    local items = {}
+    for _, item in ipairs(sub.items) do
+      if needle == "" or item.name:find(needle, 1, true) then
+        items[#items + 1] = item.name
+      end
+    end
+    if #items > 0 then
+      subgroups[#subgroups + 1] = items
+    end
+  end
+  return subgroups
+end
+
+-- Fills the picker's body: the chosen group, narrowed by the search; the groups with nothing that matches are greyed.
 local function fill_picker(player, frame)
   local state = storage.lb.picker and storage.lb.picker[player.index] or {}
   local groups = picker_catalogue()
+  -- The test parts of the editing area come as a group of their own, last.
+  local parts = { name = SETUPS_GROUP, subgroups = { { items = {} } } }
+  for _, name in ipairs(lab.test_parts()) do
+    if prototypes.item[name] then
+      parts.subgroups[1].items[#parts.subgroups[1].items + 1] = { name = name }
+    end
+  end
+  local all = {}
+  for _, group in ipairs(groups) do
+    all[#all + 1] = group
+  end
+  all[#all + 1] = parts
   local bar = find_named(frame, "lb-picker-groups")[1]
   local body = find_named(frame, "lb-picker-body")[1]
   bar.clear()
   body.clear()
-  local chosen = state.group
-  local found = false
-  for _, group in ipairs(groups) do
-    found = found or group.name == chosen
-  end
-  chosen = (found or chosen == SETUPS_GROUP) and chosen or (groups[1] and groups[1].name)
   local needle = (state.text or ""):lower()
-  -- A group with nothing that matches the search is greyed out.
-  local function matches_in(group)
-    local matched = 0
-    for _, sub in ipairs(group.subgroups) do
-      for _, item in ipairs(sub.items) do
-        if item.name:find(needle, 1, true) then
-          matched = matched + 1
-        end
+  local counts = {}
+  for _, group in ipairs(all) do
+    counts[group.name] = #matching_subgroups(group, needle)
+  end
+  -- The chosen group stays chosen while it has something to show; otherwise the first group that does is.
+  local chosen = state.group
+  if not (chosen and counts[chosen] and counts[chosen] > 0) then
+    for _, group in ipairs(all) do
+      if counts[group.name] > 0 then
+        chosen = group.name
+        break
       end
     end
-    return matched
   end
-  for _, group in ipairs(groups) do
+  for _, group in ipairs(all) do
+    local is_parts = group.name == SETUPS_GROUP
     local button = bar.add({ type = "sprite-button", name = "lb-picker-group-" .. group.name,
-      style = "filter_group_button_tab_slightly_larger", sprite = "item-group/" .. group.name,
-      elem_tooltip = { type = "item-group", name = group.name }, tags = { group = group.name },
-      toggled = needle == "" and group.name == chosen })
-    button.enabled = needle == "" or matches_in(group) > 0
-  end
-  local setups_button = bar.add({ type = "sprite-button", name = "lb-picker-group-" .. SETUPS_GROUP,
-    style = "filter_group_button_tab_slightly_larger", sprite = "item/infinity-chest", tooltip = { "lb.picker-setups" },
-    tags = { group = SETUPS_GROUP }, toggled = needle == "" and chosen == SETUPS_GROUP })
-  setups_button.enabled = needle == ""
-  if needle == "" and chosen == SETUPS_GROUP then
-    -- The test setups of the editing area, with the parts: chests that provide items and take them away.
-    local row = body.add({ type = "flow", direction = "horizontal" })
-    for _, kind in ipairs({ "input", "output" }) do
-      row.add({ type = "button", name = "lb-test-setup-" .. kind, caption = { "lb.part-" .. kind },
-        tooltip = { "lb.part-" .. kind .. "-tip" }, tags = { kind = kind } })
+      style = "filter_group_button_tab_slightly_larger",
+      sprite = is_parts and "item/infinity-chest" or ("item-group/" .. group.name),
+      tags = { group = group.name }, toggled = group.name == chosen })
+    if is_parts then
+      button.tooltip = { "lb.picker-setups" }
+    else
+      button.elem_tooltip = { type = "item-group", name = group.name }
     end
+    button.enabled = counts[group.name] > 0
   end
-  for _, group in ipairs(groups) do
-    if needle ~= "" or group.name == chosen then
-      for _, sub in ipairs(group.subgroups) do
-        local table_element
-        for _, item in ipairs(sub.items) do
-          if needle == "" or item.name:find(needle, 1, true) then
-            if not table_element then
-              table_element = body.add({ type = "table", column_count = PICKER_COLUMNS, style = "filter_slot_table" })
-            end
-            picker_slot(table_element, item.name)
-          end
+  local rows = 0
+  for _, group in ipairs(all) do
+    if group.name == chosen then
+      for _, items in ipairs(matching_subgroups(group, needle)) do
+        local table_element = body.add({ type = "table", column_count = PICKER_COLUMNS, style = "filter_slot_table" })
+        for _, name in ipairs(items) do
+          picker_slot(table_element, name)
         end
+        rows = rows + math.ceil(#items / PICKER_COLUMNS)
       end
     end
   end
+  -- The scroll bar takes room only when the rows do not fit: ten slots wide, no gap.
+  local visible = state.visible_rows or 8
+  body.vertical_scroll_policy = "auto"
+  body.style.width = PICKER_COLUMNS * 40 + (rows > visible and 12 or 0)
 end
 
 function gui.open_picker(player)
@@ -228,11 +235,11 @@ function gui.open_picker(player)
   -- the width is exactly ten slots and the bar.
   local rows = math.max(8, math.floor((player.display_resolution.height / (player.display_scale or 1) * 0.5) / 40))
   scroll.style.height = rows * 40
-  scroll.style.width = PICKER_COLUMNS * 40 + 12
-  scroll.vertical_scroll_policy = "always"
+  scroll.vertical_scroll_policy = "auto"
   storage.lb.picker = storage.lb.picker or {}
   storage.lb.picker[player.index] = storage.lb.picker[player.index] or {}
   storage.lb.picker[player.index].text = ""
+  storage.lb.picker[player.index].visible_rows = rows
   fill_picker(player, frame)
   player.opened = frame
 end
@@ -248,12 +255,8 @@ end
 function gui.picker_group(player, group)
   local frame = player.gui.screen[PICKER]
   if frame then
+    -- The search stays: an item looked for may be in several groups, and each shows its matches.
     storage.lb.picker[player.index].group = group
-    storage.lb.picker[player.index].text = ""
-    local search = find_named(frame, "lb-picker-search")[1]
-    if search then
-      search.text = ""
-    end
     fill_picker(player, frame)
   end
 end

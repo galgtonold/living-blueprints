@@ -87,7 +87,7 @@ local function name_taken(text, except_id)
   return false
 end
 
-local TOOLBAR_WIDTH = 590
+local TOOLBAR_WIDTH = 270
 local PICKER = "lb-picker"
 local MERGE = "lb-merge"
 local TOGGLE = "lb-toggle"
@@ -517,6 +517,13 @@ shared.sorted_definitions = sorted_definitions
 shared.placed_count = placed_count
 shared.placed_inside = placed_inside
 shared.conflict_count = conflict_count
+-- The information mark of the game's windows: the longer explanation sits behind it, as a tooltip.
+local function info_icon(parent, tooltip)
+  local icon = parent.add({ type = "sprite", sprite = "utility/questionmark", tooltip = tooltip })
+  icon.style.size = 16
+  return icon
+end
+shared.info_icon = info_icon
 shared.search_box = search_box
 shared.open_search = open_search
 shared.toggle_search = toggle_search

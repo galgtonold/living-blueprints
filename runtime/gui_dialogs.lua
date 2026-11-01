@@ -159,7 +159,11 @@ function gui.build_repeat(player, ref, direction)
   local grid = inner.add({ type = "table", column_count = 2 })
   grid.style.horizontal_spacing = 12
   grid.style.vertical_spacing = 8
-  grid.add({ type = "label", caption = { "lb.repeat-count" } })
+  local count_caption = grid.add({ type = "flow", direction = "horizontal" })
+  count_caption.style.vertical_align = "center"
+  count_caption.style.horizontal_spacing = 4
+  count_caption.add({ type = "label", caption = { "lb.repeat-count" } })
+  shared.info_icon(count_caption, { "lb.repeat-hint", { "lb.dir-" .. direction } })
   local count = grid.add({ type = "textfield", name = "lb-repeat-count", text = tostring(loop and loop.count or 2), numeric = true })
   count.style.width = 70
   count.focus()
@@ -167,7 +171,6 @@ function gui.build_repeat(player, ref, direction)
   grid.add({ type = "label", caption = { "lb.repeat-gap" } })
   local gap = grid.add({ type = "textfield", name = "lb-repeat-gap", text = tostring(loop and loop.gap or 0), numeric = true })
   gap.style.width = 70
-  muted(inner.add({ type = "label", caption = { "lb.repeat-hint", { "lb.dir-" .. direction } } })).style.single_line = false
   dialog_footer(frame, { name = "lb-repeat-cancel", caption = { "lb.cancel" } },
     { name = "lb-repeat-apply", caption = { "lb.repeat-apply" },
       tags = { link = ref.link, pending = ref.pending, direction = direction } })

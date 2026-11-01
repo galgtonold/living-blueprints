@@ -286,6 +286,17 @@ function api.lab_first_ghost(parent_id)
 end
 
 -- Builds one item by hand at a point inside a design's editing area.
+-- Builds a ghost from the hand (an item chosen in the picker), as a player does; the editing area makes it real.
+function api.lab_build_ghost(definition_id, name, x, y)
+  local player = game.players[1]
+  local slot = storage.lb.lab.slots[definition_id]
+  player.clear_cursor()
+  player.cursor_ghost = name
+  player.build_from_cursor({ position = { x = slot.x + x, y = slot.y + y }, direction = defines.direction.north })
+  player.clear_cursor()
+  return json({})
+end
+
 function api.lab_build_by_hand(parent_id, name, x, y)
   local player = game.players[1]
   local slot = storage.lb.lab.slots[parent_id]
@@ -424,6 +435,19 @@ end
 function api.lab_area_size()
   local surface, area = lab.editing_area(game.players[1])
   return json({ size = area and (area.right_bottom.x - area.left_top.x) or 0 })
+end
+
+-- How many child links the open design has: saved ones still in it, and ones waiting to be saved; and the detach button
+-- the editing area draws for the first box (its tags), as a click on it would carry them.
+function api.lab_contains()
+  local player = game.players[1]
+  local detach
+  for _, button in ipairs(storage.lb.lab_buttons and storage.lb.lab_buttons[1] or {}) do
+    if button.action == "lb-child-detach" and button.tags.members then
+      detach = button.tags
+    end
+  end
+  return json({ saved = #lab.live_children(player), pending = #lab.pending_links(player), detach = detach })
 end
 
 -- Whether the open design differs from the stored one.

@@ -175,7 +175,9 @@ script.on_event("lb-open-object", function(event)
   local player = game.get_player(event.player_index)
   local selected = player and player.selected
   if selected and selected.valid and (selected.name == supply.NAME or selected.name == supply.PIPE) then
-    gui.open_object_window(player, selected)
+    -- Opened on the next tick: the game's own handling of the same key would close it again at once.
+    storage.lb.object_request = storage.lb.object_request or {}
+    storage.lb.object_request[event.player_index] = { entity = selected, tick = event.tick }
   end
 end)
 
@@ -318,6 +320,12 @@ for key, control in pairs({ library = "toggle-blueprint-library", inventory = "o
     -- E in the editing area is for the item picker; what the game itself does with the key is sorted out next tick.
     if key == "inventory" then
       local player = game.get_player(event.player_index)
+      -- E in the repeat dialog confirms it (like Enter) instead of cancelling.
+      local repeat_dialog = player and player.gui.screen["lb-repeat"]
+      local apply = repeat_dialog and gui.find_in(repeat_dialog, "lb-repeat-apply")
+      if apply then
+        gui.click(player, apply)
+      end
       -- Only when nothing else is open: E closing a machine's window or a chest must not open the picker as well.
       local opened = player and player.opened
       local free = opened == nil
@@ -633,6 +641,18 @@ end)
 -- The supplies of the editing area put their items on the belts in front of them.
 script.on_nth_tick(2, function(event)
   supply.tick(event.tick)
+  local requests = storage.lb and storage.lb.object_request
+  if requests and next(requests) then
+    for player_index, request in pairs(requests) do
+      if event.tick > request.tick then
+        requests[player_index] = nil
+        local player = game.get_player(player_index)
+        if player and player.valid and request.entity.valid then
+          gui.open_object_window(player, request.entity)
+        end
+      end
+    end
+  end
 end)
 
 script.on_nth_tick(10, function()

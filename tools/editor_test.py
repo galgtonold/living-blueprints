@@ -264,6 +264,38 @@ def main() -> int:
         t.check("a loop's count is changed afterwards, from the same first copy",
                 len(looped) == 10 and min(l["position"]["x"] for l in looped) == first["position"]["x"], len(looped))
         game.call("gui_click", "lb-discard")
+        # A loop is taken out as one: all its copies go, and nothing of it is counted afterwards.
+        game.call("lab_open_player", parent)
+        game.wait_ticks(60)
+        saved_loop = game.call("lab_contains")
+        t.check("a saved loop of ten is ten links of one design", saved_loop["saved"] == 11 and saved_loop["detach"] is not None, saved_loop)
+        game.call("gui_click", "lb-child-detach", saved_loop["detach"])
+        gone = game.call("lab_contains")
+        t.check("taking a saved loop out removes all its copies at once", gone["saved"] == 1 and gone["pending"] == 0, gone)
+        game.call("gui_click", "lb-discard")
+        game.call("gui_click", "lb-do-discard")
+        game.call("lab_open_player", parent)
+        loop_first = [l for l in game.call("links", parent)["links"] if l.get("loop")][0]
+        game.call("gui_click", "lb-loop-set", {"link": loop_first["id"], "direction": "east"})
+        game.run("local function find(e) if e.name == 'lb-repeat-count' then return e end for _, c in pairs(e.children) do "
+                 "local f = find(c) if f then return f end end end "
+                 "find(game.players[1].gui.screen['lb-repeat']).text = '10'")
+        game.call("gui_click", "lb-repeat-apply", {"link": loop_first["id"], "direction": "east"})
+        game.wait_ticks(60)
+        shown = game.call("lab_contains")
+        others = shown["saved"]
+        t.check("a loop of ten counts as ten links of one design", shown["pending"] == 10 and shown["detach"] is not None, shown)
+        # Rates follow what is built, with a loop of sub-designs in the area too.
+        machines_before = game.call("lab_rates")["machines"]
+        game.call("lab_place", parent, "assembling-machine-1", 150.5, 150.5, 0, "iron-gear-wheel")
+        machines_after = game.call("lab_rates")["machines"]
+        t.check("a machine added next to a loop of sub-designs is counted in the rates", machines_after == machines_before + 1, (machines_before, machines_after))
+        game.call("gui_click", "lb-child-detach", shown["detach"])
+        after = game.call("lab_contains")
+        t.check("taking the loop out removes all its copies", after["pending"] == 0 and after["saved"] == others, after)
+        game.call("gui_click", "lb-discard")
+        game.call("gui_click", "lb-do-discard")
+
         # A long loop makes the editing area grow instead of stopping at its edge.
         game.call("lab_open_player", parent)
         small = game.call("lab_area_size")["size"]
@@ -284,25 +316,31 @@ def main() -> int:
                 game.call("lab_changes")["changes"] is False, game.call("lab_changes"))
         game.call("gui_click", "lb-discard")
 
+        # A pole built by hand next to another is joined to it, as it is outside the editing area.
+        t.check("the player opens the parent to place poles", game.call("lab_open_player", parent).get("ok") is True)
+        origin = game.call("lab_origin", parent)
+        game.call("lab_build_ghost", parent, "small-electric-pole", 100.5, 100.5)
+        game.call("lab_build_ghost", parent, "small-electric-pole", 104.5, 100.5)
+        joined = game.run("local s = game.surfaces['linked-blueprints-lab'] local p = s.find_entities_filtered{name='small-electric-pole', "
+                          "position={x=%s, y=%s}, radius=0.5}[1] rcon.print(tostring(p and p.get_wire_connector(defines.wire_connector_id.pole_copper, true).connection_count or -1))"
+                          % (origin["x"] + 104.5, origin["y"] + 100.5)).strip()
+        t.check("a pole built by hand in the editing area is joined to the pole next to it", joined == "1", joined)
+        game.call("gui_click", "lb-discard")
+        game.call("gui_click", "lb-do-discard")
+
         # ---- the input and output setups, and a concrete ghost
         t.check("the player opens the parent for the setups", game.call("lab_open_player", parent).get("ok") is True)
         origin = game.call("lab_origin", parent)
 
-        def around(x, y):
-            return game.run("local out = {} for _, e in pairs(game.surfaces['linked-blueprints-lab'].find_entities_filtered{"
-                            "area={{%s, %s}, {%s, %s}}}) do if e.type == 'loader' then out[#out + 1] = e.name .. ':' .. e.loader_type "
-                            "elseif e.name == 'infinity-chest' then out[#out + 1] = 'chest:' .. tostring(e.remove_unfiltered_items) end end "
-                            "table.sort(out) rcon.print(table.concat(out, ' '))" % (x - 1, y - 2, x + 5, y + 3)).strip()
-        game.call("gui_click", "lb-test-setup-input", {"kind": "input"})
+        # The supply is picked as an item in the picker's group for the test parts and placed from the hand.
+        game.call("gui_click", "lb-picker-item-lb-supply", {"item": "lb-supply"})
         game.call("place_from_cursor", origin["x"] + 62.0, origin["y"] + 60.5, 0)
-        built = around(origin["x"] + 60, origin["y"] + 60)
         supplies_there = game.call("supply_slots", "linked-blueprints-lab", origin["x"] + 59, origin["y"] + 58, origin["x"] + 66, origin["y"] + 64)
-        t.check("the input setup is one supply, set in its own window", len(supplies_there["supplies"]) == 1, supplies_there)
-        game.call("gui_click", "lb-test-setup-output", {"kind": "output"})
+        t.check("a supply picked and placed stands in the editing area", len(supplies_there["supplies"]) == 1, supplies_there)
+        game.call("gui_click", "lb-picker-item-lb-supply", {"item": "lb-supply"})
         game.call("place_from_cursor", origin["x"] + 82.0, origin["y"] + 60.5, 0)
-        built = around(origin["x"] + 80, origin["y"] + 60)
         drains_there = game.call("supply_slots", "linked-blueprints-lab", origin["x"] + 79, origin["y"] + 58, origin["x"] + 86, origin["y"] + 64)
-        t.check("the output setup is a supply with no item chosen: it takes away what comes in",
+        t.check("a new supply has no item chosen: it takes away what comes in",
                 drains_there["supplies"] == ["L: R:"], drains_there)
         game.run("game.surfaces['linked-blueprints-lab'].create_entity{name='tile-ghost', ghost_name='concrete', "
                  "position={x=%s, y=%s}, force=game.players[1].force}" % (origin["x"] + 40.5, origin["y"] + 70.5))

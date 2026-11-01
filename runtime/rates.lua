@@ -77,7 +77,8 @@ function rates.of_area(surface, area)
   local net = {}
   local machines = 0
   local power = 0
-  for _, entity in pairs(surface.find_entities_filtered({ area = area })) do
+  -- One part that cannot be read must not stop the figures of all the others.
+  local function tally(entity)
     local ghost = entity.type == "entity-ghost"
     power = power + max_power(entity, ghost)
     if CRAFTERS[ghost and entity.ghost_type or entity.type] then
@@ -111,6 +112,12 @@ function rates.of_area(surface, area)
           net[key] = (net[key] or 0) + ((amount - ignored) * (1 + productivity) + ignored) * crafts
         end
       end
+    end
+  end
+  for _, entity in pairs(surface.find_entities_filtered({ area = area })) do
+    local ok, err = pcall(tally, entity)
+    if not ok then
+      log("linked-blueprints: rates skipped " .. tostring(entity.name) .. ": " .. tostring(err))
     end
   end
   local inputs, outputs = {}, {}
