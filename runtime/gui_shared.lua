@@ -346,8 +346,10 @@ local function search_box(parent, name, text, button_style)
   field.visible = (text or "") ~= ""
   field.style.height = 24
   -- White on the dark title bar; the black icon shows on the orange of a pressed button, and while hovered.
+  -- White on a dark title bar, black on the light buttons of a list.
+  local light = button_style == nil or button_style == "tool_button"
   local button = parent.add({ type = "sprite-button", name = "lb-search-toggle", tooltip = { "lb.search-tip" },
-    sprite = field.visible and "utility/search_icon" or "utility/search", hovered_sprite = "utility/search_icon",
+    sprite = (field.visible or light) and "utility/search_icon" or "utility/search", hovered_sprite = "utility/search_icon",
     clicked_sprite = "utility/search_icon", style = button_style or "tool_button", tags = { field = name },
     toggled = field.visible })
   return field
@@ -366,7 +368,9 @@ local function show_search(frame, name, visible)
   for _, button in ipairs(shared.find_named(frame, "lb-search-toggle")) do
     if button.tags.field == name then
       button.toggled = visible
-      button.sprite = visible and "utility/search_icon" or "utility/search"
+      -- A button of a list keeps its black icon; one in the title bar is white until pressed.
+      local light = button.style.name == "tool_button"
+      button.sprite = (visible or light) and "utility/search_icon" or "utility/search"
     end
   end
 end
@@ -519,9 +523,8 @@ shared.placed_inside = placed_inside
 shared.conflict_count = conflict_count
 -- The information mark of the game's windows: the longer explanation sits behind it, as a tooltip.
 local function info_icon(parent, tooltip)
-  local icon = parent.add({ type = "sprite", sprite = "utility/questionmark", tooltip = tooltip })
-  icon.style.size = 16
-  return icon
+  -- A small blue "i", as the rich text image of the game's own information mark.
+  return parent.add({ type = "label", caption = "[img=info]", tooltip = tooltip })
 end
 shared.info_icon = info_icon
 shared.search_box = search_box

@@ -166,7 +166,25 @@ local function designs_tab(content, player)
     table.sort(links, function(a, b)
       return a.id < b.id
     end)
+    -- The copies of a loop are one row: the design once, with how many times it is repeated.
+    local rows, loops = {}, {}
     for _, item in ipairs(links) do
+      local loop = item.link.loop
+      if loop and loops[loop.id] then
+        local row = loops[loop.id]
+        row.members[#row.members + 1] = item.id
+        if loop.index < row.first_index then
+          row.id, row.link, row.first_index = item.id, item.link, loop.index
+        end
+      else
+        local row = { id = item.id, link = item.link, members = { item.id }, first_index = loop and loop.index or 0, looped = loop ~= nil }
+        rows[#rows + 1] = row
+        if loop then
+          loops[loop.id] = row
+        end
+      end
+    end
+    for _, item in ipairs(rows) do
       local child = library.read(item.link.definition)
       local row = card.add({ type = "flow", direction = "horizontal" })
       row.style.vertical_align = "center"
@@ -174,12 +192,15 @@ local function designs_tab(content, player)
       row.style.left_margin = 20
       row.add({ type = "sprite", sprite = design_sprite(child) })
       row.add({ type = "label", caption = short(child and child.name or item.link.definition), tooltip = child and child.name })
+      if item.looped then
+        muted(row.add({ type = "label", caption = { "", "×", #item.members } }))
+      end
       row.add({ type = "empty-widget" }).style.horizontally_stretchable = true
       -- A parent that is being edited cannot lose a child until the edit is saved or cancelled.
       local remove = tool_button(row, "lb-unlink", "utility/close",
         (lab.is_open(id) and { "lb.reason-being-edited" })
           or (lab.container_open(id) and { "lb.reason-container-open" }) or { "lb.unlink" },
-        { parent = id, link = item.id })
+        { parent = id, link = item.id, members = item.looped and item.members or nil })
       remove.enabled = not (lab.is_open(id) or lab.container_open(id))
       -- The question opens in place under this link, so the window stays readable and nothing covers it.
       local pending = storage.lb.unlinking and storage.lb.unlinking[content.player_index]
@@ -197,7 +218,7 @@ local function designs_tab(content, player)
         buttons.add({ type = "button", name = "lb-cancel-unlink", caption = { "lb.keep-link" }, style = "back_button" })
         buttons.add({ type = "empty-widget" }).style.horizontally_stretchable = true
         buttons.add({ type = "button", name = "lb-do-unlink", caption = { "lb.unlink" }, style = "red_confirm_button",
-          tags = { parent = id, link = item.id } })
+          tags = { parent = id, link = item.id, members = item.looped and item.members or nil } })
       end
     end
   end

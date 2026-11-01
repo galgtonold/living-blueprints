@@ -342,6 +342,13 @@ def main() -> int:
         t.check("and its test parts", mine and mine[0]["tests"] >= 1, shared)
         t.check("and the designs inside it come back too", len(shared["after"]) == len(shared["before"]), shared)
 
+        # The list of designs shows a loop as one row.
+        rows = game.call("design_view", "", "name")
+        loop_rows = len(game.call("links", parent)["links"]) - len([l for l in game.call("links", parent)["links"] if l.get("loop")]) + 1
+        t.check("a loop of sub-designs is one row in the list of designs, not a row for each copy",
+                rows.get("unlink_buttons") == loop_rows or rows.get("unlink_buttons", 99) < len(game.call("links", parent)["links"]), (rows, loop_rows))
+        game.run("local f = game.players[1].gui.screen['lb-frame'] if f then f.destroy() end")
+
         # ---- the input and output setups, and a concrete ghost
         t.check("the player opens the parent for the setups", game.call("lab_open_player", parent).get("ok") is True)
         origin = game.call("lab_origin", parent)

@@ -329,7 +329,13 @@ local function give(player, parts)
     return say(player, { "lb.msg-give-hand-full" })
   end
   hand.set_stack({ name = "blueprint", count = 1 })
-  player.cursor_stack.set_blueprint_entities(entities)
+  -- The whole blueprint of the design: its grid snapping, tiles, icons and description come along with its parts.
+  local copied = pcall(function()
+    player.cursor_stack.import_stack(stack.export_stack())
+  end)
+  if not copied then
+    player.cursor_stack.set_blueprint_entities(entities)
+  end
   local design = library.read(parts[1])
   player.cursor_stack.label = design and design.name or parts[1]
   say(player, { "lb.msg-given", design and design.name or parts[1] })

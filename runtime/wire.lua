@@ -206,17 +206,17 @@ local function plan_lanes(line, report)
   local capacity = lane_capacity(line.starts[1])
   local load = { 0, 0 }
   local entries = {}
-  for _, item in ipairs(items) do
-    local entry = { item = item.item, lanes = {}, share = math.max(1, math.floor(item.rate * 10 + 0.5)) }
-    if item.rate > capacity then
-      entry.lanes = { 1, 2 }
-      load[1], load[2] = load[1] + item.rate / 2, load[2] + item.rate / 2
+  -- At most one item on each side of a belt: items mixed on a lane would not reach the machines in the right ratio. A
+  -- third item has no place on this belt; the heaviest two are kept and the others are told.
+  for position, item in ipairs(items) do
+    if position > 2 then
+      report.skipped[#report.skipped + 1] = "the belt would need " .. item.item .. " as well, but a belt carries only "
+        .. "two items, one on each side: it needs another belt for it"
     else
-      local lane = load[1] <= load[2] and 1 or 2
-      entry.lanes = { lane }
-      load[lane] = load[lane] + item.rate
+      local entry = { item = item.item, lanes = { position }, share = 1 }
+      load[position] = item.rate
+      entries[#entries + 1] = entry
     end
-    entries[#entries + 1] = entry
   end
   for lane = 1, 2 do
     if load[lane] > capacity + 1e-6 then

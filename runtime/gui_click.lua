@@ -362,6 +362,7 @@ HANDLERS["lb-do-delete"] = on_do_delete
 local function on_unlink(player, element, tags, name)
   storage.lb.unlinking = storage.lb.unlinking or {}
   storage.lb.unlinking[player.index] = { parent = tags.parent, link = tags.link }
+  storage.lb.unlinking[player.index].members = tags.members
   gui.build(player)
 end
 HANDLERS["lb-unlink"] = on_unlink
@@ -378,7 +379,11 @@ local function on_do_unlink(player, element, tags, name)
   if storage.lb.unlinking then
     storage.lb.unlinking[player.index] = nil
   end
-  local summary, err = nesting.unlink(tags.parent, tags.link)
+  -- A loop is taken out as one: every copy of it.
+  local summary, err
+  for _, link_id in ipairs(tags.members or { tags.link }) do
+    summary, err = nesting.unlink(tags.parent, link_id)
+  end
   if summary then
     map.refresh()
     say(player, "msg-unlinked")
