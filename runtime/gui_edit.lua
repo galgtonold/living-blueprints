@@ -147,7 +147,7 @@ function gui.build_merge(player, instance_id)
         mine_label.style.font_color = { r = 0.3, g = 0.9, b = 0.4 }
       end
       -- The merged result: a switch between the design's version and the one standing in the world.
-      local result = grid.add({ type = "switch", name = "lb-merge-pick", switch_state = choice == "master" and "left" or "right",
+      local result = grid.add({ type = "switch", name = "lb-merge-pick-" .. element_id, switch_state = choice == "master" and "left" or "right",
         left_label_caption = { "lb.merge-pick-design" }, right_label_caption = { "lb.merge-pick-mine" },
         allow_none_state = false, tags = { element = element_id } })
       result.enabled = not blocked

@@ -35,7 +35,7 @@ variant from the same sources, which has not been run.
 | Open or remove a child while editing | Its pencil and X in the panel's Contains list |
 | Plan with any item | In the editing area, E opens an item picker (search, then click): the item is in your hand as a ghost. Everything is researched there |
 | Modules and items | A module or item ghost placed on a machine or chest becomes the real contents at once |
-| Test parts | Infinity chest (pick items in the panel next to its window; "Takes in" makes it a sink), infinity pipe, power and heat interfaces, a supply (an item for each belt lane, set like a constant combinator), and one fast loader that stacks; kept with the design, left out when placed |
+| Test parts | Infinity chest (pick items in the panel next to its window; "Takes in" makes it a sink), infinity pipe, power and heat interfaces, a supply (a blue belt tile: an item for each lane, or a drain), and one fast loader that stacks; kept with the design, left out when placed |
 | Rates | The panel lists what the design needs and makes per minute, from every machine's recipe, speed and modules |
 | Split a design | Select parts in the editing area with the tool: they become a new sub-design of the one being edited |
 | Edit a sub-design | Its pencil in the panel; unsaved changes can be saved first, and finishing returns to the parent (the panel shows the trail) |

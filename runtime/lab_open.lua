@@ -187,6 +187,7 @@ function lab.open(player, definition_id)
   for _, part in ipairs(child_parts) do
     lab.track_child(session, part.entity, part.key)
   end
+  session.tests_key = lab.tests_key(session)
   -- The player builds from the god controller: the character stays where it is, and the editing
   -- area has no visible character on it. Building is not limited by reach there.
   if player.valid and player.controller_type ~= defines.controllers.god then

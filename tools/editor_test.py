@@ -217,10 +217,19 @@ def main() -> int:
                  "for i = 3, 5 do s.create_entity{name='pipe', position={x=%s, y=%s - i}, force=f} end" % (rx + 0.5, ry + 0.5, rx + 2.5, ry + 0.5))
         game.call("wire_run")
         drains = game.run("local out = {} for _, e in pairs(game.surfaces['linked-blueprints-lab'].find_entities_filtered{name='infinity-pipe', "
-                          "area={{%s, %s}, {%s, %s}}}) do local f = e.get_infinity_pipe_filter() out[#out + 1] = f.name .. ':' .. f.percentage end "
+                          "area={{%s, %s}, {%s, %s}}}) do local f = e.get_infinity_pipe_filter() out[#out + 1] = f and (f.name .. ':' .. f.percentage) or 'drain' end "
                           "table.sort(out) rcon.print(table.concat(out, ','))" % (rx - 8, ry - 12, rx + 8, ry + 8)).strip()
         t.check("an oil refinery with pipes leading away gets its crude oil in and its gas drained at the pipes' end",
-                drains == "crude-oil:1,petroleum-gas:0", drains)
+                drains == "crude-oil:1,drain", drains)
+        # The windows of a supply and of an infinity pipe, which have none in the game.
+        chosen = game.call("object_window_set", "linked-blueprints-lab", cx - 4.5, cy - 2.5, "coal", "iron-ore")
+        t.check("the window of a supply sets the item for each lane", chosen.get("left") == "coal" and chosen.get("right") == "iron-ore", chosen)
+        game.run("game.surfaces['linked-blueprints-lab'].create_entity{name='infinity-pipe', position={x=%s, y=%s}, force=game.players[1].force}"
+                 % (rx - 9.5, ry + 8.5))
+        pipe_set = game.call("object_window_set", "linked-blueprints-lab", rx - 9.5, ry + 8.5, "crude-oil", None)
+        t.check("the window of an infinity pipe sets its fluid", pipe_set.get("fluid") == "crude-oil", pipe_set)
+        pipe_none = game.call("object_window_set", "linked-blueprints-lab", rx - 9.5, ry + 8.5, None, None)
+        t.check("with no fluid chosen it is a drain", pipe_none.get("fluid") is False, pipe_none)
         cleared = game.call("lab_clear_items")
         t.check("clearing the editing area empties belts and machines",
                 (lambda r: r.get("before", 0) >= 1 and r.get("belt_items") == 0)(cleared), cleared)
@@ -292,7 +301,9 @@ def main() -> int:
         game.call("gui_click", "lb-test-setup-output", {"kind": "output"})
         game.call("place_from_cursor", origin["x"] + 82.0, origin["y"] + 60.5, 0)
         built = around(origin["x"] + 80, origin["y"] + 60)
-        t.check("the output setup is an input loader and a voiding infinity chest", "chest:true" in built and ":input" in built, built)
+        drains_there = game.call("supply_slots", "linked-blueprints-lab", origin["x"] + 79, origin["y"] + 58, origin["x"] + 86, origin["y"] + 64)
+        t.check("the output setup is a supply with no item chosen: it takes away what comes in",
+                drains_there["supplies"] == ["L: R:"], drains_there)
         game.run("game.surfaces['linked-blueprints-lab'].create_entity{name='tile-ghost', ghost_name='concrete', "
                  "position={x=%s, y=%s}, force=game.players[1].force}" % (origin["x"] + 40.5, origin["y"] + 70.5))
         game.wait_ticks(30)

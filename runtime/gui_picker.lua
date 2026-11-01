@@ -1,6 +1,6 @@
 local shared = require("runtime.gui_shared")
 local lab, gui, TOOLBAR_WIDTH, PICKER, tool_button, destroy = shared.lab, shared.gui, shared.TOOLBAR_WIDTH, shared.PICKER, shared.tool_button, shared.destroy
-local find_named, title_bar, muted = shared.find_named, shared.title_bar, shared.muted
+local find_named, title_bar = shared.find_named, shared.title_bar
 
 -- The bar at the top centre of the editing area: the item picker and the parts for trying a design out.
 function gui.build_toolbar(player)
@@ -136,7 +136,7 @@ local function picker_catalogue()
 end
 
 local PICKER_COLUMNS = 10
-local PICKER_GROUPS_PER_ROW = 6
+local PICKER_GROUPS_PER_ROW = 5
 local SETUPS_GROUP = "lb-setups"
 
 local function picker_slot(parent, name)
@@ -160,15 +160,29 @@ local function fill_picker(player, frame)
   end
   chosen = (found or chosen == SETUPS_GROUP) and chosen or (groups[1] and groups[1].name)
   local needle = (state.text or ""):lower()
+  -- A group with nothing that matches the search is greyed out.
+  local function matches_in(group)
+    local matched = 0
+    for _, sub in ipairs(group.subgroups) do
+      for _, item in ipairs(sub.items) do
+        if item.name:find(needle, 1, true) then
+          matched = matched + 1
+        end
+      end
+    end
+    return matched
+  end
   for _, group in ipairs(groups) do
     local button = bar.add({ type = "sprite-button", name = "lb-picker-group-" .. group.name,
       style = "filter_group_button_tab_slightly_larger", sprite = "item-group/" .. group.name,
-      tooltip = prototypes.item_group[group.name].localised_name, tags = { group = group.name }, toggled = needle == "" and group.name == chosen })
+      elem_tooltip = { type = "item-group", name = group.name }, tags = { group = group.name },
+      toggled = needle == "" and group.name == chosen })
+    button.enabled = needle == "" or matches_in(group) > 0
   end
-  bar.add({ type = "sprite-button", name = "lb-picker-group-" .. SETUPS_GROUP, style = "filter_group_button_tab_slightly_larger",
-    sprite = "item/infinity-chest", tooltip = { "lb.picker-setups" }, tags = { group = SETUPS_GROUP },
-    toggled = needle == "" and chosen == SETUPS_GROUP })
-  local shown = 0
+  local setups_button = bar.add({ type = "sprite-button", name = "lb-picker-group-" .. SETUPS_GROUP,
+    style = "filter_group_button_tab_slightly_larger", sprite = "item/infinity-chest", tooltip = { "lb.picker-setups" },
+    tags = { group = SETUPS_GROUP }, toggled = needle == "" and chosen == SETUPS_GROUP })
+  setups_button.enabled = needle == ""
   if needle == "" and chosen == SETUPS_GROUP then
     -- The test setups of the editing area, with the parts: chests that provide items and take them away.
     local row = body.add({ type = "flow", direction = "horizontal" })
@@ -176,7 +190,6 @@ local function fill_picker(player, frame)
       row.add({ type = "button", name = "lb-test-setup-" .. kind, caption = { "lb.part-" .. kind },
         tooltip = { "lb.part-" .. kind .. "-tip" }, tags = { kind = kind } })
     end
-    shown = 2
   end
   for _, group in ipairs(groups) do
     if needle ~= "" or group.name == chosen then
@@ -188,14 +201,10 @@ local function fill_picker(player, frame)
               table_element = body.add({ type = "table", column_count = PICKER_COLUMNS, style = "filter_slot_table" })
             end
             picker_slot(table_element, item.name)
-            shown = shown + 1
           end
         end
       end
     end
-  end
-  if shown == 0 then
-    muted(body.add({ type = "label", caption = { "lb.picker-none" } }))
   end
 end
 
@@ -204,7 +213,8 @@ function gui.open_picker(player)
   local frame = player.gui.screen.add({ type = "frame", name = PICKER, direction = "vertical" })
   frame.auto_center = true
   title_bar(frame, { "lb.picker-title" }, "lb-picker-search")
-  -- As the game's own chooser: the groups in rows of six large buttons, the items under them in ten columns.
+  -- As the game's own chooser: the groups in rows of five large buttons (more make a second row), the items under
+  -- them in exactly ten columns.
   local inner = frame.add({ type = "frame", style = "inside_shallow_frame", direction = "vertical" })
   inner.style.padding = 0
   local bar = inner.add({ type = "table", name = "lb-picker-groups", column_count = PICKER_GROUPS_PER_ROW })
@@ -214,9 +224,12 @@ function gui.open_picker(player)
   -- The items lie on the game's dark repeated slot backdrop, in a deep frame.
   local scroll = pane.add({ type = "scroll-pane", name = "lb-picker-body", horizontal_scroll_policy = "never",
     style = "deep_slots_scroll_pane" })
-  local rows = math.max(8, math.floor((player.display_resolution.height / (player.display_scale or 1) * 0.5) / 44))
-  scroll.style.height = rows * 44
-  scroll.style.minimal_width = PICKER_COLUMNS * 40 + 12
+  -- A whole number of rows of slots, so the backdrop ends where a row does; the scroll bar always has its room, so
+  -- the width is exactly ten slots and the bar.
+  local rows = math.max(8, math.floor((player.display_resolution.height / (player.display_scale or 1) * 0.5) / 40))
+  scroll.style.height = rows * 40
+  scroll.style.width = PICKER_COLUMNS * 40 + 12
+  scroll.vertical_scroll_policy = "always"
   storage.lb.picker = storage.lb.picker or {}
   storage.lb.picker[player.index] = storage.lb.picker[player.index] or {}
   storage.lb.picker[player.index].text = ""

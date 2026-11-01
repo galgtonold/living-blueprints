@@ -10,5 +10,6 @@ require("runtime.gui_panel")
 require("runtime.gui_edit")
 require("runtime.gui_click")
 require("runtime.gui_session")
+require("runtime.gui_supply")
 
 return shared.gui

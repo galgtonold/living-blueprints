@@ -113,14 +113,14 @@ end
 HANDLERS["lb-merge-all-master"] = on_merge_all_master
 HANDLERS["lb-merge-all-local"] = on_merge_all_master
 
-local function on_merge_pick(player, element, tags, name)
+-- One switch for each conflicting part, named by the part ("lb-merge-pick-<part>"): names are unique within a table.
+PREFIX_HANDLERS[#PREFIX_HANDLERS + 1] = { "lb-merge-pick-", function(player, element, tags, name)
   local session = storage.lb.merge and storage.lb.merge[player.index]
   if session then
     session.choices[tags.element] = element.switch_state == "left" and "master" or "local"
     gui.build_merge(player, session.instance)
   end
-end
-HANDLERS["lb-merge-pick"] = on_merge_pick
+end }
 
 local function on_merge_cancel(player, element, tags, name)
   close_window(player, MERGE)
@@ -192,7 +192,7 @@ HANDLERS["lb-open-picker"] = on_open_picker
 local function on_wire(player, element, tags, name)
   local report = wire.run(player)
   if report.inputs + report.outputs + report.fluid_inputs + report.fluid_outputs == 0 and #report.skipped == 0 then
-    say(player, "msg-wired-nothing")
+    say(player, (report.existing or 0) > 0 and "msg-wired-already" or "msg-wired-nothing", report.existing)
   else
     say(player, "msg-wired", report.inputs, report.outputs, report.fluid_inputs + report.fluid_outputs,
       #report.items > 0 and table.concat(report.items, ", ") or "-")
@@ -295,6 +295,15 @@ end
 HANDLERS["lb-repeat-apply"] = on_repeat_apply
 
 local function on_open_def(player, element, tags, name)
+  -- While a design is being edited, another one is opened the way a sub-design is: the unsaved changes are asked about,
+  -- and the design being edited waits to be returned to.
+  local editing = lab.open_for(player)
+  if editing then
+    if editing ~= tags.definition then
+      HANDLERS["lb-child-edit"](player, element, tags, name)
+    end
+    return
+  end
   -- A design opened by itself starts a new line of editing; no parent waits for it.
   storage.lb.edit_stack = storage.lb.edit_stack or {}
   storage.lb.edit_stack[player.index] = nil
@@ -420,7 +429,10 @@ end
 HANDLERS["lb-child-unlink"] = on_child_unlink
 
 local function on_child_edit(player, element, tags, name)
-  if lab.has_changes(player) then
+  local changed, why = lab.has_changes(player)
+  if changed then
+    -- Say what differs, so an unexpected question can be traced.
+    player.print({ "", { "lb.prefix" }, " ", { "lb.unsaved-because", why or "?" } })
     -- Save and edit is the main choice; the changes can also be thrown away, or the edit carried on.
     ask(player, { "lb.edit-child-question" }, "editchildsave", { definition = tags.definition },
       "lb.save-and-open", "lb.keep-editing", "lb.edit-child-title",

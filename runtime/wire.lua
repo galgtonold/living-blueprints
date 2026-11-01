@@ -13,29 +13,10 @@ local supply = require("runtime.supply")
 local wire = {}
 
 local BELT_TYPES = { ["transport-belt"] = true, ["underground-belt"] = true, splitter = true }
-local LOADER_OF_BELT = {
-  ["transport-belt"] = "loader", ["fast-transport-belt"] = "fast-loader", ["express-transport-belt"] = "express-loader",
-  ["turbo-transport-belt"] = "turbo-loader",
-}
 local VECTOR = {
   [defines.direction.north] = { x = 0, y = -1 }, [defines.direction.east] = { x = 1, y = 0 },
   [defines.direction.south] = { x = 0, y = 1 }, [defines.direction.west] = { x = -1, y = 0 },
 }
-
-local function loader_for(belt)
-  local base = belt.name:gsub("splitter", "transport-belt")
-  base = base:gsub("underground%-belt", "transport-belt")
-  local name = LOADER_OF_BELT[belt.name] or LOADER_OF_BELT[base]
-  if name and prototypes.entity[name] then
-    return name
-  end
-  for _, candidate in ipairs({ "turbo-loader", "express-loader", "fast-loader", "loader" }) do
-    if prototypes.entity[candidate] then
-      return candidate
-    end
-  end
-  return "loader"
-end
 
 local function free(surface, name, position, direction, force)
   local ok, can = pcall(surface.can_place_entity, { name = name, position = position, direction = direction, force = force })
@@ -130,59 +111,6 @@ local function sorted_unique(list)
   return out
 end
 
--- One end of a belt: where the loader and the chest of a setup go, going outwards. `sign` is -1 behind a start,
--- +1 beyond an end.
-local function setup_places(belt, sign)
-  local vector = VECTOR[belt.direction]
-  if not vector then
-    return nil
-  end
-  local function at(distance)
-    return { x = belt.position.x + vector.x * distance * sign, y = belt.position.y + vector.y * distance * sign }
-  end
-  return { loader = at(1.5), chest = at(3), direction = belt.direction }
-end
-
--- The loader and the chest of a setup, at the given places. An input provides the items; an output voids them.
-local function place_pair(surface, force, belt, places, kind, items)
-  local loader = loader_for(belt)
-  local loader_type = kind == "input" and "output" or "input"
-  if not (free(surface, loader, places.loader, places.direction, force) and free(surface, "infinity-chest", places.chest, 0, force)) then
-    return false, "no room"
-  end
-  local created = surface.create_entity({ name = loader, position = places.loader, direction = places.direction, force = force,
-    type = loader_type, raise_built = false })
-  local chest = surface.create_entity({ name = "infinity-chest", position = places.chest, force = force, raise_built = false })
-  if not (created and chest) then
-    return false, "not placed"
-  end
-  if kind == "input" then
-    local filters = {}
-    for index, name in ipairs(items) do
-      if index <= 5 then
-        filters[#filters + 1] = { name = name, count = prototypes.item[name].stack_size, mode = "exactly", index = index }
-      end
-    end
-    chest.infinity_container_filters = filters
-  else
-    chest.remove_unfiltered_items = true
-  end
-  return true
-end
-
-local function place_setup(surface, force, belt, sign, kind, items)
-  local places = setup_places(belt, sign)
-  if not places then
-    return false, "belt direction"
-  end
-  return place_pair(surface, force, belt, places, kind, items)
-end
-
-local DIRECTION_OF = {}
-for direction, vector in pairs(VECTOR) do
-  DIRECTION_OF[vector.x .. "," .. vector.y] = direction
-end
-
 -- Items per second a machine takes of an ingredient.
 local function demand_of(machine, name)
   local ok, value = pcall(function()
@@ -213,65 +141,53 @@ local function lane_capacity(belt)
   return (ok and speed or 0.03125) * 60 * 4
 end
 
--- The first tiles of a belt line, from its start, as far as it runs straight.
-local function first_tiles(line)
-  local tiles = { line.starts[1] }
-  while #tiles < 12 do
-    local follow = tiles[#tiles].belt_neighbours.outputs[1]
-    if not (follow and line.set[follow.unit_number] and follow.direction == tiles[1].direction) then
-      break
-    end
-    tiles[#tiles + 1] = follow
+-- The supply of a belt line: the belt tile behind its start, set to put the item chosen for each lane on that lane
+-- (a lane with no item would take away what comes in). It adds nothing else to the design; it is a test part. `entries`
+-- says for each item its lane (1 left, 2 right, or both). Returns 1 when it was placed, else 0.
+local function place_supply(surface, force, line, entries, report)
+  local start = line.starts[1]
+  local vector = VECTOR[start.direction]
+  if start.type == "splitter" or not vector then
+    report.skipped[#report.skipped + 1] = "a belt line starts at a splitter: no supply could be placed"
+    return 0
   end
-  return tiles
-end
-
--- The supply of a belt line: one part holding the items for each lane (taking turns by share), so a single item is
--- one part, and two items one lane each are one part as well: nothing is added to the belt itself. A supply stands on
--- a free tile next to the first tiles of the line, behind its start by preference, facing the belt. `entries` says for
--- each item its lane (1 left, 2 right, or both) and its share. Returns how many supplies were placed.
-local function place_supplies(surface, force, line, entries, report)
-  local tiles = first_tiles(line)
-  local vector = VECTOR[tiles[1].direction]
-  local spots = { { at = { x = tiles[1].position.x - vector.x, y = tiles[1].position.y - vector.y }, toward = tiles[1].direction } }
-  for _, belt in ipairs(tiles) do
-    for _, side in ipairs({ { x = -vector.y, y = vector.x }, { x = vector.y, y = -vector.x } }) do
-      spots[#spots + 1] = { at = { x = belt.position.x + side.x, y = belt.position.y + side.y },
-        toward = DIRECTION_OF[(-side.x) .. "," .. (-side.y)] }
-    end
+  local at = { x = start.position.x - vector.x, y = start.position.y - vector.y }
+  if not free(surface, supply.NAME, at, start.direction, force) then
+    report.skipped[#report.skipped + 1] = "no room behind the belt for a supply"
+    return 0
   end
-  -- The items of each lane.
-  local lanes = { {}, {} }
+  local entity = surface.create_entity({ name = supply.NAME, position = at, direction = start.direction, force = force,
+    raise_built = false })
+  if not entity then
+    return 0
+  end
+  local left, right = {}, {}
   for _, entry in ipairs(entries) do
     for _, lane in ipairs(entry.lanes) do
-      table.insert(lanes[lane], { name = entry.item, share = entry.share })
+      table.insert(lane == 1 and left or right, entry.item)
+      report.items[#report.items + 1] = entry.item
     end
   end
-  local placed = 0
-  local left, right = lanes[1], lanes[2]
-  local made = false
-  for _, spot in ipairs(spots) do
-    if free(surface, supply.NAME, spot.at, spot.toward, force) then
-      local entity = surface.create_entity({ name = supply.NAME, position = spot.at, direction = spot.toward, force = force,
-        raise_built = false })
-      if entity then
-        supply.register(entity)
-        supply.configure(entity, left, right)
-        made = true
-        placed = placed + 1
-        for _, list in ipairs({ left, right }) do
-          for _, item in ipairs(list) do
-            report.items[#report.items + 1] = item.name
-          end
-        end
-        break
-      end
-    end
+  supply.configure(entity, left, right)
+  return 1
+end
+
+-- The drain of a belt line: the same tile beyond its end, with no item chosen, so it takes away what arrives.
+local function place_drain(surface, force, belt, report)
+  local vector = VECTOR[belt.direction]
+  if belt.type == "splitter" or not vector then
+    return false
   end
-  if not made then
-    report.skipped[#report.skipped + 1] = "no room beside the belt for a supply"
+  local at = { x = belt.position.x + vector.x, y = belt.position.y + vector.y }
+  if not free(surface, supply.NAME, at, belt.direction, force) then
+    return false, "no room"
   end
-  return placed
+  local entity = surface.create_entity({ name = supply.NAME, position = at, direction = belt.direction, force = force,
+    raise_built = false })
+  if entity then
+    supply.configure(entity, {}, {})
+  end
+  return entity ~= nil
 end
 
 -- Which lane each item of a line goes on. The heaviest items are placed first, each on the lane with less demand so
@@ -312,43 +228,6 @@ local function plan_lanes(line, report)
   return entries
 end
 
--- A belt that turns (only plain belts have a shape): a loader cannot be put behind its start or beyond its end.
-local function is_curve(belt)
-  return belt.type == "transport-belt" and belt.belt_shape ~= "straight"
-end
-
--- Whether a supply already stands at the start of a line, so running the wiring again does not add a second one.
-local function has_supply(surface, tiles)
-  local vector = VECTOR[tiles[1].direction] or { x = 0, y = 0 }
-  local near = { { x = tiles[1].position.x - vector.x, y = tiles[1].position.y - vector.y } }
-  local far = { { x = tiles[1].position.x - vector.x * 3, y = tiles[1].position.y - vector.y * 3 } }
-  for _, belt in ipairs(tiles) do
-    for _, side in ipairs({ { x = -vector.y, y = vector.x }, { x = vector.y, y = -vector.x } }) do
-      near[#near + 1] = { x = belt.position.x + side.x, y = belt.position.y + side.y }
-      far[#far + 1] = { x = belt.position.x + side.x * 3, y = belt.position.y + side.y * 3 }
-    end
-  end
-  -- A supply next to the belt, or the loader-and-chest input an older version placed or the player built.
-  for _, spot in ipairs(near) do
-    if #surface.find_entities_filtered({ name = supply.NAME, position = spot, radius = 0.4 }) > 0 then
-      return true
-    end
-  end
-  for _, spot in ipairs(far) do
-    if #surface.find_entities_filtered({ name = "infinity-chest", position = spot, radius = 0.6 }) > 0 then
-      return true
-    end
-  end
-  return false
-end
-
--- Whether an output already stands at the end of a belt (so a second run does not add another).
-local function has_drain(surface, belt)
-  local vector = VECTOR[belt.direction] or { x = 0, y = 0 }
-  local spot = { x = belt.position.x + vector.x * 2, y = belt.position.y + vector.y * 2 }
-  return #surface.find_entities_filtered({ name = "infinity-chest", position = spot, radius = 3 }) > 0
-end
-
 local PIPE_TYPES = { pipe = true, ["pipe-to-ground"] = true, ["storage-tank"] = true, pump = true, valve = true,
   ["infinity-pipe"] = true }
 
@@ -364,16 +243,23 @@ local function place_infinity_pipe(surface, force, position, fluid, kind, report
   if not pipe then
     return false
   end
-  pipe.set_infinity_pipe_filter({ name = fluid, percentage = kind == "input" and 1 or 0, mode = "exactly" })
+  -- An input holds the fluid; an output has none chosen, so it takes away what comes in (see supply.lua).
+  if kind == "input" then
+    supply.set_pipe_fluid(pipe, fluid)
+  else
+    supply.register(pipe)
+  end
   local key = kind == "input" and "fluid_inputs" or "fluid_outputs"
   report[key] = report[key] + 1
   return true
 end
 
--- The pipes joined to a start, and the open ends among them. A pipe line that already holds an infinity pipe has its
--- supply (or drain) and is left alone.
+-- The pipes joined to a start, and the open ends among them, best first: where an underground pipe comes out above
+-- the ground, then the straight on end of a pipe that is the last of its line, then any other open side. A pipe line
+-- that already holds an infinity pipe has its supply (or drain) and is left alone.
 local function pipe_network(start)
-  local seen, ends, supplied = {}, {}, false
+  local seen, supplied = {}, false
+  local best, middle, rest = {}, {}, {}
   local queue = { start }
   seen[start.unit_number] = true
   while #queue > 0 do
@@ -381,19 +267,48 @@ local function pipe_network(start)
     if entity.name == "infinity-pipe" then
       supplied = true
     end
+    local joined, open = {}, {}
     for index = 1, entity.fluids_count do
       local ok, connections = pcall(entity.get_fluid_box_pipe_connections, index)
       for _, connection in ipairs(ok and connections or {}) do
         local target = connection.target
         if target and target.valid then
+          joined[#joined + 1] = connection
           if PIPE_TYPES[target.type] and not seen[target.unit_number] then
             seen[target.unit_number] = true
             queue[#queue + 1] = target
           end
         elseif connection.connection_type ~= "underground" then
-          ends[#ends + 1] = tile_of(connection.target_position)
+          open[#open + 1] = connection
         end
       end
+    end
+    if entity.type == "pipe-to-ground" then
+      for _, connection in ipairs(open) do
+        best[#best + 1] = tile_of(connection.target_position)
+      end
+    elseif #joined == 1 and #open > 0 then
+      -- The last pipe of a line: straight on from the pipe it is joined to.
+      local from = joined[1].target_position
+      local ahead = { x = 2 * entity.position.x - from.x, y = 2 * entity.position.y - from.y }
+      local straight
+      for _, connection in ipairs(open) do
+        local tp = connection.target_position
+        if math.abs(tp.x - ahead.x) < 0.1 and math.abs(tp.y - ahead.y) < 0.1 then
+          straight = connection
+        end
+      end
+      middle[#middle + 1] = tile_of((straight or open[1]).target_position)
+    else
+      for _, connection in ipairs(open) do
+        rest[#rest + 1] = tile_of(connection.target_position)
+      end
+    end
+  end
+  local ends = {}
+  for _, list in ipairs({ best, middle, rest }) do
+    for _, position in ipairs(list) do
+      ends[#ends + 1] = position
     end
   end
   return ends, supplied, seen
@@ -644,33 +559,29 @@ function wire.run(player)
     end
   end
   report.feeds = #feed_order
+  report.existing = surface.count_entities_filtered({ name = supply.NAME, area = area })
   for _, line in ipairs(ordered) do
-    if line.wants and next(line.items) and #line.starts > 0 and not has_supply(surface, first_tiles(line)) then
+    -- A belt that already has a supply or a drain next to it has a tile there that is not in the list of belts, so its
+    -- end is not an end any more and nothing is placed twice.
+    if line.wants and next(line.items) and #line.starts > 0 then
       local names = {}
       for name in pairs(line.items) do
         names[#names + 1] = name
       end
       names = sorted_unique(names)
       if #names > 1 then
-        report.inputs = report.inputs + place_supplies(surface, force, line, plan_lanes(line, report), report)
+        report.inputs = report.inputs + place_supply(surface, force, line, plan_lanes(line, report), report)
       else
         -- One item: it goes on both lanes.
-        local rate = line.items[names[1]] or 0
-        report.inputs = report.inputs + place_supplies(surface, force, line,
-          { { item = names[1], lanes = { 1, 2 }, share = math.max(1, math.floor(rate * 10 + 0.5)) } }, report)
+        report.inputs = report.inputs + place_supply(surface, force, line, { { item = names[1], lanes = { 1, 2 } } }, report)
       end
     end
-    if line.producers and #line.ends > 0 and not has_drain(surface, line.ends[1]) then
-      local finish = line.ends[1]
-      if is_curve(finish) then
-        report.skipped[#report.skipped + 1] = "a belt line ends in a curve"
-      else
-        local placed, reason = place_setup(surface, force, finish, 1, "output")
-        if placed then
-          report.outputs = report.outputs + 1
-        else
-          report.skipped[#report.skipped + 1] = "an output was not placed: " .. tostring(reason)
-        end
+    if line.producers and #line.ends > 0 then
+      local placed, reason = place_drain(surface, force, line.ends[1], report)
+      if placed then
+        report.outputs = report.outputs + 1
+      elseif reason then
+        report.skipped[#report.skipped + 1] = "an output was not placed: " .. reason
       end
     end
   end

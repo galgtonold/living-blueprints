@@ -91,32 +91,12 @@ function lab.test_parts()
   return { "lb-supply", "infinity-chest", "infinity-pipe", "electric-energy-interface", "heat-interface" }
 end
 
--- The fastest loader there is.
-local function fastest_loader()
-  local loader = "loader"
-  for _, name in ipairs(LOADERS) do
-    if prototypes.entity[name] then
-      loader = name
-    end
-  end
-  return loader
-end
-
--- A blueprint for a test setup placed as one: an input (an infinity chest feeding a loader, which puts its items on
--- the belt next to it) or an output (a loader taking everything off the belt into an infinity chest that voids it).
--- Both face east; R turns them like any blueprint. A loader fills both lanes of a belt it faces; for one item per
--- lane, feed the belt from its two sides.
-function lab.part_entities(kind)
-  local loader = fastest_loader()
-  if kind == "input" then
-    -- One part: it faces the belt it feeds; the items for the left and the right lane are set in its window.
-    return { { entity_number = 1, name = "lb-supply", position = { x = 0.5, y = 0.5 }, direction = defines.direction.east } }
-  end
-  return {
-    { entity_number = 1, name = loader, position = { x = 1, y = 0.5 }, direction = defines.direction.east, type = "input" },
-    { entity_number = 2, name = "infinity-chest", position = { x = 2.5, y = 0.5 }, tags = { lb_setup = "void" },
-      infinity_settings = { remove_unfiltered_items = true, filters = {} } },
-  }
+-- A blueprint for a test setup placed as one: an input or an output for a belt. Both are the supply (a belt tile,
+-- see supply.lua) facing east; R turns them like any blueprint.
+function lab.part_entities()
+  -- Both are the same belt tile: the input feeds the belt it faces, the output takes away what comes in. Which items
+  -- go on which lane is set in its window; a lane with no item takes away what comes in.
+  return { { entity_number = 1, name = "lb-supply", position = { x = 0.5, y = 0.5 }, direction = defines.direction.east } }
 end
 
 -- What a test part is set to, as plain data.
@@ -165,8 +145,11 @@ local function make_test_part(lab_surface, force, origin, part)
       if data.supply then
         shared.supply.configure(entity, data.supply.left, data.supply.right)
       end
-    elseif part.name == "infinity-pipe" and data.filter then
-      entity.set_infinity_pipe_filter(data.filter)
+    elseif part.name == "infinity-pipe" then
+      shared.supply.register(entity)
+      if data.filter then
+        entity.set_infinity_pipe_filter(data.filter)
+      end
     elseif part.name == "electric-energy-interface" then
       entity.electric_buffer_size = data.buffer or entity.electric_buffer_size
       entity.power_production = data.production or 0

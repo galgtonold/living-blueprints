@@ -22,11 +22,12 @@ the orange box is its area. Everything is researched there and items are free.
   this design's own). Its pencil edits it: unsaved changes can be saved first, and finishing returns to the parent
   (the panel shows the trail above the name).
 - **Test parts** (top bar): infinity chest (pick items in the panel next to its window; "Takes in" makes it a sink),
-  infinity pipe, electric and heat interfaces, and **Input** and **Output** for a belt. Input is a supply: one
-  part that puts items on the belt it faces. Open it like a constant combinator; the first group of slots is the left
-  lane, the second group the right lane, so each lane can have its own item (several items in a lane take turns by
-  the number in their slot). Output is a loader taking everything off the belt into an infinity chest that voids it.
-  Both turn with R. They stay with the design and are not part of it when it is placed. **Wire up** places supplies.
+  infinity pipe, electric and heat interfaces, and **Input** and **Output** for a belt. Both are the same
+  blue belt tile, the supply: point at it and press the key that opens an object's window (F) to choose the item for
+  each lane (up to three that take turns). A lane with nothing chosen takes away what comes in, so the tile at a belt's
+  end is a drain. The infinity pipe has such a window too: choose a fluid, or none to drain all fluid. Both turn with
+  R. They stay with the design and are not part of it when it is placed. **Wire up** places them: a supply behind each
+  belt machines take from, a drain beyond each belt they put onto, and infinity pipes at open ends of pipe lines.
 - **Item picker:** E opens it and E closes it again; it lists the items like the game's own chooser. A quick bar
   slot with an item nobody has also puts it in your hand as a ghost.
 - **Repeat:** the plus next to a sub-design in the panel repeats it: how many in all, which way, how much room.

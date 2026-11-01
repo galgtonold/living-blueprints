@@ -170,6 +170,15 @@ script.on_event(defines.events.on_lua_shortcut, function(event)
   end
 end)
 
+-- The key that opens an object's window opens the window of the supply or the infinity pipe under the cursor.
+script.on_event("lb-open-object", function(event)
+  local player = game.get_player(event.player_index)
+  local selected = player and player.selected
+  if selected and selected.valid and (selected.name == supply.NAME or selected.name == supply.PIPE) then
+    gui.open_object_window(player, selected)
+  end
+end)
+
 script.on_event("lb-focus-search", function(event)
   local player = game.get_player(event.player_index)
   if player then
@@ -240,7 +249,12 @@ end)
 script.on_event(defines.events.on_gui_elem_changed, function(event)
   local player = game.get_player(event.player_index)
   if player and event.element and event.element.valid and not infinity.changed(player, event.element) then
-    gui.meta_icon_changed(player, event.element)
+    local name = event.element.name
+    if name == "lb-pipe-fluid" or name:sub(1, 10) == "lb-supply-" then
+      gui.object_changed(player, event.element)
+    else
+      gui.meta_icon_changed(player, event.element)
+    end
   end
 end)
 
@@ -293,7 +307,7 @@ end)
 
 -- Escape closes the mod's windows, as it does for vanilla windows.
 local CLOSABLE = { ["lb-frame"] = true, ["lb-capture"] = true, ["lb-panel"] = true,
-  ["lb-confirm"] = true, ["lb-merge"] = true,
+  ["lb-confirm"] = true, ["lb-merge"] = true, ["lb-supply-window"] = true, ["lb-pipe-window"] = true,
   ["lb-picker"] = true, ["lb-repeat"] = true, ["lb-exchange-window"] = true, ["lb-tree-window"] = true }
 -- Which game control was pressed this tick. Opening the blueprint library (B) or the inventory (E) closes
 -- the editing panel as far as the game is concerned, exactly as Escape does; the key tells them apart.

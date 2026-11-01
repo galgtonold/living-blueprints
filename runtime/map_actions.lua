@@ -11,7 +11,9 @@ local PERSISTENT = { ["lb-banner"] = true, ["lb-toolbar"] = true, ["lb-return"] 
 -- Whether a dialog is open, the mod's own or one of the game's (inventory, blueprint library, a chest...).
 -- While one is, a click is for the dialog and the map's buttons are ignored.
 function map_actions.dialog_open(player)
-  if player.opened ~= nil then
+  -- The editing banner is "opened" for Escape's sake, but it is not a dialog: the buttons around the parts still work.
+  local opened = player.opened
+  if opened ~= nil and not (opened.object_name == "LuaGuiElement" and PERSISTENT[opened.name]) then
     return true
   end
   for _, child in pairs(player.gui.screen.children) do

@@ -777,6 +777,30 @@ function api.supply_place(surface_name, x, y, direction, left, right)
   return json({ placed = entity ~= nil, configured = ok, read = supply.read(entity) })
 end
 
+-- Opens the window of the supply or the infinity pipe at a spot, chooses things in it as a player would, and says what the
+-- part is set to afterwards.
+function api.object_window_set(surface_name, x, y, first, second)
+  local player = game.players[1]
+  local surface = game.surfaces[surface_name]
+  local entity = surface.find_entities_filtered({ name = { "lb-supply", "infinity-pipe" }, position = { x, y }, radius = 0.6 })[1]
+  gui.open_object_window(player, entity)
+  local frame = player.gui.screen["lb-supply-window"] or player.gui.screen["lb-pipe-window"]
+  local function set(name, value)
+    local button = find_named(frame, name)[1]
+    button.elem_value = value
+    gui.object_changed(player, button)
+  end
+  if entity.name == "lb-supply" then
+    set("lb-supply-L1", first)
+    set("lb-supply-R1", second)
+    local read = supply.read(entity)
+    return json({ window = true, left = read.left[1] and read.left[1].name, right = read.right[1] and read.right[1].name })
+  end
+  set("lb-pipe-fluid", first)
+  local filter = entity.get_infinity_pipe_filter()
+  return json({ window = true, fluid = filter and filter.name or false })
+end
+
 function api.supply_slots(surface_name, x1, y1, x2, y2)
   local list = {}
   for _, entity in pairs(game.surfaces[surface_name].find_entities_filtered({ name = "lb-supply",
@@ -981,6 +1005,9 @@ function api.corpus_wire(id)
     entry.fluid_machines = count({ type = { "chemical-plant", "oil-refinery" } })
     entry.pipes = count({ type = { "pipe", "pipe-to-ground" } })
     entry.chests_before = count({ name = "infinity-chest" })
+    local changed, why, detail = lab.has_changes(player)
+    entry.changed = changed and why or nil
+    entry.changed_detail = detail
     entry.pick_nil, entry.pick_belt, entry.pick_other = 0, 0, 0
     for _, inserter in pairs(surface.find_entities_filtered({ area = area, type = "inserter" })) do
       local target = inserter.pickup_target

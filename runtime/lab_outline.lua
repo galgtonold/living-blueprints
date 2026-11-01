@@ -191,22 +191,21 @@ local function draw_children(lab_surface, player, boxes)
     -- A small arrow on each side repeats the design that way: it asks for the count and the spacing.
     if box.link or box.pending then
       local middle_x, middle_y = (box.left + box.right) / 2, (box.top + box.bottom) / 2
+      -- Half a tile across, centred on the blue line of the box.
       local arrows = {
-        east = { x = box.right + 1, y = middle_y, dx = 1, dy = 0 }, west = { x = box.left - 1, y = middle_y, dx = -1, dy = 0 },
-        south = { x = middle_x, y = box.bottom + 1, dx = 0, dy = 1 }, north = { x = middle_x, y = box.top - 1, dx = 0, dy = -1 },
+        east = { x = box.right, y = middle_y, dx = 1, dy = 0 }, west = { x = box.left, y = middle_y, dx = -1, dy = 0 },
+        south = { x = middle_x, y = box.bottom, dx = 0, dy = 1 }, north = { x = middle_x, y = box.top, dx = 0, dy = -1 },
       }
-      -- The header sits on the top left, so the arrow on top goes after its detach button.
-      arrows.north.x = bx + size + 0.8
       for direction, arrow in pairs(arrows) do
-        local radius = 0.45
+        local radius = 0.225
         objects[#objects + 1] = rendering.draw_sprite({
           sprite = "lb-button-face-dark", target = { x = arrow.x, y = arrow.y },
           x_scale = 32 / 17 * radius * 2, y_scale = 32 / 17 * radius * 2, surface = lab_surface, players = { player },
         })
         -- The triangle points the way the copies will go.
-        local tip = { x = arrow.x + arrow.dx * 0.3, y = arrow.y + arrow.dy * 0.3 }
-        local base_a = { x = arrow.x - arrow.dx * 0.2 - arrow.dy * 0.25, y = arrow.y - arrow.dy * 0.2 + arrow.dx * 0.25 }
-        local base_b = { x = arrow.x - arrow.dx * 0.2 + arrow.dy * 0.25, y = arrow.y - arrow.dy * 0.2 - arrow.dx * 0.25 }
+        local tip = { x = arrow.x + arrow.dx * 0.15, y = arrow.y + arrow.dy * 0.15 }
+        local base_a = { x = arrow.x - arrow.dx * 0.1 - arrow.dy * 0.125, y = arrow.y - arrow.dy * 0.1 + arrow.dx * 0.125 }
+        local base_b = { x = arrow.x - arrow.dx * 0.1 + arrow.dy * 0.125, y = arrow.y - arrow.dy * 0.1 - arrow.dx * 0.125 }
         objects[#objects + 1] = rendering.draw_polygon({
           color = { r = 1, g = 1, b = 1 }, vertices = { tip, base_a, base_b },
           surface = lab_surface, players = { player },

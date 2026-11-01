@@ -104,8 +104,13 @@ def main() -> int:
         game.call("place", "small-electric-pole", SECOND_POS[0] + 3, SECOND_POS[1], 0)
         game.call("edit_definition", "gcell", {"op": "add", "element_id": "e_gui3", "name": "inserter",
                                                "x": 15.5, "y": 4.5, "direction": 4, "settings": {}})
-        t.wait_until(lambda: instance_conflicts(game) == 1)
+        game.call("place", "small-electric-pole", SECOND_POS[0] + 6, SECOND_POS[1], 0)
+        game.call("edit_definition", "gcell", {"op": "add", "element_id": "e_gui4", "name": "inserter",
+                                               "x": 18.5, "y": 4.5, "direction": 4, "settings": {}})
+        t.wait_until(lambda: instance_conflicts(game) == 2)
         state = game.call("gui_click", "lb-merge-open", {"instance": 1})
+        # Two conflicts are two rows of the merge dialog, each with its own switch; one is flipped.
+        game.call("gui_click", "lb-merge-pick-e_gui3", {"element": "e_gui3"})
         merge_open = game.run("rcon.print(game.players[1].gui.screen['lb-merge'] and 1 or 0)").strip()
         t.check("the merge dialog opens for a placement with conflicts", merge_open == "1", merge_open)
         game.call("gui_click", "lb-merge-apply", {"instance": 1})

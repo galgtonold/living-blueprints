@@ -386,11 +386,11 @@ end
 local function title_bar(frame, caption, search_name, search_text)
   local header = frame.add({ type = "flow", direction = "horizontal" })
   header.style.vertical_align = "center"
+  header.style.horizontal_spacing = 8
   header.add({ type = "label", caption = caption, style = "frame_title" })
   local filler = header.add({ type = "empty-widget", style = "draggable_space_header" })
   filler.style.horizontally_stretchable = true
   filler.style.height = 24
-  filler.style.right_margin = 4
   filler.drag_target = frame
   if search_name then
     shared.search_box(header, search_name, search_text, "frame_action_button")

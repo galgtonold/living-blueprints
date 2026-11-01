@@ -2,7 +2,7 @@ local shared = require("runtime.lab_shared")
 local library, world, expand, canonical, lab, SURFACE_NAME = shared.library, shared.world, shared.expand, shared.canonical, shared.lab, shared.SURFACE_NAME
 local MARGIN, state_root, surface, slot_origin, clear_area = shared.MARGIN, shared.state_root, shared.surface, shared.slot_origin, shared.clear_area
 local close_session, return_player, capture_parts, tiles_in, tiles_key, test_parts_in = shared.close_session, shared.return_player, shared.capture_parts, shared.tiles_in, shared.tiles_key, shared.test_parts_in
-local size_at = shared.size_at
+local size_at, TEST_SET = shared.size_at, shared.TEST_SET
 
 -- The surface and the area of the design being edited, or nil.
 function lab.editing_area(player)
@@ -145,6 +145,7 @@ end
 -- True when what stands in the editing area differs from the stored design: parts added, removed or
 -- changed, or child designs waiting to be linked. Used to skip the "discard changes?" question when
 -- there is nothing to lose.
+-- (A second value names what differs, for tests.)
 function lab.has_changes(player)
   local open = state_root().open[player.index]
   local definition = open and library.read(open.definition)
@@ -154,19 +155,19 @@ function lab.has_changes(player)
   if open.meta and (open.meta.name ~= definition.name or (open.meta.description or "") ~= (definition.description or "")
       or (open.meta.group or "") ~= (definition.group or "")
       or not icons_equal(open.meta.icons or {}, definition.icons or {})) then
-    return true
+    return true, "meta"
   end
   if #lab.pending_links(player) > 0 or next(open.removed or {}) ~= nil then
-    return true
+    return true, "links"
   end
   if open.meta and not snap_equal(open.meta.snap, definition.snap) then
-    return true
+    return true, "snap"
   end
   local area = {
     left_top = { x = open.origin.x - MARGIN, y = open.origin.y - MARGIN },
     right_bottom = { x = open.origin.x + size_at(open.origin) + MARGIN, y = open.origin.y + size_at(open.origin) + MARGIN },
   }
-  local now = {}
+  local now, names_of = {}, {}
   for _, entry in ipairs(capture_parts(surface(), player.force, area)) do
     local tags = entry.tags or {}
     -- Parts of child designs belong to their own designs and are not part of this comparison.
@@ -178,38 +179,36 @@ function lab.has_changes(player)
       local_state.position = { x = local_state.position.x - open.origin.x, y = local_state.position.y - open.origin.y }
       local signature = canonical.of(local_state)
       now[signature] = (now[signature] or 0) + 1
+      names_of[signature] = local_state.name
     end
   end
   local stored = {}
   for _, element_state in pairs(definition.elements) do
-    local signature = canonical.of(element_state)
-    stored[signature] = (stored[signature] or 0) + 1
-  end
-  -- Test parts count as a change when they were added, removed or set differently.
-  local function test_key(list)
-    local keys = {}
-    for _, part in ipairs(list) do
-      keys[#keys + 1] = part.name .. "@" .. part.x .. "," .. part.y .. "/" .. part.direction .. "=" .. serpent.line(part.data, { sort = true })
+    if not TEST_SET[element_state.name] then
+      local signature = canonical.of(element_state)
+      stored[signature] = (stored[signature] or 0) + 1
+      names_of[signature] = element_state.name
     end
-    return table.concat(keys, "|")
   end
-  if test_key(test_parts_in(surface(), open.origin)) ~= test_key(definition.tests or {}) then
-    return true
+  -- Test parts count as a change when they were added, removed or set differently from how they stood when the
+  -- design was opened (a design made from a blueprint can hold chests and loaders as parts; they become test parts).
+  if open.tests_key and lab.tests_key(open) ~= open.tests_key then
+    return true, "tests"
   end
   if tiles_key(tiles_in(surface(), area, open.origin)) ~= tiles_key(definition.tiles) then
-    return true
+    return true, "tiles"
   end
   if #world.capture_trains(surface(), player.force, area, open.origin) ~= #(definition.trains or {}) then
-    return true
+    return true, "trains"
   end
   for signature, count in pairs(now) do
     if stored[signature] ~= count then
-      return true
+      return true, "parts:" .. tostring(names_of[signature]), signature
     end
   end
   for signature, count in pairs(stored) do
     if now[signature] ~= count then
-      return true
+      return true, "parts:" .. tostring(names_of[signature]), signature
     end
   end
   return false
@@ -332,6 +331,15 @@ function lab.adopt_ghosts(player, key, ghosts)
       end
     end
   end
+end
+
+-- What the test parts of the open design are, as one text, to tell whether they changed.
+function lab.tests_key(open)
+  local keys = {}
+  for _, part in ipairs(test_parts_in(surface(), open.origin)) do
+    keys[#keys + 1] = part.name .. "@" .. part.x .. "," .. part.y .. "/" .. part.direction .. "=" .. serpent.line(part.data, { sort = true })
+  end
+  return table.concat(keys, "|")
 end
 
 -- Takes everything loose out of the editing area: items on belts and in machines and chests, fluids, and items on

@@ -162,10 +162,12 @@ data:extend({
     consuming = "none", action = "lua" },
 })
 
--- The supply for trying designs out (see runtime/supply.lua): a constant combinator that puts the items set in its
--- slots on the belt in front of it, one lane each. It has no recipe: it is placed in the editing area.
+-- The supply for trying designs out (see runtime/supply.lua): a belt tile that puts the item chosen for each lane on
+-- the belt and, in a lane with no item chosen, takes away whatever comes in. It is as fast as the fastest belt, so
+-- it never holds a belt back, and tinted blue like an infinity pipe.
 do
-  local base = data.raw["constant-combinator"]["constant-combinator"]
+  local base = data.raw["transport-belt"]["turbo-transport-belt"] or data.raw["transport-belt"]["express-transport-belt"]
+    or data.raw["transport-belt"]["transport-belt"]
   local supply = table.deepcopy(base)
   supply.name = "lb-supply"
   supply.minable = { mining_time = 0.1, result = "lb-supply" }
@@ -174,31 +176,44 @@ do
   supply.localised_description = { "entity-description.lb-supply" }
   supply.fast_replaceable_group = nil
   supply.next_upgrade = nil
-  supply.circuit_wire_max_distance = 9
+  supply.related_underground_belt = nil
 
-  -- Orange, so it is told from a combinator at a glance.
+  local blue = { r = 0.55, g = 0.8, b = 1 }
   local function tint(node)
     if type(node) ~= "table" then
       return
     end
     if node.filename and not (node.draw_as_shadow or node.draw_as_light) then
-      node.tint = { r = 1, g = 0.62, b = 0.25 }
+      node.tint = blue
     end
     for _, child in pairs(node) do
       tint(child)
     end
   end
-  tint(supply.sprites)
+  tint(supply.belt_animation_set)
+  tint(supply.animations)
 
-  local item = table.deepcopy(data.raw.item["constant-combinator"])
+  local item = table.deepcopy(data.raw.item["transport-belt"])
   item.name = "lb-supply"
   item.place_result = "lb-supply"
   item.hidden = true
   item.hidden_in_factoriopedia = true
   item.localised_name = { "entity-name.lb-supply" }
   item.localised_description = { "entity-description.lb-supply" }
-  item.icons = { { icon = item.icon, icon_size = item.icon_size, tint = { r = 1, g = 0.62, b = 0.25 } } }
+  item.icons = { { icon = item.icon, icon_size = item.icon_size, tint = blue } }
   item.icon = nil
-  item.subgroup = item.subgroup
   data:extend({ supply, item })
 end
+
+-- The key that opens the window of an object (F, or what the player set): in the editing area it opens the window of
+-- a supply or an infinity pipe, which have none of their own.
+data:extend({
+  {
+    type = "custom-input",
+    name = "lb-open-object",
+    key_sequence = "",
+    linked_game_control = "open-gui",
+    consuming = "none",
+    action = "lua",
+  },
+})

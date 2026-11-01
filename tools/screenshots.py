@@ -135,6 +135,16 @@ def main() -> int:
         time.sleep(1)
         mark(game, "09b-picker")
         game.run("game.players[1].gui.screen['lb-picker'].destroy()")
+        # The supply is a blue belt tile; Wire up puts one behind the belt of the design, and a drain at its end.
+        game.call("gui_click", "lb-wire")
+        time.sleep(3)
+        origin_now = game.call("lab_origin", design)
+        sx, sy = origin_now["x"] + 20.5, origin_now["y"] + 6.5
+        game.run("local s = game.surfaces['linked-blueprints-lab'] for i = 1, 6 do s.create_entity{name='transport-belt', "
+                 "position={x=%s + i, y=%s}, direction=defines.direction.east, force=game.players[1].force} end" % (sx, sy))
+        game.call("supply_place", "linked-blueprints-lab", sx, sy, 4, [{"name": "iron-plate"}], [{"name": "copper-plate"}])
+        time.sleep(3)
+        mark(game, "09c-wired-up")
 
         # 10. Discard, and show the stored design is unchanged. Something is changed first, since an
         # unchanged design is discarded without the question.

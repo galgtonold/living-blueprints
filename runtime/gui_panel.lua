@@ -2,7 +2,7 @@ local shared = require("runtime.gui_shared")
 local instances, library, lab, map, expand, world = shared.instances, shared.library, shared.lab, shared.map, shared.expand, shared.world
 local gui, planet_of, MERGE, FRAME, BANNER = shared.gui, shared.planet_of, shared.MERGE, shared.FRAME, shared.BANNER
 local PANEL, RETURN, ICON, say, open_window = shared.PANEL, shared.RETURN, shared.ICON, shared.say, shared.open_window
-local destroy, find_named, title_bar, dialog_content, dialog_footer, list_frame = shared.destroy, shared.find_named, shared.title_bar, shared.dialog_content, shared.dialog_footer, shared.list_frame
+local destroy, find_named, title_bar, list_frame = shared.destroy, shared.find_named, shared.title_bar, shared.list_frame
 local list_row, muted, placement_body, placement_actions = shared.list_row, shared.muted, shared.placement_body, shared.placement_actions
 local open_for_editing, next_design_name = shared.open_for_editing, shared.next_design_name
 
