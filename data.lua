@@ -216,4 +216,44 @@ data:extend({
     consuming = "none",
     action = "lua",
   },
+  {
+    type = "custom-input",
+    name = "lb-rotate-pipe",
+    key_sequence = "",
+    linked_game_control = "rotate",
+    consuming = "none",
+    action = "lua",
+  },
+  -- Mining in the editing area is instant (see the handler in control.lua).
+  {
+    type = "custom-input",
+    name = "lb-quick-mine",
+    key_sequence = "",
+    linked_game_control = "mine",
+    consuming = "none",
+    action = "lua",
+  },
 })
+
+-- The infinity pipe of the editing area joins only front and back, and has an orientation: this one runs north to south,
+-- a copy of it east to west. R turns the pipe under the cursor from one to the other (see control.lua). A pipe that
+-- also joined sideways would connect to neighbours a design does not mean it to.
+do
+  local pipe = data.raw["infinity-pipe"] and data.raw["infinity-pipe"]["infinity-pipe"]
+  if pipe and pipe.fluid_box then
+    local function connections(first, second)
+      return { { direction = first, position = { 0, 0 }, hide_connection_info = true },
+        { direction = second, position = { 0, 0 }, hide_connection_info = true } }
+    end
+    local sideways = table.deepcopy(pipe)
+    pipe.fluid_box.pipe_connections = connections(defines.direction.north, defines.direction.south)
+    pipe.fast_replaceable_group = "lb-infinity-pipe"
+    sideways.name = "lb-infinity-pipe-h"
+    sideways.fluid_box.pipe_connections = connections(defines.direction.east, defines.direction.west)
+    sideways.fast_replaceable_group = "lb-infinity-pipe"
+    -- Built, mined and pipetted as the ordinary infinity pipe.
+    sideways.placeable_by = { item = "infinity-pipe", count = 1 }
+    sideways.localised_name = { "entity-name.infinity-pipe" }
+    data:extend({ sideways })
+  end
+end

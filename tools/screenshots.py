@@ -145,6 +145,21 @@ def main() -> int:
         game.call("supply_place", "linked-blueprints-lab", sx, sy, 4, [{"name": "iron-plate"}], [{"name": "copper-plate"}])
         time.sleep(3)
         mark(game, "09c-wired-up")
+        # The window of a supply, the blueprint icon with chosen icons, and the panel of an infinity chest.
+        game.call("object_window_set", "linked-blueprints-lab", sx, sy, "iron-plate", "copper-plate")
+        time.sleep(1)
+        mark(game, "09d-supply-window")
+        game.run("game.players[1].gui.screen['lb-supply-window'].destroy()")
+        game.call("icon_pick", 1, "iron-plate")
+        game.call("icon_pick", 2, "copper-plate")
+        game.call("icon_pick", 3, "iron-gear-wheel")
+        time.sleep(1)
+        mark(game, "09e-icon-preview")
+        game.run("local s = game.surfaces['linked-blueprints-lab'] local c = s.create_entity{name='infinity-chest', "
+                 "position={x=%s, y=%s}, force=game.players[1].force} game.players[1].opened = c" % (sx + 3.5, sy + 4.5))
+        time.sleep(2)
+        mark(game, "09f-infinity-chest")
+        game.run("game.players[1].opened = nil")
 
         # 10. Discard, and show the stored design is unchanged. Something is changed first, since an
         # unchanged design is discarded without the question.

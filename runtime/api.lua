@@ -813,7 +813,7 @@ end
 function api.object_window_set(surface_name, x, y, first, second)
   local player = game.players[1]
   local surface = game.surfaces[surface_name]
-  local entity = surface.find_entities_filtered({ name = { "lb-supply", "infinity-pipe" }, position = { x, y }, radius = 0.6 })[1]
+  local entity = surface.find_entities_filtered({ name = { "lb-supply", "infinity-pipe", "lb-infinity-pipe-h" }, position = { x, y }, radius = 0.6 })[1]
   gui.open_object_window(player, entity)
   local frame = player.gui.screen["lb-supply-window"] or player.gui.screen["lb-pipe-window"]
   local function set(name, value)
@@ -1205,9 +1205,9 @@ function api.infinity_set(slot, item, sink)
   if not frame then
     return json({ error = "no panel" })
   end
-  local button = frame.children[1]["lb-inf-slots"]["lb-inf-item-" .. slot]
+  local button = shared_find(frame, "lb-inf-item-" .. slot)
   button.elem_value = item
-  frame["lb-inf-mode"].switch_state = sink and "right" or "left"
+  shared_find(frame, "lb-inf-mode").switch_state = sink and "right" or "left"
   infinity.changed(player, button)
   return json({ filters = player.opened.infinity_container_filters })
 end
@@ -1240,11 +1240,28 @@ function api.icon_pick(slot, name)
   gui.meta_icon_changed(player, button)
   local preview = shared_find(frame, "lb-meta-icon-preview")
   local count = 0
-  for _, child in pairs(preview["lb-meta-icon-box"].children) do
+  for _, child in pairs(shared_find(preview, "lb-meta-icon-box").children) do
     count = count + #child.children
   end
   local filler = shared_find(frame, "lb-actions-filler")
   return json({ icons = count, pushed = filler ~= nil and filler.parent.children[1].type == "label" })
+end
+
+-- Turns the infinity pipe at a place, as R over it does; says its new name and what it joins.
+function api.pipe_turn(surface_name, x, y)
+  local surface = game.surfaces[surface_name]
+  local pipe = surface.find_entities_filtered({ name = { "infinity-pipe", "lb-infinity-pipe-h" }, position = { x, y }, radius = 0.4 })[1]
+  if not pipe then
+    return json({ error = "no pipe" })
+  end
+  local turned = supply.turn_pipe(pipe)
+  local joins = {}
+  for _, connection in ipairs(turned.get_fluid_box_pipe_connections(1)) do
+    joins[#joins + 1] = (connection.target_position.x > x + 0.5 and "E") or (connection.target_position.x < x - 0.5 and "W")
+      or (connection.target_position.y > y + 0.5 and "S") or "N"
+  end
+  table.sort(joins)
+  return json({ name = turned.name, joins = table.concat(joins) })
 end
 
 -- A click on the map queued as the input event does, with or without a click on a window in the same tick; counts the

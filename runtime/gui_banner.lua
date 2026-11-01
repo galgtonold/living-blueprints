@@ -15,10 +15,8 @@ local function section(parent, title)
   return frame
 end
 
--- Banner for the design open in the lab, with save and cancel. Anchored at the left, just below
--- the top bar: it must stay clear of the minimap and the top bar's buttons, and a centred
--- position depends on a resolution Factorio reports differently at each UI scale.
--- The blueprint's icon as the game draws it: one icon fills the square, two sit side by side, three or four in a grid.
+-- The blueprint's icon as the game draws it: the blueprint itself, with the chosen icons small on top of it (one in
+-- the middle, two side by side, three or four in a grid).
 function gui.fill_icon_preview(frame, icons)
   frame.clear()
   local SIZE = 56
@@ -26,29 +24,40 @@ function gui.fill_icon_preview(frame, icons)
   for _, icon in ipairs(icons or {}) do
     list[#list + 1] = ((icon.type == "virtual" and "virtual-signal") or icon.type or "item") .. "/" .. icon.name
   end
-  if #list == 0 then
-    list[1] = ICON
-  end
-  local box = frame.add({ type = "flow", name = "lb-meta-icon-box", direction = "vertical" })
+  local stack = frame.add({ type = "flow", name = "lb-meta-icon-stack", direction = "vertical" })
+  stack.style.vertical_spacing = 0
+  local background = stack.add({ type = "sprite", name = "background", sprite = ICON })
+  background.style.size = SIZE
+  background.style.stretch_image_to_widget_size = true
+  -- The icons lie over the picture: a box of the same size pulled up over it.
+  local box = stack.add({ type = "flow", name = "lb-meta-icon-box", direction = "vertical" })
   box.style.vertical_spacing = 0
   box.style.width, box.style.height = SIZE, SIZE
+  box.style.top_margin = -SIZE
   box.style.vertical_align = "center"
   -- Rows of icons: [1], [1 2], [1 2 / 3], [1 2 / 3 4].
-  local rows = #list == 1 and { { 1 } } or #list == 2 and { { 1, 2 } } or #list == 3 and { { 1, 2 }, { 3 } } or { { 1, 2 }, { 3, 4 } }
-  local cell = #list == 1 and SIZE or SIZE / 2
+  local rows = #list <= 1 and { { 1 } } or #list == 2 and { { 1, 2 } } or #list == 3 and { { 1, 2 }, { 3 } } or { { 1, 2 }, { 3, 4 } }
+  local cell = #list <= 1 and 30 or 20
   for row_index, row in ipairs(rows) do
-    local line = box.add({ type = "flow", name = "row" .. row_index, direction = "horizontal" })
-    line.style.horizontal_spacing = 0
-    line.style.horizontal_align = "center"
-    line.style.horizontally_stretchable = true
-    for _, index in ipairs(row) do
-      local sprite = line.add({ type = "sprite", name = "icon" .. index, sprite = list[index] })
-      sprite.style.size = cell
-      sprite.style.stretch_image_to_widget_size = true
+    if list[row[1]] then
+      local line = box.add({ type = "flow", name = "row" .. row_index, direction = "horizontal" })
+      line.style.horizontal_spacing = 0
+      line.style.horizontal_align = "center"
+      line.style.width = SIZE
+      for _, index in ipairs(row) do
+        if list[index] then
+          local sprite = line.add({ type = "sprite", name = "icon" .. index, sprite = list[index] })
+          sprite.style.size = cell
+          sprite.style.stretch_image_to_widget_size = true
+        end
+      end
     end
   end
 end
 
+-- Banner for the design open in the lab, with save and cancel. Anchored at the left, just below
+-- the top bar: it must stay clear of the minimap and the top bar's buttons, and a centred
+-- position depends on a resolution Factorio reports differently at each UI scale.
 function gui.build_banner(player)
   destroy(player, BANNER)
   local definition_id = lab.open_for(player)

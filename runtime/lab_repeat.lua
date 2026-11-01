@@ -123,8 +123,13 @@ function lab.set_loop(player, ref, direction, count, gap)
     end
   end
   -- A row that stopped short is one the loop's count does not describe: it says what was laid.
+  -- A single copy is no loop: it is an ordinary sub-design again, with no "×1" anywhere.
   for _, member in ipairs(loop_members(open, loop_id)) do
-    member.link.loop.count = added
+    if added <= 1 then
+      member.link.loop = nil
+    else
+      member.link.loop.count = added
+    end
   end
   open.dirty = true
   return added

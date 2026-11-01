@@ -42,6 +42,8 @@ def main() -> int:
         game.call("icon_pick", 3, None)
         picked = game.call("icon_pick", 2, None)
         t.check("clearing icons leaves the plain blueprint", picked.get("icons") == 1, picked)
+        picked = game.call("icon_pick", 1, None)
+        t.check("with no icon chosen only the blueprint is drawn", picked.get("icons") == 0, picked)
         game.call("lab_meta", None, None, "")
         origin = game.call("lab_origin", parent)
         spot = "{x=%s, y=%s}" % (origin["x"] + 30.5, origin["y"] + 30.5)
@@ -237,7 +239,7 @@ def main() -> int:
                  "position={x=%s, y=%s}, force=game.players[1].force} m.set_recipe('sulfur')" % (ox + 30.5, oy + 30.5))
         fluid = game.call("wire_run")
         t.check("open fluid connections of a machine get infinity pipes", fluid["fluid_inputs"] >= 2, fluid)
-        pipes = game.run("local out = {} for _, e in pairs(game.surfaces['linked-blueprints-lab'].find_entities_filtered{name='infinity-pipe'}) do "
+        pipes = game.run("local out = {} for _, e in pairs(game.surfaces['linked-blueprints-lab'].find_entities_filtered{name={'infinity-pipe','lb-infinity-pipe-h'}}) do "
                          "local f = e.get_infinity_pipe_filter() out[#out + 1] = f and f.name or 'none' end table.sort(out) rcon.print(table.concat(out, ','))").strip()
         t.check("the pipes carry the fluids of the recipe", "water" in pipes and "petroleum-gas" in pipes, pipes)
         # Pipes already leading away from a machine: the supply or drain goes on an open end of those pipes.
@@ -246,7 +248,7 @@ def main() -> int:
                  "local r = s.create_entity{name='oil-refinery', position={x=%s, y=%s}, force=f} r.set_recipe('basic-oil-processing') "
                  "for i = 3, 5 do s.create_entity{name='pipe', position={x=%s, y=%s - i}, force=f} end" % (rx + 0.5, ry + 0.5, rx + 2.5, ry + 0.5))
         game.call("wire_run")
-        drains = game.run("local out = {} for _, e in pairs(game.surfaces['linked-blueprints-lab'].find_entities_filtered{name='infinity-pipe', "
+        drains = game.run("local out = {} for _, e in pairs(game.surfaces['linked-blueprints-lab'].find_entities_filtered{name={'infinity-pipe','lb-infinity-pipe-h'}, "
                           "area={{%s, %s}, {%s, %s}}}) do local f = e.get_infinity_pipe_filter() out[#out + 1] = f and (f.name .. ':' .. f.percentage) or 'drain' end "
                           "table.sort(out) rcon.print(table.concat(out, ','))" % (rx - 8, ry - 12, rx + 8, ry + 8)).strip()
         t.check("an oil refinery with pipes leading away gets its crude oil in and its gas drained at the pipes' end",
@@ -260,6 +262,17 @@ def main() -> int:
         t.check("the window of an infinity pipe sets its fluid", pipe_set.get("fluid") == "crude-oil", pipe_set)
         pipe_none = game.call("object_window_set", "linked-blueprints-lab", rx - 9.5, ry + 8.5, None, None)
         t.check("with no fluid chosen it is a drain", pipe_none.get("fluid") is False, pipe_none)
+        # The infinity pipe joins front and back only, and is turned like a pipe with an orientation.
+        turned = game.call("pipe_turn", "linked-blueprints-lab", rx - 9.5, ry + 8.5)
+        t.check("the infinity pipe joins only front and back: turned, it runs east to west",
+                turned.get("name") == "lb-infinity-pipe-h", turned)
+        game.run("local s = game.surfaces['linked-blueprints-lab'] local f = game.players[1].force "
+                 "s.create_entity{name='pipe', position={x=%s, y=%s}, force=f} s.create_entity{name='pipe', position={x=%s, y=%s}, force=f} "
+                 "s.create_entity{name='pipe', position={x=%s, y=%s}, force=f}" % (rx - 8.5, ry + 8.5, rx - 9.5, ry + 7.5, rx - 10.5, ry + 8.5))
+        sideways = game.run("local s = game.surfaces['linked-blueprints-lab'] local e = s.find_entities_filtered{name='lb-infinity-pipe-h', "
+                            "position={x=%s, y=%s}, radius=0.4}[1] local n = 0 for _, c in ipairs(e.get_fluid_box_pipe_connections(1)) do "
+                            "if c.target then n = n + 1 end end rcon.print(tostring(n))" % (rx - 9.5, ry + 8.5)).strip()
+        t.check("with pipes on all four sides it joins the two it faces and not the one above", sideways == "2", sideways)
         cleared = game.call("lab_clear_items")
         t.check("clearing the editing area empties belts and machines",
                 (lambda r: r.get("before", 0) >= 1 and r.get("belt_items") == 0)(cleared), cleared)

@@ -213,7 +213,7 @@ local function designs_tab(content, player)
       row.style.left_margin = 20
       row.add({ type = "sprite", sprite = design_sprite(child) })
       row.add({ type = "label", caption = short(child and child.name or item.link.definition), tooltip = child and child.name })
-      if item.looped then
+      if item.looped and #item.members > 1 then
         muted(row.add({ type = "label", caption = { "", "×", #item.members } }))
       end
       row.add({ type = "empty-widget" }).style.horizontally_stretchable = true

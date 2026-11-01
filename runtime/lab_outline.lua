@@ -133,7 +133,7 @@ local function child_boxes(session)
     add(link, nil, link.id)
   end
   for _, box in ipairs(boxes) do
-    if box.looped then
+    if box.looped and #box.members > 1 then
       box.label = box.name .. " ×" .. #box.members
     end
   end

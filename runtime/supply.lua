@@ -11,8 +11,32 @@ local supply = {}
 
 local NAME = "lb-supply"
 local PIPE = "infinity-pipe"
+-- The infinity pipe joins front and back only (see data.lua): this one runs north to south, the other east to west.
+local PIPE_H = "lb-infinity-pipe-h"
 supply.NAME = NAME
 supply.PIPE = PIPE
+supply.PIPE_H = PIPE_H
+
+function supply.is_pipe(name)
+  return name == PIPE or name == PIPE_H
+end
+
+-- The infinity pipe turned the other way: the same pipe, set to the same fluid, now joined east to west or north to
+-- south. Returns the new entity.
+function supply.turn_pipe(entity)
+  local fluid = entity.get_infinity_pipe_filter()
+  local surface, position, force = entity.surface, entity.position, entity.force
+  local name = entity.name == PIPE and PIPE_H or PIPE
+  entity.destroy()
+  local turned = surface.create_entity({ name = name, position = position, force = force, raise_built = false })
+  if turned then
+    if fluid then
+      turned.set_infinity_pipe_filter(fluid)
+    end
+    supply.register(turned)
+  end
+  return turned
+end
 
 local LANE_ITEMS = 3 -- items a lane can hold, taking turns
 
@@ -28,7 +52,7 @@ end
 
 -- Remembers a supply or an infinity pipe so it is served every few ticks.
 function supply.register(entity)
-  if entity and entity.valid and (entity.name == NAME or entity.name == PIPE) then
+  if entity and entity.valid and (entity.name == NAME or supply.is_pipe(entity.name)) then
     registry()[entity.unit_number] = { entity = entity, turn = { 0, 0 } }
   end
 end

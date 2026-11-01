@@ -62,7 +62,7 @@ end
 -- editing area every time it is opened, and are never part of the design the world gets.
 local LOADERS = { "loader", "fast-loader", "express-loader", "turbo-loader" }
 local TEST_SET = {}
-for _, name in ipairs({ "infinity-chest", "infinity-pipe", "electric-energy-interface", "heat-interface", "lb-supply" }) do
+for _, name in ipairs({ "infinity-chest", "infinity-pipe", "lb-infinity-pipe-h", "electric-energy-interface", "heat-interface", "lb-supply" }) do
   TEST_SET[name] = true
 end
 for _, name in ipairs(LOADERS) do
@@ -107,7 +107,7 @@ local function read_test_part(entity, origin)
     data.remove_unfiltered = entity.remove_unfiltered_items
   elseif entity.name == "lb-supply" then
     data.supply = shared.supply.read(entity)
-  elseif entity.name == "infinity-pipe" then
+  elseif shared.supply.is_pipe(entity.name) then
     data.filter = entity.get_infinity_pipe_filter()
   elseif entity.name == "electric-energy-interface" then
     data.buffer = entity.electric_buffer_size
@@ -145,7 +145,7 @@ local function make_test_part(lab_surface, force, origin, part)
       if data.supply then
         shared.supply.configure(entity, data.supply.left, data.supply.right)
       end
-    elseif part.name == "infinity-pipe" then
+    elseif shared.supply.is_pipe(part.name) then
       shared.supply.register(entity)
       if data.filter then
         entity.set_infinity_pipe_filter(data.filter)

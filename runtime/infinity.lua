@@ -38,7 +38,9 @@ function infinity.open(player, entity)
         type = "frame", name = root.name, direction = "vertical", caption = { "lb.infinity-title" },
         anchor = { gui = gui_type, position = defines.relative_gui_position.right, names = { "infinity-chest" } },
       })
-      local deep = frame.add({ type = "frame", style = "slot_button_deep_frame" })
+      -- The settings sit in a lighter frame set into the window, as in the game's own windows.
+      local inner = frame.add({ type = "frame", style = "inside_shallow_frame_with_padding", direction = "vertical" })
+      local deep = inner.add({ type = "frame", style = "slot_button_deep_frame" })
       local slots = deep.add({ type = "table", name = "lb-inf-slots", column_count = SLOTS })
       slots.style.horizontal_spacing = 0
       slots.style.vertical_spacing = 0
@@ -46,10 +48,22 @@ function infinity.open(player, entity)
         slots.add({ type = "choose-elem-button", name = "lb-inf-item-" .. slot, elem_type = "item",
           item = filters[slot], style = "slot_button" })
       end
-      local mode = frame.add({ type = "switch", name = "lb-inf-mode", switch_state = sink and "right" or "left",
+      local mode = inner.add({ type = "switch", name = "lb-inf-mode", switch_state = sink and "right" or "left",
         left_label_caption = { "lb.infinity-provides" }, right_label_caption = { "lb.infinity-takes" },
         tooltip = { "lb.infinity-mode-tip" } })
       mode.style.top_margin = 8
+    end
+  end
+end
+
+local function find(element, name)
+  for _, child in pairs(element.children) do
+    if child.name == name then
+      return child
+    end
+    local deeper = find(child, name)
+    if deeper then
+      return deeper
     end
   end
 end
@@ -74,10 +88,10 @@ function infinity.changed(player, element)
       or entity.name ~= "infinity-chest" then
     return true
   end
-  local sink = frame["lb-inf-mode"].switch_state == "right"
+  local sink = find(frame, "lb-inf-mode").switch_state == "right"
   local filters = {}
   for slot = 1, SLOTS do
-    local value = frame.children[1]["lb-inf-slots"]["lb-inf-item-" .. slot].elem_value
+    local value = find(frame, "lb-inf-item-" .. slot).elem_value
     if value then
       local name = type(value) == "table" and value.name or value
       filters[#filters + 1] = {

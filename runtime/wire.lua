@@ -235,11 +235,20 @@ local function tile_of(position)
   return { x = math.floor(position.x) + 0.5, y = math.floor(position.y) + 0.5 }
 end
 
+-- The tile an open connection leads to, with whether the connection runs east to west.
+local function end_of(connection)
+  local tile = tile_of(connection.target_position)
+  tile.horizontal = math.abs(connection.target_position.x - connection.position.x) > 0.1
+  return tile
+end
+
 local function place_infinity_pipe(surface, force, position, fluid, kind, report)
-  if not free(surface, "infinity-pipe", position, 0, force) then
+  -- It joins front and back only, so it lies along the line the pipe it joins comes from.
+  local name = position.horizontal and supply.PIPE_H or supply.PIPE
+  if not free(surface, name, position, 0, force) then
     return false
   end
-  local pipe = surface.create_entity({ name = "infinity-pipe", position = position, force = force, raise_built = false })
+  local pipe = surface.create_entity({ name = name, position = position, force = force, raise_built = false })
   if not pipe then
     return false
   end
@@ -264,7 +273,7 @@ local function pipe_network(start)
   seen[start.unit_number] = true
   while #queue > 0 do
     local entity = table.remove(queue)
-    if entity.name == "infinity-pipe" then
+    if supply.is_pipe(entity.name) then
       supplied = true
     end
     local joined, open = {}, {}
@@ -285,7 +294,7 @@ local function pipe_network(start)
     end
     if entity.type == "pipe-to-ground" then
       for _, connection in ipairs(open) do
-        best[#best + 1] = tile_of(connection.target_position)
+        best[#best + 1] = end_of(connection)
       end
     elseif #joined == 1 and #open > 0 then
       -- The last pipe of a line: straight on from the pipe it is joined to.
@@ -298,10 +307,10 @@ local function pipe_network(start)
           straight = connection
         end
       end
-      middle[#middle + 1] = tile_of((straight or open[1]).target_position)
+      middle[#middle + 1] = end_of(straight or open[1])
     else
       for _, connection in ipairs(open) do
-        rest[#rest + 1] = tile_of(connection.target_position)
+        rest[#rest + 1] = end_of(connection)
       end
     end
   end
@@ -333,7 +342,7 @@ local function wire_fluids(surface, force, machines, report)
             or (kind == "output" and connection.flow_direction ~= "input")
           local target = connection.target
           if fits and not (target and target.valid) then
-            if place_infinity_pipe(surface, force, tile_of(connection.target_position), fluid, kind, report) then
+            if place_infinity_pipe(surface, force, end_of(connection), fluid, kind, report) then
               break
             end
             report.skipped[#report.skipped + 1] = "no room for the " .. fluid .. " connection of " .. machine.name

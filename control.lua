@@ -176,11 +176,46 @@ end)
 script.on_event("lb-open-object", function(event)
   local player = game.get_player(event.player_index)
   local selected = player and player.selected
-  if selected and selected.valid and (selected.name == supply.NAME or selected.name == supply.PIPE) then
+  if selected and selected.valid and (selected.name == supply.NAME or supply.is_pipe(selected.name)) then
     -- Opened on the next tick: the game's own handling of the same key would close it again at once.
     storage.lb.object_request = storage.lb.object_request or {}
     storage.lb.object_request[event.player_index] = { entity = selected, tick = event.tick }
   end
+end)
+
+-- In the editing area a building under the cursor is taken away at once by the right mouse button, with nothing to hold
+-- down; what is mined is not kept, since editing has unlimited items.
+script.on_event("lb-quick-mine", function(event)
+  local player = game.get_player(event.player_index)
+  if not (player and player.valid and lab.open_for(player) and player.surface.name == lab.surface_name()) then
+    return
+  end
+  local selected = player.selected
+  local opened = player.opened
+  if not (selected and selected.valid) or (opened ~= nil and not (opened.object_name == "LuaGuiElement" and opened.name == "lb-banner")) then
+    return
+  end
+  if player.cursor_stack and player.cursor_stack.valid_for_read or player.cursor_ghost or player.cursor_record then
+    return
+  end
+  if selected.type == "entity-ghost" or selected.type == "tile-ghost" then
+    selected.destroy({ raise_destroy = true })
+  elseif selected.minable then
+    selected.mine({ force = true, raise_destroyed = true })
+  end
+end)
+
+-- R over an infinity pipe turns it: the pipe joins front and back only, so it is north to south or east to west.
+script.on_event("lb-rotate-pipe", function(event)
+  local player = game.get_player(event.player_index)
+  local selected = player and player.valid and player.selected
+  if not (selected and selected.valid and supply.is_pipe(selected.name)) then
+    return
+  end
+  if player.cursor_stack and player.cursor_stack.valid_for_read or player.cursor_ghost or player.cursor_record then
+    return
+  end
+  supply.turn_pipe(selected)
 end)
 
 script.on_event("lb-focus-search", function(event)
