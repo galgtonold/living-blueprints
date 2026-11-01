@@ -67,6 +67,7 @@ function lab.commit(player, force_overlaps)
       definition = link.definition,
       position = { x = link.position.x, y = link.position.y },
       rotation = link.rotation,
+      loop = link.loop,
     }
   end
 

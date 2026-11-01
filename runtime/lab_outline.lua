@@ -92,7 +92,7 @@ end
 -- with the name of each, as {name, left, top, right, bottom}.
 local function child_boxes(session)
   local definitions = library.read_all()
-  local boxes = {}
+  local boxes, loops = {}, {}
   local function add(link, saved_id, pending_id)
     local child = definitions[link.definition]
     if not child then
@@ -102,8 +102,25 @@ local function child_boxes(session)
     local left, top, right, bottom = map.box_for(definitions, { definition = link.definition, anchor = anchor,
       rotation = link.rotation or 0 })
     if left then
-      boxes[#boxes + 1] = { name = child.name, left = left - 0.3, top = top - 0.3, right = right + 0.3, bottom = bottom + 0.3,
-        link = saved_id, pending = pending_id }
+      local box = { name = child.name, left = left - 0.3, top = top - 0.3, right = right + 0.3, bottom = bottom + 0.3,
+        link = saved_id, pending = pending_id, members = { { link = saved_id, pending = pending_id } } }
+      local loop = link.loop
+      if loop and loops[loop.id] then
+        -- The copies of one loop are one object: a box around all of them, one header.
+        local group = loops[loop.id]
+        group.left, group.top = math.min(group.left, box.left), math.min(group.top, box.top)
+        group.right, group.bottom = math.max(group.right, box.right), math.max(group.bottom, box.bottom)
+        group.members[#group.members + 1] = { link = saved_id, pending = pending_id }
+        if loop.index < group.first_index then
+          group.first_index, group.link, group.pending = loop.index, saved_id, pending_id
+        end
+        return
+      end
+      if loop then
+        box.first_index, box.looped = loop.index, true
+        loops[loop.id] = box
+      end
+      boxes[#boxes + 1] = box
     end
   end
   local own = definitions[session.definition]
@@ -115,6 +132,11 @@ local function child_boxes(session)
   for _, link in ipairs(session.links or {}) do
     add(link, nil, link.id)
   end
+  for _, box in ipairs(boxes) do
+    if box.looped then
+      box.label = box.name .. " ×" .. #box.members
+    end
+  end
   return boxes
 end
 
@@ -122,7 +144,7 @@ end
 local function children_key(boxes)
   local key = {}
   for _, box in ipairs(boxes) do
-    key[#key + 1] = box.name .. tostring(box.link) .. tostring(box.pending) .. box.left .. ":" .. box.top .. ":" .. box.right .. ":" .. box.bottom
+    key[#key + 1] = (box.label or box.name) .. tostring(box.link) .. tostring(box.pending) .. box.left .. ":" .. box.top .. ":" .. box.right .. ":" .. box.bottom
   end
   return table.concat(key, "|")
 end
@@ -135,7 +157,8 @@ local function draw_children(lab_surface, player, boxes)
       left_top = { x = box.left, y = box.top }, right_bottom = { x = box.right, y = box.bottom },
       surface = lab_surface, players = { player },
     })
-    local shown = #box.name > 28 and (box.name:sub(1, 27) .. "…") or box.name
+    local title = box.label or box.name
+    local shown = #title > 28 and (title:sub(1, 27) .. "…") or title
     local width = math.max(3, #shown * 0.19 + 1)
     objects[#objects + 1] = rendering.draw_rectangle({
       color = { r = 0.05, g = 0.05, b = 0.05, a = 0.7 }, filled = true,
@@ -163,7 +186,36 @@ local function draw_children(lab_surface, player, boxes)
     local list = storage.lb.lab_buttons[player.index] or {}
     storage.lb.lab_buttons[player.index] = list
     list[#list + 1] = { surface_index = lab_surface.index, left = bx, top = box.top - 1 - size / 2, right = bx + size,
-      bottom = box.top - 1 + size / 2, action = "lb-child-detach", tags = { link = box.link, pending = box.pending } }
+      bottom = box.top - 1 + size / 2, action = "lb-child-detach",
+      tags = { link = box.link, pending = box.pending, members = box.looped and box.members or nil } }
+    -- A small arrow on each side repeats the design that way: it asks for the count and the spacing.
+    if box.link or box.pending then
+      local middle_x, middle_y = (box.left + box.right) / 2, (box.top + box.bottom) / 2
+      local arrows = {
+        east = { x = box.right + 1, y = middle_y, dx = 1, dy = 0 }, west = { x = box.left - 1, y = middle_y, dx = -1, dy = 0 },
+        south = { x = middle_x, y = box.bottom + 1, dx = 0, dy = 1 }, north = { x = middle_x, y = box.top - 1, dx = 0, dy = -1 },
+      }
+      -- The header sits on the top left, so the arrow on top goes after its detach button.
+      arrows.north.x = bx + size + 0.8
+      for direction, arrow in pairs(arrows) do
+        local radius = 0.45
+        objects[#objects + 1] = rendering.draw_sprite({
+          sprite = "lb-button-face-dark", target = { x = arrow.x, y = arrow.y },
+          x_scale = 32 / 17 * radius * 2, y_scale = 32 / 17 * radius * 2, surface = lab_surface, players = { player },
+        })
+        -- The triangle points the way the copies will go.
+        local tip = { x = arrow.x + arrow.dx * 0.3, y = arrow.y + arrow.dy * 0.3 }
+        local base_a = { x = arrow.x - arrow.dx * 0.2 - arrow.dy * 0.25, y = arrow.y - arrow.dy * 0.2 + arrow.dx * 0.25 }
+        local base_b = { x = arrow.x - arrow.dx * 0.2 + arrow.dy * 0.25, y = arrow.y - arrow.dy * 0.2 - arrow.dx * 0.25 }
+        objects[#objects + 1] = rendering.draw_polygon({
+          color = { r = 1, g = 1, b = 1 }, vertices = { tip, base_a, base_b },
+          surface = lab_surface, players = { player },
+        })
+        list[#list + 1] = { surface_index = lab_surface.index, left = arrow.x - radius, top = arrow.y - radius,
+          right = arrow.x + radius, bottom = arrow.y + radius, action = "lb-loop-set",
+          tags = { link = box.link, pending = box.pending, direction = direction } }
+      end
+    end
   end
   return objects
 end

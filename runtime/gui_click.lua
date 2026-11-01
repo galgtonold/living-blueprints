@@ -269,10 +269,10 @@ local function on_tree(player, element, tags, name)
 end
 HANDLERS["lb-tree"] = on_tree
 
-local function on_child_repeat(player, element, tags, name)
-  gui.build_repeat(player, tags.definition)
+local function on_loop_set(player, element, tags, name)
+  gui.build_repeat(player, { link = tags.link, pending = tags.pending }, tags.direction)
 end
-HANDLERS["lb-child-repeat"] = on_child_repeat
+HANDLERS["lb-loop-set"] = on_loop_set
 
 local function on_repeat_cancel(player, element, tags, name)
   close_window(player, REPEAT)
@@ -283,15 +283,12 @@ local function on_repeat_apply(player, element, tags, name)
   local frame = player.gui.screen[REPEAT]
   local count = tonumber(text_in(frame, "lb-repeat-count")) or 1
   local gap = tonumber(text_in(frame, "lb-repeat-gap")) or 0
-  local dropdown = frame and find_named(frame, "lb-repeat-direction")[1]
-  local direction = lab.REPEAT_DIRECTIONS[dropdown and dropdown.selected_index or 1]
   destroy(player, REPEAT)
-  local added = lab.repeat_child(player, tags.definition, math.min(count, 500), direction, gap)
-  local wanted = math.max(0, count - 1)
-  if added < wanted then
-    say(player, "msg-repeat-some", added, wanted)
+  local made = lab.set_loop(player, { link = tags.link, pending = tags.pending }, tags.direction, count, gap)
+  if made < math.max(1, count) then
+    say(player, "msg-repeat-some", made, count)
   else
-    say(player, "msg-repeat-done", added)
+    say(player, "msg-repeat-done", made)
   end
   gui.build_banner(player)
 end
@@ -399,7 +396,10 @@ end
 HANDLERS["lb-meta-name-ok"] = on_meta_name_ok
 
 local function on_child_detach(player, element, tags, name)
-  lab.detach_link(player, tags.link, tags.pending)
+  -- A loop is one object: all its copies go together.
+  for _, member in ipairs(tags.members or { { link = tags.link, pending = tags.pending } }) do
+    lab.detach_link(player, member.link, member.pending)
+  end
   gui.build_banner(player)
 end
 HANDLERS["lb-child-detach"] = on_child_detach

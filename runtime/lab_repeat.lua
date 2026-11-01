@@ -7,49 +7,102 @@ local DIRECTIONS = {
 }
 lab.REPEAT_DIRECTIONS = { "east", "south", "west", "north" }
 
--- Repeats a child design: copies of the one lying farthest along the direction, each one further, as many as
--- fit in the editing area. `gap` is the room left between copies, in tiles. Returns how many were added.
-function lab.repeat_child(player, child_id, count, direction, gap)
+-- The link a reference names: a saved child of the open design ({ link = id }) or one waiting to be saved
+-- ({ pending = id }). Returns it with the part of the design it is in.
+local function find_link(open, ref)
+  if ref.pending then
+    for _, candidate in ipairs(open.links or {}) do
+      if candidate.id == ref.pending then
+        return candidate
+      end
+    end
+    return nil
+  end
+  local definition = library.read(open.definition)
+  local link = definition and definition.children[ref.link]
+  if link and not (open.removed and open.removed[ref.link]) then
+    return link
+  end
+  return nil
+end
+
+-- The links of one loop (the copies of a repeated child), saved and waiting ones, as references in order.
+local function loop_members(open, loop_id)
+  local members = {}
+  local definition = library.read(open.definition)
+  for link_id, link in pairs(definition and definition.children or {}) do
+    if link.loop and link.loop.id == loop_id and not (open.removed and open.removed[link_id]) then
+      members[#members + 1] = { ref = { link = link_id }, link = link }
+    end
+  end
+  for _, link in ipairs(open.links or {}) do
+    if link.loop and link.loop.id == loop_id then
+      members[#members + 1] = { ref = { pending = link.id }, link = link }
+    end
+  end
+  table.sort(members, function(a, b)
+    return a.link.loop.index < b.link.loop.index
+  end)
+  return members
+end
+lab.loop_members_of = function(player, loop_id)
+  local open = state_root().open[player.index]
+  return open and loop_members(open, loop_id) or {}
+end
+
+-- The loop a link belongs to, as { id, count, direction, gap }, or nil for a link that stands alone.
+function lab.loop_of(player, ref)
+  local open = state_root().open[player.index]
+  local link = open and find_link(open, ref)
+  return link and link.loop or nil
+end
+
+-- Makes a child design a loop: `count` copies of it in a row, each one further along `direction`, with `gap`
+-- tiles between them. The link the reference names is the first copy; the loop it was already part of is laid
+-- again. The editing area grows with the row. Returns the number of copies, or 0 when nothing could be done.
+function lab.set_loop(player, ref, direction, count, gap)
   local open = state_root().open[player.index]
   local step_direction = DIRECTIONS[direction]
-  if not (open and step_direction) then
+  local base = open and step_direction and find_link(open, ref)
+  if not base then
     return 0
   end
+  local child_id, rotation = base.definition, base.rotation or 0
   local left, top, right, bottom = lab.extent(child_id)
   if not left then
     return 0
   end
-  local definition = library.read(open.definition)
-  local base
-  local function consider(link)
-    if link.definition == child_id then
-      local reach = link.position.x * step_direction.x + link.position.y * step_direction.y
-      if not base or reach > base.reach then
-        base = { position = link.position, rotation = link.rotation or 0, reach = reach }
-      end
+  local loop_id = base.loop and base.loop.id
+  local first = base
+  if loop_id then
+    -- The first copy of the loop is the one the row starts from, whichever copy was named.
+    first = loop_members(open, loop_id)[1].link
+  end
+  local start = { x = first.position.x, y = first.position.y }
+  -- The existing copies go; the row is laid again from the first one's place.
+  local members = loop_id and loop_members(open, loop_id) or { { ref = ref, link = base } }
+  for _, member in ipairs(members) do
+    if member.ref.pending then
+      lab.remove_pending_link(player, member.ref.pending)
+    else
+      lab.remove_saved_link(player, member.ref.link)
     end
   end
-  for link_id, link in pairs(definition.children or {}) do
-    if not (open.removed and open.removed[link_id]) then
-      consider(link)
-    end
+  if not loop_id then
+    storage.lb.loop_counter = (storage.lb.loop_counter or 0) + 1
+    loop_id = "loop" .. storage.lb.loop_counter
   end
-  for _, link in ipairs(open.links or {}) do
-    consider(link)
-  end
-  if not base then
-    return 0
-  end
-  -- The copies are spaced by the extent of the design along the direction, turned like the copy they follow.
+  count = math.max(1, math.min(count, 500))
+  -- The copies are spaced by the extent of the design along the direction, turned like the first copy.
   local corners = {
-    expand.rotate_position({ x = left, y = top }, base.rotation), expand.rotate_position({ x = right, y = bottom }, base.rotation),
+    expand.rotate_position({ x = left, y = top }, rotation), expand.rotate_position({ x = right, y = bottom }, rotation),
   }
   local min_x, max_x = math.min(corners[1].x, corners[2].x), math.max(corners[1].x, corners[2].x)
   local min_y, max_y = math.min(corners[1].y, corners[2].y), math.max(corners[1].y, corners[2].y)
   local pitch = math.ceil(step_direction.x ~= 0 and (max_x - min_x) or (max_y - min_y)) + math.max(0, gap or 0)
   local added = 0
-  for copy = 1, math.max(0, count - 1) do
-    local position = { x = base.position.x + step_direction.x * pitch * copy, y = base.position.y + step_direction.y * pitch * copy }
+  for copy = 0, count - 1 do
+    local position = { x = start.x + step_direction.x * pitch * copy, y = start.y + step_direction.y * pitch * copy }
     -- The editing area grows to the right and down as far as the copies need; to the left and up it reaches as far
     -- as the band around the area (see inside_outline).
     local reach = math.max(position.x + max_x, position.y + max_y)
@@ -61,11 +114,18 @@ function lab.repeat_child(player, child_id, count, direction, gap)
         or not inside_outline({ x = position.x + max_x, y = position.y + max_y }, size_at(open.origin)) then
       break
     end
-    if lab.add_pending_link(player, child_id, position.x, position.y, base.rotation) then
-      lab.draw_child_plan(player, child_id, { x = open.origin.x + position.x, y = open.origin.y + position.y }, base.rotation)
+    if lab.add_pending_link(player, child_id, position.x, position.y, rotation) then
+      local link = open.links[#open.links]
+      link.loop = { id = loop_id, index = copy, count = count, direction = direction, gap = gap or 0 }
+      lab.draw_child_plan(player, child_id, { x = open.origin.x + position.x, y = open.origin.y + position.y }, rotation)
       added = added + 1
     end
   end
+  -- A row that stopped short is one the loop's count does not describe: it says what was laid.
+  for _, member in ipairs(loop_members(open, loop_id)) do
+    member.link.loop.count = added
+  end
+  open.dirty = true
   return added
 end
 

@@ -207,13 +207,32 @@ def main() -> int:
 
         # ---- a sub-design repeated along a direction
         t.check("the player opens the parent to repeat a sub-design", game.call("lab_open_player", parent).get("ok") is True)
-        game.call("gui_click", "lb-child-repeat", {"definition": child})
-        game.call("gui_click", "lb-repeat-apply", {"definition": child})
-        t.check("repeating a sub-design adds the copies as links waiting to be saved",
-                game.call("lab_pending_now")["pending"] == 3, game.call("lab_pending_now"))
+        base = [link for link in game.call("links", parent)["links"] if link["definition"] == child][0]
+        game.call("gui_click", "lb-loop-set", {"link": base["id"], "direction": "east"})
+        game.run("local function find(e) if e.name == 'lb-repeat-count' then return e end for _, c in pairs(e.children) do "
+                 "local f = find(c) if f then return f end end end "
+                 "local f = find(game.players[1].gui.screen['lb-repeat']) f.text = '4'")
+        game.call("gui_click", "lb-repeat-apply", {"link": base["id"], "direction": "east"})
+        t.check("repeating a sub-design lays the copies as one loop waiting to be saved",
+                game.call("lab_pending_now")["pending"] == 4, game.call("lab_pending_now"))
         game.call("lab_commit_player")
-        positions = sorted(link["position"]["x"] for link in game.call("links", parent)["links"] if link["definition"] == child)
-        t.check("the copies follow one another by the width of the design", positions[-4:] == [6.0, 8.0, 10.0, 12.0], positions)
+        looped = sorted((link for link in game.call("links", parent)["links"] if link.get("loop")), key=lambda l: l["loop"]["index"])
+        steps = {round(b["position"]["x"] - a["position"]["x"], 3) for a, b in zip(looped, looped[1:])}
+        t.check("the copies are one loop of four that follow one another by the same step",
+                len(looped) == 4 and len({l["loop"]["id"] for l in looped}) == 1 and len(steps) == 1 and steps != {0.0}, looped)
+        # The loop is changed later: ten copies in all, from the same first copy.
+        game.call("lab_open_player", parent)
+        first = looped[0]
+        game.call("gui_click", "lb-loop-set", {"link": first["id"], "direction": "east"})
+        game.run("local function find(e) if e.name == 'lb-repeat-count' then return e end for _, c in pairs(e.children) do "
+                 "local f = find(c) if f then return f end end end "
+                 "local f = find(game.players[1].gui.screen['lb-repeat']) f.text = '10'")
+        game.call("gui_click", "lb-repeat-apply", {"link": first["id"], "direction": "east"})
+        game.call("lab_commit_player")
+        looped = [link for link in game.call("links", parent)["links"] if link.get("loop")]
+        t.check("a loop's count is changed afterwards, from the same first copy",
+                len(looped) == 10 and min(l["position"]["x"] for l in looped) == first["position"]["x"], len(looped))
+        game.call("gui_click", "lb-discard")
 
         # ---- the input and output setups, and a concrete ghost
         t.check("the player opens the parent for the setups", game.call("lab_open_player", parent).get("ok") is True)

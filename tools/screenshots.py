@@ -131,6 +131,10 @@ def main() -> int:
         game.call("gui_click", "lb-open-def", {"definition": design})
         time.sleep(2)
         mark(game, "09-lab-banner")
+        game.call("picker_open", True)
+        time.sleep(1)
+        mark(game, "09b-picker")
+        game.run("game.players[1].gui.screen['lb-picker'].destroy()")
 
         # 10. Discard, and show the stored design is unchanged. Something is changed first, since an
         # unchanged design is discarded without the question.
@@ -153,6 +157,22 @@ def main() -> int:
         game.call("gui_click", "lb-toggle")
         game.call("gui_tab", 1)
         mark(game, "11-nested-contains")
+
+        # 11b. A sub-design repeated as a loop in the editing area: one header, an arrow on each side.
+        game.call("gui_click", "lb-toggle")
+        game.call("gui_click", "lb-open-def", {"definition": design})
+        link = [l for l in game.call("links", design)["links"] if l["definition"] == "chestcell"][0]
+        game.call("gui_click", "lb-loop-set", {"link": link["id"], "direction": "east"})
+        game.run("local function find(e) if e.name == 'lb-repeat-count' then return e end for _, c in pairs(e.children) do "
+                 "local f = find(c) if f then return f end end end "
+                 "find(game.players[1].gui.screen['lb-repeat']).text = '3'")
+        mark(game, "11b-loop-dialog")
+        game.call("gui_click", "lb-repeat-apply", {"link": link["id"], "direction": "east"})
+        time.sleep(2)
+        mark(game, "11c-loop-in-editor")
+        game.call("gui_click", "lb-discard")
+        game.call("gui_click", "lb-do-discard")
+        game.call("gui_click", "lb-toggle")
 
         # 12. Unlinking: Remove asks first, and the child is taken out only after the player confirms.
         link_id = game.call("links", design)["links"][0]["id"]

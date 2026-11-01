@@ -1,7 +1,7 @@
 local shared = require("runtime.gui_shared")
 local library, dependencies, exchange, gui, open_window, destroy = shared.library, shared.dependencies, shared.exchange, shared.gui, shared.open_window, shared.destroy
 local title_bar, dialog_content, dialog_footer, design_sprite, short, muted = shared.title_bar, shared.dialog_content, shared.dialog_footer, shared.design_sprite, shared.short, shared.muted
-local item_label = shared.item_label
+local item_label, lab = shared.item_label, shared.lab
 
 local EXCHANGE = "lb-exchange-window"
 
@@ -131,9 +131,23 @@ function gui.build_tree(player, definition_id)
 end
 
 -- Repeating a sub-design: how many, which way, and the room between copies.
-function gui.build_repeat(player, definition_id)
+function gui.build_repeat(player, ref, direction)
   destroy(player, REPEAT)
-  local child = library.read(definition_id)
+  local loop = lab.loop_of(player, ref)
+  -- The design the arrow belongs to, read from the link it was drawn for.
+  local open_id = lab.open_for(player)
+  local design = open_id and library.read(open_id)
+  local child_id
+  if ref.pending then
+    for _, pending in ipairs(lab.pending_links(player)) do
+      if pending.id == ref.pending then
+        child_id = pending.definition
+      end
+    end
+  else
+    child_id = design and design.children[ref.link] and design.children[ref.link].definition
+  end
+  local child = child_id and library.read(child_id)
   if not child then
     return
   end
@@ -146,17 +160,17 @@ function gui.build_repeat(player, definition_id)
   grid.style.horizontal_spacing = 12
   grid.style.vertical_spacing = 8
   grid.add({ type = "label", caption = { "lb.repeat-count" } })
-  local count = grid.add({ type = "textfield", name = "lb-repeat-count", text = "4", numeric = true })
+  local count = grid.add({ type = "textfield", name = "lb-repeat-count", text = tostring(loop and loop.count or 2), numeric = true })
   count.style.width = 70
-  grid.add({ type = "label", caption = { "lb.repeat-direction" } })
-  grid.add({ type = "drop-down", name = "lb-repeat-direction", selected_index = 1, items = {
-    { "lb.dir-east" }, { "lb.dir-south" }, { "lb.dir-west" }, { "lb.dir-north" } } })
+  count.focus()
+  count.select_all()
   grid.add({ type = "label", caption = { "lb.repeat-gap" } })
-  local gap = grid.add({ type = "textfield", name = "lb-repeat-gap", text = "0", numeric = true })
+  local gap = grid.add({ type = "textfield", name = "lb-repeat-gap", text = tostring(loop and loop.gap or 0), numeric = true })
   gap.style.width = 70
-  muted(inner.add({ type = "label", caption = { "lb.repeat-hint" } })).style.single_line = false
+  muted(inner.add({ type = "label", caption = { "lb.repeat-hint", { "lb.dir-" .. direction } } })).style.single_line = false
   dialog_footer(frame, { name = "lb-repeat-cancel", caption = { "lb.cancel" } },
-    { name = "lb-repeat-apply", caption = { "lb.repeat-apply" }, tags = { definition = definition_id } })
+    { name = "lb-repeat-apply", caption = { "lb.repeat-apply" },
+      tags = { link = ref.link, pending = ref.pending, direction = direction } })
 end
 
 shared.EXCHANGE = EXCHANGE

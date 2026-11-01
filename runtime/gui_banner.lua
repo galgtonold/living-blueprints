@@ -244,7 +244,6 @@ function gui.build_banner(player)
       line.add({ type = "label", caption = short(child and child.name or "?", 24), tooltip = child and child.name })
       muted(line.add({ type = "label", caption = { "", "×", counts[definition_id] } }))
       line.add({ type = "empty-widget" }).style.horizontally_stretchable = true
-      tool_button(line, "lb-child-repeat", "utility/add", { "lb.repeat-tip" }, { definition = definition_id })
       tool_button(line, "lb-child-edit", "utility/rename_icon", { "lb.edit-design" }, { definition = definition_id })
     end
   end

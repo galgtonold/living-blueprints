@@ -534,7 +534,7 @@ function api.links(definition_id)
   end
   local list = {}
   for link_id, link in pairs(definition.children or {}) do
-    list[#list + 1] = { id = link_id, definition = link.definition, position = link.position }
+    list[#list + 1] = { id = link_id, definition = link.definition, position = link.position, loop = link.loop }
   end
   return json({ name = definition.name, links = list })
 end
