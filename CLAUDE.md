@@ -20,3 +20,4 @@ Full guide: `tools/TESTING.md`. The short version:
 - `runtime/gui.lua` and `runtime/lab.lua` are thin hubs: the code lives in `runtime/gui_*.lua` and `runtime/lab_*.lua`.
   `*_shared.lua` holds what the others use (a top-level local of one module is imported by the later ones through
   `shared`); each module adds its functions to the one `gui` / `lab` table. Add new code to the module for its area.
+- The project is a local Git repository (branch `main`). `.itest/` (test world and the Factorio login), `dist/`, `screenshots/` and copies of the built mod are ignored; never add `.itest/client-data/player-data.json`.
