@@ -25,8 +25,6 @@ function gui.meta_text_changed(player, element)
     gui.picker_changed(player, element)
   elseif element.name == "lb-meta-name" then
     lab.set_meta(player, "name", element.text)
-  elseif element.name == "lb-meta-group" then
-    lab.set_meta(player, "group", element.text)
   elseif element.name == "lb-meta-desc" then
     lab.set_meta(player, "description", element.text)
   elseif element.name == "lb-meta-snap-x" or element.name == "lb-meta-snap-y"
@@ -78,6 +76,10 @@ function gui.meta_icon_changed(player, element)
     end
   end
   lab.set_meta(player, "icons", icons)
+  local preview = frame and find_named(frame, "lb-meta-icon-preview")[1]
+  if preview then
+    gui.fill_icon_preview(preview, icons)
+  end
 end
 
 -- The tool's area becomes a new design and opens in the editor.

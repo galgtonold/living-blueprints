@@ -7,6 +7,7 @@ local entity_caption, say, destroy, find_named, plain, ask = shared.entity_capti
 local EXCHANGE, REPEAT, ghost_in_hand, look_at, text_in = shared.EXCHANGE, shared.REPEAT, shared.ghost_in_hand, shared.look_at, shared.text_in
 local resume_parent, commit_edit, edit_child, resolve_all, say_resolved, stop_tracking = shared.resume_parent, shared.commit_edit, shared.edit_child, shared.resolve_all, shared.say_resolved, shared.stop_tracking
 local open_for_editing, next_design_name = shared.open_for_editing, shared.next_design_name
+local folders, FOLDER = require("runtime.folders"), shared.FOLDER
 
 -- Closes one of the stacked windows. When it was the one Escape would close, Escape goes back to the window
 -- beneath it; a merge window also ends its session.
@@ -268,6 +269,89 @@ local function on_tree(player, element, tags, name)
   gui.build_tree(player, tags.definition)
 end
 HANDLERS["lb-tree"] = on_tree
+
+-- The designs list as a file browser: going into a folder, up, or back to a folder of the trail.
+local function on_folder_go(player, element, tags, name)
+  storage.lb.design_view = storage.lb.design_view or {}
+  storage.lb.design_view[player.index] = storage.lb.design_view[player.index] or {}
+  storage.lb.design_view[player.index].folder = folders.clean(tags.path)
+  gui.build(player)
+end
+HANDLERS["lb-folder-go"] = on_folder_go
+PREFIX_HANDLERS[#PREFIX_HANDLERS + 1] = { "lb-folder-go-", on_folder_go }
+PREFIX_HANDLERS[#PREFIX_HANDLERS + 1] = { "lb-folder-crumb-", on_folder_go }
+
+local function on_folder_remove(player, element, tags, name)
+  folders.remove_empty(tags.path, library.read_all())
+  gui.build(player)
+end
+HANDLERS["lb-folder-remove"] = on_folder_remove
+
+-- The folder window, to put a design of the list (or the design being edited) in a folder.
+local function on_move_def(player, element, tags, name)
+  local definition = library.read(tags.definition)
+  if definition then
+    gui.build_folder_picker(player, { definition = tags.definition }, folders.of(definition))
+  end
+end
+HANDLERS["lb-move-def"] = on_move_def
+
+local function on_group_pick(player, element, tags, name)
+  local meta = lab.meta(player)
+  if meta then
+    gui.build_folder_picker(player, { editor = true }, folders.clean(meta.group))
+  end
+end
+HANDLERS["lb-meta-group-pick"] = on_group_pick
+
+local function folder_pick(player)
+  return storage.lb.folder_pick and storage.lb.folder_pick[player.index]
+end
+
+local function on_fp_go(player, element, tags, name)
+  local pick = folder_pick(player)
+  if pick then
+    gui.build_folder_picker(player, pick.target, tags.path)
+  end
+end
+HANDLERS["lb-fp-up"] = on_fp_go
+PREFIX_HANDLERS[#PREFIX_HANDLERS + 1] = { "lb-fp-go-", on_fp_go }
+PREFIX_HANDLERS[#PREFIX_HANDLERS + 1] = { "lb-fp-crumb-", on_fp_go }
+
+local function on_fp_new(player, element, tags, name)
+  local pick = folder_pick(player)
+  local frame = player.gui.screen[FOLDER]
+  local typed = frame and text_in(frame, "lb-fp-name") or ""
+  local added = folders.clean(typed)
+  if pick and added ~= "" then
+    -- A name may itself be a path ("Iron/Plates"); it is made inside the folder being shown.
+    gui.build_folder_picker(player, pick.target, folders.add(pick.path .. "/" .. added))
+  end
+end
+HANDLERS["lb-fp-new"] = on_fp_new
+
+local function on_fp_cancel(player, element, tags, name)
+  close_window(player, FOLDER)
+end
+HANDLERS["lb-fp-cancel"] = on_fp_cancel
+
+local function on_fp_apply(player, element, tags, name)
+  local pick = folder_pick(player)
+  if not pick then
+    return
+  end
+  if pick.target.editor then
+    lab.set_meta(player, "group", pick.path)
+    gui.build_banner(player)
+  elseif pick.target.definition then
+    library.set_meta(pick.target.definition, { group = pick.path })
+  end
+  close_window(player, FOLDER)
+  if player.gui.screen[FRAME] then
+    gui.build(player)
+  end
+end
+HANDLERS["lb-fp-apply"] = on_fp_apply
 
 local function on_loop_set(player, element, tags, name)
   gui.build_repeat(player, { link = tags.link, pending = tags.pending }, tags.direction)

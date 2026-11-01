@@ -143,6 +143,50 @@ def main() -> int:
         t.check("a search by name finds the design", game.call("gui_state")["open_buttons"] >= 1)
         game.call("design_view", "", "name")
 
+        def cards():
+            return len(game.call("gui_names", "lb-frame", "lb-move-def")["names"])
+
+        # Folders: a design is put in a folder through the folder window, and the list is explored like a file browser.
+        game.call("gui_click", "lb-move-def", {"definition": "gcell"})
+        t.check("the folder window opens for a design",
+                game.run("rcon.print(game.players[1].gui.screen['lb-folder-window'] and 1 or 0)").strip() == "1")
+        game.call("gui_type", "lb-folder-window", "lb-fp-name", "Smelting/Iron")
+        game.call("gui_click", "lb-fp-new")
+        game.call("gui_click", "lb-fp-apply")
+        t.check("the design is in the folder that was made",
+                game.call("definition", "gcell")["group"] == "Smelting/Iron", game.call("definition", "gcell")["group"])
+        game.call("design_view", "", "name")
+        t.check("the list shows the folder, not the design, at the top",
+                cards() == 0 and game.call("gui_names", "lb-frame", "lb-folder-go-")["names"] == ["lb-folder-go-Smelting"],
+                game.call("gui_names", "lb-frame", "lb-folder-go-"))
+        game.call("gui_click", "lb-folder-go-Smelting", {"path": "Smelting"})
+        game.call("gui_click", "lb-folder-go-Iron", {"path": "Smelting/Iron"})
+        t.check("inside the folders the design is listed, with the trail above it",
+                cards() == 1 and len(game.call("gui_names", "lb-frame", "lb-folder-crumb-")["names"]) == 3)
+        game.call("gui_click", "lb-folder-go", {"path": "Smelting"})
+        t.check("up goes back one folder", cards() == 0)
+        game.call("design_view", "gcell", "name")
+        t.check("a search finds the design in any folder", cards() == 1)
+        game.call("design_view", "", "name")
+        game.call("gui_click", "lb-move-def", {"definition": "gcell"})
+        game.call("gui_click", "lb-fp-up", {"path": ""})
+        game.call("gui_click", "lb-fp-apply")
+        t.check("moving to the top folder takes the design out again", game.call("definition", "gcell")["group"] == "")
+        game.call("design_view", "", "name")
+        t.check("and it is back in the top list", cards() == 1)
+
+        # A click on the map is dropped when a click on a window was made in the same tick.
+        raced = game.call("map_click_race", True)
+        t.check("a map click made together with a window click does nothing", raced["pressed"] == 0, raced)
+        raced = game.call("map_click_race", False)
+        t.check("a map click alone is let through", raced["pressed"] == 1, raced)
+
+        # Undoing the placing of a design forgets the placement.
+        undone = game.call("undo_instance", 1)
+        t.check("undoing a placement removes its buildings and forgets it",
+                undone.get("undone", 0) > 0 and undone["tracked"] is False
+                and not [i for i in game.call("instances") if i["definition"] == "gcell"], undone)
+
         state = game.call("gui_click", "lb-close")
         t.check("close button hides the frame", state["frame"] is False, state)
     finally:

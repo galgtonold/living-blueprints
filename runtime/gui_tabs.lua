@@ -3,6 +3,7 @@ local instances, library, lab, map, sync, production = shared.instances, shared.
 local exchange, gui, counted, delete_blocker, FRAME, PANEL = shared.exchange, shared.gui, shared.counted, shared.delete_blocker, shared.FRAME, shared.PANEL
 local ICON, entity_caption, tool_button, decision_row, sorted_definitions, placed_count = shared.ICON, shared.entity_caption, shared.tool_button, shared.decision_row, shared.sorted_definitions, shared.placed_count
 local placed_inside, conflict_count = shared.placed_inside, shared.conflict_count
+local folders = require("runtime.folders")
 
 -- Tab: designs. Each design is a card with its name, its status, and what it contains.
 
@@ -91,33 +92,48 @@ local function designs_tab(content, player)
     empty.style.single_line = false
     empty.style.maximal_width = 560
   end
-  local last_group = nil
-  local shown_groups = {}
-  for _, entry in ipairs(list) do
-    local id, definition = entry.id, entry.definition
-    -- A heading where a group of designs starts.
-    -- A group "Smelting/Iron" is a heading "Smelting" with a heading "Iron" under it, like books inside a book.
-    local group = definition.group or ""
-    if group ~= last_group and (group ~= "" or last_group ~= nil) then
-      if group == "" then
-        scroll.add({ type = "label", caption = { "lb.group-none" }, style = "caption_label" }).style.top_margin = 6
-      else
-        local path, depth = {}, 0
-        for name in group:gmatch("[^/]+") do
-          name = name:match("^%s*(.-)%s*$")
-          path[#path + 1] = name
-          depth = depth + 1
-          local key = table.concat(path, "/")
-          if not shown_groups[key] then
-            shown_groups[key] = true
-            local heading = scroll.add({ type = "label", caption = name, style = "caption_label", tooltip = key })
-            heading.style.top_margin = 6
-            heading.style.left_margin = (depth - 1) * 16
-          end
-        end
+  -- The list is explored like a file browser: the folder being looked at, its sub folders first, then its designs. A
+  -- search looks through every folder at once.
+  local searching = (view.text or "") ~= ""
+  local folder = searching and "" or folders.clean(view.folder)
+  local steps = folders.split(folder)
+  if not searching then
+    local trail = scroll.add({ type = "flow", name = "lb-folder-trail", direction = "horizontal" })
+    trail.style.vertical_align = "center"
+    trail.style.horizontal_spacing = 4
+    local up = trail.add({ type = "sprite-button", name = "lb-folder-go", sprite = "utility/left_arrow",
+      style = "tool_button", tooltip = { "lb.folder-up" }, tags = { path = folders.join(steps, #steps - 1) } })
+    up.enabled = #steps > 0
+    for index = 0, #steps do
+      if index > 0 then
+        muted(trail.add({ type = "label", caption = "›" }))
+      end
+      local crumb = trail.add({ type = "button", name = "lb-folder-crumb-" .. index, caption = index == 0 and { "lb.folder-root" } or steps[index],
+        tags = { path = folders.join(steps, index) }, style = "list_box_item" })
+      crumb.style.minimal_width = 0
+      crumb.style.horizontally_stretchable = false
+      crumb.enabled = index < #steps
+    end
+    for _, child in ipairs(folders.children(folder, definitions)) do
+      local card = list_row(scroll)
+      local line = card.add({ type = "flow", direction = "horizontal" })
+      line.style.vertical_align = "center"
+      line.style.horizontal_spacing = 6
+      line.add({ type = "sprite", sprite = "item/blueprint-book" })
+      local open = line.add({ type = "button", name = "lb-folder-go-" .. child.name, caption = short(child.name),
+        tooltip = child.path, tags = { path = child.path }, style = "list_box_item" })
+      open.style.horizontally_stretchable = true
+      muted(line.add({ type = "label", caption = counted(child.count, "lb.designs-one", "lb.designs-many") }))
+      if child.empty then
+        tool_button(line, "lb-folder-remove", "utility/close", { "lb.folder-remove" }, { path = child.path })
       end
     end
-    last_group = group
+  end
+  for _, entry in ipairs(list) do
+    local id, definition = entry.id, entry.definition
+    if not searching and folders.of(definition) ~= folder then
+      goto next_design
+    end
     local card = list_row(scroll)
 
     local top = card.add({ type = "flow", direction = "horizontal" })
@@ -128,6 +144,9 @@ local function designs_tab(content, player)
     local name_label = top.add({ type = "label", caption = short(definition.name), style = "caption_label",
       tooltip = definition.name })
     local times = placed_count(id)
+    if searching and folders.of(definition) ~= "" then
+      muted(top.add({ type = "label", caption = { "", "(", folders.of(definition), ")" } }))
+    end
     local container = not (times > 0) and placed_inside(id) or nil
     if times > 0 then
       muted(top.add({ type = "label", caption = { "", "×", times }, tooltip = counted(times, "lb.placements-one", "lb.placements-many") }))
@@ -144,6 +163,8 @@ local function designs_tab(content, player)
     top.add({ type = "button", name = "lb-open-def", caption = { "lb.edit-short" },
       tooltip = { "lb.edit-design-tip" }, tags = { definition = id } }).style.minimal_width = 52
     tool_button(top, "lb-give", "item/blueprint", { "lb.get-blueprint" }, { definition = id })
+    local move = tool_button(top, "lb-move-def", "utility/enter", { "lb.move-to-folder" }, { definition = id })
+    move.enabled = not lab.is_open(id)
     -- Opens the Placements tab filtered to this design; a design with no placements has nothing to show.
     if times > 0 then
       tool_button(top, "lb-show-placements", "utility/map",
@@ -221,6 +242,7 @@ local function designs_tab(content, player)
           tags = { parent = id, link = item.id, members = item.looped and item.members or nil } })
       end
     end
+    ::next_design::
   end
 end
 

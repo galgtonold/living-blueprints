@@ -1,4 +1,5 @@
 local shared = require("runtime.gui_shared")
+local folders = require("runtime.folders")
 local library, lab, rates, gui, BANNER, ICON = shared.library, shared.lab, shared.rates, shared.gui, shared.BANNER, shared.ICON
 local open_window, tool_button, destroy, find_named, plain, dialog_footer = shared.open_window, shared.tool_button, shared.destroy, shared.find_named, shared.plain, shared.dialog_footer
 local design_sprite, short, muted, RATE_UNITS = shared.design_sprite, shared.short, shared.muted, shared.RATE_UNITS
@@ -17,6 +18,37 @@ end
 -- Banner for the design open in the lab, with save and cancel. Anchored at the left, just below
 -- the top bar: it must stay clear of the minimap and the top bar's buttons, and a centred
 -- position depends on a resolution Factorio reports differently at each UI scale.
+-- The blueprint's icon as the game draws it: one icon fills the square, two sit side by side, three or four in a grid.
+function gui.fill_icon_preview(frame, icons)
+  frame.clear()
+  local SIZE = 56
+  local list = {}
+  for _, icon in ipairs(icons or {}) do
+    list[#list + 1] = ((icon.type == "virtual" and "virtual-signal") or icon.type or "item") .. "/" .. icon.name
+  end
+  if #list == 0 then
+    list[1] = ICON
+  end
+  local box = frame.add({ type = "flow", name = "lb-meta-icon-box", direction = "vertical" })
+  box.style.vertical_spacing = 0
+  box.style.width, box.style.height = SIZE, SIZE
+  box.style.vertical_align = "center"
+  -- Rows of icons: [1], [1 2], [1 2 / 3], [1 2 / 3 4].
+  local rows = #list == 1 and { { 1 } } or #list == 2 and { { 1, 2 } } or #list == 3 and { { 1, 2 }, { 3 } } or { { 1, 2 }, { 3, 4 } }
+  local cell = #list == 1 and SIZE or SIZE / 2
+  for row_index, row in ipairs(rows) do
+    local line = box.add({ type = "flow", name = "row" .. row_index, direction = "horizontal" })
+    line.style.horizontal_spacing = 0
+    line.style.horizontal_align = "center"
+    line.style.horizontally_stretchable = true
+    for _, index in ipairs(row) do
+      local sprite = line.add({ type = "sprite", name = "icon" .. index, sprite = list[index] })
+      sprite.style.size = cell
+      sprite.style.stretch_image_to_widget_size = true
+    end
+  end
+end
+
 function gui.build_banner(player)
   destroy(player, BANNER)
   local definition_id = lab.open_for(player)
@@ -73,9 +105,11 @@ function gui.build_banner(player)
     local pen = tool_button(name_row, "lb-meta-name-edit", "utility/rename_icon", { "lb.meta-name-edit" })
     pen.style.size = 22
     pen.style.padding = 1
-    -- What is done with the design as a whole sits here, not on its card in the list.
+    -- What is done with the design as a whole sits at the right, set apart from the pen, as the game does.
     local open_id = lab.open_for(player)
     if open_id then
+      local push = name_row.add({ type = "empty-widget", name = "lb-actions-filler" })
+      push.style.horizontally_stretchable = true
       tool_button(name_row, "lb-tree", "item/blueprint-book", { "lb.tree-tip" }, { definition = open_id })
       tool_button(name_row, "lb-duplicate", "utility/copy", { "lb.duplicate" }, { definition = open_id })
       tool_button(name_row, "lb-export", "utility/export", { "lb.export-one" }, { definition = open_id })
@@ -93,12 +127,8 @@ function gui.build_banner(player)
   local icon_row = icon_section.add({ type = "flow", direction = "horizontal" })
   icon_row.style.vertical_align = "center"
   icon_row.style.horizontal_spacing = 8
-  local preview = icon_row.add({ type = "frame", style = "deep_frame_in_shallow_frame" })
-  local first = meta.icons and meta.icons[1]
-  local preview_sprite = preview.add({ type = "sprite", sprite = first and ((first.type == "virtual" and "virtual-signal" or first.type)
-    .. "/" .. first.name) or ICON })
-  preview_sprite.style.size = 56
-  preview_sprite.style.stretch_image_to_widget_size = true
+  local preview = icon_row.add({ type = "frame", name = "lb-meta-icon-preview", style = "deep_frame_in_shallow_frame" })
+  gui.fill_icon_preview(preview, meta.icons)
   local container = icon_row.add({ type = "frame", style = "slot_button_deep_frame" })
   local slots = container.add({ type = "flow", direction = "horizontal" })
   slots.style.horizontal_spacing = 0
@@ -117,7 +147,17 @@ function gui.build_banner(player)
 
   -- Group: designs of one group are listed together.
   local group_section = section(scroll, { "lb.group-label" })
-  group_section.add({ type = "textfield", name = "lb-meta-group", text = meta.group or "", tooltip = { "lb.group-hint" } }).style.horizontally_stretchable = true
+  local group_row = group_section.add({ type = "flow", direction = "horizontal" })
+  group_row.style.vertical_align = "center"
+  group_row.style.horizontal_spacing = 6
+  local folder_path = folders.clean(meta.group)
+  local folder_label = group_row.add({ type = "label", name = "lb-meta-group-label",
+    caption = folder_path ~= "" and folder_path or { "lb.group-none" }, tooltip = { "lb.group-hint" } })
+  folder_label.style.horizontally_stretchable = true
+  if folder_path == "" then
+    folder_label.style.font_color = { r = 0.7, g = 0.7, b = 0.7 }
+  end
+  group_row.add({ type = "button", name = "lb-meta-group-pick", caption = { "lb.folder-choose" } })
 
   -- Description
   local description_section = section(scroll, { "lb.meta-description" })

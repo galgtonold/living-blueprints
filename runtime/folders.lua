@@ -1,0 +1,98 @@
+-- The folders designs are kept in. A design's group is its folder path ("Smelting/Iron"); a folder exists as long as a
+-- design is in it or below it, or it was made on its own (those are remembered in storage.lb.folders).
+local folders = {}
+
+-- "Smelting / Iron/" -> { "Smelting", "Iron" }
+function folders.split(path)
+  local parts = {}
+  for name in (path or ""):gmatch("[^/]+") do
+    name = name:match("^%s*(.-)%s*$")
+    if name ~= "" then
+      parts[#parts + 1] = name
+    end
+  end
+  return parts
+end
+
+function folders.join(parts, count)
+  return table.concat(parts, "/", 1, count or #parts)
+end
+
+function folders.clean(path)
+  return folders.join(folders.split(path))
+end
+
+-- The folder of a design, written the one way.
+function folders.of(definition)
+  return folders.clean(definition and definition.group)
+end
+
+local function remembered()
+  storage.lb.folders = storage.lb.folders or {}
+  return storage.lb.folders
+end
+
+-- Makes a folder that holds nothing yet.
+function folders.add(path)
+  path = folders.clean(path)
+  if path ~= "" then
+    remembered()[path] = true
+  end
+  return path
+end
+
+-- The folders directly inside `path`, by name: { name, path, count (designs in it and below it), empty }.
+function folders.children(path, definitions)
+  path = folders.clean(path)
+  local depth = #folders.split(path)
+  local found, order = {}, {}
+  local function note(full, counts)
+    local parts = folders.split(full)
+    if #parts <= depth or folders.join(parts, depth) ~= path then
+      return
+    end
+    local child = folders.join(parts, depth + 1)
+    local entry = found[child]
+    if not entry then
+      entry = { name = parts[depth + 1], path = child, count = 0 }
+      found[child] = entry
+      order[#order + 1] = entry
+    end
+    if counts then
+      entry.count = entry.count + 1
+    end
+  end
+  for _, definition in pairs(definitions) do
+    note(folders.of(definition), true)
+  end
+  for full in pairs(remembered()) do
+    note(full, false)
+  end
+  table.sort(order, function(a, b)
+    return a.name:lower() < b.name:lower()
+  end)
+  for _, entry in ipairs(order) do
+    entry.empty = entry.count == 0
+  end
+  return order
+end
+
+-- Takes away a remembered folder (and the remembered ones below it) that holds no design.
+function folders.remove_empty(path, definitions)
+  path = folders.clean(path)
+  local prefix = path .. "/"
+  for _, definition in pairs(definitions) do
+    local own = folders.of(definition)
+    if own == path or own:sub(1, #prefix) == prefix then
+      return false
+    end
+  end
+  for full in pairs(remembered()) do
+    if full == path or full:sub(1, #prefix) == prefix then
+      remembered()[full] = nil
+    end
+  end
+  return true
+end
+
+return folders

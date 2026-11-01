@@ -2,6 +2,7 @@ local shared = require("runtime.gui_shared")
 local library, dependencies, exchange, gui, open_window, destroy = shared.library, shared.dependencies, shared.exchange, shared.gui, shared.open_window, shared.destroy
 local title_bar, dialog_content, dialog_footer, design_sprite, short, muted = shared.title_bar, shared.dialog_content, shared.dialog_footer, shared.design_sprite, shared.short, shared.muted
 local item_label, lab = shared.item_label, shared.lab
+local folders = require("runtime.folders")
 
 local EXCHANGE = "lb-exchange-window"
 
@@ -176,5 +177,66 @@ function gui.build_repeat(player, ref, direction)
       tags = { link = ref.link, pending = ref.pending, direction = direction } })
 end
 
+local FOLDER = "lb-folder-window"
+
+-- Where a design is put: the folders as in the designs list, with a way to make a new one. `target` is
+-- { definition = id } (a design of the list) or { editor = true } (the design being edited); `path` is the folder shown.
+function gui.build_folder_picker(player, target, path)
+  destroy(player, FOLDER)
+  storage.lb.folder_pick = storage.lb.folder_pick or {}
+  path = folders.clean(path)
+  storage.lb.folder_pick[player.index] = { target = target, path = path }
+  local frame = player.gui.screen.add({ type = "frame", name = FOLDER, direction = "vertical" })
+  frame.auto_center = true
+  title_bar(frame, { "lb.folder-title" })
+  open_window(player, frame)
+  local inner = dialog_content(frame)
+  inner.style.minimal_width = 360
+  local steps = folders.split(path)
+  local trail = inner.add({ type = "flow", direction = "horizontal" })
+  trail.style.vertical_align = "center"
+  trail.style.horizontal_spacing = 4
+  local up = trail.add({ type = "sprite-button", name = "lb-fp-up", sprite = "utility/left_arrow", style = "tool_button",
+    tooltip = { "lb.folder-up" }, tags = { path = folders.join(steps, #steps - 1) } })
+  up.enabled = #steps > 0
+  for index = 0, #steps do
+    if index > 0 then
+      muted(trail.add({ type = "label", caption = "›" }))
+    end
+    local crumb = trail.add({ type = "button", name = "lb-fp-crumb-" .. index, caption = index == 0 and { "lb.folder-root" } or steps[index],
+      tags = { path = folders.join(steps, index) }, style = "list_box_item" })
+    crumb.style.minimal_width = 0
+    crumb.style.horizontally_stretchable = false
+    crumb.enabled = index < #steps
+  end
+  local list = inner.add({ type = "frame", style = "deep_frame_in_shallow_frame", direction = "vertical" })
+  local scroll = list.add({ type = "scroll-pane", style = "naked_scroll_pane", horizontal_scroll_policy = "never" })
+  scroll.style.minimal_height = 120
+  scroll.style.maximal_height = 280
+  scroll.style.horizontally_stretchable = true
+  local children = folders.children(path, library.read_all())
+  if #children == 0 then
+    muted(scroll.add({ type = "label", caption = { "lb.folder-none-inside" } })).style.margin = 8
+  end
+  for _, child in ipairs(children) do
+    local row = scroll.add({ type = "flow", direction = "horizontal" })
+    row.style.vertical_align = "center"
+    row.style.horizontal_spacing = 6
+    row.style.left_margin = 6
+    row.add({ type = "sprite", sprite = "item/blueprint-book" })
+    local open = row.add({ type = "button", name = "lb-fp-go-" .. child.name, caption = short(child.name, 34),
+      tags = { path = child.path }, style = "list_box_item" })
+    open.style.horizontally_stretchable = true
+  end
+  local create = inner.add({ type = "flow", direction = "horizontal" })
+  create.style.vertical_align = "center"
+  local name = create.add({ type = "textfield", name = "lb-fp-name", tooltip = { "lb.folder-new-hint" } })
+  name.style.horizontally_stretchable = true
+  create.add({ type = "button", name = "lb-fp-new", caption = { "lb.folder-new" } })
+  dialog_footer(frame, { name = "lb-fp-cancel", caption = { "lb.cancel" } },
+    { name = "lb-fp-apply", caption = { "lb.folder-move-here" } })
+end
+
+shared.FOLDER = FOLDER
 shared.EXCHANGE = EXCHANGE
 shared.REPEAT = REPEAT

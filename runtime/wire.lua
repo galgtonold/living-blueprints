@@ -503,28 +503,65 @@ function wire.run(player)
     for line, throughput in pairs(feed.lines) do
       left[#left + 1] = { line = line, left = throughput }
     end
+    local function carried(line)
+      local count = 0
+      for _ in pairs(line.items) do
+        count = count + 1
+      end
+      return count
+    end
+    local function by_room(a, b)
+      if a.left ~= b.left then
+        return a.left > b.left
+      end
+      return a.line.belts[1].unit_number < b.line.belts[1].unit_number
+    end
+    -- First every item gets one belt, so each belt brings something different (a belt carries two items at most);
+    -- only what that belt's inserters cannot bring is then spread over belts that have room for it.
+    local remaining = {}
     for _, item in ipairs(wanted) do
-      table.sort(left, function(a, b)
-        if a.left ~= b.left then
-          return a.left > b.left
-        end
-        return a.line.belts[1].unit_number < b.line.belts[1].unit_number
-      end)
-      local remaining = item.rate
+      table.sort(left, by_room)
+      local pick
       for _, slot in ipairs(left) do
-        local share = math.min(remaining, math.max(slot.left, 0))
-        if share > 0 or slot == left[1] then
-          slot.line.items[item.name] = (slot.line.items[item.name] or 0) + share
-          slot.left = slot.left - share
-          remaining = remaining - share
-        end
-        if remaining <= 1e-9 then
+        if slot.line.items[item.name] then
+          pick = slot
           break
         end
       end
-      if remaining > 1e-6 then
-        report.skipped[#report.skipped + 1] = string.format("the inserters of %s bring %s too slowly: %.2f a second "
-          .. "wanted, %.2f short", target.name, item.name, item.rate, remaining)
+      if not pick then
+        for _, slot in ipairs(left) do
+          if carried(slot.line) < 2 then
+            pick = slot
+            break
+          end
+        end
+      end
+      pick = pick or left[1]
+      local share = math.min(item.rate, math.max(pick.left, 0))
+      pick.line.items[item.name] = (pick.line.items[item.name] or 0) + share
+      pick.left = pick.left - share
+      remaining[item.name] = item.rate - share
+    end
+    for _, item in ipairs(wanted) do
+      local rest = remaining[item.name]
+      if rest > 1e-6 then
+        table.sort(left, by_room)
+        for _, slot in ipairs(left) do
+          local fits = slot.line.items[item.name] or carried(slot.line) < 2
+          local share = math.min(rest, math.max(slot.left, 0))
+          if fits and share > 0 then
+            slot.line.items[item.name] = (slot.line.items[item.name] or 0) + share
+            slot.left = slot.left - share
+            rest = rest - share
+          end
+          if rest <= 1e-9 then
+            break
+          end
+        end
+        if rest > 1e-6 then
+          report.skipped[#report.skipped + 1] = string.format("the inserters of %s bring %s too slowly: %.2f a second "
+            .. "wanted, %.2f short", target.name, item.name, item.rate, rest)
+        end
       end
     end
   end

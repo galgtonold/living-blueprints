@@ -30,6 +30,19 @@ def main() -> int:
 
         # ---- item plans in the editing area
         t.check("the player opens the design", game.call("lab_open_player", parent).get("ok") is True)
+        game.call("rebuild_banner")
+        picked = game.call("icon_pick", 1, "iron-plate")
+        t.check("the icon preview shows the chosen icon, and the action buttons sit apart from the pen",
+                picked.get("icons") == 1 and picked.get("pushed") is True, picked)
+        game.call("icon_pick", 2, "copper-plate")
+        game.call("icon_pick", 3, "iron-gear-wheel")
+        picked = game.call("icon_pick", 4, "electronic-circuit")
+        t.check("four chosen icons are four icons in the preview", picked.get("icons") == 4, picked)
+        game.call("icon_pick", 4, None)
+        game.call("icon_pick", 3, None)
+        picked = game.call("icon_pick", 2, None)
+        t.check("clearing icons leaves the plain blueprint", picked.get("icons") == 1, picked)
+        game.call("lab_meta", None, None, "")
         origin = game.call("lab_origin", parent)
         spot = "{x=%s, y=%s}" % (origin["x"] + 30.5, origin["y"] + 30.5)
         game.run("local s = game.surfaces['linked-blueprints-lab'] local f = game.players[1].force "
@@ -198,10 +211,27 @@ def main() -> int:
         fed = game.call("wire_run")
         north = supplies(cx - 3, cy - 2)
         south = supplies(cx - 3, cy + 3)
-        # Cable is wanted faster (4.5 a second) than the fast inserter brings (2.3): the rest goes on the other belt too.
-        t.check("what one inserter cannot bring goes on the second belt as well, and the shortfall is told",
-                north == "L:copper-cable R:iron-plate" and south == "L:copper-cable R:copper-cable"
+        # Cable is wanted faster (4.5 a second) than the fast inserter brings (2.3): it gets the faster belt, the iron
+        # the other, so each belt brings something different; what the inserters cannot bring is told.
+        t.check("each belt brings its own item and the shortfall is told",
+                north == "L:copper-cable R:copper-cable" and south == "L:iron-plate R:iron-plate"
                 and any("too slowly" in reason for reason in fed["skipped"]), (north, south, fed["skipped"]))
+        # Three ingredients over two belts: every ingredient is on one of them, and a belt never repeats the item of the
+        # other while an ingredient has no belt.
+        dx, dy = ox - 35, oy + 45
+        game.run("local s = game.surfaces['linked-blueprints-lab'] local f = game.players[1].force local d = defines.direction "
+                 "local m = s.create_entity{name='assembling-machine-2', position={x=%s, y=%s}, force=f} m.set_recipe('chemical-science-pack') "
+                 "for i = 0, 7 do s.create_entity{name='transport-belt', position={x=%s + i, y=%s}, direction=d.east, force=f} "
+                 "s.create_entity{name='transport-belt', position={x=%s + i, y=%s}, direction=d.east, force=f} end "
+                 "s.create_entity{name='inserter', position={x=%s, y=%s}, direction=d.north, force=f} "
+                 "s.create_entity{name='inserter', position={x=%s, y=%s}, direction=d.south, force=f}"
+                 % (dx + 0.5, dy + 0.5, dx - 3.5, dy - 2.5, dx - 3.5, dy + 3.5, dx + 0.5, dy - 1.5, dx + 0.5, dy + 2.5))
+        game.call("wire_run")
+        first = supplies(dx - 3, dy - 2)
+        second = supplies(dx - 3, dy + 3)
+        wanted = {"engine-unit", "advanced-circuit", "sulfur"}
+        t.check("three ingredients over two belts: each is on a belt",
+                all(item in first + second for item in wanted), (first, second))
         # A machine with fluid ingredients gets an infinity pipe for each fluid it takes in.
         game.run("local s = game.surfaces['linked-blueprints-lab'] local m = s.create_entity{name='chemical-plant', "
                  "position={x=%s, y=%s}, force=game.players[1].force} m.set_recipe('sulfur')" % (ox + 30.5, oy + 30.5))

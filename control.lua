@@ -1,6 +1,7 @@
 -- Entry point: wires Factorio events and console commands to the mod modules.
 local instances = require("runtime.instances")
 local sync = require("runtime.sync")
+local undo = require("runtime.undo")
 local library = require("runtime.library")
 local map = require("runtime.map")
 local console = require("runtime.commands")
@@ -145,6 +146,7 @@ end)
 script.on_event(defines.events.on_gui_click, function(event)
   local player = game.get_player(event.player_index)
   if player and event.element and event.element.valid then
+    map_actions.note_gui_click(event.player_index, event.tick)
     gui.click(player, event.element)
   end
 end)
@@ -152,7 +154,7 @@ end)
 script.on_event("lb-map-click", function(event)
   local player = game.get_player(event.player_index)
   if player and player.valid then
-    map_actions.click(player, event.cursor_position, gui.click)
+    map_actions.queue(player, event.cursor_position, event.tick)
   end
 end)
 
@@ -565,6 +567,11 @@ for _, removed in ipairs({ defines.events.on_player_mined_entity, defines.events
   end)
 end
 
+-- Undoing the placing of a design (Ctrl+Z) forgets the placement and its map box (see runtime/undo.lua).
+script.on_event(defines.events.on_undo_applied, function(event)
+  undo.apply(event.actions)
+end)
+
 -- A turn, a flip or pasted settings change a building without building or removing it; the placement it
 -- belongs to is checked soon after, like for a build.
 for _, event_name in ipairs({ "on_player_rotated_entity", "on_player_flipped_entity", "on_entity_settings_pasted" }) do
@@ -641,6 +648,7 @@ end)
 -- The supplies of the editing area put their items on the belts in front of them.
 script.on_nth_tick(2, function(event)
   supply.tick(event.tick)
+  map_actions.flush(event.tick, gui.click)
   local requests = storage.lb and storage.lb.object_request
   if requests and next(requests) then
     for player_index, request in pairs(requests) do

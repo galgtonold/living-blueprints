@@ -22,6 +22,7 @@ local console = require("runtime.commands")
 local gui = require("runtime.gui")
 local nesting = require("runtime.nesting")
 local tool = require("runtime.tool")
+local undo = require("runtime.undo")
 
 local api = {}
 
@@ -62,7 +63,7 @@ function api.definition(definition_id)
     elements[#elements + 1] = element_summary(element_id, element_state)
   end
   return json({ id = definition.id, version = definition.version, elements = elements, wires = #(definition.wires or {}),
-    trains = #(definition.trains or {}) })
+    group = definition.group or "", trains = #(definition.trains or {}) })
 end
 
 -- Registers an instance at an anchor, as if the player had placed it.
@@ -1127,6 +1128,70 @@ function api.design_view(text, sort)
   return api.gui_state()
 end
 
+local function shared_find(element, name)
+  for _, child in pairs(element.children) do
+    if child.name == name then
+      return child
+    end
+    local deeper = shared_find(child, name)
+    if deeper then
+      return deeper
+    end
+  end
+end
+
+-- The names of the elements of a window that start with a prefix.
+function api.gui_names(window, prefix)
+  local found = {}
+  local function walk(element)
+    for _, child in pairs(element.children) do
+      if child.name and child.name:sub(1, #prefix) == prefix then
+        found[#found + 1] = child.name
+      end
+      walk(child)
+    end
+  end
+  local frame = game.players[1].gui.screen[window]
+  if frame then
+    walk(frame)
+  end
+  table.sort(found)
+  return json({ names = found })
+end
+
+-- Types into a text field of a window, as the player does (without confirming).
+function api.gui_type(window, field, text)
+  local frame = game.players[1].gui.screen[window]
+  local box = frame and shared_find(frame, field)
+  if box then
+    box.text = text
+  end
+  return json({ typed = box ~= nil })
+end
+
+-- What the undo of a placement does: its buildings go, and the game says so with the undo event.
+function api.undo_instance(instance_id)
+  local instance = instances.get(instance_id)
+  local surface = instance and game.surfaces[instance.surface_index]
+  if not surface then
+    return json({ error = "unknown instance" })
+  end
+  local actions = {}
+  for _, state in pairs(instance.base) do
+    if state.name and state.position then
+      for _, found in pairs(surface.find_entities_filtered({ position = state.position, radius = 0.6 })) do
+        if found.name == state.name or (found.type == "entity-ghost" and found.ghost_name == state.name) then
+          actions[#actions + 1] = { type = "built-entity", surface_index = surface.index,
+            target = { name = state.name, position = { x = state.position.x, y = state.position.y } } }
+          found.destroy()
+        end
+      end
+    end
+  end
+  undo.apply(actions)
+  return json({ undone = #actions, tracked = instances.get(instance_id) ~= nil })
+end
+
 function api.duplicate(definition_id)
   local id = library.duplicate(definition_id)
   return json({ id = id, name = id and library.read(id).name })
@@ -1160,6 +1225,46 @@ function api.map_click(x, y)
   local pressed = map_actions.click(player, { x = x, y = y }, gui.click)
   return json({ hit = button ~= nil, action = button and button.action, pressed = pressed,
     count = #(storage.lb.map_buttons and storage.lb.map_buttons[1] or {}) })
+end
+
+-- Chooses an icon in a slot of the editing panel, as the player does; says how many icons the preview draws and
+-- whether the editor's action buttons sit at the right of the pen.
+function api.icon_pick(slot, name)
+  local player = game.players[1]
+  local frame = player.gui.screen["lb-banner"]
+  local button = frame and shared_find(frame, "lb-meta-icon-" .. slot)
+  if not button then
+    return json({ error = "no panel" })
+  end
+  button.elem_value = name and { type = "item", name = name } or nil
+  gui.meta_icon_changed(player, button)
+  local preview = shared_find(frame, "lb-meta-icon-preview")
+  local count = 0
+  for _, child in pairs(preview["lb-meta-icon-box"].children) do
+    count = count + #child.children
+  end
+  local filler = shared_find(frame, "lb-actions-filler")
+  return json({ icons = count, pushed = filler ~= nil and filler.parent.children[1].type == "label" })
+end
+
+-- A click on the map queued as the input event does, with or without a click on a window in the same tick; counts the
+-- clicks that reached the buttons (the stand-in press counts them).
+function api.map_click_race(with_window_click)
+  local player = game.players[1]
+  storage.lb.map_clicks = nil
+  storage.lb.gui_click_tick = nil
+  if with_window_click then
+    map_actions.note_gui_click(player.index, game.tick)
+  end
+  map_actions.queue(player, { x = 0, y = 0 }, game.tick)
+  local pressed = 0
+  local original = map_actions.click
+  map_actions.click = function()
+    pressed = pressed + 1
+  end
+  map_actions.flush(game.tick + 1, nil)
+  map_actions.click = original
+  return json({ pressed = pressed })
 end
 
 -- The first button drawn on the map for the joined player, as its centre.

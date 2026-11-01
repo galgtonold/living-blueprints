@@ -49,6 +49,40 @@ function map_actions.click(player, position, press)
   return true
 end
 
+-- A click on a dialog's button can raise the map's click as well, in either order, and a dialog that the click closes
+-- would no longer be open when the map's click is looked at. So the map's click waits a moment, and is dropped when a
+-- click on a window was made in the same tick.
+function map_actions.note_gui_click(player_index, tick)
+  storage.lb.gui_click_tick = storage.lb.gui_click_tick or {}
+  storage.lb.gui_click_tick[player_index] = tick
+end
+
+function map_actions.queue(player, position, tick)
+  if not position then
+    return
+  end
+  -- What is under the cursor now is what the click is for; it is looked at with the click's own position later.
+  local blocked = player.selected ~= nil and player.selected.valid
+  storage.lb.map_clicks = storage.lb.map_clicks or {}
+  table.insert(storage.lb.map_clicks, { player_index = player.index, position = { x = position.x, y = position.y },
+    tick = tick, blocked = blocked })
+end
+
+function map_actions.flush(tick, press)
+  local queue = storage.lb.map_clicks
+  if not queue or #queue == 0 then
+    return
+  end
+  storage.lb.map_clicks = {}
+  for _, entry in ipairs(queue) do
+    local player = game.get_player(entry.player_index)
+    local clicked = storage.lb.gui_click_tick and storage.lb.gui_click_tick[entry.player_index]
+    if player and player.valid and not entry.blocked and not (clicked and clicked >= entry.tick) then
+      map_actions.click(player, entry.position, press)
+    end
+  end
+end
+
 -- Removes the floating panel an earlier version left on screen, and redraws the boxes when a
 -- player enters or leaves the map, since the buttons are drawn only while it is open.
 function map_actions.refresh()

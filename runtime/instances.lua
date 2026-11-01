@@ -82,6 +82,12 @@ function instances.remove(instance_id)
   registry()[instance_id] = nil
 end
 
+-- Forgets a placement without remembering it as detached: its buildings are gone (undone), so the same design can be
+-- placed in the same spot again and tracked as new.
+function instances.discard(instance_id)
+  registry()[instance_id] = nil
+end
+
 function instances.is_detached(definition_id, surface_index, anchor, rotation)
   local detached = storage.lb.detached or {}
   return detached[placement_key(definition_id, surface_index, anchor, rotation)] == true
