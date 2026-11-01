@@ -328,6 +328,20 @@ def main() -> int:
         game.call("gui_click", "lb-discard")
         game.call("gui_click", "lb-do-discard")
 
+        # ---- sharing: a design with its loops, test parts and group, exported with what it contains and imported again
+        game.call("lab_open_player", parent)
+        origin = game.call("lab_origin", parent)
+        game.call("supply_place", "linked-blueprints-lab", origin["x"] + 120.5, origin["y"] + 120.5, 4,
+                  [{"name": "iron-plate"}], [{"name": "copper-plate"}])
+        game.call("lab_set_group", "Smelting/Iron")
+        game.call("lab_commit_player")
+        shared = game.call("exchange_roundtrip", parent)
+        mine = [d for d in shared["after"] if d.get("group") == "Smelting/Iron"]
+        t.check("a design with its group comes back from its blueprint string in the same group", len(mine) == 1, shared)
+        t.check("and with the designs it contains, loops included", mine and any(x.endswith("#10") for x in mine[0]["inside"]), shared)
+        t.check("and its test parts", mine and mine[0]["tests"] >= 1, shared)
+        t.check("and the designs inside it come back too", len(shared["after"]) == len(shared["before"]), shared)
+
         # ---- the input and output setups, and a concrete ghost
         t.check("the player opens the parent for the setups", game.call("lab_open_player", parent).get("ok") is True)
         origin = game.call("lab_origin", parent)
@@ -426,11 +440,10 @@ def main() -> int:
 
         # ---- designs go out as blueprint strings and come back in; a copy of a design is a design
         exported = game.call("exchange", [parent])
-        t.check("a design exported as a string is imported as a design with the same parts",
-                len(exported["designs"]) == 1 and exported["designs"][0]["parts"] == ["inserter", "transport-belt", "transport-belt"]
-                or len(exported["designs"]) == 1 and len(exported["designs"][0]["parts"]) >= 3, exported)
+        t.check("a design exported as a string is imported as a design with the same parts, and the designs inside it",
+                any("inserter" in d["parts"] for d in exported["designs"]) and len(exported["designs"]) >= 2, exported)
         both = game.call("exchange", [parent, child])
-        t.check("a book of two designs is imported as two designs", len(both["designs"]) == 2, both)
+        t.check("a book of designs comes back as the designs and what they contain", len(both["designs"]) >= 2, both)
         refused = game.call("import_text", "this is not a blueprint string")
         t.check("a string that is not a blueprint is refused", refused["created"] == 0 and refused["reason"] == "msg-import-invalid", refused)
         copy = game.call("duplicate", parent)

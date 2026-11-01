@@ -117,7 +117,7 @@ function gui.build_banner(player)
 
   -- Group: designs of one group are listed together.
   local group_section = section(scroll, { "lb.group-label" })
-  group_section.add({ type = "textfield", name = "lb-meta-group", text = meta.group or "" }).style.horizontally_stretchable = true
+  group_section.add({ type = "textfield", name = "lb-meta-group", text = meta.group or "", tooltip = { "lb.group-hint" } }).style.horizontally_stretchable = true
 
   -- Description
   local description_section = section(scroll, { "lb.meta-description" })

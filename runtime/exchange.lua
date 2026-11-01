@@ -9,9 +9,36 @@ local state = require("runtime.state")
 
 local exchange = {}
 
-local function sorted_ids(ids)
-  local list = {}
+-- A stable name for a design that survives sharing: the same design exported from two games has the same uuid, so
+-- designs that contain it are linked to it again when imported.
+function exchange.uuid_of(id)
+  local definition = library.read(id)
+  if definition and not definition.uuid then
+    local seed = game.surfaces.nauvis and game.surfaces.nauvis.map_gen_settings.seed or 0
+    definition.uuid = string.format("%x-%x-%x-%x", seed, game.tick, math.random(0, 2147483647), math.random(0, 2147483647))
+    library.write(definition)
+  end
+  return library.read(id).uuid
+end
+
+-- The designs asked for and every design inside them, in the order of their names.
+local function with_children(ids)
+  local definitions = library.read_all()
+  local wanted, order = {}, {}
+  local function add(id)
+    if definitions[id] and not wanted[id] then
+      wanted[id] = true
+      order[#order + 1] = id
+      for _, link in pairs(definitions[id].children or {}) do
+        add(link.definition)
+      end
+    end
+  end
   for _, id in ipairs(ids) do
+    add(id)
+  end
+  local list = {}
+  for _, id in ipairs(order) do
     if library.stack(id) and library.stack(id).valid_for_read and library.stack(id).is_blueprint_setup() then
       list[#list + 1] = id
     end
@@ -22,46 +49,128 @@ local function sorted_ids(ids)
   return list
 end
 
--- Puts a book with the designs' blueprints into a stack. Returns the number of blueprints in it.
-local function fill_book(book, ids)
+-- Everything about a design that its blueprint does not hold: the designs inside it (by uuid, with place and loop), its
+-- test parts, its group and snapping. Positions are measured from the top left of the blueprint's parts, which is what
+-- an import can find again.
+local function meta_of(id, entities)
+  local definition = library.read(id)
+  local left, top = math.huge, math.huge
+  for _, entity in ipairs(entities) do
+    left, top = math.min(left, entity.position.x), math.min(top, entity.position.y)
+  end
+  for _, tile in ipairs(definition.tiles or {}) do
+    left, top = math.min(left, tile.x), math.min(top, tile.y)
+  end
+  local meta = { uuid = exchange.uuid_of(id), group = definition.group, snap = definition.snap, links = {}, tests = {} }
+  for link_id, link in pairs(definition.children or {}) do
+    meta.links[#meta.links + 1] = { id = link_id, child = exchange.uuid_of(link.definition),
+      x = link.position.x - left, y = link.position.y - top, rotation = link.rotation or 0, loop = link.loop }
+  end
+  table.sort(meta.links, function(a, b)
+    return a.id < b.id
+  end)
+  for _, part in ipairs(definition.tests or {}) do
+    local copy = {}
+    for key, value in pairs(part) do
+      copy[key] = value
+    end
+    copy.x, copy.y = part.x - left, part.y - top
+    meta.tests[#meta.tests + 1] = copy
+  end
+  return meta
+end
+
+-- Puts a design's blueprint, with its data in the tags of its first part, into a stack of a book (or an empty stack).
+local function put_blueprint(target, id)
+  target.import_stack(library.stack(id).export_stack())
+  local entities = target.get_blueprint_entities()
+  if entities and #entities > 0 then
+    entities[1].tags = entities[1].tags or {}
+    entities[1].tags.lb_meta = meta_of(id, entities)
+    target.set_blueprint_entities(entities)
+  end
+end
+
+-- Puts the designs into a book, one book inside it for each group (a group "Smelting/Iron" is a book "Iron" inside a
+-- book "Smelting"). Returns how many blueprints went in.
+local function fill_book(book, ids, label)
   book.set_stack({ name = "blueprint-book", count = 1 })
-  local inside = book.get_inventory(defines.inventory.item_main)
-  local count = 0
+  book.label = label
+  local tree = { designs = {}, groups = {}, order = {} }
   for _, id in ipairs(ids) do
-    inside.insert({ name = "blueprint", count = 1 })
-    local target = inside[#inside]
-    for slot = 1, #inside do
-      if inside[slot].valid_for_read and not inside[slot].is_blueprint_setup() then
-        target = inside[slot]
-        break
+    local node = tree
+    for name in (library.read(id).group or ""):gmatch("[^/]+") do
+      name = name:match("^%s*(.-)%s*$")
+      if name ~= "" then
+        if not node.groups[name] then
+          node.groups[name] = { designs = {}, groups = {}, order = {} }
+          node.order[#node.order + 1] = name
+        end
+        node = node.groups[name]
       end
     end
-    target.import_stack(library.stack(id).export_stack())
-    count = count + 1
+    node.designs[#node.designs + 1] = id
   end
-  book.label = "Linked Blueprints"
+  local count = 0
+  local function fill(stack, node)
+    local inside = stack.get_inventory(defines.inventory.item_main)
+    -- A book grows when something is put in it: the new item is the last one in it.
+    local function add(item_name)
+      local before = 0
+      for slot = 1, #inside do
+        if inside[slot].valid_for_read then
+          before = before + 1
+        end
+      end
+      inside.insert({ name = item_name, count = 1 })
+      local seen = 0
+      for slot = 1, #inside do
+        if inside[slot].valid_for_read then
+          seen = seen + 1
+          if seen == before + 1 then
+            return inside[slot]
+          end
+        end
+      end
+    end
+    for _, id in ipairs(node.designs) do
+      put_blueprint(add("blueprint"), id)
+      count = count + 1
+    end
+    table.sort(node.order)
+    for _, name in ipairs(node.order) do
+      local slot = add("blueprint-book")
+      slot.label = name
+      fill(slot, node.groups[name])
+    end
+  end
+  fill(book, tree)
   return count
 end
 
--- The blueprint string of one design, or of a book holding the given designs; nil when there is none to export.
+-- The blueprint string of one design, or of a book holding the given designs (and what they contain); nil when there
+-- is none to export.
 function exchange.export_string(ids)
-  local list = sorted_ids(ids)
+  local list = with_children(ids)
   if #list == 0 then
     return nil
   end
-  if #list == 1 then
-    return library.stack(list[1]).export_stack()
-  end
   local inventory = game.create_inventory(1)
-  fill_book(inventory[1], list)
-  local text = inventory[1].export_stack()
+  local text
+  if #list == 1 and #ids == 1 and not (library.read(list[1]).group or ""):find("%S") then
+    inventory[1].set_stack({ name = "blueprint", count = 1 })
+    put_blueprint(inventory[1], list[1])
+  else
+    fill_book(inventory[1], list, "Linked Blueprints")
+  end
+  text = inventory[1].export_stack()
   inventory.destroy()
   return text
 end
 
 -- Puts a book of the designs in the player's hand, to be dropped in the blueprint library.
 function exchange.give_book(player, ids)
-  local list = sorted_ids(ids)
+  local list = with_children(ids)
   if #list == 0 then
     return 0
   end
@@ -69,28 +178,38 @@ function exchange.give_book(player, ids)
   if not player.cursor_stack or player.cursor_stack.valid_for_read then
     return 0
   end
-  return fill_book(player.cursor_stack, list)
+  return fill_book(player.cursor_stack, list, "Linked Blueprints")
 end
 
--- The blueprints inside an item, going through books.
-local function collect(stack, found)
+-- The blueprints inside an item, going through books; each with the labels of the books it lies in.
+local function collect(stack, found, path)
+  path = path or {}
   if not (stack and stack.valid_for_read) then
     return
   end
   if stack.is_blueprint then
     if stack.is_blueprint_setup() then
-      found[#found + 1] = stack
+      found[#found + 1] = { stack = stack, path = path }
     end
   elseif stack.is_blueprint_book then
     local inside = stack.get_inventory(defines.inventory.item_main)
+    local deeper = path
+    -- The book that holds everything of an export is not a group; the books inside it are.
+    if stack.label and stack.label ~= "" and stack.label ~= "Linked Blueprints" then
+      deeper = {}
+      for _, name in ipairs(path) do
+        deeper[#deeper + 1] = name
+      end
+      deeper[#deeper + 1] = stack.label
+    end
     for slot = 1, #inside do
-      collect(inside[slot], found)
+      collect(inside[slot], found, deeper)
     end
   end
 end
 
 -- A design from one blueprint: its parts, tiles, wires, name, description, icons and snapping.
-local function design_from(stack)
+local function design_from(stack, path, context)
   local entities = stack.get_blueprint_entities() or {}
   local tiles = stack.get_blueprint_tiles() or {}
   if #entities == 0 and #tiles == 0 then
@@ -105,6 +224,15 @@ local function design_from(stack)
     left, top = math.min(left, tile.position.x), math.min(top, tile.position.y)
   end
   local shift_x, shift_y = 2 - math.floor(left), 2 - math.floor(top)
+
+  -- What an export of this mod added: the data the blueprint cannot hold (see meta_of).
+  local meta
+  for _, entity in ipairs(entities) do
+    if entity.tags and entity.tags.lb_meta then
+      meta = entity.tags.lb_meta
+      break
+    end
+  end
 
   local id = library.next_id()
   local label = stack.label
@@ -143,6 +271,10 @@ local function design_from(stack)
     if prototype and world.VEHICLE_TYPES[prototype.type] then
       goto continue
     end
+    -- The parts of the designs inside this one come with those designs, not as parts of this one.
+    if meta and entity.tags and entity.tags.lb_el and string.find(entity.tags.lb_el, "/", 1, true) then
+      goto continue
+    end
     local element_state = state.from_blueprint_entity(entity)
     element_state.position = { x = element_state.position.x + shift_x, y = element_state.position.y + shift_y }
     local entry = { number = entity.entity_number, wires = entity.wires }
@@ -171,6 +303,34 @@ local function design_from(stack)
       definition.snap.rx, definition.snap.ry = relative and relative.x or 0, relative and relative.y or 0
     end
   end
+  -- The group: kept in the data when there is some, else the books the blueprint lay in.
+  if meta then
+    definition.group = meta.group
+    if meta.snap then
+      definition.snap = meta.snap
+    end
+    definition.tests = {}
+    for _, part in ipairs(meta.tests or {}) do
+      local copy = {}
+      for key, value in pairs(part) do
+        copy[key] = value
+      end
+      copy.x, copy.y = part.x + left + shift_x, part.y + top + shift_y
+      definition.tests[#definition.tests + 1] = copy
+    end
+    -- The same design imported again keeps its uuid only when no design here has it.
+    local taken = false
+    for _, other in pairs(library.read_all()) do
+      taken = taken or other.uuid == meta.uuid
+    end
+    if not taken then
+      definition.uuid = meta.uuid
+    end
+    context.imported[meta.uuid] = id
+    context.links[#context.links + 1] = { id = id, meta = meta, left = left + shift_x, top = top + shift_y }
+  elseif #path > 0 then
+    definition.group = table.concat(path, "/")
+  end
   library.write(definition)
   return id
 end
@@ -194,11 +354,31 @@ function exchange.import(text)
   local found = {}
   collect(stack, found)
   local created = {}
-  for _, blueprint in ipairs(found) do
-    local id = design_from(blueprint)
+  local context = { imported = {}, links = {} }
+  for _, entry in ipairs(found) do
+    local id = design_from(entry.stack, entry.path, context)
     if id then
       created[#created + 1] = id
     end
+  end
+  -- The designs inside others are linked now that all of them exist: by uuid, to one imported with them or one that was
+  -- here already.
+  local here = {}
+  for id, definition in pairs(library.read_all()) do
+    if definition.uuid then
+      here[definition.uuid] = id
+    end
+  end
+  for _, item in ipairs(context.links) do
+    local definition = library.read(item.id)
+    for _, link in ipairs(item.meta.links or {}) do
+      local child = context.imported[link.child] or here[link.child]
+      if child and child ~= item.id then
+        definition.children[link.id] = { definition = child, rotation = link.rotation,
+          position = { x = link.x + item.left, y = link.y + item.top }, loop = link.loop }
+      end
+    end
+    library.write(definition)
   end
   inventory.destroy()
   if #created == 0 then

@@ -192,7 +192,7 @@ HANDLERS["lb-open-picker"] = on_open_picker
 local function on_wire(player, element, tags, name)
   local report = wire.run(player)
   if report.inputs + report.outputs + report.fluid_inputs + report.fluid_outputs == 0 and #report.skipped == 0 then
-    say(player, (report.existing or 0) > 0 and "msg-wired-already" or "msg-wired-nothing", report.existing)
+    say(player, (report.existing or 0) > 0 and "msg-wired-already" or "msg-wired-nothing", (report.existing or 0) > 0 and report.existing or (report.lines or 0), report.feeds or 0)
   else
     say(player, "msg-wired", report.inputs, report.outputs, report.fluid_inputs + report.fluid_outputs,
       #report.items > 0 and table.concat(report.items, ", ") or "-")

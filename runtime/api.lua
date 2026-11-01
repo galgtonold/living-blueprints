@@ -450,6 +450,12 @@ function api.lab_contains()
   return json({ saved = #lab.live_children(player), pending = #lab.pending_links(player), detach = detach })
 end
 
+-- Types a group into the open design's panel, as the player does.
+function api.lab_set_group(text)
+  lab.set_meta(game.players[1], "group", text)
+  return json({ changes = lab.has_changes(game.players[1]) })
+end
+
 -- Whether the open design differs from the stored one.
 function api.lab_changes()
   return json({ changes = lab.has_changes(game.players[1]) })
@@ -1063,6 +1069,49 @@ function api.corpus_wire(id)
   end
   library.remove(id)
   return json(entry)
+end
+
+-- Exports a design with what it contains, imports the string again (as copies), and describes what came back:
+-- the designs with their group, the designs inside each, and how many test parts each has.
+function api.exchange_roundtrip(definition_id)
+  local definitions = library.read_all()
+  local set = {}
+  local function add(id)
+    if not set[id] then
+      set[id] = true
+      for _, link in pairs(definitions[id].children or {}) do
+        add(link.definition)
+      end
+    end
+  end
+  add(definition_id)
+  local text = exchange.export_string({ definition_id })
+  local before = {}
+  for id in pairs(set) do
+    before[#before + 1] = definitions[id].name
+  end
+  local created = exchange.import(text) or {}
+  local result = {}
+  for _, id in ipairs(created) do
+    local definition = library.read(id)
+    local inside = {}
+    for _, link in pairs(definition.children or {}) do
+      local child = library.read(link.definition)
+      inside[#inside + 1] = (child and child.name or "?") .. (link.loop and ("#" .. link.loop.count) or "")
+    end
+    table.sort(inside)
+    result[#result + 1] = { name = definition.name, group = definition.group, inside = inside,
+      tests = #(definition.tests or {}), parts = (function() local n = 0 for _ in pairs(definition.elements) do n = n + 1 end return n end)() }
+  end
+  table.sort(result, function(a, b)
+    return a.name < b.name
+  end)
+  table.sort(before)
+  -- The copies are taken away again, so the game is as it was.
+  for _, id in ipairs(created) do
+    library.remove(id)
+  end
+  return json({ before = before, after = result })
 end
 
 function api.import_text(text)

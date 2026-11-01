@@ -92,13 +92,30 @@ local function designs_tab(content, player)
     empty.style.maximal_width = 560
   end
   local last_group = nil
+  local shown_groups = {}
   for _, entry in ipairs(list) do
     local id, definition = entry.id, entry.definition
     -- A heading where a group of designs starts.
+    -- A group "Smelting/Iron" is a heading "Smelting" with a heading "Iron" under it, like books inside a book.
     local group = definition.group or ""
     if group ~= last_group and (group ~= "" or last_group ~= nil) then
-      local heading = scroll.add({ type = "label", caption = group ~= "" and group or { "lb.group-none" }, style = "caption_label" })
-      heading.style.top_margin = 6
+      if group == "" then
+        scroll.add({ type = "label", caption = { "lb.group-none" }, style = "caption_label" }).style.top_margin = 6
+      else
+        local path, depth = {}, 0
+        for name in group:gmatch("[^/]+") do
+          name = name:match("^%s*(.-)%s*$")
+          path[#path + 1] = name
+          depth = depth + 1
+          local key = table.concat(path, "/")
+          if not shown_groups[key] then
+            shown_groups[key] = true
+            local heading = scroll.add({ type = "label", caption = name, style = "caption_label", tooltip = key })
+            heading.style.top_margin = 6
+            heading.style.left_margin = (depth - 1) * 16
+          end
+        end
+      end
     end
     last_group = group
     local card = list_row(scroll)
