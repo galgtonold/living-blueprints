@@ -17,7 +17,8 @@ local shared = {}
 local lab = {}
 
 local SURFACE_NAME = "linked-blueprints-lab"
-local SLOT_SPACING = 384
+-- Slots are far apart so an editing area can grow with its design (see lab_ground.lua: size_at).
+local SLOT_SPACING = 4096
 local SLOT_SIZE = 240
 local MARGIN = 40
 
@@ -120,7 +121,6 @@ function lab.part_entities(kind)
       infinity_settings = { remove_unfiltered_items = true, filters = {} } },
   }
 end
-
 
 -- What a test part is set to, as plain data.
 local function read_test_part(entity, origin)

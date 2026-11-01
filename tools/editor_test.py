@@ -188,6 +188,20 @@ def main() -> int:
         pipes = game.run("local out = {} for _, e in pairs(game.surfaces['linked-blueprints-lab'].find_entities_filtered{name='infinity-pipe'}) do "
                          "local f = e.get_infinity_pipe_filter() out[#out + 1] = f and f.name or 'none' end table.sort(out) rcon.print(table.concat(out, ','))").strip()
         t.check("the pipes carry the fluids of the recipe", "water" in pipes and "petroleum-gas" in pipes, pipes)
+        # Pipes already leading away from a machine: the supply or drain goes on an open end of those pipes.
+        rx, ry = ox - 30, oy + 20
+        game.run("local s = game.surfaces['linked-blueprints-lab'] local f = game.players[1].force "
+                 "local r = s.create_entity{name='oil-refinery', position={x=%s, y=%s}, force=f} r.set_recipe('basic-oil-processing') "
+                 "for i = 3, 5 do s.create_entity{name='pipe', position={x=%s, y=%s - i}, force=f} end" % (rx + 0.5, ry + 0.5, rx + 2.5, ry + 0.5))
+        game.call("wire_run")
+        drains = game.run("local out = {} for _, e in pairs(game.surfaces['linked-blueprints-lab'].find_entities_filtered{name='infinity-pipe', "
+                          "area={{%s, %s}, {%s, %s}}}) do local f = e.get_infinity_pipe_filter() out[#out + 1] = f.name .. ':' .. f.percentage end "
+                          "table.sort(out) rcon.print(table.concat(out, ','))" % (rx - 8, ry - 12, rx + 8, ry + 8)).strip()
+        t.check("an oil refinery with pipes leading away gets its crude oil in and its gas drained at the pipes' end",
+                drains == "crude-oil:1,petroleum-gas:0", drains)
+        cleared = game.call("lab_clear_items")
+        t.check("clearing the editing area empties belts and machines",
+                (lambda r: r.get("before", 0) >= 1 and r.get("belt_items") == 0)(cleared), cleared)
         game.call("gui_click", "lb-discard")
         game.call("gui_click", "lb-do-discard")
 

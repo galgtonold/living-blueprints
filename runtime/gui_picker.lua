@@ -42,6 +42,11 @@ function gui.build_toolbar(player)
     style = "tool_button" })
   wire_button.style.minimal_width = 72
   wire_button.style.horizontal_align = "center"
+  -- Everything loose out of the area: items on belts and in machines, fluids, things on the ground.
+  local clear_button = bar.add({ type = "button", name = "lb-clear-items", caption = { "lb.clear-items" },
+    tooltip = { "lb.clear-items-tip" }, style = "tool_button" })
+  clear_button.style.minimal_width = 56
+  clear_button.style.horizontal_align = "center"
   local resolution = player.display_resolution
   local scale = player.display_scale or 1
   frame.auto_center = false
@@ -67,6 +72,26 @@ end
 local picker_groups
 
 -- The groups with their subgroups and the items of each, in the game's order. Built once per game session.
+-- Things that are in the hand but are not items to build or craft with: tools, remotes, blueprints.
+local NOT_ITEMS = {
+  ["spidertron-remote"] = true, ["artillery-targeting-remote"] = true, ["copy-paste-tool"] = true,
+  ["selection-tool"] = true, ["upgrade-item"] = true, ["deconstruction-item"] = true, blueprint = true,
+  ["blueprint-book"] = true,
+}
+
+local function is_pickable(item)
+  if NOT_ITEMS[item.type] then
+    return false
+  end
+  local ok, flags = pcall(function()
+    return item.flags
+  end)
+  if ok and flags and (flags["only-in-cursor"] or flags["spawnable"]) then
+    return false
+  end
+  return true
+end
+
 local function picker_catalogue()
   if picker_groups then
     return picker_groups
@@ -76,7 +101,7 @@ local function picker_catalogue()
     local ok, hidden = pcall(function()
       return item.hidden or item.parameter
     end)
-    if not (ok and hidden) then
+    if not (ok and hidden) and is_pickable(item) then
       local group, subgroup = item.group, item.subgroup
       local entry = by_group[group.name]
       if not entry then
@@ -115,8 +140,9 @@ local PICKER_GROUPS_PER_ROW = 6
 local SETUPS_GROUP = "lb-setups"
 
 local function picker_slot(parent, name)
+  -- The game's own tooltip for the item (its name, description and recipe), not a plain name.
   parent.add({ type = "sprite-button", name = "lb-picker-item-" .. name, style = "slot_button", sprite = "item/" .. name,
-    tags = { item = name }, tooltip = prototypes.item[name].localised_name })
+    tags = { item = name }, elem_tooltip = { type = "item", name = name } })
 end
 
 -- Fills the picker's body: the chosen group, or what matches the search in every group.
@@ -185,8 +211,9 @@ function gui.open_picker(player)
   bar.style.horizontal_spacing = 0
   bar.style.vertical_spacing = 0
   local pane = inner.add({ type = "frame", style = "filter_frame", direction = "vertical" })
+  -- The items lie on the game's dark repeated slot backdrop, in a deep frame.
   local scroll = pane.add({ type = "scroll-pane", name = "lb-picker-body", horizontal_scroll_policy = "never",
-    style = "naked_scroll_pane" })
+    style = "deep_slots_scroll_pane" })
   local rows = math.max(8, math.floor((player.display_resolution.height / (player.display_scale or 1) * 0.5) / 44))
   scroll.style.height = rows * 44
   scroll.style.minimal_width = PICKER_COLUMNS * 40 + 12

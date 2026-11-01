@@ -2,7 +2,6 @@ local shared = require("runtime.gui_shared")
 local library, lab, rates, gui, BANNER, ICON = shared.library, shared.lab, shared.rates, shared.gui, shared.BANNER, shared.ICON
 local open_window, tool_button, destroy, find_named, plain, dialog_footer = shared.open_window, shared.tool_button, shared.destroy, shared.find_named, shared.plain, shared.dialog_footer
 local design_sprite, short, muted, RATE_UNITS = shared.design_sprite, shared.short, shared.muted, shared.RATE_UNITS
-local item_label = shared.item_label
 
 -- One block of the panel: a recessed frame holding a heading and its content, as the blueprint dialog groups them.
 local function section(parent, title)
@@ -314,7 +313,8 @@ function gui.update_rates(player)
   local efficiency = nil
   if machines > 0 then
     local previous = storage.lb.efficiency[player.index]
-    efficiency = previous and (previous * 0.8 + 0.2 * working / machines) or working / machines
+    -- Slow to follow: a process takes a while to settle, and one reading must not swing the figure.
+    efficiency = previous and (previous * 0.985 + 0.015 * working / machines) or working / machines
     storage.lb.efficiency[player.index] = efficiency
   else
     storage.lb.efficiency[player.index] = nil
@@ -340,14 +340,21 @@ function gui.update_rates(player)
     none.style.maximal_width = 340
     return
   end
-  -- Inputs, then outputs; each line is the item with its name and its rate.
+  -- Inputs on the left, outputs on the right; each line is the item's icon (the game's own tooltip names it) and
+  -- its rate.
+  local columns = body.add({ type = "flow", direction = "horizontal" })
+  columns.style.horizontal_spacing = 12
   for _, group in ipairs({ { result.inputs, "lb.rates-input" }, { result.outputs, "lb.rates-output" } }) do
-    local column = body.add({ type = "flow", direction = "vertical" })
+    local column = columns.add({ type = "flow", direction = "vertical" })
+    column.style.minimal_width = 160
     column.add({ type = "label", caption = { group[2] }, style = "caption_label" })
     for _, entry in ipairs(group[1]) do
       local row = column.add({ type = "flow", direction = "horizontal" })
-      row.add({ type = "label", caption = item_label(entry.type, entry.name) })
-      row.add({ type = "empty-widget" }).style.horizontally_stretchable = true
+      row.style.vertical_align = "center"
+      row.style.horizontal_spacing = 4
+      local icon = row.add({ type = "sprite-button", style = "slot_button", sprite = entry.type .. "/" .. entry.name,
+        elem_tooltip = { type = entry.type, name = entry.name } })
+      icon.style.size = 32
       row.add({ type = "label", caption = format_rate(entry.rate * RATE_UNITS[unit]) })
     end
   end

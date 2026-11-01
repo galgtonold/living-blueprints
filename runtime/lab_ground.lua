@@ -71,25 +71,49 @@ end
 -- A part's footprint must stay on the ground, so points are kept this far inside the outline's edges.
 local FOOTPRINT = 2
 
+-- The side of a slot's editing area: the default, or more when its design needs the room. Slots lie far enough
+-- apart that the area can grow to MAX_SIZE.
+local MAX_SIZE = SLOT_SPACING - 2 * MARGIN - 16
+
+local function size_at(origin)
+  local sizes = state_root().sizes
+  return sizes and sizes[origin.x] or SLOT_SIZE
+end
+
+-- Makes the area of a slot at least `wanted` wide and tall (never smaller than it was). Returns the new size.
+local function grow_area(lab_surface, origin, wanted)
+  local root = state_root()
+  root.sizes = root.sizes or {}
+  local size = math.min(MAX_SIZE, math.max(size_at(origin), math.ceil(wanted / 40) * 40))
+  if size ~= size_at(origin) then
+    root.sizes[origin.x] = size
+    -- The ground under the larger area (only the new part is laid; see ensure_ground).
+    shared.ensure_ground(lab_surface, { x = origin.x - MARGIN, y = origin.y - MARGIN }, size + 2 * MARGIN)
+  end
+  return size
+end
+
 -- True when a point (local to the slot origin) lies inside the outline, with room for its footprint.
-local function inside_outline(position)
+local function inside_outline(position, size)
+  size = size or SLOT_SIZE
   return position.x >= -MARGIN + FOOTPRINT and position.y >= -MARGIN + FOOTPRINT
-    and position.x <= SLOT_SIZE + MARGIN - FOOTPRINT and position.y <= SLOT_SIZE + MARGIN - FOOTPRINT
+    and position.x <= size + MARGIN - FOOTPRINT and position.y <= size + MARGIN - FOOTPRINT
+end
+
+-- How large an area a design needs: its farthest part, with room around it.
+local function needed_size(definition_id, definitions)
+  local ok, elements = pcall(expand.local_elements, definitions or library.read_all(), definition_id)
+  local far = 0
+  for _, element_state in pairs(ok and elements or {}) do
+    far = math.max(far, element_state.position.x, element_state.position.y)
+  end
+  return far + 2 * FOOTPRINT + 40
 end
 
 -- True when any part of a definition's expanded elements lies outside the outline. Such a design
 -- cannot be laid out in the editing area, so it is refused rather than placed partly off the ground.
 local function beyond_outline(definition_id, definitions)
-  local ok, elements = pcall(expand.local_elements, definitions or library.read_all(), definition_id)
-  if not ok then
-    return false
-  end
-  for _, element_state in pairs(elements) do
-    if not inside_outline(element_state.position) then
-      return true
-    end
-  end
-  return false
+  return needed_size(definition_id, definitions) > MAX_SIZE
 end
 
 local function slot_origin(definition_id)
@@ -109,7 +133,7 @@ local function clear_area(lab_surface, origin)
   local reach = MARGIN
   local area = {
     left_top = { x = origin.x - reach, y = origin.y - reach },
-    right_bottom = { x = origin.x + SLOT_SIZE + reach, y = origin.y + SLOT_SIZE + reach },
+    right_bottom = { x = origin.x + size_at(origin) + reach, y = origin.y + size_at(origin) + reach },
   }
   for _, entity in pairs(lab_surface.find_entities(area)) do
     if entity.valid and entity.type ~= "character" then
@@ -133,6 +157,10 @@ end
 shared.surface = surface
 shared.ensure_ground = ensure_ground
 shared.inside_outline = inside_outline
+shared.size_at = size_at
+shared.grow_area = grow_area
+shared.needed_size = needed_size
+shared.MAX_SIZE = MAX_SIZE
 shared.beyond_outline = beyond_outline
 shared.slot_origin = slot_origin
 shared.clear_area = clear_area

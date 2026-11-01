@@ -1,6 +1,7 @@
 local shared = require("runtime.lab_shared")
-local library, map, lab, SLOT_SIZE, MARGIN, state_root = shared.library, shared.map, shared.lab, shared.SLOT_SIZE, shared.MARGIN, shared.state_root
+local library, map, lab, MARGIN, state_root = shared.library, shared.map, shared.lab, shared.MARGIN, shared.state_root
 local TEST_SET, surface = shared.TEST_SET, shared.surface
+local size_at = shared.size_at
 
 -- The pending links that still refer to a design that exists.
 local function live_links(links)
@@ -29,7 +30,8 @@ local OUTLINE_PAD = 1
 -- ever covers the editing area itself, which is the ground that can be built on.
 local function content_box(lab_surface, origin)
   local area_left, area_top = origin.x - MARGIN, origin.y - MARGIN
-  local area_right, area_bottom = origin.x + SLOT_SIZE + MARGIN, origin.y + SLOT_SIZE + MARGIN
+  local size = size_at(origin)
+  local area_right, area_bottom = origin.x + size + MARGIN, origin.y + size + MARGIN
   local left, top, right, bottom
   for _, entity in pairs(lab_surface.find_entities({ left_top = { x = area_left, y = area_top },
     right_bottom = { x = area_right, y = area_bottom } })) do

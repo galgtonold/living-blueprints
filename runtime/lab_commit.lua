@@ -1,8 +1,9 @@
 local shared = require("runtime.lab_shared")
 local library, world, sync, model, expand, lab = shared.library, shared.world, shared.sync, shared.model, shared.expand, shared.lab
-local SLOT_SIZE, MARGIN, state_root, surface, inside_outline, beyond_outline = shared.SLOT_SIZE, shared.MARGIN, shared.state_root, shared.surface, shared.inside_outline, shared.beyond_outline
+local MARGIN, state_root, surface, inside_outline, beyond_outline = shared.MARGIN, shared.state_root, shared.surface, shared.inside_outline, shared.beyond_outline
 local clear_area, live_links, close_session, return_player, capture_parts, tiles_in = shared.clear_area, shared.live_links, shared.close_session, shared.return_player, shared.capture_parts, shared.tiles_in
 local test_parts_in, next_element_id, reuse_id = shared.test_parts_in, shared.next_element_id, shared.reuse_id
+local size_at = shared.size_at
 
 -- How many pairs of parts overlap in a design with everything it contains.
 local function overlap_count(definitions, definition_id)
@@ -51,7 +52,7 @@ function lab.commit(player, force_overlaps)
   -- the slot are kept rather than lost.
   local area = {
     left_top = { x = open.origin.x - MARGIN, y = open.origin.y - MARGIN },
-    right_bottom = { x = open.origin.x + SLOT_SIZE + MARGIN, y = open.origin.y + SLOT_SIZE + MARGIN },
+    right_bottom = { x = open.origin.x + size_at(open.origin) + MARGIN, y = open.origin.y + size_at(open.origin) + MARGIN },
   }
   -- Links added in this session take effect now, so their parts are recognised below.
   -- A link to a design deleted meanwhile is dropped rather than failing the save.
@@ -113,7 +114,7 @@ function lab.commit(player, force_overlaps)
         end
       end
     end
-    if not inside_outline(local_state.position) then
+    if not inside_outline(local_state.position, size_at(open.origin)) then
       -- Captured because it overlaps the area, but outside the outline: not part of the design,
       -- and not saved. The warning above already says so.
     elseif from_child then
@@ -129,7 +130,7 @@ function lab.commit(player, force_overlaps)
   end)
   -- A linked child's parts must lie inside the outline too, or the design could not be opened again.
   for _, child_state in ipairs(child_states) do
-    if not inside_outline(child_state.position) then
+    if not inside_outline(child_state.position, size_at(open.origin)) then
       return nil, { "lb.reason-child-outside" }
     end
   end

@@ -1,5 +1,6 @@
 local shared = require("runtime.lab_shared")
-local library, sync, expand, lab, SLOT_SIZE, state_root = shared.library, shared.sync, shared.expand, shared.lab, shared.SLOT_SIZE, shared.state_root
+local library, sync, expand, lab, state_root = shared.library, shared.sync, shared.expand, shared.lab, shared.state_root
+local size_at, grow_area, inside_outline, SURFACE_NAME = shared.size_at, shared.grow_area, shared.inside_outline, shared.SURFACE_NAME
 
 local DIRECTIONS = {
   east = { x = 1, y = 0 }, south = { x = 0, y = 1 }, west = { x = -1, y = 0 }, north = { x = 0, y = -1 },
@@ -49,9 +50,15 @@ function lab.repeat_child(player, child_id, count, direction, gap)
   local added = 0
   for copy = 1, math.max(0, count - 1) do
     local position = { x = base.position.x + step_direction.x * pitch * copy, y = base.position.y + step_direction.y * pitch * copy }
-    local fits = position.x + min_x >= 0 and position.y + min_y >= 0 and position.x + max_x <= SLOT_SIZE
-      and position.y + max_y <= SLOT_SIZE
-    if not fits then
+    -- The editing area grows to the right and down as far as the copies need; to the left and up it reaches as far
+    -- as the band around the area (see inside_outline).
+    local reach = math.max(position.x + max_x, position.y + max_y)
+    local lab_surface = game.surfaces[SURFACE_NAME]
+    if reach + 40 > size_at(open.origin) then
+      grow_area(lab_surface, open.origin, reach + 40)
+    end
+    if not inside_outline({ x = position.x + min_x, y = position.y + min_y }, size_at(open.origin))
+        or not inside_outline({ x = position.x + max_x, y = position.y + max_y }, size_at(open.origin)) then
       break
     end
     if lab.add_pending_link(player, child_id, position.x, position.y, base.rotation) then

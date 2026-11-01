@@ -3,6 +3,7 @@ local library, expand, lab, SLOT_SIZE, MARGIN, state_root = shared.library, shar
 local editor_force, research_everything, make_test_part, surface, ensure_ground, beyond_outline = shared.editor_force, shared.research_everything, shared.make_test_part, shared.surface, shared.ensure_ground, shared.beyond_outline
 local slot_origin, clear_area, OUTLINE_ZOOM, FRAME_PAD, MAX_FRAME_ZOOM, content_box = shared.slot_origin, shared.clear_area, shared.OUTLINE_ZOOM, shared.FRAME_PAD, shared.MAX_FRAME_ZOOM, shared.content_box
 local draw_outline = shared.draw_outline
+local grow_area, needed_size = shared.grow_area, shared.needed_size
 
 -- Opens a definition in the lab for the player.
 function lab.open(player, definition_id)
@@ -34,9 +35,10 @@ function lab.open(player, definition_id)
   if beyond_outline(definition_id) then
     return false, { "lb.reason-too-big" }
   end
-  -- The whole outlined area gets ground, not only the design's part of it: the band around the
-  -- design is built on too, and ground missing there would refuse placement.
-  ensure_ground(lab_surface, { x = origin.x - MARGIN, y = origin.y - MARGIN }, SLOT_SIZE + 2 * MARGIN)
+  -- The area is as large as the design needs, and never smaller than before. The whole outlined area gets ground,
+  -- not only the design's part of it: the band around the design is built on too.
+  local size = grow_area(lab_surface, origin, math.max(SLOT_SIZE, needed_size(definition_id)))
+  ensure_ground(lab_surface, { x = origin.x - MARGIN, y = origin.y - MARGIN }, size + 2 * MARGIN)
   clear_area(lab_surface, origin)
   -- The player is on the editor force from here until the edit ends, so what they build belongs to it.
   local original_force = player.force.name
@@ -74,7 +76,7 @@ function lab.open(player, definition_id)
     right, bottom = math.max(right, tile.x + 0.5), math.max(bottom, tile.y + 0.5)
   end
   local centre = left < math.huge and { x = (left + right) / 2, y = (top + bottom) / 2 }
-    or { x = SLOT_SIZE / 2, y = SLOT_SIZE / 2 }
+    or { x = size / 2, y = size / 2 }
   local build_at = { x = origin.x + centre.x, y = origin.y + centre.y }
 
   -- The design's grid snapping would move its parts when it is built; it is switched off for this build.

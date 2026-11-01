@@ -1,7 +1,8 @@
 local shared = require("runtime.lab_shared")
 local library, world, expand, canonical, lab, SURFACE_NAME = shared.library, shared.world, shared.expand, shared.canonical, shared.lab, shared.SURFACE_NAME
-local SLOT_SIZE, MARGIN, state_root, surface, slot_origin, clear_area = shared.SLOT_SIZE, shared.MARGIN, shared.state_root, shared.surface, shared.slot_origin, shared.clear_area
+local MARGIN, state_root, surface, slot_origin, clear_area = shared.MARGIN, shared.state_root, shared.surface, shared.slot_origin, shared.clear_area
 local close_session, return_player, capture_parts, tiles_in, tiles_key, test_parts_in = shared.close_session, shared.return_player, shared.capture_parts, shared.tiles_in, shared.tiles_key, shared.test_parts_in
+local size_at = shared.size_at
 
 -- The surface and the area of the design being edited, or nil.
 function lab.editing_area(player)
@@ -11,7 +12,7 @@ function lab.editing_area(player)
   end
   return game.surfaces[SURFACE_NAME], {
     left_top = { x = open.origin.x, y = open.origin.y },
-    right_bottom = { x = open.origin.x + SLOT_SIZE, y = open.origin.y + SLOT_SIZE },
+    right_bottom = { x = open.origin.x + size_at(open.origin), y = open.origin.y + size_at(open.origin) },
   }
 end
 
@@ -163,7 +164,7 @@ function lab.has_changes(player)
   end
   local area = {
     left_top = { x = open.origin.x - MARGIN, y = open.origin.y - MARGIN },
-    right_bottom = { x = open.origin.x + SLOT_SIZE + MARGIN, y = open.origin.y + SLOT_SIZE + MARGIN },
+    right_bottom = { x = open.origin.x + size_at(open.origin) + MARGIN, y = open.origin.y + size_at(open.origin) + MARGIN },
   }
   local now = {}
   for _, entry in ipairs(capture_parts(surface(), player.force, area)) do
@@ -285,6 +286,34 @@ function lab.draw_child_plan(player, child_id, anchor, rotation)
   if grid then
     child_stack.blueprint_snap_to_grid = grid
   end
+end
+
+-- Takes everything loose out of the editing area: items on belts and in machines and chests, fluids, and items on
+-- the ground, so a design that was changed can be tried again from empty. The test setups are left as they are.
+-- Returns how many things were emptied.
+function lab.clear_items(player)
+  local surface, area = lab.editing_area(player)
+  if not surface then
+    return 0
+  end
+  local emptied = 0
+  for _, entity in pairs(surface.find_entities_filtered({ area = area })) do
+    if entity.valid then
+      if entity.type == "item-entity" then
+        entity.destroy()
+        emptied = emptied + 1
+      elseif entity.type ~= "character" and entity.type ~= "entity-ghost" and not lab.is_test_part(entity.name) then
+        local ok = pcall(function()
+          entity.clear_items_inside()
+        end)
+        pcall(function()
+          entity.clear_fluid_inside()
+        end)
+        emptied = emptied + (ok and 1 or 0)
+      end
+    end
+  end
+  return emptied
 end
 
 shared.insert_plans = insert_plans

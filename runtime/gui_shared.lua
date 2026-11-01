@@ -87,7 +87,7 @@ local function name_taken(text, except_id)
   return false
 end
 
-local TOOLBAR_WIDTH = 500
+local TOOLBAR_WIDTH = 590
 local PICKER = "lb-picker"
 local MERGE = "lb-merge"
 local TOGGLE = "lb-toggle"
@@ -344,19 +344,42 @@ local function search_box(parent, name, text, button_style)
   local field = parent.add({ type = "textfield", name = name, text = text or "", style = "search_popup_textfield",
     tooltip = { "lb.search-tip" } })
   field.visible = (text or "") ~= ""
-  parent.add({ type = "sprite-button", name = "lb-search-toggle", sprite = "utility/search_icon", tooltip = { "lb.search-tip" },
-    style = button_style or "tool_button", tags = { field = name } })
+  field.style.height = 24
+  -- White on the dark title bar; the black icon shows on the orange of a pressed button, and while hovered.
+  local button = parent.add({ type = "sprite-button", name = "lb-search-toggle", tooltip = { "lb.search-tip" },
+    sprite = field.visible and "utility/search_icon" or "utility/search", hovered_sprite = "utility/search_icon",
+    clicked_sprite = "utility/search_icon", style = button_style or "tool_button", tags = { field = name },
+    toggled = field.visible })
   return field
 end
 
--- Opens the search field of a window and puts the cursor in it (the magnifier, and Ctrl+F).
-local function open_search(frame, name)
+-- Shows or hides the search field of a window, and the pressed look of its magnifier.
+local function show_search(frame, name, visible)
   local field = shared.find_named(frame, name)[1]
   if field then
-    field.visible = true
-    field.focus()
-    field.select_all()
+    field.visible = visible
+    if visible then
+      field.focus()
+      field.select_all()
+    end
   end
+  for _, button in ipairs(shared.find_named(frame, "lb-search-toggle")) do
+    if button.tags.field == name then
+      button.toggled = visible
+      button.sprite = visible and "utility/search_icon" or "utility/search"
+    end
+  end
+end
+
+-- Opens the search field of a window and puts the cursor in it (Ctrl+F).
+local function open_search(frame, name)
+  show_search(frame, name, true)
+end
+
+-- The magnifier: opens the field, or closes it again while it holds nothing.
+local function toggle_search(frame, name)
+  local field = shared.find_named(frame, name)[1]
+  show_search(frame, name, not (field and field.visible and field.text == ""))
 end
 
 -- Title bar: the window's name, a drag handle, and the standard close button.
@@ -366,7 +389,8 @@ local function title_bar(frame, caption, search_name, search_text)
   header.add({ type = "label", caption = caption, style = "frame_title" })
   local filler = header.add({ type = "empty-widget", style = "draggable_space_header" })
   filler.style.horizontally_stretchable = true
-  filler.style.height = 16
+  filler.style.height = 24
+  filler.style.right_margin = 4
   filler.drag_target = frame
   if search_name then
     shared.search_box(header, search_name, search_text, "frame_action_button")
@@ -495,6 +519,7 @@ shared.placed_inside = placed_inside
 shared.conflict_count = conflict_count
 shared.search_box = search_box
 shared.open_search = open_search
+shared.toggle_search = toggle_search
 shared.title_bar = title_bar
 shared.dialog_content = dialog_content
 shared.dialog_footer = dialog_footer

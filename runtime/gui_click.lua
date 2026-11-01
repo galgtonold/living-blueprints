@@ -61,7 +61,7 @@ local function on_search_toggle(player, element, tags, name)
     frame = frame.parent
   end
   if frame then
-    shared.open_search(frame, tags.field)
+    shared.toggle_search(frame, tags.field)
   end
 end
 HANDLERS["lb-search-toggle"] = on_search_toggle
@@ -202,6 +202,11 @@ local function on_wire(player, element, tags, name)
   end
 end
 HANDLERS["lb-wire"] = on_wire
+
+local function on_clear_items(player, element, tags, name)
+  say(player, "msg-cleared-items", lab.clear_items(player))
+end
+HANDLERS["lb-clear-items"] = on_clear_items
 
 local function on_exchange(player, element, tags, name)
   gui.build_exchange(player, nil)

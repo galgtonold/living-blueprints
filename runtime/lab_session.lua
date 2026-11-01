@@ -1,7 +1,8 @@
 local shared = require("runtime.lab_shared")
-local world, lab, SLOT_SIZE, MARGIN, TEST_SET, test_names = shared.world, shared.lab, shared.SLOT_SIZE, shared.MARGIN, shared.TEST_SET, shared.test_names
+local world, lab, MARGIN, TEST_SET, test_names = shared.world, shared.lab, shared.MARGIN, shared.TEST_SET, shared.test_names
 local read_test_part, clear_children = shared.read_test_part, shared.clear_children
 local state_root, EDITOR_FORCE, surface, clear_area = shared.state_root, shared.EDITOR_FORCE, shared.surface, shared.clear_area
+local size_at = shared.size_at
 
 -- Ends an editing session and removes its outline.
 local function close_session(root, index)
@@ -124,7 +125,7 @@ local function test_parts_in(lab_surface, origin)
   local list = {}
   local found = lab_surface.find_entities_filtered({
     area = { left_top = { x = origin.x - MARGIN, y = origin.y - MARGIN },
-      right_bottom = { x = origin.x + SLOT_SIZE + MARGIN, y = origin.y + SLOT_SIZE + MARGIN } },
+      right_bottom = { x = origin.x + size_at(origin) + MARGIN, y = origin.y + size_at(origin) + MARGIN } },
     name = test_names(),
   })
   for _, entity in ipairs(found) do

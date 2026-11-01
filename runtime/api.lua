@@ -739,6 +739,22 @@ function api.dependencies(definition_id)
 end
 
 -- Wires up the design being edited, as the Wire up button does.
+-- Puts items on a belt and in a chest, clears the editing area, and reports what is left on the belt.
+function api.lab_clear_items()
+  local player = game.players[1]
+  local surface, area = lab.editing_area(player)
+  local belt = surface.create_entity({ name = "transport-belt", position = { x = area.left_top.x + 2.5, y = area.left_top.y + 2.5 },
+    force = player.force })
+  belt.get_transport_line(1).insert_at_back({ name = "iron-plate", count = 3 })
+  local before = belt.get_transport_line(1).get_item_count()
+  lab.clear_items(player)
+  local left = belt.valid and belt.get_transport_line(1).get_item_count() or 0
+  if belt.valid then
+    belt.destroy()
+  end
+  return json({ belt_items = left, before = before })
+end
+
 function api.wire_run()
   return json(wire.run(game.players[1]))
 end

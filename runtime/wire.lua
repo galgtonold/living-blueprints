@@ -250,8 +250,61 @@ local function has_supply(surface, tiles)
   return false
 end
 
--- An infinity pipe on an open connection of a machine, for the fluid the machine's box holds.
+local PIPE_TYPES = { pipe = true, ["pipe-to-ground"] = true, ["storage-tank"] = true, pump = true, valve = true,
+  ["infinity-pipe"] = true }
+
+local function tile_of(position)
+  return { x = math.floor(position.x) + 0.5, y = math.floor(position.y) + 0.5 }
+end
+
+local function place_infinity_pipe(surface, force, position, fluid, kind, report)
+  if not free(surface, "infinity-pipe", position, 0, force) then
+    return false
+  end
+  local pipe = surface.create_entity({ name = "infinity-pipe", position = position, force = force, raise_built = false })
+  if not pipe then
+    return false
+  end
+  pipe.set_infinity_pipe_filter({ name = fluid, percentage = kind == "input" and 1 or 0, mode = "exactly" })
+  local key = kind == "input" and "fluid_inputs" or "fluid_outputs"
+  report[key] = report[key] + 1
+  return true
+end
+
+-- The pipes joined to a start, and the open ends among them. A pipe line that already holds an infinity pipe has its
+-- supply (or drain) and is left alone.
+local function pipe_network(start)
+  local seen, ends, supplied = {}, {}, false
+  local queue = { start }
+  seen[start.unit_number] = true
+  while #queue > 0 do
+    local entity = table.remove(queue)
+    if entity.name == "infinity-pipe" then
+      supplied = true
+    end
+    for index = 1, entity.fluids_count do
+      local ok, connections = pcall(entity.get_fluid_box_pipe_connections, index)
+      for _, connection in ipairs(ok and connections or {}) do
+        local target = connection.target
+        if target and target.valid then
+          if PIPE_TYPES[target.type] and not seen[target.unit_number] then
+            seen[target.unit_number] = true
+            queue[#queue + 1] = target
+          end
+        elseif connection.connection_type ~= "underground" then
+          ends[#ends + 1] = tile_of(connection.target_position)
+        end
+      end
+    end
+  end
+  return ends, supplied, seen
+end
+
+-- An infinity pipe for each fluid a machine takes in or puts out: on its open connection, or, where pipes already
+-- lead away from it, at an open end of those pipes (normal or underground), so a line of pipes is fed or drained at
+-- its far end.
 local function wire_fluids(surface, force, machines, report)
+  local done = {}
   for _, machine in ipairs(machines) do
     for index = 1, machine.fluids_count do
       local ok, connections = pcall(machine.get_fluid_box_pipe_connections, index)
@@ -264,18 +317,30 @@ local function wire_fluids(surface, force, machines, report)
         for _, connection in ipairs(connections) do
           local fits = (kind == "input" and connection.flow_direction ~= "output")
             or (kind == "output" and connection.flow_direction ~= "input")
-          if not connection.target and fits then
-            local position = { x = math.floor(connection.target_position.x) + 0.5, y = math.floor(connection.target_position.y) + 0.5 }
-            if free(surface, "infinity-pipe", position, 0, force) then
-              local pipe = surface.create_entity({ name = "infinity-pipe", position = position, force = force, raise_built = false })
-              if pipe then
-                pipe.set_infinity_pipe_filter({ name = fluid, percentage = kind == "input" and 1 or 0, mode = "exactly" })
-                report[kind == "input" and "fluid_inputs" or "fluid_outputs"] = report[kind == "input" and "fluid_inputs" or "fluid_outputs"] + 1
-                break
-              end
-            else
-              report.skipped[#report.skipped + 1] = "no room for the " .. fluid .. " connection of " .. machine.name
+          local target = connection.target
+          if fits and not (target and target.valid) then
+            if place_infinity_pipe(surface, force, tile_of(connection.target_position), fluid, kind, report) then
+              break
             end
+            report.skipped[#report.skipped + 1] = "no room for the " .. fluid .. " connection of " .. machine.name
+          elseif fits and PIPE_TYPES[target.type] and not done[target.unit_number] then
+            local ends, supplied, seen = pipe_network(target)
+            for unit in pairs(seen) do
+              done[unit] = true
+            end
+            if not supplied then
+              local placed = false
+              for _, position in ipairs(ends) do
+                if place_infinity_pipe(surface, force, position, fluid, kind, report) then
+                  placed = true
+                  break
+                end
+              end
+              if not placed then
+                report.skipped[#report.skipped + 1] = "no open end of the pipes for the " .. fluid .. " of " .. machine.name
+              end
+            end
+            break
           end
         end
       end
