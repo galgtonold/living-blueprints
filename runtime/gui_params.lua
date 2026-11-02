@@ -651,6 +651,7 @@ function gui.params_confirmed(player, element)
   if name:sub(1, 6) == "lb-pm-" then
     local param = param_of(player, element)
     if param and name == "lb-pm-name" then
+      lab.note_rename(player, param.id, param.name)
       lab.update_param(player, param.id, "name", element.text, true)
       finish_renames(player)
     elseif param and name == "lb-pm-options" and param.type == "choice" then

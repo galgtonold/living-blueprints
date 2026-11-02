@@ -258,6 +258,16 @@ def run_editor(game):
     formulas = {p["id"]: p.get("formula") for p in game.call("lab_params_state")["params"]}
     t.check("a rename that was not confirmed still reaches the formulas when the design is saved, swaps included",
             formulas[third["id"]] == "numx + numa", formulas)
+    # Typing a name another parameter has: Enter renames it to a free one, and the formulas follow that too.
+    game.call("params_editor_open")
+    game.call("lab_param_update", third["id"], "formula", "numx * 2")
+    names = {p["id"]: p["name"] for p in game.call("lab_params_state")["params"]}
+    count = game.call("gui_count", "lb-params", "lb-pm-name")["count"]
+    game.call("gui_act", "lb-params", "lb-pm-name", "text", names[second["id"]], count - 2)
+    game.call("gui_act", "lb-params", "lb-pm-name", "confirm", None, count - 2)
+    after = {p["id"]: p for p in game.call("lab_params_state")["params"]}
+    t.check("a name that is taken is made free on Enter, and the formulas follow",
+            after[first["id"]]["name"] != "numx" and after[first["id"]]["name"] in after[third["id"]]["formula"], after)
     for gone in (first, second, third):
         game.call("lab_param_remove", gone["id"])
     game.call("gui_click", "lb-discard")
