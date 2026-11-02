@@ -857,6 +857,17 @@ function api.ground_part_place(surface_name, name, x, y, hold)
     target = entity.type == "mining-drill" and entity.mining_target and entity.mining_target.name or false })
 end
 
+-- Copies the settings of the part at (x1, y1) to the one at (x2, y2) as Shift+right click and Shift+left click do.
+function api.settings_paste(surface_name, x1, y1, x2, y2)
+  local surface = game.surfaces[surface_name]
+  local function at(x, y)
+    return surface.find_entities_filtered({ type = { "offshore-pump", "mining-drill" }, position = { x, y }, radius = 0.6 })[1]
+  end
+  local source, destination = at(x1, y1), at(x2, y2)
+  supply.paste(source, destination)
+  return json({ resource = supply.drill_resource(destination) or false, fluid = supply.pump_fluid(destination) or false })
+end
+
 -- Builds a part as the sync does, on bare ground: a drill without ore or a pump away from water must not be refused.
 function api.build_bare(name, x, y)
   local surface = game.surfaces.nauvis

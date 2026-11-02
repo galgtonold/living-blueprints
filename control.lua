@@ -752,7 +752,12 @@ end)
 
 -- A turn, a flip or pasted settings change a building without building or removing it; the placement it
 -- belongs to is checked soon after, like for a build.
-for _, event_name in ipairs({ "on_player_rotated_entity", "on_player_flipped_entity", "on_entity_settings_pasted" }) do
+script.on_event(defines.events.on_entity_settings_pasted, function(event)
+  supply.paste(event.source, event.destination)
+  mark_changed(event.destination)
+end)
+
+for _, event_name in ipairs({ "on_player_rotated_entity", "on_player_flipped_entity" }) do
   if defines.events[event_name] then
     script.on_event(defines.events[event_name], function(event)
       mark_changed(event.entity or event.destination)

@@ -278,6 +278,19 @@ def main() -> int:
         t.check("the window of a drill lays another resource under it", drill_set.get("resource") == "copper-ore", drill_set)
         jack = game.call("ground_part_place", "linked-blueprints-lab", "pumpjack", rx - 14.5, ry + 20.5, "pumpjack")
         t.check("a pumpjack starts on crude oil", jack.get("resource") == "crude-oil", jack)
+        # Drills placed one after the other in a row (a drag) each find ore, and setting one leaves the others digging.
+        for index in range(4):
+            game.call("ground_part_place", "linked-blueprints-lab", "electric-mining-drill", rx - 30.5 + 3 * index, ry + 16.5, None)
+        game.wait_ticks(10)
+        def targets():
+            return game.run("local out = {} for i = 0, 3 do local d = game.surfaces['linked-blueprints-lab'].find_entities_filtered{name='electric-mining-drill', position={%s + 3 * i, %s}, radius=0.6}[1] "
+                            "out[#out + 1] = d.mining_target and d.mining_target.name or 'none' end rcon.print(table.concat(out, ','))" % (rx - 30.5, ry + 16.5)).strip()
+        t.check("drills placed in a row all find ore", targets() == "iron-ore,iron-ore,iron-ore,iron-ore", targets())
+        game.call("object_window_set", "linked-blueprints-lab", rx - 27.5, ry + 16.5, "copper-ore", None)
+        game.wait_ticks(10)
+        t.check("setting one drill leaves its neighbours digging", "none" not in targets().split(","), targets())
+        pasted = game.call("settings_paste", "linked-blueprints-lab", rx - 27.5, ry + 16.5, rx - 21.5, ry + 16.5)
+        t.check("pasted settings carry the resource to another drill", pasted.get("resource") == "copper-ore", pasted)
         # The infinity pipe joins front and back only, and is turned like a pipe with an orientation.
         turned = game.call("pipe_turn", "linked-blueprints-lab", rx - 9.5, ry + 8.5)
         t.check("the infinity pipe joins only front and back: turned, it runs east to west",

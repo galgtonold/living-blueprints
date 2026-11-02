@@ -74,9 +74,9 @@ function supply.register(entity)
       registry()[entity.unit_number] = { entity = entity, turn = { 0, 0 } }
     elseif fresh then
       settings()[entity.unit_number] = { drill = true }
-      if not supply.drill_resource(entity) then
-        supply.set_drill_resource(entity, supply.default_resource(entity))
-      end
+      -- On ore already (a drill dragged on from another): the ore is spread over its whole area, so the next one of the drag
+      -- finds ore under it too and the game keeps placing.
+      supply.set_drill_resource(entity, supply.drill_resource(entity) or supply.default_resource(entity))
     end
   end
 end
@@ -194,27 +194,67 @@ function supply.set_drill_resource(entity, name)
   if resource and not (entity.prototype.resource_categories or {})[resource.resource_category] then
     return false, "category"
   end
+  -- What already is the chosen resource stays as it is; the rest of the ground in the area goes.
+  local kept = {}
   for _, old in pairs(surface.find_entities_filtered({ type = "resource", area = area })) do
-    old.destroy()
+    if old.name == name then
+      kept[math.floor(old.position.x) .. ":" .. math.floor(old.position.y)] = true
+    else
+      old.destroy()
+    end
   end
   if resource then
     if resource.infinite_resource or resource.resource_category == "basic-fluid" then
-      surface.create_entity({ name = name, position = entity.position, amount = SPRING, raise_built = false })
+      if next(kept) == nil then
+        surface.create_entity({ name = name, position = entity.position, amount = SPRING, raise_built = false })
+      end
     else
       local left, top = math.floor(area[1][1]), math.floor(area[1][2])
       local right, bottom = math.ceil(area[2][1]), math.ceil(area[2][2])
       for x = left, right - 1 do
         for y = top, bottom - 1 do
-          surface.create_entity({ name = name, position = { x = x + 0.5, y = y + 0.5 }, amount = RICH, raise_built = false })
+          if not kept[x .. ":" .. y] then
+            surface.create_entity({ name = name, position = { x = x + 0.5, y = y + 0.5 }, amount = RICH, raise_built = false })
+          end
         end
       end
     end
   end
   settings()[entity.unit_number] = { drill = true }
-  -- A drill looks for its ore when it is built or moved, not when ore appears under it: moving it to where it stands
-  -- makes it look again.
-  pcall(entity.teleport, entity.position)
+  supply.wake_drills(surface, area)
   return true
+end
+
+-- A drill looks for its ore when it is built or moved, not when ore appears or goes under it: moving it to where it stands
+-- makes it look again. Every drill near the changed ground does, not only the one that was set (the others share it).
+function supply.wake_drills(surface, area)
+  local reach = 4
+  for _, drill in pairs(surface.find_entities_filtered({ type = "mining-drill",
+      area = { { area[1][1] - reach, area[1][2] - reach }, { area[2][1] + reach, area[2][2] + reach } } })) do
+    pcall(drill.teleport, drill.position)
+  end
+end
+
+-- Settings copied from `source` to `destination` (Shift+right click, Shift+left click): the resource under a drill, the
+-- fluid of a pump, the items of a supply. Returns whether the pair is one of those parts.
+function supply.paste(source, destination)
+  if not (source and source.valid and destination and destination.valid) then
+    return false
+  end
+  if destination.surface.name ~= LAB_SURFACE then
+    return false
+  end
+  if source.type == "mining-drill" and destination.type == "mining-drill" then
+    local name = supply.drill_resource(source)
+    if name then
+      supply.set_drill_resource(destination, name)
+    end
+    return true
+  elseif source.type == "offshore-pump" and destination.type == "offshore-pump" then
+    supply.set_pump_fluid(destination, supply.pump_fluid(source))
+    return true
+  end
+  return false
 end
 
 local function serve_belt(entry)
