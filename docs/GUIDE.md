@@ -61,7 +61,7 @@ choices, or which design to place. Vanilla blueprint parameters do part of this 
 stay on the placement, so they can be changed later, and the placement follows at once, like any other change to a design:
 parts are replaced, added or ordered removed, and what you changed by hand where the change goes is a conflict.
 
-**Making them** (the editing panel, "Parameters", then "Edit parameters..."):
+**Making them** (the editing panel: the Parameters button next to the name opens the parameters window; add a parameter with the button of its kind):
 - Add a parameter of a type and give it a short name. Numbers have limits, whole numbers, and an optional **formula**
   worked out from the other parameters by name (`count * 2`, `if(fast, 4, 2)`; + - * / % ^, comparisons, and, or,
   not, min, max, floor, ceil, round, abs, sqrt).

@@ -229,6 +229,19 @@ def run_editor(game):
     game.call("lab_open_player", "pedit")
     final = game.call("lab_params_state")
     t.check("saving again keeps the bindings of the parts that still hold their value", final["bound"] >= 5, final)
+    # Any machine that can make the recipe is taken, with the recipe it has or none at all.
+    game.call("lab_place", "pedit", "assembling-machine-2", 20.5, 28.5, 0, None)
+    game.call("lab_place", "pedit", "assembling-machine-2", 30.5, 28.5, 0, "copper-cable")
+    before = game.call("lab_params_state")["bound"]
+    taken = game.call("lab_bind", "pedit", recipe["id"], 18, 26, 33, 31)
+    t.check("a machine with no recipe, or another one, is bound to a recipe parameter and takes its recipe",
+            taken["done"] == 2 and game.call("lab_params_state")["bound"] == before + 2, taken)
+    # The building a building parameter starts as can be changed, and the bound parts follow.
+    game.call("lab_param_update", belt["id"], "default", "fast-transport-belt")
+    swapped = game.call("lab_params_state")
+    t.check("a building parameter takes another building of its kind as its default, the parts stay bound",
+            [p for p in swapped["params"] if p["id"] == belt["id"]][0]["default"] == "fast-transport-belt"
+            and swapped["bound"] == before + 2, swapped)
     # A recipe no bound machine can make is not taken (this one is made in a recycler).
     game.call("track", "pedit", 590.5, 4.5, 0)
     made = [i["id"] for i in game.call("instances") if i["definition"] == "pedit"][-1]
@@ -243,8 +256,10 @@ def run_editor(game):
     t.check("it shows one line for each parameter, none of them with fields to type in",
             game.call("gui_count", "lb-params", "lb-pm-edit")["count"] == 3
             and game.call("gui_count", "lb-params", "lb-pm-name")["count"] == 0)
-    game.call("gui_act", "lb-params", "lb-pm-newtype", "select", 6)
-    game.call("gui_act", "lb-params", "lb-pm-add", "click")
+    t.check("the kinds to add are buttons of their own, nothing like a footer button",
+            game.call("gui_count", "lb-params", "lb-pm-add-number")["count"] == 1
+            and game.call("gui_count", "lb-params", "lb-pm-newtype")["count"] == 0)
+    game.call("gui_act", "lb-params", "lb-pm-add-number", "click")
     t.check("a parameter just added is shown in detail", game.call("gui_count", "lb-params", "lb-pm-name")["count"] == 1)
     state = game.call("lab_params_state")
     added = state["params"][-1]
@@ -388,7 +403,12 @@ def run_links(game):
     game.call("gui_act", "lb-params", "lb-pm-back", "click")
     game.call("gui_act", "lb-params", "lb-pm-link-edit", "click")
     t.check("a number parameter turned into a yes/no one no longer sets a loop count",
-            game.call("gui_count", "lb-params", "lb-pm-link-count")["count"] == 0, None)
+            game.call("gui_act", "lb-params", "lb-pm-link-count", "none", None, 1).get("value") == 1, None)
+    before = len(game.call("lab_params_state")["params"])
+    game.call("gui_act", "lb-params", "lb-pm-count-new", "click")
+    state = game.call("lab_params_state")
+    t.check("the count of a repeated design can come from a number parameter made right there",
+            len(state["params"]) == before + 1 and state["params"][-1]["type"] == "number", state)
     game.call("gui_click", "lb-discard")
     game.call("gui_click", "lb-do-discard")
 

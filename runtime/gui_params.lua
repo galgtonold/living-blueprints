@@ -153,8 +153,18 @@ local function default_controls(row, player, param)
       button.tooltip = { "lb.pm-default-locked" }
     end
   elseif kind == "entity" then
-    if param.default then
-      row.add({ type = "label", caption = elem_caption("entity", param.default) })
+    -- With parts bound it picks among the buildings that can stand in for them (they are swapped); with none it can be
+    -- any building, and the kind and size of that one is what the parameter then takes.
+    local filters = { { filter = "buildable" }, { filter = "hidden", invert = true, mode = "and" } }
+    if sets > 0 and param.default then
+      local candidates = library.entity_candidates(param, true)
+      filters = #candidates > 0 and { { filter = "name", name = candidates } } or filters
+    end
+    local button = row.add({ type = "choose-elem-button", name = "lb-pm-default", elem_type = "entity", tags = tags, elem_filters = filters })
+    button.elem_value = param.default
+    local prototype = param.default and prototypes.entity[param.default]
+    if prototype then
+      muted(row.add({ type = "label", caption = { "lb.pm-entity-kind", prototype.type, prototype.tile_width, prototype.tile_height } }))
     else
       muted(row.add({ type = "label", caption = { "lb.pm-bind-first" } }))
     end
@@ -360,6 +370,18 @@ local function overview(scroll, player, list)
       overview_link(scroll, player, entry)
     end
   end
+  -- Adding a parameter: one button for each kind, which makes it and shows it.
+  local heading = scroll.add({ type = "label", caption = { "lb.pm-new" }, style = "caption_label" })
+  heading.style.top_margin = 12
+  local kinds = scroll.add({ type = "table", column_count = 3 })
+  kinds.style.horizontal_spacing = 4
+  kinds.style.vertical_spacing = 4
+  for _, kind in ipairs(TYPES) do
+    local button = kinds.add({ type = "button", name = "lb-pm-add-" .. kind, caption = { "lb.ptype-" .. kind },
+      tooltip = { "lb.pm-add-" .. kind } })
+    button.style.minimal_width = 140
+    button.style.horizontally_stretchable = true
+  end
 end
 
 -- The title of a detail view, with the way back to the list.
@@ -527,14 +549,15 @@ local function link_detail(scroll, player, entry, list)
       tags = { link = tags.link, pending = tags.pending, direction = loop.direction } })
     row.add({ type = "button", name = "lb-pm-unrepeat", caption = { "lb.pm-repeat-stop" }, tooltip = { "lb.pm-repeat-stop-tip" },
       tags = { link = tags.link, pending = tags.pending, direction = loop.direction, gap = loop.gap } })
+    -- How many times: as laid out, or from a number parameter (made here when there is none yet).
     local ids, labels = param_choices(list, "number", { "lb.pm-count-fixed" })
-    if #ids > 1 then
-      local count_row = row_in(cell, 8)
-      count_row.add({ type = "label", caption = { "lb.pm-link-count" } })
-      local dropdown = count_row.add({ type = "drop-down", name = "lb-pm-link-count", items = labels,
-        selected_index = index_of(ids, count_param_of(fields) or false) or 1, tags = { link = tags.link, pending = tags.pending, ids = ids } })
-      dropdown.style.width = 160
-    end
+    local count_row = row_in(cell, 8)
+    count_row.add({ type = "label", caption = { "lb.pm-link-count" } })
+    local dropdown = count_row.add({ type = "drop-down", name = "lb-pm-link-count", items = labels,
+      selected_index = index_of(ids, count_param_of(fields) or false) or 1, tags = { link = tags.link, pending = tags.pending, ids = ids } })
+    dropdown.style.width = 160
+    count_row.add({ type = "button", name = "lb-pm-count-new", caption = { "lb.pm-count-new" }, tooltip = { "lb.pm-count-new-tip" },
+      tags = { link = tags.link, pending = tags.pending, count = entry.count } })
   else
     local state = ui_state(player)
     local labels = {}
@@ -546,6 +569,7 @@ local function link_detail(scroll, player, entry, list)
     dropdown.style.width = 90
     row.add({ type = "button", name = "lb-pm-repeat", caption = { "lb.pm-repeat-make" }, tooltip = { "lb.pm-repeat-tip" },
       tags = { link = tags.link, pending = tags.pending } })
+    muted(cell.add({ type = "label", caption = { "lb.pm-count-after" } })).style.single_line = false
   end
   -- Present only under a condition.
   local entries = condition_entries(list)
@@ -652,11 +676,14 @@ function gui.open_params_editor(player)
   scroll.style.maximal_height = math.floor(player.display_resolution.height / (player.display_scale or 1) * 0.6)
   scroll.style.minimal_height = 120
   scroll.style.horizontally_stretchable = true
-  local add = row_in(inner)
-  add.style.top_margin = 6
-  add.add({ type = "label", caption = { "lb.pm-new" } })
-  add.add({ type = "drop-down", name = "lb-pm-newtype", items = type_items(), selected_index = ui_state(player).add_type or 1 })
-  dialog_footer(frame, { name = "lb-pm-close", caption = { "lb.close" } }, { name = "lb-pm-add", caption = { "lb.pm-add" } })
+  -- Only one way out: the window's work is done as it goes.
+  local footer = frame.add({ type = "flow", style = "dialog_buttons_horizontal_flow", direction = "horizontal" })
+  footer.drag_target = frame
+  local filler = footer.add({ type = "empty-widget", style = "draggable_space" })
+  filler.style.horizontally_stretchable = true
+  filler.style.height = 32
+  filler.drag_target = frame
+  footer.add({ type = "button", name = "lb-pm-close", caption = { "lb.close" }, style = "confirm_button" })
   gui.fill_params_editor(player)
 end
 
@@ -1049,9 +1076,6 @@ function gui.params_selected(player, element)
   elseif name == "lb-pp-design" then
     apply_value(player, tags.param, tags.ids[index])
     return true
-  elseif name == "lb-pm-newtype" then
-    ui_state(player).add_type = index
-    return true
   elseif name == "lb-pm-repeat-dir" then
     ui_state(player).repeat_dir = index
     return true
@@ -1155,9 +1179,8 @@ function gui.params_click(player, element)
     gui.restore_under(player)
     return
   end
-  if name == "lb-pm-add" then
-    local state = ui_state(player)
-    local kind = TYPES[state.add_type or 1]
+  if name:sub(1, 10) == "lb-pm-add-" then
+    local kind = name:sub(11)
     local param = lab.add_param(player, kind, kind)
     -- A new parameter is set up at once.
     lab.session_ui(player).detail = param and { kind = "param", id = param.id } or nil
@@ -1185,6 +1208,20 @@ function gui.params_click(player, element)
   elseif name == "lb-pm-repeat" then
     local direction = tags.direction or lab.REPEAT_DIRECTIONS[ui_state(player).repeat_dir or 1]
     gui.build_repeat(player, { link = tags.link, pending = tags.pending }, direction)
+  elseif name == "lb-pm-count-new" then
+    local fields = lab.link_fields(player, { link = tags.link, pending = tags.pending })
+    local param = fields and lab.add_param(player, "number", "count")
+    if param then
+      param.default = tags.count or 1
+      each_in_loop(player, fields, function(member)
+        if member.ref.pending then
+          member.loop.count_param = param.id
+        else
+          member.data.count_param = param.id
+        end
+      end)
+    end
+    gui.refresh_params_editor(player)
   elseif name == "lb-pm-unrepeat" then
     local fields = lab.link_fields(player, { link = tags.link, pending = tags.pending })
     if fields then

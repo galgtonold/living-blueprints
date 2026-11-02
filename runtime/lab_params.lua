@@ -223,6 +223,19 @@ function lab.update_param(player, id, key, value, keep_formulas)
         end
       end
     end
+  elseif key == "default" and param.type == "entity" then
+    -- Parts bound to a building parameter are swapped for the new default; with none bound, the parameter takes the kind
+    -- and size of the new one.
+    local prototype = value and prototypes.entity[value]
+    if not prototype or value:sub(1, 3) == "lb-" then
+      return false
+    end
+    if lab.param_uses(player, id) > 0 then
+      lab.swap_bound_buildings(player, param, value)
+    else
+      param.entity_type, param.options = prototype.type, nil
+    end
+    param.default = value
   elseif key == "default" then
     param.default = value
     local sets = lab.param_uses(player, id)
@@ -441,6 +454,36 @@ function lab.clear_param_links(player, id)
   end
 end
 
+-- Puts another building in the place of each part bound to a building parameter (same kind and size, so it fits).
+function lab.swap_bound_buildings(player, param, name)
+  local open = open_of(player)
+  local swapped = {}
+  for unit, bound in pairs(open and open.bound or {}) do
+    local follows = false
+    for _, set in ipairs(bound.sets or {}) do
+      follows = follows or (set.param == param.id and set.path == "name")
+    end
+    local old = bound.entity
+    if follows and old.valid and old.name ~= name then
+      local created = old.surface.create_entity({ name = name, position = old.position, direction = old.direction,
+        force = old.force, quality = old.quality, fast_replace = true, player = player, spill = false,
+        create_build_effect_smoke = false })
+      if created then
+        if old.valid then
+          old.destroy()
+        end
+        swapped[#swapped + 1] = { unit = unit, bound = bound, entity = created }
+      end
+    end
+  end
+  for _, item in ipairs(swapped) do
+    open.bound[item.unit] = nil
+    item.bound.entity = item.entity
+    open.bound[item.entity.unit_number] = item.bound
+  end
+  lab.refresh_markers(player)
+end
+
 -- ---------------------------------------------------------------------------------------------------------------------
 -- Binding parts
 
@@ -459,8 +502,21 @@ local function matching_paths(element_state, param)
     return found
   end
   if kind == "recipe" then
-    local recipe = element_state.settings and element_state.settings.recipe
-    if recipe ~= nil then
+    -- Any machine that can make the recipe the parameter starts as takes it (it is put in the machine when bound); with
+    -- no recipe yet, the machine's own gives it.
+    local prototype = prototypes.entity[element_state.name]
+    local categories = prototype and prototype.crafting_categories
+    if not categories then
+      return found
+    end
+    local reference = param.default and prototypes.recipe[param.default]
+    if reference then
+      for _, category in ipairs(reference.categories or {}) do
+        if categories[category] then
+          found[1] = "settings.recipe"
+        end
+      end
+    elseif element_state.settings and element_state.settings.recipe ~= nil then
       found[1] = "settings.recipe"
     end
     return found
@@ -590,6 +646,14 @@ function lab.bind_area(player, area, release)
             param.entity_type = prototypes.entity[param.default].type
           end
         end
+        -- A machine with another recipe than the parameter's gets the parameter's, so what is shown is what is made.
+        if #paths > 0 and param.type == "recipe" and param.default and entity.set_recipe then
+          pcall(entity.set_recipe, param.default)
+          local now = entity.get_recipe and entity.get_recipe()
+          if not (now and now.name == param.default) then
+            paths = {}
+          end
+        end
         if #paths == 0 then
           skipped = skipped + 1
         else
@@ -602,10 +666,6 @@ function lab.bind_area(player, area, release)
             if not present then
               entry_bound.sets[#entry_bound.sets + 1] = { path = path, param = param.id }
             end
-          end
-          -- A machine with another recipe than the parameter's gets the parameter's, so what is shown is what is made.
-          if param.type == "recipe" and entity.set_recipe and entry.state.settings.recipe ~= param.default and param.default then
-            pcall(entity.set_recipe, param.default)
           end
           done = done + 1
         end
