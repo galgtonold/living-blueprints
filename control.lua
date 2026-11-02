@@ -298,8 +298,16 @@ end)
 
 script.on_event(defines.events.on_gui_text_changed, function(event)
   local player = game.get_player(event.player_index)
-  if player and event.element and event.element.valid and not infinity.changed(player, event.element) then
+  if player and event.element and event.element.valid and not infinity.changed(player, event.element)
+      and not gui.params_text(player, event.element) then
     gui.meta_text_changed(player, event.element)
+  end
+end)
+
+script.on_event(defines.events.on_gui_value_changed, function(event)
+  local player = game.get_player(event.player_index)
+  if player and event.element and event.element.valid then
+    gui.params_slider(player, event.element)
   end
 end)
 
@@ -354,6 +362,8 @@ script.on_event(defines.events.on_gui_elem_changed, function(event)
     if name == "lb-pipe-fluid" or name == "lb-pump-fluid" or name == "lb-drill-resource"
         or name:sub(1, 10) == "lb-supply-" then
       gui.object_changed(player, event.element)
+    elseif gui.params_elem(player, event.element) then
+      -- (a parameter's value)
     else
       gui.meta_icon_changed(player, event.element)
     end
@@ -424,7 +434,8 @@ end)
 -- Escape closes the mod's windows, as it does for vanilla windows.
 local CLOSABLE = { ["lb-frame"] = true, ["lb-capture"] = true, ["lb-panel"] = true,
   ["lb-confirm"] = true, ["lb-merge"] = true, ["lb-merge-part"] = true, ["lb-supply-window"] = true, ["lb-pipe-window"] = true,
-  ["lb-picker"] = true, ["lb-repeat"] = true, ["lb-exchange-window"] = true, ["lb-tree-window"] = true }
+  ["lb-picker"] = true, ["lb-repeat"] = true, ["lb-exchange-window"] = true, ["lb-tree-window"] = true,
+  ["lb-params"] = true, ["lb-pp"] = true }
 -- Which game control was pressed this tick. Opening the blueprint library (B) or the inventory (E) closes
 -- the editing panel as far as the game is concerned, exactly as Escape does; the key tells them apart.
 for key, control in pairs({ library = "toggle-blueprint-library", inventory = "open-character-gui", escape = "toggle-menu" }) do
@@ -626,6 +637,8 @@ script.on_event(defines.events.on_gui_selection_state_changed, function(event)
   local player = game.get_player(event.player_index)
   if player and event.element and event.element.valid and event.element.name:sub(1, 10) == "lb-supply-" then
     gui.object_changed(player, event.element)
+  elseif player and event.element and event.element.valid and gui.params_selected(player, event.element) then
+    -- (a choice about a parameter)
   elseif player and event.element and event.element.valid and event.element.name == "lb-design-sort" then
     storage.lb.design_view = storage.lb.design_view or {}
     storage.lb.design_view[event.player_index] = storage.lb.design_view[event.player_index] or {}
@@ -648,6 +661,8 @@ script.on_event(defines.events.on_gui_checked_state_changed, function(event)
   end
   if element.name == "lb-overlay" then
     gui.set_overlay(game.get_player(event.player_index), element.state)
+  elseif gui.params_checked(game.get_player(event.player_index), element) then
+    -- (a parameter's value or setting)
   elseif element.name:sub(1, 8) == "lb-meta-" then
     gui.meta_state_changed(game.get_player(event.player_index), element)
   end
@@ -792,8 +807,16 @@ script.on_nth_tick(RESOLVE_INTERVAL, function()
   -- The orange box around an editing area follows what is placed in it. Kept in this handler, since
   -- Factorio keeps one handler per interval.
   lab.update_outlines()
-  if #instances.resolve_pending() > 0 then
+  local made, owners = instances.resolve_pending()
+  if #made > 0 then
     map.refresh()
+    -- A design with parameters asks for their values when it is placed.
+    for index, instance in ipairs(made) do
+      local owner = owners[index] and game.get_player(owners[index])
+      if owner then
+        gui.params_placed(owner, instance)
+      end
+    end
   end
   if adopt.resolve(game.tick) > 0 then
     map.refresh()

@@ -733,6 +733,16 @@ PREFIX_HANDLERS[#PREFIX_HANDLERS + 1] = { "lb-picker-group-", function(player, e
     gui.picker_group(player, tags.group)
 end }
 
+PREFIX_HANDLERS[#PREFIX_HANDLERS + 1] = { "lb-pm-", function(player, element)
+    gui.params_click(player, element)
+end }
+PREFIX_HANDLERS[#PREFIX_HANDLERS + 1] = { "lb-pp-", function(player, element)
+    gui.params_click(player, element)
+end }
+HANDLERS["lb-params-open"] = function(player, element)
+  gui.params_click(player, element)
+end
+
 -- Handles a click. `element` is the clicked element (its name and tags).
 function gui.click(player, element)
   local name = element.name
@@ -758,6 +768,9 @@ end
 
 -- Enter in a name field presses that window's button, so the name is saved without a click.
 function gui.confirmed(player, element)
+  if gui.params_confirmed(player, element) then
+    return
+  end
   local button
   if element.name == "lb-capture-name" then
     button = player.gui.screen[CAPTURE] and find_named(player.gui.screen[CAPTURE], "lb-create")[1]

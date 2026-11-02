@@ -12,5 +12,6 @@ require("runtime.gui_merge_part")
 require("runtime.gui_click")
 require("runtime.gui_session")
 require("runtime.gui_supply")
+require("runtime.gui_params")
 
 return shared.gui

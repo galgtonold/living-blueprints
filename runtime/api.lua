@@ -807,6 +807,64 @@ local function find_named(element, name, found)
   return found
 end
 
+-- Acts on an element of one of the mod's windows as the player would: `action` is click, text, confirm, elem, select, check
+-- or slide; `nth` picks among elements of the same name (the cards of a list). Returns how many there are.
+function api.gui_act(frame_name, element_name, action, value, nth)
+  local player = game.players[1]
+  local frame = player.gui.screen[frame_name]
+  if not frame then
+    return json({ error = "no window " .. frame_name })
+  end
+  local found = find_named(frame, element_name)
+  local element = found[nth or 1]
+  if not element then
+    return json({ error = "no element " .. element_name, count = #found })
+  end
+  if action == "click" then
+    gui.click(player, element)
+  elseif action == "text" then
+    element.text = value
+    gui.params_text(player, element)
+  elseif action == "confirm" then
+    gui.confirmed(player, element)
+  elseif action == "elem" then
+    element.elem_value = value
+    gui.params_elem(player, element)
+  elseif action == "select" then
+    element.selected_index = value
+    gui.params_selected(player, element)
+  elseif action == "check" then
+    element.state = value
+    gui.params_checked(player, element)
+  elseif action == "slide" then
+    element.slider_value = value
+    gui.params_slider(player, element)
+  end
+  return json({ count = #found })
+end
+
+-- How many elements of a name a window has.
+function api.gui_count(frame_name, element_name)
+  local frame = game.players[1].gui.screen[frame_name]
+  return json({ window = frame ~= nil, count = frame and #find_named(frame, element_name) or 0 })
+end
+
+function api.params_editor_open()
+  gui.open_params_editor(game.players[1])
+  return json({ window = game.players[1].gui.screen["lb-params"] ~= nil })
+end
+
+function api.params_values_open(instance_id)
+  gui.open_instance_params(game.players[1], instance_id)
+  return json({ window = game.players[1].gui.screen["lb-pp"] ~= nil })
+end
+
+function api.armed_binding()
+  local armed = lab.armed_binding(game.players[1])
+  local cursor = game.players[1].cursor_stack
+  return json({ armed = armed ~= nil, param = armed and armed.param, tool = cursor and cursor.valid_for_read and cursor.name or false })
+end
+
 function api.gui_state()
   local player = game.players[1]
   local frame = player.gui.screen["lb-frame"]

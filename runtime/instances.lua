@@ -205,11 +205,11 @@ function instances.resolve_pending()
   local pending = storage.lb.pending or {}
   storage.lb.pending = {}
   if #pending == 0 then
-    return {}
+    return {}, {}
   end
 
   local definitions = library.read_all()
-  local created = {}
+  local created, owners = {}, {}
 
   -- An entry already explained by a tracked instance (e.g. a ghost built later) is skipped.
   local function covered(entry)
@@ -240,10 +240,11 @@ function instances.resolve_pending()
       if surface then
         created[#created + 1] = instances.register(definitions, cluster.definition, surface, cluster.force,
           cluster.anchor, cluster.rotation)
+        owners[#created] = cluster.player_index
       end
     end
   end
-  return created
+  return created, owners
 end
 
 return instances

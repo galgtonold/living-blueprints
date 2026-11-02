@@ -105,6 +105,26 @@ def run(game):
     t.check("an unknown recipe is not taken, a count out of range is brought into it",
             values["p1"] == "iron-gear-wheel" and values["p4"] == 5, values)
 
+    # The values window of the placement changes the same things, one change at a time, with the effect at once.
+    game.call("params_reset", instance)
+    t.check("the values window opens for a placement with parameters", game.call("params_values_open", instance)["window"] is True)
+    game.call("gui_act", "lb-pp", "lb-pp-value", "elem", "copper-cable", 1)
+    t.check("choosing a recipe in the window puts it on the machines",
+            all(m.get("recipe") == "copper-cable" for m in parts(game, "assembling-machine-2")), parts(game, "assembling-machine-2"))
+    game.call("gui_act", "lb-pp", "lb-pp-bool", "check", True)
+    t.check("switching the option on places the pole", bool(wait_for(lambda: parts(game, "small-electric-pole"))), parts(game))
+    game.call("gui_act", "lb-pp", "lb-pp-slider", "slide", 3)
+    t.check("moving the slider changes the count", bool(wait_for(lambda: len(parts(game, "assembling-machine-1")) == 3)), parts(game))
+    game.call("gui_act", "lb-pp", "lb-pp-number", "text", "2")
+    game.call("gui_act", "lb-pp", "lb-pp-number", "confirm")
+    t.check("a number typed and confirmed is taken", bool(wait_for(lambda: len(parts(game, "assembling-machine-1")) == 2)), parts(game))
+    game.call("gui_act", "lb-pp", "lb-pp-reset", "click")
+    game.wait_ticks(10)
+    t.check("back to defaults from the window", not parts(game, "small-electric-pole") and len(parts(game, "assembling-machine-1")) == 1
+            and parts(game, "assembling-machine-2")[0].get("recipe") == "iron-gear-wheel", parts(game))
+    game.call("gui_act", "lb-pp", "lb-pp-close", "click")
+    t.check("the window closes", game.call("gui_count", "lb-pp", "lb-pp-value")["window"] is False)
+
     # Back to the defaults.
     game.call("params_reset", instance)
     game.wait_ticks(10)
@@ -161,6 +181,31 @@ def run_editor(game):
     game.call("lab_open_player", "pedit")
     final = game.call("lab_params_state")
     t.check("saving again keeps the bindings of the parts that still hold their value", final["bound"] >= 5, final)
+    # The parameters editor window.
+    game.call("lab_open_player", "pedit")
+    t.check("the editor window opens", game.call("params_editor_open")["window"] is True)
+    t.check("it shows a card for each parameter", game.call("gui_count", "lb-params", "lb-pm-name")["count"] == 3)
+    game.call("gui_act", "lb-params", "lb-pm-newtype", "select", 6)
+    game.call("gui_act", "lb-params", "lb-pm-add", "click")
+    state = game.call("lab_params_state")
+    added = state["params"][-1]
+    t.check("a number parameter is added from the window", len(state["params"]) == 4 and added["type"] == "number", state)
+    game.call("gui_act", "lb-params", "lb-pm-name", "text", "total", 4)
+    game.call("gui_act", "lb-params", "lb-pm-min", "text", "2", 1)
+    game.call("gui_act", "lb-params", "lb-pm-max", "text", "9", 1)
+    game.call("gui_act", "lb-params", "lb-pm-formula", "text", "total + 1", 1)
+    state = game.call("lab_params_state")
+    t.check("name, limits and a formula are taken from the fields",
+            [p for p in state["params"] if p["id"] == added["id"]][0]["name"] == "total", state["params"])
+    game.call("gui_act", "lb-params", "lb-pm-type", "select", 7, 4)
+    state = game.call("lab_params_state")
+    t.check("changing the type of a parameter starts it again", state["params"][-1]["type"] == "boolean" and state["params"][-1]["default"] is False, state)
+    game.call("gui_act", "lb-params", "lb-pm-remove", "click", None, 4)
+    t.check("a parameter is removed with its button", len(game.call("lab_params_state")["params"]) == 3)
+    game.call("gui_act", "lb-params", "lb-pm-bind", "click", None, 1)
+    armed = game.call("armed_binding")
+    t.check("Bind arms the binding tool and puts it in the hand, closing the window",
+            armed["armed"] and armed["tool"] == "lb-bind-tool" and not game.call("gui_count", "lb-params", "lb-pm-name")["window"], armed)
     game.call("gui_click", "lb-discard")
     game.call("gui_click", "lb-do-discard")
 

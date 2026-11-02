@@ -252,6 +252,15 @@ function gui.build_banner(player)
   storage.lb.components_key[player.index] = nil
   gui.update_components(player)
 
+  -- Parameters: what a placement of the design can choose; they are made and bound in their own window.
+  local param_section = section(scroll, { "lb.pm-parameters" })
+  local summary = param_section.add({ type = "label", name = "lb-params-summary", caption = gui.params_summary(player) })
+  summary.style.single_line = false
+  summary.style.maximal_width = 330
+  local edit_row = param_section.add({ type = "flow", direction = "horizontal" })
+  edit_row.style.top_margin = 4
+  edit_row.add({ type = "button", name = "lb-params-open", caption = { "lb.pm-edit" }, tooltip = { "lb.pm-edit-tip" } })
+
   -- Designs inside this one, as an overview: each design once, with how many times it is placed. Taking one
   -- out is done on its box in the editing area.
   local counts, order = {}, {}
@@ -327,6 +336,26 @@ local function format_power(watts)
 end
 
 -- Fills the rates in the panel from what stands in the editing area; only when they changed, so it is cheap to call.
+-- The names of the design's parameters, for the panel's overview.
+function gui.params_summary(player)
+  local names = {}
+  for _, param in ipairs(lab.open_for(player) and lab.params(player) or {}) do
+    names[#names + 1] = param.name
+  end
+  if #names == 0 then
+    return { "lb.pm-none-short" }
+  end
+  return table.concat(names, ", ")
+end
+
+function gui.build_banner_params(player)
+  local banner = player.gui.screen[BANNER]
+  local label = banner and find_named(banner, "lb-params-summary")[1]
+  if label then
+    label.caption = gui.params_summary(player)
+  end
+end
+
 function gui.update_components(player)
   local banner = player.gui.screen[BANNER]
   local component_table = banner and find_named(banner, "lb-components-table")[1]

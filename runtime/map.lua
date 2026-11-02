@@ -9,7 +9,7 @@ local instances = require("runtime.instances")
 local map = {}
 
 -- Changes whenever what is drawn changes, so a loaded save is redrawn by the code that is running now.
-map.VERSION = 19
+map.VERSION = 20
 
 local GREEN = { r = 0.3, g = 0.9, b = 0.4 }
 local AMBER = { r = 1, g = 0.7, b = 0.1 }
@@ -145,8 +145,12 @@ local function draw_placements(player, definitions)
         -- is moved and zoomed; a click on one is found by its place (see map.button_at).
         local buttons = {
           { sprite = "lb-pencil-white", width = 0.9, action = "lb-open-def", tags = { definition = instance.definition } },
-          { sprite = "utility/close", width = 0.9, action = "lb-detach", tags = { instance = instance.id } },
         }
+        -- A design with parameters has its values changed from here.
+        if definition.params and #definition.params > 0 then
+          buttons[#buttons + 1] = { sprite = "item/selector-combinator", width = 0.9, action = "lb-pp-open", tags = { instance = instance.id }, scale = 0.28 }
+        end
+        buttons[#buttons + 1] = { sprite = "utility/close", width = 0.9, action = "lb-detach", tags = { instance = instance.id } }
         local button_left, button_y = label_x + width / 2 + 0.3, label_y
         for _, button in ipairs(buttons) do
           local l, t, r, b = button_left, button_y - button.width / 2, button_left + button.width, button_y + button.width / 2
@@ -157,7 +161,7 @@ local function draw_placements(player, definitions)
           })
           draw_for(player, rendering.draw_sprite, {
             sprite = button.sprite, surface = surface, target = { x = (l + r) / 2, y = button_y },
-            x_scale = 0.5, y_scale = 0.5,
+            x_scale = button.scale or 0.5, y_scale = button.scale or 0.5,
           })
           local list = storage.lb.map_buttons[player.index] or {}
           storage.lb.map_buttons[player.index] = list

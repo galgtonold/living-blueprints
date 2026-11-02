@@ -177,6 +177,32 @@ function lab.update_param(player, id, key, value)
   return true
 end
 
+-- Lets go of every part bound to a parameter (the parameter stays).
+function lab.release_param(player, id)
+  local open = open_of(player)
+  for key, bound in pairs(open and open.bound or {}) do
+    local sets, whens = {}, {}
+    for _, set in ipairs(bound.sets or {}) do
+      if set.param ~= id then
+        sets[#sets + 1] = set
+      end
+    end
+    for _, condition in ipairs(bound.when or {}) do
+      if condition.param ~= id then
+        whens[#whens + 1] = condition
+      end
+    end
+    bound.sets, bound.when = sets, whens
+    if #sets == 0 and #whens == 0 then
+      open.bound[key] = nil
+    end
+  end
+  if open then
+    open.dirty = true
+    lab.refresh_markers(player)
+  end
+end
+
 -- Takes a parameter out, and every use of it.
 function lab.remove_param(player, id)
   local open = open_of(player)
