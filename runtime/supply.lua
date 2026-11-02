@@ -211,6 +211,9 @@ function supply.set_drill_resource(entity, name)
     end
   end
   settings()[entity.unit_number] = { drill = true }
+  -- A drill looks for its ore when it is built or moved, not when ore appears under it: moving it to where it stands
+  -- makes it look again.
+  pcall(entity.teleport, entity.position)
   return true
 end
 

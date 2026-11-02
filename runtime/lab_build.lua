@@ -253,7 +253,12 @@ function lab.pre_build(event, remember_only)
     end
     local place = item and item.place_result
     if place then
-      made[#made + 1] = direct_build(player, place.name, event.position, event.direction)
+      -- A pump is built facing the other way from how the hand shows it.
+      local direction = event.direction or 0
+      if place.type == "offshore-pump" then
+        direction = (direction + 8) % 16
+      end
+      made[#made + 1] = direct_build(player, place.name, event.position, direction)
     end
     -- Ground is laid wherever it is wanted: the game's own rules about what a tile may be laid over are skipped.
     local ground = item and item.place_as_tile_result

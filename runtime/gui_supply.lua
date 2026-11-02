@@ -45,10 +45,34 @@ local function labelled_slot(parent, caption, button)
   return column
 end
 
+local DRILL_PANEL = "lb-drill-panel"
+
+-- A panel beside the window of a mining drill (which stays as it is, for its statistics and modules): the resource under it.
+function gui.open_drill_panel(player, entity)
+  local old = player.gui.relative[DRILL_PANEL]
+  if old then
+    old.destroy()
+  end
+  if not (entity and entity.valid) then
+    return
+  end
+  local frame = player.gui.relative.add({ type = "frame", name = DRILL_PANEL, direction = "vertical",
+    caption = { "lb.drill-resource" }, anchor = { gui = defines.relative_gui_type.mining_drill_gui,
+      position = defines.relative_gui_position.right } })
+  local deep = frame.add({ type = "frame", style = "slot_button_deep_frame" })
+  deep.add({ type = "choose-elem-button", name = "lb-drill-resource", style = "slot_button", elem_type = "entity",
+    entity = supply.drill_resource(entity), elem_filters = { { filter = "type", type = "resource" } },
+    tooltip = { "lb.drill-hint" } })
+  remember(player, entity)
+end
+
 -- Opens the window of a supply or an infinity pipe: the item for each lane, or the fluid.
 function gui.open_object_window(player, entity)
   destroy(player, SUPPLY_WINDOW)
   destroy(player, PIPE_WINDOW)
+  if entity and entity.valid and entity.type == "mining-drill" then
+    return gui.open_drill_panel(player, entity)
+  end
   if not (entity and entity.valid) then
     return
   end
@@ -81,10 +105,6 @@ function gui.open_object_window(player, entity)
   elseif entity.type == "offshore-pump" then
     labelled_slot(body, { "lb.pump-fluid" }, { type = "choose-elem-button", name = "lb-pump-fluid", elem_type = "fluid",
       fluid = supply.pump_fluid(entity), tooltip = { "lb.pump-hint" } })
-  elseif entity.type == "mining-drill" then
-    labelled_slot(body, { "lb.drill-resource" }, { type = "choose-elem-button", name = "lb-drill-resource", elem_type = "entity",
-      entity = supply.drill_resource(entity), elem_filters = { { filter = "type", type = "resource" } },
-      tooltip = { "lb.drill-hint" } })
   else
     labelled_slot(body, { "lb.pipe-fluid" }, { type = "choose-elem-button", name = "lb-pipe-fluid", elem_type = "fluid",
       fluid = supply.pipe_fluid(entity), tooltip = { "lb.pipe-hint" } })
@@ -103,6 +123,10 @@ function gui.close_stale_object_windows()
       open[player_index] = nil
       local player = game.get_player(player_index)
       if player and player.valid then
+        local panel = player.gui.relative[DRILL_PANEL]
+        if panel then
+          panel.destroy()
+        end
         destroy(player, SUPPLY_WINDOW)
         destroy(player, PIPE_WINDOW)
       end

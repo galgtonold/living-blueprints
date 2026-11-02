@@ -816,7 +816,7 @@ function api.object_window_set(surface_name, x, y, first, second)
   local entity = surface.find_entities_filtered({ name = { "lb-supply", "infinity-pipe", "lb-infinity-pipe-h" }, position = { x, y }, radius = 0.6 })[1]
     or surface.find_entities_filtered({ type = { "offshore-pump", "mining-drill" }, position = { x, y }, radius = 0.6 })[1]
   gui.open_object_window(player, entity)
-  local frame = player.gui.screen["lb-supply-window"] or player.gui.screen["lb-pipe-window"]
+  local frame = player.gui.screen["lb-supply-window"] or player.gui.screen["lb-pipe-window"] or player.gui.relative["lb-drill-panel"]
   local function set(name, value)
     local button = find_named(frame, name)[1]
     button.elem_value = value
@@ -853,7 +853,8 @@ function api.ground_part_place(surface_name, name, x, y, hold)
   end
   local entity = surface.create_entity({ name = name, position = { x = x, y = y }, force = player.force })
   supply.register(entity)
-  return json({ held = held, fluid = supply.pump_fluid(entity) or false, resource = entity.type == "mining-drill" and supply.drill_resource(entity) or false })
+  return json({ held = held, fluid = supply.pump_fluid(entity) or false, resource = entity.type == "mining-drill" and supply.drill_resource(entity) or false,
+    target = entity.type == "mining-drill" and entity.mining_target and entity.mining_target.name or false })
 end
 
 -- Builds a part as the sync does, on bare ground: a drill without ore or a pump away from water must not be refused.
@@ -861,7 +862,8 @@ function api.build_bare(name, x, y)
   local surface = game.surfaces.nauvis
   local ok, reason = world.build_element(surface, game.forces.player, "probe", "probe", { name = name, position = { x = x, y = y }, direction = 0 })
   local found = surface.find_entities_filtered({ name = name, position = { x, y }, radius = 1 })[1]
-  return json({ ok = ok, reason = reason or false, found = found ~= nil })
+  local ghost = surface.find_entities_filtered({ ghost_name = name, position = { x, y }, radius = 1 })[1]
+  return json({ ok = ok, reason = reason or false, found = found ~= nil, ghost = ghost ~= nil })
 end
 
 -- A supply, 20 belts of the fastest kind and a drain, on plain grass; the supply puts `item` in stacks of `stack`.

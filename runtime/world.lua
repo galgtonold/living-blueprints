@@ -293,13 +293,16 @@ function world.build_element(surface, force, definition_id, element_id, element_
     })
   end)
   storage.lb.suppress_tracking = false
-  -- A drill without ore or a pump away from the water is not refused: the ground rules do not hold for them, they are
-  -- built as real parts where the design has them.
+  -- A drill without ore or a pump away from the water cannot be built, but the plan for it can stand: it is left as a
+  -- ghost. If even that is refused, the caller reports it as a conflict.
   local kind = prototypes.entity[element_state.name] and prototypes.entity[element_state.name].type
   if (not ok or not result or #result == 0) and (kind == "mining-drill" or kind == "offshore-pump") then
-    local direct = surface.create_entity({ name = element_state.name, position = element_state.position,
-      direction = element_state.direction or defines.direction.north, force = force, raise_built = true })
-    if direct then
+    local ghost
+    pcall(function()
+      ghost = surface.create_entity({ name = "entity-ghost", inner_name = element_state.name, position = element_state.position,
+        direction = element_state.direction or defines.direction.north, force = force, tags = tags, raise_built = true })
+    end)
+    if ghost then
       return true
     end
   end

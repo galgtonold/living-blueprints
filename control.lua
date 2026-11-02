@@ -178,7 +178,7 @@ script.on_event("lb-open-object", function(event)
   local selected = player and player.selected
   local in_lab = player and player.valid and lab.open_for(player) and player.surface.name == lab.surface_name()
   if selected and selected.valid and (selected.name == supply.NAME or supply.is_pipe(selected.name)
-      or (in_lab and (selected.type == "offshore-pump" or selected.type == "mining-drill"))) then
+      or (in_lab and selected.type == "offshore-pump")) then
     -- Opened on the next tick: the game's own handling of the same key would close it again at once.
     storage.lb.object_request = storage.lb.object_request or {}
     storage.lb.object_request[event.player_index] = { entity = selected, tick = event.tick }
@@ -685,6 +685,11 @@ script.on_event(defines.events.on_gui_opened, function(event)
   local player = game.get_player(event.player_index)
   if player and event.entity and event.entity.valid and event.entity.name == "infinity-chest" then
     infinity.open(player, event.entity)
+  end
+  -- A mining drill's own window gets a panel beside it for the resource under the drill.
+  if player and event.entity and event.entity.valid and event.entity.type == "mining-drill" and lab.open_for(player)
+      and event.entity.surface.name == lab.surface_name() then
+    gui.open_drill_panel(player, event.entity)
   end
   if player and lab.open_for(player) then
     storage.lb.last_key = storage.lb.last_key or {}
