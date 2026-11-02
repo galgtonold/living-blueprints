@@ -105,9 +105,18 @@ def run(game):
     t.check("an unknown recipe is not taken, a count out of range is brought into it",
             values["p1"] == "iron-gear-wheel" and values["p4"] == 5, values)
 
+    # Shared as a blueprint string and imported, the design makes the same with the same values.
+    for values in ({}, {"p1": "copper-cable", "p3": True, "p4": 3}):
+        trip = game.call("params_roundtrip", "pdesign", values)
+        t.check(f"an exported and imported design makes the same with values {values}",
+                trip["same"] and trip["params"] == trip["expected"] == 4 and trip["bound"] == 1, trip)
+
     # The values window of the placement changes the same things, one change at a time, with the effect at once.
     game.call("params_reset", instance)
     t.check("the values window opens for a placement with parameters", game.call("params_values_open", instance)["window"] is True)
+    shown = game.call("gui_act", "lb-pp", "lb-pp-value", "none", None, 1)
+    t.check("the window shows the current recipe and belt", shown.get("value") == "iron-gear-wheel"
+            and game.call("gui_act", "lb-pp", "lb-pp-value", "none", None, 2).get("value") == "transport-belt", shown)
     game.call("gui_act", "lb-pp", "lb-pp-value", "elem", "copper-cable", 1)
     t.check("choosing a recipe in the window puts it on the machines",
             all(m.get("recipe") == "copper-cable" for m in parts(game, "assembling-machine-2")), parts(game, "assembling-machine-2"))

@@ -840,7 +840,21 @@ function api.gui_act(frame_name, element_name, action, value, nth)
     element.slider_value = value
     gui.params_slider(player, element)
   end
-  return json({ count = #found })
+  local shown
+  pcall(function()
+    if element.type == "choose-elem-button" then
+      shown = element.elem_value
+    elseif element.type == "checkbox" then
+      shown = element.state
+    elseif element.type == "drop-down" then
+      shown = element.selected_index
+    elseif element.type == "slider" then
+      shown = element.slider_value
+    else
+      shown = element.text
+    end
+  end)
+  return json({ count = #found, value = shown })
 end
 
 -- How many elements of a name a window has.
@@ -1429,6 +1443,31 @@ end
 
 -- Exports a design with what it contains, imports the string again (as copies), and describes what came back:
 -- the designs with their group, the designs inside each, and how many test parts each has.
+-- A design exported and imported again: what its copy makes with the given parameter values compared with what it makes.
+function api.params_roundtrip(definition_id, overrides)
+  local function signature(id)
+    local list = {}
+    for _, element_state in pairs(expand_core.local_elements(library.read_all(), id, overrides)) do
+      list[#list + 1] = element_state.name .. ":" .. tostring(element_state.settings and element_state.settings.recipe or "")
+    end
+    table.sort(list)
+    return table.concat(list, ",")
+  end
+  local text = exchange.export_string({ definition_id })
+  local created = exchange.import(text) or {}
+  local copy
+  for _, id in ipairs(created) do
+    if library.read(id).name:find(library.read(definition_id).name, 1, true) and id ~= definition_id then
+      copy = id
+    end
+  end
+  local original = library.read(definition_id)
+  local imported = copy and library.read(copy)
+  return json({ same = copy ~= nil and signature(copy) == signature(definition_id), signature = signature(definition_id),
+    params = imported and #(imported.params or {}) or 0, expected = #(original.params or {}),
+    bound = imported and imported.bindings and 1 or 0, copy = copy })
+end
+
 function api.exchange_roundtrip(definition_id)
   local definitions = library.read_all()
   local set = {}

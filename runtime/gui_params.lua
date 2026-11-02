@@ -411,7 +411,8 @@ local function value_control(row, param, value, tags)
   local kind = param.type
   local name = "lb-pp-value"
   if kind == "recipe" or kind == "item" or kind == "fluid" or kind == "quality" then
-    row.add({ type = "choose-elem-button", name = name, elem_type = kind, elem_value = value, tags = tags })
+    local button = row.add({ type = "choose-elem-button", name = name, elem_type = kind, tags = tags })
+    button.elem_value = value
   elseif kind == "entity" then
     local button = row.add({ type = "choose-elem-button", name = name, elem_type = "entity", entity = value, tags = tags,
       elem_filters = param.entity_type and { { filter = "type", type = param.entity_type } } or nil })

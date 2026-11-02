@@ -62,9 +62,32 @@ local function meta_of(id, entities)
     left, top = math.min(left, tile.x), math.min(top, tile.y)
   end
   local meta = { uuid = exchange.uuid_of(id), group = definition.group, snap = definition.snap, links = {}, tests = {} }
+  -- The parameters, and which parts use them (by the ids the parts have in the blueprint's tags). A parameter that names
+  -- designs names them by uuid, as the links do.
+  if definition.params and #definition.params > 0 then
+    meta.params = {}
+    for _, param in ipairs(definition.params) do
+      local copy = {}
+      for key, value in pairs(param) do
+        copy[key] = value
+      end
+      if param.type == "design" then
+        copy.default = param.default and exchange.uuid_of(param.default) or nil
+        if param.options then
+          copy.options = {}
+          for index, option in ipairs(param.options) do
+            copy.options[index] = exchange.uuid_of(option)
+          end
+        end
+      end
+      meta.params[#meta.params + 1] = copy
+    end
+    meta.bindings = definition.bindings
+  end
   for link_id, link in pairs(definition.children or {}) do
     meta.links[#meta.links + 1] = { id = link_id, child = exchange.uuid_of(link.definition),
-      x = link.position.x - left, y = link.position.y - top, rotation = link.rotation or 0, loop = link.loop }
+      x = link.position.x - left, y = link.position.y - top, rotation = link.rotation or 0, loop = link.loop,
+      params = link.params, when = link.when, design_param = link.design_param }
   end
   table.sort(meta.links, function(a, b)
     return a.id < b.id
@@ -82,7 +105,8 @@ end
 
 -- Puts a design's blueprint, with its data in the tags of its first part, into a stack of a book (or an empty stack).
 local function put_blueprint(target, id)
-  target.import_stack(library.stack(id).export_stack())
+  -- With everything the design has, whatever the conditions of its parameters would leave out.
+  target.import_stack(library.editing_stack(id).export_stack())
   local entities = target.get_blueprint_entities()
   if entities and #entities > 0 then
     entities[1].tags = entities[1].tags or {}
@@ -239,6 +263,8 @@ local function design_from(stack, path, context)
   library.create(id, library.unused_name(label and label ~= "" and label or "Imported design"))
   local definition = library.read(id)
   local entries, ids = {}, {}
+  -- The ids parts had where the blueprint was exported, for the bindings that name them.
+  local renamed = {}
   definition.elements = {}
   definition.trains = {}
   local train_numbers = {}
@@ -281,6 +307,9 @@ local function design_from(stack, path, context)
     entries[#entries + 1] = entry
     ids[entry] = lab.new_element_id()
     definition.elements[ids[entry]] = element_state
+    if entity.tags and entity.tags.lb_el then
+      renamed[entity.tags.lb_el] = ids[entry]
+    end
     ::continue::
   end
   definition.wires = world.wires_between(entries, function(entry)
@@ -325,6 +354,18 @@ local function design_from(stack, path, context)
     end
     if not taken then
       definition.uuid = meta.uuid
+    end
+    if meta.params then
+      definition.params = meta.params
+      definition.bindings = {}
+      for old, binding in pairs(meta.bindings or {}) do
+        if renamed[old] then
+          definition.bindings[renamed[old]] = binding
+        end
+      end
+      if next(definition.bindings) == nil then
+        definition.bindings = nil
+      end
     end
     context.imported[meta.uuid] = id
     context.links[#context.links + 1] = { id = id, meta = meta, left = left + shift_x, top = top + shift_y }
@@ -375,7 +416,24 @@ function exchange.import(text)
       local child = context.imported[link.child] or here[link.child]
       if child and child ~= item.id then
         definition.children[link.id] = { definition = child, rotation = link.rotation,
-          position = { x = link.x + item.left, y = link.y + item.top }, loop = link.loop }
+          position = { x = link.x + item.left, y = link.y + item.top }, loop = link.loop,
+          params = link.params, when = link.when, design_param = link.design_param }
+      end
+    end
+    -- A parameter that names designs: their uuids become the designs here.
+    for _, param in ipairs(definition.params or {}) do
+      if param.type == "design" then
+        param.default = param.default and (context.imported[param.default] or here[param.default]) or nil
+        if param.options then
+          local options = {}
+          for _, option in ipairs(param.options) do
+            local found = context.imported[option] or here[option]
+            if found then
+              options[#options + 1] = found
+            end
+          end
+          param.options = options
+        end
       end
     end
     library.write(definition)

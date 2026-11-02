@@ -85,7 +85,6 @@ function lab.add_param(player, kind, wanted_name)
     param.options, param.default = { "a", "b" }, "a"
   end
   list[#list + 1] = param
-  open.dirty = true
   return param
 end
 
@@ -173,7 +172,6 @@ function lab.update_param(player, id, key, value)
   else
     param[key] = value
   end
-  open.dirty = true
   return true
 end
 
@@ -198,8 +196,7 @@ function lab.release_param(player, id)
     end
   end
   if open then
-    open.dirty = true
-    lab.refresh_markers(player)
+      lab.refresh_markers(player)
   end
 end
 
@@ -251,7 +248,6 @@ function lab.remove_param(player, id)
     end
   end
   lab.refresh_markers(player)
-  open.dirty = true
   return true
 end
 
@@ -409,7 +405,6 @@ function lab.bind_area(player, area, release)
       end
     end
   end
-  open.dirty = true
   lab.refresh_markers(player)
   return done, skipped
 end

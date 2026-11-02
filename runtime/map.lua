@@ -9,7 +9,7 @@ local instances = require("runtime.instances")
 local map = {}
 
 -- Changes whenever what is drawn changes, so a loaded save is redrawn by the code that is running now.
-map.VERSION = 20
+map.VERSION = 21
 
 local GREEN = { r = 0.3, g = 0.9, b = 0.4 }
 local AMBER = { r = 1, g = 0.7, b = 0.1 }
@@ -148,7 +148,7 @@ local function draw_placements(player, definitions)
         }
         -- A design with parameters has its values changed from here.
         if definition.params and #definition.params > 0 then
-          buttons[#buttons + 1] = { sprite = "item/selector-combinator", width = 0.9, action = "lb-pp-open", tags = { instance = instance.id }, scale = 0.28 }
+          buttons[#buttons + 1] = { sprite = "item/selector-combinator", width = 0.9, action = "lb-pp-open", tags = { instance = instance.id }, scale = 0.4 }
         end
         buttons[#buttons + 1] = { sprite = "utility/close", width = 0.9, action = "lb-detach", tags = { instance = instance.id } }
         local button_left, button_y = label_x + width / 2 + 0.3, label_y
