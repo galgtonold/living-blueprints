@@ -160,6 +160,8 @@ data:extend({
     consuming = "none", action = "lua" },
   { type = "custom-input", name = "lb-key-inventory", key_sequence = "", linked_game_control = "open-character-gui",
     consuming = "none", action = "lua" },
+  { type = "custom-input", name = "lb-key-escape", key_sequence = "", linked_game_control = "toggle-menu",
+    consuming = "none", action = "lua" },
 })
 
 -- The supply for trying designs out (see runtime/supply.lua): a belt tile that puts the item chosen for each lane on

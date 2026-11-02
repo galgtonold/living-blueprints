@@ -143,7 +143,7 @@ local function make_test_part(lab_surface, force, origin, part)
     elseif part.name == "lb-supply" then
       shared.supply.register(entity)
       if data.supply then
-        shared.supply.configure(entity, data.supply.left, data.supply.right)
+        shared.supply.configure(entity, data.supply.left, data.supply.right, data.supply.stack)
       end
     elseif shared.supply.is_pipe(part.name) then
       shared.supply.register(entity)

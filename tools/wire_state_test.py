@@ -1,0 +1,62 @@
+"""Wiring up a design full of noise (machines without recipes, many inserters) and then, after the noise is cleared away,
+again: the second run must find the same thing the first one did.
+
+Usage: python tools/wire_state_test.py
+"""
+import pathlib
+import sys
+
+import integration_test as t
+import player_test as pt
+
+PIECE = 3000
+TEXT = "".join((pathlib.Path(__file__).parent / "data" / "noisy_wire.txt").read_text().split())
+
+
+def main() -> int:
+    rcon = t.start_server()
+    game = t.Game(rcon)
+    try:
+        pt.start_client()
+        pt.wait_for_player(game)
+        game.call("ensure_character")
+        for start in range(0, len(TEXT), PIECE):
+            game.call("corpus_append", TEXT[start:start + PIECE], start == 0)
+        begun = game.call("corpus_begin")
+        design = begun["designs"][0]
+        game.call("corpus_open", design["id"], design["parts"])
+        game.wait_ticks(4)
+        first = game.call("wire_state_run", "wire")
+        print("first", first)
+        game.call("wire_state_run", "clear")
+        game.wait_ticks(4)
+        second = game.call("wire_state_run", "wire")
+        print("second", second)
+        t.check("supplies left over from earlier machines are set again to what the line needs",
+                second.get("reconfigured", 0) >= 1 and "iron-plate" in second.get("items", []), second)
+        third = game.call("wire_state_run", "wire")
+        t.check("wiring a third time changes nothing", third.get("inputs", 0) == 0 and not third.get("reconfigured"), third)
+        game.call("wire_state_run", "close")
+
+        # The supply keeps the fastest belt full, and puts items in stacks when asked to.
+        game.call("supply_flow_setup", 700, 700, "iron-plate", 1)
+        game.wait_ticks(300)
+        flow = game.call("supply_flow_count", 700, 700)
+        # 20 belts, four items to a tile and lane when the lane is full.
+        t.check("a lane of the fastest belt is kept full by the supply", flow["left"] >= 78 and flow["right"] >= 78, flow)
+        game.call("supply_flow_setup", 700, 700, "iron-plate", 4)
+        game.wait_ticks(300)
+        stacked = game.call("supply_flow_count", 700, 700)
+        t.check("a stack of 4 puts four items together", stacked["left"] > flow["left"], stacked)
+    finally:
+        rcon.close()
+        t.stop_server()
+        pt.subprocess.run(["taskkill", "/PID", pt.CLIENT_PID.read_text().strip(), "/F"], capture_output=True)
+
+    failed = [name for name, ok, _ in t.RESULTS if not ok]
+    print(f"\n{len(t.RESULTS) - len(failed)} passed, {len(failed)} failed")
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -143,6 +143,27 @@ HANDLERS["lb-merge-part-apply"] = function(player)
   end
 end
 
+HANDLERS["lb-merge-part-apply-next"] = function(player)
+  local was_top = storage.lb.top and storage.lb.top[player.index] == shared.MERGE_PART
+  if not gui.merge_part_apply(player, true) and was_top then
+    storage.lb.top[player.index] = nil
+    gui.restore_under(player)
+  end
+end
+
+HANDLERS["lb-merge-part-next"] = function(player)
+  gui.merge_part_step(player, 1)
+end
+
+HANDLERS["lb-merge-part-prev"] = function(player)
+  gui.merge_part_step(player, -1)
+end
+
+-- The small button drawn next to a conflicted part on the map.
+HANDLERS["lb-merge-part-open"] = function(player, element, tags)
+  gui.build_merge_part(player, tags.instance, tags.element)
+end
+
 local function on_merge_cancel(player, element, tags, name)
   close_window(player, MERGE)
 end
@@ -212,11 +233,16 @@ HANDLERS["lb-open-picker"] = on_open_picker
 
 local function on_wire(player, element, tags, name)
   local report = wire.run(player)
-  if report.inputs + report.outputs + report.fluid_inputs + report.fluid_outputs == 0 and #report.skipped == 0 then
+  if report.inputs + report.outputs + report.fluid_inputs + report.fluid_outputs == 0 and #report.skipped == 0
+      and not report.reconfigured then
     say(player, (report.existing or 0) > 0 and "msg-wired-already" or "msg-wired-nothing", (report.existing or 0) > 0 and report.existing or (report.lines or 0), report.feeds or 0)
   else
     say(player, "msg-wired", report.inputs, report.outputs, report.fluid_inputs + report.fluid_outputs,
       #report.items > 0 and table.concat(report.items, ", ") or "-")
+  end
+  if report.reconfigured then
+    say(player, "msg-text", string.format("%d supplies that were already there are set to what the machines need now",
+      report.reconfigured))
   end
   for _, reason in ipairs(report.skipped) do
     say(player, "msg-text", reason)

@@ -42,6 +42,7 @@ local function labelled_slot(parent, caption, button)
   local deep = column.add({ type = "frame", style = "slot_button_deep_frame" })
   button.style = "slot_button"
   deep.add(button)
+  return column
 end
 
 -- Opens the window of a supply or an infinity pipe: the item for each lane, or the fluid.
@@ -61,10 +62,22 @@ function gui.open_object_window(player, entity)
     local items = supply.read(entity)
     local row = body.add({ type = "flow", direction = "horizontal" })
     row.style.horizontal_spacing = 24
-    labelled_slot(row, { "lb.supply-left" }, { type = "choose-elem-button", name = "lb-supply-L1", elem_type = "item",
-      item = items.left[1] and items.left[1].name, tooltip = { "lb.supply-hint" } })
-    labelled_slot(row, { "lb.supply-right" }, { type = "choose-elem-button", name = "lb-supply-R1", elem_type = "item",
-      item = items.right[1] and items.right[1].name, tooltip = { "lb.supply-hint" } })
+    for _, lane in ipairs({ { "L", "left", "lb.supply-left" }, { "R", "right", "lb.supply-right" } }) do
+      local column = labelled_slot(row, { lane[3] }, { type = "choose-elem-button", name = "lb-supply-" .. lane[1] .. "1",
+        elem_type = "item", item = items[lane[2]][1] and items[lane[2]][1].name, tooltip = { "lb.supply-hint" } })
+      -- How many items lie together on the belt: the stack height.
+      local stack = column.add({ type = "flow", direction = "horizontal" })
+      stack.style.vertical_align = "center"
+      stack.add({ type = "label", caption = { "lb.supply-stack" }, tooltip = { "lb.supply-stack-tip" } })
+      local choices = {}
+      local most = supply.MAX_STACK
+      for number = 1, most do
+        choices[number] = tostring(number)
+      end
+      local dropdown = stack.add({ type = "drop-down", name = "lb-supply-" .. lane[1] .. "S", items = choices,
+        selected_index = items.stack[lane[2]], tooltip = { "lb.supply-stack-tip" } })
+      dropdown.style.width = 56
+    end
   else
     labelled_slot(body, { "lb.pipe-fluid" }, { type = "choose-elem-button", name = "lb-pipe-fluid", elem_type = "fluid",
       fluid = supply.pipe_fluid(entity), tooltip = { "lb.pipe-hint" } })
@@ -95,5 +108,10 @@ function gui.object_changed(player, element)
       end
     end
   end
-  supply.configure(entity, left, right)
+  local stack = {}
+  for _, side in ipairs({ { "L", "left" }, { "R", "right" } }) do
+    local dropdown = shared.find_named(frame, "lb-supply-" .. side[1] .. "S")[1]
+    stack[side[2]] = dropdown and dropdown.selected_index or 1
+  end
+  supply.configure(entity, left, right, stack)
 end

@@ -832,6 +832,47 @@ function api.object_window_set(surface_name, x, y, first, second)
   return json({ window = true, fluid = filter and filter.name or false })
 end
 
+-- A supply, 20 belts of the fastest kind and a drain, on plain grass; the supply puts `item` in stacks of `stack`.
+function api.supply_flow_setup(x, y, item, stack)
+  local surface = game.surfaces.nauvis
+  local tiles = {}
+  for dx = -2, 26 do
+    for dy = -2, 2 do
+      tiles[#tiles + 1] = { name = "grass-1", position = { x = x + dx, y = y + dy } }
+    end
+  end
+  surface.set_tiles(tiles)
+  for _, entity in pairs(surface.find_entities_filtered({ area = { { x - 2, y - 2 }, { x + 27, y + 3 } } })) do
+    entity.destroy()
+  end
+  local belt = prototypes.entity["turbo-transport-belt"] and "turbo-transport-belt" or "express-transport-belt"
+  local source = surface.create_entity({ name = "lb-supply", position = { x = x + 0.5, y = y + 0.5 },
+    direction = defines.direction.east, force = game.forces.player })
+  supply.configure(source, { item }, { item }, { left = stack, right = stack })
+  for index = 1, 20 do
+    surface.create_entity({ name = belt, position = { x = x + index + 0.5, y = y + 0.5 },
+      direction = defines.direction.east, force = game.forces.player })
+  end
+  local drain = surface.create_entity({ name = "lb-supply", position = { x = x + 21.5, y = y + 0.5 },
+    direction = defines.direction.east, force = game.forces.player })
+  supply.configure(drain, {}, {})
+  return json({ belt = belt })
+end
+
+-- Items on the 20 belts after the flow has settled: per lane, and as the number of items lying together.
+function api.supply_flow_count(x, y)
+  local surface = game.surfaces.nauvis
+  local counts = { 0, 0 }
+  for _, belt in pairs(surface.find_entities_filtered({ type = "transport-belt", area = { { x + 1, y }, { x + 21, y + 1 } } })) do
+    if belt.name ~= "lb-supply" then
+      for lane = 1, 2 do
+        counts[lane] = counts[lane] + belt.get_transport_line(lane).get_item_count()
+      end
+    end
+  end
+  return json({ left = counts[1], right = counts[2] })
+end
+
 function api.supply_slots(surface_name, x1, y1, x2, y2)
   local list = {}
   for _, entity in pairs(game.surfaces[surface_name].find_entities_filtered({ name = "lb-supply",
@@ -1018,6 +1059,41 @@ function api.corpus_open(id, parts)
     pcall(lab.discard, player)
   end
   return json(entry)
+end
+
+-- Wire-up state test: "wire" wires the open design up and reports; "clear" removes everything except the machines with a
+-- recipe, their inserters and the belts (what is left of a design after the noise is cleaned up); "close" discards.
+function api.wire_state_run(what)
+  local player = game.players[1]
+  if what == "close" then
+    lab.discard(player)
+    return json({ ok = true })
+  end
+  local surface, area = lab.editing_area(player)
+  if what == "clear" then
+    local kept = 0
+    for _, entity in pairs(surface.find_entities_filtered({ area = area })) do
+      local ok, recipe = pcall(function() return entity.get_recipe() end)
+      local keep = entity.type == "transport-belt" or entity.type == "inserter" or (ok and recipe)
+      if entity.name == "lb-supply" then
+        -- Left standing, set to something no machine here needs (what an earlier wire-up for other machines left).
+        if next(supply.read(entity).left) then
+          supply.configure(entity, { "copper-plate" }, { "copper-plate" })
+        end
+      elseif entity.type ~= "character" and not keep then
+        entity.destroy()
+      elseif entity.type == "assembling-machine" and not (ok and recipe) then
+        entity.destroy()
+      else
+        kept = kept + 1
+      end
+    end
+    return json({ kept = kept })
+  end
+  local report = wire.run(player)
+  return json({ inputs = report.inputs, outputs = report.outputs, skipped = report.skipped, lines = report.lines,
+    wanting = report.wanting, startable = report.startable, feeds = report.feeds, existing = report.existing,
+    reconfigured = report.reconfigured, items = report.items })
 end
 
 -- Stage 3: wires the open design up twice, reports what stands in it, and closes it.
@@ -1229,6 +1305,19 @@ end
 
 -- Clicks on the first conflicted part of a placement, as a player does in the world, and says what the visual merge
 -- window then shows: its pictures, the buildings set up in each, and its switches.
+-- The visual merge as it stands: whether it is open, the part it shows, and how many small conflict buttons are drawn.
+function api.merge_part_state()
+  local session = storage.lb.merge_part and storage.lb.merge_part[1]
+  local buttons = 0
+  for _, button in ipairs(storage.lb.map_buttons and storage.lb.map_buttons[1] or {}) do
+    if button.action == "lb-merge-part-open" then
+      buttons = buttons + 1
+    end
+  end
+  return json({ window = game.players[1].gui.screen["lb-merge-part"] ~= nil, first = session and session.first,
+    group = session and #session.group, buttons = buttons })
+end
+
 function api.merge_part_click(instance_id, pick)
   local player = game.players[1]
   local instance = instances.get(instance_id)

@@ -1,7 +1,7 @@
 local shared = require("runtime.gui_shared")
 local instances, library, commands, map, gui, expand, world = shared.instances, shared.library, shared.commands, shared.map, shared.gui, shared.expand, shared.world
 local open_window, destroy, find_named, title_bar, entity_caption = shared.open_window, shared.destroy, shared.find_named, shared.title_bar, shared.entity_caption
-local dialog_content, dialog_footer = shared.dialog_content, shared.dialog_footer
+local dialog_content, dialog_footer, plain = shared.dialog_content, shared.dialog_footer, shared.plain
 local preview = require("runtime.merge_preview")
 
 -- The visual merge of one conflicted part (and the parts it touches): three pictures, the design's, the world's and
@@ -67,13 +67,60 @@ local function group_of(instance, first)
   return group
 end
 
+-- Every conflict that can be shown, in the order of the placements, as { instance, item }.
+local function all_conflicts()
+  local list = {}
+  for _, instance in ipairs(instances.sorted()) do
+    for _, item in ipairs(instance.conflicts) do
+      if item.element_id and side_of(item) then
+        list[#list + 1] = { instance = instance.id, item = item }
+      end
+    end
+  end
+  return list
+end
+
+-- The next conflict (or the previous one, with a negative step) after the ones in `session.group`, wrapping around.
+local function neighbour(session, step)
+  local list = all_conflicts()
+  local here
+  for index, entry in ipairs(list) do
+    if entry.instance == session.instance and entry.item.element_id == session.first then
+      here = index
+    end
+  end
+  if not here then
+    return nil
+  end
+  local taken = {}
+  for _, member in ipairs(session.group) do
+    taken[member.element_id] = true
+  end
+  for offset = 1, #list do
+    local entry = list[(here - 1 + step * offset) % #list + 1]
+    if not (entry.instance == session.instance and taken[entry.item.element_id]) then
+      return entry, here, #list
+    end
+  end
+  return nil, here, #list
+end
+
 -- The states the world has in an area, and the design's parts there that are not in dispute.
 local function surroundings(player, instance, area, group_ids)
   local definitions = library.read_all()
   local surface = game.surfaces[instance.surface_index]
   local present = {}
-  for _, entry in ipairs(world.capture(surface, player.force, area, true)) do
-    present[#present + 1] = entry.state
+  -- Ghosts of the world count too: they stand there as plans, and a part of the design can be blocked by one.
+  for _, entry in ipairs(world.capture(surface, player.force, area, false)) do
+    local standing = entry.state
+    if entry.world and entry.world.valid and entry.world.type == "entity-ghost" then
+      standing = {}
+      for key, value in pairs(entry.state) do
+        standing[key] = value
+      end
+      standing.ghost = true
+    end
+    present[#present + 1] = standing
   end
   local intended = {}
   local ok, placed = pcall(expand.instance_elements, definitions, instance.definition,
@@ -144,7 +191,7 @@ local function draw_views(player, frame, session)
   end
 
   for view, states in ipairs({ design, present, result }) do
-    local scratch, at = preview.draw(player, view, states, center)
+    local scratch, at = preview.draw(player, view, states, center, game.surfaces[instance.surface_index])
     local camera = find_named(frame, "lb-merge-view-" .. view)[1]
     if camera then
       camera.position = at
@@ -189,6 +236,17 @@ function gui.build_merge_part(player, instance_id, element_id)
   title_bar(frame, { "lb.merge-part-title", entity_caption(side_of(first).name) })
   open_window(player, frame)
   local inner = dialog_content(frame)
+  -- Through all the conflicts: where this one is among them, and a step back and forward.
+  local _, here, total = neighbour(session, 1)
+  local nav = inner.add({ type = "flow", direction = "horizontal" })
+  nav.style.vertical_align = "center"
+  nav.add({ type = "button", name = "lb-merge-part-prev", caption = { "lb.merge-prev" }, tooltip = { "lb.merge-prev-tip" } })
+    .enabled = (total or 0) > #session.group
+  nav.add({ type = "empty-widget" }).style.horizontally_stretchable = true
+  nav.add({ type = "label", caption = { "lb.merge-count", here or 1, total or 1 } })
+  nav.add({ type = "empty-widget" }).style.horizontally_stretchable = true
+  nav.add({ type = "button", name = "lb-merge-part-next", caption = { "lb.merge-next" }, tooltip = { "lb.merge-next-tip" } })
+    .enabled = (total or 0) > #session.group
   -- As a merge tool shows it: the design on the left, what stands in the world on the right, the result between them.
   -- (The views are numbered design 1, world 2, result 3.)
   local columns = inner.add({ type = "flow", direction = "horizontal" })
@@ -221,9 +279,15 @@ function gui.build_merge_part(player, instance_id, element_id)
     if blocked then
       pick.tooltip = { "lb.use-design-blocked-tip" }
     end
+    local why = inner.add({ type = "label", caption = plain(item) })
+    why.style.font_color = { r = 1, g = 0.7, b = 0.1 }
+    why.style.single_line = false
+    why.style.maximal_width = 3 * VIEW_WIDTH + 16
   end
+  local more = (total or 0) > #session.group
   dialog_footer(frame, { name = "lb-merge-part-cancel", caption = { "lb.cancel" } },
-    { name = "lb-merge-part-apply", caption = { "lb.merge-apply" } })
+    { name = more and "lb-merge-part-apply-next" or "lb-merge-part-apply",
+      caption = { more and "lb.merge-apply-next" or "lb.merge-apply" } })
   draw_views(player, frame, session)
 end
 
@@ -243,8 +307,13 @@ function gui.merge_part_close(player)
   preview.clear(player)
 end
 
-function gui.merge_part_apply(player)
+-- Applies the choices; with `advance`, the next conflict opens afterwards. Returns true when it did.
+function gui.merge_part_apply(player, advance)
   local session = storage.lb.merge_part and storage.lb.merge_part[player.index]
+  local following
+  if session and advance then
+    following = neighbour(session, 1)
+  end
   if session then
     for element_id, choice in pairs(session.choices) do
       commands.resolve_element(session.instance, element_id, choice)
@@ -253,6 +322,20 @@ function gui.merge_part_apply(player)
   gui.merge_part_close(player)
   map.refresh()
   gui.refresh_open()
+  if following then
+    gui.build_merge_part(player, following.instance, following.item.element_id)
+    return player.gui.screen[PART] ~= nil
+  end
+  return false
+end
+
+-- Steps to the next or the previous conflict without applying the choices made here.
+function gui.merge_part_step(player, step)
+  local session = storage.lb.merge_part and storage.lb.merge_part[player.index]
+  local entry = session and neighbour(session, step)
+  if entry then
+    gui.build_merge_part(player, entry.instance, entry.item.element_id)
+  end
 end
 
 shared.MERGE_PART = PART

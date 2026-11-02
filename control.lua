@@ -185,14 +185,9 @@ end)
 
 -- In the editing area a building under the cursor is taken away at once by the right mouse button, whatever is in the
 -- hand; what is mined is not kept, since editing has unlimited items.
-script.on_event("lb-quick-mine", function(event)
-  local player = game.get_player(event.player_index)
-  if not (player and player.valid and lab.open_for(player) and player.surface.name == lab.surface_name()) then
-    return
-  end
+local function quick_mine(player)
   local selected = player.selected
-  local opened = player.opened
-  if not (selected and selected.valid) or (opened ~= nil and not (opened.object_name == "LuaGuiElement" and opened.name == "lb-banner")) then
+  if not (selected and selected.valid) then
     return
   end
   -- With something in the hand too: the game mines slowly then, and this is instant.
@@ -201,6 +196,21 @@ script.on_event("lb-quick-mine", function(event)
   elseif selected.minable then
     selected.mine({ force = true, raise_destroyed = true })
   end
+end
+
+script.on_event("lb-quick-mine", function(event)
+  local player = game.get_player(event.player_index)
+  if not (player and player.valid and lab.open_for(player) and player.surface.name == lab.surface_name()) then
+    return
+  end
+  local opened = player.opened
+  if opened ~= nil and not (opened.object_name == "LuaGuiElement" and opened.name == "lb-banner") then
+    return
+  end
+  quick_mine(player)
+  -- Held down and dragged over more buildings: each one under the cursor goes while the button stays down.
+  storage.lb.quick_mining = storage.lb.quick_mining or {}
+  storage.lb.quick_mining[event.player_index] = true
 end)
 
 -- R over an infinity pipe turns it: the pipe joins front and back only, so it is north to south or east to west.
@@ -350,8 +360,13 @@ local CLOSABLE = { ["lb-frame"] = true, ["lb-capture"] = true, ["lb-panel"] = tr
   ["lb-picker"] = true, ["lb-repeat"] = true, ["lb-exchange-window"] = true, ["lb-tree-window"] = true }
 -- Which game control was pressed this tick. Opening the blueprint library (B) or the inventory (E) closes
 -- the editing panel as far as the game is concerned, exactly as Escape does; the key tells them apart.
-for key, control in pairs({ library = "toggle-blueprint-library", inventory = "open-character-gui" }) do
+for key, control in pairs({ library = "toggle-blueprint-library", inventory = "open-character-gui", escape = "toggle-menu" }) do
   script.on_event("lb-key-" .. key, function(event)
+    if key == "escape" then
+      storage.lb.escape_key = storage.lb.escape_key or {}
+      storage.lb.escape_key[event.player_index] = event.tick
+      return
+    end
     storage.lb.last_key = storage.lb.last_key or {}
     storage.lb.last_key[event.player_index] = { key = key, tick = event.tick }
     -- E in the editing area is for the item picker; what the game itself does with the key is sorted out next tick.
@@ -399,6 +414,22 @@ end
 
 -- Decides what closed the editing panel: Escape discards, another window just takes over for a while.
 script.on_event(defines.events.on_tick, function(event)
+  -- Every tick: a belt moves its items on in a tick or two, and a supply served less often leaves gaps on the fastest ones.
+  if storage.lb then
+    supply.tick(event.tick)
+  end
+  local mining = storage.lb and storage.lb.quick_mining
+  if mining and next(mining) then
+    for player_index in pairs(mining) do
+      local player = game.get_player(player_index)
+      local state = player and player.valid and player.mining_state
+      if state and state.mining and lab.open_for(player) and player.surface.name == lab.surface_name() then
+        quick_mine(player)
+      else
+        mining[player_index] = nil
+      end
+    end
+  end
   local bar = storage.lb and storage.lb.bar_request
   if bar and next(bar) then
     for player_index, request in pairs(bar) do
@@ -446,7 +477,12 @@ script.on_event(defines.events.on_tick, function(event)
         if other == "inventory" then
           -- E: handled by the picker request (see above).
         elseif not other and player.opened == nil then
-          gui.click(player, { name = "lb-discard", tags = {}, valid = true })
+          -- Only the Escape key itself leaves the editing area; a window of the game that was opened over the panel and
+          -- closed again just hands the panel back.
+          local pressed = storage.lb.escape_key and storage.lb.escape_key[player_index]
+          if pressed and math.abs(pressed - tick) <= 2 then
+            gui.click(player, { name = "lb-discard", tags = {}, valid = true })
+          end
           if player.gui.screen["lb-banner"] and player.opened == nil then
             player.opened = player.gui.screen["lb-banner"]
           end
@@ -522,7 +558,9 @@ end)
 
 script.on_event(defines.events.on_gui_selection_state_changed, function(event)
   local player = game.get_player(event.player_index)
-  if player and event.element and event.element.valid and event.element.name == "lb-design-sort" then
+  if player and event.element and event.element.valid and event.element.name:sub(1, 10) == "lb-supply-" then
+    gui.object_changed(player, event.element)
+  elseif player and event.element and event.element.valid and event.element.name == "lb-design-sort" then
     storage.lb.design_view = storage.lb.design_view or {}
     storage.lb.design_view[event.player_index] = storage.lb.design_view[event.player_index] or {}
     storage.lb.design_view[event.player_index].sort = ({ "name", "placed", "size" })[event.element.selected_index]
@@ -690,7 +728,6 @@ end)
 -- The quick actions over the map follow the picked placements as the camera moves.
 -- The supplies of the editing area put their items on the belts in front of them.
 script.on_nth_tick(2, function(event)
-  supply.tick(event.tick)
   map_actions.flush(event.tick, gui.click)
   local requests = storage.lb and storage.lb.object_request
   if requests and next(requests) then

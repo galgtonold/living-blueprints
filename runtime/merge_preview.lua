@@ -3,16 +3,16 @@
 local preview = {}
 
 local NAME = "lb-merge-view"
--- Each player has a column of their own, a view is this far from the next.
-local COLUMN, VIEW_GAP, REACH = 64, 24, 12
+-- Each player has a column of their own, a view is this far from the next. The ground and the buildings of a view reach
+-- REACH tiles around its middle, which is more than any camera of the window shows.
+local COLUMN, VIEW_GAP, REACH = 160, 48, 20
 
 local function surface()
   local existing = game.surfaces[NAME]
   if existing then
     return existing
   end
-  -- The ground of the ordinary map (sand and grass) without trees, rocks or water, so the buildings are seen as they are
-  -- in the game and not on the editing floor.
+  -- Nothing grows or lies about here: the ground is copied from the world the conflict is in (see copy_ground).
   local created = game.create_surface(NAME, {
     default_enable_all_autoplace_controls = false,
     autoplace_settings = {
@@ -41,28 +41,55 @@ local function empty_spot(scratch, at)
   end
 end
 
--- Sets up the states (absolute positions) around `center` in the player's view number `view`. Returns the surface and
--- the place the camera looks at.
-function preview.draw(player, view, states, center)
+-- Lays the ground of the world around `center` on the scratch surface around `at`, tile for tile, so the picture
+-- shows sand where there is sand, water where there is water. `shift` moves whole tiles, so they stay on the grid.
+local function copy_ground(scratch, source, center, shift)
+  local tiles = {}
+  local left, top = math.floor(center.x - REACH), math.floor(center.y - REACH)
+  for _, tile in pairs(source.find_tiles_filtered({ area = { { left, top }, { left + 2 * REACH, top + 2 * REACH } } })) do
+    tiles[#tiles + 1] = { name = tile.name, position = { x = tile.position.x + shift.x, y = tile.position.y + shift.y } }
+  end
+  if #tiles > 0 then
+    pcall(scratch.set_tiles, tiles, false)
+  end
+end
+
+-- Sets up the states (absolute positions) around `center` in the player's view number `view`, on the ground the
+-- `source` surface has there. A state with `ghost` set is drawn as a ghost. Returns the surface and the place the camera
+-- looks at.
+function preview.draw(player, view, states, center, source)
   local scratch = surface()
   local at = spot(player.index, view)
   storage.lb.preview_ready = storage.lb.preview_ready or {}
   local key = player.index .. ":" .. view
   if not storage.lb.preview_ready[key] then
-    scratch.request_to_generate_chunks(at, 1)
+    scratch.request_to_generate_chunks(at, 2)
     scratch.force_generate_chunk_requests()
     storage.lb.preview_ready[key] = true
   end
   empty_spot(scratch, at)
+  -- A whole number of tiles from the world's place to the picture's, so the grid lines up.
+  local shift = { x = math.floor(at.x) - math.floor(center.x), y = math.floor(at.y) - math.floor(center.y) }
+  if source then
+    copy_ground(scratch, source, center, shift)
+  end
   for _, element_state in ipairs(states) do
     pcall(function()
-      local entity = scratch.create_entity({ name = element_state.name,
-        position = { x = element_state.position.x - center.x + at.x, y = element_state.position.y - center.y + at.y },
-        direction = element_state.direction or 0, force = player.force, raise_built = false })
+      local params = { position = { x = element_state.position.x + shift.x, y = element_state.position.y + shift.y },
+        direction = element_state.direction or 0, force = player.force, raise_built = false }
+      if element_state.ghost then
+        params.name = "entity-ghost"
+        params.inner_name = element_state.name
+      else
+        params.name = element_state.name
+      end
+      local entity = scratch.create_entity(params)
       if entity then
-        entity.active = false
+        if not element_state.ghost then
+          entity.active = false
+          entity.operable = false
+        end
         entity.destructible = false
-        entity.operable = false
         local recipe = element_state.settings and element_state.settings.recipe
         if recipe and entity.set_recipe then
           pcall(function() entity.set_recipe(recipe) end)
@@ -70,7 +97,7 @@ function preview.draw(player, view, states, center)
       end
     end)
   end
-  return scratch, at
+  return scratch, { x = center.x + shift.x, y = center.y + shift.y }
 end
 
 -- Removes the buildings of a player's pictures.

@@ -9,7 +9,7 @@ local instances = require("runtime.instances")
 local map = {}
 
 -- Changes whenever what is drawn changes, so a loaded save is redrawn by the code that is running now.
-map.VERSION = 18
+map.VERSION = 19
 
 local GREEN = { r = 0.3, g = 0.9, b = 0.4 }
 local AMBER = { r = 1, g = 0.7, b = 0.1 }
@@ -179,6 +179,24 @@ local function draw_placements(player, definitions)
               target = element.position,
               surface = surface,
             })
+            -- A small button at the ring's corner opens the merge of this conflict; it is there also where nothing
+            -- stands to be clicked.
+            local reach = math.max(box.right - box.left, box.bottom - box.top) / 2 + 0.2
+            local size = 0.9
+            local cx, cy = element.position.x + reach * 0.75 + size / 2, element.position.y - reach * 0.75 - size / 2
+            draw_for(player, rendering.draw_sprite, {
+              sprite = "lb-button-face-dark", surface = surface, target = { x = cx, y = cy },
+              x_scale = 32 / 17 * size, y_scale = 32 / 17 * size,
+            })
+            draw_for(player, rendering.draw_sprite, {
+              sprite = "utility/warning_icon", surface = surface, target = { x = cx, y = cy },
+              x_scale = 0.5, y_scale = 0.5,
+            })
+            local list = storage.lb.map_buttons[player.index] or {}
+            storage.lb.map_buttons[player.index] = list
+            list[#list + 1] = { surface_index = surface.index, left = cx - size / 2, top = cy - size / 2,
+              right = cx + size / 2, bottom = cy + size / 2, action = "lb-merge-part-open",
+              tags = { instance = instance.id, element = item.element_id } }
           end
         end
       end

@@ -220,10 +220,27 @@ function lab.pre_build(event, remember_only)
       end
     end
   else
+    -- An item in the hand, or one held as a ghost (the picker and the quick bar put items there as ghosts).
+    local item
     local stack = player.cursor_stack
-    local place = stack and stack.valid_for_read and stack.prototype.place_result
+    if stack and stack.valid_for_read then
+      item = stack.prototype
+    else
+      local ok, ghost = pcall(function() return player.cursor_ghost end)
+      local named = ok and ghost and ghost.name
+      item = type(named) == "string" and prototypes.item[named] or named
+    end
+    local place = item and item.place_result
     if place then
       made[#made + 1] = direct_build(player, place.name, event.position, event.direction)
+    end
+    -- Ground is laid wherever it is wanted: the game's own rules about what a tile may be laid over are skipped.
+    local ground = item and item.place_as_tile_result
+    if ground and not remember_only then
+      local tile = ground.result
+      pcall(function()
+        player.surface.set_tiles({ { name = tile.name, position = { x = math.floor(event.position.x), y = math.floor(event.position.y) } } })
+      end)
     end
   end
   return made

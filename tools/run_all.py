@@ -41,6 +41,7 @@ SUITES = [
     "foundation_test",
     "editor_test",
     "roundtrip_test",
+    "wire_state_test",
 ]
 
 

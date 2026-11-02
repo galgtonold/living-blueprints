@@ -61,17 +61,25 @@ end
 -- a design's test parts are kept).
 function supply.read(entity)
   local stored = settings()[entity.unit_number] or {}
-  local result = { left = {}, right = {} }
+  local result = { left = {}, right = {}, stack = { left = 1, right = 1 } }
   for _, side in ipairs({ "left", "right" }) do
     for _, name in ipairs(stored[side] or {}) do
       result[side][#result[side] + 1] = { name = name, share = 1 }
     end
+    result.stack[side] = stored.stack and stored.stack[side] or 1
   end
   return result
 end
 
+local MAX_STACK = 4
+
+local function stack_of(value)
+  return math.max(1, math.min(MAX_STACK, math.floor(tonumber(value) or 1)))
+end
+supply.MAX_STACK = MAX_STACK
+
 -- Sets what a supply puts on each lane: lists of { name } (or of names), up to three items for a lane.
-function supply.configure(entity, left, right)
+function supply.configure(entity, left, right, stack)
   local function names(list)
     local out = {}
     for _, item in ipairs(list or {}) do
@@ -82,7 +90,11 @@ function supply.configure(entity, left, right)
     end
     return out
   end
-  settings()[entity.unit_number] = { left = names(left), right = names(right) }
+  -- The stack on each lane: how many items lie together on the belt (the belt stack size), 1 unless asked for.
+  local previous = settings()[entity.unit_number]
+  local kept = stack or (previous and previous.stack) or {}
+  settings()[entity.unit_number] = { left = names(left), right = names(right),
+    stack = { left = stack_of(kept.left), right = stack_of(kept.right) } }
   supply.register(entity)
   return true
 end
@@ -114,11 +126,13 @@ local function serve_belt(entry)
         line.clear()
       end
     else
-      -- Two tries a time, so a lane of the fastest belt stays full.
+      local count = stack_of(stored.stack and stored.stack[side])
+      -- At the very start of the tile, every tick: inserting "at the back" leaves a gap now and then, and the fastest belt
+      -- then carries only three quarters of what it can.
       for _ = 1, 2 do
-        if line.can_insert_at_back() then
+        if line.can_insert_at(0) then
           entry.turn[lane] = entry.turn[lane] % #items + 1
-          line.insert_at_back({ name = items[entry.turn[lane]], count = 1 })
+          line.insert_at(0, { name = items[entry.turn[lane]], count = count }, count)
         end
       end
     end

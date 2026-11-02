@@ -115,6 +115,14 @@ def main() -> int:
         t.check("its pictures show buildings", all(count > 0 for count in visual["views"][:2]), visual)
         visual = game.call("merge_part_click", 1, True)
         t.check("the switch moves the choice and the result picture follows", visual.get("window") is True, visual)
+        # Through the conflicts: a small button for each is drawn, and the window steps from one to the next.
+        first = game.call("merge_part_state")
+        t.check("each conflict has a small button on the map", first.get("buttons") == 2, first)
+        game.call("gui_click", "lb-merge-part-next")
+        second = game.call("merge_part_state")
+        t.check("next goes to the other conflict", second.get("window") and second.get("first") != first.get("first"), [first, second])
+        game.call("gui_click", "lb-merge-part-prev")
+        t.check("previous comes back", game.call("merge_part_state").get("first") == first.get("first"))
         game.call("gui_click", "lb-merge-part-cancel")
         t.check("cancelling closes the visual merge",
                 game.run("rcon.print(game.players[1].gui.screen['lb-merge-part'] and 1 or 0)").strip() == "0")

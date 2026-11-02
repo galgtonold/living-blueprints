@@ -73,16 +73,25 @@ end
 -- (a machine), so this is looked at whatever is selected; any window of the mod other than the merge itself gets
 -- the click instead.
 function map_actions.conflict_click(player, position)
-  if not position or map.in_map(player) or player.surface.name == "linked-blueprints-lab" then
+  if not position or player.surface.name == "linked-blueprints-lab" then
     return false
   end
-  if player.cursor_stack and player.cursor_stack.valid_for_read or player.cursor_record or player.cursor_ghost then
+  if not map.in_map(player) and (player.cursor_stack and player.cursor_stack.valid_for_read or player.cursor_record or player.cursor_ghost) then
     return false
   end
   for _, child in pairs(player.gui.screen.children) do
     if child.name:sub(1, 3) == "lb-" and not PERSISTENT[child.name] and child.name ~= "lb-frame" and child.name ~= "lb-panel" then
       return false
     end
+  end
+  -- The small button next to a conflicted part, in the game view and in the map.
+  local button = map.button_at(player, position)
+  if button and button.action == "lb-merge-part-open" then
+    gui.build_merge_part(player, button.tags.instance, button.tags.element)
+    return true
+  end
+  if map.in_map(player) then
+    return false
   end
   local instance, item = gui.conflict_at(player, position)
   if not instance then

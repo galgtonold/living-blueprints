@@ -63,7 +63,17 @@ local function belt_lines(belts)
     local neighbours = belt.belt_neighbours
     local entrance = belt.type == "underground-belt" and belt.belt_to_ground_type == "input"
     local exit = belt.type == "underground-belt" and belt.belt_to_ground_type == "output"
-    if #neighbours.inputs == 0 and not exit then
+    -- A supply behind the belt is not a belt that feeds it: the belt still starts there, and the supply is kept to be
+    -- set again to what the line needs now.
+    local fed = 0
+    for _, other in ipairs(neighbours.inputs) do
+      if other.name == supply.NAME then
+        line.feeder = line.feeder or other
+      else
+        fed = fed + 1
+      end
+    end
+    if fed == 0 and not exit then
       line.starts[#line.starts + 1] = belt
     end
     if #neighbours.outputs == 0 and not entrance then
@@ -145,6 +155,32 @@ end
 -- (a lane with no item would take away what comes in). It adds nothing else to the design; it is a test part. `entries`
 -- says for each item its lane (1 left, 2 right, or both). Returns 1 when it was placed, else 0.
 local function place_supply(surface, force, line, entries, report)
+  local left, right = {}, {}
+  for _, entry in ipairs(entries) do
+    for _, lane in ipairs(entry.lanes) do
+      table.insert(lane == 1 and left or right, entry.item)
+    end
+  end
+  -- A supply already stands behind the line (from an earlier wire-up, maybe for machines that are gone): it is set to
+  -- what the line needs now, and nothing is placed beside it.
+  local feeder = line.feeder
+  if feeder and feeder.valid then
+    local current = supply.read(feeder)
+    local function names(list)
+      local out = {}
+      for _, item in ipairs(list) do
+        out[#out + 1] = item.name or item
+      end
+      return table.concat(out, ",")
+    end
+    if names(current.left) ~= names(left) or names(current.right) ~= names(right) then
+      supply.configure(feeder, left, right)
+      report.reconfigured = (report.reconfigured or 0) + 1
+      for _, item in ipairs(left) do report.items[#report.items + 1] = item end
+      for _, item in ipairs(right) do report.items[#report.items + 1] = item end
+    end
+    return 0
+  end
   local start = line.starts[1]
   local vector = VECTOR[start.direction]
   if start.type == "splitter" or not vector then
@@ -161,13 +197,8 @@ local function place_supply(surface, force, line, entries, report)
   if not entity then
     return 0
   end
-  local left, right = {}, {}
-  for _, entry in ipairs(entries) do
-    for _, lane in ipairs(entry.lanes) do
-      table.insert(lane == 1 and left or right, entry.item)
-      report.items[#report.items + 1] = entry.item
-    end
-  end
+  for _, item in ipairs(left) do report.items[#report.items + 1] = item end
+  for _, item in ipairs(right) do report.items[#report.items + 1] = item end
   supply.configure(entity, left, right)
   return 1
 end
