@@ -292,6 +292,8 @@ check("a child reused twice produces distinct element ids", function()
   assert_equal(count, 1 + 2 * 2, "one assembler plus two beacons with two elements each")
 end)
 
+require("tests.test_params")(check, assert_equal, state, build_definitions)
+
 print(string.format("core tests: %d passed, %d failed", passed, failed))
 if failed > 0 then
   error(failed .. " core test(s) failed")

@@ -22,6 +22,7 @@ local console = require("runtime.commands")
 local gui = require("runtime.gui")
 local nesting = require("runtime.nesting")
 local tool = require("runtime.tool")
+local parametrize = require("runtime.parametrize")
 local undo = require("runtime.undo")
 
 local api = {}
@@ -657,6 +658,50 @@ function api.unlink(parent_id, link_id)
     return json({ error = err })
   end
   return json({ summary = summary })
+end
+
+-- Parameters (see runtime/parametrize.lua). `spec` holds params (a list), bindings (by element id) and links (a patch of
+-- fields for each link of the design); what it names replaces what the design had.
+function api.params_define(definition_id, spec)
+  local definition = library.read(definition_id)
+  if not definition then
+    return json({ error = "unknown definition" })
+  end
+  if spec.params then
+    definition.params = spec.params
+  end
+  if spec.bindings then
+    definition.bindings = spec.bindings
+  end
+  for link_id, patch in pairs(spec.links or {}) do
+    for key, value in pairs(patch) do
+      definition.children[link_id][key] = value
+    end
+  end
+  definition.version = definition.version + 1
+  library.write(definition)
+  local summary = sync.definition_changed(definition_id)
+  map.refresh()
+  return json({ instances = summary.instances, conflicts = summary.conflicts })
+end
+
+function api.params_set(instance_id, changes)
+  local conflicts, reason = parametrize.set(instance_id, changes)
+  return json({ conflicts = conflicts, error = reason })
+end
+
+function api.params_reset(instance_id)
+  local conflicts, reason = parametrize.reset(instance_id)
+  return json({ conflicts = conflicts, error = reason })
+end
+
+function api.params_state(instance_id)
+  local instance = instances.get(instance_id)
+  if not instance then
+    return json({ error = "no such instance" })
+  end
+  local _, values = parametrize.values(instance)
+  return json({ values = values, overrides = instance.params or {}, pending = next(instance.pending or {}) ~= nil })
 end
 
 -- Diagnostic: pending placements and the tags on entities in an area.

@@ -166,8 +166,7 @@ end
 -- Resolves one conflict on an instance. Returns {ok, key, detail, pending}.
 local function resolve_core(instance, element_id, choice)
   local definitions = library.read_all()
-  local master = expand.instance_elements(definitions, instance.definition,
-    { position = instance.anchor, rotation = instance.rotation })[element_id]
+  local master = expand.instance_elements(definitions, instance.definition, instances.transform(instance))[element_id]
   if not master then
     -- The design removed this part. "Use design" removes the player's version of it;
     -- "Keep mine" stops tracking it and leaves it where it is.

@@ -123,8 +123,7 @@ local function surroundings(player, instance, area, group_ids)
     present[#present + 1] = standing
   end
   local intended = {}
-  local ok, placed = pcall(expand.instance_elements, definitions, instance.definition,
-    { position = instance.anchor, rotation = instance.rotation })
+  local ok, placed = pcall(expand.instance_elements, definitions, instance.definition, instances.transform(instance))
   local window = { left = area[1][1], top = area[1][2], right = area[2][1], bottom = area[2][2] }
   for element_id, element_state in pairs(ok and placed or {}) do
     if not group_ids[element_id] and boxes_touch(box_of(element_state), window, 0) then

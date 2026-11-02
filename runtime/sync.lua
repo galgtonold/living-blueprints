@@ -6,6 +6,7 @@
 local diff = require("core.diff")
 local expand = require("core.expand")
 local canonical = require("core.canonical")
+local params = require("core.params")
 local library = require("runtime.library")
 local instances = require("runtime.instances")
 local world = require("runtime.world")
@@ -223,7 +224,12 @@ function sync.instance(instance_id, definitions)
     return nil
   end
 
-  local transform = { position = instance.anchor, rotation = instance.rotation }
+  -- Values chosen for parameters the design no longer has are forgotten.
+  if instance.params then
+    local kept = params.sanitize(definitions[instance.definition], instance.params, definitions)
+    instance.params = next(kept) ~= nil and kept or nil
+  end
+  local transform = instances.transform(instance)
   local master = expand.instance_elements(definitions, instance.definition, transform)
   local tiles = design_tiles(definitions, instance.definition, transform, {}, {})
   sync_tiles(instance, surface, force, tiles)

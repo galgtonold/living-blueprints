@@ -1,0 +1,499 @@
+-- Parameters of a design: values a placement chooses (or the design's defaults), that change what the placement is made
+-- of. No Factorio API calls (the runtime plugs in what it knows about prototypes through `params.known`).
+--
+-- A definition holds
+--   params   = list of { id, name, type, default, ... }          what can be chosen
+--   bindings = { [element_id] = { sets = {{path, param}}, when = {{param, op, value}} } }
+--                                                                where a value is used, and when a part exists
+-- and a link to a child design may hold
+--   params        = { [child param id] = { param = <parent param id> } or { value = <constant> } }
+--   when          = list of conditions: the link exists only while they all hold
+--   design_param  = parent param id of type "design": which design the link places
+--   loop.count_param = parent param id of type "number": how many copies a loop of links has
+-- An instance holds `params`: the values that differ from the defaults.
+--
+-- Types: recipe, item, fluid, entity (swaps a part for another of its kind), quality, number, boolean, choice (one of
+-- `options`), design (one of the designs listed in `options`, or any when none are listed).
+local params = {}
+
+local unpack = table.unpack or unpack
+
+params.TYPES = { "recipe", "item", "fluid", "entity", "quality", "number", "boolean", "choice", "design" }
+
+local NAME_TYPES = { recipe = true, item = true, fluid = true, entity = true, quality = true }
+params.NAME_TYPES = NAME_TYPES
+
+-- The runtime replaces this with a check against the game's prototypes: known(type, name, param, definitions) says
+-- whether `name` is a valid value. By default everything is.
+params.known = function()
+  return true
+end
+
+-- ---------------------------------------------------------------------------------------------------------------------
+-- Expressions: arithmetic, comparisons, and, or, not, parentheses and min, max, floor, ceil, round, abs, sqrt, if(c, a, b).
+-- Names are other parameters; "text" is a string. A comparison gives a boolean (1 and 0 in arithmetic).
+
+local function tokenize(text)
+  local tokens, index, length = {}, 1, #text
+  while index <= length do
+    local char = text:sub(index, index)
+    if char:match("%s") then
+      index = index + 1
+    elseif char:match("%d") or (char == "." and text:sub(index + 1, index + 1):match("%d")) then
+      local number = text:match("^%d*%.?%d+", index) or text:match("^%d+", index)
+      tokens[#tokens + 1] = { kind = "number", value = tonumber(number) }
+      index = index + #number
+    elseif char:match("[%a_]") then
+      local word = text:match("^[%w_]+", index)
+      tokens[#tokens + 1] = { kind = "word", value = word }
+      index = index + #word
+    elseif char == '"' then
+      local close = text:find('"', index + 1, true)
+      if not close then
+        return nil, "unterminated text"
+      end
+      tokens[#tokens + 1] = { kind = "string", value = text:sub(index + 1, close - 1) }
+      index = close + 1
+    else
+      local two = text:sub(index, index + 1)
+      if two == "==" or two == "~=" or two == "!=" or two == "<=" or two == ">=" then
+        tokens[#tokens + 1] = { kind = "op", value = two == "!=" and "~=" or two }
+        index = index + 2
+      elseif char:match("[%+%-%*/%%%^%(%),<>]") then
+        tokens[#tokens + 1] = { kind = "op", value = char }
+        index = index + 1
+      else
+        return nil, "unexpected " .. char
+      end
+    end
+  end
+  return tokens
+end
+
+local FUNCTIONS = {
+  min = math.min, max = math.max, floor = math.floor, ceil = math.ceil, abs = math.abs, sqrt = math.sqrt,
+  round = function(x) return math.floor(x + 0.5) end,
+}
+
+local function number_of(value)
+  if type(value) == "number" then
+    return value
+  elseif value == true then
+    return 1
+  elseif value == false then
+    return 0
+  end
+  error("not a number")
+end
+
+-- Evaluates an expression. `vars` maps names to values. Returns the value, or nil and a reason.
+function params.evaluate(text, vars)
+  local tokens, problem = tokenize(text or "")
+  if not tokens then
+    return nil, problem
+  end
+  if #tokens == 0 then
+    return nil, "empty"
+  end
+  local position = 1
+  local function peek()
+    return tokens[position]
+  end
+  local function take()
+    position = position + 1
+    return tokens[position - 1]
+  end
+  local function accept(kind, value)
+    local token = peek()
+    if token and token.kind == kind and (value == nil or token.value == value) then
+      position = position + 1
+      return token
+    end
+    return nil
+  end
+  local parse_or
+
+  local function primary()
+    local token = take()
+    if not token then
+      error("unexpected end")
+    end
+    if token.kind == "number" or token.kind == "string" then
+      return token.value
+    elseif token.kind == "word" then
+      if token.value == "true" then
+        return true
+      elseif token.value == "false" then
+        return false
+      end
+      if accept("op", "(") then
+        local args = {}
+        if not accept("op", ")") then
+          repeat
+            args[#args + 1] = parse_or()
+          until not accept("op", ",")
+          if not accept("op", ")") then
+            error("missing )")
+          end
+        end
+        if token.value == "if" then
+          return args[1] and args[1] ~= 0 and args[2] or args[3]
+        end
+        local fn = FUNCTIONS[token.value]
+        if not fn then
+          error("unknown function " .. token.value)
+        end
+        local numbers = {}
+        for i, argument in ipairs(args) do
+          numbers[i] = number_of(argument)
+        end
+        return fn(unpack(numbers))
+      end
+      local value = vars and vars[token.value]
+      if value == nil then
+        error("unknown " .. token.value)
+      end
+      return value
+    elseif token.kind == "op" and token.value == "(" then
+      local value = parse_or()
+      if not accept("op", ")") then
+        error("missing )")
+      end
+      return value
+    end
+    error("unexpected " .. tostring(token.value))
+  end
+
+  local function unary()
+    if accept("op", "-") then
+      return -number_of(unary())
+    elseif accept("word", "not") then
+      local value = unary()
+      return not (value and value ~= 0)
+    end
+    local base = primary()
+    if accept("op", "^") then
+      return number_of(base) ^ number_of(unary())
+    end
+    return base
+  end
+
+  local function product()
+    local value = unary()
+    while true do
+      if accept("op", "*") then
+        value = number_of(value) * number_of(unary())
+      elseif accept("op", "/") then
+        local divisor = number_of(unary())
+        if divisor == 0 then
+          error("division by zero")
+        end
+        value = number_of(value) / divisor
+      elseif accept("op", "%") then
+        local divisor = number_of(unary())
+        if divisor == 0 then
+          error("division by zero")
+        end
+        value = number_of(value) % divisor
+      else
+        return value
+      end
+    end
+  end
+
+  local function sum()
+    local value = product()
+    while true do
+      if accept("op", "+") then
+        value = number_of(value) + number_of(product())
+      elseif accept("op", "-") then
+        value = number_of(value) - number_of(product())
+      else
+        return value
+      end
+    end
+  end
+
+  local function comparison()
+    local value = sum()
+    local token = peek()
+    if token and token.kind == "op" and (token.value == "==" or token.value == "~=" or token.value == "<"
+        or token.value == ">" or token.value == "<=" or token.value == ">=") then
+      take()
+      local other = sum()
+      local op = token.value
+      if op == "==" or op == "~=" then
+        local same = value == other
+        if type(value) ~= type(other) and type(value) ~= "string" and type(other) ~= "string" then
+          same = number_of(value) == number_of(other)
+        end
+        return op == "==" and same or (op == "~=" and not same)
+      end
+      local a, b = number_of(value), number_of(other)
+      if op == "<" then return a < b elseif op == ">" then return a > b elseif op == "<=" then return a <= b end
+      return a >= b
+    end
+    return value
+  end
+
+  local function conjunction()
+    local value = comparison()
+    while accept("word", "and") do
+      local other = comparison()
+      value = (value and value ~= 0) and (other and other ~= 0) and true or false
+    end
+    return value
+  end
+
+  parse_or = function()
+    local value = conjunction()
+    while accept("word", "or") do
+      local other = conjunction()
+      value = ((value and value ~= 0) or (other and other ~= 0)) and true or false
+    end
+    return value
+  end
+
+  local ok, result = pcall(function()
+    local value = parse_or()
+    if peek() then
+      error("unexpected " .. tostring(peek().value))
+    end
+    return value
+  end)
+  if not ok then
+    return nil, (tostring(result):gsub("^.-:%d+: ", ""))
+  end
+  return result
+end
+
+-- ---------------------------------------------------------------------------------------------------------------------
+-- Parameters and their values
+
+-- A name usable in formulas: letters, digits and underscores, not starting with a digit.
+function params.clean_name(text)
+  local cleaned = tostring(text or ""):gsub("[^%w_]", "_"):gsub("^(%d)", "_%1")
+  if cleaned == "" then
+    cleaned = "value"
+  end
+  return cleaned
+end
+
+function params.find(definition, param_id)
+  for _, param in ipairs(definition and definition.params or {}) do
+    if param.id == param_id then
+      return param
+    end
+  end
+  return nil
+end
+
+-- A value of the parameter's own type, or the default when `value` does not suit it.
+function params.coerce(param, value, definitions)
+  local kind = param.type
+  if kind == "number" then
+    local number = tonumber(value)
+    if number == nil or number ~= number then
+      number = tonumber(param.default) or 0
+    end
+    if param.min and number < param.min then
+      number = param.min
+    end
+    if param.max and number > param.max then
+      number = param.max
+    end
+    if param.integer then
+      number = math.floor(number + 0.5)
+    end
+    return number
+  elseif kind == "boolean" then
+    if value == nil then
+      return param.default and true or false
+    end
+    return value ~= false and value ~= 0 and value ~= "" and value ~= "false"
+  elseif kind == "choice" then
+    for _, option in ipairs(param.options or {}) do
+      if option == value then
+        return value
+      end
+    end
+    return param.default
+  elseif kind == "design" then
+    if type(value) == "string" and (definitions == nil or definitions[value] ~= nil) then
+      if not param.options or #param.options == 0 then
+        return value
+      end
+      for _, option in ipairs(param.options) do
+        if option == value then
+          return value
+        end
+      end
+    end
+    return param.default
+  elseif NAME_TYPES[kind] then
+    if type(value) == "string" and value ~= "" and params.known(kind, value, param, definitions) then
+      return value
+    end
+    return param.default
+  end
+  return value
+end
+
+-- The values of a definition's parameters: the defaults, `overrides` (by parameter id) where they differ, and the
+-- derived ones (those with a formula) worked out in order. Returns { [id] = value }, and the same by name for formulas.
+function params.values(definition, overrides, definitions)
+  local values, by_name = {}, {}
+  for _, param in ipairs(definition and definition.params or {}) do
+    local value
+    if param.formula and param.formula ~= "" then
+      local result = params.evaluate(param.formula, by_name)
+      if result ~= nil then
+        value = params.coerce(param, result, definitions)
+      else
+        value = params.coerce(param, param.default, definitions)
+      end
+    else
+      local chosen = overrides and overrides[param.id]
+      if chosen == nil then
+        chosen = param.default
+      end
+      value = params.coerce(param, chosen, definitions)
+    end
+    values[param.id] = value
+    by_name[param.name or param.id] = value
+  end
+  return values, by_name
+end
+
+-- The overrides that still mean something for the definition (a parameter that is gone, or a value equal to the default,
+-- is dropped), as a new table.
+function params.sanitize(definition, overrides, definitions)
+  local kept = {}
+  for _, param in ipairs(definition and definition.params or {}) do
+    local chosen = overrides and overrides[param.id]
+    if chosen ~= nil and not (param.formula and param.formula ~= "") then
+      local value = params.coerce(param, chosen, definitions)
+      if value ~= params.coerce(param, param.default, definitions) then
+        kept[param.id] = value
+      end
+    end
+  end
+  return kept
+end
+
+-- ---------------------------------------------------------------------------------------------------------------------
+-- Conditions and bindings
+
+local function truthy(value)
+  return value ~= nil and value ~= false and value ~= 0 and value ~= ""
+end
+
+-- Whether one condition { param, op, value } holds. A condition on a parameter that no longer exists holds.
+function params.holds(condition, values)
+  local value = values[condition.param]
+  if value == nil then
+    return true
+  end
+  local op = condition.op or "=="
+  local wanted = condition.value
+  if op == "truthy" then
+    return truthy(value)
+  elseif op == "falsy" then
+    return not truthy(value)
+  elseif op == "==" or op == "~=" then
+    local same
+    if type(value) == "number" or type(wanted) == "number" then
+      same = tonumber(value) == tonumber(wanted)
+    else
+      same = value == wanted
+    end
+    if op == "==" then
+      return same
+    end
+    return not same
+  end
+  local a, b = tonumber(value), tonumber(wanted)
+  if a == nil or b == nil then
+    return true
+  end
+  if op == "<" then return a < b elseif op == ">" then return a > b elseif op == "<=" then return a <= b end
+  return a >= b
+end
+
+function params.all_hold(conditions, values)
+  for _, condition in ipairs(conditions or {}) do
+    if not params.holds(condition, values) then
+      return false
+    end
+  end
+  return true
+end
+
+local function copy(value)
+  if type(value) ~= "table" then
+    return value
+  end
+  local result = {}
+  for key, item in pairs(value) do
+    result[key] = copy(item)
+  end
+  return result
+end
+
+local function segments_of(path)
+  local list = {}
+  for segment in tostring(path):gmatch("[^%.]+") do
+    list[#list + 1] = tonumber(segment) or segment
+  end
+  return list
+end
+
+-- The value at a path of an element state ("name", "quality", "settings.recipe", "settings.filters.1.name"), or nil.
+function params.read_path(state, path)
+  local current = state
+  for _, segment in ipairs(segments_of(path)) do
+    if type(current) ~= "table" then
+      return nil
+    end
+    current = current[segment]
+  end
+  return current
+end
+
+-- A copy of the state with the bound values put in. A path that does not lead to something in the state is skipped.
+function params.apply_sets(state, sets, values)
+  if not sets or #sets == 0 then
+    return state
+  end
+  local result = {
+    name = state.name, quality = state.quality, direction = state.direction,
+    position = state.position, settings = state.settings,
+  }
+  local copied = false
+  for _, binding in ipairs(sets) do
+    local value = values[binding.param]
+    if value ~= nil then
+      local segments = segments_of(binding.path)
+      if segments[1] == "settings" and not copied then
+        result.settings = copy(state.settings)
+        copied = true
+      end
+      local holder = result
+      for index = 1, #segments - 1 do
+        holder = type(holder) == "table" and holder[segments[index]] or nil
+      end
+      local last = segments[#segments]
+      if type(holder) == "table" and holder[last] ~= nil then
+        holder[last] = value
+      end
+    end
+  end
+  return result
+end
+
+-- Whether a definition has any parameters.
+function params.has(definition)
+  return definition ~= nil and definition.params ~= nil and #definition.params > 0
+end
+
+return params

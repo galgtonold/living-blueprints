@@ -42,6 +42,7 @@ SUITES = [
     "editor_test",
     "roundtrip_test",
     "wire_state_test",
+    "params_test",
 ]
 
 
@@ -62,7 +63,9 @@ AFFECTS = {
                         "empty_design_test", "reach_test", "editor_test"],
     "runtime/world.lua": ["foundation_test", "integration_test", "ux_test", "roundtrip_test"],
     "runtime/library.lua": ["roundtrip_test", "ux_test", "gui_test"],
-    "core/expand.lua": ["roundtrip_test", "integration_test"],
+    "core/expand.lua": ["roundtrip_test", "integration_test", "params_test"],
+    "core/params.lua": ["params_test"],
+    "runtime/parametrize.lua": ["params_test"],
     "runtime/adopt.lua": ["ux_test", "nested_player_test", "player_test", "dropped_items_test"],
     "runtime/sync.lua": ["integration_test", "ux_test", "resave_test", "nested_player_test", "subpart_test", "foundation_test"],
 }

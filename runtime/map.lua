@@ -92,8 +92,7 @@ local function draw_placements(player, definitions)
     local definition = definitions[instance.definition]
     -- Each drawing belongs to its own surface, so it is drawn whatever surface the player is on.
     if surface and definition then
-      local placed = expand.instance_elements(definitions, instance.definition,
-        { position = instance.anchor, rotation = instance.rotation })
+      local placed = expand.instance_elements(definitions, instance.definition, instances.transform(instance))
       local left, top, right, bottom = math.huge, math.huge, -math.huge, -math.huge
       for _, element_state in pairs(placed) do
         local box = element_box(element_state)
@@ -219,8 +218,7 @@ end
 
 -- The box that a placement covers on the map, as left, top, right, bottom; nil when it has no parts.
 function map.box_for(definitions, instance)
-  local placed = expand.instance_elements(definitions, instance.definition,
-    { position = instance.anchor, rotation = instance.rotation })
+  local placed = expand.instance_elements(definitions, instance.definition, instances.transform(instance))
   local left, top, right, bottom = math.huge, math.huge, -math.huge, -math.huge
   for _, element_state in pairs(placed) do
     local box = element_box(element_state)

@@ -53,8 +53,7 @@ function gui.show_selection(player, area)
   local definitions = library.read_all()
   for _, instance in ipairs(instances.sorted()) do
     if definitions[instance.definition] and instance.surface_index == player.surface.index then
-      local placed = expand.instance_elements(definitions, instance.definition,
-        { position = instance.anchor, rotation = instance.rotation })
+      local placed = expand.instance_elements(definitions, instance.definition, instances.transform(instance))
       for _, state_value in pairs(placed) do
         if state_value.position.x >= area.left_top.x and state_value.position.x <= area.right_bottom.x
           and state_value.position.y >= area.left_top.y and state_value.position.y <= area.right_bottom.y then

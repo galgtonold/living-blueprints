@@ -12,8 +12,27 @@
 local state = require("runtime.state")
 local model = require("core.model")
 local expand = require("core.expand")
+local params = require("core.params")
 
 local library = {}
+
+-- What the game knows: a parameter of a kind of prototype takes only values that exist (and, for a part swapped for
+-- another, are of the same kind of part).
+params.known = function(kind, name, param)
+  if kind == "recipe" then
+    return prototypes.recipe[name] ~= nil
+  elseif kind == "item" then
+    return prototypes.item[name] ~= nil
+  elseif kind == "fluid" then
+    return prototypes.fluid[name] ~= nil
+  elseif kind == "quality" then
+    return prototypes.quality[name] ~= nil
+  elseif kind == "entity" then
+    local prototype = prototypes.entity[name]
+    return prototype ~= nil and (not param.entity_type or prototype.type == param.entity_type)
+  end
+  return true
+end
 
 local function definitions()
   storage.lb.definitions = storage.lb.definitions or {}
@@ -62,7 +81,7 @@ function library.duplicate(definition_id)
   end
   local id = library.next_id()
   local definition = model.new_definition(id, library.unused_name(source.name .. " copy"))
-  for _, field in ipairs({ "elements", "children", "tiles", "tests", "trains", "wires", "description", "icons", "snap", "group" }) do
+  for _, field in ipairs({ "elements", "children", "tiles", "tests", "trains", "wires", "description", "icons", "snap", "group", "params", "bindings" }) do
     definition[field] = copy(source[field])
   end
   library.write(definition)

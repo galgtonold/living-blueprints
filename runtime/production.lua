@@ -3,6 +3,7 @@
 local library = require("runtime.library")
 local instances = require("runtime.instances")
 local expand = require("core.expand")
+local canonical = require("core.canonical")
 local rates = require("runtime.rates")
 
 local production = {}
@@ -16,12 +17,14 @@ function production.totals()
   for _, instance in ipairs(instances.sorted()) do
     local definition = definitions[instance.definition]
     if definition then
-      local entry = per_design[instance.definition]
+      -- A placement with its own parameter values is a design of its own for the figures.
+      local key = instance.definition .. (instance.params and canonical.of(instance.params) or "")
+      local entry = per_design[key]
       if not entry then
-        local ok, elements = pcall(expand.local_elements, definitions, instance.definition)
+        local ok, elements = pcall(expand.local_elements, definitions, instance.definition, instance.params)
         local figures = ok and rates.of_elements(elements) or { produced = {}, consumed = {}, machines = 0, power = 0, parts = {} }
         entry = { id = instance.definition, name = definition.name, count = 0, figures = figures }
-        per_design[instance.definition] = entry
+        per_design[key] = entry
         result.designs[#result.designs + 1] = entry
       end
       entry.count = entry.count + 1

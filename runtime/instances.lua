@@ -34,6 +34,12 @@ function instances.sorted()
   return list
 end
 
+-- Where and how a placement stands, as the expansion of its design wants it: position, rotation and the values of its
+-- parameters that differ from the defaults.
+function instances.transform(instance)
+  return { position = instance.anchor, rotation = instance.rotation, params = instance.params }
+end
+
 function instances.of_definition(definition_id)
   local list = {}
   for _, instance in pairs(registry()) do
@@ -211,8 +217,7 @@ function instances.resolve_pending()
       if instance.surface_index ~= entry.surface_index then
         goto continue
       end
-      local placed = expand.instance_elements(definitions, entry.definition,
-        { position = instance.anchor, rotation = instance.rotation })[entry.element_id]
+      local placed = expand.instance_elements(definitions, entry.definition, instances.transform(instance))[entry.element_id]
       if placed and same_point(placed.position, entry.position) and placed.direction == entry.direction then
         return true
       end

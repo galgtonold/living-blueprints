@@ -4,6 +4,8 @@
 -- another definition at a local offset and rotation inside the parent.
 -- Expansion resolves links recursively and prefixes child element ids with the
 -- link id, so every flattened element keeps a stable, unique id.
+local params = require("core.params")
+
 local expand = {}
 
 local ROTATION_STEPS = 4 -- quarter turns in Factorio's 16-direction system
@@ -53,7 +55,83 @@ local function transform_state(state, transform)
   }
 end
 
-local function expand_into(definitions, definition_id, active, result, prefix)
+-- The copies a loop of links makes under a count parameter: the stored ones up to the count, and more laid on along the
+-- loop's step when the count is larger than what is stored. Returns a list of { id, link }.
+local function loop_links(members, count, loop_id)
+  table.sort(members, function(a, b)
+    return a.link.loop.index < b.link.loop.index
+  end)
+  local list = {}
+  for _, member in ipairs(members) do
+    if member.link.loop.index <= count then
+      list[#list + 1] = member
+    end
+  end
+  local stored = #members
+  if count > stored and stored >= 1 then
+    local last = members[stored].link
+    local step = last.loop.step
+    if not step and stored >= 2 then
+      local before = members[stored - 1].link
+      step = { x = last.position.x - before.position.x, y = last.position.y - before.position.y }
+    end
+    if step then
+      for index = stored + 1, count do
+        local extra = {}
+        for key, value in pairs(last) do
+          extra[key] = value
+        end
+        extra.position = { x = last.position.x + (index - stored) * step.x, y = last.position.y + (index - stored) * step.y }
+        extra.loop = { id = loop_id, index = index, count = count, direction = last.loop.direction, gap = last.loop.gap, step = step,
+          count_param = last.loop.count_param }
+        list[#list + 1] = { id = "loop_" .. tostring(loop_id) .. "_" .. index, link = extra }
+      end
+    end
+  end
+  return list
+end
+
+-- The links of a definition as they stand for the given parameter values: those whose conditions fail are left out,
+-- loops with a count parameter have as many copies as it says. `edit` shows everything the design holds.
+local function active_links(definition, values, edit)
+  local list, loops = {}, {}
+  for link_id, link in pairs(definition.children or {}) do
+    if edit or params.all_hold(link.when, values) then
+      local count_param = link.loop and link.loop.count_param
+      if count_param and not edit and values[count_param] ~= nil then
+        local loop = loops[link.loop.id]
+        if not loop then
+          loop = { members = {}, count_param = count_param }
+          loops[link.loop.id] = loop
+        end
+        loop.members[#loop.members + 1] = { id = link_id, link = link }
+      else
+        list[#list + 1] = { id = link_id, link = link }
+      end
+    end
+  end
+  for loop_id, loop in pairs(loops) do
+    local count = math.max(0, math.floor(tonumber(values[loop.count_param]) or 0))
+    for _, member in ipairs(loop_links(loop.members, count, loop_id)) do
+      list[#list + 1] = member
+    end
+  end
+  return list
+end
+
+local function child_overrides(link, values)
+  local overrides = {}
+  for child_param, binding in pairs(link.params or {}) do
+    if binding.param ~= nil then
+      overrides[child_param] = values[binding.param]
+    elseif binding.value ~= nil then
+      overrides[child_param] = binding.value
+    end
+  end
+  return overrides
+end
+
+local function expand_into(definitions, definition_id, active, result, prefix, overrides, edit)
   if active[definition_id] then
     error("cyclic definition reference: " .. definition_id)
   end
@@ -63,18 +141,32 @@ local function expand_into(definitions, definition_id, active, result, prefix)
   end
 
   active[definition_id] = true
+  local values = params.values(definition, overrides, definitions)
   for element_id, state in pairs(definition.elements) do
-    result[prefix .. element_id] = state
+    local binding = definition.bindings and definition.bindings[element_id]
+    if not binding then
+      result[prefix .. element_id] = state
+    elseif edit then
+      result[prefix .. element_id] = state
+    elseif params.all_hold(binding.when, values) then
+      result[prefix .. element_id] = params.apply_sets(state, binding.sets, values)
+    end
   end
-  for link_id, link in pairs(definition.children or {}) do
+  for _, entry in ipairs(active_links(definition, values, edit)) do
+    local link = entry.link
+    local child_id = link.definition
+    if link.design_param and not edit and values[link.design_param] ~= nil
+        and definitions[values[link.design_param]] then
+      child_id = values[link.design_param]
+    end
     local child_result = {}
-    expand_into(definitions, link.definition, active, child_result, "")
+    expand_into(definitions, child_id, active, child_result, "", child_overrides(link, values), edit)
     for child_element_id, child_state in pairs(child_result) do
       local transformed = transform_state(child_state, {
         position = link.position,
         rotation = link.rotation or 0,
       })
-      result[prefix .. link_id .. "/" .. child_element_id] = transformed
+      result[prefix .. entry.id .. "/" .. child_element_id] = transformed
     end
   end
   active[definition_id] = nil
@@ -103,16 +195,17 @@ function expand.local_wires(definitions, definition_id)
   return result
 end
 
--- Returns a map of element id -> state, expressed in definition-local coordinates.
-function expand.local_elements(definitions, definition_id)
+-- Returns a map of element id -> state, expressed in definition-local coordinates. `overrides` are the values of the
+-- definition's parameters that differ from the defaults; `edit` leaves out every condition (the editing area shows all).
+function expand.local_elements(definitions, definition_id, overrides, edit)
   local result = {}
-  expand_into(definitions, definition_id, {}, result, "")
+  expand_into(definitions, definition_id, {}, result, "", overrides, edit)
   return result
 end
 
--- Returns a map of element id -> state, placed at an instance transform.
+-- Returns a map of element id -> state, placed at an instance transform ({ position, rotation, params }).
 function expand.instance_elements(definitions, definition_id, transform)
-  local local_elements = expand.local_elements(definitions, definition_id)
+  local local_elements = expand.local_elements(definitions, definition_id, transform.params)
   local placed = {}
   for element_id, state in pairs(local_elements) do
     placed[element_id] = transform_state(state, transform)

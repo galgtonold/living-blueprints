@@ -1,0 +1,78 @@
+-- Parameters on placements: a placement keeps the values it differs from its design's defaults in, and changing one
+-- puts the placement in sync with what the design now makes of them (see core/params.lua and core/expand.lua). The
+-- change is a design change like any other for the sync: parts are replaced, added or ordered removed, and what the
+-- player changed by hand meanwhile comes out as a conflict.
+local params = require("core.params")
+local library = require("runtime.library")
+local instances = require("runtime.instances")
+local sync = require("runtime.sync")
+local map = require("runtime.map")
+
+local parametrize = {}
+
+-- The definition of a placement and the values its parameters have now: { [id] = value }.
+function parametrize.values(instance)
+  local definitions = library.read_all()
+  local definition = definitions[instance.definition]
+  if not definition then
+    return nil, {}
+  end
+  return definition, (params.values(definition, instance.params, definitions))
+end
+
+-- Whether a placement's design has parameters to choose.
+function parametrize.has_params(instance)
+  local definition = library.read(instance.definition)
+  return params.has(definition)
+end
+
+-- Sets values for the parameters of a placement ({ [id] = value }; a value of nil takes the parameter back to its
+-- default) and puts the placement in sync. Returns the number of conflicts the change left, or nil and a reason.
+function parametrize.set(instance_id, changes)
+  local instance = instances.get(instance_id)
+  if not instance then
+    return nil, "no instance"
+  end
+  local definitions = library.read_all()
+  local definition = definitions[instance.definition]
+  if not definition then
+    return nil, "no design"
+  end
+  local overrides = {}
+  for id, value in pairs(instance.params or {}) do
+    overrides[id] = value
+  end
+  for id, value in pairs(changes or {}) do
+    overrides[id] = value
+  end
+  -- A value that does not suit its parameter is not taken (a number out of range is brought into it).
+  local kept = params.sanitize(definition, overrides, definitions)
+  instance.params = next(kept) ~= nil and kept or nil
+  sync.instance(instance_id, definitions)
+  map.refresh()
+  return #instances.get(instance_id).conflicts
+end
+
+-- Takes every parameter of a placement back to its default.
+function parametrize.reset(instance_id)
+  local instance = instances.get(instance_id)
+  if not instance then
+    return nil, "no instance"
+  end
+  instance.params = nil
+  return parametrize.set(instance_id, {})
+end
+
+-- Sets one parameter on every placement of a design (those that are being edited by hand are not special: the sync
+-- tells conflicts as it always does). Returns how many placements changed.
+function parametrize.set_everywhere(definition_id, changes)
+  local changed = 0
+  for _, instance in ipairs(instances.of_definition(definition_id)) do
+    if parametrize.set(instance.id, changes) then
+      changed = changed + 1
+    end
+  end
+  return changed
+end
+
+return parametrize

@@ -1,0 +1,169 @@
+-- Unit tests for design parameters (core/params.lua and the way core/expand.lua uses them).
+-- Loaded by tests/test_core.lua; `check`, `assert_equal`, `state` and `build_definitions` come from there.
+local expand = require("core.expand")
+local params = require("core.params")
+
+return function(check, assert_equal, state, build_definitions)
+  local function count_of(map)
+    local n = 0
+    for _ in pairs(map) do
+      n = n + 1
+    end
+    return n
+  end
+
+  check("expressions: arithmetic, comparison, functions and names", function()
+    assert_equal(params.evaluate("1 + 2 * 3", {}), 7)
+    assert_equal(params.evaluate("(1 + 2) * 3", {}), 9)
+    assert_equal(params.evaluate("2 ^ 3 ^ 2", {}), 512, "power is right associative")
+    assert_equal(params.evaluate("-a + b", { a = 2, b = 5 }), 3)
+    assert_equal(params.evaluate("max(a, 4) + floor(2.7)", { a = 9 }), 11)
+    assert_equal(params.evaluate("a > 3 and b == 2", { a = 4, b = 2 }), true)
+    assert_equal(params.evaluate("if(a > 3, 10, 20)", { a = 1 }), 20)
+    assert_equal(params.evaluate('mode == "fast"', { mode = "fast" }), true)
+    assert_equal(params.evaluate("not (1 < 2)", {}), false)
+    assert_equal(params.evaluate("7 % 4", {}), 3)
+  end)
+
+  check("expressions: errors give nil and a reason, never an error", function()
+    for _, text in ipairs({ "", "1 +", "foo", "1 / 0", "(1", "1 $ 2", "min(", "unknown(1)", '"open' }) do
+      local value, reason = params.evaluate(text, {})
+      assert_equal(value, nil, text)
+      assert_equal(type(reason), "string", text)
+    end
+  end)
+
+  local function parametric()
+    return {
+      inner = {
+        id = "inner", name = "inner",
+        params = { { id = "q1", name = "recipe", type = "recipe", default = "iron-gear-wheel" } },
+        bindings = { m = { sets = { { path = "settings.recipe", param = "q1" } } } },
+        elements = { m = state("assembling-machine-1", 0.5, 0.5, 0, { recipe = "iron-gear-wheel" }) },
+        children = {},
+      },
+      outer = {
+        id = "outer", name = "outer",
+        params = {
+          { id = "p1", name = "recipe", type = "recipe", default = "iron-gear-wheel" },
+          { id = "p2", name = "count", type = "number", default = 2, min = 1, max = 6, integer = true },
+          { id = "p3", name = "belt", type = "entity", default = "transport-belt" },
+          { id = "p4", name = "extra", type = "boolean", default = false },
+          { id = "p5", name = "double", type = "number", default = 0, formula = "count * 2" },
+        },
+        bindings = {
+          a = { sets = { { path = "settings.recipe", param = "p1" } } },
+          b = { sets = { { path = "name", param = "p3" } } },
+          c = { when = { { param = "p4", op = "truthy" } } },
+        },
+        elements = {
+          a = state("assembling-machine-2", 0.5, 0.5, 0, { recipe = "iron-gear-wheel", modules = { 1, 2 } }),
+          b = state("transport-belt", 4.5, 0.5, 4, {}),
+          c = state("small-electric-pole", 6.5, 0.5, 0, {}),
+        },
+        children = {
+          k1 = { definition = "inner", position = { x = 10, y = 0 }, rotation = 0, params = { q1 = { param = "p1" } },
+            loop = { id = 1, index = 1, count = 2, count_param = "p2", step = { x = 3, y = 0 } } },
+          k2 = { definition = "inner", position = { x = 13, y = 0 }, rotation = 0, params = { q1 = { param = "p1" } },
+            loop = { id = 1, index = 2, count = 2, count_param = "p2", step = { x = 3, y = 0 } } },
+        },
+      },
+    }
+  end
+
+  check("parameter values: defaults, overrides, clamping, derived", function()
+    local values = params.values(parametric().outer, { p2 = 99, p1 = "copper-cable" })
+    assert_equal(values.p1, "copper-cable")
+    assert_equal(values.p2, 6, "clamped to the maximum")
+    assert_equal(values.p5, 12, "derived from the count")
+    assert_equal(params.values(parametric().outer, { p2 = 0 }).p2, 1, "clamped to the minimum")
+    assert_equal(params.values(parametric().outer, { p2 = "x" }).p2, 2, "not a number: the default")
+    assert_equal(params.values(parametric().outer).p4, false)
+  end)
+
+  check("a binding puts the value into the part, defaults change nothing", function()
+    local definitions = parametric()
+    local plain = expand.local_elements(definitions, "outer")
+    assert_equal(plain.a.settings.recipe, "iron-gear-wheel")
+    assert_equal(plain.b.name, "transport-belt")
+    assert_equal(plain.c, nil, "the optional pole is off by default")
+    local custom = expand.local_elements(definitions, "outer", { p1 = "copper-cable", p3 = "fast-transport-belt", p4 = true })
+    assert_equal(custom.a.settings.recipe, "copper-cable")
+    assert_equal(custom.a.settings.modules[2], 2, "the rest of the settings stays")
+    assert_equal(custom.b.name, "fast-transport-belt")
+    assert_equal(custom.b.direction, 4)
+    assert_equal(custom.c.name, "small-electric-pole")
+    assert_equal(definitions.outer.elements.a.settings.recipe, "iron-gear-wheel", "the stored part is not changed")
+  end)
+
+  check("editing shows every conditional part", function()
+    local elements = expand.local_elements(parametric(), "outer", nil, true)
+    assert_equal(elements.c.name, "small-electric-pole")
+  end)
+
+  check("a child gets the parent's value, and a loop follows its count", function()
+    local definitions = parametric()
+    local default = expand.local_elements(definitions, "outer")
+    assert_equal(count_of(default), 2 + 2, "two parts and a loop of two")
+    assert_equal(default["k1/m"].settings.recipe, "iron-gear-wheel")
+    local more = expand.local_elements(definitions, "outer", { p2 = 4, p1 = "copper-cable" })
+    assert_equal(more["k1/m"].settings.recipe, "copper-cable", "the child's parameter follows the parent's")
+    assert_equal(more["loop_1_3/m"].position.x, 16.5, "more copies go along the step")
+    assert_equal(more["loop_1_4/m"].position.x, 19.5)
+    assert_equal(count_of(more), 2 + 4)
+    local fewer = expand.local_elements(definitions, "outer", { p2 = 1 })
+    assert_equal(fewer["k2/m"], nil)
+    assert_equal(fewer["k1/m"].name, "assembling-machine-1")
+    assert_equal(count_of(fewer), 2 + 1)
+  end)
+
+  check("a link with a condition, and a link that places the design a parameter names", function()
+    local definitions = parametric()
+    definitions.alt = { id = "alt", name = "alt", elements = { z = state("lab", 0.5, 0.5) }, children = {} }
+    definitions.outer.children = {
+      opt = { definition = "inner", position = { x = 0, y = 5 }, rotation = 0, when = { { param = "p4", op = "truthy" } } },
+      pick = { definition = "inner", position = { x = 0, y = 9 }, rotation = 0, design_param = "p6" },
+    }
+    definitions.outer.params[#definitions.outer.params + 1] = { id = "p6", name = "variant", type = "design", default = "inner" }
+    local default = expand.local_elements(definitions, "outer")
+    assert_equal(default["opt/m"], nil)
+    assert_equal(default["pick/m"].name, "assembling-machine-1")
+    local changed = expand.local_elements(definitions, "outer", { p4 = true, p6 = "alt" })
+    assert_equal(changed["opt/m"].name, "assembling-machine-1")
+    assert_equal(changed["pick/z"].name, "lab", "the other design is placed")
+    assert_equal(changed["pick/m"], nil)
+    local unknown = expand.local_elements(definitions, "outer", { p6 = "gone" })
+    assert_equal(unknown["pick/m"].name, "assembling-machine-1", "an unknown design falls back to the default")
+  end)
+
+  check("instance placement uses the instance's values", function()
+    local placed = expand.instance_elements(parametric(), "outer", { position = { x = 100, y = 100 }, rotation = 1,
+      params = { p1 = "copper-cable" } })
+    assert_equal(placed.a.settings.recipe, "copper-cable")
+    assert_equal(placed.a.position.x, 100 - 0.5)
+  end)
+
+  check("sanitized overrides drop what no longer applies", function()
+    local definitions = parametric()
+    local kept = params.sanitize(definitions.outer, { p1 = "iron-gear-wheel", p2 = 4, gone = 1, p5 = 99 })
+    assert_equal(kept.p1, nil, "equal to the default")
+    assert_equal(kept.p2, 4)
+    assert_equal(kept.gone, nil, "unknown parameter")
+    assert_equal(kept.p5, nil, "derived values cannot be set")
+  end)
+
+  check("conditions", function()
+    local values = { a = 3, b = "x", c = false }
+    assert_equal(params.holds({ param = "a", op = ">=", value = 3 }, values), true)
+    assert_equal(params.holds({ param = "a", op = "<", value = 3 }, values), false)
+    assert_equal(params.holds({ param = "b", op = "==", value = "x" }, values), true)
+    assert_equal(params.holds({ param = "b", op = "~=", value = "x" }, values), false)
+    assert_equal(params.holds({ param = "c", op = "falsy" }, values), true)
+    assert_equal(params.holds({ param = "gone", op = "==", value = 1 }, values), true, "a missing parameter does not hide anything")
+  end)
+
+  check("a definition without parameters expands as before", function()
+    local elements = expand.local_elements(build_definitions(), "line", { whatever = 1 })
+    assert_equal(count_of(elements), 5)
+  end)
+end
