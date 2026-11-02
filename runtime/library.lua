@@ -197,7 +197,7 @@ local function refresh_mirror(definition_id, editing)
     entities[#entities + 1] = train_entity
   end
   -- The circuit wires, on both of the parts they join, as a blueprint keeps them.
-  local ok_wires, wires = pcall(expand.local_wires, definitions(), definition_id)
+  local ok_wires, wires = pcall(expand.local_wires, definitions(), definition_id, nil, editing)
   for _, wire in ipairs(ok_wires and wires or {}) do
     local one, two = number_of[wire.a], number_of[wire.b]
     if one and two then
@@ -282,7 +282,8 @@ end
 -- the mirror itself.
 function library.editing_stack(definition_id)
   local stored = definitions()[definition_id]
-  if stored and has_conditions(stored) then
+  -- (Values bound to parameters would otherwise be shown as the defaults make them, derived values included.)
+  if stored and (has_conditions(stored) or (stored.params and #stored.params > 0) or next(stored.bindings or {}) ~= nil) then
     refresh_mirror(definition_id, true)
     local inventory = edit_mirrors()[definition_id]
     return inventory and inventory[1]

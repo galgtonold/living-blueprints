@@ -20,6 +20,7 @@ local map = require("runtime.map")
 local map_actions = require("runtime.map_actions")
 local console = require("runtime.commands")
 local gui = require("runtime.gui")
+local gui_shared = require("runtime.gui_shared")
 local nesting = require("runtime.nesting")
 local tool = require("runtime.tool")
 local parametrize = require("runtime.parametrize")
@@ -1445,6 +1446,12 @@ end
 
 -- Exports a design with what it contains, imports the string again (as copies), and describes what came back:
 -- the designs with their group, the designs inside each, and how many test parts each has.
+-- Why a design cannot be deleted (a message key), or false.
+function api.delete_blocker(definition_id)
+  local key = gui_shared.delete_blocker(definition_id)
+  return json({ key = key or false })
+end
+
 -- What a design makes with the given parameter values, as a sorted list of "name:recipe@x,y".
 function api.params_expand(definition_id, overrides)
   local list = {}

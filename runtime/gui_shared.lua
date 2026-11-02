@@ -73,6 +73,28 @@ local function delete_blocker(id, definitions)
         return "msg-delete-used"
       end
     end
+    -- A design that a parameter of another one names (as its default, among its options, or as a placement's choice).
+    if other.id ~= id then
+      for _, param in ipairs(other.params or {}) do
+        if param.type == "design" then
+          if param.default == id then
+            return "msg-delete-used"
+          end
+          for _, option in ipairs(param.options or {}) do
+            if option == id then
+              return "msg-delete-used"
+            end
+          end
+        end
+      end
+    end
+  end
+  for _, instance in ipairs(instances.sorted()) do
+    for _, value in pairs(instance.params or {}) do
+      if value == id then
+        return "msg-delete-used"
+      end
+    end
   end
   return nil
 end

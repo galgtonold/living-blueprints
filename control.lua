@@ -614,6 +614,9 @@ script.on_event(defines.events.on_gui_closed, function(event)
     if element.name == "lb-merge-part" then
       gui.merge_part_close(game.get_player(event.player_index))
     end
+    if element.name == "lb-params" and lab_player then
+      gui.finish_params_renames(lab_player)
+    end
     element.destroy()
     storage.lb.top[event.player_index] = nil
     -- Escape goes back to the window this one was opened over, but only when nothing else has

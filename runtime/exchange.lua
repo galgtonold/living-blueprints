@@ -96,6 +96,7 @@ local function meta_of(id, entities)
       meta.params[#meta.params + 1] = copy
     end
     meta.bindings = definition.bindings
+    meta.param_counter = definition.param_counter
   end
   for link_id, link in pairs(definition.children or {}) do
     meta.links[#meta.links + 1] = { id = link_id, child = exchange.uuid_of(link.definition),
@@ -369,6 +370,7 @@ local function design_from(stack, path, context)
       definition.uuid = meta.uuid
     end
     if meta.params then
+      definition.param_counter = meta.param_counter
       definition.params = meta.params
       definition.bindings = {}
       for old, binding in pairs(meta.bindings or {}) do

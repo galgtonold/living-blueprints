@@ -27,7 +27,7 @@ end
 
 -- Sets values for the parameters of a placement ({ [id] = value }; a value of nil takes the parameter back to its
 -- default) and puts the placement in sync. Returns the number of conflicts the change left, or nil and a reason.
-function parametrize.set(instance_id, changes)
+function parametrize.set(instance_id, changes, replace)
   local instance = instances.get(instance_id)
   if not instance then
     return nil, "no instance"
@@ -38,7 +38,7 @@ function parametrize.set(instance_id, changes)
     return nil, "no design"
   end
   local overrides = {}
-  for id, value in pairs(instance.params or {}) do
+  for id, value in pairs(replace and {} or instance.params or {}) do
     overrides[id] = value
   end
   for id, value in pairs(changes or {}) do
@@ -65,8 +65,7 @@ function parametrize.reset(instance_id)
   if not instance then
     return nil, "no instance"
   end
-  instance.params = nil
-  return parametrize.set(instance_id, {})
+  return parametrize.set(instance_id, {}, true)
 end
 
 -- Sets one parameter on every placement of a design (those that are being edited by hand are not special: the sync

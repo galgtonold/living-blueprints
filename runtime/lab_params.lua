@@ -88,6 +88,20 @@ function lab.add_param(player, kind, wanted_name)
     param.default = false
   elseif kind == "choice" then
     param.options, param.default = { "a", "b" }, "a"
+  elseif kind == "design" then
+    -- The first design that can stand in the place of one inside this one.
+    local definitions = library.read_all()
+    local names = {}
+    for id, definition in pairs(definitions) do
+      if id ~= open.definition and not shared.sync.depends_on(definitions, id, open.definition) then
+        names[#names + 1] = { id = id, name = definition.name }
+      end
+    end
+    table.sort(names, function(a, b)
+      if a.name ~= b.name then return a.name < b.name end
+      return a.id < b.id
+    end)
+    param.default = names[1] and names[1].id or nil
   end
   list[#list + 1] = param
   return param
@@ -140,7 +154,7 @@ end
 
 -- Changes one field of a parameter: name, default, min, max, integer, formula, options, entity_type. Returns whether the
 -- change was taken (a default of a parameter whose parts hold the value cannot be changed here, see below).
-function lab.update_param(player, id, key, value)
+function lab.update_param(player, id, key, value, keep_formulas)
   local open = open_of(player)
   local param = open and find(lab.params(player), id)
   if not param then
@@ -157,7 +171,7 @@ function lab.update_param(player, id, key, value)
     param.name = unique_name(others, value)
     lab.refresh_markers(player)
     -- A formula that used the old name follows the new one.
-    for _, other in ipairs(list) do
+    for _, other in ipairs(keep_formulas and {} or list) do
       if other.formula and old ~= param.name then
         other.formula = other.formula:gsub("%f[%w_]" .. old:gsub("%p", "%%%0") .. "%f[^%w_]", param.name)
       end
@@ -224,6 +238,53 @@ function lab.update_param(player, id, key, value)
   return true
 end
 
+-- The recipes a recipe parameter offers are those every machine bound to it can make: worked out again from what is bound
+-- now (nothing bound, no limit).
+function lab.refresh_categories(player)
+  local open = open_of(player)
+  if not open then
+    return
+  end
+  for _, param in ipairs(lab.params(player)) do
+    if param.type == "recipe" then
+      local common
+      for _, bound in pairs(open.bound or {}) do
+        local uses = false
+        for _, set in ipairs(bound.sets or {}) do
+          uses = uses or set.param == param.id
+        end
+        local categories = uses and bound.entity.valid and bound.entity.prototype.crafting_categories
+        if categories then
+          if not common then
+            common = {}
+            for category in pairs(categories) do
+              common[category] = true
+            end
+          else
+            for category in pairs(common) do
+              if not categories[category] then
+                common[category] = nil
+              end
+            end
+          end
+        end
+      end
+      if common then
+        local list = {}
+        for category in pairs(common) do
+          list[#list + 1] = category
+        end
+        table.sort(list)
+        param.categories = list
+      else
+        param.categories = nil
+      end
+    else
+      param.categories = nil
+    end
+  end
+end
+
 -- Lets go of every part bound to a parameter (the parameter stays).
 function lab.release_param(player, id)
   local open = open_of(player)
@@ -245,7 +306,20 @@ function lab.release_param(player, id)
     end
   end
   if open then
-      lab.refresh_markers(player)
+    lab.refresh_categories(player)
+    lab.refresh_markers(player)
+  end
+end
+
+-- The formulas that used a parameter's old name follow its new one.
+function lab.rename_in_formulas(player, old, new)
+  if old == new then
+    return
+  end
+  for _, other in ipairs(lab.params(player)) do
+    if other.formula then
+      other.formula = other.formula:gsub("%f[%w_]" .. old:gsub("%p", "%%%0") .. "%f[^%w_]", new)
+    end
   end
 end
 
@@ -341,6 +415,14 @@ local function matching_paths(element_state, param)
   if not keys then
     return found
   end
+  local function fits(value, holder)
+    if kind == "item" then
+      return prototypes.item[value] ~= nil and (holder.type == nil or holder.type == "item")
+    elseif kind == "fluid" then
+      return prototypes.fluid[value] ~= nil and (holder.type == nil or holder.type == "fluid")
+    end
+    return true
+  end
   local function walk(value, path)
     if type(value) ~= "table" then
       return
@@ -349,7 +431,8 @@ local function matching_paths(element_state, param)
       local sub = path .. "." .. tostring(key)
       if type(item) == "table" then
         walk(item, sub)
-      elseif keys[key] and (param.default == nil or item == param.default) and (type(item) == (kind == "number" and "number" or "string")) then
+      elseif keys[key] and (param.default == nil or item == param.default) and (type(item) == (kind == "number" and "number" or "string"))
+          and fits(item, value) then
         found[#found + 1] = sub
       end
     end
@@ -463,27 +546,6 @@ function lab.bind_area(player, area, release)
               entry_bound.sets[#entry_bound.sets + 1] = { path = path, param = param.id }
             end
           end
-          -- The recipes a recipe parameter offers are those every machine bound to it can make.
-          if param.type == "recipe" and entity.prototype.crafting_categories then
-            local categories = {}
-            for category in pairs(entity.prototype.crafting_categories) do
-              categories[#categories + 1] = category
-            end
-            table.sort(categories)
-            if not param.categories then
-              param.categories = categories
-            else
-              local common = {}
-              for _, category in ipairs(param.categories) do
-                for _, candidate in ipairs(categories) do
-                  if candidate == category then
-                    common[#common + 1] = category
-                  end
-                end
-              end
-              param.categories = common
-            end
-          end
           -- A machine with another recipe than the parameter's gets the parameter's, so what is shown is what is made.
           if param.type == "recipe" and entity.set_recipe and entry.state.settings.recipe ~= param.default and param.default then
             pcall(entity.set_recipe, param.default)
@@ -493,6 +555,7 @@ function lab.bind_area(player, area, release)
       end
     end
   end
+  lab.refresh_categories(player)
   lab.refresh_markers(player)
   return done, skipped
 end

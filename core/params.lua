@@ -128,19 +128,45 @@ function params.evaluate(text, vars)
       end
       if accept("op", "(") then
         local args = {}
+        local failures = {}
         if not accept("op", ")") then
           repeat
-            args[#args + 1] = parse_or()
+            -- A branch of if() that is not taken may fail (a division by zero it guards against) without failing the call.
+            local lazy = token.value == "if" and #args >= 1
+            if lazy then
+              local start = position
+              local ok, value = pcall(parse_or)
+              if ok then
+                args[#args + 1] = value
+              else
+                position = start
+                local depth = 0
+                while tokens[position] and not (depth == 0 and tokens[position].kind == "op"
+                    and (tokens[position].value == "," or tokens[position].value == ")")) do
+                  if tokens[position].kind == "op" and tokens[position].value == "(" then
+                    depth = depth + 1
+                  elseif tokens[position].kind == "op" and tokens[position].value == ")" then
+                    depth = depth - 1
+                  end
+                  position = position + 1
+                end
+                args[#args + 1] = false
+                failures[#args] = value
+              end
+            else
+              args[#args + 1] = parse_or()
+            end
           until not accept("op", ",")
           if not accept("op", ")") then
             error("missing )")
           end
         end
         if token.value == "if" then
-          if args[1] and args[1] ~= 0 then
-            return args[2]
+          local branch = (args[1] and args[1] ~= 0) and 2 or 3
+          if failures[branch] then
+            error(failures[branch])
           end
-          return args[3]
+          return args[branch]
         end
         local fn = FUNCTIONS[token.value]
         if not fn then
@@ -274,10 +300,17 @@ end
 -- Parameters and their values
 
 -- A name usable in formulas: letters, digits and underscores, not starting with a digit.
+local RESERVED = { ["and"] = true, ["or"] = true, ["not"] = true, ["if"] = true, ["true"] = true, ["false"] = true,
+  min = true, max = true, floor = true, ceil = true, round = true, abs = true, sqrt = true }
+
 function params.clean_name(text)
   local cleaned = tostring(text or ""):gsub("[^%w_]", "_"):gsub("^(%d)", "_%1")
   if cleaned == "" then
     cleaned = "value"
+  end
+  -- A word the formulas use themselves cannot name a parameter.
+  if RESERVED[cleaned] then
+    cleaned = cleaned .. "_"
   end
   return cleaned
 end

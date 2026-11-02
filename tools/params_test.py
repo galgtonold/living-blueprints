@@ -173,6 +173,16 @@ def run_editor(game):
             [p for p in state["params"] if p["id"] == belt["id"]][0]["default"] == "transport-belt", state)
     t.check("a recipe parameter offers the recipes of the machines bound to it",
             "crafting" in ([p for p in state["params"] if p["id"] == recipe["id"]][0].get("categories") or []), state["params"])
+    lone = game.call("lab_param_add", "recipe", "lone")
+    game.call("lab_bind", "pedit", lone["id"], 8, 8, 13, 23)
+    game.call("lab_bind", "pedit", lone["id"], 8, 8, 13, 23, None, True)
+    t.check("a recipe parameter that lets go of its machines offers every recipe again",
+            not [p for p in game.call("lab_params_state")["params"] if p["id"] == lone["id"]][0].get("categories"))
+    game.call("lab_param_remove", lone["id"])
+    designed = game.call("lab_param_add", "design", "pick")
+    t.check("a design parameter starts with a design that can stand in the place of one inside",
+            [p for p in game.call("lab_params_state")["params"] if p["id"] == designed["id"]][0].get("default") not in (None, "pedit"))
+    game.call("lab_param_remove", designed["id"])
     t.check("binding belts sets the kind of building the parameter swaps",
             [p for p in state["params"] if p["id"] == belt["id"]][0].get("entity_type") == "transport-belt", state["params"])
     scratch = game.call("lab_param_add", "number", "scratch")
@@ -346,6 +356,15 @@ def run_types(game):
     game.call("gui_act", "lb-params", "lb-pm-options", "text", "slow, fast, turbo, ludicrous", 1)
     game.call("gui_act", "lb-params", "lb-pm-formula", "text", "count +", 1)
     game.call("gui_act", "lb-params", "lb-pm-formula", "confirm", None, 1)
+    # Renaming a parameter carries it into the formulas that name it (when the typing is done).
+    game.call("gui_act", "lb-params", "lb-pm-name", "text", "t", 6)
+    game.call("gui_act", "lb-params", "lb-pm-name", "text", "total", 6)
+    game.call("gui_act", "lb-params", "lb-pm-name", "confirm", None, 6)
+    formulas = {p["id"]: p.get("formula") for p in game.call("lab_params_state")["params"]}
+    t.check("a formula follows the new name of the parameter it uses", formulas["j"] == "total * 2", formulas)
+    t.check("a word the formulas use cannot name a parameter",
+            game.call("gui_act", "lb-params", "lb-pm-name", "text", "and", 7) is not None
+            and [p["name"] for p in game.call("lab_params_state")["params"] if p["id"] == "g"][0] == "and_")
     game.call("gui_click", "lb-discard")
     game.call("gui_click", "lb-do-discard")
     # A placement shows the right control for each.
@@ -392,6 +411,19 @@ def run_types(game):
     pids = [i["id"] for i in game.call("instances") if i["definition"] == "pchoice"]
     t.check("a choice without options still opens its window", game.call("params_values_open", pids[-1])["window"] is True)
     game.call("gui_act", "lb-pp", "lb-pp-close", "click")
+    t.check("a design that a parameter names cannot be deleted", game.call("delete_blocker", "pother")["key"] == "msg-delete-used")
+    # The editing area shows what is stored, not what the parameters make of it.
+    game.call("create_definition", "pform")
+    game.call("edit_definition", "pform", {"op": "add", "element_id": "ins", "name": "inserter", "x": 0.5, "y": 0.5, "direction": 0,
+                                           "settings": {"override_stack_size": 3}})
+    game.call("params_define", "pform", {"params": [{"id": "n", "name": "stack", "type": "number", "default": 3, "formula": "1 + 1"}],
+                                        "bindings": {"ins": {"sets": [{"path": "settings.override_stack_size", "param": "n"}]}}})
+    game.call("lab_open_player", "pform")
+    shown = game.run("local s = game.surfaces['linked-blueprints-lab'] local o = storage and 0 rcon.print(tostring(#s.find_entities_filtered{name='inserter', area={{-100000,-100000},{100000,100000}}}))")
+    stack = game.run("local s = game.surfaces['linked-blueprints-lab'] for _, e in pairs(s.find_entities_filtered{name='inserter'}) do rcon.print(tostring(e.inserter_stack_size_override)) end")
+    t.check("the editing area shows the stored value, not the derived one", stack.strip().splitlines()[-1] == "3", stack)
+    game.call("gui_click", "lb-discard")
+    game.call("gui_click", "lb-do-discard")
     # A design that is empty at its defaults can still be shared.
     game.call("create_definition", "pempty")
     game.call("edit_definition", "pempty", {"op": "add", "element_id": "only", "name": "lab", "x": 0.5, "y": 0.5, "direction": 0,

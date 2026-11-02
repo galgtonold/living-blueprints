@@ -587,6 +587,26 @@ local function param_of(player, element)
   return nil, list
 end
 
+-- The formulas follow the parameters that were renamed while the window was open.
+local function finish_renames(player)
+  local state = ui_state(player)
+  for id, old in pairs(state.renaming or {}) do
+    local param = (function()
+      for _, candidate in ipairs(lab.open_for(player) and lab.params(player) or {}) do
+        if candidate.id == id then
+          return candidate
+        end
+      end
+    end)()
+    if param then
+      lab.rename_in_formulas(player, old, param.name)
+    end
+  end
+  state.renaming = nil
+end
+
+gui.finish_params_renames = finish_renames
+
 -- A text field of one of the two windows changed.
 function gui.params_text(player, element)
   local name = element.name
@@ -607,7 +627,11 @@ function gui.params_text(player, element)
       end
     end
     if element.text ~= "" then
-      lab.update_param(player, param.id, "name", wanted)
+      -- The formulas follow the name when the typing is done (a word half typed must not be written into them).
+      local state = ui_state(player)
+      state.renaming = state.renaming or {}
+      state.renaming[param.id] = state.renaming[param.id] or param.name
+      lab.update_param(player, param.id, "name", wanted, true)
     end
   elseif name == "lb-pm-number-default" then
     lab.update_param(player, param.id, "default", tonumber(element.text))
@@ -640,7 +664,8 @@ function gui.params_confirmed(player, element)
   if name:sub(1, 6) == "lb-pm-" then
     local param = param_of(player, element)
     if param and name == "lb-pm-name" then
-      lab.update_param(player, param.id, "name", element.text)
+      lab.update_param(player, param.id, "name", element.text, true)
+      finish_renames(player)
     elseif param and name == "lb-pm-options" and param.type == "choice" then
       -- The default is one of the options once the typing is done.
       local still = false
@@ -739,6 +764,7 @@ function gui.params_selected(player, element)
         lab.clear_param_links(player, param.id)
         param.type, param.default, param.min, param.max, param.integer, param.formula, param.options, param.entity_type =
           kind, nil, nil, nil, nil, nil, nil, nil
+        param.categories = nil
         if kind == "number" then
           param.default, param.min, param.integer = 1, 1, true
         elseif kind == "boolean" then
@@ -809,6 +835,7 @@ end
 function gui.params_click(player, element)
   local name, tags = element.name, element.tags or {}
   if name == "lb-pm-close" or name == "lb-pp-close" then
+    finish_renames(player)
     local frame = player.gui.screen[name == "lb-pm-close" and EDITOR or VALUES]
     if frame then
       frame.destroy()
@@ -849,8 +876,11 @@ function gui.params_click(player, element)
   elseif name == "lb-pp-reset" then
     local instance_id = instance_of_values_window(player)
     if instance_id then
+      local instance = instances.get(instance_id)
+      if not instance then
+        return
+      end
       if ui_state(player).all then
-        local instance = instances.get(instance_id)
         for _, other in ipairs(instances.of_definition(instance.definition)) do
           parametrize.reset(other.id)
         end
