@@ -102,7 +102,7 @@ end
 
 -- How large an area a design needs: its farthest part, with room around it.
 local function needed_size(definition_id, definitions)
-  local ok, elements = pcall(expand.local_elements, definitions or library.read_all(), definition_id)
+  local ok, elements = pcall(expand.local_elements, definitions or library.read_all(), definition_id, nil, true)
   local far = 0
   for _, element_state in pairs(ok and elements or {}) do
     far = math.max(far, element_state.position.x, element_state.position.y)

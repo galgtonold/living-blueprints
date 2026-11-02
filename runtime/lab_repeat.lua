@@ -79,6 +79,8 @@ function lab.set_loop(player, ref, direction, count, gap)
     first = loop_members(open, loop_id)[1].link
   end
   local start = { x = first.position.x, y = first.position.y }
+  -- A loop laid again keeps the parameter that sets its count.
+  local loop_count_param = first.loop and first.loop.count_param
   -- The existing copies go; the row is laid again from the first one's place.
   local members = loop_id and loop_members(open, loop_id) or { { ref = ref, link = base } }
   for _, member in ipairs(members) do
@@ -116,7 +118,8 @@ function lab.set_loop(player, ref, direction, count, gap)
     end
     if lab.add_pending_link(player, child_id, position.x, position.y, rotation) then
       local link = open.links[#open.links]
-      link.loop = { id = loop_id, index = copy, count = count, direction = direction, gap = gap or 0 }
+      link.loop = { id = loop_id, index = copy, count = count, direction = direction, gap = gap or 0,
+        step = { x = step_direction.x * pitch, y = step_direction.y * pitch }, count_param = loop_count_param }
       lab.draw_child_plan(player, child_id, { x = open.origin.x + position.x, y = open.origin.y + position.y }, rotation,
         "p:" .. link.id)
       added = added + 1

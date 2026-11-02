@@ -704,6 +704,73 @@ function api.params_state(instance_id)
   return json({ values = values, overrides = instance.params or {}, pending = next(instance.pending or {}) ~= nil })
 end
 
+-- Sets a recipe on a machine in a design's slot (the coordinates are the slot's own).
+function api.set_lab_recipe(definition_id, x, y, recipe)
+  local slot = storage.lb.lab.slots[definition_id]
+  for _, entity in pairs(game.surfaces["linked-blueprints-lab"].find_entities_filtered({
+      position = { x = slot.x + x, y = slot.y + y }, radius = 0.5 })) do
+    if entity.set_recipe then
+      entity.set_recipe(recipe)
+      return json({ ok = true })
+    end
+  end
+  return json({ ok = false })
+end
+
+function api.lab_debug_states(definition_id)
+  local slot = storage.lb.lab.slots[definition_id]
+  local out = {}
+  for _, entry in ipairs(world.capture(game.surfaces["linked-blueprints-lab"], game.players[1].force,
+      { left_top = { x = slot.x, y = slot.y }, right_bottom = { x = slot.x + 40, y = slot.y + 40 } }, true)) do
+    local state = entry.state
+    state.position = { x = state.position.x - slot.x, y = state.position.y - slot.y }
+    out[#out + 1] = canonical.of(state)
+  end
+  local stored = {}
+  for _, element_state in pairs(library.read(definition_id).elements) do
+    stored[#stored + 1] = canonical.of(element_state)
+  end
+  return json({ now = out, stored = stored })
+end
+
+-- The parameters of the design the joined player is editing (see runtime/lab_params.lua), for tests.
+function api.lab_param_add(kind, name)
+  local param = lab.add_param(game.players[1], kind, name)
+  return json({ id = param and param.id, name = param and param.name })
+end
+
+function api.lab_param_update(id, key, value)
+  return json({ ok = lab.update_param(game.players[1], id, key, value) })
+end
+
+function api.lab_param_remove(id)
+  return json({ ok = lab.remove_param(game.players[1], id) })
+end
+
+-- Binds the parts in a box (in the coordinates of the design's own slot) to a parameter, as the binding tool does.
+function api.lab_bind(definition_id, id, x1, y1, x2, y2, condition, release)
+  local player = game.players[1]
+  local slot = storage.lb.lab.slots[definition_id]
+  lab.arm_binding(player, id, condition)
+  local done, skipped = lab.bind_area(player, { left_top = { x = slot.x + x1, y = slot.y + y1 },
+    right_bottom = { x = slot.x + x2, y = slot.y + y2 } }, release)
+  player.clear_cursor()
+  return json({ done = done, skipped = skipped })
+end
+
+function api.lab_params_state()
+  local player = game.players[1]
+  local open = storage.lb.lab.open[1]
+  local bound = 0
+  for _, entry in pairs(open and open.bound or {}) do
+    if entry.entity.valid then
+      bound = bound + 1
+    end
+  end
+  local changed, why = lab.has_changes(player)
+  return json({ params = lab.params(player), bound = bound, changes = changed, why = why })
+end
+
 -- Diagnostic: pending placements and the tags on entities in an area.
 function api.debug_placement(x1, y1, x2, y2)
   local entities = {}

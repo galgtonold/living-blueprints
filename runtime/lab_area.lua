@@ -172,6 +172,9 @@ function lab.has_changes(player)
   if #lab.pending_links(player) > 0 or next(open.removed or {}) ~= nil then
     return true, "links"
   end
+  if open.params_key and lab.params_key(open) ~= open.params_key then
+    return true, "params"
+  end
   if open.meta and not snap_equal(open.meta.snap, definition.snap) then
     return true, "snap"
   end
@@ -250,7 +253,7 @@ end
 
 -- The outer edges of a design's parts, in its own coordinates: left, top, right, bottom; nil for an empty design.
 function lab.extent(definition_id)
-  local ok, contents = pcall(expand.local_elements, library.read_all(), definition_id)
+  local ok, contents = pcall(expand.local_elements, library.read_all(), definition_id, nil, true)
   if not ok then
     return nil
   end

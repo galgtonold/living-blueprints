@@ -21,6 +21,22 @@ function tool.select(player, area)
   tool.alt_select(player, area)
 end
 
+-- The binding tool: the parts in the area are bound to (or, with `release`, let go of) the parameter the player armed.
+function tool.bind(player, area, release)
+  if not lab.open_for(player) then
+    return
+  end
+  local done, skipped = lab.bind_area(player, area, release)
+  if done == 0 and skipped == 0 then
+    player.print({ "", { "lb.prefix" }, " ", { "lb.bind-nothing" } })
+  elseif release then
+    player.print({ "", { "lb.prefix" }, " ", { "lb.bind-released", done } })
+  else
+    player.print({ "", { "lb.prefix" }, " ", { "lb.bind-done", done, skipped } })
+  end
+  gui.refresh_params_editor(player)
+end
+
 -- Alt-select: name a new design from the area.
 function tool.alt_select(player, area)
   -- In the editing area the selected parts become a new design inside the one being edited.

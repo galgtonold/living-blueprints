@@ -44,6 +44,11 @@ local function mirrors()
   return storage.lb.mirrors
 end
 
+local function edit_mirrors()
+  storage.lb.edit_mirrors = storage.lb.edit_mirrors or {}
+  return storage.lb.edit_mirrors
+end
+
 local function copy(value)
   if type(value) ~= "table" then
     return value
@@ -99,21 +104,24 @@ end
 
 -- Rebuilds one mirror from the expanded elements. Skips definitions whose
 -- expansion fails (for example a link to a missing definition).
-local function refresh_mirror(definition_id)
+local function refresh_mirror(definition_id, editing)
   local stored = definitions()[definition_id]
   if not stored then
     return
   end
-  local ok, elements = pcall(expand.local_elements, definitions(), definition_id)
+  -- The mirror a player gets holds the design as its defaults make it; the one the editing area is built from holds
+  -- everything the design has, whatever its conditions say.
+  local ok, elements = pcall(expand.local_elements, definitions(), definition_id, nil, editing)
   if not ok then
     return
   end
 
-  local inventory = mirrors()[definition_id]
+  local holder = editing and edit_mirrors() or mirrors()
+  local inventory = holder[definition_id]
   if not inventory then
     inventory = game.create_inventory(1)
     inventory[1].set_stack({ name = "blueprint", count = 1 })
-    mirrors()[definition_id] = inventory
+    holder[definition_id] = inventory
   end
   local stack = inventory[1]
   stack.clear_blueprint()
@@ -208,6 +216,34 @@ local function refresh_all_mirrors()
   for definition_id in pairs(definitions()) do
     refresh_mirror(definition_id)
   end
+end
+
+-- Whether what a design is made of depends on the values of its parameters beyond what a bound value says: a part or a
+-- design that is only there under a condition, or a loop whose count is a parameter.
+local function has_conditions(definition)
+  for _, binding in pairs(definition.bindings or {}) do
+    if binding.when and #binding.when > 0 then
+      return true
+    end
+  end
+  for _, link in pairs(definition.children or {}) do
+    if (link.when and #link.when > 0) or link.design_param or (link.loop and link.loop.count_param) then
+      return true
+    end
+  end
+  return false
+end
+
+-- The blueprint the editing area is built from: the design with everything in it. For a design with no conditions it is
+-- the mirror itself.
+function library.editing_stack(definition_id)
+  local stored = definitions()[definition_id]
+  if stored and has_conditions(stored) then
+    refresh_mirror(definition_id, true)
+    local inventory = edit_mirrors()[definition_id]
+    return inventory and inventory[1]
+  end
+  return library.stack(definition_id)
 end
 
 -- Stores a definition and refreshes every mirror, since any of them may include it.
@@ -428,6 +464,11 @@ function library.remove(definition_id)
     inventory.destroy()
   end
   mirrors()[definition_id] = nil
+  local editing = edit_mirrors()[definition_id]
+  if editing then
+    editing.destroy()
+  end
+  edit_mirrors()[definition_id] = nil
   definitions()[definition_id] = nil
   refresh_all_mirrors()
 end

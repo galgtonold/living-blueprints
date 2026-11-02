@@ -55,7 +55,7 @@ function lab.open(player, definition_id)
     editor = player.force
   end
 
-  local stack = library.stack(definition_id)
+  local stack = library.editing_stack(definition_id)
   local definition = library.read(definition_id)
   local expected = 0
   for _ in pairs(definition.elements) do
@@ -65,7 +65,7 @@ function lab.open(player, definition_id)
   -- Factorio centres a blueprint on its bounding box when it is built. Building at the
   -- slot origin plus that centre puts every element exactly where the design defines it.
   local left, top, right, bottom = math.huge, math.huge, -math.huge, -math.huge
-  local ok_contents, contents = pcall(expand.local_elements, library.read_all(), definition_id)
+  local ok_contents, contents = pcall(expand.local_elements, library.read_all(), definition_id, nil, true)
   for _, element_state in pairs(ok_contents and contents or {}) do
     left, top = math.min(left, element_state.position.x), math.min(top, element_state.position.y)
     right, bottom = math.max(right, element_state.position.x), math.max(bottom, element_state.position.y)
@@ -129,6 +129,8 @@ function lab.open(player, definition_id)
   -- The design's own parts stand there as real buildings, as they will be in the world. A linked
   -- child's parts stay plans: they belong to the child design and are only shown here.
   local child_parts = {}
+  -- The parts that stand for the design's own elements, to bind them to their parameters again.
+  local restored = {}
   for _, ghost in pairs(built or {}) do
     if ghost.valid and ghost.type == "tile-ghost" then
       -- The design's own tiles stand as real tiles, like its buildings.
@@ -138,7 +140,10 @@ function lab.open(player, definition_id)
       local own = tags == nil or (tags.lb_el ~= nil and not string.find(tags.lb_el, "/", 1, true)
         and (tags.lb_def == nil or tags.lb_def == definition_id))
       if own then
-        lab.make_real(ghost)
+        local real = lab.make_real(ghost)
+        if real and real.valid and real.type ~= "entity-ghost" and tags and tags.lb_el then
+          restored[#restored + 1] = { entity = real, element = tags.lb_el }
+        end
       elseif tags and tags.lb_el and tags.lb_def == definition_id then
         -- A part of a linked child: it stands as a real building too, remembered by the link it belongs to.
         local link_id = string.match(tags.lb_el, "^(.-)/")
@@ -178,7 +183,8 @@ function lab.open(player, definition_id)
   local session = {
     -- What the metadata panel edits; it is applied to the design when the edit is saved.
     meta = { name = definition.name, description = definition.description or "", group = definition.group,
-      icons = library.read(definition_id).icons or {}, snap = library.read(definition_id).snap },
+      icons = library.read(definition_id).icons or {}, snap = library.read(definition_id).snap,
+      params = library.read(definition_id).params or {} },
     -- Saved child links the player removed in this edit; they are removed from the design on Save.
     removed = {},
     original_force = original_force,
@@ -202,6 +208,11 @@ function lab.open(player, definition_id)
     lab.track_child(session, part.entity, part.key)
   end
   session.tests_key = lab.tests_key(session)
+  lab.restore_bindings(session, restored, definition)
+  if player.valid then
+    lab.refresh_markers(player)
+  end
+  session.params_key = lab.params_key(session)
   -- The player builds from the god controller: the character stays where it is, and the editing
   -- area has no visible character on it. Building is not limited by reach there.
   if player.valid and player.controller_type ~= defines.controllers.god then

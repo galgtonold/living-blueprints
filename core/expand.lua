@@ -62,8 +62,9 @@ local function loop_links(members, count, loop_id)
     return a.link.loop.index < b.link.loop.index
   end)
   local list = {}
-  for _, member in ipairs(members) do
-    if member.link.loop.index <= count then
+  -- (The copies are counted by their place in the row, whatever number the first one has.)
+  for rank, member in ipairs(members) do
+    if rank <= count then
       list[#list + 1] = member
     end
   end

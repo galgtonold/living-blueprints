@@ -368,6 +368,13 @@ script.on_event(defines.events.on_gui_confirmed, function(event)
 end)
 
 script.on_event(defines.events.on_player_selected_area, function(event)
+  if event.item == lab.BIND_TOOL then
+    local player = game.get_player(event.player_index)
+    if player then
+      tool.bind(player, event.area, false)
+    end
+    return
+  end
   if event.item ~= tool.ITEM then
     return
   end
@@ -380,6 +387,13 @@ end)
 for _, selected in ipairs({ defines.events.on_player_alt_selected_area,
     defines.events.on_player_reverse_selected_area }) do
   script.on_event(selected, function(event)
+    if event.item == lab.BIND_TOOL then
+      local player = game.get_player(event.player_index)
+      if player then
+        tool.bind(player, event.area, true)
+      end
+      return
+    end
     if event.item ~= tool.ITEM then
       return
     end

@@ -68,6 +68,9 @@ function lab.commit(player, force_overlaps)
       position = { x = link.position.x, y = link.position.y },
       rotation = link.rotation,
       loop = link.loop,
+      params = next(link.params or {}) ~= nil and link.params or nil,
+      when = link.when and #link.when > 0 and link.when or nil,
+      design_param = link.design_param,
     }
   end
 
@@ -82,7 +85,7 @@ function lab.commit(player, force_overlaps)
   local candidate_definitions = library.read_all()
   candidate_definitions[definition.id] = definition
   local child_states = {}
-  local expanded_ok, expanded = pcall(expand.local_elements, candidate_definitions, definition.id)
+  local expanded_ok, expanded = pcall(expand.local_elements, candidate_definitions, definition.id, nil, true)
   if not expanded_ok then
     return { problems = { tostring(expanded) } }
   end
@@ -137,6 +140,12 @@ function lab.commit(player, force_overlaps)
     end
   end
   definition.elements = elements
+  -- The parameters, which parts use them, and what the child designs get from them.
+  local edited_params = open.meta and open.meta.params or definition.params or {}
+  local bindings, released = lab.collect_bindings(open, parts, kept_ids, edited_params)
+  definition.bindings = next(bindings) ~= nil and bindings or nil
+  definition.params = #edited_params > 0 and edited_params or nil
+  lab.apply_link_edits(open, definition)
   definition.version = definition.version + 1
   -- The metadata edited in the panel is saved with the parts.
   if open.meta then
@@ -198,6 +207,7 @@ function lab.commit(player, force_overlaps)
 
   local summary = sync.definition_changed(definition.id)
   summary.ignored_child_entities = ignored_child_entities
+  summary.released_bindings = released
   return summary
 end
 

@@ -1,0 +1,578 @@
+-- The parameters of the design being edited (see core/params.lua): the list of them, which parts use which, and what a
+-- child design gets from them. All of it is held in the editing session and written with the design when it is saved.
+--
+-- A part is bound to a parameter by drawing a box over it with the binding tool (see data.lua): a recipe parameter binds
+-- the recipes of the machines in the box, an item parameter the filters and requests that name its value, a belt tier
+-- the belts, and so on; a yes/no parameter or a choice makes the parts in the box exist only under a condition.
+local shared = require("runtime.lab_shared")
+local library, world, lab, state_root, surface = shared.library, shared.world, shared.lab, shared.state_root, shared.surface
+local params = require("core.params")
+local canonical = require("core.canonical")
+
+local BIND_TOOL = "lb-bind-tool"
+lab.BIND_TOOL = BIND_TOOL
+
+-- Where in a part's settings each kind of parameter can sit: the names of the field that holds the value.
+local LEAF_KEYS = {
+  item = { name = true },
+  fluid = { name = true },
+  quality = { quality = true },
+  number = { count = true, constant = true, first_constant = true, second_constant = true, value = true },
+}
+
+local function copy(value)
+  if type(value) ~= "table" then
+    return value
+  end
+  local result = {}
+  for key, item in pairs(value) do
+    result[key] = copy(item)
+  end
+  return result
+end
+
+local function open_of(player)
+  return state_root().open[player.index]
+end
+
+-- The parameters being edited, as a list (a copy is not made: they are changed in place).
+function lab.params(player)
+  local open = open_of(player)
+  open.meta.params = open.meta.params or {}
+  return open.meta.params
+end
+
+local function find(list, id)
+  for index, param in ipairs(list) do
+    if param.id == id then
+      return param, index
+    end
+  end
+  return nil
+end
+
+local function unique_name(list, wanted)
+  local base = params.clean_name(wanted)
+  local taken = {}
+  for _, param in ipairs(list) do
+    taken[param.name] = true
+  end
+  local name, number = base, 1
+  while taken[name] do
+    number = number + 1
+    name = base .. number
+  end
+  return name
+end
+
+-- A parameter of a kind, with what it starts as. Returns it.
+function lab.add_param(player, kind, wanted_name)
+  local open = open_of(player)
+  if not open then
+    return nil
+  end
+  local list = lab.params(player)
+  local number = 0
+  for _, param in ipairs(list) do
+    number = math.max(number, tonumber(string.match(param.id, "^p(%d+)$")) or 0)
+  end
+  local param = { id = "p" .. (number + 1), type = kind, name = unique_name(list, wanted_name or kind) }
+  if kind == "number" then
+    param.default, param.min, param.integer = 1, 1, true
+  elseif kind == "boolean" then
+    param.default = false
+  elseif kind == "choice" then
+    param.options, param.default = { "a", "b" }, "a"
+  end
+  list[#list + 1] = param
+  open.dirty = true
+  return param
+end
+
+-- How many parts use a parameter (a value in them, or a condition on them).
+function lab.param_uses(player, id)
+  local open = open_of(player)
+  local sets, whens = 0, 0
+  for _, bound in pairs(open and open.bound or {}) do
+    if bound.entity.valid then
+      for _, set in ipairs(bound.sets or {}) do
+        if set.param == id then
+          sets = sets + 1
+        end
+      end
+      for _, condition in ipairs(bound.when or {}) do
+        if condition.param == id then
+          whens = whens + 1
+        end
+      end
+    end
+  end
+  return sets, whens
+end
+
+-- Changes one field of a parameter: name, default, min, max, integer, formula, options, entity_type. Returns whether the
+-- change was taken (a default of a parameter whose parts hold the value cannot be changed here, see below).
+function lab.update_param(player, id, key, value)
+  local open = open_of(player)
+  local param = open and find(lab.params(player), id)
+  if not param then
+    return false
+  end
+  if key == "name" then
+    local list, others = lab.params(player), {}
+    for _, other in ipairs(list) do
+      if other ~= param then
+        others[#others + 1] = other
+      end
+    end
+    local old = param.name
+    param.name = unique_name(others, value)
+    -- A formula that used the old name follows the new one.
+    for _, other in ipairs(list) do
+      if other.formula and old ~= param.name then
+        other.formula = other.formula:gsub("%f[%w_]" .. old:gsub("%p", "%%%0") .. "%f[^%w_]", param.name)
+      end
+    end
+  elseif key == "options" then
+    local options = {}
+    for option in tostring(value or ""):gmatch("[^,]+") do
+      option = option:match("^%s*(.-)%s*$")
+      if option ~= "" then
+        options[#options + 1] = option
+      end
+    end
+    param.options = options
+    if param.type == "choice" then
+      local still = false
+      for _, option in ipairs(options) do
+        still = still or option == param.default
+      end
+      if not still then
+        param.default = options[1]
+      end
+    end
+  elseif key == "default" then
+    param.default = value
+    local sets = lab.param_uses(player, id)
+    -- A recipe held by the machines is put on all of them, so what is shown is what the design makes.
+    if sets > 0 and param.type == "recipe" and value then
+      for _, bound in pairs(open.bound or {}) do
+        for _, set in ipairs(bound.sets or {}) do
+          if set.param == id and bound.entity.valid and bound.entity.set_recipe then
+            pcall(bound.entity.set_recipe, value)
+          end
+        end
+      end
+    end
+  elseif key == "min" or key == "max" then
+    param[key] = tonumber(value)
+  elseif key == "integer" then
+    param.integer = value and true or nil
+  elseif key == "formula" then
+    param.formula = (value and value ~= "") and value or nil
+  else
+    param[key] = value
+  end
+  open.dirty = true
+  return true
+end
+
+-- Takes a parameter out, and every use of it.
+function lab.remove_param(player, id)
+  local open = open_of(player)
+  local list = lab.params(player)
+  local param, index = find(list, id)
+  if not param then
+    return false
+  end
+  table.remove(list, index)
+  for key, bound in pairs(open.bound or {}) do
+    local sets, whens = {}, {}
+    for _, set in ipairs(bound.sets or {}) do
+      if set.param ~= id then
+        sets[#sets + 1] = set
+      end
+    end
+    for _, condition in ipairs(bound.when or {}) do
+      if condition.param ~= id then
+        whens[#whens + 1] = condition
+      end
+    end
+    bound.sets, bound.when = sets, whens
+    if #sets == 0 and #whens == 0 then
+      open.bound[key] = nil
+    end
+  end
+  for _, link in ipairs(lab.link_fields_all(player)) do
+    local data = link.data
+    for child_param, binding in pairs(data.params or {}) do
+      if binding.param == id then
+        data.params[child_param] = nil
+      end
+    end
+    local kept = {}
+    for _, condition in ipairs(data.when or {}) do
+      if condition.param ~= id then
+        kept[#kept + 1] = condition
+      end
+    end
+    data.when = kept
+    if data.design_param == id then
+      data.design_param = nil
+    end
+    if data.count_param == id then
+      data.count_param = nil
+    end
+  end
+  lab.refresh_markers(player)
+  open.dirty = true
+  return true
+end
+
+-- ---------------------------------------------------------------------------------------------------------------------
+-- Binding parts
+
+-- Every place in a part's state where the parameter's value stands: { path, ... }.
+local function matching_paths(element_state, param)
+  local found = {}
+  local kind = param.type
+  if kind == "entity" then
+    if element_state.name == param.default or param.default == nil then
+      found[1] = "name"
+    end
+    return found
+  end
+  if kind == "recipe" then
+    local recipe = element_state.settings and element_state.settings.recipe
+    if recipe ~= nil then
+      found[1] = "settings.recipe"
+    end
+    return found
+  end
+  if kind == "quality" and element_state.quality ~= nil and (param.default == nil or element_state.quality == param.default) then
+    found[#found + 1] = "quality"
+  end
+  local keys = LEAF_KEYS[kind]
+  if not keys then
+    return found
+  end
+  local function walk(value, path)
+    if type(value) ~= "table" then
+      return
+    end
+    for key, item in pairs(value) do
+      local sub = path .. "." .. tostring(key)
+      if type(item) == "table" then
+        walk(item, sub)
+      elseif keys[key] and (param.default == nil or item == param.default) and (type(item) == (kind == "number" and "number" or "string")) then
+        found[#found + 1] = sub
+      end
+    end
+  end
+  walk(element_state.settings or {}, "settings")
+  table.sort(found)
+  return found
+end
+
+local function bound_entry(open, entity)
+  open.bound = open.bound or {}
+  local entry = open.bound[entity.unit_number]
+  if not entry then
+    entry = { entity = entity, sets = {}, when = {} }
+    open.bound[entity.unit_number] = entry
+  end
+  return entry
+end
+
+-- Arms the binding tool for a parameter and puts it in the player's hand. `condition` is the condition a yes/no or choice
+-- parameter puts on the parts: { op, value }.
+function lab.arm_binding(player, id, condition)
+  local open = open_of(player)
+  local param = open and find(lab.params(player), id)
+  if not param then
+    return false
+  end
+  storage.lb.binding = storage.lb.binding or {}
+  storage.lb.binding[player.index] = { param = id, condition = condition }
+  if player.cursor_stack and player.valid then
+    player.clear_cursor()
+    if player.cursor_stack then
+      player.cursor_stack.set_stack({ name = BIND_TOOL, count = 1 })
+    end
+  end
+  return true
+end
+
+function lab.armed_binding(player)
+  return storage.lb.binding and storage.lb.binding[player.index]
+end
+
+-- Binds (or, with `release`, unbinds) the parts in an area to the armed parameter. Returns how many parts were bound or
+-- released, and how many had nothing the parameter could be put in.
+function lab.bind_area(player, area, release)
+  local open = open_of(player)
+  local armed = lab.armed_binding(player)
+  local param = open and armed and find(lab.params(player), armed.param)
+  if not param then
+    return 0, 0
+  end
+  local done, skipped = 0, 0
+  for _, entry in ipairs(world.capture(surface(), player.force, area, true)) do
+    local entity = entry.world
+    if entity and entity.valid and entity.type ~= "entity-ghost" and not lab.is_child_part(open, entity)
+        and not shared.TEST_SET[entry.state.name] then
+      local bound = open.bound and open.bound[entity.unit_number]
+      if release then
+        if bound then
+          local sets, whens = {}, {}
+          for _, set in ipairs(bound.sets) do
+            if set.param ~= param.id then
+              sets[#sets + 1] = set
+            end
+          end
+          for _, condition in ipairs(bound.when) do
+            if condition.param ~= param.id then
+              whens[#whens + 1] = condition
+            end
+          end
+          bound.sets, bound.when = sets, whens
+          if #sets == 0 and #whens == 0 then
+            open.bound[entity.unit_number] = nil
+          end
+          done = done + 1
+        end
+      elseif param.type == "boolean" or param.type == "choice" then
+        local condition = armed.condition or {}
+        local entry_bound = bound_entry(open, entity)
+        local kept = {}
+        for _, existing in ipairs(entry_bound.when) do
+          if existing.param ~= param.id then
+            kept[#kept + 1] = existing
+          end
+        end
+        kept[#kept + 1] = { param = param.id, op = condition.op or (param.type == "boolean" and "truthy" or "=="),
+          value = condition.value }
+        entry_bound.when = kept
+        done = done + 1
+      elseif param.type == "design" then
+        skipped = skipped + 1
+      else
+        local paths = matching_paths(entry.state, param)
+        if param.default == nil and #paths > 0 then
+          param.default = params.read_path(entry.state, paths[1])
+        end
+        if #paths == 0 then
+          skipped = skipped + 1
+        else
+          local entry_bound = bound_entry(open, entity)
+          for _, path in ipairs(paths) do
+            local present = false
+            for _, set in ipairs(entry_bound.sets) do
+              present = present or (set.path == path and set.param == param.id)
+            end
+            if not present then
+              entry_bound.sets[#entry_bound.sets + 1] = { path = path, param = param.id }
+            end
+          end
+          -- A machine with another recipe than the parameter's gets the parameter's, so what is shown is what is made.
+          if param.type == "recipe" and entity.set_recipe and entry.state.settings.recipe ~= param.default and param.default then
+            pcall(entity.set_recipe, param.default)
+          end
+          done = done + 1
+        end
+      end
+    end
+  end
+  open.dirty = true
+  lab.refresh_markers(player)
+  return done, skipped
+end
+
+-- ---------------------------------------------------------------------------------------------------------------------
+-- Markers on the bound parts
+
+local function names_of(open, bound)
+  local list = {}
+  local names = {}
+  for _, param in ipairs(open.meta.params or {}) do
+    names[param.id] = param.name
+  end
+  for _, set in ipairs(bound.sets or {}) do
+    local name = names[set.param]
+    if name and not list[name] then
+      list[name] = true
+      list[#list + 1] = name
+    end
+  end
+  for _, condition in ipairs(bound.when or {}) do
+    local name = names[condition.param]
+    if name then
+      list[#list + 1] = "?" .. name
+    end
+  end
+  return list
+end
+
+-- A small label over each bound part says which parameters it follows.
+function lab.refresh_markers(player)
+  local open = open_of(player)
+  if not open then
+    return
+  end
+  for _, object in ipairs(open.markers or {}) do
+    if object.valid then
+      object.destroy()
+    end
+  end
+  open.markers = {}
+  for key, bound in pairs(open.bound or {}) do
+    if not bound.entity.valid then
+      open.bound[key] = nil
+    else
+      local names = names_of(open, bound)
+      if #names > 0 then
+        open.markers[#open.markers + 1] = rendering.draw_text({
+          text = table.concat(names, ", "), surface = bound.entity.surface,
+          target = { entity = bound.entity, offset = { 0, -1.4 } }, color = { r = 0.4, g = 0.8, b = 1 },
+          scale = 0.9, alignment = "center", players = { player },
+        })
+      end
+    end
+  end
+end
+
+-- ---------------------------------------------------------------------------------------------------------------------
+-- Opening and saving
+
+-- Binds the parts that came back from the design (by element id) to what the design says about them.
+function lab.restore_bindings(open, restored, definition)
+  open.bound = {}
+  for _, part in ipairs(restored) do
+    local saved = definition.bindings and definition.bindings[part.element]
+    if saved and part.entity and part.entity.valid and part.entity.unit_number then
+      open.bound[part.entity.unit_number] = { entity = part.entity, sets = copy(saved.sets or {}), when = copy(saved.when or {}) }
+    end
+  end
+end
+
+-- A summary of the parameters and what is bound, to tell whether anything changed since the edit began.
+function lab.params_key(open)
+  local list = {}
+  for _, bound in pairs(open.bound or {}) do
+    if bound.entity.valid then
+      local position = bound.entity.position
+      list[#list + 1] = { x = position.x - open.origin.x, y = position.y - open.origin.y, name = bound.entity.name,
+        sets = bound.sets, when = bound.when }
+    end
+  end
+  table.sort(list, function(a, b)
+    if a.x ~= b.x then return a.x < b.x end
+    return a.y < b.y
+  end)
+  return canonical.of({ params = open.meta and open.meta.params or {}, bound = list, links = open.link_edits or {} })
+end
+
+-- The bindings of the parts that are being saved, by their element ids: `ids` maps a captured entry to its element id.
+-- A part that no longer holds what its parameter says is let go of (the player changed it by hand): returns the
+-- bindings and the number of parts let go.
+function lab.collect_bindings(open, entries, ids, definition_params)
+  local bindings, released = {}, 0
+  local known = {}
+  for _, param in ipairs(definition_params or {}) do
+    known[param.id] = param
+  end
+  for _, entry in ipairs(entries) do
+    local element_id = ids[entry]
+    local bound = element_id and entry.world and entry.world.valid and open.bound and open.bound[entry.world.unit_number]
+    if bound then
+      local sets, whens = {}, {}
+      for _, set in ipairs(bound.sets or {}) do
+        local param = known[set.param]
+        if param then
+          local have = params.read_path(entry.state, set.path)
+          if param.default == nil or have == param.default or (type(have) == "number" and tonumber(param.default) == have) then
+            sets[#sets + 1] = copy(set)
+          else
+            released = released + 1
+          end
+        end
+      end
+      for _, condition in ipairs(bound.when or {}) do
+        if known[condition.param] then
+          whens[#whens + 1] = copy(condition)
+        end
+      end
+      if #sets > 0 or #whens > 0 then
+        bindings[element_id] = { sets = #sets > 0 and sets or nil, when = #whens > 0 and whens or nil }
+      end
+    end
+  end
+  return bindings, released
+end
+
+-- ---------------------------------------------------------------------------------------------------------------------
+-- What a child design gets from the parameters: its links' fields (params, when, design_param, loop count)
+
+-- The fields of a link that the parameters use, held in the session for a saved link (written on Save) and in the link
+-- itself for one still waiting. `ref` is { link = id } or { pending = id }.
+function lab.link_fields(player, ref)
+  local open = open_of(player)
+  if not open then
+    return nil
+  end
+  if ref.pending then
+    for _, link in ipairs(open.links or {}) do
+      if link.id == ref.pending then
+        link.params = link.params or {}
+        link.when = link.when or {}
+        return { data = link, loop = link.loop, definition = link.definition, ref = ref }
+      end
+    end
+    return nil
+  end
+  local definition = library.read(open.definition)
+  local link = definition and definition.children[ref.link]
+  if not link or (open.removed and open.removed[ref.link]) then
+    return nil
+  end
+  open.link_edits = open.link_edits or {}
+  local edit = open.link_edits[ref.link]
+  if not edit then
+    edit = { params = copy(link.params or {}), when = copy(link.when or {}), design_param = link.design_param,
+      count_param = link.loop and link.loop.count_param }
+    open.link_edits[ref.link] = edit
+  end
+  return { data = edit, loop = link.loop, definition = link.definition, ref = ref }
+end
+
+-- Every link of the design being edited (saved and waiting) with its fields.
+function lab.link_fields_all(player)
+  local list = {}
+  local open = open_of(player)
+  if not open then
+    return list
+  end
+  for _, entry in ipairs(lab.live_children(player)) do
+    list[#list + 1] = lab.link_fields(player, { link = entry.id })
+  end
+  for _, link in ipairs(lab.pending_links(player)) do
+    list[#list + 1] = lab.link_fields(player, { pending = link.id })
+  end
+  return list
+end
+
+-- Writes what the session holds about saved links into the design (called by the commit).
+function lab.apply_link_edits(open, definition)
+  for link_id, edit in pairs(open.link_edits or {}) do
+    local link = definition.children[link_id]
+    if link then
+      link.params = next(edit.params or {}) ~= nil and copy(edit.params) or nil
+      link.when = edit.when and #edit.when > 0 and copy(edit.when) or nil
+      link.design_param = edit.design_param
+      if link.loop then
+        link.loop = copy(link.loop)
+        link.loop.count_param = edit.count_param
+      end
+    end
+  end
+end

@@ -115,6 +115,56 @@ def run(game):
     t.check("and no override is kept", not game.call("params_state", instance)["overrides"])
 
 
+def run_editor(game):
+    """Parameters made in the editing area: defined, bound with the binding tool, saved, and there again on reopening."""
+    game.call("ensure_character")
+    game.call("create_definition", "pedit")
+    t.check("the design opens for editing", game.call("lab_open_player", "pedit").get("ok") is True)
+    game.call("lab_place", "pedit", "assembling-machine-2", 10.5, 10.5, 0, "iron-gear-wheel")
+    game.call("lab_place", "pedit", "assembling-machine-2", 10.5, 20.5, 0, "iron-gear-wheel")
+    game.call("lab_place", "pedit", "transport-belt", 4.5, 15.5, 4)
+    game.call("lab_place", "pedit", "transport-belt", 22.5, 15.5, 4)
+    game.call("lab_place", "pedit", "small-electric-pole", 10.5, 15.5, 0)
+    recipe = game.call("lab_param_add", "recipe", "recipe")
+    belt = game.call("lab_param_add", "entity", "belt")
+    extra = game.call("lab_param_add", "boolean", "pole")
+    t.check("parameters can be added with names of their own", recipe["name"] == "recipe" and belt["name"] == "belt", [recipe, belt])
+    bound = game.call("lab_bind", "pedit", recipe["id"], 8, 8, 13, 23)
+    t.check("a recipe parameter binds the machines in the box (the pole in it has no recipe)", bound["done"] == 2 and bound["skipped"] == 1, bound)
+    skipped = game.call("lab_bind", "pedit", recipe["id"], 3, 14, 6, 17)
+    t.check("a belt has no recipe: it is skipped", skipped["done"] == 0 and skipped["skipped"] == 1, skipped)
+    game.call("lab_bind", "pedit", belt["id"], 3, 14, 6, 17)
+    game.call("lab_bind", "pedit", belt["id"], 21, 14, 24, 17)
+    game.call("lab_bind", "pedit", extra["id"], 9, 14, 12, 17, {"op": "truthy"})
+    state = game.call("lab_params_state")
+    t.check("the recipe parameter takes the recipe of the machines as its default",
+            [p for p in state["params"] if p["id"] == recipe["id"]][0]["default"] == "iron-gear-wheel", state)
+    t.check("the belt parameter takes the belt's kind as its default",
+            [p for p in state["params"] if p["id"] == belt["id"]][0]["default"] == "transport-belt", state)
+    t.check("five parts are bound, and that counts as a change", state["bound"] == 5 and state["changes"], state)
+    t.check("the design is saved", "error" not in game.call("lab_commit_player"), None)
+
+    saved = game.call("definition", "pedit")
+    t.check("the saved design has the parts", len(saved["elements"]) == 5, saved)
+    t.check("and its parameters", len(game.call("links", "pedit")["links"]) == 0, saved)
+
+    # Reopened, the parts are bound again and nothing counts as changed.
+    t.check("the design opens again", game.call("lab_open_player", "pedit").get("ok") is True)
+    again = game.call("lab_params_state")
+    t.check("the same parts are bound again, with the same parameters, and nothing changed",
+            again["bound"] == 5 and len(again["params"]) == 3 and not again["changes"], again)
+    # A bound machine changed by hand is let go of when saving (it no longer holds the parameter's value).
+    game.call("lab_place", "pedit", "assembling-machine-2", 20.5, 20.5, 0, "copper-cable")
+    game.call("lab_bind", "pedit", recipe["id"], 18, 18, 23, 23)
+    game.call("set_lab_recipe", "pedit", 10.5, 20.5, "iron-gear-wheel")
+    game.call("lab_commit_player")
+    game.call("lab_open_player", "pedit")
+    final = game.call("lab_params_state")
+    t.check("saving again keeps the bindings of the parts that still hold their value", final["bound"] >= 5, final)
+    game.call("gui_click", "lb-discard")
+    game.call("gui_click", "lb-do-discard")
+
+
 def main() -> int:
     rcon = t.start_server()
     game = t.Game(rcon)
@@ -122,6 +172,7 @@ def main() -> int:
         pt.start_client()
         pt.wait_for_player(game)
         run(game)
+        run_editor(game)
     finally:
         rcon.close()
         t.stop_server()

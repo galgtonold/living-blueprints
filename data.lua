@@ -39,6 +39,36 @@ data:extend({
   },
 })
 
+-- The binding tool: in the editing area, a box drawn with it binds the parts in it to a parameter of the design (a recipe,
+-- an item, a belt tier, a condition...); a box drawn with Shift unbinds them.
+data:extend({
+  {
+    type = "selection-tool",
+    name = "lb-bind-tool",
+    icon = "__base__/graphics/icons/blueprint.png",
+    icon_size = 64,
+    flags = { "only-in-cursor", "not-stackable", "spawnable" },
+    subgroup = "tool",
+    order = "c[automated-construction]-lb[bind]",
+    stack_size = 1,
+    select = {
+      border_color = { r = 0.4, g = 0.8, b = 1 },
+      mode = { "any-entity" },
+      cursor_box_type = "copy",
+    },
+    alt_select = {
+      border_color = { r = 1, g = 0.7, b = 0.1 },
+      mode = { "any-entity" },
+      cursor_box_type = "not-allowed",
+    },
+    reverse_select = {
+      border_color = { r = 1, g = 0.7, b = 0.1 },
+      mode = { "any-entity" },
+      cursor_box_type = "not-allowed",
+    },
+  },
+})
+
 -- The editing area's floor. These two tiles copy the lab tiles and are placed by map generation on
 -- the editing surface only: the noise expression is 0 everywhere else, and the surface turns it on.
 -- A checkerboard comes from the parity of the tile coordinates.
