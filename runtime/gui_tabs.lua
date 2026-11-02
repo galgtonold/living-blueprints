@@ -339,8 +339,7 @@ local function placement_actions(row, instance)
   row.add({ type = "button", name = "lb-open-def", caption = { "lb.edit-design" },
     tags = { definition = instance.definition } })
   -- A design with parameters has its values changed here.
-  local definition = library.read(instance.definition)
-  if definition and definition.params and #definition.params > 0 then
+  if library.has_params(instance.definition) then
     tool_button(row, "lb-pp-open", "item/selector-combinator", { "lb.pp-open" }, { instance = instance.id })
   end
   tool_button(row, "lb-detach", "utility/close", { "lb.stop-tracking" }, { instance = instance.id })

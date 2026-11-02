@@ -126,11 +126,15 @@ local function design_tiles(definitions, definition_id, transform, active, resul
     local rotated = expand.rotate_position({ x = tile.x + 0.5, y = tile.y + 0.5 }, transform.rotation)
     result[#result + 1] = { name = tile.name, x = rotated.x + transform.position.x, y = rotated.y + transform.position.y }
   end
-  for _, link in pairs(definition.children or {}) do
+  -- The designs inside are the ones the parameter values make of them (those left out lay no tiles).
+  local values = params.values(definition, transform.params, definitions)
+  for _, entry in ipairs(expand.child_links(definitions, definition, values, false, active)) do
+    local link = entry.link
     local offset = expand.rotate_position(link.position, transform.rotation)
-    design_tiles(definitions, link.definition, {
+    design_tiles(definitions, entry.child_id, {
       position = { x = offset.x + transform.position.x, y = offset.y + transform.position.y },
       rotation = ((link.rotation or 0) + transform.rotation) % 4,
+      params = entry.overrides,
     }, active, result)
   end
   active[definition_id] = nil
@@ -439,22 +443,9 @@ function sync.instance(instance_id, definitions)
 end
 
 -- True when the definition is, directly or through nesting, built from `target`.
-local function depends_on(definitions, definition_id, target, seen)
-  seen = seen or {}
-  if seen[definition_id] then
-    return false
-  end
-  seen[definition_id] = true
-  local definition = definitions[definition_id]
-  if not definition then
-    return false
-  end
-  for _, link in pairs(definition.children or {}) do
-    if link.definition == target or depends_on(definitions, link.definition, target, seen) then
-      return true
-    end
-  end
-  return false
+-- Whether a design contains another, through its links or through a design parameter that may name it.
+local function depends_on(definitions, definition_id, target)
+  return expand.depends_on(definitions, definition_id, target)
 end
 sync.depends_on = depends_on
 
@@ -486,11 +477,24 @@ function sync.cancel_waiting(instance)
   instance.pending = {}
 end
 
+-- Whether a placement has a design parameter set to the design (or to one that contains it).
+function sync.names_design(definitions, instance, definition_id)
+  local definition = definitions[instance.definition]
+  for _, param in ipairs(definition and definition.params or {}) do
+    local chosen = param.type == "design" and instance.params and instance.params[param.id]
+    if chosen and (chosen == definition_id or depends_on(definitions, chosen, definition_id)) then
+      return true
+    end
+  end
+  return false
+end
+
 function sync.definition_changed(definition_id)
   local definitions = library.read_all()
   local summary = { instances = 0, conflicts = 0 }
   for _, instance in ipairs(instances.sorted()) do
-    if instance.definition == definition_id or depends_on(definitions, instance.definition, definition_id) then
+    if instance.definition == definition_id or depends_on(definitions, instance.definition, definition_id)
+        or sync.names_design(definitions, instance, definition_id) then
       sync.instance(instance.id, definitions)
       summary.instances = summary.instances + 1
       summary.conflicts = summary.conflicts + #instances.get(instance.id).conflicts

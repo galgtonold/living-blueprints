@@ -498,9 +498,9 @@ def main() -> int:
         # ---- the help pages for Informatron
         menu = game.run("local m = remote.call('linked-blueprints', 'informatron_menu', {player_index = 1}) "
                         "local n = 0 for _ in pairs(m) do n = n + 1 end rcon.print(n)").strip()
-        t.check("the mod offers a menu of help pages", menu == "6", menu)
+        t.check("the mod offers a menu of help pages", menu == "7", menu)
         pages = game.run("local f = game.players[1].gui.screen.add{type='flow', name='lb-doc-test'} local out = {} "
-                         "for _, page in ipairs({'linked-blueprints','designs','editor','testparts','rates','placements','production','library','settings'}) do "
+                         "for _, page in ipairs({'linked-blueprints','designs','editor','testparts','rates','placements','parameters','production','library','settings'}) do "
                          "f.clear() remote.call('linked-blueprints', 'informatron_page_content', {page_name = page, element = f, player_index = 1}) "
                          "out[#out + 1] = #f.children end f.destroy() rcon.print(table.concat(out, ','))").strip()
         t.check("every help page has content", pages and "0" not in pages.split(","), pages)

@@ -839,6 +839,7 @@ end)
 script.on_nth_tick(2, function(event)
   map_actions.flush(event.tick, gui.click)
   gui.close_stale_object_windows()
+  gui.close_stale_params_windows()
   local requests = storage.lb and storage.lb.object_request
   if requests and next(requests) then
     for player_index, request in pairs(requests) do

@@ -22,8 +22,7 @@ end
 
 -- Whether a placement's design has parameters to choose.
 function parametrize.has_params(instance)
-  local definition = library.read(instance.definition)
-  return params.has(definition)
+  return library.has_params(instance.definition)
 end
 
 -- Sets values for the parameters of a placement ({ [id] = value }; a value of nil takes the parameter back to its
@@ -47,8 +46,15 @@ function parametrize.set(instance_id, changes)
   end
   -- A value that does not suit its parameter is not taken (a number out of range is brought into it).
   local kept = params.sanitize(definition, overrides, definitions)
+  local before = instance.params
   instance.params = next(kept) ~= nil and kept or nil
-  sync.instance(instance_id, definitions)
+  local ok, failure = pcall(sync.instance, instance_id, definitions)
+  if not ok then
+    -- The values did not make a design that can be built: the placement stays as it was.
+    instance.params = before
+    log("linked-blueprints: parameter change failed: " .. tostring(failure))
+    return nil, tostring(failure)
+  end
   map.refresh()
   return #instances.get(instance_id).conflicts
 end

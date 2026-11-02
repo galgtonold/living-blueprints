@@ -29,7 +29,19 @@ params.known = function(kind, name, param)
     return prototypes.quality[name] ~= nil
   elseif kind == "entity" then
     local prototype = prototypes.entity[name]
-    return prototype ~= nil and (not param.entity_type or prototype.type == param.entity_type)
+    if not prototype then
+      return false
+    end
+    -- Another building of the same kind and size as the one the parameter stands for.
+    local reference = param.default and prototypes.entity[param.default]
+    local wanted = param.entity_type or (reference and reference.type)
+    if wanted and prototype.type ~= wanted then
+      return false
+    end
+    if reference and (prototype.tile_width ~= reference.tile_width or prototype.tile_height ~= reference.tile_height) then
+      return false
+    end
+    return true
   end
   return true
 end
@@ -60,6 +72,12 @@ local function copy(value)
   return result
 end
 
+-- Whether a design has parameters (without copying it).
+function library.has_params(definition_id)
+  local stored = definitions()[definition_id]
+  return stored ~= nil and stored.params ~= nil and #stored.params > 0
+end
+
 function library.exists(definition_id)
   return definitions()[definition_id] ~= nil
 end
@@ -86,7 +104,7 @@ function library.duplicate(definition_id)
   end
   local id = library.next_id()
   local definition = model.new_definition(id, library.unused_name(source.name .. " copy"))
-  for _, field in ipairs({ "elements", "children", "tiles", "tests", "trains", "wires", "description", "icons", "snap", "group", "params", "bindings" }) do
+  for _, field in ipairs({ "elements", "children", "tiles", "tests", "trains", "wires", "description", "icons", "snap", "group", "params", "bindings", "param_counter" }) do
     definition[field] = copy(source[field])
   end
   library.write(definition)
@@ -220,7 +238,12 @@ end
 
 -- Whether what a design is made of depends on the values of its parameters beyond what a bound value says: a part or a
 -- design that is only there under a condition, or a loop whose count is a parameter.
-local function has_conditions(definition)
+local function has_conditions(definition, seen)
+  seen = seen or {}
+  if seen[definition.id] then
+    return false
+  end
+  seen[definition.id] = true
   for _, binding in pairs(definition.bindings or {}) do
     if binding.when and #binding.when > 0 then
       return true
@@ -228,6 +251,11 @@ local function has_conditions(definition)
   end
   for _, link in pairs(definition.children or {}) do
     if (link.when and #link.when > 0) or link.design_param or (link.loop and link.loop.count_param) then
+      return true
+    end
+    -- A design inside may hold parts that depend on its own parameters.
+    local child = definitions()[link.definition]
+    if child and ((child.params and #child.params > 0) or has_conditions(child, seen)) then
       return true
     end
   end

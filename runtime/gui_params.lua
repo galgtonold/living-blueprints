@@ -37,10 +37,14 @@ local function type_items()
 end
 
 -- The designs a "design" parameter can name, as { ids, names } in the order of their names.
-local function design_choices(options)
+local function design_choices(options, owner_id)
   local entries = {}
-  for id, definition in pairs(library.read_all()) do
-    entries[#entries + 1] = { id = id, name = definition.name }
+  local definitions = library.read_all()
+  for id, definition in pairs(definitions) do
+    -- A design cannot be put in the place of one inside itself, nor can one that contains it.
+    if id ~= owner_id and not (owner_id and shared.sync.depends_on(definitions, id, owner_id)) then
+      entries[#entries + 1] = { id = id, name = definition.name }
+    end
   end
   table.sort(entries, function(a, b)
     if a.name ~= b.name then return a.name < b.name end
@@ -110,7 +114,12 @@ local function default_row(card, player, param)
       muted(row.add({ type = "label", caption = { "lb.pm-bind-first" } }))
     end
   elseif kind == "number" then
-    number_field(row, "lb-pm-number-default", param.default, 70, tags)
+    local field = number_field(row, "lb-pm-number-default", param.default, 70, tags)
+    -- The parts that hold the value would not follow it.
+    if sets > 0 then
+      field.enabled = false
+      field.tooltip = { "lb.pm-default-locked" }
+    end
     row.add({ type = "label", caption = { "lb.pm-min" } })
     number_field(row, "lb-pm-min", param.min, 56, tags)
     row.add({ type = "label", caption = { "lb.pm-max" } })
@@ -126,7 +135,7 @@ local function default_row(card, player, param)
       selected_index = index_of(param.options or {}, param.default) or 1, tags = tags })
     dropdown.style.width = 110
   elseif kind == "design" then
-    local ids, names = design_choices(param.options)
+    local ids, names = design_choices(param.options, lab.open_for(player))
     local dropdown = row.add({ type = "drop-down", name = "lb-pm-default-design", items = #names > 0 and names or { "" },
       selected_index = index_of(ids, param.default) or 1, tags = { param = param.id, ids = ids } })
     dropdown.style.width = 220
@@ -374,6 +383,22 @@ function gui.fill_params_editor(player)
   end
 end
 
+-- The parameters window of a player whose edit has ended closes (it would change another design's parameters).
+function gui.close_stale_params_windows()
+  for _, player in pairs(game.connected_players) do
+    local frame = player.gui.screen[EDITOR]
+    if frame and not lab.open_for(player) then
+      frame.destroy()
+      if storage.lb.top and storage.lb.top[player.index] == EDITOR then
+        storage.lb.top[player.index] = nil
+      end
+    end
+    if storage.lb.binding and storage.lb.binding[player.index] and not lab.open_for(player) then
+      storage.lb.binding[player.index] = nil
+    end
+  end
+end
+
 function gui.open_params_editor(player)
   if not lab.open_for(player) then
     return
@@ -407,7 +432,7 @@ end
 -- ---------------------------------------------------------------------------------------------------------------------
 -- The values window of a placement
 
-local function value_control(row, param, value, tags)
+local function value_control(row, param, value, tags, owner_id)
   local kind = param.type
   local name = "lb-pp-value"
   if kind == "recipe" or kind == "item" or kind == "fluid" or kind == "quality" then
@@ -430,11 +455,11 @@ local function value_control(row, param, value, tags)
   elseif kind == "boolean" then
     row.add({ type = "checkbox", name = "lb-pp-bool", state = value == true, tags = tags })
   elseif kind == "choice" then
-    local dropdown = row.add({ type = "drop-down", name = "lb-pp-choice", items = param.options or {},
+    local dropdown = row.add({ type = "drop-down", name = "lb-pp-choice", items = #(param.options or {}) > 0 and param.options or { "" },
       selected_index = index_of(param.options or {}, value) or 1, tags = tags })
     dropdown.style.width = 140
   elseif kind == "design" then
-    local ids, names = design_choices(param.options)
+    local ids, names = design_choices(param.options, owner_id)
     local dropdown = row.add({ type = "drop-down", name = "lb-pp-design", items = #names > 0 and names or { "" },
       selected_index = index_of(ids, value) or 1, tags = { param = param.id, ids = ids } })
     dropdown.style.width = 220
@@ -462,7 +487,7 @@ function gui.fill_instance_params(player, instance_id)
       row.add({ type = "label", caption = tostring(values[param.id]) })
       muted(row.add({ type = "label", caption = { "lb.pp-derived", param.formula } }))
     else
-      value_control(row, param, values[param.id], tags)
+      value_control(row, param, values[param.id], tags, instance.definition)
     end
   end
   local status = find_named(frame, "lb-pp-status")[1]
@@ -594,6 +619,15 @@ function gui.params_confirmed(player, element)
     local param = param_of(player, element)
     if param and name == "lb-pm-name" then
       lab.update_param(player, param.id, "name", element.text)
+    elseif param and name == "lb-pm-options" and param.type == "choice" then
+      -- The default is one of the options once the typing is done.
+      local still = false
+      for _, option in ipairs(param.options or {}) do
+        still = still or option == param.default
+      end
+      if not still then
+        param.default = (param.options or {})[1]
+      end
     end
     gui.refresh_params_editor(player)
     return true
@@ -680,6 +714,7 @@ function gui.params_selected(player, element)
       if kind ~= param.type then
         -- A parameter of another kind starts again: what was bound to it is let go of.
         lab.release_param(player, param.id)
+        lab.clear_param_links(player, param.id)
         param.type, param.default, param.min, param.max, param.integer, param.formula, param.options, param.entity_type =
           kind, nil, nil, nil, nil, nil, nil, nil
         if kind == "number" then

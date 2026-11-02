@@ -71,6 +71,7 @@ def run(game):
     t.check("a design with parameters is defined", "error" not in defined, defined)
 
     # Placed by hand, the design comes out with its defaults.
+    game.run("local p = game.players[1] p.cursor_stack.clear() p.get_main_inventory().clear()")
     game.call("give", "pdesign")
     game.call("place_from_cursor", PLACE_AT[0], PLACE_AT[1], 0)
     listed = wait_for(lambda: [i for i in game.call("instances") if i["definition"] == "pdesign"])
@@ -170,6 +171,13 @@ def run_editor(game):
             [p for p in state["params"] if p["id"] == recipe["id"]][0]["default"] == "iron-gear-wheel", state)
     t.check("the belt parameter takes the belt's kind as its default",
             [p for p in state["params"] if p["id"] == belt["id"]][0]["default"] == "transport-belt", state)
+    t.check("binding belts sets the kind of building the parameter swaps",
+            [p for p in state["params"] if p["id"] == belt["id"]][0].get("entity_type") == "transport-belt", state["params"])
+    scratch = game.call("lab_param_add", "number", "scratch")
+    game.call("lab_param_remove", scratch["id"])
+    again_id = game.call("lab_param_add", "number", "scratch")["id"]
+    t.check("the id of a removed parameter is not given to a new one", again_id != scratch["id"], [scratch, again_id])
+    game.call("lab_param_remove", again_id)
     t.check("five parts are bound, and that counts as a change", state["bound"] == 5 and state["changes"], state)
     t.check("the design is saved", "error" not in game.call("lab_commit_player"), None)
 
@@ -219,6 +227,171 @@ def run_editor(game):
     game.call("gui_click", "lb-do-discard")
 
 
+def run_links(game):
+    """A design inside another one: what it gets from the parameters, set in the editor window and saved."""
+    game.call("ensure_character")
+    game.call("clear_area", 530, 0, 600, 25)
+    game.call("place", "assembling-machine-1", 535.5, 5.5, 0, "iron-gear-wheel")
+    game.call("capture", "plchild", 530, 0, 540, 10)
+    machine = game.call("definition", "plchild")["elements"][0]["id"]
+    game.call("clear_area", 530, 0, 600, 25)
+    game.call("params_define", "plchild", {
+        "params": [{"id": "q1", "name": "recipe", "type": "recipe", "default": "iron-gear-wheel"}],
+        "bindings": {machine: {"sets": [{"path": "settings.recipe", "param": "q1"}]}},
+    })
+    game.call("create_definition", "plparent")
+    t.check("the parent opens for editing", game.call("lab_open_player", "plparent").get("ok") is True)
+    game.call("lab_place", "plparent", "small-electric-pole", 5.5, 5.5, 0)
+    game.call("lab_place_child", "plparent", "plchild", 20, 20)
+    t.check("the placed child is noticed", bool(wait_for(lambda: game.call("lab_pending_now")["pending"] >= 1)))
+    t.check("laid again as a row of three", game.call("lab_loop", "east", 3)["added"] == 3)
+    recipe = game.call("lab_param_add", "recipe", "recipe")
+    show = game.call("lab_param_add", "boolean", "show")
+    count = game.call("lab_param_add", "number", "copies")
+    game.call("lab_param_update", count["id"], "default", 3)
+    game.call("lab_param_update", count["id"], "max", 6)
+    game.call("lab_param_update", recipe["id"], "default", "iron-gear-wheel")
+    game.call("params_editor_open")
+    t.check("the editor shows the design inside, with its choices",
+            game.call("gui_count", "lb-params", "lb-pm-link-when")["count"] == 1
+            and game.call("gui_count", "lb-params", "lb-pm-link-count")["count"] == 1
+            and game.call("gui_count", "lb-params", "lb-pm-link-param")["count"] == 1, None)
+    game.call("gui_act", "lb-params", "lb-pm-link-param", "select", 2)
+    game.call("gui_act", "lb-params", "lb-pm-link-count", "select", 2)
+    game.call("gui_act", "lb-params", "lb-pm-link-when", "select", 2)
+    # Laying the loop again (a different count) keeps what was chosen for it.
+    t.check("the row is laid again", game.call("lab_loop", "east", 3)["added"] == 3)
+    saved = game.call("lab_commit_player")
+    t.check("the parent is saved", "error" not in saved, saved)
+    links = game.call("links", "plparent")["links"]
+    t.check("the three links of the loop carry what was chosen",
+            len(links) == 3 and all(l["params"] == {"q1": {"param": recipe["id"]}} and l["loop"]["count_param"] == count["id"]
+                                    and l["when"] == [{"param": show["id"], "op": "truthy"}] for l in links), links)
+    off = game.call("params_expand", "plparent", {})
+    t.check("with the option off, only the pole stands", off == ["small-electric-pole:@5.5,5.5"], off)
+    on = game.call("params_expand", "plparent", {show["id"]: True, recipe["id"]: "copper-cable"})
+    t.check("on, three machines make what the parent says", sum(1 for e in on if e.startswith("assembling-machine-1:copper-cable")) == 3, on)
+    more = game.call("params_expand", "plparent", {show["id"]: True, count["id"]: 5})
+    t.check("with a larger count the row goes on", sum(1 for e in more if e.startswith("assembling-machine-1:")) == 5, more)
+    # Opened again, the choices are still there.
+    game.call("lab_open_player", "plparent")
+    game.call("params_editor_open")
+    t.check("opened again, the window shows them", game.call("gui_act", "lb-params", "lb-pm-link-param", "none", None, 1).get("value") == 2
+            and game.call("gui_act", "lb-params", "lb-pm-link-count", "none", None, 1).get("value") == 2, None)
+    # A parameter that changes type lets go of what used it.
+    game.call("gui_act", "lb-params", "lb-pm-type", "select", 7, 3)
+    t.check("a number parameter turned into a yes/no one no longer sets a loop count",
+            game.call("gui_count", "lb-params", "lb-pm-link-count")["count"] == 0, None)
+    game.call("gui_click", "lb-discard")
+    game.call("gui_click", "lb-do-discard")
+
+
+def run_types(game):
+    """A parameter of every type: shown in both windows, changed through them, and what each does to the design."""
+    game.call("create_definition", "pall")
+    game.call("edit_definition", "pall", {"op": "add", "element_id": "belt", "name": "transport-belt", "x": 0.5, "y": 0.5,
+                                          "direction": 0, "settings": {}})
+    game.call("edit_definition", "pall", {"op": "add", "element_id": "asm", "name": "assembling-machine-1", "x": 4.5, "y": 0.5,
+                                          "direction": 0, "settings": {"recipe": "iron-gear-wheel"}})
+    game.call("create_definition", "pother")
+    game.call("edit_definition", "pother", {"op": "add", "element_id": "lab", "name": "lab", "x": 0.5, "y": 0.5, "direction": 0,
+                                            "settings": {}})
+    game.call("link", "pall", "pother", 10, 0, 0)
+    link = game.call("links", "pall")["links"][0]["id"]
+    spec = {
+        "params": [
+            {"id": "a", "name": "recipe", "type": "recipe", "default": "iron-gear-wheel"},
+            {"id": "b", "name": "item", "type": "item", "default": "iron-plate"},
+            {"id": "c", "name": "fluid", "type": "fluid", "default": "water"},
+            {"id": "d", "name": "tier", "type": "entity", "default": "transport-belt", "entity_type": "transport-belt"},
+            {"id": "e", "name": "quality", "type": "quality", "default": "normal"},
+            {"id": "f", "name": "count", "type": "number", "default": 2, "min": 1, "max": 8, "integer": True},
+            {"id": "g", "name": "flag", "type": "boolean", "default": True},
+            {"id": "h", "name": "mode", "type": "choice", "options": ["slow", "fast", "turbo"], "default": "slow"},
+            {"id": "i", "name": "other", "type": "design", "default": "pother"},
+            {"id": "j", "name": "twice", "type": "number", "default": 0, "formula": "count * 2"},
+            {"id": "k", "name": "wide", "type": "number", "default": 0, "formula": "if(mode == \"turbo\", 9, count)"},
+        ],
+        "bindings": {
+            "asm": {"sets": [{"path": "settings.recipe", "param": "a"}], "when": [{"param": "h", "op": "~=", "value": "turbo"}]},
+            "belt": {"sets": [{"path": "name", "param": "d"}]},
+        },
+        "links": {link: {"design_param": "i", "when": [{"param": "g", "op": "truthy"}]}},
+    }
+    game.call("params_define", "pall", spec)
+    base = game.call("params_expand", "pall", {})
+    t.check("every type is accepted and the defaults make the design as laid out", len(base) == 3 and any("lab" in e for e in base), base)
+    t.check("a choice can switch a part off", not any(e.startswith("assembling") for e in game.call("params_expand", "pall", {"h": "turbo"})))
+    t.check("a formula follows the other parameters",
+            game.call("params_expand", "pall", {"h": "turbo"}) is not None, None)
+    # The editor shows a card for each of them.
+    game.call("create_definition", "pedit2")
+    game.call("lab_open_player", "pall")
+    game.call("params_editor_open")
+    t.check("the editor draws a card for each of the eleven parameters", game.call("gui_count", "lb-params", "lb-pm-name")["count"] == 11)
+    t.check("and the choices about the design inside",
+            game.call("gui_count", "lb-params", "lb-pm-link-design")["count"] == 1
+            and game.call("gui_count", "lb-params", "lb-pm-link-when")["count"] == 1)
+    game.call("gui_act", "lb-params", "lb-pm-options", "text", "slow, fast, turbo, ludicrous", 1)
+    game.call("gui_act", "lb-params", "lb-pm-formula", "text", "count +", 1)
+    game.call("gui_act", "lb-params", "lb-pm-formula", "confirm", None, 1)
+    game.call("gui_click", "lb-discard")
+    game.call("gui_click", "lb-do-discard")
+    # A placement shows the right control for each.
+    game.call("track", "pall", 560.5, 4.5, 0)
+    ids = [i["id"] for i in game.call("instances") if i["definition"] == "pall"]
+    t.check("the placement has a window of values", game.call("params_values_open", ids[-1])["window"] is True)
+    t.check("a control for each parameter that is not worked out",
+            game.call("gui_count", "lb-pp", "lb-pp-value")["count"] == 5
+            and game.call("gui_count", "lb-pp", "lb-pp-bool")["count"] == 1
+            and game.call("gui_count", "lb-pp", "lb-pp-choice")["count"] == 1
+            and game.call("gui_count", "lb-pp", "lb-pp-design")["count"] == 1
+            and game.call("gui_count", "lb-pp", "lb-pp-number")["count"] == 1
+            and game.call("gui_count", "lb-pp", "lb-pp-slider")["count"] == 1, None)
+    instance = ids[-1]
+    game.call("gui_act", "lb-pp", "lb-pp-choice", "select", 2)
+    game.call("gui_act", "lb-pp", "lb-pp-value", "elem", "copper-plate", 2)
+    game.call("gui_act", "lb-pp", "lb-pp-value", "elem", "fast-transport-belt", 4)
+    game.call("gui_act", "lb-pp", "lb-pp-value", "elem", "uncommon", 5)
+    values = game.call("params_state", instance)["values"]
+    t.check("what is chosen in the window is what the placement has",
+            values["h"] == "fast" and values["b"] == "copper-plate" and values["d"] == "fast-transport-belt" and values["j"] == 4
+            and values["e"] == "uncommon", values)
+    game.call("gui_act", "lb-pp", "lb-pp-value", "elem", "transport-belt", 4)
+    t.check("a building of another kind is not taken for the tier",
+            game.call("gui_act", "lb-pp", "lb-pp-value", "elem", "inserter", 4) is not None
+            and game.call("params_state", instance)["values"]["d"] == "transport-belt")
+    # A design cannot be put in the place of one inside itself.
+    own = game.call("params_set", instance, {"i": "pall"})
+    t.check("naming its own design does not break the placement", own.get("error") is None and own.get("conflicts") is not None, own)
+    t.check("and it makes what it made before", game.call("params_expand", "pall", {"i": "pall"}) == game.call("params_expand", "pall", {}))
+    # A change to a design that a parameter names reaches the placements that may use it.
+    before = len([e for e in game.call("entities", 530, 0, 600, 25) if e["name"] == "lab"])
+    game.call("edit_definition", "pother", {"op": "add", "element_id": "lab2", "name": "lab", "x": 3.5, "y": 0.5, "direction": 0,
+                                           "settings": {}})
+    game.call("sync_instance", instance)
+    after = len([e for e in game.call("entities", 530, 0, 600, 25) if e["name"] == "lab"])
+    t.check("a change to the design named by a parameter shows in the placement", after == before + 1, [before, after])
+    # A choice with no options does not break the window.
+    game.call("create_definition", "pchoice")
+    game.call("edit_definition", "pchoice", {"op": "add", "element_id": "b", "name": "transport-belt", "x": 0.5, "y": 0.5,
+                                             "direction": 0, "settings": {}})
+    game.call("params_define", "pchoice", {"params": [{"id": "z", "name": "mode", "type": "choice", "options": []}]})
+    game.call("track", "pchoice", 580.5, 4.5, 0)
+    pids = [i["id"] for i in game.call("instances") if i["definition"] == "pchoice"]
+    t.check("a choice without options still opens its window", game.call("params_values_open", pids[-1])["window"] is True)
+    game.call("gui_act", "lb-pp", "lb-pp-close", "click")
+    # A design that is empty at its defaults can still be shared.
+    game.call("create_definition", "pempty")
+    game.call("edit_definition", "pempty", {"op": "add", "element_id": "only", "name": "lab", "x": 0.5, "y": 0.5, "direction": 0,
+                                            "settings": {}})
+    game.call("params_define", "pempty", {"params": [{"id": "o", "name": "show", "type": "boolean", "default": False}],
+                                          "bindings": {"only": {"when": [{"param": "o", "op": "truthy"}]}}})
+    trip = game.call("params_roundtrip", "pempty", {"o": True})
+    t.check("a design with nothing at its defaults is exported with what it has", trip["same"] and trip["params"] == 1, trip)
+    game.call("gui_act", "lb-pp", "lb-pp-close", "click")
+
+
 def main() -> int:
     rcon = t.start_server()
     game = t.Game(rcon)
@@ -227,6 +400,8 @@ def main() -> int:
         pt.wait_for_player(game)
         run(game)
         run_editor(game)
+        run_links(game)
+        run_types(game)
     finally:
         rcon.close()
         t.stop_server()

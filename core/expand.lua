@@ -132,6 +132,72 @@ local function child_overrides(link, values)
   return overrides
 end
 
+-- The designs that a definition may place besides the ones it links: the candidates of its design parameters.
+local function candidates(definition)
+  local list = {}
+  for _, param in ipairs(definition.params or {}) do
+    if param.type == "design" then
+      if param.default then
+        list[#list + 1] = param.default
+      end
+      for _, option in ipairs(param.options or {}) do
+        list[#list + 1] = option
+      end
+    end
+  end
+  return list
+end
+
+-- Whether `from` is, or contains (through its links or the designs a parameter may name), a design in `targets`.
+local function reaches(definitions, from, targets, seen)
+  if targets[from] then
+    return true
+  end
+  if seen[from] then
+    return false
+  end
+  seen[from] = true
+  local definition = definitions[from]
+  if not definition then
+    return false
+  end
+  for _, link in pairs(definition.children or {}) do
+    if reaches(definitions, link.definition, targets, seen) then
+      return true
+    end
+  end
+  for _, candidate in ipairs(candidates(definition)) do
+    if reaches(definitions, candidate, targets, seen) then
+      return true
+    end
+  end
+  return false
+end
+
+-- Whether a design contains another one, through its links or through a design parameter.
+function expand.depends_on(definitions, definition_id, target)
+  if definition_id == target then
+    return false
+  end
+  return reaches(definitions, definition_id, { [target] = true }, {})
+end
+
+-- The designs a definition places, for the given parameter values: { id, link, child_id, overrides }. A design named by a
+-- parameter takes the place of the link's own, unless it would contain a design that is being expanded already.
+function expand.child_links(definitions, definition, values, edit, active)
+  local list = {}
+  for _, entry in ipairs(active_links(definition, values, edit)) do
+    local link = entry.link
+    local child_id = link.definition
+    local chosen = link.design_param and not edit and values[link.design_param]
+    if chosen and definitions[chosen] and not reaches(definitions, chosen, active or {}, {}) then
+      child_id = chosen
+    end
+    list[#list + 1] = { id = entry.id, link = link, child_id = child_id, overrides = child_overrides(link, values) }
+  end
+  return list
+end
+
 local function expand_into(definitions, definition_id, active, result, prefix, overrides, edit)
   if active[definition_id] then
     error("cyclic definition reference: " .. definition_id)
@@ -153,15 +219,10 @@ local function expand_into(definitions, definition_id, active, result, prefix, o
       result[prefix .. element_id] = params.apply_sets(state, binding.sets, values)
     end
   end
-  for _, entry in ipairs(active_links(definition, values, edit)) do
+  for _, entry in ipairs(expand.child_links(definitions, definition, values, edit, active)) do
     local link = entry.link
-    local child_id = link.definition
-    if link.design_param and not edit and values[link.design_param] ~= nil
-        and definitions[values[link.design_param]] then
-      child_id = values[link.design_param]
-    end
     local child_result = {}
-    expand_into(definitions, child_id, active, child_result, "", child_overrides(link, values), edit)
+    expand_into(definitions, entry.child_id, active, child_result, "", entry.overrides, edit)
     for child_element_id, child_state in pairs(child_result) do
       local transformed = transform_state(child_state, {
         position = link.position,
@@ -175,7 +236,7 @@ end
 
 -- The circuit wires of a design and of the designs it contains, with element ids as in local_elements: a list of
 -- {a, ca, b, cb} (two element ids and their connector ids).
-local function wires_into(definitions, definition_id, active, result, prefix)
+local function wires_into(definitions, definition_id, active, result, prefix, overrides, edit)
   local definition = definitions[definition_id]
   if not definition or active[definition_id] then
     return
@@ -184,15 +245,16 @@ local function wires_into(definitions, definition_id, active, result, prefix)
   for _, wire in ipairs(definition.wires or {}) do
     result[#result + 1] = { a = prefix .. wire.a, ca = wire.ca, b = prefix .. wire.b, cb = wire.cb }
   end
-  for link_id, link in pairs(definition.children or {}) do
-    wires_into(definitions, link.definition, active, result, prefix .. link_id .. "/")
+  local values = params.values(definition, overrides, definitions)
+  for _, entry in ipairs(expand.child_links(definitions, definition, values, edit, active)) do
+    wires_into(definitions, entry.child_id, active, result, prefix .. entry.id .. "/", entry.overrides, edit)
   end
   active[definition_id] = nil
 end
 
-function expand.local_wires(definitions, definition_id)
+function expand.local_wires(definitions, definition_id, overrides, edit)
   local result = {}
-  wires_into(definitions, definition_id, {}, result, "")
+  wires_into(definitions, definition_id, {}, result, "", overrides, edit)
   return result
 end
 

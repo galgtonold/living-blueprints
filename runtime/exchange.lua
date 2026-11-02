@@ -32,6 +32,17 @@ local function with_children(ids)
       for _, link in pairs(definitions[id].children or {}) do
         add(link.definition)
       end
+      -- So are the designs a parameter may put in the place of one inside.
+      for _, param in ipairs(definitions[id].params or {}) do
+        if param.type == "design" then
+          if param.default then
+            add(param.default)
+          end
+          for _, option in ipairs(param.options or {}) do
+            add(option)
+          end
+        end
+      end
     end
   end
   for _, id in ipairs(ids) do
@@ -39,7 +50,9 @@ local function with_children(ids)
   end
   local list = {}
   for _, id in ipairs(order) do
-    if library.stack(id) and library.stack(id).valid_for_read and library.stack(id).is_blueprint_setup() then
+    -- (A design that is empty at its defaults, with everything behind a condition, has parts all the same.)
+    local stack = library.editing_stack(id)
+    if stack and stack.valid_for_read and stack.is_blueprint_setup() then
       list[#list + 1] = id
     end
   end

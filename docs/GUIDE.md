@@ -54,6 +54,38 @@ Import makes a design of every blueprint in a string or book, with its snapping,
 What a design carries: recipes, modules, filters, stack sizes, splitter priorities, requests, circuit conditions and
 wires, train stop names, fuel. Trains (locomotives and wagons with fuel and schedule) come with the design's blueprint, the editing area and string export, but a placement never compares or rebuilds them, so a moving train is never a conflict. The contents of chests, turrets and roboports are not part of a design.
 
+## Parameters
+A design can let each placement **choose** some of what it is made of: a recipe, an item or fluid, a quality, a belt
+tier (any building swapped for another of its kind), a number, an option that switches parts on or off, one of several
+choices, or which design to place. Vanilla blueprint parameters do part of this once, when a blueprint is placed. Here the values
+stay on the placement, so they can be changed later, and the placement follows at once, like any other change to a design:
+parts are replaced, added or ordered removed, and what you changed by hand where the change goes is a conflict.
+
+**Making them** (the editing panel, "Parameters", then "Edit parameters..."):
+- Add a parameter of a type and give it a short name. Numbers have limits, whole numbers, and an optional **formula**
+  worked out from the other parameters by name (`count * 2`, `if(fast, 4, 2)`; + - * / % ^, comparisons, and, or,
+  not, min, max, floor, ceil, round, abs, sqrt).
+- **Bind parts:** the button gives you the binding tool. Draw a box over parts: a recipe parameter binds the machines
+  in it, an item or fluid parameter the filters and requests that name its value, a belt tier the belts, a yes/no or
+  choice parameter makes the parts exist only when it says so. Hold Shift while dragging to let go of parts. Bound
+  parts carry a small label. The default of a parameter is what the bound parts hold; the design always opens showing
+  everything in it, whatever the options say.
+- **Designs inside this one** (in the same window): a sub-design can be there only under a condition, a loop of copies
+  can take its **count** from a number parameter (more copies than were laid out go on along the same step), a
+  sub-design can be **which design** a parameter names, and each parameter of the sub-design can take its value from one
+  of this design's parameters, so choices pass down through any depth.
+
+**Choosing values:** when a design with parameters is placed, a window asks for the values (setting "Ask for the
+parameters..."). Afterwards the button next to the pencil on the map and in the placement list opens it again. Changes
+are applied as you make them; "Apply to every placement of this design" changes them all, "Back to defaults" undoes them.
+Blueprint strings of a design carry its parameters; the Production tab and Rates use each placement's own values.
+
+Good to know: parts that exist only under a condition are all shown in the editing area, so two alternatives cannot lie
+on the same tiles (make them designs and choose with a design parameter instead). A part bound to a parameter keeps its
+binding as long as it stays that part: swapping it for another building by hand drops the binding (change a building
+parameter's value instead). A copy of a placement made by blueprint comes back with the design's defaults. Vanilla's own
+parameter placeholders in imported blueprints are not converted.
+
 ## Placements and conflicts
 - The map shows a box and name for every placement (green: in order, amber: conflicts or waiting). The pencil edits
   its design, the X stops tracking it (the buildings stay). Buttons give way to anything else under the cursor.
@@ -68,6 +100,7 @@ wires, train stop names, fuel. Trains (locomotives and wagons with fuel and sche
 ## Settings
 - Make a design of every blueprint I place (per player).
 - Ask before I stop tracking a placement (per player).
+- Ask for the parameters when a design that has them is placed (per player).
 
 ## Help in the game
 With the Informatron mod installed (optional), press I: the guide is there as "Linked Blueprints".

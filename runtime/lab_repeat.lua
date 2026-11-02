@@ -79,8 +79,25 @@ function lab.set_loop(player, ref, direction, count, gap)
     first = loop_members(open, loop_id)[1].link
   end
   local start = { x = first.position.x, y = first.position.y }
-  -- A loop laid again keeps the parameter that sets its count.
-  local loop_count_param = first.loop and first.loop.count_param
+  -- A loop laid again keeps what the parameters say about it: its count, its conditions and what its copies take from them
+  -- (for a saved loop, what was chosen in this session).
+  local function deep(value)
+    if type(value) ~= "table" then
+      return value
+    end
+    local result = {}
+    for key, item in pairs(value) do
+      result[key] = deep(item)
+    end
+    return result
+  end
+  local carry
+  local carried = lab.link_fields(player, loop_id and loop_members(open, loop_id)[1].ref or ref)
+  if carried then
+    carry = { params = deep(carried.data.params), when = deep(carried.data.when), design_param = carried.data.design_param,
+      count_param = carried.ref.pending and carried.loop and carried.loop.count_param or carried.data.count_param }
+  end
+  local loop_count_param = carry and carry.count_param
   -- The existing copies go; the row is laid again from the first one's place.
   local members = loop_id and loop_members(open, loop_id) or { { ref = ref, link = base } }
   for _, member in ipairs(members) do
@@ -118,6 +135,9 @@ function lab.set_loop(player, ref, direction, count, gap)
     end
     if lab.add_pending_link(player, child_id, position.x, position.y, rotation) then
       local link = open.links[#open.links]
+      if carry then
+        link.params, link.when, link.design_param = deep(carry.params), deep(carry.when), carry.design_param
+      end
       link.loop = { id = loop_id, index = copy, count = count, direction = direction, gap = gap or 0,
         step = { x = step_direction.x * pitch, y = step_direction.y * pitch }, count_param = loop_count_param }
       lab.draw_child_plan(player, child_id, { x = open.origin.x + position.x, y = open.origin.y + position.y }, rotation,

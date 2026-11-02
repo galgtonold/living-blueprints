@@ -15,6 +15,7 @@ local PAGES = {
     "heading_sub", "sub_1", "heading_ground", "ground_1" },
   production = { "production_1", "heading_deps", "deps_1" },
   library = { "heading_find", "find_1", "heading_share", "share_1", "share_2", "heading_carried", "carried_1", "carried_2" },
+  parameters = { "parameters_1", "heading_make", "make_1", "make_2", "make_3", "heading_use", "use_1", "heading_inside", "inside_1" },
   settings = { "settings_1" },
 }
 
@@ -24,6 +25,7 @@ function docs.menu()
     library = 1,
     editor = { testparts = 1, rates = 1 },
     placements = 1,
+    parameters = 1,
     production = 1,
     settings = 1,
   }

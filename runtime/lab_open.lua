@@ -184,7 +184,7 @@ function lab.open(player, definition_id)
     -- What the metadata panel edits; it is applied to the design when the edit is saved.
     meta = { name = definition.name, description = definition.description or "", group = definition.group,
       icons = library.read(definition_id).icons or {}, snap = library.read(definition_id).snap,
-      params = library.read(definition_id).params or {} },
+      params = library.read(definition_id).params or {}, param_counter = library.read(definition_id).param_counter },
     -- Saved child links the player removed in this edit; they are removed from the design on Save.
     removed = {},
     original_force = original_force,

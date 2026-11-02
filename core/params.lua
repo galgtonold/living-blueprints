@@ -137,7 +137,10 @@ function params.evaluate(text, vars)
           end
         end
         if token.value == "if" then
-          return args[1] and args[1] ~= 0 and args[2] or args[3]
+          if args[1] and args[1] ~= 0 then
+            return args[2]
+          end
+          return args[3]
         end
         local fn = FUNCTIONS[token.value]
         if not fn then
@@ -317,7 +320,13 @@ function params.coerce(param, value, definitions)
         return value
       end
     end
-    return param.default
+    -- A default that is not among the options (they were edited) is the first option.
+    for _, option in ipairs(param.options or {}) do
+      if option == param.default then
+        return param.default
+      end
+    end
+    return (param.options or {})[1]
   elseif kind == "design" then
     if type(value) == "string" and (definitions == nil or definitions[value] ~= nil) then
       if not param.options or #param.options == 0 then

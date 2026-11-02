@@ -38,6 +38,9 @@ end
 -- The parameters being edited, as a list (a copy is not made: they are changed in place).
 function lab.params(player)
   local open = open_of(player)
+  if not (open and open.meta) then
+    return {}
+  end
   open.meta.params = open.meta.params or {}
   return open.meta.params
 end
@@ -72,10 +75,12 @@ function lab.add_param(player, kind, wanted_name)
     return nil
   end
   local list = lab.params(player)
-  local number = 0
+  -- Ids are never used twice in a design: a parameter that was removed leaves no use of its id behind to attach to a new one.
+  local number = open.meta.param_counter or 0
   for _, param in ipairs(list) do
     number = math.max(number, tonumber(string.match(param.id, "^p(%d+)$")) or 0)
   end
+  open.meta.param_counter = number + 1
   local param = { id = "p" .. (number + 1), type = kind, name = unique_name(list, wanted_name or kind) }
   if kind == "number" then
     param.default, param.min, param.integer = 1, 1, true
@@ -140,14 +145,33 @@ function lab.update_param(player, id, key, value)
         options[#options + 1] = option
       end
     end
+    local before = param.options or {}
     param.options = options
-    if param.type == "choice" then
-      local still = false
-      for _, option in ipairs(options) do
-        still = still or option == param.default
+    -- Options renamed one for one carry the conditions that name them (a typo mended must not hide parts).
+    if #before == #options then
+      local renamed = {}
+      for index, old in ipairs(before) do
+        if old ~= options[index] then
+          renamed[old] = options[index]
+        end
       end
-      if not still then
-        param.default = options[1]
+      if next(renamed) ~= nil then
+        local function rename(conditions)
+          for _, condition in ipairs(conditions or {}) do
+            if condition.param == id and renamed[condition.value] then
+              condition.value = renamed[condition.value]
+            end
+          end
+        end
+        for _, bound in pairs(open.bound or {}) do
+          rename(bound.when)
+        end
+        for _, link in ipairs(lab.link_fields_all(player)) do
+          rename(link.data.when)
+        end
+        if renamed[param.default] then
+          param.default = renamed[param.default]
+        end
       end
     end
   elseif key == "default" then
@@ -226,6 +250,14 @@ function lab.remove_param(player, id)
       open.bound[key] = nil
     end
   end
+  lab.clear_param_links(player, id)
+  lab.refresh_markers(player)
+  return true
+end
+
+-- Takes every use of a parameter out of the designs inside this one (their conditions, loop counts, design choices and
+-- the values they take from it).
+function lab.clear_param_links(player, id)
   for _, link in ipairs(lab.link_fields_all(player)) do
     local data = link.data
     for child_param, binding in pairs(data.params or {}) do
@@ -246,9 +278,11 @@ function lab.remove_param(player, id)
     if data.count_param == id then
       data.count_param = nil
     end
+    -- (A waiting link keeps its count parameter in its loop.)
+    if link.loop and link.loop.count_param == id then
+      link.loop.count_param = nil
+    end
   end
-  lab.refresh_markers(player)
-  return true
 end
 
 -- ---------------------------------------------------------------------------------------------------------------------
@@ -259,7 +293,11 @@ local function matching_paths(element_state, param)
   local found = {}
   local kind = param.type
   if kind == "entity" then
-    if element_state.name == param.default or param.default == nil then
+    local prototype = prototypes.entity[element_state.name]
+    local reference = param.default and prototypes.entity[param.default]
+    if prototype and (param.default == nil or element_state.name == param.default
+        or (reference and prototype.type == reference.type and prototype.tile_width == reference.tile_width
+          and prototype.tile_height == reference.tile_height)) then
       found[1] = "name"
     end
     return found
@@ -382,6 +420,10 @@ function lab.bind_area(player, area, release)
         local paths = matching_paths(entry.state, param)
         if param.default == nil and #paths > 0 then
           param.default = params.read_path(entry.state, paths[1])
+          -- A building parameter swaps buildings of this kind and size only.
+          if param.type == "entity" and prototypes.entity[param.default] then
+            param.entity_type = prototypes.entity[param.default].type
+          end
         end
         if #paths == 0 then
           skipped = skipped + 1
@@ -490,7 +532,18 @@ function lab.params_key(open)
     if a.x ~= b.x then return a.x < b.x end
     return a.y < b.y
   end)
-  return canonical.of({ params = open.meta and open.meta.params or {}, bound = list, links = open.link_edits or {} })
+  -- Only the links whose fields differ from what is saved count (the window reads them all, which changes nothing).
+  local definition = library.read(open.definition)
+  local edited = {}
+  for link_id, edit in pairs(open.link_edits or {}) do
+    local link = definition and definition.children[link_id]
+    local saved = { params = link and link.params or {}, when = link and link.when or {}, design_param = link and link.design_param,
+      count_param = link and link.loop and link.loop.count_param }
+    if canonical.of(edit) ~= canonical.of(saved) then
+      edited[link_id] = edit
+    end
+  end
+  return canonical.of({ params = open.meta and open.meta.params or {}, bound = list, links = edited })
 end
 
 -- The bindings of the parts that are being saved, by their element ids: `ids` maps a captured entry to its element id.

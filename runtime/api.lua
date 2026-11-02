@@ -578,7 +578,8 @@ function api.links(definition_id)
   end
   local list = {}
   for link_id, link in pairs(definition.children or {}) do
-    list[#list + 1] = { id = link_id, definition = link.definition, position = link.position, loop = link.loop }
+    list[#list + 1] = { id = link_id, definition = link.definition, position = link.position, loop = link.loop,
+      params = link.params, when = link.when, design_param = link.design_param }
   end
   return json({ name = definition.name, links = list })
 end
@@ -840,8 +841,9 @@ function api.gui_act(frame_name, element_name, action, value, nth)
     element.slider_value = value
     gui.params_slider(player, element)
   end
-  local shown
+  local shown, enabled
   pcall(function()
+    enabled = element.enabled
     if element.type == "choose-elem-button" then
       shown = element.elem_value
     elseif element.type == "checkbox" then
@@ -854,7 +856,7 @@ function api.gui_act(frame_name, element_name, action, value, nth)
       shown = element.text
     end
   end)
-  return json({ count = #found, value = shown })
+  return json({ count = #found, value = shown, enabled = enabled })
 end
 
 -- How many elements of a name a window has.
@@ -1443,6 +1445,25 @@ end
 
 -- Exports a design with what it contains, imports the string again (as copies), and describes what came back:
 -- the designs with their group, the designs inside each, and how many test parts each has.
+-- What a design makes with the given parameter values, as a sorted list of "name:recipe@x,y".
+function api.params_expand(definition_id, overrides)
+  local list = {}
+  for _, element_state in pairs(expand_core.local_elements(library.read_all(), definition_id, overrides)) do
+    list[#list + 1] = string.format("%s:%s@%g,%g", element_state.name, tostring(element_state.settings and element_state.settings.recipe or ""),
+      element_state.position.x, element_state.position.y)
+  end
+  table.sort(list)
+  return json(list)
+end
+
+-- Lays the first copy of the child design waiting in the open edit again as a row.
+function api.lab_loop(direction, count, gap)
+  local player = game.players[1]
+  local waiting = lab.pending_links(player)
+  local added = lab.set_loop(player, { pending = waiting[1].id }, direction, count, gap or 0)
+  return json({ added = added })
+end
+
 -- A design exported and imported again: what its copy makes with the given parameter values compared with what it makes.
 function api.params_roundtrip(definition_id, overrides)
   local function signature(id)

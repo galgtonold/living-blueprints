@@ -162,6 +162,53 @@ return function(check, assert_equal, state, build_definitions)
     assert_equal(params.holds({ param = "gone", op = "==", value = 1 }, values), true, "a missing parameter does not hide anything")
   end)
 
+
+  check("a design parameter that names a design containing the current one falls back to the link's design", function()
+    local definitions = parametric()
+    definitions.top = { id = "top", name = "top", elements = {}, children = {
+      slot = { definition = "inner", position = { x = 0, y = 0 }, rotation = 0, design_param = "d" } },
+      params = { { id = "d", name = "which", type = "design", default = "inner" } } }
+    definitions.wrap = { id = "wrap", name = "wrap", elements = {}, children = {
+      t = { definition = "top", position = { x = 0, y = 0 }, rotation = 0 } } }
+    -- "wrap" contains "top": naming it inside "top" would be a cycle; "top" itself too.
+    for _, value in ipairs({ "top", "wrap" }) do
+      local elements = expand.local_elements(definitions, "top", { d = value })
+      assert_equal(elements["slot/m"].name, "assembling-machine-1", value)
+    end
+  end)
+
+  check("a design depends on those a design parameter may name", function()
+    local definitions = parametric()
+    definitions.top = { id = "top", name = "top", elements = {}, children = {},
+      params = { { id = "d", name = "which", type = "design", default = "inner", options = { "inner", "outer" } } } }
+    assert_equal(expand.depends_on(definitions, "top", "inner"), true)
+    assert_equal(expand.depends_on(definitions, "top", "outer"), true)
+    assert_equal(expand.depends_on(definitions, "inner", "top"), false)
+    assert_equal(expand.depends_on(definitions, "top", "top"), false)
+  end)
+
+  check("if() takes the branch it is told to, false included", function()
+    assert_equal(params.evaluate("if(1 > 0, false, 7)", {}), false)
+    assert_equal(params.evaluate("if(1 < 0, 7, false)", {}), false)
+    assert_equal(params.evaluate("if(2 > 1, 3, 4)", {}), 3)
+  end)
+
+  check("a choice whose default left its options takes the first option", function()
+    local param = { id = "c", name = "c", type = "choice", options = { "x", "y" }, default = "gone" }
+    assert_equal(params.coerce(param, "q"), "x")
+    assert_equal(params.coerce({ id = "c", name = "c", type = "choice", options = {}, default = nil }, "q"), nil)
+  end)
+
+  check("wires and tiles follow the same children as the parts", function()
+    local definitions = parametric()
+    definitions.inner.wires = { { a = "m", ca = 1, b = "m", cb = 2 } }
+    definitions.outer.wires = {}
+    local wires = expand.local_wires(definitions, "outer", { p2 = 4 })
+    assert_equal(#wires, 4, "a wire for each of the four copies of the loop")
+    local fewer = expand.local_wires(definitions, "outer", { p2 = 1 })
+    assert_equal(#fewer, 1)
+  end)
+
   check("a definition without parameters expands as before", function()
     local elements = expand.local_elements(build_definitions(), "line", { whatever = 1 })
     assert_equal(count_of(elements), 5)
