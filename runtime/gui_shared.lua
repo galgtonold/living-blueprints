@@ -78,11 +78,11 @@ local function delete_blocker(id, definitions)
       for _, param in ipairs(other.params or {}) do
         if param.type == "design" then
           if param.default == id then
-            return "msg-delete-used"
+            return "msg-delete-named"
           end
           for _, option in ipairs(param.options or {}) do
             if option == id then
-              return "msg-delete-used"
+              return "msg-delete-named"
             end
           end
         end
@@ -92,7 +92,7 @@ local function delete_blocker(id, definitions)
   for _, instance in pairs(instances.all()) do
     for _, value in pairs(instance.params or {}) do
       if value == id then
-        return "msg-delete-used"
+        return "msg-delete-named"
       end
     end
   end

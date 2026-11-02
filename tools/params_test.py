@@ -438,6 +438,11 @@ def run_types(game):
     t.check("a choice without options still opens its window", game.call("params_values_open", pids[-1])["window"] is True)
     game.call("gui_act", "lb-pp", "lb-pp-close", "click")
     t.check("a design that a parameter names cannot be deleted", game.call("delete_blocker", "pother")["key"] == "msg-delete-used")
+    game.call("create_definition", "ponly")
+    game.call("create_definition", "pholder")
+    game.call("params_define", "pholder", {"params": [{"id": "d", "name": "which", "type": "design", "default": "ponly"}]})
+    t.check("a design that only a parameter names has a message of its own",
+            game.call("delete_blocker", "ponly")["key"] == "msg-delete-named", game.call("delete_blocker", "ponly"))
     # The editing area shows what is stored, not what the parameters make of it.
     game.call("create_definition", "pform")
     game.call("edit_definition", "pform", {"op": "add", "element_id": "ins", "name": "inserter", "x": 0.5, "y": 0.5, "direction": 0,
