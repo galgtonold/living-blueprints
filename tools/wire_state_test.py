@@ -48,6 +48,12 @@ def main() -> int:
         game.wait_ticks(300)
         stacked = game.call("supply_flow_count", 700, 700)
         t.check("a stack of 4 puts four items together", stacked["left"] > flow["left"], stacked)
+        # A drill without ore and a pump away from the water are built where the design has them.
+        game.run("local s = game.surfaces.nauvis local t = {} for x = 800, 812 do for y = 800, 812 do t[#t + 1] = {name = 'grass-1', position = {x = x, y = y}} end end s.set_tiles(t)")
+        drill = game.call("build_bare", "electric-mining-drill", 805.5, 805.5)
+        pump = game.call("build_bare", "offshore-pump", 809.5, 805.5)
+        t.check("a mining drill is built where the ground has no ore", drill["ok"] and drill["found"], drill)
+        t.check("an offshore pump is built away from the water", pump["ok"] and pump["found"], pump)
     finally:
         rcon.close()
         t.stop_server()

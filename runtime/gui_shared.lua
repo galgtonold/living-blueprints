@@ -194,9 +194,18 @@ local CONFLICT_TEXT = {
   different_entity = "lb.reason-else",
 }
 
-local function plain(item)
+local function plain(item, name)
   if item.code == "blocked" and item.blocker then
     return { "lb.reason-blocked-by", entity_caption(item.blocker) }
+  end
+  -- Why a part could not be placed: what it needs that the ground does not give.
+  local prototype = item.code == "could_not_build" and name and prototypes.entity[name]
+  if prototype and prototype.type == "mining-drill" then
+    return { "lb.reason-no-resource" }
+  elseif prototype and prototype.type == "offshore-pump" then
+    return { "lb.reason-no-water" }
+  elseif prototype and item.code == "could_not_build" then
+    return { "lb.reason-ground" }
   end
   return { CONFLICT_TEXT[item.code] or "lb.reason-else" }
 end

@@ -856,6 +856,14 @@ function api.ground_part_place(surface_name, name, x, y, hold)
   return json({ held = held, fluid = supply.pump_fluid(entity) or false, resource = entity.type == "mining-drill" and supply.drill_resource(entity) or false })
 end
 
+-- Builds a part as the sync does, on bare ground: a drill without ore or a pump away from water must not be refused.
+function api.build_bare(name, x, y)
+  local surface = game.surfaces.nauvis
+  local ok, reason = world.build_element(surface, game.forces.player, "probe", "probe", { name = name, position = { x = x, y = y }, direction = 0 })
+  local found = surface.find_entities_filtered({ name = name, position = { x, y }, radius = 1 })[1]
+  return json({ ok = ok, reason = reason or false, found = found ~= nil })
+end
+
 -- A supply, 20 belts of the fastest kind and a drain, on plain grass; the supply puts `item` in stacks of `stack`.
 function api.supply_flow_setup(x, y, item, stack)
   local surface = game.surfaces.nauvis

@@ -50,7 +50,11 @@ local function copy_ground(scratch, source, center, shift)
     tiles[#tiles + 1] = { name = tile.name, position = { x = tile.position.x + shift.x, y = tile.position.y + shift.y } }
   end
   if #tiles > 0 then
-    pcall(scratch.set_tiles, tiles, false)
+    pcall(scratch.set_tiles, tiles, true)
+    -- What grows on a chunk when it is made is not part of the picture.
+    pcall(function()
+      scratch.destroy_decoratives({ area = { { left + shift.x, top + shift.y }, { left + shift.x + 2 * REACH, top + shift.y + 2 * REACH } } })
+    end)
   end
 end
 

@@ -8,7 +8,7 @@ local preview = require("runtime.merge_preview")
 -- the result of the choices, and a switch for each part that is in dispute. It opens when a ringed part is clicked.
 local PART = "lb-merge-part"
 local VIEW_WIDTH, VIEW_HEIGHT = 230, 210
-local MARGIN = 1.5
+local MARGIN = 3.5
 
 local function side_of(item)
   local states = item.states or {}
@@ -269,7 +269,7 @@ function gui.build_merge_part(player, instance_id, element_id)
     local row = inner.add({ type = "flow", direction = "horizontal" })
     row.style.vertical_align = "center"
     local label = row.add({ type = "label", caption = entity_caption(side_of(item).name) })
-    label.style.maximal_width = 90
+    label.style.maximal_width = 240
     row.add({ type = "empty-widget" }).style.horizontally_stretchable = true
     local pick = row.add({ type = "switch", name = "lb-merge-part-pick-" .. item.element_id,
       switch_state = session.choices[item.element_id] == "master" and "left" or "right",
@@ -279,7 +279,7 @@ function gui.build_merge_part(player, instance_id, element_id)
     if blocked then
       pick.tooltip = { "lb.use-design-blocked-tip" }
     end
-    local why = inner.add({ type = "label", caption = plain(item) })
+    local why = inner.add({ type = "label", caption = plain(item, side_of(item).name) })
     why.style.font_color = { r = 1, g = 0.7, b = 0.1 }
     why.style.single_line = false
     why.style.maximal_width = 3 * VIEW_WIDTH + 16

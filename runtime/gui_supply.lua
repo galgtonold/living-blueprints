@@ -92,6 +92,24 @@ function gui.open_object_window(player, entity)
   remember(player, entity)
 end
 
+-- A window whose part has been removed closes itself.
+function gui.close_stale_object_windows()
+  local open = storage.lb.object_open
+  if not open then
+    return
+  end
+  for player_index, entity in pairs(open) do
+    if not entity.valid then
+      open[player_index] = nil
+      local player = game.get_player(player_index)
+      if player and player.valid then
+        destroy(player, SUPPLY_WINDOW)
+        destroy(player, PIPE_WINDOW)
+      end
+    end
+  end
+end
+
 -- A slot of one of the windows was changed: what the part puts out follows.
 function gui.object_changed(player, element)
   local entity = storage.lb.object_open and storage.lb.object_open[player.index]
