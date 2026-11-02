@@ -96,6 +96,8 @@ def parametric_sample(game: t.Game) -> None:
     game.call("give", "param-cell")
     game.call("place_from_cursor", 24.0, 46.0, 0)
     time.sleep(3)
+    # The parts stand there as buildings (not plans), so their settings can be seen on them.
+    game.run("for _, g in pairs(game.surfaces.nauvis.find_entities_filtered{type='entity-ghost', area={{0, 38}, {60, 60}}}) do g.revive{raise_revive = true} end")
 
 
 SHOWROOM = (80, 0)  # top left of the showroom, east of the two copies
