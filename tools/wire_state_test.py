@@ -54,6 +54,8 @@ def main() -> int:
         pump = game.call("build_bare", "offshore-pump", 809.5, 805.5)
         t.check("a mining drill without ore is left as a ghost", drill["ok"] and drill["ghost"], drill)
         t.check("an offshore pump away from the water is left as a ghost", pump["ok"] and pump["ghost"], pump)
+        lake = game.call("foundation_probe", 820.5, 820.5)
+        t.check("a part standing in water gets landfill under it (9 tiles), a pump none", lake["ghosts"] == 9 and lake["pump_added"] == 0, lake)
     finally:
         rcon.close()
         t.stop_server()

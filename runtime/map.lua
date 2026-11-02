@@ -190,7 +190,7 @@ local function draw_placements(player, definitions)
             })
             draw_for(player, rendering.draw_sprite, {
               sprite = "utility/warning_icon", surface = surface, target = { x = cx, y = cy },
-              x_scale = 0.5, y_scale = 0.5,
+              x_scale = 0.3, y_scale = 0.3,
             })
             local list = storage.lb.map_buttons[player.index] or {}
             storage.lb.map_buttons[player.index] = list

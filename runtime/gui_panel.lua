@@ -146,6 +146,12 @@ end
 -- in the remote view brings the camera back to the character.
 local function look_at(player, position, surface)
   local had_frame, had_panel = player.gui.screen[FRAME] ~= nil, player.gui.screen[PANEL] ~= nil
+  -- The editor's force has not charted the world: without that the remote view of it shows nothing and falls back. (Its
+  -- surface may be hidden for it as well.)
+  pcall(function()
+    player.force.set_surface_hidden(surface, false)
+    player.force.chart(surface, { { position.x - 64, position.y - 64 }, { position.x + 64, position.y + 64 } })
+  end)
   player.set_controller({ type = defines.controllers.remote, position = position, surface = surface })
   -- The game closes the window that is "opened" when the view changes; it is opened again where it was.
   if had_frame and not player.gui.screen[FRAME] then

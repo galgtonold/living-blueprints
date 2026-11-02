@@ -259,10 +259,17 @@ function gui.build_merge_part(player, instance_id, element_id)
   -- (The views are numbered design 1, world 2, result 3.)
   local columns = inner.add({ type = "flow", direction = "horizontal" })
   columns.style.horizontal_spacing = 8
-  for _, entry in ipairs({ { 1, "lb.merge-view-design" }, { 3, "lb.merge-view-result" }, { 2, "lb.merge-view-mine" } }) do
+  columns.style.top_margin = 8
+  -- The design's heading is at the left of its picture, the world's at the right, the result's in the middle.
+  for _, entry in ipairs({ { 1, "lb.merge-view-design", "left" }, { 3, "lb.merge-view-result", "center" },
+      { 2, "lb.merge-view-mine", "right" } }) do
     local view, caption = entry[1], entry[2]
     local column = columns.add({ type = "flow", direction = "vertical" })
-    local head = column.add({ type = "label", caption = { caption }, style = "caption_label" })
+    local head_row = column.add({ type = "flow", direction = "horizontal" })
+    head_row.style.horizontally_stretchable = true
+    head_row.style.horizontal_align = entry[3]
+    head_row.style.bottom_margin = 2
+    local head = head_row.add({ type = "label", caption = { caption }, style = "caption_label" })
     if view == 3 then
       head.style.font_color = { r = 0.3, g = 0.9, b = 0.4 }
     end
@@ -271,7 +278,7 @@ function gui.build_merge_part(player, instance_id, element_id)
     camera.style.size = { VIEW_WIDTH, VIEW_HEIGHT }
   end
   -- A choice for each part in dispute.
-  inner.add({ type = "line" })
+  inner.add({ type = "empty-widget" }).style.height = 12
   for _, item in ipairs(session.group) do
     local blocked = item.code == "blocked"
     local row = inner.add({ type = "flow", direction = "horizontal" })

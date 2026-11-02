@@ -18,7 +18,8 @@ function map_actions.dialog_open(player)
     return true
   end
   for _, child in pairs(player.gui.screen.children) do
-    if child.name:sub(1, 3) == "lb-" and not PERSISTENT[child.name] then
+    -- (A window that is only hidden, like the item picker kept for its next use, is no dialog.)
+    if child.visible and child.name:sub(1, 3) == "lb-" and not PERSISTENT[child.name] then
       return true
     end
   end
@@ -80,7 +81,7 @@ function map_actions.conflict_click(player, position)
     return false
   end
   for _, child in pairs(player.gui.screen.children) do
-    if child.name:sub(1, 3) == "lb-" and not PERSISTENT[child.name] and child.name ~= "lb-frame" and child.name ~= "lb-panel" then
+    if child.visible and child.name:sub(1, 3) == "lb-" and not PERSISTENT[child.name] and child.name ~= "lb-frame" and child.name ~= "lb-panel" then
       return false
     end
   end

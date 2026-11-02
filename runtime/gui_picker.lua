@@ -223,6 +223,9 @@ end
 function gui.close_picker(player)
   local frame = player.gui.screen[PICKER]
   if frame and frame.valid then
+    if player.opened == frame then
+      player.opened = nil
+    end
     frame.visible = false
   end
 end

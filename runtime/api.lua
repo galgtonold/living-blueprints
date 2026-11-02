@@ -767,11 +767,12 @@ function api.picker_reuse()
   gui.picker_changed(player, { text = "a" })
   gui.close_picker(player)
   local hidden = not frame.visible
+  local in_the_way = map_actions.dialog_open(player)
   gui.open_picker(player)
   local again = player.gui.screen["lb-picker"]
   local first = find_named(again, "lb-picker-groups")[1].children[1]
   local result = json({ same = again.index == index, hidden = hidden, visible = again.visible, first = first.toggled,
-    text = storage.lb.picker[player.index].text })
+    text = storage.lb.picker[player.index].text, in_the_way = in_the_way })
   again.destroy()
   return result
 end
@@ -906,6 +907,24 @@ function api.drill_remove(surface_name, x, y)
   supply.drill_removed(drill)
   drill.destroy()
   return json({ before = before, after = ore() })
+end
+
+-- Lays the foundation for a part standing in water (a 3x3 lake is made) and counts the landfill ghosts under it.
+function api.foundation_probe(x, y)
+  local surface = game.surfaces.nauvis
+  local tiles = {}
+  for dx = -3, 3 do
+    for dy = -3, 3 do
+      tiles[#tiles + 1] = { name = "water", position = { x = x + dx, y = y + dy } }
+    end
+  end
+  surface.set_tiles(tiles)
+  local instance = { surface_index = surface.index, force = "player", definition = "none", anchor = { x = x, y = y }, rotation = 0 }
+  sync.lay_foundation_for(instance, { name = "assembling-machine-1", position = { x = x, y = y } })
+  local ghosts = #surface.find_entities_filtered({ type = "tile-ghost", area = { { x - 3, y - 3 }, { x + 4, y + 4 } } })
+  sync.lay_foundation_for(instance, { name = "offshore-pump", position = { x = x + 3, y = y + 3 } })
+  local after = #surface.find_entities_filtered({ type = "tile-ghost", area = { { x - 3, y - 3 }, { x + 4, y + 4 } } })
+  return json({ ghosts = ghosts, pump_added = after - ghosts })
 end
 
 -- Builds a part as the sync does, on bare ground: a drill without ore or a pump away from water must not be refused.

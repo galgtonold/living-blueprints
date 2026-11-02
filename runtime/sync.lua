@@ -168,13 +168,29 @@ end
 -- A part built where the ground is missing (water, say) gets the foundation its design lays there, as a
 -- blueprint places its tiles with its buildings: tile ghosts under the part's footprint.
 local function lay_foundation(surface, force, tiles, element_state)
-  if #tiles == 0 then
-    return
-  end
   local half_x, half_y = world.half_extents(element_state)
+  local covered = {}
   for _, tile in ipairs(tiles) do
     if math.abs(tile.x - element_state.position.x) < half_x and math.abs(tile.y - element_state.position.y) < half_y then
       tile_ghost(surface, force, tile)
+      covered[math.floor(tile.x) .. "," .. math.floor(tile.y)] = true
+    end
+  end
+  -- Where the design lays nothing and the part would stand in water, landfill is laid, as a player would: a pump is the
+  -- part that belongs in water.
+  local prototype = prototypes.entity[element_state.name]
+  if not prototypes.tile["landfill"] or (prototype and prototype.type == "offshore-pump") then
+    return
+  end
+  local x, y = element_state.position.x, element_state.position.y
+  for tx = math.floor(x - half_x + 0.01), math.ceil(x + half_x - 0.01) - 1 do
+    for ty = math.floor(y - half_y + 0.01), math.ceil(y + half_y - 0.01) - 1 do
+      if not covered[tx .. "," .. ty] then
+        local ok, wet = pcall(function() return prototypes.tile[surface.get_tile(tx, ty).name].fluid ~= nil end)
+        if ok and wet then
+          tile_ghost(surface, force, { name = "landfill", x = tx + 0.5, y = ty + 0.5 })
+        end
+      end
     end
   end
 end

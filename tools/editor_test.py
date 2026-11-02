@@ -112,6 +112,7 @@ def main() -> int:
         reused = game.call("picker_reuse")
         t.check("the picker is built once and shown fresh when it opens again",
                 reused.get("same") and reused.get("hidden") and reused.get("visible") and reused.get("first") and reused.get("text") == "", reused)
+        t.check("a hidden picker is no dialog in the way of the map's buttons", reused.get("in_the_way") is False, reused)
 
         # ---- a design made from the selected parts
         before = game.call("links", parent)["links"]
