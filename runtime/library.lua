@@ -45,8 +45,18 @@ params.known = function(kind, name, param)
     return prototypes.quality[name] ~= nil
   elseif kind == "entity" then
     local prototype = prototypes.entity[name]
-    if not prototype then
+    if not prototype or name:sub(1, 3) == "lb-" then
       return false
+    end
+    -- When the buildings are listed, only those.
+    if param.options and #param.options > 0 then
+      local listed = false
+      for _, option in ipairs(param.options) do
+        listed = listed or option == name
+      end
+      if not listed then
+        return false
+      end
     end
     -- Another building of the same kind and size as the one the parameter stands for.
     local reference = param.default and prototypes.entity[param.default]
@@ -60,6 +70,29 @@ params.known = function(kind, name, param)
     return true
   end
   return true
+end
+
+-- The buildings a building parameter may take, by name: those listed in it, or else every building of the same kind and size
+-- as the one it stands for that can be built (not this mod's own test parts). `ignore_list` gives the second even when
+-- some are listed.
+function library.entity_candidates(param, ignore_list)
+  if not ignore_list and param.options and #param.options > 0 then
+    return param.options
+  end
+  local reference = param.default and prototypes.entity[param.default]
+  local wanted = param.entity_type or (reference and reference.type)
+  local names = {}
+  if not wanted then
+    return names
+  end
+  for name, prototype in pairs(prototypes.get_entity_filtered({ { filter = "type", type = wanted } })) do
+    if name:sub(1, 3) ~= "lb-" and not prototype.hidden and #(prototype.items_to_place_this or {}) > 0
+        and (not reference or (prototype.tile_width == reference.tile_width and prototype.tile_height == reference.tile_height)) then
+      names[#names + 1] = name
+    end
+  end
+  table.sort(names)
+  return names
 end
 
 local function definitions()

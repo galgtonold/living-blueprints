@@ -17,8 +17,8 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import integration_test as t  # noqa: E402
 
 ITEST = t.ITEST
-CLIENT_CONFIG = ITEST / "config-client.ini"
-CLIENT_PID = ITEST / "gui.pid"
+CLIENT_CONFIG = ITEST / f"config-client{t.SUFFIX}.ini"
+CLIENT_PID = ITEST / f"gui{t.SUFFIX}.pid"
 ANCHOR = (24.0, 24.0)
 
 
@@ -26,7 +26,7 @@ def stop_old_clients() -> None:
     """Ends every test client still running, not only the one in the pid file: a second client left connected
     to the same server is a second player, with a second character."""
     script = ("Get-CimInstance Win32_Process -Filter \"Name='factorio.exe'\" | "
-              "Where-Object { $_.CommandLine -like '*config-client.ini*' } | "
+              "Where-Object { $_.CommandLine -like '*" + CLIENT_CONFIG.name + "*' } | "
               "ForEach-Object { Stop-Process -Id $_.ProcessId -Force }")
     subprocess.run(["powershell", "-NoProfile", "-Command", script], capture_output=True)
     CLIENT_PID.unlink(missing_ok=True)
@@ -34,14 +34,15 @@ def stop_old_clients() -> None:
 
 
 def start_client() -> None:
+    t.instance_config("config-client", "client-data")
     stop_old_clients()
     import os
     import shutil
     # Pictures from earlier runs are not needed again; clearing them keeps the folder from growing.
-    shutil.rmtree(t.ITEST / "client-data" / "script-output" / "lb-probe", ignore_errors=True)
+    shutil.rmtree(t.ITEST / f"client-data{t.SUFFIX}" / "script-output" / "lb-probe", ignore_errors=True)
     env = dict(os.environ, SteamAppId="427520", SteamGameId="427520")
     client = subprocess.Popen([str(t.FACTORIO), "--config", str(CLIENT_CONFIG), "--mp-connect",
-                               "127.0.0.1:34197", "--mod-directory", str(t.MODS)], env=env)
+                               f"127.0.0.1:{t.GAME_PORT}", "--mod-directory", str(t.MODS)], env=env)
     CLIENT_PID.write_text(str(client.pid))
 
 

@@ -240,24 +240,31 @@ def run_editor(game):
     # The parameters editor window.
     game.call("lab_open_player", "pedit")
     t.check("the editor window opens", game.call("params_editor_open")["window"] is True)
-    t.check("it shows a card for each parameter", game.call("gui_count", "lb-params", "lb-pm-name")["count"] == 3)
+    t.check("it shows one line for each parameter, none of them with fields to type in",
+            game.call("gui_count", "lb-params", "lb-pm-edit")["count"] == 3
+            and game.call("gui_count", "lb-params", "lb-pm-name")["count"] == 0)
     game.call("gui_act", "lb-params", "lb-pm-newtype", "select", 6)
     game.call("gui_act", "lb-params", "lb-pm-add", "click")
+    t.check("a parameter just added is shown in detail", game.call("gui_count", "lb-params", "lb-pm-name")["count"] == 1)
     state = game.call("lab_params_state")
     added = state["params"][-1]
     t.check("a number parameter is added from the window", len(state["params"]) == 4 and added["type"] == "number", state)
-    game.call("gui_act", "lb-params", "lb-pm-name", "text", "total", 4)
+    game.call("gui_act", "lb-params", "lb-pm-name", "text", "total", 1)
     game.call("gui_act", "lb-params", "lb-pm-min", "text", "2", 1)
     game.call("gui_act", "lb-params", "lb-pm-max", "text", "9", 1)
     game.call("gui_act", "lb-params", "lb-pm-formula", "text", "total + 1", 1)
     state = game.call("lab_params_state")
     t.check("name, limits and a formula are taken from the fields",
             [p for p in state["params"] if p["id"] == added["id"]][0]["name"] == "total", state["params"])
-    game.call("gui_act", "lb-params", "lb-pm-type", "select", 7, 4)
+    game.call("gui_act", "lb-params", "lb-pm-type", "select", 7, 1)
     state = game.call("lab_params_state")
     t.check("changing the type of a parameter starts it again", state["params"][-1]["type"] == "boolean" and state["params"][-1]["default"] is False, state)
-    game.call("gui_act", "lb-params", "lb-pm-remove", "click", None, 4)
-    t.check("a parameter is removed with its button", len(game.call("lab_params_state")["params"]) == 3)
+    game.call("gui_act", "lb-params", "lb-pm-remove", "click", None, 1)
+    t.check("a parameter is removed with its button, and the list is shown again",
+            len(game.call("lab_params_state")["params"]) == 3 and game.call("gui_count", "lb-params", "lb-pm-edit")["count"] == 3,
+            [len(game.call("lab_params_state")["params"]), game.call("gui_count", "lb-params", "lb-pm-edit")])
+    game.call("gui_act", "lb-params", "lb-pm-edit", "click", None, 1)
+    t.check("the parts bound to the parameter shown are framed", game.call("lab_highlights")["count"] > 0, game.call("lab_highlights"))
     game.call("gui_act", "lb-params", "lb-pm-bind", "click", None, 1)
     armed = game.call("armed_binding")
     t.check("Bind arms the binding tool and puts it in the hand, closing the window",
@@ -267,10 +274,18 @@ def run_editor(game):
     second = game.call("lab_param_add", "number", "numb")
     third = game.call("lab_param_add", "number", "numc")
     game.call("lab_param_update", third["id"], "formula", "numa + numb")
-    game.call("params_editor_open")
-    count = game.call("gui_count", "lb-params", "lb-pm-name")["count"]
-    game.call("gui_act", "lb-params", "lb-pm-name", "text", "numx", count - 2)
-    game.call("gui_act", "lb-params", "lb-pm-name", "text", "numa", count - 1)
+    t.check("the frames stay while the tool is in the hand", game.call("lab_highlights")["count"] > 0)
+    game.call("clear_cursor")
+    t.check("putting the tool away brings the window back where the binding was",
+            bool(wait_for(lambda: game.call("gui_count", "lb-params", "lb-pm-bind")["count"] == 1)))
+    t.check("and the tool is no longer armed", game.call("armed_binding")["armed"] is False)
+    game.call("gui_act", "lb-params", "lb-pm-back", "click")
+    count = game.call("gui_count", "lb-params", "lb-pm-edit")["count"]
+    game.call("gui_act", "lb-params", "lb-pm-edit", "click", None, count - 2)
+    game.call("gui_act", "lb-params", "lb-pm-name", "text", "numx", 1)
+    game.call("gui_act", "lb-params", "lb-pm-back", "click")
+    game.call("gui_act", "lb-params", "lb-pm-edit", "click", None, count - 1)
+    game.call("gui_act", "lb-params", "lb-pm-name", "text", "numa", 1)
     committed = game.call("lab_commit_player")
     game.call("lab_open_player", "pedit")
     formulas = {p["id"]: p.get("formula") for p in game.call("lab_params_state")["params"]}
@@ -280,9 +295,10 @@ def run_editor(game):
     game.call("params_editor_open")
     game.call("lab_param_update", third["id"], "formula", "numx * 2")
     names = {p["id"]: p["name"] for p in game.call("lab_params_state")["params"]}
-    count = game.call("gui_count", "lb-params", "lb-pm-name")["count"]
-    game.call("gui_act", "lb-params", "lb-pm-name", "text", names[second["id"]], count - 2)
-    game.call("gui_act", "lb-params", "lb-pm-name", "confirm", None, count - 2)
+    count = game.call("gui_count", "lb-params", "lb-pm-edit")["count"]
+    game.call("gui_act", "lb-params", "lb-pm-edit", "click", None, count - 2)
+    game.call("gui_act", "lb-params", "lb-pm-name", "text", names[second["id"]], 1)
+    game.call("gui_act", "lb-params", "lb-pm-name", "confirm", None, 1)
     after = {p["id"]: p for p in game.call("lab_params_state")["params"]}
     t.check("a name that is taken is made free on Enter, and the formulas follow",
             after[first["id"]]["name"] != "numx" and after[first["id"]]["name"] in after[third["id"]]["formula"], after)
@@ -317,6 +333,11 @@ def run_links(game):
     game.call("lab_param_update", count["id"], "max", 6)
     game.call("lab_param_update", recipe["id"], "default", "iron-gear-wheel")
     game.call("params_editor_open")
+    t.check("the design inside has a line in the list", game.call("gui_count", "lb-params", "lb-pm-link-edit")["count"] == 1)
+    game.call("gui_act", "lb-params", "lb-pm-link-edit", "click")
+    t.check("its detail shows repeating (already repeated) and its choices",
+            game.call("gui_count", "lb-params", "lb-pm-repeat")["count"] == 1
+            and game.call("gui_count", "lb-params", "lb-pm-unrepeat")["count"] == 1)
     t.check("the editor shows the design inside, with its choices",
             game.call("gui_count", "lb-params", "lb-pm-link-when")["count"] == 1
             and game.call("gui_count", "lb-params", "lb-pm-link-count")["count"] == 1
@@ -341,10 +362,31 @@ def run_links(game):
     # Opened again, the choices are still there.
     game.call("lab_open_player", "plparent")
     game.call("params_editor_open")
+    game.call("gui_act", "lb-params", "lb-pm-link-edit", "click")
     t.check("opened again, the window shows them", game.call("gui_act", "lb-params", "lb-pm-link-param", "none", None, 1).get("value") == 2
             and game.call("gui_act", "lb-params", "lb-pm-link-count", "none", None, 1).get("value") == 2, None)
+    # The repeat dialog opens from here, and the values a design takes can all be passed on at once.
+    game.call("gui_act", "lb-params", "lb-pm-repeat", "click")
+    t.check("repeating opens its dialog", game.call("gui_count", "lb-repeat", "lb-repeat-count")["count"] == 1)
+    game.call("gui_click", "lb-repeat-cancel")
+    game.call("gui_act", "lb-params", "lb-pm-link-param", "select", 1)
+    game.call("gui_act", "lb-params", "lb-pm-forward-all", "click")
+    forwarded = game.call("lab_params_state")
+    t.check("pass all on uses the parameter of the same name and kind",
+            len(forwarded["params"]) == 3 and game.call("gui_act", "lb-params", "lb-pm-link-param", "none", None, 1).get("value") == 2, forwarded)
+    game.call("lab_param_update", recipe["id"], "name", "chosen")
+    game.call("gui_act", "lb-params", "lb-pm-link-param", "select", 1)
+    game.call("gui_act", "lb-params", "lb-pm-forward-all", "click")
+    forwarded = game.call("lab_params_state")
+    t.check("or makes a new one with the same settings when there is none",
+            len(forwarded["params"]) == 4 and forwarded["params"][-1]["type"] == "recipe"
+            and forwarded["params"][-1]["default"] == "iron-gear-wheel", forwarded)
     # A parameter that changes type lets go of what used it.
-    game.call("gui_act", "lb-params", "lb-pm-type", "select", 7, 3)
+    game.call("gui_act", "lb-params", "lb-pm-back", "click")
+    game.call("gui_act", "lb-params", "lb-pm-edit", "click", None, 3)
+    game.call("gui_act", "lb-params", "lb-pm-type", "select", 7, 1)
+    game.call("gui_act", "lb-params", "lb-pm-back", "click")
+    game.call("gui_act", "lb-params", "lb-pm-link-edit", "click")
     t.check("a number parameter turned into a yes/no one no longer sets a loop count",
             game.call("gui_count", "lb-params", "lb-pm-link-count")["count"] == 0, None)
     game.call("gui_click", "lb-discard")
@@ -393,21 +435,38 @@ def run_types(game):
     game.call("create_definition", "pedit2")
     game.call("lab_open_player", "pall")
     game.call("params_editor_open")
-    t.check("the editor draws a card for each of the eleven parameters", game.call("gui_count", "lb-params", "lb-pm-name")["count"] == 11)
-    t.check("and the choices about the design inside",
+    t.check("the editor lists the eleven parameters on a line each", game.call("gui_count", "lb-params", "lb-pm-edit")["count"] == 11)
+    game.call("gui_act", "lb-params", "lb-pm-link-edit", "click")
+    t.check("and a design inside shows its choices in detail",
             game.call("gui_count", "lb-params", "lb-pm-link-design")["count"] == 1
-            and game.call("gui_count", "lb-params", "lb-pm-link-when")["count"] == 1)
+            and game.call("gui_count", "lb-params", "lb-pm-link-when")["count"] == 1
+            and game.call("gui_count", "lb-params", "lb-pm-repeat")["count"] == 1)
+    game.call("gui_act", "lb-params", "lb-pm-back", "click")
+    game.call("gui_act", "lb-params", "lb-pm-edit", "click", None, 4)
+    game.call("gui_act", "lb-params", "lb-pm-allowed", "elem", "fast-transport-belt", 1)
+    belts = [p for p in game.call("lab_params_state")["params"] if p["id"] == "d"][0]
+    t.check("buildings are allowed one by one, the starting one always among them",
+            belts.get("options") == ["transport-belt", "fast-transport-belt"], belts)
+    game.call("gui_act", "lb-params", "lb-pm-allowed-clear", "click")
+    belts = [p for p in game.call("lab_params_state")["params"] if p["id"] == "d"][0]
+    t.check("and all are allowed again with one button", not belts.get("options"), belts)
+    game.call("gui_act", "lb-params", "lb-pm-back", "click")
+    game.call("gui_act", "lb-params", "lb-pm-edit", "click", None, 8)
     game.call("gui_act", "lb-params", "lb-pm-options", "text", "slow, fast, turbo, ludicrous", 1)
+    game.call("gui_act", "lb-params", "lb-pm-back", "click")
+    game.call("gui_act", "lb-params", "lb-pm-edit", "click", None, 6)
     game.call("gui_act", "lb-params", "lb-pm-formula", "text", "count +", 1)
     game.call("gui_act", "lb-params", "lb-pm-formula", "confirm", None, 1)
     # Renaming a parameter carries it into the formulas that name it (when the typing is done).
-    game.call("gui_act", "lb-params", "lb-pm-name", "text", "t", 6)
-    game.call("gui_act", "lb-params", "lb-pm-name", "text", "total", 6)
-    game.call("gui_act", "lb-params", "lb-pm-name", "confirm", None, 6)
+    game.call("gui_act", "lb-params", "lb-pm-name", "text", "t", 1)
+    game.call("gui_act", "lb-params", "lb-pm-name", "text", "total", 1)
+    game.call("gui_act", "lb-params", "lb-pm-name", "confirm", None, 1)
     formulas = {p["id"]: p.get("formula") for p in game.call("lab_params_state")["params"]}
     t.check("a formula follows the new name of the parameter it uses", formulas["j"] == "total * 2", formulas)
+    game.call("gui_act", "lb-params", "lb-pm-back", "click")
+    game.call("gui_act", "lb-params", "lb-pm-edit", "click", None, 7)
     t.check("a word the formulas use cannot name a parameter",
-            game.call("gui_act", "lb-params", "lb-pm-name", "text", "and", 7) is not None
+            game.call("gui_act", "lb-params", "lb-pm-name", "text", "and", 1) is not None
             and [p["name"] for p in game.call("lab_params_state")["params"] if p["id"] == "g"][0] == "and_")
     game.call("gui_click", "lb-discard")
     game.call("gui_click", "lb-do-discard")
@@ -435,6 +494,14 @@ def run_types(game):
     t.check("a building of another kind is not taken for the tier",
             game.call("gui_act", "lb-pp", "lb-pp-value", "elem", "inserter", 4) is not None
             and game.call("params_state", instance)["values"]["d"] == "transport-belt")
+    # The mod's own supply belt is a belt too, but never one to choose.
+    choices = game.call("entity_choices", "transport-belt")["names"]
+    t.check("the buildings offered for a belt tier are belts, never this mod's supply",
+            "fast-transport-belt" in choices and "transport-belt" in choices and not any(c.startswith("lb-") for c in choices), choices)
+    game.call("gui_act", "lb-pp", "lb-pp-value", "elem", "lb-supply", 4)
+    t.check("and the supply belt is not taken", game.call("params_state", instance)["values"]["d"] == "transport-belt")
+    listed = game.call("entity_choices", "transport-belt", ["transport-belt", "fast-transport-belt"])["names"]
+    t.check("a list of allowed buildings is what is offered", listed == ["transport-belt", "fast-transport-belt"], listed)
     # A design cannot be put in the place of one inside itself.
     own = game.call("params_set", instance, {"i": "pall"})
     t.check("naming its own design does not break the placement", own.get("error") is None and own.get("conflicts") is not None, own)

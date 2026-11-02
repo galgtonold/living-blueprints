@@ -423,6 +423,7 @@ local function on_repeat_apply(player, element, tags, name)
     say(player, "msg-repeat-done", made)
   end
   gui.build_banner(player)
+  gui.params_after_repeat(player)
 end
 HANDLERS["lb-repeat-apply"] = on_repeat_apply
 

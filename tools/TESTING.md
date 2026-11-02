@@ -137,3 +137,10 @@ area, waits a few ticks (inserters find their targets a tick after being built),
 writes `.itest/corpus_report.json` and prints a summary: errors, designs that could not open, designs where a second run
 added more, and the most common reasons things were not wired. A design of more than 3000 parts is skipped (opening it
 stops the server long enough for the client to be dropped). The client is started again when the server drops it.
+
+## The test instance is separate from the sample game
+
+`python tools/run_all.py` sets `LB_INSTANCE=t`: its own server and client (config `*-t.ini`, data in `.itest/data-t` and
+`.itest/client-data-t`, RCON 27016, game port 34198, `server-t.pid`, `gui-t.pid`, `keep-t.json`). A sample game started with
+`tools/demo_game.py` (main instance) keeps running while tests run; never `taskkill` factorio.exe by name. The client login is
+copied once into `client-data-t` (it stays on this machine).

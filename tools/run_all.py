@@ -16,13 +16,17 @@ Usage: python tools/run_all.py                  every suite (do this once before
 import hashlib
 import importlib
 import json
+import os
 import pathlib
 import subprocess
 import sys
 import time
 
-import integration_test as t
-import player_test as pt
+# The tests run in an instance of their own (other ports, folders and pid files), so a sample game being played goes on.
+os.environ.setdefault("LB_INSTANCE", "t")
+
+import integration_test as t  # noqa: E402
+import player_test as pt  # noqa: E402
 
 # player_test first: it checks the world as the first suite leaves it, so it runs before the
 # headless suite has placed its own designs there.
@@ -47,7 +51,7 @@ SUITES = [
 
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-KEEP = t.ITEST / "keep.json"
+KEEP = t.ITEST / f"keep{t.SUFFIX}.json"
 GREEN = t.ITEST / "last-green.json"
 TIMINGS = t.ITEST / "timings.json"
 # Which suites exercise which source files. A file that is not listed here (or a listed one that matches

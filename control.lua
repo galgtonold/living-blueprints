@@ -377,6 +377,14 @@ script.on_event(defines.events.on_gui_confirmed, function(event)
   end
 end)
 
+-- Putting the binding tool away brings the parameters window back.
+script.on_event(defines.events.on_player_cursor_stack_changed, function(event)
+  local player = game.get_player(event.player_index)
+  if player then
+    gui.check_binding_ended(player)
+  end
+end)
+
 script.on_event(defines.events.on_player_selected_area, function(event)
   if event.item == lab.BIND_TOOL then
     local player = game.get_player(event.player_index)

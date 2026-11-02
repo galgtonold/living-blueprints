@@ -76,17 +76,6 @@ local function design_choices(options, owner_id)
   return ids, names
 end
 
--- A section: a recessed frame with a heading, as the editing panel's.
-local function section(parent, title)
-  local frame = parent.add({ type = "frame", style = "bordered_frame", direction = "vertical" })
-  frame.style.horizontally_stretchable = true
-  frame.style.bottom_margin = 6
-  if title then
-    frame.add({ type = "label", caption = title, style = "caption_label" }).style.bottom_margin = 4
-  end
-  return frame
-end
-
 local function row_in(parent, spacing)
   local row = parent.add({ type = "flow", direction = "horizontal" })
   row.style.vertical_align = "center"
@@ -102,14 +91,58 @@ local function number_field(parent, name, value, width, tags, decimals)
 end
 
 -- ---------------------------------------------------------------------------------------------------------------------
--- The parameters editor
+-- The parameters editor: a list with one line for each parameter and each design inside; the Edit button of a line shows
+-- that one in detail (state.detail = { kind = "param", id } or { kind = "link", loop / link / pending }).
 
-local function default_row(card, player, param)
+local NAME_KINDS = { recipe = true, item = true, fluid = true, entity = true, quality = true }
+
+-- "[item=iron-plate] Iron plate": the icon and the name of a prototype.
+local function elem_caption(kind, name)
+  if not name then
+    return { "lb.pm-nothing" }
+  end
+  local prototype = prototypes[kind] and prototypes[kind][name]
+  return { "", "[" .. kind .. "=" .. name .. "] ", prototype and prototype.localised_name or name }
+end
+
+-- What a parameter starts as, in a few words, for its line in the list.
+local function default_summary(param)
+  local kind, default = param.type, param.default
+  if NAME_KINDS[kind] then
+    return elem_caption(kind, default)
+  elseif kind == "number" then
+    if param.formula and param.formula ~= "" then
+      return "= " .. param.formula
+    end
+    local text = tostring(default)
+    if param.min or param.max then
+      text = text .. "   (" .. tostring(param.min or "…") .. " – " .. tostring(param.max or "…") .. ")"
+    end
+    return text
+  elseif kind == "boolean" then
+    return default and { "lb.pm-on" } or { "lb.pm-off" }
+  elseif kind == "choice" then
+    return tostring(default or "") .. "   (" .. table.concat(param.options or {}, " / ") .. ")"
+  elseif kind == "design" then
+    local definition = default and library.read(default)
+    return definition and definition.name or { "lb.pm-nothing" }
+  end
+  return ""
+end
+
+-- "Used by 3 parts" (and "2 designs inside").
+local function uses_caption(parts, inside)
+  if inside > 0 then
+    return { "lb.pm-uses-inside", parts, inside }
+  end
+  return { "lb.pm-uses", parts }
+end
+
+-- The control that sets what a parameter starts as.
+local function default_controls(row, player, param)
   local tags = { param = param.id }
-  local row = row_in(card)
   local kind = param.type
   local sets = lab.param_uses(player, param.id)
-  row.add({ type = "label", caption = { "lb.pm-default" } })
   if kind == "recipe" or kind == "item" or kind == "fluid" or kind == "quality" then
     local button = row.add({ type = "choose-elem-button", name = "lb-pm-default", elem_type = kind, tags = tags,
       elem_filters = kind == "recipe" and recipe_filters(param) or nil })
@@ -121,104 +154,29 @@ local function default_row(card, player, param)
     end
   elseif kind == "entity" then
     if param.default then
-      row.add({ type = "sprite", sprite = "entity/" .. param.default })
-      row.add({ type = "label", caption = { "entity-name." .. param.default } })
+      row.add({ type = "label", caption = elem_caption("entity", param.default) })
     else
       muted(row.add({ type = "label", caption = { "lb.pm-bind-first" } }))
     end
   elseif kind == "number" then
-    local field = number_field(row, "lb-pm-number-default", param.default, 70, tags)
+    local field = number_field(row, "lb-pm-number-default", param.default, 80, tags)
     -- The parts that hold the value would not follow it.
     if sets > 0 then
       field.enabled = false
       field.tooltip = { "lb.pm-default-locked" }
     end
-    row.add({ type = "label", caption = { "lb.pm-min" } })
-    number_field(row, "lb-pm-min", param.min, 56, tags)
-    row.add({ type = "label", caption = { "lb.pm-max" } })
-    number_field(row, "lb-pm-max", param.max, 56, tags)
-    row.add({ type = "checkbox", name = "lb-pm-integer", caption = { "lb.pm-integer" }, state = param.integer == true, tags = tags })
   elseif kind == "boolean" then
     row.add({ type = "checkbox", name = "lb-pm-default-bool", caption = { "lb.pm-on" }, state = param.default == true, tags = tags })
   elseif kind == "choice" then
-    local field = row.add({ type = "textfield", name = "lb-pm-options", text = table.concat(param.options or {}, ", "), tags = tags,
-      tooltip = { "lb.pm-options-tip" } })
-    field.style.width = 200
     local dropdown = row.add({ type = "drop-down", name = "lb-pm-default-choice", items = #(param.options or {}) > 0 and param.options or { "" },
       selected_index = index_of(param.options or {}, param.default) or 1, tags = tags })
-    dropdown.style.width = 110
+    dropdown.style.width = 140
   elseif kind == "design" then
     local ids, names = design_choices(param.options, lab.open_for(player))
     local dropdown = row.add({ type = "drop-down", name = "lb-pm-default-design", items = #names > 0 and names or { "" },
       selected_index = index_of(ids, param.default) or 1, tags = { param = param.id, ids = ids } })
-    dropdown.style.width = 220
+    dropdown.style.width = 240
   end
-end
-
--- "Used by 3 parts" (and "2 designs inside").
-local function uses_caption(parts, inside)
-  if inside > 0 then
-    return { "lb.pm-uses-inside", parts, inside }
-  end
-  return { "lb.pm-uses", parts }
-end
-
-local function bind_row(card, player, param)
-  local kind = param.type
-  if kind == "design" then
-    muted(card.add({ type = "label", caption = { "lb.pm-design-hint" } }))
-    return
-  end
-  local tags = { param = param.id }
-  local sets, whens = lab.param_uses(player, param.id)
-  local row = row_in(card)
-  if kind == "boolean" or kind == "choice" then
-    row.add({ type = "label", caption = { "lb.pm-shown-when" } })
-    local state = ui_state(player)
-    local condition = state.cond[param.id]
-    if kind == "boolean" then
-      local dropdown = row.add({ type = "drop-down", name = "lb-pm-cond", items = { { "lb.pm-on" }, { "lb.pm-off" } },
-        selected_index = condition and condition.op == "falsy" and 2 or 1, tags = tags })
-      dropdown.style.width = 80
-    else
-      local dropdown = row.add({ type = "drop-down", name = "lb-pm-cond", items = #(param.options or {}) > 0 and param.options or { "" },
-        selected_index = condition and index_of(param.options or {}, condition.value) or 1, tags = tags })
-      dropdown.style.width = 120
-    end
-    row.add({ type = "empty-widget" }).style.horizontally_stretchable = true
-    row.add({ type = "label", caption = uses_caption(whens, lab.param_link_uses(player, param.id)) })
-  else
-    row.add({ type = "label", caption = uses_caption(sets, lab.param_link_uses(player, param.id)) })
-    row.add({ type = "empty-widget" }).style.horizontally_stretchable = true
-  end
-  row.add({ type = "button", name = "lb-pm-bind", caption = { "lb.pm-bind" }, tooltip = { "lb.pm-bind-tip" }, tags = tags })
-  if sets + whens > 0 then
-    row.add({ type = "button", name = "lb-pm-release", caption = { "lb.pm-release" }, tooltip = { "lb.pm-release-tip" }, tags = tags })
-  end
-end
-
-local function param_card(scroll, player, param)
-  local tags = { param = param.id }
-  local card = section(scroll)
-  local head = row_in(card)
-  local name = head.add({ type = "textfield", name = "lb-pm-name", text = param.name, tags = tags })
-  name.style.width = 150
-  local dropdown = head.add({ type = "drop-down", name = "lb-pm-type", items = type_items(), selected_index = index_of(TYPES, param.type) or 1,
-    tags = tags })
-  dropdown.style.width = 120
-  head.add({ type = "empty-widget" }).style.horizontally_stretchable = true
-  tool_button(head, "lb-pm-remove", "utility/trash", { "lb.pm-remove" }, tags)
-  default_row(card, player, param)
-  if param.type == "number" then
-    local formula = row_in(card)
-    formula.add({ type = "label", caption = { "lb.pm-formula" } })
-    local field = formula.add({ type = "textfield", name = "lb-pm-formula", text = param.formula or "", tags = tags,
-      tooltip = { "lb.pm-formula-tip" } })
-    field.style.width = 260
-    local state = formula.add({ type = "label", name = "lb-pm-formula-state" })
-    state.style.font_color = { r = 1, g = 0.5, b = 0.3 }
-  end
-  bind_row(card, player, param)
 end
 
 -- What each parameter is now, by name, for a formula to be tried against.
@@ -230,8 +188,8 @@ local function try_values(list)
   return values
 end
 
-local function show_formula_state(card, list, param)
-  local label = find_named(card, "lb-pm-formula-state")[1]
+local function show_formula_state(root, list, param)
+  local label = find_named(root, "lb-pm-formula-state")[1]
   if not label then
     return
   end
@@ -297,70 +255,6 @@ local function each_in_loop(player, fields, change)
   end
 end
 
-local function link_card(scroll, player, fields, count, list)
-  local child = library.read(fields.definition)
-  local card = section(scroll)
-  local ref_tags = { link = fields.ref.link, pending = fields.ref.pending }
-  local head = row_in(card)
-  head.add({ type = "label", caption = { "", child and child.name or "?", count > 1 and { "", "  ×", count } or "" }, style = "caption_label" })
-  -- Present only under a condition.
-  local entries = condition_entries(list)
-  if #entries > 0 then
-    local row = row_in(card)
-    row.add({ type = "label", caption = { "lb.pm-link-when" } })
-    local items, selected = { { "lb.pm-always" } }, 1
-    for index, entry in ipairs(entries) do
-      items[#items + 1] = entry.label
-      if same_condition(fields.data.when and fields.data.when[1], entry.condition) then
-        selected = index + 1
-      end
-    end
-    local dropdown = row.add({ type = "drop-down", name = "lb-pm-link-when", items = items, selected_index = selected, tags = ref_tags })
-    dropdown.style.width = 220
-  end
-  if fields.loop then
-    local ids, labels = param_choices(list, "number", { "lb.pm-count-fixed" })
-    if #ids > 1 then
-      local row = row_in(card)
-      row.add({ type = "label", caption = { "lb.pm-link-count" } })
-      local dropdown = row.add({ type = "drop-down", name = "lb-pm-link-count", items = labels,
-        selected_index = index_of(ids, count_param_of(fields) or false) or 1, tags = { link = ref_tags.link, pending = ref_tags.pending, ids = ids } })
-      dropdown.style.width = 160
-    end
-  end
-  do
-    local ids, labels = param_choices(list, "design", { "lb.pm-design-fixed" })
-    if #ids > 1 then
-      local row = row_in(card)
-      row.add({ type = "label", caption = { "lb.pm-link-design" } })
-      local dropdown = row.add({ type = "drop-down", name = "lb-pm-link-design", items = labels,
-        selected_index = index_of(ids, fields.data.design_param or false) or 1, tags = { link = ref_tags.link, pending = ref_tags.pending, ids = ids } })
-      dropdown.style.width = 160
-    end
-  end
-  -- What the design inside gets from this design's parameters.
-  for _, child_param in ipairs(child and child.params or {}) do
-    local ids, labels = { false }, { { "lb.pm-child-default" } }
-    for _, param in ipairs(list) do
-      if param.type == child_param.type and (param.type ~= "entity" or not child_param.entity_type or not param.entity_type
-          or param.entity_type == child_param.entity_type) then
-        ids[#ids + 1] = param.id
-        labels[#labels + 1] = param.name
-      end
-    end
-    if #ids > 1 or (fields.data.params and fields.data.params[child_param.id]) then
-      local row = row_in(card)
-      row.add({ type = "label", caption = { "", child_param.name, " ←" } })
-      local binding = fields.data.params and fields.data.params[child_param.id]
-      local dropdown = row.add({ type = "drop-down", name = "lb-pm-link-param", items = labels,
-        selected_index = index_of(ids, binding and binding.param or false) or 1,
-        tags = { link = ref_tags.link, pending = ref_tags.pending, ids = ids, child = child_param.id } })
-      dropdown.style.width = 160
-    end
-  end
-  return card
-end
-
 -- The links of the design being edited, one entry for each (a loop's copies are one), as { fields, count }.
 local function link_entries(player)
   local entries, seen = {}, {}
@@ -378,6 +272,321 @@ local function link_entries(player)
   return entries
 end
 
+-- The tags that name a link (or a loop) again after the window is drawn anew.
+local function link_tags(fields)
+  return { link = fields.ref.link, pending = fields.ref.pending, loop = fields.loop and fields.loop.id }
+end
+
+local function entry_matches(entry, detail)
+  local fields = entry.fields
+  if detail.loop then
+    return fields.loop ~= nil and fields.loop.id == detail.loop
+  end
+  return not fields.loop and ((detail.link and fields.ref.link == detail.link) or (detail.pending and fields.ref.pending == detail.pending))
+end
+
+-- A line under another: the list is one run of lines, not a frame in a frame.
+local function separator(parent)
+  local line = parent.add({ type = "line", direction = "horizontal" })
+  line.style.top_margin = 2
+  line.style.bottom_margin = 2
+end
+
+local function overview_param(scroll, player, param)
+  local row = row_in(scroll, 8)
+  local name = row.add({ type = "label", caption = param.name, style = "caption_label" })
+  name.style.width = 120
+  local kind = muted(row.add({ type = "label", caption = { "lb.ptype-" .. param.type } }))
+  kind.style.width = 72
+  local summary = row.add({ type = "label", caption = default_summary(param) })
+  summary.style.width = 190
+  summary.style.single_line = true
+  local sets, whens = lab.param_uses(player, param.id)
+  local uses = muted(row.add({ type = "label", caption = param.type == "design" and "" or uses_caption(sets + whens, lab.param_link_uses(player, param.id)) }))
+  uses.style.width = 150
+  uses.style.single_line = true
+  row.add({ type = "empty-widget" }).style.horizontally_stretchable = true
+  row.add({ type = "button", name = "lb-pm-edit", caption = { "lb.pm-edit-one" }, tooltip = { "lb.pm-edit-one-tip" }, tags = { param = param.id } })
+  tool_button(row, "lb-pm-remove", "utility/trash", { "lb.pm-remove" }, { param = param.id })
+end
+
+local function link_summary(entry)
+  local fields = entry.fields
+  local child = library.read(fields.definition)
+  local passed = 0
+  for _ in pairs(fields.data.params or {}) do
+    passed = passed + 1
+  end
+  local repeated = fields.loop and { "lb.pm-sum-repeated", entry.count, { "lb.dir-" .. fields.loop.direction } } or { "lb.pm-sum-single" }
+  local total = #(child and child.params or {})
+  if total > 0 then
+    return { "", repeated, "  ·  ", { "lb.pm-sum-passed", passed, total } }
+  end
+  return repeated
+end
+
+local function overview_link(scroll, player, entry)
+  local fields = entry.fields
+  local child = library.read(fields.definition)
+  local row = row_in(scroll, 8)
+  local name = row.add({ type = "label", caption = child and child.name or "?", style = "caption_label" })
+  name.style.width = 192
+  name.style.single_line = true
+  local summary = muted(row.add({ type = "label", caption = link_summary(entry) }))
+  summary.style.single_line = true
+  row.add({ type = "empty-widget" }).style.horizontally_stretchable = true
+  row.add({ type = "button", name = "lb-pm-link-edit", caption = { "lb.pm-edit-one" }, tooltip = { "lb.pm-link-edit-tip" }, tags = link_tags(fields) })
+end
+
+local function overview(scroll, player, list)
+  scroll.add({ type = "label", caption = { "lb.pm-parameters" }, style = "caption_label" })
+  if #list == 0 then
+    muted(scroll.add({ type = "label", caption = { "lb.pm-none" } }))
+  end
+  for index, param in ipairs(list) do
+    if index > 1 then
+      separator(scroll)
+    end
+    overview_param(scroll, player, param)
+  end
+  local entries = link_entries(player)
+  if #entries > 0 then
+    local heading = scroll.add({ type = "label", caption = { "lb.pm-inside" }, style = "caption_label" })
+    heading.style.top_margin = 12
+    for index, entry in ipairs(entries) do
+      if index > 1 then
+        separator(scroll)
+      end
+      overview_link(scroll, player, entry)
+    end
+  end
+end
+
+-- The title of a detail view, with the way back to the list.
+local function back_row(scroll, title)
+  local head = row_in(scroll, 10)
+  head.add({ type = "button", name = "lb-pm-back", caption = { "lb.pm-back" }, tooltip = { "lb.pm-back-tip" } })
+  head.add({ type = "label", caption = title, style = "caption_label" })
+  separator(scroll)
+end
+
+local function field_grid(parent)
+  local grid = parent.add({ type = "table", column_count = 2 })
+  grid.style.horizontal_spacing = 14
+  grid.style.vertical_spacing = 10
+  return grid
+end
+
+-- A labelled line of a detail view: returns the vertical flow beside the label that its controls go in.
+local function field(grid, caption, tooltip)
+  local label = grid.add({ type = "label", caption = caption, tooltip = tooltip, style = "caption_label" })
+  label.style.width = 120
+  label.style.top_margin = 4
+  local cell = grid.add({ type = "flow", direction = "vertical" })
+  cell.style.vertical_spacing = 4
+  return cell
+end
+
+-- Which buildings a building parameter may take: those picked here, or else every one of the same kind and size.
+local function allowed_cell(cell, param)
+  if not param.default then
+    muted(cell.add({ type = "label", caption = { "lb.pm-allowed-first" } }))
+    return
+  end
+  local candidates = library.entity_candidates(param, true)
+  local filters = #candidates > 0 and { { filter = "name", name = candidates } } or nil
+  local row = row_in(cell, 4)
+  local options = param.options or {}
+  for index, name in ipairs(options) do
+    -- (Each in a flow of its own: the buttons share a name, which is unique only within a parent.)
+    local button = row_in(row, 0).add({ type = "choose-elem-button", name = "lb-pm-allowed", elem_type = "entity",
+      tags = { param = param.id, index = index }, elem_filters = filters })
+    button.elem_value = name
+  end
+  local add = row_in(row, 0).add({ type = "choose-elem-button", name = "lb-pm-allowed", elem_type = "entity", tags = { param = param.id, index = #options + 1 },
+    elem_filters = filters, tooltip = { "lb.pm-allowed-add" } })
+  add.elem_value = nil
+  if #options > 0 then
+    row.add({ type = "button", name = "lb-pm-allowed-clear", caption = { "lb.pm-allowed-clear" }, tags = { param = param.id } })
+  end
+  muted(cell.add({ type = "label", caption = #options > 0 and { "lb.pm-allowed-some" } or { "lb.pm-allowed-all", #candidates } }))
+end
+
+-- Which parts follow a parameter, and how to change that.
+local function bound_cell(cell, player, param)
+  local tags = { param = param.id }
+  local kind = param.type
+  if kind == "design" then
+    muted(cell.add({ type = "label", caption = { "lb.pm-design-hint" } }))
+    return
+  end
+  local sets, whens = lab.param_uses(player, param.id)
+  if kind == "boolean" or kind == "choice" then
+    local row = row_in(cell)
+    row.add({ type = "label", caption = { "lb.pm-shown-when" } })
+    local condition = ui_state(player).cond[param.id]
+    if kind == "boolean" then
+      local dropdown = row.add({ type = "drop-down", name = "lb-pm-cond", items = { { "lb.pm-on" }, { "lb.pm-off" } },
+        selected_index = condition and condition.op == "falsy" and 2 or 1, tags = tags })
+      dropdown.style.width = 80
+    else
+      local dropdown = row.add({ type = "drop-down", name = "lb-pm-cond", items = #(param.options or {}) > 0 and param.options or { "" },
+        selected_index = condition and index_of(param.options or {}, condition.value) or 1, tags = tags })
+      dropdown.style.width = 120
+    end
+  end
+  local row = row_in(cell, 8)
+  row.add({ type = "label", caption = uses_caption(sets + whens, lab.param_link_uses(player, param.id)) })
+  row.add({ type = "button", name = "lb-pm-bind", caption = { "lb.pm-bind" }, tooltip = { "lb.pm-bind-tip" }, tags = tags })
+  if sets + whens > 0 then
+    row.add({ type = "button", name = "lb-pm-release", caption = { "lb.pm-release" }, tooltip = { "lb.pm-release-tip" }, tags = tags })
+  end
+  muted(cell.add({ type = "label", caption = { "lb.pm-bind-hint" } })).style.single_line = false
+end
+
+local function param_detail(scroll, player, param, list)
+  local tags = { param = param.id }
+  back_row(scroll, param.name)
+  local grid = field_grid(scroll)
+  local row = row_in(field(grid, { "lb.pm-f-name" }))
+  local name = row.add({ type = "textfield", name = "lb-pm-name", text = param.name, tags = tags })
+  name.style.width = 180
+  tool_button(row, "lb-pm-remove", "utility/trash", { "lb.pm-remove" }, tags)
+  local dropdown = row_in(field(grid, { "lb.pm-f-type" })).add({ type = "drop-down", name = "lb-pm-type", items = type_items(),
+    selected_index = index_of(TYPES, param.type) or 1, tags = tags })
+  dropdown.style.width = 140
+  default_controls(row_in(field(grid, { "lb.pm-default" })), player, param)
+  if param.type == "number" then
+    local range = row_in(field(grid, { "lb.pm-f-range" }), 6)
+    range.add({ type = "label", caption = { "lb.pm-min" } })
+    number_field(range, "lb-pm-min", param.min, 64, tags)
+    range.add({ type = "label", caption = { "lb.pm-max" } })
+    number_field(range, "lb-pm-max", param.max, 64, tags)
+    range.add({ type = "checkbox", name = "lb-pm-integer", caption = { "lb.pm-integer" }, state = param.integer == true, tags = tags })
+    local cell = field(grid, { "lb.pm-formula" }, { "lb.pm-formula-tip" })
+    local formula = cell.add({ type = "textfield", name = "lb-pm-formula", text = param.formula or "", tags = tags, tooltip = { "lb.pm-formula-tip" } })
+    formula.style.width = 300
+    cell.add({ type = "label", name = "lb-pm-formula-state" }).style.font_color = { r = 1, g = 0.5, b = 0.3 }
+  elseif param.type == "choice" then
+    local options = row_in(field(grid, { "lb.pm-f-options" })).add({ type = "textfield", name = "lb-pm-options",
+      text = table.concat(param.options or {}, ", "), tags = tags, tooltip = { "lb.pm-options-tip" } })
+    options.style.width = 300
+  elseif param.type == "entity" then
+    allowed_cell(field(grid, { "lb.pm-f-allowed" }, { "lb.pm-allowed-tip" }), param)
+  end
+  bound_cell(field(grid, { "lb.pm-f-parts" }), player, param)
+  show_formula_state(scroll, list, param)
+end
+
+-- What a design inside takes from this design's parameters (all of them, one line each).
+local function values_passed(scroll, player, fields, child, list)
+  local tags = link_tags(fields)
+  local grid = field_grid(scroll)
+  local any = false
+  for _, child_param in ipairs(child and child.params or {}) do
+    any = true
+    local ids, labels = { false }, { { "lb.pm-child-default" } }
+    for _, param in ipairs(list) do
+      if param.type == child_param.type and (param.type ~= "entity" or not child_param.entity_type or not param.entity_type
+          or param.entity_type == child_param.entity_type) then
+        ids[#ids + 1] = param.id
+        labels[#labels + 1] = param.name
+      end
+    end
+    local binding = fields.data.params and fields.data.params[child_param.id]
+    local cell = field(grid, { "", child_param.name, " ←" })
+    local row = row_in(cell, 6)
+    local dropdown = row.add({ type = "drop-down", name = "lb-pm-link-param", items = labels,
+      selected_index = index_of(ids, binding and binding.param or false) or 1,
+      tags = { link = tags.link, pending = tags.pending, ids = ids, child = child_param.id } })
+    dropdown.style.width = 180
+    if not binding and not (child_param.formula and child_param.formula ~= "") then
+      row.add({ type = "button", name = "lb-pm-forward", caption = { "lb.pm-forward" }, tooltip = { "lb.pm-forward-tip" },
+        tags = { link = tags.link, pending = tags.pending, child = child_param.id } })
+    end
+  end
+  if not any then
+    muted(scroll.add({ type = "label", caption = { "lb.pm-child-none" } }))
+  end
+  return any
+end
+
+local function link_detail(scroll, player, entry, list)
+  local fields = entry.fields
+  local child = library.read(fields.definition)
+  local tags = link_tags(fields)
+  back_row(scroll, { "", child and child.name or "?", entry.count > 1 and { "", "  ×", entry.count } or "" })
+  local grid = field_grid(scroll)
+  -- Repeating: always on offer.
+  local cell = field(grid, { "lb.pm-repeat" })
+  local row = row_in(cell, 8)
+  local loop = fields.loop
+  if loop then
+    row.add({ type = "label", caption = { "lb.pm-repeat-now", entry.count, { "lb.dir-" .. loop.direction }, loop.gap or 0 } })
+    row.add({ type = "button", name = "lb-pm-repeat", caption = { "lb.pm-repeat-change" },
+      tags = { link = tags.link, pending = tags.pending, direction = loop.direction } })
+    row.add({ type = "button", name = "lb-pm-unrepeat", caption = { "lb.pm-repeat-stop" }, tooltip = { "lb.pm-repeat-stop-tip" },
+      tags = { link = tags.link, pending = tags.pending, direction = loop.direction, gap = loop.gap } })
+    local ids, labels = param_choices(list, "number", { "lb.pm-count-fixed" })
+    if #ids > 1 then
+      local count_row = row_in(cell, 8)
+      count_row.add({ type = "label", caption = { "lb.pm-link-count" } })
+      local dropdown = count_row.add({ type = "drop-down", name = "lb-pm-link-count", items = labels,
+        selected_index = index_of(ids, count_param_of(fields) or false) or 1, tags = { link = tags.link, pending = tags.pending, ids = ids } })
+      dropdown.style.width = 160
+    end
+  else
+    local state = ui_state(player)
+    local labels = {}
+    for index, direction in ipairs(lab.REPEAT_DIRECTIONS) do
+      labels[index] = { "lb.dir-" .. direction }
+    end
+    local dropdown = row.add({ type = "drop-down", name = "lb-pm-repeat-dir", items = labels,
+      selected_index = state.repeat_dir or 1 })
+    dropdown.style.width = 90
+    row.add({ type = "button", name = "lb-pm-repeat", caption = { "lb.pm-repeat-make" }, tooltip = { "lb.pm-repeat-tip" },
+      tags = { link = tags.link, pending = tags.pending } })
+  end
+  -- Present only under a condition.
+  local entries = condition_entries(list)
+  if #entries > 0 then
+    local condition = row_in(field(grid, { "lb.pm-link-when" }))
+    local items, selected = { { "lb.pm-always" } }, 1
+    for index, candidate in ipairs(entries) do
+      items[#items + 1] = candidate.label
+      if same_condition(fields.data.when and fields.data.when[1], candidate.condition) then
+        selected = index + 1
+      end
+    end
+    local dropdown = condition.add({ type = "drop-down", name = "lb-pm-link-when", items = items, selected_index = selected,
+      tags = { link = tags.link, pending = tags.pending } })
+    dropdown.style.width = 240
+  end
+  -- Which design it is.
+  local ids, labels = param_choices(list, "design", { "lb.pm-design-fixed" })
+  if #ids > 1 then
+    local design = row_in(field(grid, { "lb.pm-link-design" }))
+    local dropdown = design.add({ type = "drop-down", name = "lb-pm-link-design", items = labels,
+      selected_index = index_of(ids, fields.data.design_param or false) or 1, tags = { link = tags.link, pending = tags.pending, ids = ids } })
+    dropdown.style.width = 180
+  end
+  -- Its own parameters, which take their values from this design's.
+  local heading = row_in(scroll, 10)
+  heading.style.top_margin = 12
+  heading.add({ type = "label", caption = { "lb.pm-passed" }, style = "caption_label" })
+  local params_of_child = child and child.params or {}
+  local waiting = false
+  for _, child_param in ipairs(params_of_child) do
+    local binding = fields.data.params and fields.data.params[child_param.id]
+    waiting = waiting or (not binding and not (child_param.formula and child_param.formula ~= ""))
+  end
+  if waiting then
+    heading.add({ type = "button", name = "lb-pm-forward-all", caption = { "lb.pm-forward-all" }, tooltip = { "lb.pm-forward-all-tip" },
+      tags = { link = tags.link, pending = tags.pending } })
+  end
+  values_passed(scroll, player, fields, child, list)
+end
+
 function gui.fill_params_editor(player)
   local frame = player.gui.screen[EDITOR]
   local scroll = frame and find_named(frame, "lb-pm-scroll")[1]
@@ -386,21 +595,29 @@ function gui.fill_params_editor(player)
   end
   scroll.clear()
   local list = lab.params(player)
-  local parameters = section(scroll, { "lb.pm-parameters" })
-  if #list == 0 then
-    muted(parameters.add({ type = "label", caption = { "lb.pm-none" } }))
-  end
-  for _, param in ipairs(list) do
-    param_card(parameters, player, param)
-    local card = parameters.children[#parameters.children]
-    show_formula_state(card, list, param)
-  end
-  local entries = link_entries(player)
-  if #entries > 0 and #list > 0 then
-    local inside = section(scroll, { "lb.pm-inside" })
-    for _, entry in ipairs(entries) do
-      link_card(inside, player, entry.fields, entry.count, list)
+  local state = lab.session_ui(player)
+  local detail = state.detail
+  local shown = false
+  if detail and detail.kind == "param" then
+    for _, param in ipairs(list) do
+      if param.id == detail.id then
+        param_detail(scroll, player, param, list)
+        lab.highlight_param(player, param.id)
+        shown = true
+      end
     end
+  elseif detail and detail.kind == "link" then
+    for _, entry in ipairs(link_entries(player)) do
+      if not shown and entry_matches(entry, detail) then
+        link_detail(scroll, player, entry, list)
+        shown = true
+      end
+    end
+  end
+  if not shown then
+    state.detail = nil
+    lab.clear_highlights(player)
+    overview(scroll, player, list)
   end
 end
 
@@ -430,7 +647,7 @@ function gui.open_params_editor(player)
   title_bar(frame, { "lb.pm-title" })
   open_window(player, frame)
   local inner = dialog_content(frame)
-  inner.style.minimal_width = 560
+  inner.style.minimal_width = 640
   local scroll = inner.add({ type = "scroll-pane", name = "lb-pm-scroll", horizontal_scroll_policy = "never" })
   scroll.style.maximal_height = math.floor(player.display_resolution.height / (player.display_scale or 1) * 0.6)
   scroll.style.minimal_height = 120
@@ -450,6 +667,43 @@ function gui.refresh_params_editor(player)
   gui.build_banner_params(player)
 end
 
+-- The window is shown at a parameter, or at a design inside (when `detail` is nil, at the list).
+function gui.show_params_detail(player, detail)
+  lab.session_ui(player).detail = detail
+  if not detail then
+    lab.clear_highlights(player)
+  end
+  gui.refresh_params_editor(player)
+end
+
+-- The player put the binding tool away: the window comes back at the parameter they were binding.
+function gui.check_binding_ended(player)
+  local armed = lab.armed_binding(player)
+  if not armed or armed.tick == game.tick then
+    return
+  end
+  local stack = player.cursor_stack
+  if stack and stack.valid_for_read and stack.name == lab.BIND_TOOL then
+    return
+  end
+  storage.lb.binding[player.index] = nil
+  if lab.open_for(player) then
+    lab.session_ui(player).detail = { kind = "param", id = armed.param }
+    gui.open_params_editor(player)
+  end
+end
+
+-- A repeat was set from the window: the list shows the new loop.
+function gui.params_after_repeat(player)
+  local state = lab.session_ui(player)
+  if state.detail and state.detail.kind == "link" then
+    state.detail = nil
+  end
+  if player.gui.screen[EDITOR] then
+    gui.fill_params_editor(player)
+  end
+end
+
 -- ---------------------------------------------------------------------------------------------------------------------
 -- The values window of a placement
 
@@ -461,8 +715,9 @@ local function value_control(row, param, value, tags, owner_id)
       elem_filters = kind == "recipe" and recipe_filters(param) or nil })
     button.elem_value = value
   elseif kind == "entity" then
+    local candidates = library.entity_candidates(param)
     local button = row.add({ type = "choose-elem-button", name = name, elem_type = "entity", entity = value, tags = tags,
-      elem_filters = param.entity_type and { { filter = "type", type = param.entity_type } } or nil })
+      elem_filters = #candidates > 0 and { { filter = "name", name = candidates } } or nil })
     button.elem_value = value
   elseif kind == "number" then
     local low, high = param.min, param.max
@@ -659,9 +914,9 @@ function gui.params_text(player, element)
     lab.update_param(player, param.id, name == "lb-pm-min" and "min" or "max", tonumber(element.text))
   elseif name == "lb-pm-formula" then
     lab.update_param(player, param.id, "formula", element.text)
-    local card = element.parent and element.parent.parent
-    if card then
-      show_formula_state(card, list, param)
+    local frame = player.gui.screen[EDITOR]
+    if frame then
+      show_formula_state(frame, list, param)
     end
   elseif name == "lb-pm-options" then
     lab.update_param(player, param.id, "options", element.text)
@@ -707,6 +962,35 @@ function gui.params_elem(player, element)
   local name = element.name
   if name == "lb-pp-value" then
     apply_value(player, element.tags.param, element.elem_value)
+    return true
+  end
+  if name == "lb-pm-allowed" then
+    local param = param_of(player, element)
+    if param then
+      local options = {}
+      for index, option in ipairs(param.options or {}) do
+        options[index] = option
+      end
+      local value = element.elem_value
+      if value == nil then
+        table.remove(options, element.tags.index)
+      else
+        options[element.tags.index] = value
+      end
+      -- Each building once; the building the parameter starts as is always one of them.
+      local seen, kept = {}, {}
+      for _, option in ipairs(options) do
+        if option and not seen[option] then
+          seen[option] = true
+          kept[#kept + 1] = option
+        end
+      end
+      if #kept > 0 and param.default and not seen[param.default] then
+        table.insert(kept, 1, param.default)
+      end
+      param.options = kept
+      gui.refresh_params_editor(player)
+    end
     return true
   end
   if name == "lb-pm-default" then
@@ -767,6 +1051,9 @@ function gui.params_selected(player, element)
     return true
   elseif name == "lb-pm-newtype" then
     ui_state(player).add_type = index
+    return true
+  elseif name == "lb-pm-repeat-dir" then
+    ui_state(player).repeat_dir = index
     return true
   end
   if name:sub(1, 6) ~= "lb-pm-" then
@@ -846,6 +1133,8 @@ function gui.params_selected(player, element)
       member.data.params = member.data.params or {}
       member.data.params[tags.child] = chosen and { param = chosen } or nil
     end)
+    -- (The button that passes the rest on shows only while some are not passed.)
+    gui.refresh_params_editor(player)
   end
   return true
 end
@@ -854,6 +1143,10 @@ function gui.params_click(player, element)
   local name, tags = element.name, element.tags or {}
   if name == "lb-pm-close" or name == "lb-pp-close" then
     finish_renames(player)
+    if name == "lb-pm-close" then
+      lab.clear_highlights(player)
+      lab.session_ui(player).detail = nil
+    end
     local frame = player.gui.screen[name == "lb-pm-close" and EDITOR or VALUES]
     if frame then
       frame.destroy()
@@ -865,10 +1158,65 @@ function gui.params_click(player, element)
   if name == "lb-pm-add" then
     local state = ui_state(player)
     local kind = TYPES[state.add_type or 1]
-    lab.add_param(player, kind, kind)
+    local param = lab.add_param(player, kind, kind)
+    -- A new parameter is set up at once.
+    lab.session_ui(player).detail = param and { kind = "param", id = param.id } or nil
     gui.refresh_params_editor(player)
   elseif name == "lb-pm-remove" then
     lab.remove_param(player, tags.param)
+    local detail = lab.session_ui(player).detail
+    if detail and detail.kind == "param" and detail.id == tags.param then
+      lab.session_ui(player).detail = nil
+    end
+    gui.refresh_params_editor(player)
+  elseif name == "lb-pm-edit" then
+    gui.show_params_detail(player, { kind = "param", id = tags.param })
+  elseif name == "lb-pm-link-edit" then
+    gui.show_params_detail(player, { kind = "link", loop = tags.loop, link = tags.link, pending = tags.pending })
+  elseif name == "lb-pm-back" then
+    finish_renames(player)
+    gui.show_params_detail(player, nil)
+  elseif name == "lb-pm-allowed-clear" then
+    local param = param_of(player, element)
+    if param then
+      param.options = nil
+      gui.refresh_params_editor(player)
+    end
+  elseif name == "lb-pm-repeat" then
+    local direction = tags.direction or lab.REPEAT_DIRECTIONS[ui_state(player).repeat_dir or 1]
+    gui.build_repeat(player, { link = tags.link, pending = tags.pending }, direction)
+  elseif name == "lb-pm-unrepeat" then
+    local fields = lab.link_fields(player, { link = tags.link, pending = tags.pending })
+    if fields then
+      each_in_loop(player, fields, function(member)
+        if member.ref.pending then
+          if member.loop then
+            member.loop.count_param = nil
+          end
+        else
+          member.data.count_param = nil
+        end
+      end)
+      lab.set_loop(player, { link = tags.link, pending = tags.pending }, tags.direction or "east", 1, tags.gap or 0)
+    end
+    gui.build_banner(player)
+    gui.params_after_repeat(player)
+  elseif name == "lb-pm-forward" or name == "lb-pm-forward-all" then
+    local fields = lab.link_fields(player, { link = tags.link, pending = tags.pending })
+    local child = fields and library.read(fields.definition)
+    if child then
+      for _, child_param in ipairs(child.params or {}) do
+        local bound = fields.data.params and fields.data.params[child_param.id]
+        if (name == "lb-pm-forward-all" or child_param.id == tags.child) and not bound
+            and not (child_param.formula and child_param.formula ~= "") then
+          local param = lab.forward_param(player, child_param)
+          each_in_loop(player, fields, function(member)
+            member.data.params = member.data.params or {}
+            member.data.params[child_param.id] = { param = param.id }
+          end)
+        end
+      end
+    end
     gui.refresh_params_editor(player)
   elseif name == "lb-pm-release" then
     lab.release_param(player, tags.param)

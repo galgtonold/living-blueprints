@@ -32,7 +32,12 @@ function tool.bind(player, area, release)
   elseif release then
     player.print({ "", { "lb.prefix" }, " ", { "lb.bind-released", done } })
   else
-    player.print({ "", { "lb.prefix" }, " ", { "lb.bind-done", done, skipped } })
+    local armed = lab.armed_binding(player)
+    local sets, whens = 0, 0
+    if armed then
+      sets, whens = lab.param_uses(player, armed.param)
+    end
+    player.print({ "", { "lb.prefix" }, " ", { "lb.bind-done", done, skipped, sets + whens } })
   end
   gui.refresh_params_editor(player)
 end

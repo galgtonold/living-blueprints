@@ -878,6 +878,28 @@ function api.gui_count(frame_name, element_name)
   return json({ window = frame ~= nil, count = frame and #find_named(frame, element_name) or 0 })
 end
 
+-- The buildings a building parameter offers, and how many frames mark the parts bound to what the window shows.
+function api.entity_choices(default, options)
+  local names = library.entity_candidates({ type = "entity", default = default, options = options })
+  return json({ names = names })
+end
+
+function api.lab_highlights()
+  local open = storage.lb.lab and storage.lb.lab.open and storage.lb.lab.open[1]
+  local count = 0
+  for _, object in ipairs(open and open.highlights or {}) do
+    if object.valid then
+      count = count + 1
+    end
+  end
+  return json({ count = count })
+end
+
+function api.clear_cursor()
+  game.players[1].clear_cursor()
+  return json({ ok = true })
+end
+
 function api.params_editor_open()
   gui.open_params_editor(game.players[1])
   return json({ window = game.players[1].gui.screen["lb-params"] ~= nil })

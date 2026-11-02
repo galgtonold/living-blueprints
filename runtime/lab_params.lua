@@ -35,6 +35,16 @@ local function open_of(player)
   return state_root().open[player.index]
 end
 
+-- What the parameters window shows for this edit (which parameter or design inside it is open): a new edit starts at the list.
+function lab.session_ui(player)
+  local open = open_of(player)
+  if not open then
+    return {}
+  end
+  open.ui = open.ui or {}
+  return open.ui
+end
+
 -- The parameters being edited, as a list (a copy is not made: they are changed in place).
 function lab.params(player)
   local open = open_of(player)
@@ -353,6 +363,23 @@ function lab.apply_renames(player)
   lab.apply_renames_to(open_of(player))
 end
 
+-- A parameter of a design inside, made available here: the one of the same name and kind that is already here, or else a new
+-- one with the same settings. Returns it.
+function lab.forward_param(player, child_param)
+  for _, param in ipairs(lab.params(player)) do
+    if param.name == child_param.name and param.type == child_param.type
+        and (param.type ~= "entity" or not child_param.entity_type or not param.entity_type
+          or param.entity_type == child_param.entity_type) then
+      return param
+    end
+  end
+  local param = lab.add_param(player, child_param.type, child_param.name)
+  for _, key in ipairs({ "default", "min", "max", "integer", "entity_type", "options", "categories" }) do
+    param[key] = copy(child_param[key])
+  end
+  return param
+end
+
 -- Takes a parameter out, and every use of it.
 function lab.remove_param(player, id)
   local open = open_of(player)
@@ -491,7 +518,7 @@ function lab.arm_binding(player, id, condition)
     return false
   end
   storage.lb.binding = storage.lb.binding or {}
-  storage.lb.binding[player.index] = { param = id, condition = condition }
+  storage.lb.binding[player.index] = { param = id, condition = condition, tick = game.tick }
   if player.cursor_stack and player.valid then
     player.clear_cursor()
     if player.cursor_stack then
@@ -587,6 +614,7 @@ function lab.bind_area(player, area, release)
   end
   lab.refresh_categories(player)
   lab.refresh_markers(player)
+  lab.highlight_param(player, param.id)
   return done, skipped
 end
 
@@ -613,6 +641,48 @@ local function names_of(open, bound)
     end
   end
   return list
+end
+
+-- A frame around each part bound to a parameter, for as long as the parameter is being looked at.
+function lab.clear_highlights(player)
+  local open = open_of(player)
+  for _, object in ipairs(open and open.highlights or {}) do
+    if object.valid then
+      object.destroy()
+    end
+  end
+  if open then
+    open.highlights = {}
+  end
+end
+
+function lab.highlight_param(player, id)
+  lab.clear_highlights(player)
+  local open = open_of(player)
+  if not open then
+    return 0
+  end
+  local count = 0
+  for _, bound in pairs(open.bound or {}) do
+    local entity = bound.entity
+    local used = false
+    for _, set in ipairs(bound.sets or {}) do
+      used = used or set.param == id
+    end
+    for _, condition in ipairs(bound.when or {}) do
+      used = used or condition.param == id
+    end
+    if used and entity.valid then
+      local box, position = entity.selection_box, entity.position
+      open.highlights[#open.highlights + 1] = rendering.draw_rectangle({
+        color = { r = 1, g = 0.85, b = 0.1 }, width = 3, filled = false, surface = entity.surface, players = { player },
+        left_top = { entity = entity, offset = { box.left_top.x - position.x, box.left_top.y - position.y } },
+        right_bottom = { entity = entity, offset = { box.right_bottom.x - position.x, box.right_bottom.y - position.y } },
+      })
+      count = count + 1
+    end
+  end
+  return count
 end
 
 -- A small label over each bound part says which parameters it follows.

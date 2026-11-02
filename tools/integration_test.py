@@ -7,6 +7,7 @@ the user's own Factorio sessions are never touched.
 Usage: python tools/integration_test.py
 """
 import json
+import os
 import pathlib
 import shutil
 import subprocess
@@ -19,14 +20,19 @@ from rcon import Rcon  # noqa: E402
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 ITEST = ROOT / ".itest"
 MODS = ITEST / "mods"
+# The sample game (tools/demo_game.py) runs in the main instance. The test runner sets LB_INSTANCE=t and gets an instance of its
+# own: other config and data folders, other ports, other pid and save files, so a game being played is never touched.
+INSTANCE = os.environ.get("LB_INSTANCE", "")
+SUFFIX = "-" + INSTANCE if INSTANCE else ""
 FACTORIO = pathlib.Path(r"C:\Program Files (x86)\Steam\steamapps\common\Factorio\bin\x64\factorio.exe")
-CONFIG = ITEST / "config.ini"
-SAVE = ITEST / "itest.zip"
-PID_FILE = ITEST / "server.pid"
-RCON_PORT = 27015
-SERVER_SETTINGS = ITEST / "server-settings.json"
+CONFIG = ITEST / f"config{SUFFIX}.ini"
+SAVE = ITEST / f"itest{SUFFIX}.zip"
+PID_FILE = ITEST / f"server{SUFFIX}.pid"
+RCON_PORT = 27015 + (1 if INSTANCE else 0)
+GAME_PORT = 34197 + (1 if INSTANCE else 0)
+SERVER_SETTINGS = ITEST / f"server-settings{SUFFIX}.json"
 RCON_PASSWORD = "itest"
-MAP_GEN = ITEST / "map-gen-settings.json"
+MAP_GEN = ITEST / f"map-gen-settings{SUFFIX}.json"
 NO_RESOURCE = {"frequency": 1, "size": 0, "richness": 1}
 FLAT_MAP_GEN = {
     "width": 0, "height": 0, "starting_area": 1, "peaceful_mode": True,
@@ -40,6 +46,24 @@ FLAT_MAP_GEN = {
     "starting_points": [{"x": 0, "y": 0}],
     "seed": 1,
 }
+
+
+def instance_config(name: str, data_folder: str) -> pathlib.Path:
+    """The config file of this instance's `name` ("config" or "config-client"): the main instance's, with its own data folder.
+    Made when missing. The client's login is copied into the instance's folder (it stays on this machine)."""
+    main = ITEST / f"{name}.ini"
+    path = ITEST / f"{name}{SUFFIX}.ini"
+    if not INSTANCE:
+        return main
+    folder = ITEST / f"{data_folder}{SUFFIX}"
+    folder.mkdir(parents=True, exist_ok=True)
+    text = main.read_text(encoding="utf-8").replace(str(ITEST / data_folder), str(folder))
+    if not path.exists() or path.read_text(encoding="utf-8") != text:
+        path.write_text(text, encoding="utf-8")
+    login = ITEST / data_folder / "player-data.json"
+    if login.exists() and not (folder / "player-data.json").exists():
+        shutil.copyfile(login, folder / "player-data.json")
+    return path
 
 
 def lua_value(value):
@@ -64,6 +88,7 @@ def lua_value(value):
 
 def start_server(from_save=None) -> Rcon:
     """Starts the test server on a fresh flat map, or on a copy of a saved world (from_save)."""
+    instance_config("config", "data")
     if PID_FILE.exists():
         stop_server()
     if SAVE.exists():
@@ -87,8 +112,8 @@ def start_server(from_save=None) -> Rcon:
         str(FACTORIO), "--config", str(CONFIG), "--start-server", str(SAVE),
         "--server-settings", str(SERVER_SETTINGS),
         "--mod-directory", str(MODS), "--rcon-port", str(RCON_PORT),
-        "--rcon-password", RCON_PASSWORD, "--port", "34197",
-    ], stdout=open(ITEST / "server.out", "w"), stderr=subprocess.STDOUT)  # the server's own log, for a crash
+        "--rcon-password", RCON_PASSWORD, "--port", str(GAME_PORT),
+    ], stdout=open(ITEST / f"server{SUFFIX}.out", "w"), stderr=subprocess.STDOUT)  # the server's own log, for a crash
     PID_FILE.write_text(str(process.pid))
     for _ in range(60):
         try:
