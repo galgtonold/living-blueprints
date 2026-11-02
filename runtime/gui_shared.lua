@@ -89,7 +89,7 @@ local function delete_blocker(id, definitions)
       end
     end
   end
-  for _, instance in ipairs(instances.sorted()) do
+  for _, instance in pairs(instances.all()) do
     for _, value in pairs(instance.params or {}) do
       if value == id then
         return "msg-delete-used"

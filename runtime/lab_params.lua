@@ -311,16 +311,46 @@ function lab.release_param(player, id)
   end
 end
 
--- The formulas that used a parameter's old name follow its new one.
-function lab.rename_in_formulas(player, old, new)
-  if old == new then
-    return
-  end
-  for _, other in ipairs(lab.params(player)) do
-    if other.formula then
-      other.formula = other.formula:gsub("%f[%w_]" .. old:gsub("%p", "%%%0") .. "%f[^%w_]", new)
+-- A parameter renamed while its name is being typed: the formulas follow when the typing is done (a word half typed must not
+-- be written into them). The old name is kept in the session until then.
+function lab.note_rename(player, id, old)
+  local open = open_of(player)
+  if open and open.meta then
+    open.meta.renaming = open.meta.renaming or {}
+    if open.meta.renaming[id] == nil then
+      open.meta.renaming[id] = old
     end
   end
+end
+
+-- Carries every pending rename into the formulas in one pass (so two parameters that swap names do not undo each other).
+function lab.apply_renames_to(open)
+  local pending = open and open.meta and open.meta.renaming
+  if not pending then
+    return
+  end
+  open.meta.renaming = nil
+  local map = {}
+  for _, param in ipairs(open.meta.params or {}) do
+    local old = pending[param.id]
+    if old and old ~= param.name then
+      map[old] = param.name
+    end
+  end
+  if next(map) == nil then
+    return
+  end
+  for _, param in ipairs(open.meta.params or {}) do
+    if param.formula then
+      param.formula = param.formula:gsub("%f[%w_][%a_][%w_]*", function(word)
+        return map[word]
+      end)
+    end
+  end
+end
+
+function lab.apply_renames(player)
+  lab.apply_renames_to(open_of(player))
 end
 
 -- Takes a parameter out, and every use of it.

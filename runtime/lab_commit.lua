@@ -141,6 +141,7 @@ function lab.commit(player, force_overlaps)
   end
   definition.elements = elements
   -- The parameters, which parts use them, and what the child designs get from them.
+  lab.apply_renames_to(open)
   local edited_params = open.meta and open.meta.params or definition.params or {}
   local bindings, released = lab.collect_bindings(open, parts, kept_ids, edited_params)
   definition.bindings = next(bindings) ~= nil and bindings or nil

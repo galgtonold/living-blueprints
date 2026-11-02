@@ -164,7 +164,7 @@ function params.evaluate(text, vars)
         if token.value == "if" then
           local branch = (args[1] and args[1] ~= 0) and 2 or 3
           if failures[branch] then
-            error(failures[branch])
+            error(failures[branch], 0)
           end
           return args[branch]
         end

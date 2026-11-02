@@ -244,6 +244,22 @@ def run_editor(game):
     armed = game.call("armed_binding")
     t.check("Bind arms the binding tool and puts it in the hand, closing the window",
             armed["armed"] and armed["tool"] == "lb-bind-tool" and not game.call("gui_count", "lb-params", "lb-pm-name")["window"], armed)
+    # Two parameters that swap names while the typing is not confirmed: saving carries both into the formulas.
+    first = game.call("lab_param_add", "number", "numa")
+    second = game.call("lab_param_add", "number", "numb")
+    third = game.call("lab_param_add", "number", "numc")
+    game.call("lab_param_update", third["id"], "formula", "numa + numb")
+    game.call("params_editor_open")
+    count = game.call("gui_count", "lb-params", "lb-pm-name")["count"]
+    game.call("gui_act", "lb-params", "lb-pm-name", "text", "numx", count - 2)
+    game.call("gui_act", "lb-params", "lb-pm-name", "text", "numa", count - 1)
+    committed = game.call("lab_commit_player")
+    game.call("lab_open_player", "pedit")
+    formulas = {p["id"]: p.get("formula") for p in game.call("lab_params_state")["params"]}
+    t.check("a rename that was not confirmed still reaches the formulas when the design is saved, swaps included",
+            formulas[third["id"]] == "numx + numa", formulas)
+    for gone in (first, second, third):
+        game.call("lab_param_remove", gone["id"])
     game.call("gui_click", "lb-discard")
     game.call("gui_click", "lb-do-discard")
 

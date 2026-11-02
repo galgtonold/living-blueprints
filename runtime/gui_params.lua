@@ -589,20 +589,9 @@ end
 
 -- The formulas follow the parameters that were renamed while the window was open.
 local function finish_renames(player)
-  local state = ui_state(player)
-  for id, old in pairs(state.renaming or {}) do
-    local param = (function()
-      for _, candidate in ipairs(lab.open_for(player) and lab.params(player) or {}) do
-        if candidate.id == id then
-          return candidate
-        end
-      end
-    end)()
-    if param then
-      lab.rename_in_formulas(player, old, param.name)
-    end
+  if lab.open_for(player) then
+    lab.apply_renames(player)
   end
-  state.renaming = nil
 end
 
 gui.finish_params_renames = finish_renames
@@ -628,9 +617,7 @@ function gui.params_text(player, element)
     end
     if element.text ~= "" then
       -- The formulas follow the name when the typing is done (a word half typed must not be written into them).
-      local state = ui_state(player)
-      state.renaming = state.renaming or {}
-      state.renaming[param.id] = state.renaming[param.id] or param.name
+      lab.note_rename(player, param.id, param.name)
       lab.update_param(player, param.id, "name", wanted, true)
     end
   elseif name == "lb-pm-number-default" then
@@ -866,6 +853,7 @@ function gui.params_click(player, element)
       condition = param.type == "boolean" and { op = "truthy" } or { op = "==", value = (param.options or {})[1] }
     end
     lab.arm_binding(player, param.id, condition)
+    finish_renames(player)
     local frame = player.gui.screen[EDITOR]
     if frame then
       frame.destroy()
