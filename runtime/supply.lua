@@ -161,9 +161,21 @@ local function dig_area(entity)
   return { { x - radius, y - radius }, { x + radius, y + radius } }
 end
 
--- The resource under a mining drill, or nil.
+-- The tiles under a building, as tile numbers: left, top, and one past right and bottom.
+local function footprint(entity)
+  local box = entity.prototype.collision_box
+  local x, y = entity.position.x, entity.position.y
+  return math.floor(x + box.left_top.x + 0.05), math.floor(y + box.left_top.y + 0.05),
+    math.ceil(x + box.right_bottom.x - 0.05), math.ceil(y + box.right_bottom.y - 0.05)
+end
+
+-- The resource under a mining drill (under the drill itself first, then in the ground it digs), or nil.
 function supply.drill_resource(entity)
-  local found = entity.surface.find_entities_filtered({ type = "resource", area = dig_area(entity) })
+  local left, top, right, bottom = footprint(entity)
+  local found = entity.surface.find_entities_filtered({ type = "resource", area = { { left, top }, { right, bottom } } })
+  if not found[1] then
+    found = entity.surface.find_entities_filtered({ type = "resource", area = dig_area(entity) })
+  end
   return found[1] and found[1].name or nil
 end
 
@@ -185,8 +197,19 @@ function supply.default_resource(entity)
   return nil
 end
 
--- Lays `name` under a mining drill (the ground it digs in gets nothing else), or clears the ground when nil. Returns
--- false and the reason when the drill cannot work this resource.
+-- Whether another mining drill stands over `position`.
+local function under_other_drill(surface, position, entity)
+  for _, other in pairs(surface.find_entities_filtered({ type = "mining-drill", position = position })) do
+    if other ~= entity then
+      return true
+    end
+  end
+  return false
+end
+
+-- Puts `name` under a mining drill: on the tiles under the drill itself only, which is where nobody sees it, and clears
+-- other ground in the area it digs (except what lies under another drill). Returns false and the reason when the drill
+-- cannot work this resource. What was laid here is remembered, to go again with the drill (see supply.drill_removed).
 function supply.set_drill_resource(entity, name)
   local surface = entity.surface
   local area = dig_area(entity)
@@ -194,35 +217,72 @@ function supply.set_drill_resource(entity, name)
   if resource and not (entity.prototype.resource_categories or {})[resource.resource_category] then
     return false, "category"
   end
-  -- What already is the chosen resource stays as it is; the rest of the ground in the area goes.
-  local kept = {}
+  local stored = settings()[entity.unit_number] or {}
+  local before = stored.laid or {}
+  local laid, present = {}, {}
+  local left, top, right, bottom = footprint(entity)
+  local function inside(x, y)
+    return x >= left and x < right and y >= top and y < bottom
+  end
   for _, old in pairs(surface.find_entities_filtered({ type = "resource", area = area })) do
-    if old.name == name then
-      kept[math.floor(old.position.x) .. ":" .. math.floor(old.position.y)] = true
+    local x, y = math.floor(old.position.x), math.floor(old.position.y)
+    local key = x .. ":" .. y
+    if old.name == name or (not inside(x, y) and under_other_drill(surface, old.position, entity)) then
+      present[key] = old.name == name
+      if old.name == name and before[key] then
+        laid[key] = true
+      end
     else
       old.destroy()
     end
   end
   if resource then
     if resource.infinite_resource or resource.resource_category == "basic-fluid" then
-      if next(kept) == nil then
+      local here = surface.find_entities_filtered({ type = "resource", name = name, position = entity.position, radius = 0.5 })
+      if #here == 0 then
         surface.create_entity({ name = name, position = entity.position, amount = SPRING, raise_built = false })
+        laid.spring = true
+      elseif before.spring then
+        laid.spring = true
       end
     else
-      local left, top = math.floor(area[1][1]), math.floor(area[1][2])
-      local right, bottom = math.ceil(area[2][1]), math.ceil(area[2][2])
       for x = left, right - 1 do
         for y = top, bottom - 1 do
-          if not kept[x .. ":" .. y] then
+          local key = x .. ":" .. y
+          if not present[key] then
             surface.create_entity({ name = name, position = { x = x + 0.5, y = y + 0.5 }, amount = RICH, raise_built = false })
+            laid[key] = true
           end
         end
       end
     end
   end
-  settings()[entity.unit_number] = { drill = true }
+  settings()[entity.unit_number] = { drill = true, laid = laid }
   supply.wake_drills(surface, area)
   return true
+end
+
+-- A drill that goes takes with it the ground that was laid for it.
+function supply.drill_removed(entity)
+  local stored = entity and entity.valid and entity.type == "mining-drill" and settings()[entity.unit_number]
+  if not stored then
+    return
+  end
+  settings()[entity.unit_number] = nil
+  for key in pairs(stored.laid or {}) do
+    local position = entity.position
+    if key == "spring" then
+      for _, old in pairs(entity.surface.find_entities_filtered({ type = "resource", position = position, radius = 0.5 })) do
+        old.destroy()
+      end
+    else
+      local x, y = string.match(key, "^(-?%d+):(-?%d+)$")
+      for _, old in pairs(entity.surface.find_entities_filtered({ type = "resource", position = { tonumber(x) + 0.5, tonumber(y) + 0.5 }, radius = 0.4 })) do
+        old.destroy()
+      end
+    end
+  end
+  supply.wake_drills(entity.surface, dig_area(entity))
 end
 
 -- A drill looks for its ore when it is built or moved, not when ore appears or goes under it: moving it to where it stands

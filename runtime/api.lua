@@ -868,6 +868,19 @@ function api.settings_paste(surface_name, x1, y1, x2, y2)
   return json({ resource = supply.drill_resource(destination) or false, fluid = supply.pump_fluid(destination) or false })
 end
 
+-- Removes the drill at (x, y) as the removal events do, and says how much ore lay around it before and after.
+function api.drill_remove(surface_name, x, y)
+  local surface = game.surfaces[surface_name]
+  local function ore()
+    return #surface.find_entities_filtered({ type = "resource", area = { { x - 5, y - 5 }, { x + 5, y + 5 } } })
+  end
+  local drill = surface.find_entities_filtered({ type = "mining-drill", position = { x, y }, radius = 0.6 })[1]
+  local before = ore()
+  supply.drill_removed(drill)
+  drill.destroy()
+  return json({ before = before, after = ore() })
+end
+
 -- Builds a part as the sync does, on bare ground: a drill without ore or a pump away from water must not be refused.
 function api.build_bare(name, x, y)
   local surface = game.surfaces.nauvis

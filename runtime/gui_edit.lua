@@ -150,7 +150,6 @@ function gui.build_merge(player, instance_id)
       local result = grid.add({ type = "switch", name = "lb-merge-pick-" .. element_id, switch_state = choice == "master" and "left" or "right",
         left_label_caption = { "lb.merge-pick-design" }, right_label_caption = { "lb.merge-pick-mine" },
         allow_none_state = false, tags = { element = element_id } })
-      result.enabled = not blocked
       if blocked then
         result.tooltip = { "lb.use-design-blocked-tip" }
       end
@@ -174,15 +173,11 @@ local function resolve_all(player, instance_id, choice)
   for _, item in ipairs(items) do
     if item.element_id then
       total = total + 1
-      if choice == "master" and item.code == "blocked" then
-        failure = failure or { "lb.msg-blocked", item.blocker or { "lb.a-part" } }
+      local result = commands.resolve_element(instance_id, item.element_id, choice)
+      if result.ok then
+        done = done + 1
       else
-        local result = commands.resolve_element(instance_id, item.element_id, choice)
-        if result.ok then
-          done = done + 1
-        else
-          failure = failure or { "lb." .. (result.key or "msg-could-not-build"), result.blocker or result.detail or "" }
-        end
+        failure = failure or { "lb." .. (result.key or "msg-could-not-build"), result.blocker or result.detail or "" }
       end
     end
   end

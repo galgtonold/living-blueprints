@@ -150,6 +150,20 @@ function lab.open(player, definition_id)
     end
   end
 
+  -- Drills and pumps of the design that the game did not build (it builds none without ore or water under it) stand
+  -- there as well, started like those placed by hand.
+  for _, element_state in pairs(ok_contents and contents or {}) do
+    local prototype = prototypes.entity[element_state.name]
+    if prototype and (prototype.type == "mining-drill" or prototype.type == "offshore-pump") then
+      local position = { x = origin.x + element_state.position.x, y = origin.y + element_state.position.y }
+      if #lab_surface.find_entities_filtered({ name = element_state.name, position = position, radius = 0.6 }) == 0 then
+        local made = lab_surface.create_entity({ name = element_state.name, position = position,
+          direction = element_state.direction or 0, force = player.force, raise_built = false })
+        shared.supply.register(made)
+      end
+    end
+  end
+
   -- The editing area is shown with the lab tiles only; the orange box marks the design.
   local fill
   local outline_edge, outline_key = draw_outline(lab_surface, player, content_box(lab_surface, origin))

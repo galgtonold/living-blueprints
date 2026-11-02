@@ -77,17 +77,17 @@ def main() -> int:
         state = game.call("gui_overlay", True)
         t.check("overlay checkbox turns the map boxes on", state["overlay"] is True, state)
 
-        game.call("gui_click", "lb-use-master", {"instance": 1, "element": "e_gui", "choice": "master"})
-        t.check("'Use master' is refused while the pole blocks it",
-                instance_conflicts(game) == 1, game.call("instance", 1))
-        t.check("the conflict stays on the frame after a refused master",
-                game.call("gui_state")["resolve_buttons"] == 2)
-
-        game.call("destroy_at", "small-electric-pole", CONFLICT_POS[0], CONFLICT_POS[1])
+        # The pole that blocks the design's part is ordered removed, and the part follows once it is gone.
         state = game.call("gui_click", "lb-use-master", {"instance": 1, "element": "e_gui", "choice": "master"})
-        t.check("'Use master' succeeds once the pole is gone", instance_conflicts(game) == 0,
-                game.call("instance", 1))
-        t.check("frame no longer shows that conflict", state["resolve_buttons"] == 0, state)
+        marked = game.run("local n = 0 for _, e in pairs(game.surfaces.nauvis.find_entities_filtered{name='small-electric-pole', position={%s, %s}, radius=0.5}) do "
+                          "if e.to_be_deconstructed() then n = n + 1 end end rcon.print(n)" % CONFLICT_POS).strip()
+        t.check("'Use master' orders the blocking pole removed", marked == "1", marked)
+        t.check("the conflict is settled", instance_conflicts(game) == 0, game.call("instance", 1))
+        game.call("destroy_at", "small-electric-pole", CONFLICT_POS[0], CONFLICT_POS[1])
+        def built():
+            return game.run("rcon.print(#game.surfaces.nauvis.find_entities_filtered{name='inserter', position={%s, %s}, radius=0.5} + #game.surfaces.nauvis.find_entities_filtered{ghost_name='inserter', position={%s, %s}, radius=0.5})" % (CONFLICT_POS + CONFLICT_POS)).strip() == "1"
+        t.wait_until(built, 15)
+        t.check("the design's part is placed once the pole is gone", built())
 
         # A second, independent conflict, resolved with "Keep local".
         game.call("place", "small-electric-pole", SECOND_POS[0], SECOND_POS[1], 0)

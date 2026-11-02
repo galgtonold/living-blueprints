@@ -253,12 +253,13 @@ function lab.pre_build(event, remember_only)
     end
     local place = item and item.place_result
     if place then
-      -- A pump is built facing the other way from how the hand shows it.
+      -- Where the game builds the part itself (ore under the drill, a shore for the pump) it does so, with the way it
+      -- turns the part to fit; only the rest is built here.
       local direction = event.direction or 0
-      if place.type == "offshore-pump" then
-        direction = (direction + 8) % 16
+      local ok, natively = pcall(player.can_build_from_cursor, { position = event.position, direction = direction })
+      if not (ok and natively) then
+        made[#made + 1] = direct_build(player, place.name, event.position, direction)
       end
-      made[#made + 1] = direct_build(player, place.name, event.position, direction)
     end
     -- Ground is laid wherever it is wanted: the game's own rules about what a tile may be laid over are skipped.
     local ground = item and item.place_as_tile_result

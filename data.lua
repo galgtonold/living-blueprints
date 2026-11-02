@@ -220,14 +220,6 @@ data:extend({
   },
   {
     type = "custom-input",
-    name = "lb-reverse-rotate-pipe",
-    key_sequence = "",
-    linked_game_control = "reverse-rotate",
-    consuming = "none",
-    action = "lua",
-  },
-  {
-    type = "custom-input",
     name = "lb-rotate-pipe",
     key_sequence = "",
     linked_game_control = "rotate",

@@ -108,7 +108,7 @@ local function on_merge_all_master(player, element, tags, name)
     local instance = instances.get(session.instance)
     for _, item in ipairs(instance and instance.conflicts or {}) do
       if item.element_id then
-        session.choices[item.element_id] = (tags.choice == "master" and item.code ~= "blocked") and "master" or "local"
+        session.choices[item.element_id] = tags.choice == "master" and "master" or "local"
       end
     end
     gui.build_merge(player, session.instance)

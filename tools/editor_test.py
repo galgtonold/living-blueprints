@@ -291,6 +291,10 @@ def main() -> int:
         t.check("setting one drill leaves its neighbours digging", "none" not in targets().split(","), targets())
         pasted = game.call("settings_paste", "linked-blueprints-lab", rx - 27.5, ry + 16.5, rx - 21.5, ry + 16.5)
         t.check("pasted settings carry the resource to another drill", pasted.get("resource") == "copper-ore", pasted)
+        # The ore laid for a drill lies under the drill only and goes with it.
+        game.call("ground_part_place", "linked-blueprints-lab", "electric-mining-drill", rx - 40.5, ry + 16.5, None)
+        gone = game.call("drill_remove", "linked-blueprints-lab", rx - 40.5, ry + 16.5)
+        t.check("a drill has ore under itself only (3x3) and takes it along when it goes", gone.get("before") == 9 and gone.get("after") == 0, gone)
         # The infinity pipe joins front and back only, and is turned like a pipe with an orientation.
         turned = game.call("pipe_turn", "linked-blueprints-lab", rx - 9.5, ry + 8.5)
         t.check("the infinity pipe joins only front and back: turned, it runs east to west",
@@ -397,6 +401,20 @@ def main() -> int:
                           "position={x=%s, y=%s}, radius=0.5}[1] rcon.print(tostring(p and p.get_wire_connector(defines.wire_connector_id.pole_copper, true).connection_count or -1))"
                           % (origin["x"] + 104.5, origin["y"] + 100.5)).strip()
         t.check("a pole built by hand in the editing area is joined to the pole next to it", joined == "1", joined)
+        game.call("gui_click", "lb-discard")
+        game.call("gui_click", "lb-do-discard")
+
+        # A mining drill and a pump saved with the design stand there again when it is opened.
+        game.call("lab_open_player", parent)
+        origin = game.call("lab_origin", parent)
+        game.call("ground_part_place", "linked-blueprints-lab", "electric-mining-drill", origin["x"] + 122.5, origin["y"] + 130.5, None)
+        game.call("ground_part_place", "linked-blueprints-lab", "offshore-pump", origin["x"] + 128.5, origin["y"] + 130.5, None)
+        game.call("lab_commit_player")
+        game.call("lab_open_player", parent)
+        origin = game.call("lab_origin", parent)
+        count = game.run("local s = game.surfaces['linked-blueprints-lab'] rcon.print(#s.find_entities_filtered{name='electric-mining-drill', position={x=%s, y=%s}, radius=0.6} .. ',' .. #s.find_entities_filtered{name='offshore-pump', position={x=%s, y=%s}, radius=0.6})"
+                         % (origin["x"] + 122.5, origin["y"] + 130.5, origin["x"] + 128.5, origin["y"] + 130.5)).strip()
+        t.check("a drill and a pump of the design are there again when it is opened", count == "1,1", count)
         game.call("gui_click", "lb-discard")
         game.call("gui_click", "lb-do-discard")
 

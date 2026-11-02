@@ -207,26 +207,21 @@ local function resolve_core(instance, element_id, choice)
       left_top = { x = master.position.x - 2, y = master.position.y - 2 },
       right_bottom = { x = master.position.x + 2, y = master.position.y + 2 },
     }
-    -- Anything else on the footprint must be moved or removed by the player first;
-    -- the mod does not delete a player's entity to make room.
-    local blockers = {}
-    for _, entry in ipairs(world.capture(surface, force, area)) do
-      -- The player's version of this part (the same, or fast-replaceable with it) is replaced;
-      -- anything else on the footprint blocks the build.
+    -- Anything else on the footprint is in the way: it is ordered removed (a plan of it just goes), and the design's
+    -- version is built once the way is clear. The player's own version of this part is removed the same way (so its items
+    -- come back).
+    local old = {}
+    local entries = {}
+    for _, entry in ipairs(world.capture(surface, force, area, true)) do
+      entries[#entries + 1] = entry
+    end
+    for _, entry in ipairs(world.scan_ghosts(surface, force, area)) do
+      entries[#entries + 1] = entry
+    end
+    for _, entry in ipairs(entries) do
       local is_own_version = same_point(entry.state.position, master.position)
         and same_part(entry.state.name, master.name)
-      if not is_own_version and world.overlaps(master, entry.state) then
-        blockers[#blockers + 1] = entry.state.name
-      end
-    end
-    if #blockers > 0 then
-      return { ok = false, key = "msg-blocked", blocker = blockers[1] }
-    end
-    -- The player's own version of this element is deconstructed (so its items come back),
-    -- and the master version is built once it is gone, exactly as a sync does.
-    local old = {}
-    for _, entry in ipairs(world.capture(surface, force, area, true)) do
-      if same_point(entry.state.position, master.position) and same_part(entry.state.name, master.name) then
+      if is_own_version or world.overlaps(master, entry.state) then
         old[#old + 1] = entry.world
       end
     end

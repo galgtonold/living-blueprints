@@ -57,9 +57,16 @@ function gui.open_drill_panel(player, entity)
     return
   end
   local frame = player.gui.relative.add({ type = "frame", name = DRILL_PANEL, direction = "vertical",
-    caption = { "lb.drill-resource" }, anchor = { gui = defines.relative_gui_type.mining_drill_gui,
+    caption = { "lb.drill-title" }, anchor = { gui = defines.relative_gui_type.mining_drill_gui,
       position = defines.relative_gui_position.right } })
-  local deep = frame.add({ type = "frame", style = "slot_button_deep_frame" })
+  -- As the game's own side panels (the circuit connection): a gray subheader with what it is about, then the setting.
+  local inner = frame.add({ type = "frame", style = "inside_shallow_frame", direction = "vertical" })
+  local header = inner.add({ type = "frame", style = "subheader_frame" })
+  header.style.horizontally_stretchable = true
+  header.add({ type = "label", style = "subheader_caption_label", caption = { "lb.drill-resource" } })
+  local body = inner.add({ type = "flow", direction = "vertical" })
+  body.style.padding = 12
+  local deep = body.add({ type = "frame", style = "slot_button_deep_frame" })
   deep.add({ type = "choose-elem-button", name = "lb-drill-resource", style = "slot_button", elem_type = "entity",
     entity = supply.drill_resource(entity), elem_filters = { { filter = "type", type = "resource" } },
     tooltip = { "lb.drill-hint" } })

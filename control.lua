@@ -243,8 +243,6 @@ script.on_event(defines.events.on_selected_entity_changed, function(event)
   end
 end)
 
-local held_name
-
 -- A click with a mining drill or a shoreline pump in the hand: built here, since the game refuses to build one without
 -- ore or water under it and sends no build at all.
 script.on_event("lb-quick-build", function(event)
@@ -259,10 +257,8 @@ script.on_event("lb-quick-build", function(event)
   if not lab.holds_ground_part(player) then
     return
   end
-  local turn = storage.lb.hand_turn and storage.lb.hand_turn[event.player_index]
-  turn = turn and turn.name == held_name(player) and turn.by or 0
-  local made = lab.pre_build({ player_index = event.player_index, position = event.cursor_position, direction = turn,
-    tick = event.tick })
+  local made = lab.pre_build({ player_index = event.player_index, position = event.cursor_position,
+    direction = event.cursor_direction or 0, tick = event.tick })
   for _, entity in ipairs(made) do
     adopt.note({ player_index = event.player_index, entity = entity, tick = event.tick })
     mark_changed(entity)
@@ -270,45 +266,8 @@ script.on_event("lb-quick-build", function(event)
 end)
 
 -- R over an infinity pipe turns it: the pipe joins front and back only, so it is north to south or east to west.
-function held_name(player)
-  local stack = player.cursor_stack
-  if stack and stack.valid_for_read then
-    return stack.name
-  end
-  local ok, ghost = pcall(function() return player.cursor_ghost end)
-  local named = ok and ghost and ghost.name
-  return type(named) == "string" and named or (named and named.name)
-end
-
--- A drill or a pump in the hand is turned by R as any building is; the game cannot tell us how far, so it is counted
--- here, per kind of part in the hand. Returns whether one is in the hand.
-local function turn_part_in_hand(player, by)
-  if not (lab.open_for(player) and lab.holds_ground_part(player)) then
-    return false
-  end
-  local name = held_name(player)
-  storage.lb.hand_turn = storage.lb.hand_turn or {}
-  local turn = storage.lb.hand_turn[player.index]
-  if not (turn and turn.name == name) then
-    turn = { name = name, by = 0 }
-  end
-  turn.by = (turn.by + by) % 16
-  storage.lb.hand_turn[player.index] = turn
-  return true
-end
-
-script.on_event("lb-reverse-rotate-pipe", function(event)
-  local player = game.get_player(event.player_index)
-  if player and player.valid then
-    turn_part_in_hand(player, 12)
-  end
-end)
-
 script.on_event("lb-rotate-pipe", function(event)
   local player = game.get_player(event.player_index)
-  if player and player.valid and turn_part_in_hand(player, 4) then
-    return
-  end
   local selected = player and player.valid and player.selected
   if not (selected and selected.valid and supply.is_pipe(selected.name)) then
     return
@@ -741,6 +700,7 @@ end)
 for _, removed in ipairs({ defines.events.on_player_mined_entity, defines.events.on_robot_mined_entity,
     defines.events.on_entity_died, defines.events.script_raised_destroy }) do
   script.on_event(removed, function(event)
+    supply.drill_removed(event.entity)
     mark_changed(event.entity)
   end)
 end

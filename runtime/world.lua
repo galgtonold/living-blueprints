@@ -241,6 +241,19 @@ local function ensure_chunk(surface, position)
   end
 end
 
+-- True while a building that overlaps the part is marked for removal and has not gone yet (a part is not built over it).
+function world.removal_pending(surface, force, element_state)
+  local hx, hy = world.half_extents(element_state)
+  local x, y = element_state.position.x, element_state.position.y
+  for _, marked in pairs(surface.find_entities_filtered({ area = { { x - hx + 0.05, y - hy + 0.05 }, { x + hx - 0.05, y + hy - 0.05 } },
+      to_be_deconstructed = true, force = force })) do
+    if marked.valid and marked.type ~= "entity-ghost" then
+      return true
+    end
+  end
+  return false
+end
+
 -- True while an entity of this part still stands on its spot, including one marked for removal.
 -- Captures leave marked entities out, so this is what keeps a replacement from being built on top.
 function world.occupied(surface, element_state)

@@ -275,7 +275,6 @@ function gui.build_merge_part(player, instance_id, element_id)
       switch_state = session.choices[item.element_id] == "master" and "left" or "right",
       left_label_caption = { "lb.merge-pick-design" }, right_label_caption = { "lb.merge-pick-mine" },
       allow_none_state = false, tags = { element = item.element_id } })
-    pick.enabled = not blocked
     if blocked then
       pick.tooltip = { "lb.use-design-blocked-tip" }
     end

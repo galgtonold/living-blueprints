@@ -270,7 +270,8 @@ function sync.instance(instance_id, definitions)
       world.apply_settings(surface, force, instance.definition, element_id, wanted)
     elseif not wanted then
       instance.pending[element_id] = nil
-    elseif not locals[element_id] and not world.occupied(surface, master[element_id]) then
+    elseif not locals[element_id] and not world.occupied(surface, master[element_id])
+        and not world.removal_pending(surface, force, master[element_id]) then
       -- The replacement is a ghost to build, like any other new part.
       local built, reason = build(element_id, master[element_id])
       instance.pending[element_id] = nil

@@ -213,8 +213,8 @@ end
 -- Every button in a conflict entry and its placement actions has this width, so they form a grid.
 local CONFLICT_BUTTON_WIDTH = 130
 
--- One conflict: the affected part by name, why, and the two decisions. "Use design" cannot
--- place a part while something blocks it, so it is disabled then, with the reason on hover.
+-- One conflict: the affected part by name, why, and the two decisions. Where something blocks the part, "Use design"
+-- orders it removed and places the part once it is gone.
 local function decision_row(card, instance, item)
   local base = instance.base[item.element_id]
   local blocked = item.code == "blocked"
@@ -256,14 +256,7 @@ local function decision_row(card, instance, item)
     tooltip = { blocked and "lb.use-design-blocked-tip" or "lb.use-design-tip" },
     tags = { instance = instance.id, element = item.element_id, choice = "master" },
   })
-  use.enabled = not blocked
   use.style.minimal_width = CONFLICT_BUTTON_WIDTH
-  if blocked then
-    local note = use_column.add({ type = "label", caption = { "lb.use-design-blocked-note" } })
-    note.style.single_line = false
-    note.style.maximal_width = CONFLICT_BUTTON_WIDTH
-    note.style.font_color = { r = 0.7, g = 0.7, b = 0.7 }
-  end
 end
 
 -- The window opens from the shortcut bar. An older version put a button in the top left; it is removed.

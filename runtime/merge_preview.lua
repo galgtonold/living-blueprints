@@ -51,9 +51,35 @@ local function copy_ground(scratch, source, center, shift)
   end
   if #tiles > 0 then
     pcall(scratch.set_tiles, tiles, true)
-    -- What grows on a chunk when it is made is not part of the picture.
+  end
+  -- What grows on a chunk when it is made is not part of the picture; what the world has there is.
+  local area = { { left, top }, { left + 2 * REACH, top + 2 * REACH } }
+  pcall(function()
+    scratch.destroy_decoratives({ area = { { left + shift.x, top + shift.y }, { left + shift.x + 2 * REACH, top + shift.y + 2 * REACH } } })
+    local decoratives = {}
+    for _, found in pairs(source.find_decoratives_filtered({ area = area })) do
+      decoratives[#decoratives + 1] = { name = found.decorative.name, amount = found.amount,
+        position = { x = found.position.x + shift.x, y = found.position.y + shift.y } }
+    end
+    if #decoratives > 0 then
+      scratch.create_decoratives({ check_collision = false, decoratives = decoratives })
+    end
+  end)
+end
+
+-- Trees, rocks, cliffs and ore of the world, which help to tell where one is. Laid after the buildings, so that where a
+-- building stands there is no room for them.
+local function copy_objects(scratch, source, center, shift)
+  local left, top = math.floor(center.x - REACH), math.floor(center.y - REACH)
+  local area = { { left, top }, { left + 2 * REACH, top + 2 * REACH } }
+  for _, found in pairs(source.find_entities_filtered({ area = area, type = { "tree", "simple-entity", "cliff", "resource", "fish" } })) do
     pcall(function()
-      scratch.destroy_decoratives({ area = { { left + shift.x, top + shift.y }, { left + shift.x + 2 * REACH, top + shift.y + 2 * REACH } } })
+      local made = scratch.create_entity({ name = found.name, position = { x = found.position.x + shift.x, y = found.position.y + shift.y },
+        direction = found.direction, amount = found.type == "resource" and found.amount or nil,
+        cliff_orientation = found.type == "cliff" and found.cliff_orientation or nil, raise_built = false })
+      if made then
+        made.destructible = false
+      end
     end)
   end
 end
@@ -100,6 +126,9 @@ function preview.draw(player, view, states, center, source)
         end
       end
     end)
+  end
+  if source then
+    copy_objects(scratch, source, center, shift)
   end
   return scratch, { x = center.x + shift.x, y = center.y + shift.y }
 end
