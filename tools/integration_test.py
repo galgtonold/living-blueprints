@@ -54,7 +54,10 @@ def lua_value(value):
     if isinstance(value, (list, tuple)):
         return "{" + ",".join(lua_value(item) for item in value) + "}"
     if isinstance(value, dict):
-        items = ",".join(f"{key}={lua_value(item)}" for key, item in value.items())
+        def lua_key(key):
+            text = str(key)
+            return text if text.isidentifier() else f"[{json.dumps(text)}]"
+        items = ",".join(f"{lua_key(key)}={lua_value(item)}" for key, item in value.items())
         return "{" + items + "}"
     raise TypeError(type(value))
 

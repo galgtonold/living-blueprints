@@ -20,7 +20,23 @@ local library = {}
 -- another, are of the same kind of part).
 params.known = function(kind, name, param)
   if kind == "recipe" then
-    return prototypes.recipe[name] ~= nil
+    local recipe = prototypes.recipe[name]
+    if not recipe then
+      return false
+    end
+    -- Only a recipe the machines bound to the parameter can make.
+    if param.categories then
+      -- (A recipe lists the kinds of machine it can be made in.)
+      for _, category in ipairs(param.categories) do
+        for _, made_in in ipairs(recipe.categories or {}) do
+          if made_in == category then
+            return true
+          end
+        end
+      end
+      return false
+    end
+    return true
   elseif kind == "item" then
     return prototypes.item[name] ~= nil
   elseif kind == "fluid" then

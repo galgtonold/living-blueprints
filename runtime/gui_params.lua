@@ -13,6 +13,18 @@ local EDITOR = "lb-params"
 local VALUES = "lb-pp"
 local TYPES = params.TYPES
 
+-- The recipes a recipe parameter offers: those of the kinds the machines bound to it make (all when nothing is known).
+local function recipe_filters(param)
+  if not (param.categories and #param.categories > 0) then
+    return nil
+  end
+  local filters = {}
+  for _, category in ipairs(param.categories) do
+    filters[#filters + 1] = { filter = "category", category = category }
+  end
+  return filters
+end
+
 local function ui_state(player)
   storage.lb.params_ui = storage.lb.params_ui or {}
   storage.lb.params_ui[player.index] = storage.lb.params_ui[player.index] or { cond = {} }
@@ -99,7 +111,8 @@ local function default_row(card, player, param)
   local sets = lab.param_uses(player, param.id)
   row.add({ type = "label", caption = { "lb.pm-default" } })
   if kind == "recipe" or kind == "item" or kind == "fluid" or kind == "quality" then
-    local button = row.add({ type = "choose-elem-button", name = "lb-pm-default", elem_type = kind, tags = tags })
+    local button = row.add({ type = "choose-elem-button", name = "lb-pm-default", elem_type = kind, tags = tags,
+      elem_filters = kind == "recipe" and recipe_filters(param) or nil })
     button.elem_value = param.default
     -- The parts that hold the value would not follow it, except for the recipes, which are put on the machines.
     if sets > 0 and kind ~= "recipe" then
@@ -436,7 +449,8 @@ local function value_control(row, param, value, tags, owner_id)
   local kind = param.type
   local name = "lb-pp-value"
   if kind == "recipe" or kind == "item" or kind == "fluid" or kind == "quality" then
-    local button = row.add({ type = "choose-elem-button", name = name, elem_type = kind, tags = tags })
+    local button = row.add({ type = "choose-elem-button", name = name, elem_type = kind, tags = tags,
+      elem_filters = kind == "recipe" and recipe_filters(param) or nil })
     button.elem_value = value
   elseif kind == "entity" then
     local button = row.add({ type = "choose-elem-button", name = name, elem_type = "entity", entity = value, tags = tags,

@@ -39,9 +39,59 @@ def build_sample(game: t.Game) -> None:
         game.call("give", "gear-cell")
         game.call("place_from_cursor", anchor_x, anchor_y, 0)
         time.sleep(3)
+    parametric_sample(game)
     for command in showroom_commands():
         game.run(command)
     game.run("game.players[1].teleport({x=24, y=20})")
+
+
+def parametric_sample(game: t.Game) -> None:
+    """A design with parameters: a machine whose recipe and belt tier are chosen, an optional pole, and a row of furnaces
+    (their kind and their number chosen too), placed once with its defaults."""
+    game.call("clear_area", 0, 38, 60, 60)
+    game.call("place", "stone-furnace", 12.0, 44.0, 0)
+    game.call("capture", "furnace-cell", 11, 43, 13, 45)
+    furnace = game.call("definition", "furnace-cell")["elements"][0]["id"]
+    game.call("clear_area", 0, 38, 60, 60)
+    game.call("params_define", "furnace-cell", {
+        "params": [{"id": "q1", "name": "furnace", "type": "entity", "default": "stone-furnace", "entity_type": "furnace"}],
+        "bindings": {furnace: {"sets": [{"path": "name", "param": "q1"}]}},
+    })
+    game.call("place", "assembling-machine-2", 4.5, 44.5, 0, "iron-gear-wheel")
+    game.call("place", "inserter", 6.5, 44.5, 4)
+    game.call("place", "transport-belt", 7.5, 44.5, 4)
+    game.call("capture", "param-cell", 0, 40, 10, 50)
+    game.call("clear_area", 0, 38, 60, 60)
+    elements = {e["name"]: e["id"] for e in game.call("definition", "param-cell")["elements"]}
+    game.call("edit_definition", "param-cell", {"op": "add", "element_id": "pole", "name": "small-electric-pole",
+                                                "x": 7.5, "y": 42.5, "direction": 0, "settings": {}})
+    links = []
+    for x in (11.0, 15.0, 19.0):
+        links.append(game.call("link", "param-cell", "furnace-cell", x, 4.0, 0)["link"])
+    patches = {}
+    for index, link in enumerate(links):
+        patches[link] = {"params": {"q1": {"param": "p5"}},
+                         "loop": {"id": "loopS", "index": index, "count": 3, "direction": "east", "gap": 2,
+                                  "step": {"x": 4, "y": 0}, "count_param": "p4"}}
+    game.call("params_define", "param-cell", {
+        "params": [
+            {"id": "p1", "name": "recipe", "type": "recipe", "default": "iron-gear-wheel"},
+            {"id": "p2", "name": "belt", "type": "entity", "default": "transport-belt", "entity_type": "transport-belt"},
+            {"id": "p3", "name": "pole", "type": "boolean", "default": False},
+            {"id": "p4", "name": "furnaces", "type": "number", "default": 3, "min": 1, "max": 8, "integer": True},
+            {"id": "p5", "name": "furnace", "type": "entity", "default": "stone-furnace", "entity_type": "furnace"},
+        ],
+        "bindings": {
+            elements["assembling-machine-2"]: {"sets": [{"path": "settings.recipe", "param": "p1"}]},
+            elements["transport-belt"]: {"sets": [{"path": "name", "param": "p2"}]},
+            "pole": {"when": [{"param": "p3", "op": "truthy"}]},
+        },
+        "links": patches,
+    })
+    game.run("local p = game.players[1] p.cursor_stack.clear() p.get_main_inventory().clear()")
+    game.call("give", "param-cell")
+    game.call("place_from_cursor", 24.0, 46.0, 0)
+    time.sleep(3)
 
 
 SHOWROOM = (80, 0)  # top left of the showroom, east of the two copies
@@ -128,7 +178,7 @@ STAMP = FIXTURES / "sample.stamp"
 
 def build_stamp() -> str:
     """Identifies the code that builds the world, so a changed sample is not loaded from an old save."""
-    return hashlib.sha256((inspect.getsource(build_sample) + inspect.getsource(showroom_commands) + repr(COPIES)).encode()).hexdigest()
+    return hashlib.sha256((inspect.getsource(build_sample) + inspect.getsource(parametric_sample) + inspect.getsource(showroom_commands) + repr(COPIES)).encode()).hexdigest()
 
 
 def save_sample(game: t.Game) -> None:

@@ -438,6 +438,27 @@ function lab.bind_area(player, area, release)
               entry_bound.sets[#entry_bound.sets + 1] = { path = path, param = param.id }
             end
           end
+          -- The recipes a recipe parameter offers are those every machine bound to it can make.
+          if param.type == "recipe" and entity.prototype.crafting_categories then
+            local categories = {}
+            for category in pairs(entity.prototype.crafting_categories) do
+              categories[#categories + 1] = category
+            end
+            table.sort(categories)
+            if not param.categories then
+              param.categories = categories
+            else
+              local common = {}
+              for _, category in ipairs(param.categories) do
+                for _, candidate in ipairs(categories) do
+                  if candidate == category then
+                    common[#common + 1] = category
+                  end
+                end
+              end
+              param.categories = common
+            end
+          end
           -- A machine with another recipe than the parameter's gets the parameter's, so what is shown is what is made.
           if param.type == "recipe" and entity.set_recipe and entry.state.settings.recipe ~= param.default and param.default then
             pcall(entity.set_recipe, param.default)

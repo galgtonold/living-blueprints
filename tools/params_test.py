@@ -171,6 +171,8 @@ def run_editor(game):
             [p for p in state["params"] if p["id"] == recipe["id"]][0]["default"] == "iron-gear-wheel", state)
     t.check("the belt parameter takes the belt's kind as its default",
             [p for p in state["params"] if p["id"] == belt["id"]][0]["default"] == "transport-belt", state)
+    t.check("a recipe parameter offers the recipes of the machines bound to it",
+            "crafting" in ([p for p in state["params"] if p["id"] == recipe["id"]][0].get("categories") or []), state["params"])
     t.check("binding belts sets the kind of building the parameter swaps",
             [p for p in state["params"] if p["id"] == belt["id"]][0].get("entity_type") == "transport-belt", state["params"])
     scratch = game.call("lab_param_add", "number", "scratch")
@@ -179,7 +181,8 @@ def run_editor(game):
     t.check("the id of a removed parameter is not given to a new one", again_id != scratch["id"], [scratch, again_id])
     game.call("lab_param_remove", again_id)
     t.check("five parts are bound, and that counts as a change", state["bound"] == 5 and state["changes"], state)
-    t.check("the design is saved", "error" not in game.call("lab_commit_player"), None)
+    committed = game.call("lab_commit_player")
+    t.check("the design is saved", "error" not in committed and not committed.get("problems"), committed)
 
     saved = game.call("definition", "pedit")
     t.check("the saved design has the parts", len(saved["elements"]) == 5, saved)
@@ -198,6 +201,14 @@ def run_editor(game):
     game.call("lab_open_player", "pedit")
     final = game.call("lab_params_state")
     t.check("saving again keeps the bindings of the parts that still hold their value", final["bound"] >= 5, final)
+    # A recipe no bound machine can make is not taken (this one is made in a recycler).
+    game.call("track", "pedit", 590.5, 4.5, 0)
+    made = [i["id"] for i in game.call("instances") if i["definition"] == "pedit"][-1]
+    game.call("params_set", made, {recipe["id"]: "blueprint-recycling"})
+    t.check("a recipe the machines cannot make is refused",
+            game.call("params_state", made)["values"][recipe["id"]] == "iron-gear-wheel")
+    game.call("params_set", made, {recipe["id"]: "copper-cable"})
+    t.check("one they can make is taken", game.call("params_state", made)["values"][recipe["id"]] == "copper-cable")
     # The parameters editor window.
     game.call("lab_open_player", "pedit")
     t.check("the editor window opens", game.call("params_editor_open")["window"] is True)
