@@ -749,6 +749,33 @@ function api.picker_open(keep)
   return json({ chooser = found })
 end
 
+-- The picker used, closed and opened again: it is the same window, shown fresh (first group, no search).
+function api.picker_reuse()
+  local player = game.players[1]
+  gui.open_picker(player)
+  local frame = player.gui.screen["lb-picker"]
+  local index = frame.index
+  local bar = find_named(frame, "lb-picker-groups")[1]
+  local second
+  for _, button in pairs(bar.children) do
+    if button.enabled and button.tags.group and not button.toggled then
+      second = button.tags.group
+      break
+    end
+  end
+  gui.picker_group(player, second)
+  gui.picker_changed(player, { text = "a" })
+  gui.close_picker(player)
+  local hidden = not frame.visible
+  gui.open_picker(player)
+  local again = player.gui.screen["lb-picker"]
+  local first = find_named(again, "lb-picker-groups")[1].children[1]
+  local result = json({ same = again.index == index, hidden = hidden, visible = again.visible, first = first.toggled,
+    text = storage.lb.picker[player.index].text })
+  again.destroy()
+  return result
+end
+
 -- The totals of the production tab, as numbers per second.
 function api.production()
   local totals = production.totals()

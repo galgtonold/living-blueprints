@@ -566,6 +566,7 @@ shared.search_box = search_box
 shared.open_search = open_search
 shared.toggle_search = toggle_search
 shared.escape_search = escape_search
+shared.cancel_search = cancel_search
 shared.title_bar = title_bar
 shared.dialog_content = dialog_content
 shared.dialog_footer = dialog_footer

@@ -13,12 +13,12 @@ local folders, FOLDER = require("runtime.folders"), shared.FOLDER
 -- beneath it; a merge window also ends its session.
 local function close_window(player, window)
   local was_top = storage.lb.top and storage.lb.top[player.index] == window
+  if window == shared.MERGE_PART then
+    gui.merge_part_close(player)
+  end
   destroy(player, window)
   if window == MERGE and storage.lb.merge then
     storage.lb.merge[player.index] = nil
-  end
-  if window == shared.MERGE_PART then
-    gui.merge_part_close(player)
   end
   if was_top then
     storage.lb.top[player.index] = nil
@@ -723,7 +723,7 @@ end }
 
 PREFIX_HANDLERS[#PREFIX_HANDLERS + 1] = { "lb-picker-item-", function(player, element, tags, name)
     ghost_in_hand(player, tags.item)
-    destroy(player, PICKER)
+    gui.close_picker(player)
     if lab.open_for(player) and player.gui.screen[BANNER] then
       player.opened = player.gui.screen[BANNER]
     end

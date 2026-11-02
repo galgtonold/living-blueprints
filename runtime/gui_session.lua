@@ -6,7 +6,7 @@ local PICKER, FRAME = shared.PICKER, shared.FRAME
 function gui.focus_search(player)
   for _, entry in ipairs({ { PICKER, "lb-picker-search" }, { FRAME, "lb-design-search" } }) do
     local frame = player.gui.screen[entry[1]]
-    if frame and shared.find_named(frame, entry[2])[1] then
+    if frame and frame.visible and shared.find_named(frame, entry[2])[1] then
       shared.open_search(frame, entry[2])
       return
     end

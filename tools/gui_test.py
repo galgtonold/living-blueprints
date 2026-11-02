@@ -123,6 +123,13 @@ def main() -> int:
         t.check("next goes to the other conflict", second.get("window") and second.get("first") != first.get("first"), [first, second])
         game.call("gui_click", "lb-merge-part-prev")
         t.check("previous comes back", game.call("merge_part_state").get("first") == first.get("first"))
+        # Where the window was put stays when it opens again; alt mode shows while it is open and goes back after.
+        game.run("local p = game.players[1] p.game_view_settings.show_entity_info = false p.gui.screen['lb-merge-part'].location = {x = 321, y = 111}")
+        game.call("gui_click", "lb-merge-part-cancel")
+        t.check("closing the visual merge puts alt mode back", game.run("rcon.print(tostring(game.players[1].game_view_settings.show_entity_info))").strip() == "false")
+        game.call("merge_part_click", 1, False)
+        placed = game.run("local f = game.players[1].gui.screen['lb-merge-part'] rcon.print(f.location.x .. ',' .. f.location.y .. ',' .. tostring(game.players[1].game_view_settings.show_entity_info))").strip()
+        t.check("the visual merge opens where it was, with alt mode on", placed == "321,111,true", placed)
         game.call("gui_click", "lb-merge-part-cancel")
         t.check("cancelling closes the visual merge",
                 game.run("rcon.print(game.players[1].gui.screen['lb-merge-part'] and 1 or 0)").strip() == "0")

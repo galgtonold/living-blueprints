@@ -109,6 +109,9 @@ def main() -> int:
         game.call("picker_open")
         found = game.call("picker_open")
         t.check("the picker lists the items of a group", found.get("chooser") is True, found)
+        reused = game.call("picker_reuse")
+        t.check("the picker is built once and shown fresh when it opens again",
+                reused.get("same") and reused.get("hidden") and reused.get("visible") and reused.get("first") and reused.get("text") == "", reused)
 
         # ---- a design made from the selected parts
         before = game.call("links", parent)["links"]

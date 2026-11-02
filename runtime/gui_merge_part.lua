@@ -227,8 +227,16 @@ function gui.build_merge_part(player, instance_id, element_id)
     end
     storage.lb.merge_part[player.index] = session
   end
-  local location = old and old.location
+  -- Where the window stood stays when it opens again for the next conflict.
+  storage.lb.merge_part_location = storage.lb.merge_part_location or {}
+  local location = old and old.location or storage.lb.merge_part_location[player.index]
   destroy(player, PART)
+  -- The pictures show what the buildings do (alt mode), for as long as the window is open.
+  storage.lb.merge_part_alt = storage.lb.merge_part_alt or {}
+  if storage.lb.merge_part_alt[player.index] == nil then
+    storage.lb.merge_part_alt[player.index] = player.game_view_settings.show_entity_info
+  end
+  player.game_view_settings.show_entity_info = true
   local frame = player.gui.screen.add({ type = "frame", name = PART, direction = "vertical" })
   frame.auto_center = false
   local resolution, scale = player.display_resolution, player.display_scale or 1
@@ -299,6 +307,16 @@ function gui.merge_part_pick(player, element_id, choice)
 end
 
 function gui.merge_part_close(player)
+  local frame = player.gui.screen[PART]
+  if frame then
+    storage.lb.merge_part_location = storage.lb.merge_part_location or {}
+    storage.lb.merge_part_location[player.index] = frame.location
+  end
+  local alt = storage.lb.merge_part_alt
+  if alt and alt[player.index] ~= nil then
+    player.game_view_settings.show_entity_info = alt[player.index]
+    alt[player.index] = nil
+  end
   destroy(player, PART)
   if storage.lb.merge_part then
     storage.lb.merge_part[player.index] = nil

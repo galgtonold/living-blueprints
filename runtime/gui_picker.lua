@@ -213,11 +213,44 @@ local function fill_picker(player, frame)
   local visible = state.visible_rows or 8
   body.vertical_scroll_policy = "auto"
   body.style.width = PICKER_COLUMNS * 40 + (rows > visible and 12 or 0)
+  -- What the window shows now: with no search and the first group it is as a fresh window shows it.
+  state.pristine = (state.text or "") == "" and state.group == nil
+  state.parts = #parts.subgroups[1].items
+end
+
+-- The picker is built once and then only hidden and shown, as building it takes a moment: when it opens again it is
+-- put back as a fresh one (no search, the first group), and filled again only where that differs from what it shows.
+function gui.close_picker(player)
+  local frame = player.gui.screen[PICKER]
+  if frame and frame.valid then
+    frame.visible = false
+  end
 end
 
 function gui.open_picker(player)
+  storage.lb.picker = storage.lb.picker or {}
+  local state = storage.lb.picker[player.index]
+  local frame = player.gui.screen[PICKER]
+  if frame and frame.valid and state then
+    state.group = nil
+    shared.cancel_search(player, frame, "lb-picker-search")
+    state.text = ""
+    local parts = 0
+    for _, name in ipairs(lab.test_parts()) do
+      if prototypes.item[name] then
+        parts = parts + 1
+      end
+    end
+    if not state.pristine or state.parts ~= parts then
+      fill_picker(player, frame)
+    end
+    frame.visible = true
+    frame.force_auto_center()
+    player.opened = frame
+    return
+  end
   destroy(player, PICKER)
-  local frame = player.gui.screen.add({ type = "frame", name = PICKER, direction = "vertical" })
+  frame = player.gui.screen.add({ type = "frame", name = PICKER, direction = "vertical" })
   frame.auto_center = true
   title_bar(frame, { "lb.picker-title" }, "lb-picker-search")
   -- As the game's own chooser: the groups in rows of five large buttons (more make a second row), the items under

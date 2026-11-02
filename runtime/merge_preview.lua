@@ -115,11 +115,13 @@ function preview.draw(player, view, states, center, source)
       end
       local entity = scratch.create_entity(params)
       if entity then
-        if not element_state.ghost then
-          entity.active = false
-          entity.operable = false
-        end
         entity.destructible = false
+        if not element_state.ghost then
+          -- Standing still, but with its power full: the pictures show no warning about missing electricity.
+          pcall(function() entity.disabled_by_script = true end)
+          pcall(function() entity.operable = false end)
+          pcall(function() entity.energy = 1e12 end)
+        end
         local recipe = element_state.settings and element_state.settings.recipe
         if recipe and entity.set_recipe then
           pcall(function() entity.set_recipe(recipe) end)

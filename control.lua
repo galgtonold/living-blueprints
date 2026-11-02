@@ -565,7 +565,8 @@ script.on_event(defines.events.on_gui_closed, function(event)
   if element and element.valid and element.name == "lb-picker" then
     storage.lb.picker_closed = storage.lb.picker_closed or {}
     storage.lb.picker_closed[event.player_index] = event.tick
-    element.destroy()
+    -- Hidden, not destroyed: it opens again at once (see gui.open_picker).
+    element.visible = false
     if lab_player and lab.open_for(lab_player) and lab_player.gui.screen["lb-banner"] then
       lab_player.opened = lab_player.gui.screen["lb-banner"]
     end
@@ -654,6 +655,15 @@ script.on_event(defines.events.on_gui_opened, function(event)
     storage.lb.last_key = storage.lb.last_key or {}
     if event.gui_type == defines.gui_type.controller then
       storage.lb.last_key[event.player_index] = { key = "inventory", tick = event.tick }
+      -- E in the editing area: the picker takes the place of the character's window in the same tick, so that one is
+      -- never seen. (Where the key closed an open picker, nothing opens here and the next tick sorts it out.)
+      local requests = storage.lb.pick_request
+      if requests and requests[event.player_index] == event.tick then
+        requests[event.player_index] = nil
+        storage.lb.switching = event.player_index
+        gui.open_picker(player)
+        storage.lb.switching = nil
+      end
     elseif not (event.element and event.element.valid and event.element.name:sub(1, 3) == "lb-") then
       storage.lb.last_key[event.player_index] = { key = "window", tick = event.tick }
     end
