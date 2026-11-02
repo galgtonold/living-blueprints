@@ -172,9 +172,30 @@ local function direct_build(player, name, position, direction)
     right_bottom = { x = spot.x + box.right_bottom.x - 0.05, y = spot.y + box.right_bottom.y - 0.05 },
   }
   if #player.surface.find_entities_filtered({ area = area }) == 0 then
-    return player.surface.create_entity({ name = name, position = spot, direction = direction,
+    local made = player.surface.create_entity({ name = name, position = spot, direction = direction,
       force = player.force, raise_built = false })
+    shared.supply.register(made)
+    return made
   end
+end
+
+-- Whether the hand holds a drill or a pump (as an item or as a ghost): the game does not even try to build those where
+-- there is no ore or water, so the click that places one is answered here (see the "lb-quick-build" input).
+function lab.holds_ground_part(player)
+  if lab.held_blueprint(player) then
+    return false
+  end
+  local item
+  local stack = player.cursor_stack
+  if stack and stack.valid_for_read then
+    item = stack.prototype
+  else
+    local ok, ghost = pcall(function() return player.cursor_ghost end)
+    local named = ok and ghost and ghost.name
+    item = type(named) == "string" and prototypes.item[named] or named
+  end
+  local place = item and item.place_result
+  return place ~= nil and NEEDS_GROUND[place.type] == true
 end
 
 -- Returns the buildings made directly here (those that need ore or water), so a blueprint placed in the

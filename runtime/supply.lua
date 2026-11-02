@@ -6,8 +6,17 @@
 --  * The infinity pipe: with a fluid chosen it holds that fluid (the game's own infinity pipe does that); with none
 --    chosen it takes away all the fluid that comes in.
 --
--- Neither has a window in the game, so supply.lua keeps what they are set to and gui_supply.lua shows the settings.
+--  * The shoreline pump of the editing area: it is fed the fluid chosen for it (water at first), wherever it stands.
+--  * The mining drill of the editing area: the ore (or the fluid spring) under it is chosen, as the ground has none.
+--
+-- None of them has a window in the game for this, so supply.lua keeps what they are set to and gui_supply.lua shows the
+-- settings.
 local supply = {}
+
+local LAB_SURFACE = "linked-blueprints-lab"
+local FLUID_AMOUNT = 1000
+local RICH = 1000000 -- what a solid resource tile of the editing area holds
+local SPRING = 300000 -- what a fluid spring holds (full yield)
 
 local NAME = "lb-supply"
 local PIPE = "infinity-pipe"
@@ -52,8 +61,23 @@ end
 
 -- Remembers a supply or an infinity pipe so it is served every few ticks.
 function supply.register(entity)
-  if entity and entity.valid and (entity.name == NAME or supply.is_pipe(entity.name)) then
+  if not (entity and entity.valid) then
+    return
+  end
+  if entity.name == NAME or supply.is_pipe(entity.name) then
     registry()[entity.unit_number] = { entity = entity, turn = { 0, 0 } }
+  elseif entity.surface.name == LAB_SURFACE and (entity.type == "offshore-pump" or entity.type == "mining-drill") then
+    -- Pumps and drills of the editing area start with water, or with the ground their kind of drill works on.
+    local fresh = settings()[entity.unit_number] == nil
+    if entity.type == "offshore-pump" then
+      settings()[entity.unit_number] = settings()[entity.unit_number] or { fluid = "water" }
+      registry()[entity.unit_number] = { entity = entity, turn = { 0, 0 } }
+    elseif fresh then
+      settings()[entity.unit_number] = { drill = true }
+      if not supply.drill_resource(entity) then
+        supply.set_drill_resource(entity, supply.default_resource(entity))
+      end
+    end
   end
 end
 
@@ -114,6 +138,82 @@ function supply.set_pipe_fluid(entity, fluid)
   supply.register(entity)
 end
 
+-- The fluid a shoreline pump is fed, or nil when it gets none.
+function supply.pump_fluid(entity)
+  local stored = settings()[entity.unit_number]
+  return stored and stored.fluid or nil
+end
+
+function supply.set_pump_fluid(entity, fluid)
+  local stored = settings()[entity.unit_number] or {}
+  if stored.fluid ~= fluid then
+    pcall(entity.clear_fluid_inside)
+  end
+  stored.fluid = fluid
+  settings()[entity.unit_number] = stored
+  supply.register(entity)
+end
+
+-- The tiles a mining drill digs in, as an area; a drill of fluid takes the spring on the one tile under its middle.
+local function dig_area(entity)
+  local radius = entity.prototype.mining_drill_radius or 0.5
+  local x, y = entity.position.x, entity.position.y
+  return { { x - radius, y - radius }, { x + radius, y + radius } }
+end
+
+-- The resource under a mining drill, or nil.
+function supply.drill_resource(entity)
+  local found = entity.surface.find_entities_filtered({ type = "resource", area = dig_area(entity) })
+  return found[1] and found[1].name or nil
+end
+
+-- What a drill is given at first: iron ore for drills of ore, crude oil for those of fluid.
+function supply.default_resource(entity)
+  local categories = entity.prototype.resource_categories or {}
+  if categories["basic-solid"] then
+    return "iron-ore"
+  elseif categories["basic-fluid"] then
+    return "crude-oil"
+  end
+  for category in pairs(categories) do
+    for name, resource in pairs(prototypes.get_entity_filtered({ { filter = "type", type = "resource" } })) do
+      if resource.resource_category == category then
+        return name
+      end
+    end
+  end
+  return nil
+end
+
+-- Lays `name` under a mining drill (the ground it digs in gets nothing else), or clears the ground when nil. Returns
+-- false and the reason when the drill cannot work this resource.
+function supply.set_drill_resource(entity, name)
+  local surface = entity.surface
+  local area = dig_area(entity)
+  local resource = name and prototypes.entity[name]
+  if resource and not (entity.prototype.resource_categories or {})[resource.resource_category] then
+    return false, "category"
+  end
+  for _, old in pairs(surface.find_entities_filtered({ type = "resource", area = area })) do
+    old.destroy()
+  end
+  if resource then
+    if resource.infinite_resource or resource.resource_category == "basic-fluid" then
+      surface.create_entity({ name = name, position = entity.position, amount = SPRING, raise_built = false })
+    else
+      local left, top = math.floor(area[1][1]), math.floor(area[1][2])
+      local right, bottom = math.ceil(area[2][1]), math.ceil(area[2][2])
+      for x = left, right - 1 do
+        for y = top, bottom - 1 do
+          surface.create_entity({ name = name, position = { x = x + 0.5, y = y + 0.5 }, amount = RICH, raise_built = false })
+        end
+      end
+    end
+  end
+  settings()[entity.unit_number] = { drill = true }
+  return true
+end
+
 local function serve_belt(entry)
   local entity = entry.entity
   local stored = settings()[entity.unit_number] or {}
@@ -148,6 +248,11 @@ function supply.tick(tick)
       settings()[unit] = nil
     elseif entity.name == NAME then
       serve_belt(entry)
+    elseif entity.type == "offshore-pump" then
+      local fluid = supply.pump_fluid(entity)
+      if fluid then
+        entity.insert_fluid({ name = fluid, amount = FLUID_AMOUNT })
+      end
     elseif tick % 6 == 0 and not entity.get_infinity_pipe_filter() then
       entity.clear_fluid_inside()
     end

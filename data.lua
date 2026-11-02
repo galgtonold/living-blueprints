@@ -226,6 +226,15 @@ data:extend({
     consuming = "none",
     action = "lua",
   },
+  -- Building a drill or a pump in the editing area, where the ground has no ore or water (see control.lua).
+  {
+    type = "custom-input",
+    name = "lb-quick-build",
+    key_sequence = "",
+    linked_game_control = "build",
+    consuming = "none",
+    action = "lua",
+  },
   -- Mining in the editing area is instant (see the handler in control.lua).
   {
     type = "custom-input",

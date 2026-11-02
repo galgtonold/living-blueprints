@@ -176,7 +176,9 @@ end)
 script.on_event("lb-open-object", function(event)
   local player = game.get_player(event.player_index)
   local selected = player and player.selected
-  if selected and selected.valid and (selected.name == supply.NAME or supply.is_pipe(selected.name)) then
+  local in_lab = player and player.valid and lab.open_for(player) and player.surface.name == lab.surface_name()
+  if selected and selected.valid and (selected.name == supply.NAME or supply.is_pipe(selected.name)
+      or (in_lab and (selected.type == "offshore-pump" or selected.type == "mining-drill"))) then
     -- Opened on the next tick: the game's own handling of the same key would close it again at once.
     storage.lb.object_request = storage.lb.object_request or {}
     storage.lb.object_request[event.player_index] = { entity = selected, tick = event.tick }
@@ -187,7 +189,8 @@ end)
 -- hand; what is mined is not kept, since editing has unlimited items.
 local function quick_mine(player)
   local selected = player.selected
-  if not (selected and selected.valid) then
+  -- Ore and springs are not taken by the instant removal: they are laid and taken away through their drill's window.
+  if not (selected and selected.valid) or selected.type == "resource" then
     return
   end
   -- With something in the hand too: the game mines slowly then, and this is instant.
@@ -210,7 +213,54 @@ script.on_event("lb-quick-mine", function(event)
   quick_mine(player)
   -- Held down and dragged over more buildings: each one under the cursor goes while the button stays down.
   storage.lb.quick_mining = storage.lb.quick_mining or {}
-  storage.lb.quick_mining[event.player_index] = true
+  storage.lb.quick_mining[event.player_index] = event.tick
+end)
+
+-- Dragged with the button held: the game stops "mining" for a moment after each building that went, so the button counts
+-- as held for a few ticks after the last tick it was seen down, and a building the cursor reaches goes at once.
+local HELD_GRACE = 6
+local function still_held(player_index, tick)
+  local mining = storage.lb.quick_mining
+  local seen = mining and mining[player_index]
+  local player = game.get_player(player_index)
+  if not (seen and player and player.valid and lab.open_for(player) and player.surface.name == lab.surface_name()) then
+    return false
+  end
+  local state = player.mining_state
+  if state and state.mining then
+    mining[player_index] = tick
+    return true
+  end
+  return tick - seen <= HELD_GRACE
+end
+
+script.on_event(defines.events.on_selected_entity_changed, function(event)
+  local mining = storage.lb and storage.lb.quick_mining
+  if mining and mining[event.player_index] and still_held(event.player_index, event.tick) then
+    quick_mine(game.get_player(event.player_index))
+  end
+end)
+
+-- A click with a mining drill or a shoreline pump in the hand: built here, since the game refuses to build one without
+-- ore or water under it and sends no build at all.
+script.on_event("lb-quick-build", function(event)
+  local player = game.get_player(event.player_index)
+  if not (player and player.valid and lab.open_for(player) and player.surface.name == lab.surface_name()) then
+    return
+  end
+  local opened = player.opened
+  if opened ~= nil and not (opened.object_name == "LuaGuiElement" and opened.name == "lb-banner") then
+    return
+  end
+  if not lab.holds_ground_part(player) then
+    return
+  end
+  local made = lab.pre_build({ player_index = event.player_index, position = event.cursor_position, direction = 0,
+    tick = event.tick })
+  for _, entity in ipairs(made) do
+    adopt.note({ player_index = event.player_index, entity = entity, tick = event.tick })
+    mark_changed(entity)
+  end
 end)
 
 -- R over an infinity pipe turns it: the pipe joins front and back only, so it is north to south or east to west.
@@ -299,7 +349,8 @@ script.on_event(defines.events.on_gui_elem_changed, function(event)
   local player = game.get_player(event.player_index)
   if player and event.element and event.element.valid and not infinity.changed(player, event.element) then
     local name = event.element.name
-    if name == "lb-pipe-fluid" or name:sub(1, 10) == "lb-supply-" then
+    if name == "lb-pipe-fluid" or name == "lb-pump-fluid" or name == "lb-drill-resource"
+        or name:sub(1, 10) == "lb-supply-" then
       gui.object_changed(player, event.element)
     else
       gui.meta_icon_changed(player, event.element)
@@ -421,10 +472,8 @@ script.on_event(defines.events.on_tick, function(event)
   local mining = storage.lb and storage.lb.quick_mining
   if mining and next(mining) then
     for player_index in pairs(mining) do
-      local player = game.get_player(player_index)
-      local state = player and player.valid and player.mining_state
-      if state and state.mining and lab.open_for(player) and player.surface.name == lab.surface_name() then
-        quick_mine(player)
+      if still_held(player_index, event.tick) then
+        quick_mine(game.get_player(player_index))
       else
         mining[player_index] = nil
       end

@@ -78,6 +78,13 @@ function gui.open_object_window(player, entity)
         selected_index = items.stack[lane[2]], tooltip = { "lb.supply-stack-tip" } })
       dropdown.style.width = 56
     end
+  elseif entity.type == "offshore-pump" then
+    labelled_slot(body, { "lb.pump-fluid" }, { type = "choose-elem-button", name = "lb-pump-fluid", elem_type = "fluid",
+      fluid = supply.pump_fluid(entity), tooltip = { "lb.pump-hint" } })
+  elseif entity.type == "mining-drill" then
+    labelled_slot(body, { "lb.drill-resource" }, { type = "choose-elem-button", name = "lb-drill-resource", elem_type = "entity",
+      entity = supply.drill_resource(entity), elem_filters = { { filter = "type", type = "resource" } },
+      tooltip = { "lb.drill-hint" } })
   else
     labelled_slot(body, { "lb.pipe-fluid" }, { type = "choose-elem-button", name = "lb-pipe-fluid", elem_type = "fluid",
       fluid = supply.pipe_fluid(entity), tooltip = { "lb.pipe-hint" } })
@@ -93,6 +100,19 @@ function gui.object_changed(player, element)
   end
   if element.name == "lb-pipe-fluid" then
     supply.set_pipe_fluid(entity, element.elem_value)
+    return
+  end
+  if element.name == "lb-pump-fluid" then
+    supply.set_pump_fluid(entity, element.elem_value)
+    return
+  end
+  if element.name == "lb-drill-resource" then
+    local ok, reason = supply.set_drill_resource(entity, element.elem_value)
+    if not ok then
+      -- A drill of ore does not work a spring of fluid, nor the other way round.
+      player.print({ "lb.drill-wrong-resource", { "entity-name." .. entity.name } })
+      element.elem_value = supply.drill_resource(entity)
+    end
     return
   end
   local frame = player.gui.screen[SUPPLY_WINDOW]

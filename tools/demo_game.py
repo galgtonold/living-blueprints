@@ -39,6 +39,86 @@ def build_sample(game: t.Game) -> None:
         game.call("give", "gear-cell")
         game.call("place_from_cursor", anchor_x, anchor_y, 0)
         time.sleep(3)
+    for command in showroom_commands():
+        game.run(command)
+    game.run("game.players[1].teleport({x=24, y=20})")
+
+
+SHOWROOM = (80, 0)  # top left of the showroom, east of the two copies
+
+
+def showroom_commands() -> list:
+    """A rich set of buildings to try things on, one themed row each, and the items to build more of them."""
+    rows = [
+        # (y, [(entity, recipe)])
+        (2, [(n, None) for n in ("transport-belt", "fast-transport-belt", "express-transport-belt", "turbo-transport-belt",
+                                 "underground-belt", "fast-underground-belt", "express-underground-belt",
+                                 "splitter", "fast-splitter", "express-splitter", "loader", "fast-loader")]),
+        (6, [(n, None) for n in ("burner-inserter", "inserter", "long-handed-inserter", "fast-inserter",
+                                 "bulk-inserter", "stack-inserter", "filter-inserter", "wooden-chest", "iron-chest",
+                                 "steel-chest", "passive-provider-chest", "storage-chest", "requester-chest")]),
+        (10, [("assembling-machine-1", "iron-gear-wheel"), ("assembling-machine-2", "electronic-circuit"),
+              ("assembling-machine-3", "advanced-circuit"), ("stone-furnace", None), ("steel-furnace", None),
+              ("electric-furnace", None), ("chemical-plant", "plastic-bar"), ("lab", None),
+              ("beacon", None), ("centrifuge", None)]),
+        (16, [("small-electric-pole", None), ("medium-electric-pole", None), ("big-electric-pole", None),
+              ("substation", None), ("steam-engine", None), ("boiler", None), ("solar-panel", None),
+              ("accumulator", None), ("lamp", None), ("radar", None), ("roboport", None)]),
+        (24, [("pipe", None), ("pipe-to-ground", None), ("pump", None), ("storage-tank", None),
+              ("oil-refinery", "basic-oil-processing"), ("chemical-plant", "sulfur"), ("fluid-wagon", None),
+              ("gun-turret", None), ("stone-wall", None), ("gate", None)]),
+    ]
+    # Every command is one rcon packet (4096 bytes at most), so each starts with the helpers it uses.
+    header = " ".join([
+        "local s = game.surfaces.nauvis local f = game.forces.player",
+        f"local ox, oy = {SHOWROOM[0]}, {SHOWROOM[1]}",
+        "local function put(name, x, y, recipe) if not prototypes.entity[name] then return end local ok, e = pcall(function() return s.create_entity{name = name, position = {x = ox + x, y = oy + y}, force = f} end) if ok and e and recipe and e.set_recipe then pcall(e.set_recipe, recipe) end end",
+    ])
+    prepare = [
+        "s.request_to_generate_chunks({ox + 40, oy + 30}, 4) s.force_generate_chunk_requests()",
+        # Bare ground for the showroom: trees and rocks go, water becomes grass.
+        "local tiles = {} for x = ox, ox + 90 do for y = oy, oy + 60 do tiles[#tiles + 1] = {name = 'grass-1', position = {x = x, y = y}} end end s.set_tiles(tiles)",
+        "for _, e in pairs(s.find_entities_filtered{area = {{ox, oy}, {ox + 90, oy + 60}}}) do if e.valid and e.type ~= 'character' then e.destroy() end end",
+    ]
+    lines = []
+    for y, things in rows:
+        x = 2.0
+        for name, recipe in things:
+            size = {"oil-refinery": 5, "roboport": 4, "beacon": 3, "centrifuge": 3, "lab": 3, "storage-tank": 3,
+                    "boiler": 3, "steam-engine": 3, "radar": 3, "chemical-plant": 3, "fluid-wagon": 3,
+                    "assembling-machine-1": 3, "assembling-machine-2": 3, "assembling-machine-3": 3,
+                    "electric-furnace": 3, "steel-furnace": 2, "stone-furnace": 2, "substation": 2,
+                    "big-electric-pole": 2, "solar-panel": 3, "accumulator": 2, "splitter": 2, "fast-splitter": 2,
+                    "express-splitter": 2, "gate": 1}.get(name, 1)
+            half = size / 2.0
+            lines.append(f"put({name!r}, {x + half}, {y + half}, {recipe!r})".replace("None", "nil"))
+            x += size + 1
+    # Ore patches with drills on them, and a spring with a pumpjack.
+    patches = [("iron-ore", 2), ("copper-ore", 14), ("coal", 26), ("stone", 38), ("uranium-ore", 50)]
+    for name, px in patches:
+        lines.append(f"for x = {px}, {px + 8} do for y = 32, 40 do s.create_entity{{name = {name!r}, position = {{x = ox + x + 0.5, y = oy + y + 0.5}}, amount = 500000}} end end")
+        lines.append(f"put('electric-mining-drill', {px + 2}, 35, nil) put('burner-mining-drill', {px + 6}, 35, nil)")
+    lines.append("s.create_entity{name = 'crude-oil', position = {x = ox + 64.5, y = oy + 35.5}, amount = 300000} put('pumpjack', 64.5, 35.5, nil)")
+    lines.append("put('offshore-pump', 72.5, 35.5, nil)")
+    # Items to build more with.
+    items = ["transport-belt", "fast-transport-belt", "underground-belt", "splitter", "inserter", "fast-inserter",
+             "long-handed-inserter", "assembling-machine-2", "assembling-machine-3", "electric-furnace",
+             "iron-chest", "medium-electric-pole", "pipe", "pipe-to-ground", "pump", "storage-tank",
+             "chemical-plant", "oil-refinery", "electric-mining-drill", "burner-mining-drill", "pumpjack",
+             "offshore-pump", "stone-brick", "concrete", "landfill", "blueprint", "blueprint-book",
+             "iron-plate", "copper-plate", "steel-plate", "electronic-circuit", "productivity-module",
+             "speed-module", "efficiency-module", "coal", "iron-ore", "copper-ore", "water-barrel"]
+    quoted = ", ".join(repr(i) for i in items)
+    lines.append(f"local p = game.players[1] for _, n in ipairs({{{quoted}}}) do if prototypes.item[n] then p.insert{{name = n, count = math.min(200, prototypes.item[n].stack_size)}} end end")
+    commands = [header + " " + part for part in prepare]
+    batch = ""
+    for line in lines:
+        if len(header) + len(batch) + len(line) > 3500:
+            commands.append(header + batch)
+            batch = ""
+        batch += " " + line
+    commands.append(header + batch)
+    return commands
 
 
 FIXTURES = t.ITEST / "fixtures"
@@ -48,7 +128,7 @@ STAMP = FIXTURES / "sample.stamp"
 
 def build_stamp() -> str:
     """Identifies the code that builds the world, so a changed sample is not loaded from an old save."""
-    return hashlib.sha256((inspect.getsource(build_sample) + repr(COPIES)).encode()).hexdigest()
+    return hashlib.sha256((inspect.getsource(build_sample) + inspect.getsource(showroom_commands) + repr(COPIES)).encode()).hexdigest()
 
 
 def save_sample(game: t.Game) -> None:

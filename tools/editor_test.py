@@ -262,6 +262,20 @@ def main() -> int:
         t.check("the window of an infinity pipe sets its fluid", pipe_set.get("fluid") == "crude-oil", pipe_set)
         pipe_none = game.call("object_window_set", "linked-blueprints-lab", rx - 9.5, ry + 8.5, None, None)
         t.check("with no fluid chosen it is a drain", pipe_none.get("fluid") is False, pipe_none)
+        # A shoreline pump and a mining drill placed here start with water and with ore, and are set through their window.
+        pump = game.call("ground_part_place", "linked-blueprints-lab", "offshore-pump", rx - 14.5, ry + 12.5, "offshore-pump")
+        t.check("a shoreline pump in the editing area starts with water, and the hand holding it is answered", pump.get("fluid") == "water" and pump.get("held"), pump)
+        pump_set = game.call("object_window_set", "linked-blueprints-lab", rx - 14.5, ry + 12.5, "crude-oil", None)
+        t.check("the window of a pump sets the fluid it puts out", pump_set.get("fluid") == "crude-oil", pump_set)
+        game.wait_ticks(5)
+        pumped = game.run("rcon.print(serpent.line(game.surfaces['linked-blueprints-lab'].find_entities_filtered{type='offshore-pump', position={%s,%s}, radius=0.6}[1].get_fluid_contents()))" % (rx - 14.5, ry + 12.5))
+        t.check("the pump holds that fluid", "crude-oil" in pumped, pumped)
+        drill = game.call("ground_part_place", "linked-blueprints-lab", "electric-mining-drill", rx - 14.5, ry + 16.5, "electric-mining-drill")
+        t.check("a mining drill in the editing area starts on iron ore", drill.get("resource") == "iron-ore" and drill.get("held"), drill)
+        drill_set = game.call("object_window_set", "linked-blueprints-lab", rx - 14.5, ry + 16.5, "copper-ore", None)
+        t.check("the window of a drill lays another resource under it", drill_set.get("resource") == "copper-ore", drill_set)
+        jack = game.call("ground_part_place", "linked-blueprints-lab", "pumpjack", rx - 14.5, ry + 20.5, "pumpjack")
+        t.check("a pumpjack starts on crude oil", jack.get("resource") == "crude-oil", jack)
         # The infinity pipe joins front and back only, and is turned like a pipe with an orientation.
         turned = game.call("pipe_turn", "linked-blueprints-lab", rx - 9.5, ry + 8.5)
         t.check("the infinity pipe joins only front and back: turned, it runs east to west",

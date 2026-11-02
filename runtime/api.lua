@@ -814,6 +814,7 @@ function api.object_window_set(surface_name, x, y, first, second)
   local player = game.players[1]
   local surface = game.surfaces[surface_name]
   local entity = surface.find_entities_filtered({ name = { "lb-supply", "infinity-pipe", "lb-infinity-pipe-h" }, position = { x, y }, radius = 0.6 })[1]
+    or surface.find_entities_filtered({ type = { "offshore-pump", "mining-drill" }, position = { x, y }, radius = 0.6 })[1]
   gui.open_object_window(player, entity)
   local frame = player.gui.screen["lb-supply-window"] or player.gui.screen["lb-pipe-window"]
   local function set(name, value)
@@ -827,9 +828,32 @@ function api.object_window_set(surface_name, x, y, first, second)
     local read = supply.read(entity)
     return json({ window = true, left = read.left[1] and read.left[1].name, right = read.right[1] and read.right[1].name })
   end
+  if entity.type == "offshore-pump" then
+    set("lb-pump-fluid", first)
+    return json({ window = true, fluid = supply.pump_fluid(entity) or false })
+  elseif entity.type == "mining-drill" then
+    set("lb-drill-resource", first)
+    return json({ window = true, resource = supply.drill_resource(entity) or false })
+  end
   set("lb-pipe-fluid", first)
   local filter = entity.get_infinity_pipe_filter()
   return json({ window = true, fluid = filter and filter.name or false })
+end
+
+-- What a part of the editing area starts with when it is placed there (a pump's fluid, a drill's resource) and whether the
+-- hand holding it is answered by the click handler.
+function api.ground_part_place(surface_name, name, x, y, hold)
+  local player = game.players[1]
+  local surface = game.surfaces[surface_name]
+  local held = false
+  if hold then
+    player.cursor_stack.set_stack({ name = hold, count = 1 })
+    held = lab.holds_ground_part(player)
+    player.cursor_stack.clear()
+  end
+  local entity = surface.create_entity({ name = name, position = { x = x, y = y }, force = player.force })
+  supply.register(entity)
+  return json({ held = held, fluid = supply.pump_fluid(entity) or false, resource = entity.type == "mining-drill" and supply.drill_resource(entity) or false })
 end
 
 -- A supply, 20 belts of the fastest kind and a drain, on plain grass; the supply puts `item` in stacks of `stack`.
