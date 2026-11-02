@@ -64,7 +64,7 @@ def parametric_sample(game: t.Game) -> None:
     game.call("clear_area", 0, 38, 60, 60)
     elements = {e["name"]: e["id"] for e in game.call("definition", "param-cell")["elements"]}
     game.call("edit_definition", "param-cell", {"op": "add", "element_id": "pole", "name": "small-electric-pole",
-                                                "x": 7.5, "y": 42.5, "direction": 0, "settings": {}})
+                                                "x": 7.5, "y": 2.5, "direction": 0, "settings": {}})
     links = []
     for x in (11.0, 15.0, 19.0):
         links.append(game.call("link", "param-cell", "furnace-cell", x, 4.0, 0)["link"])

@@ -114,6 +114,30 @@ function lab.param_uses(player, id)
   return sets, whens
 end
 
+-- How many designs inside this one use a parameter (a condition, a count, a design choice, or a value it passes down).
+function lab.param_link_uses(player, id)
+  local count = 0
+  local seen = {}
+  for _, link in ipairs(lab.link_fields_all(player)) do
+    local data = link.data
+    local used = data.design_param == id or (link.ref.pending and link.loop and link.loop.count_param == id)
+      or (not link.ref.pending and data.count_param == id)
+    for _, condition in ipairs(data.when or {}) do
+      used = used or condition.param == id
+    end
+    for _, binding in pairs(data.params or {}) do
+      used = used or binding.param == id
+    end
+    -- (A loop is one design inside, whatever its copies.)
+    local key = link.loop and ("loop" .. tostring(link.loop.id)) or tostring(link.ref.link or ("p" .. tostring(link.ref.pending)))
+    if used and not seen[key] then
+      seen[key] = true
+      count = count + 1
+    end
+  end
+  return count
+end
+
 -- Changes one field of a parameter: name, default, min, max, integer, formula, options, entity_type. Returns whether the
 -- change was taken (a default of a parameter whose parts hold the value cannot be changed here, see below).
 function lab.update_param(player, id, key, value)
@@ -131,6 +155,7 @@ function lab.update_param(player, id, key, value)
     end
     local old = param.name
     param.name = unique_name(others, value)
+    lab.refresh_markers(player)
     -- A formula that used the old name follows the new one.
     for _, other in ipairs(list) do
       if other.formula and old ~= param.name then

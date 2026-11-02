@@ -155,6 +155,14 @@ local function default_row(card, player, param)
   end
 end
 
+-- "Used by 3 parts" (and "2 designs inside").
+local function uses_caption(parts, inside)
+  if inside > 0 then
+    return { "lb.pm-uses-inside", parts, inside }
+  end
+  return { "lb.pm-uses", parts }
+end
+
 local function bind_row(card, player, param)
   local kind = param.type
   if kind == "design" then
@@ -178,9 +186,9 @@ local function bind_row(card, player, param)
       dropdown.style.width = 120
     end
     row.add({ type = "empty-widget" }).style.horizontally_stretchable = true
-    row.add({ type = "label", caption = { "lb.pm-uses", whens } })
+    row.add({ type = "label", caption = uses_caption(whens, lab.param_link_uses(player, param.id)) })
   else
-    row.add({ type = "label", caption = { "lb.pm-uses", sets } })
+    row.add({ type = "label", caption = uses_caption(sets, lab.param_link_uses(player, param.id)) })
     row.add({ type = "empty-widget" }).style.horizontally_stretchable = true
   end
   row.add({ type = "button", name = "lb-pm-bind", caption = { "lb.pm-bind" }, tooltip = { "lb.pm-bind-tip" }, tags = tags })
