@@ -85,22 +85,34 @@ function lab.meta(player)
   return open and open.meta
 end
 
--- The names and counts of what the design is made of, for the panel's component list.
-function lab.components(definition_id)
-  local ok, elements = pcall(expand.local_elements, library.read_all(), definition_id)
+-- What stands in the editing area now, as the components list shows it: { name, count } for each kind of the design's own
+-- parts (not the test parts, nor a linked child's), the most first. Follows what the player builds and removes.
+function lab.live_components(player)
+  local open = state_root().open[player.index]
+  local surface, area = lab.editing_area(player)
+  local list = {}
+  if not (open and surface) then
+    return list
+  end
+  local tests = {}
+  for _, name in ipairs(lab.test_parts()) do
+    tests[name] = true
+  end
   local counts, order = {}, {}
-  for _, element_state in pairs(ok and elements or {}) do
-    if not counts[element_state.name] then
-      counts[element_state.name] = 0
-      order[#order + 1] = element_state.name
+  for _, entity in pairs(surface.find_entities_filtered({ area = { area.left_top, area.right_bottom }, force = player.force })) do
+    if entity.valid and entity.type ~= "character" and entity.type ~= "entity-ghost" and entity.type ~= "resource"
+        and not tests[entity.name] and not lab.is_child_part(open, entity) then
+      if not counts[entity.name] then
+        counts[entity.name] = 0
+        order[#order + 1] = entity.name
+      end
+      counts[entity.name] = counts[entity.name] + 1
     end
-    counts[element_state.name] = counts[element_state.name] + 1
   end
   table.sort(order, function(a, b)
     if counts[a] ~= counts[b] then return counts[a] > counts[b] end
     return a < b
   end)
-  local list = {}
   for _, name in ipairs(order) do
     list[#list + 1] = { name = name, count = counts[name] }
   end

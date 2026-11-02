@@ -413,6 +413,8 @@ def main() -> int:
         origin = game.call("lab_origin", parent)
         game.call("ground_part_place", "linked-blueprints-lab", "electric-mining-drill", origin["x"] + 122.5, origin["y"] + 130.5, None)
         game.call("ground_part_place", "linked-blueprints-lab", "offshore-pump", origin["x"] + 128.5, origin["y"] + 130.5, None)
+        listed = [c for c in game.call("lab_components") if c["name"] == "electric-mining-drill"]
+        t.check("the components list follows what is built, before the design is saved", listed and listed[0]["count"] == 1, listed)
         game.call("lab_commit_player")
         game.call("lab_open_player", parent)
         origin = game.call("lab_origin", parent)

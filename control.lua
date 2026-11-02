@@ -860,6 +860,7 @@ script.on_nth_tick(60, function()
   for _, player in pairs(game.connected_players) do
     if lab.open_for(player) then
       gui.update_rates(player)
+      gui.update_components(player)
     end
   end
   local definitions = nil

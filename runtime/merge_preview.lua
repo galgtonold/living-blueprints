@@ -3,17 +3,20 @@
 local preview = {}
 
 local NAME = "lb-merge-view"
--- Each player has a column of their own, a view is this far from the next. The ground and the buildings of a view reach
--- REACH tiles around its middle, which is more than any camera of the window shows.
-local COLUMN, VIEW_GAP, REACH = 160, 48, 20
+-- Each player has a column of their own. The ground and the buildings of a view reach REACH tiles around its middle,
+-- which is more than any camera of the window shows. Each of the three views has a surface of its own, with the same
+-- place on it: what is drawn from the position of things (the look of shrubs, the edges of the ground) is then the
+-- same in all three pictures.
+local COLUMN, REACH = 160, 20
 
-local function surface()
-  local existing = game.surfaces[NAME]
+local function surface(view)
+  local name = NAME .. "-" .. view
+  local existing = game.surfaces[name]
   if existing then
     return existing
   end
   -- Nothing grows or lies about here: the ground is copied from the world the conflict is in (see copy_ground).
-  local created = game.create_surface(NAME, {
+  local created = game.create_surface(name, {
     default_enable_all_autoplace_controls = false,
     autoplace_settings = {
       entity = { treat_missing_as_default = false, settings = {} },
@@ -29,8 +32,8 @@ local function surface()
   return created
 end
 
-local function spot(player_index, view)
-  return { x = COLUMN * player_index + VIEW_GAP * (view - 1) + 0.5, y = 0.5 }
+local function spot(player_index)
+  return { x = COLUMN * player_index + 0.5, y = 0.5 }
 end
 
 local function empty_spot(scratch, at)
@@ -88,8 +91,8 @@ end
 -- `source` surface has there. A state with `ghost` set is drawn as a ghost. Returns the surface and the place the camera
 -- looks at.
 function preview.draw(player, view, states, center, source)
-  local scratch = surface()
-  local at = spot(player.index, view)
+  local scratch = surface(view)
+  local at = spot(player.index)
   storage.lb.preview_ready = storage.lb.preview_ready or {}
   local key = player.index .. ":" .. view
   if not storage.lb.preview_ready[key] then
@@ -137,12 +140,11 @@ end
 
 -- Removes the buildings of a player's pictures.
 function preview.clear(player)
-  local scratch = game.surfaces[NAME]
-  if not scratch then
-    return
-  end
   for view = 1, 3 do
-    empty_spot(scratch, spot(player.index, view))
+    local scratch = game.surfaces[NAME .. "-" .. view]
+    if scratch then
+      empty_spot(scratch, spot(player.index))
+    end
   end
 end
 

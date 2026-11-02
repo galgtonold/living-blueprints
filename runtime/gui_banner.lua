@@ -38,7 +38,7 @@ function gui.fill_icon_preview(frame, icons)
   box.style.vertical_align = "center"
   -- Rows of icons: [1], [1 2], [1 2 / 3], [1 2 / 3 4].
   local rows = #list <= 1 and { { 1 } } or #list == 2 and { { 1, 2 } } or #list == 3 and { { 1, 2 }, { 3 } } or { { 1, 2 }, { 3, 4 } }
-  local cell = #list <= 1 and 40 or 26
+  local cell = #list <= 1 and 32 or 20
   for row_index, row in ipairs(rows) do
     if list[row[1]] then
       local line = box.add({ type = "flow", name = "row" .. row_index, direction = "horizontal" })
@@ -242,30 +242,15 @@ function gui.build_banner(player)
     radio("lb-meta-mode-relative", not absolute, { "lb.meta-relative" }, { "lb.meta-relative-tip" })
   end
 
-  -- Components: what the design is made of, as native item slots with their counts.
-  local components = lab.components(definition_id)
+  -- Components: what the design is made of, as native item slots with their counts. They follow the editing area.
   local component_section = section(scroll, { "lb.meta-components" })
   local component_frame = component_section.add({ type = "frame", style = "slot_button_deep_frame" })
-  local component_table = component_frame.add({ type = "table", column_count = 8 })
+  local component_table = component_frame.add({ type = "table", name = "lb-components-table", column_count = 8 })
   component_table.style.horizontal_spacing = 0
   component_table.style.vertical_spacing = 0
-  local shown = 0
-  for _, component in ipairs(components) do
-    if prototypes.item[component.name] or prototypes.entity[component.name] then
-      local item_name = prototypes.item[component.name] and component.name or nil
-      local button = component_table.add({
-        type = "sprite-button", style = "slot_button",
-        sprite = (item_name and "item/" or "entity/") .. component.name,
-        number = component.count,
-        tooltip = { "", item_name and prototypes.item[item_name].localised_name or prototypes.entity[component.name].localised_name,
-          " × ", component.count },
-      })
-      shown = shown + 1
-    end
-  end
-  for _ = shown + 1, math.max(8, math.ceil(shown / 8) * 8) do
-    component_table.add({ type = "sprite-button", style = "slot_button" }).enabled = false
-  end
+  storage.lb.components_key = storage.lb.components_key or {}
+  storage.lb.components_key[player.index] = nil
+  gui.update_components(player)
 
   -- Designs inside this one, as an overview: each design once, with how many times it is placed. Taking one
   -- out is done on its box in the editing area.
@@ -342,6 +327,43 @@ local function format_power(watts)
 end
 
 -- Fills the rates in the panel from what stands in the editing area; only when they changed, so it is cheap to call.
+function gui.update_components(player)
+  local banner = player.gui.screen[BANNER]
+  local component_table = banner and find_named(banner, "lb-components-table")[1]
+  if not component_table then
+    return
+  end
+  local components = lab.live_components(player)
+  local parts = {}
+  for _, component in ipairs(components) do
+    parts[#parts + 1] = component.name .. ":" .. component.count
+  end
+  local key = table.concat(parts, ",")
+  storage.lb.components_key = storage.lb.components_key or {}
+  if storage.lb.components_key[player.index] == key then
+    return
+  end
+  storage.lb.components_key[player.index] = key
+  component_table.clear()
+  local shown = 0
+  for _, component in ipairs(components) do
+    if prototypes.item[component.name] or prototypes.entity[component.name] then
+      local item_name = prototypes.item[component.name] and component.name or nil
+      component_table.add({
+        type = "sprite-button", style = "slot_button",
+        sprite = (item_name and "item/" or "entity/") .. component.name,
+        number = component.count,
+        tooltip = { "", item_name and prototypes.item[item_name].localised_name or prototypes.entity[component.name].localised_name,
+          " × ", component.count },
+      })
+      shown = shown + 1
+    end
+  end
+  for _ = shown + 1, math.max(8, math.ceil(shown / 8) * 8) do
+    component_table.add({ type = "sprite-button", style = "slot_button" }).enabled = false
+  end
+end
+
 function gui.update_rates(player)
   local banner = player.gui.screen[BANNER]
   local body = banner and find_named(banner, "lb-rates-body")[1]

@@ -726,6 +726,11 @@ function api.hotbar_press(slot, item)
   return json({ ghost = ghost and (ghost.name.name or ghost.name) or nil })
 end
 
+-- The components list of the editing panel as the editing area has it now: { name, count } for each kind of part.
+function api.lab_components()
+  return json(lab.live_components(game.players[1]))
+end
+
 -- Opens the item picker as E does, and says whether it holds the game's own item chooser.
 function api.picker_open(keep)
   local player = game.players[1]
