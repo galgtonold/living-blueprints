@@ -68,6 +68,28 @@ function parametrize.reset(instance_id)
   return parametrize.set(instance_id, {}, true)
 end
 
+-- Gives every other placement of the design the values this one has (what was chosen here is the example, the rest follow).
+-- Returns how many placements were changed, or nil when the placement is gone.
+function parametrize.copy_to_others(instance_id)
+  local instance = instances.get(instance_id)
+  if not instance then
+    return nil
+  end
+  local changed = 0
+  for _, other in ipairs(instances.of_definition(instance.definition)) do
+    if other.id ~= instance_id then
+      local overrides = {}
+      for id, value in pairs(instance.params or {}) do
+        overrides[id] = value
+      end
+      if parametrize.set(other.id, overrides, true) then
+        changed = changed + 1
+      end
+    end
+  end
+  return changed
+end
+
 -- Sets one parameter on every placement of a design (those that are being edited by hand are not special: the sync
 -- tells conflicts as it always does). Returns how many placements changed.
 function parametrize.set_everywhere(definition_id, changes)

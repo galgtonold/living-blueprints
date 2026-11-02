@@ -123,6 +123,15 @@ def run(game):
             all(m.get("recipe") == "copper-cable" for m in parts(game, "assembling-machine-2")), parts(game, "assembling-machine-2"))
     game.call("gui_act", "lb-pp", "lb-pp-bool", "check", True)
     t.check("switching the option on places the pole", bool(wait_for(lambda: parts(game, "small-electric-pole"))), parts(game))
+    # A slider is not built again while it is dragged: the same slider stands there afterwards, and a second drag works.
+    before = game.run("local f = game.players[1].gui.screen['lb-pp'] local function find(e) if e.name == 'lb-pp-slider' then return e end for _, c in pairs(e.children) do local r = find(c) if r then return r end end end rcon.print(find(f).index)").strip()
+    game.call("gui_act", "lb-pp", "lb-pp-slider", "drag", 2)
+    game.call("gui_act", "lb-pp", "lb-pp-slider", "drag", 4)
+    after = game.run("local f = game.players[1].gui.screen['lb-pp'] local function find(e) if e.name == 'lb-pp-slider' then return e end for _, c in pairs(e.children) do local r = find(c) if r then return r end end end rcon.print(find(f).index)").strip()
+    t.check("dragging the slider keeps the very same slider in the window", before == after, (before, after))
+    t.check("and the placement follows the drag, the number beside it shows it",
+            game.call("params_state", instance)["values"]["p4"] == 4
+            and game.call("gui_act", "lb-pp", "lb-pp-number", "none", None).get("value") == "4", game.call("params_state", instance))
     game.call("gui_act", "lb-pp", "lb-pp-slider", "slide", 3)
     t.check("moving the slider changes the count", bool(wait_for(lambda: len(parts(game, "assembling-machine-1")) == 3)), parts(game))
     game.call("gui_act", "lb-pp", "lb-pp-number", "text", "2")
@@ -132,6 +141,15 @@ def run(game):
     game.wait_ticks(10)
     t.check("back to defaults from the window", not parts(game, "small-electric-pole") and len(parts(game, "assembling-machine-1")) == 1
             and parts(game, "assembling-machine-2")[0].get("recipe") == "iron-gear-wheel", parts(game))
+    # "Apply to all placements" gives the others what this one has; before it is pressed they keep their own.
+    game.call("track", "pdesign", 560.5, 14.5, 0)
+    others = [i["id"] for i in game.call("instances") if i["definition"] == "pdesign" and i["id"] != instance]
+    game.call("gui_act", "lb-pp", "lb-pp-value", "elem", "copper-cable", 1)
+    t.check("a value chosen in the window is on this placement only until the button is pressed",
+            game.call("params_count_with", "pdesign", "p1", "copper-cable")["count"] == 1, game.call("params_count_with", "pdesign", "p1", "copper-cable"))
+    game.call("gui_act", "lb-pp", "lb-pp-all", "click")
+    counts = game.call("params_count_with", "pdesign", "p1", "copper-cable")
+    t.check("the button gives every placement of the design the same values", counts["count"] == counts["total"] and counts["total"] >= 2, counts)
     game.call("gui_act", "lb-pp", "lb-pp-close", "click")
     t.check("the window closes", game.call("gui_count", "lb-pp", "lb-pp-value")["window"] is False)
 

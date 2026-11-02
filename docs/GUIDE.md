@@ -77,7 +77,7 @@ parts are replaced, added or ordered removed, and what you changed by hand where
 
 **Choosing values:** when a design with parameters is placed, a window asks for the values (setting "Ask for the
 parameters..."). Afterwards the button next to the pencil on the map and in the placement list opens it again. Changes
-are applied as you make them; "Apply to every placement of this design" changes them all, "Back to defaults" undoes them.
+are applied as you make them; "Apply to all placements" gives every other placement of the design the values you chose here, "Back to defaults" undoes them.
 Blueprint strings of a design carry its parameters; the Production tab and Rates use each placement's own values.
 
 Good to know: parts that exist only under a condition are all shown in the editing area, so two alternatives cannot lie

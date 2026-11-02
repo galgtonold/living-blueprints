@@ -506,7 +506,7 @@ function gui.fill_instance_params(player, instance_id)
     label.style.width = 140
     local tags = { param = param.id }
     if param.formula and param.formula ~= "" then
-      row.add({ type = "label", caption = tostring(values[param.id]) })
+      row.add({ type = "label", name = "lb-pp-derived", caption = tostring(values[param.id]), tags = tags })
       muted(row.add({ type = "label", caption = { "lb.pp-derived", param.formula } }))
     else
       value_control(row, param, values[param.id], tags, instance.definition)
@@ -518,6 +518,39 @@ function gui.fill_instance_params(player, instance_id)
     status.caption = conflicts > 0 and { "lb.pp-conflicts", conflicts } or { "lb.pp-in-sync" }
     status.style.font_color = conflicts > 0 and { r = 1, g = 0.7, b = 0.1 } or { r = 0.6, g = 0.9, b = 0.6 }
   end
+end
+
+local function show_status(frame, instance)
+  local status = find_named(frame, "lb-pp-status")[1]
+  if status then
+    local conflicts = #instance.conflicts
+    status.caption = conflicts > 0 and { "lb.pp-conflicts", conflicts } or { "lb.pp-in-sync" }
+    status.style.font_color = conflicts > 0 and { r = 1, g = 0.7, b = 0.1 } or { r = 0.6, g = 0.9, b = 0.6 }
+  end
+end
+
+-- While a slider is being dragged the controls are not built again (that would take the slider out of the player's hand and
+-- it would jump back): only the number beside it, the worked-out values and the status are brought up to date.
+function gui.refresh_instance_values(player, instance_id)
+  local frame = player.gui.screen[VALUES]
+  local instance = instances.get(instance_id)
+  if not (frame and instance) then
+    return
+  end
+  local _, values = parametrize.values(instance)
+  for _, field in ipairs(find_named(frame, "lb-pp-number")) do
+    local value = values[field.tags.param]
+    if value ~= nil and tonumber(field.text) ~= value then
+      field.text = tostring(value)
+    end
+  end
+  for _, label in ipairs(find_named(frame, "lb-pp-derived")) do
+    local value = values[label.tags.param]
+    if value ~= nil then
+      label.caption = tostring(value)
+    end
+  end
+  show_status(frame, instance)
 end
 
 function gui.open_instance_params(player, instance_id)
@@ -535,8 +568,8 @@ function gui.open_instance_params(player, instance_id)
   inner.style.minimal_width = 440
   local body = inner.add({ type = "flow", name = "lb-pp-body", direction = "vertical" })
   body.style.vertical_spacing = 6
-  local everywhere = inner.add({ type = "checkbox", name = "lb-pp-all", caption = { "lb.pp-all" }, tooltip = { "lb.pp-all-tip" },
-    state = ui_state(player).all == true })
+  -- What is chosen here is seen on this placement first; this button then gives every other placement of the design the same.
+  local everywhere = inner.add({ type = "button", name = "lb-pp-all", caption = { "lb.pp-all" }, tooltip = { "lb.pp-all-tip" } })
   everywhere.style.top_margin = 8
   local status = inner.add({ type = "label", name = "lb-pp-status" })
   status.style.top_margin = 4
@@ -556,21 +589,21 @@ local function instance_of_values_window(player)
   return frame and frame.tags and frame.tags.instance, frame
 end
 
--- A value was changed in the window of a placement: it is applied, on every placement of the design when asked.
-local function apply_value(player, param_id, value)
+-- A value was changed in the window of a placement: it is applied to this placement at once. `dragging` keeps the controls
+-- as they are (a slider being dragged).
+local function apply_value(player, param_id, value, dragging)
   local instance_id = instance_of_values_window(player)
   local instance = instance_id and instances.get(instance_id)
   if not instance then
     return
   end
-  local changes = { [param_id] = value }
-  if ui_state(player).all then
-    parametrize.set_everywhere(instance.definition, changes)
-  else
-    parametrize.set(instance_id, changes)
-  end
+  parametrize.set(instance_id, { [param_id] = value })
   gui.refresh_open()
-  gui.fill_instance_params(player, instance_id)
+  if dragging then
+    gui.refresh_instance_values(player, instance_id)
+  else
+    gui.fill_instance_params(player, instance_id)
+  end
 end
 
 -- ---------------------------------------------------------------------------------------------------------------------
@@ -692,9 +725,6 @@ function gui.params_checked(player, element)
   if name == "lb-pp-bool" then
     apply_value(player, element.tags.param, element.state)
     return true
-  elseif name == "lb-pp-all" then
-    ui_state(player).all = element.state
-    return true
   elseif name == "lb-pm-integer" or name == "lb-pm-default-bool" then
     local param = param_of(player, element)
     if param then
@@ -716,7 +746,7 @@ function gui.params_slider(player, element)
     if param and param.integer then
       value = math.floor(value + 0.5)
     end
-    apply_value(player, element.tags.param, value)
+    apply_value(player, element.tags.param, value, true)
     return true
   end
   return false
@@ -869,15 +899,17 @@ function gui.params_click(player, element)
       if not instance then
         return
       end
-      if ui_state(player).all then
-        for _, other in ipairs(instances.of_definition(instance.definition)) do
-          parametrize.reset(other.id)
-        end
-      else
-        parametrize.reset(instance_id)
-      end
+      parametrize.reset(instance_id)
       gui.refresh_open()
       gui.fill_instance_params(player, instance_id)
+    end
+  elseif name == "lb-pp-all" then
+    local instance_id = instance_of_values_window(player)
+    local count = instance_id and parametrize.copy_to_others(instance_id)
+    if count then
+      gui.refresh_open()
+      gui.fill_instance_params(player, instance_id)
+      player.print({ "", { "lb.prefix" }, " ", { "lb.pp-all-done", count } })
     end
   elseif name == "lb-pp-open" then
     gui.open_instance_params(player, tags.instance)

@@ -838,7 +838,7 @@ function api.gui_act(frame_name, element_name, action, value, nth)
   elseif action == "check" then
     element.state = value
     gui.params_checked(player, element)
-  elseif action == "slide" then
+  elseif action == "slide" or action == "drag" then
     element.slider_value = value
     gui.params_slider(player, element)
   end
@@ -858,6 +858,18 @@ function api.gui_act(frame_name, element_name, action, value, nth)
     end
   end)
   return json({ count = #found, value = shown, enabled = enabled })
+end
+
+-- How many placements of a design have the given value of a parameter now.
+function api.params_count_with(definition_id, param_id, value)
+  local n = 0
+  for _, instance in ipairs(instances.of_definition(definition_id)) do
+    local _, values = parametrize.values(instance)
+    if values[param_id] == value then
+      n = n + 1
+    end
+  end
+  return json({ count = n, total = #instances.of_definition(definition_id) })
 end
 
 -- How many elements of a name a window has.
