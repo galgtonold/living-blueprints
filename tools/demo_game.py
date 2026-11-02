@@ -65,6 +65,8 @@ def parametric_sample(game: t.Game) -> None:
     elements = {e["name"]: e["id"] for e in game.call("definition", "param-cell")["elements"]}
     game.call("edit_definition", "param-cell", {"op": "add", "element_id": "pole", "name": "small-electric-pole",
                                                 "x": 7.5, "y": 2.5, "direction": 0, "settings": {}})
+    game.call("edit_definition", "param-cell", {"op": "add", "element_id": "filt", "name": "fast-inserter", "x": 3.5, "y": 6.5,
+                                                "direction": 4, "settings": {"filters": [{"index": 1, "name": "iron-plate", "quality": "normal", "comparator": "="}]}})
     links = []
     for x in (11.0, 15.0, 19.0):
         links.append(game.call("link", "param-cell", "furnace-cell", x, 4.0, 0)["link"])
@@ -80,11 +82,13 @@ def parametric_sample(game: t.Game) -> None:
             {"id": "p3", "name": "pole", "type": "boolean", "default": False},
             {"id": "p4", "name": "furnaces", "type": "number", "default": 3, "min": 1, "max": 8, "integer": True},
             {"id": "p5", "name": "furnace", "type": "entity", "default": "stone-furnace", "entity_type": "furnace"},
+            {"id": "p6", "name": "item", "type": "item", "default": "iron-plate"},
         ],
         "bindings": {
             elements["assembling-machine-2"]: {"sets": [{"path": "settings.recipe", "param": "p1"}]},
             elements["transport-belt"]: {"sets": [{"path": "name", "param": "p2"}]},
             "pole": {"when": [{"param": "p3", "op": "truthy"}]},
+            "filt": {"sets": [{"path": "settings.filters.1.name", "param": "p6"}]},
         },
         "links": patches,
     })
