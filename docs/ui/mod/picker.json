@@ -1,0 +1,868 @@
+{
+ "lb-picker": {
+  "type": "frame",
+  "name": "lb-picker",
+  "style": "frame",
+  "direction": "vertical",
+  "children": [
+   {
+    "type": "flow",
+    "style": "horizontal_flow",
+    "direction": "horizontal",
+    "props": {
+     "horizontal_spacing": 8,
+     "vertical_align": "center"
+    },
+    "children": [
+     {
+      "type": "label",
+      "style": "frame_title",
+      "caption": [
+       "lb.picker-title"
+      ]
+     },
+     {
+      "type": "empty-widget",
+      "style": "draggable_space_header",
+      "props": {
+       "minimal_height": 24,
+       "maximal_height": 24,
+       "horizontally_stretchable": true
+      }
+     },
+     {
+      "type": "textfield",
+      "name": "lb-picker-search",
+      "style": "search_popup_textfield",
+      "tooltip": [
+       "lb.search-tip"
+      ],
+      "props": {
+       "minimal_height": 24,
+       "maximal_height": 24
+      }
+     },
+     {
+      "type": "sprite-button",
+      "name": "lb-search-toggle",
+      "style": "frame_action_button",
+      "tooltip": [
+       "lb.search-tip"
+      ],
+      "sprite": "utility/search",
+      "tags": [
+       "field"
+      ]
+     },
+     {
+      "type": "sprite-button",
+      "name": "lb-close-window",
+      "style": "frame_action_button",
+      "sprite": "utility/close",
+      "tags": [
+       "window"
+      ]
+     }
+    ]
+   },
+   {
+    "type": "frame",
+    "style": "inside_shallow_frame",
+    "direction": "vertical",
+    "children": [
+     {
+      "type": "table",
+      "name": "lb-picker-groups",
+      "style": "table",
+      "column_count": 5,
+      "children": [
+       {
+        "type": "sprite-button",
+        "name": "lb-picker-group-logistics",
+        "style": "filter_group_button_tab_slightly_larger",
+        "sprite": "item-group/logistics",
+        "tags": [
+         "group"
+        ]
+       },
+       {
+        "type": "sprite-button",
+        "name": "lb-picker-group-production",
+        "style": "filter_group_button_tab_slightly_larger",
+        "sprite": "item-group/production",
+        "tags": [
+         "group"
+        ]
+       },
+       {
+        "type": "sprite-button",
+        "name": "lb-picker-group-intermediate-products",
+        "style": "filter_group_button_tab_slightly_larger",
+        "sprite": "item-group/intermediate-products",
+        "tags": [
+         "group"
+        ]
+       },
+       {
+        "type": "sprite-button",
+        "name": "lb-picker-group-space",
+        "style": "filter_group_button_tab_slightly_larger",
+        "sprite": "item-group/space",
+        "tags": [
+         "group"
+        ]
+       },
+       {
+        "type": "sprite-button",
+        "name": "lb-picker-group-combat",
+        "style": "filter_group_button_tab_slightly_larger",
+        "sprite": "item-group/combat",
+        "tags": [
+         "group"
+        ]
+       },
+       {
+        "type": "sprite-button",
+        "name": "lb-picker-group-lb-setups",
+        "style": "filter_group_button_tab_slightly_larger",
+        "tooltip": [
+         "lb.picker-setups"
+        ],
+        "sprite": "item/infinity-chest",
+        "tags": [
+         "group"
+        ]
+       }
+      ]
+     },
+     {
+      "type": "frame",
+      "style": "filter_frame",
+      "direction": "vertical",
+      "children": [
+       {
+        "type": "scroll-pane",
+        "name": "lb-picker-body",
+        "style": "deep_slots_scroll_pane",
+        "props": {
+         "minimal_width": 400,
+         "maximal_width": 400,
+         "minimal_height": 560,
+         "maximal_height": 560
+        },
+        "children": [
+         {
+          "type": "table",
+          "style": "filter_slot_table",
+          "column_count": 10,
+          "children": [
+           {
+            "type": "sprite-button",
+            "name": "lb-picker-item-wooden-chest",
+            "style": "slot_button",
+            "sprite": "item/wooden-chest",
+            "tags": [
+             "item"
+            ]
+           },
+           {
+            "type": "sprite-button",
+            "name": "lb-picker-item-iron-chest",
+            "style": "slot_button",
+            "sprite": "item/iron-chest",
+            "tags": [
+             "item"
+            ]
+           },
+           {
+            "type": "sprite-button",
+            "name": "lb-picker-item-steel-chest",
+            "style": "slot_button",
+            "sprite": "item/steel-chest",
+            "tags": [
+             "item"
+            ]
+           },
+           {
+            "type": "sprite-button",
+            "name": "lb-picker-item-storage-tank",
+            "style": "slot_button",
+            "sprite": "item/storage-tank",
+            "tags": [
+             "item"
+            ]
+           }
+          ]
+         },
+         {
+          "type": "table",
+          "style": "filter_slot_table",
+          "column_count": 10,
+          "children": [
+           {
+            "type": "sprite-button",
+            "name": "lb-picker-item-transport-belt",
+            "style": "slot_button",
+            "sprite": "item/transport-belt",
+            "tags": [
+             "item"
+            ]
+           },
+           {
+            "type": "sprite-button",
+            "name": "lb-picker-item-fast-transport-belt",
+            "style": "slot_button",
+            "sprite": "item/fast-transport-belt",
+            "tags": [
+             "item"
+            ]
+           },
+           {
+            "type": "sprite-button",
+            "name": "lb-picker-item-express-transport-belt",
+            "style": "slot_button",
+            "sprite": "item/express-transport-belt",
+            "tags": [
+             "item"
+            ]
+           },
+           {
+            "type": "sprite-button",
+            "name": "lb-picker-item-turbo-transport-belt",
+            "style": "slot_button",
+            "sprite": "item/turbo-transport-belt",
+            "tags": [
+             "item"
+            ]
+           },
+           {
+            "type": "sprite-button",
+            "name": "lb-picker-item-underground-belt",
+            "style": "slot_button",
+            "sprite": "item/underground-belt",
+            "tags": [
+             "item"
+            ]
+           },
+           {
+            "type": "sprite-button",
+            "name": "lb-picker-item-fast-underground-belt",
+            "style": "slot_button",
+            "sprite": "item/fast-underground-belt",
+            "tags": [
+             "item"
+            ]
+           },
+           {
+            "type": "sprite-button",
+            "name": "lb-picker-item-express-underground-belt",
+            "style": "slot_button",
+            "sprite": "item/express-underground-belt",
+            "tags": [
+             "item"
+            ]
+           },
+           {
+            "type": "sprite-button",
+            "name": "lb-picker-item-turbo-underground-belt",
+            "style": "slot_button",
+            "sprite": "item/turbo-underground-belt",
+            "tags": [
+             "item"
+            ]
+           },
+           {
+            "type": "sprite-button",
+            "name": "lb-picker-item-splitter",
+            "style": "slot_button",
+            "sprite": "item/splitter",
+            "tags": [
+             "item"
+            ]
+           },
+           {
+            "type": "sprite-button",
+            "name": "lb-picker-item-fast-splitter",
+            "style": "slot_button",
+            "sprite": "item/fast-splitter",
+            "tags": [
+             "item"
+            ]
+           },
+           {
+            "type": "sprite-button",
+            "name": "lb-picker-item-express-splitter",
+            "style": "slot_button",
+            "sprite": "item/express-splitter",
+            "tags": [
+             "item"
+            ]
+           },
+           {
+            "type": "sprite-button",
+            "name": "lb-picker-item-turbo-splitter",
+            "style": "slot_button",
+            "sprite": "item/turbo-splitter",
+            "tags": [
+             "item"
+            ]
+           }
+          ]
+         },
+         {
+          "type": "table",
+          "style": "filter_slot_table",
+          "column_count": 10,
+          "children": [
+           {
+            "type": "sprite-button",
+            "name": "lb-picker-item-burner-inserter",
+            "style": "slot_button",
+            "sprite": "item/burner-inserter",
+            "tags": [
+             "item"
+            ]
+           },
+           {
+            "type": "sprite-button",
+            "name": "lb-picker-item-inserter",
+            "style": "slot_button",
+            "sprite": "item/inserter",
+            "tags": [
+             "item"
+            ]
+           },
+           {
+            "type": "sprite-button",
+            "name": "lb-picker-item-long-handed-inserter",
+            "style": "slot_button",
+            "sprite": "item/long-handed-inserter",
+            "tags": [
+             "item"
+            ]
+           },
+           {
+            "type": "sprite-button",
+            "name": "lb-picker-item-fast-inserter",
+            "style": "slot_button",
+            "sprite": "item/fast-inserter",
+            "tags": [
+             "item"
+            ]
+           },
+           {
+            "type": "sprite-button",
+            "name": "lb-picker-item-bulk-inserter",
+            "style": "slot_button",
+            "sprite": "item/bulk-inserter",
+            "tags": [
+             "item"
+            ]
+           },
+           {
+            "type": "sprite-button",
+            "name": "lb-picker-item-stack-inserter",
+            "style": "slot_button",
+            "sprite": "item/stack-inserter",
+            "tags": [
+             "item"
+            ]
+           }
+          ]
+         },
+         {
+          "type": "table",
+          "style": "filter_slot_table",
+          "column_count": 10,
+          "children": [
+           {
+            "type": "sprite-button",
+            "name": "lb-picker-item-small-electric-pole",
+            "style": "slot_button",
+            "sprite": "item/small-electric-pole",
+            "tags": [
+             "item"
+            ]
+           },
+           {
+            "type": "sprite-button",
+            "name": "lb-picker-item-medium-electric-pole",
+            "style": "slot_button",
+            "sprite": "item/medium-electric-pole",
+            "tags": [
+             "item"
+            ]
+           },
+           {
+            "type": "sprite-button",
+            "name": "lb-picker-item-big-electric-pole",
+            "style": "slot_button",
+            "sprite": "item/big-electric-pole",
+            "tags": [
+             "item"
+            ]
+           },
+           {
+            "type": "sprite-button",
+            "name": "lb-picker-item-substation",
+            "style": "slot_button",
+            "sprite": "item/substation",
+            "tags": [
+             "item"
+            ]
+           },
+           {
+            "type": "sprite-button",
+            "name": "lb-picker-item-pipe",
+            "style": "slot_button",
+            "sprite": "item/pipe",
+            "tags": [
+             "item"
+            ]
+           },
+           {
+            "type": "sprite-button",
+            "name": "lb-picker-item-pipe-to-ground",
+            "style": "slot_button",
+            "sprite": "item/pipe-to-ground",
+            "tags": [
+             "item"
+            ]
+           },
+           {
+            "type": "sprite-button",
+            "name": "lb-picker-item-pump",
+            "style": "slot_button",
+            "sprite": "item/pump",
+            "tags": [
+             "item"
+            ]
+           }
+          ]
+         },
+         {
+          "type": "table",
+          "style": "filter_slot_table",
+          "column_count": 10,
+          "children": [
+           {
+            "type": "sprite-button",
+            "name": "lb-picker-item-rail",
+            "style": "slot_button",
+            "sprite": "item/rail",
+            "tags": [
+             "item"
+            ]
+           },
+           {
+            "type": "sprite-button",
+            "name": "lb-picker-item-rail-ramp",
+            "style": "slot_button",
+            "sprite": "item/rail-ramp",
+            "tags": [
+             "item"
+            ]
+           },
+           {
+            "type": "sprite-button",
+            "name": "lb-picker-item-rail-support",
+            "style": "slot_button",
+            "sprite": "item/rail-support",
+            "tags": [
+             "item"
+            ]
+           },
+           {
+            "type": "sprite-button",
+            "name": "lb-picker-item-train-stop",
+            "style": "slot_button",
+            "sprite": "item/train-stop",
+            "tags": [
+             "item"
+            ]
+           },
+           {
+            "type": "sprite-button",
+            "name": "lb-picker-item-rail-signal",
+            "style": "slot_button",
+            "sprite": "item/rail-signal",
+            "tags": [
+             "item"
+            ]
+           },
+           {
+            "type": "sprite-button",
+            "name": "lb-picker-item-rail-chain-signal",
+            "style": "slot_button",
+            "sprite": "item/rail-chain-signal",
+            "tags": [
+             "item"
+            ]
+           },
+           {
+            "type": "sprite-button",
+            "name": "lb-picker-item-locomotive",
+            "style": "slot_button",
+            "sprite": "item/locomotive",
+            "tags": [
+             "item"
+            ]
+           },
+           {
+            "type": "sprite-button",
+            "name": "lb-picker-item-cargo-wagon",
+            "style": "slot_button",
+            "sprite": "item/cargo-wagon",
+            "tags": [
+             "item"
+            ]
+           },
+           {
+            "type": "sprite-button",
+            "name": "lb-picker-item-fluid-wagon",
+            "style": "slot_button",
+            "sprite": "item/fluid-wagon",
+            "tags": [
+             "item"
+            ]
+           },
+           {
+            "type": "sprite-button",
+            "name": "lb-picker-item-artillery-wagon",
+            "style": "slot_button",
+            "sprite": "item/artillery-wagon",
+            "tags": [
+             "item"
+            ]
+           }
+          ]
+         },
+         {
+          "type": "table",
+          "style": "filter_slot_table",
+          "column_count": 10,
+          "children": [
+           {
+            "type": "sprite-button",
+            "name": "lb-picker-item-car",
+            "style": "slot_button",
+            "sprite": "item/car",
+            "tags": [
+             "item"
+            ]
+           },
+           {
+            "type": "sprite-button",
+            "name": "lb-picker-item-tank",
+            "style": "slot_button",
+            "sprite": "item/tank",
+            "tags": [
+             "item"
+            ]
+           },
+           {
+            "type": "sprite-button",
+            "name": "lb-picker-item-spidertron",
+            "style": "slot_button",
+            "sprite": "item/spidertron",
+            "tags": [
+             "item"
+            ]
+           }
+          ]
+         },
+         {
+          "type": "table",
+          "style": "filter_slot_table",
+          "column_count": 10,
+          "children": [
+           {
+            "type": "sprite-button",
+            "name": "lb-picker-item-logistic-robot",
+            "style": "slot_button",
+            "sprite": "item/logistic-robot",
+            "tags": [
+             "item"
+            ]
+           },
+           {
+            "type": "sprite-button",
+            "name": "lb-picker-item-construction-robot",
+            "style": "slot_button",
+            "sprite": "item/construction-robot",
+            "tags": [
+             "item"
+            ]
+           },
+           {
+            "type": "sprite-button",
+            "name": "lb-picker-item-active-provider-chest",
+            "style": "slot_button",
+            "sprite": "item/active-provider-chest",
+            "tags": [
+             "item"
+            ]
+           },
+           {
+            "type": "sprite-button",
+            "name": "lb-picker-item-passive-provider-chest",
+            "style": "slot_button",
+            "sprite": "item/passive-provider-chest",
+            "tags": [
+             "item"
+            ]
+           },
+           {
+            "type": "sprite-button",
+            "name": "lb-picker-item-storage-chest",
+            "style": "slot_button",
+            "sprite": "item/storage-chest",
+            "tags": [
+             "item"
+            ]
+           },
+           {
+            "type": "sprite-button",
+            "name": "lb-picker-item-buffer-chest",
+            "style": "slot_button",
+            "sprite": "item/buffer-chest",
+            "tags": [
+             "item"
+            ]
+           },
+           {
+            "type": "sprite-button",
+            "name": "lb-picker-item-requester-chest",
+            "style": "slot_button",
+            "sprite": "item/requester-chest",
+            "tags": [
+             "item"
+            ]
+           },
+           {
+            "type": "sprite-button",
+            "name": "lb-picker-item-roboport",
+            "style": "slot_button",
+            "sprite": "item/roboport",
+            "tags": [
+             "item"
+            ]
+           }
+          ]
+         },
+         {
+          "type": "table",
+          "style": "filter_slot_table",
+          "column_count": 10,
+          "children": [
+           {
+            "type": "sprite-button",
+            "name": "lb-picker-item-small-lamp",
+            "style": "slot_button",
+            "sprite": "item/small-lamp",
+            "tags": [
+             "item"
+            ]
+           },
+           {
+            "type": "sprite-button",
+            "name": "lb-picker-item-arithmetic-combinator",
+            "style": "slot_button",
+            "sprite": "item/arithmetic-combinator",
+            "tags": [
+             "item"
+            ]
+           },
+           {
+            "type": "sprite-button",
+            "name": "lb-picker-item-decider-combinator",
+            "style": "slot_button",
+            "sprite": "item/decider-combinator",
+            "tags": [
+             "item"
+            ]
+           },
+           {
+            "type": "sprite-button",
+            "name": "lb-picker-item-selector-combinator",
+            "style": "slot_button",
+            "sprite": "item/selector-combinator",
+            "tags": [
+             "item"
+            ]
+           },
+           {
+            "type": "sprite-button",
+            "name": "lb-picker-item-constant-combinator",
+            "style": "slot_button",
+            "sprite": "item/constant-combinator",
+            "tags": [
+             "item"
+            ]
+           },
+           {
+            "type": "sprite-button",
+            "name": "lb-picker-item-power-switch",
+            "style": "slot_button",
+            "sprite": "item/power-switch",
+            "tags": [
+             "item"
+            ]
+           },
+           {
+            "type": "sprite-button",
+            "name": "lb-picker-item-programmable-speaker",
+            "style": "slot_button",
+            "sprite": "item/programmable-speaker",
+            "tags": [
+             "item"
+            ]
+           },
+           {
+            "type": "sprite-button",
+            "name": "lb-picker-item-display-panel",
+            "style": "slot_button",
+            "sprite": "item/display-panel",
+            "tags": [
+             "item"
+            ]
+           }
+          ]
+         },
+         {
+          "type": "table",
+          "style": "filter_slot_table",
+          "column_count": 10,
+          "children": [
+           {
+            "type": "sprite-button",
+            "name": "lb-picker-item-stone-brick",
+            "style": "slot_button",
+            "sprite": "item/stone-brick",
+            "tags": [
+             "item"
+            ]
+           },
+           {
+            "type": "sprite-button",
+            "name": "lb-picker-item-concrete",
+            "style": "slot_button",
+            "sprite": "item/concrete",
+            "tags": [
+             "item"
+            ]
+           },
+           {
+            "type": "sprite-button",
+            "name": "lb-picker-item-hazard-concrete",
+            "style": "slot_button",
+            "sprite": "item/hazard-concrete",
+            "tags": [
+             "item"
+            ]
+           },
+           {
+            "type": "sprite-button",
+            "name": "lb-picker-item-refined-concrete",
+            "style": "slot_button",
+            "sprite": "item/refined-concrete",
+            "tags": [
+             "item"
+            ]
+           },
+           {
+            "type": "sprite-button",
+            "name": "lb-picker-item-refined-hazard-concrete",
+            "style": "slot_button",
+            "sprite": "item/refined-hazard-concrete",
+            "tags": [
+             "item"
+            ]
+           },
+           {
+            "type": "sprite-button",
+            "name": "lb-picker-item-landfill",
+            "style": "slot_button",
+            "sprite": "item/landfill",
+            "tags": [
+             "item"
+            ]
+           },
+           {
+            "type": "sprite-button",
+            "name": "lb-picker-item-artificial-yumako-soil",
+            "style": "slot_button",
+            "sprite": "item/artificial-yumako-soil",
+            "tags": [
+             "item"
+            ]
+           },
+           {
+            "type": "sprite-button",
+            "name": "lb-picker-item-overgrowth-yumako-soil",
+            "style": "slot_button",
+            "sprite": "item/overgrowth-yumako-soil",
+            "tags": [
+             "item"
+            ]
+           },
+           {
+            "type": "sprite-button",
+            "name": "lb-picker-item-artificial-jellynut-soil",
+            "style": "slot_button",
+            "sprite": "item/artificial-jellynut-soil",
+            "tags": [
+             "item"
+            ]
+           },
+           {
+            "type": "sprite-button",
+            "name": "lb-picker-item-overgrowth-jellynut-soil",
+            "style": "slot_button",
+            "sprite": "item/overgrowth-jellynut-soil",
+            "tags": [
+             "item"
+            ]
+           },
+           {
+            "type": "sprite-button",
+            "name": "lb-picker-item-ice-platform",
+            "style": "slot_button",
+            "sprite": "item/ice-platform",
+            "tags": [
+             "item"
+            ]
+           },
+           {
+            "type": "sprite-button",
+            "name": "lb-picker-item-foundation",
+            "style": "slot_button",
+            "sprite": "item/foundation",
+            "tags": [
+             "item"
+            ]
+           },
+           {
+            "type": "sprite-button",
+            "name": "lb-picker-item-cliff-explosives",
+            "style": "slot_button",
+            "sprite": "item/cliff-explosives",
+            "tags": [
+             "item"
+            ]
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  ],
+  "location": {
+   "y": 167,
+   "x": 1000
+  }
+ }
+}

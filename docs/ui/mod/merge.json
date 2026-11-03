@@ -1,0 +1,253 @@
+{
+ "lb-merge": {
+  "type": "frame",
+  "name": "lb-merge",
+  "style": "frame",
+  "direction": "vertical",
+  "children": [
+   {
+    "type": "flow",
+    "style": "horizontal_flow",
+    "direction": "horizontal",
+    "props": {
+     "horizontal_spacing": 8,
+     "vertical_align": "center"
+    },
+    "children": [
+     {
+      "type": "label",
+      "style": "frame_title",
+      "caption": [
+       "lb.merge-title",
+       "Gear cell",
+       "21",
+       "22"
+      ]
+     },
+     {
+      "type": "empty-widget",
+      "style": "draggable_space_header",
+      "props": {
+       "minimal_height": 24,
+       "maximal_height": 24,
+       "horizontally_stretchable": true
+      }
+     },
+     {
+      "type": "sprite-button",
+      "name": "lb-close-window",
+      "style": "frame_action_button",
+      "sprite": "utility/close",
+      "tags": [
+       "window"
+      ]
+     }
+    ]
+   },
+   {
+    "type": "frame",
+    "style": "inside_shallow_frame_with_padding",
+    "direction": "vertical",
+    "props": {
+     "horizontally_stretchable": true
+    },
+    "children": [
+     {
+      "type": "flow",
+      "style": "horizontal_flow",
+      "direction": "horizontal",
+      "props": {
+       "bottom_margin": 6,
+       "vertical_align": "center"
+      },
+      "children": [
+       {
+        "type": "label",
+        "style": "label",
+        "caption": [
+         "lb.merge-take-all"
+        ]
+       },
+       {
+        "type": "empty-widget",
+        "style": "empty_widget",
+        "props": {
+         "horizontally_stretchable": true
+        }
+       },
+       {
+        "type": "button",
+        "name": "lb-merge-all-master",
+        "style": "button",
+        "caption": [
+         "lb.merge-all-design"
+        ],
+        "tags": [
+         "choice"
+        ]
+       },
+       {
+        "type": "button",
+        "name": "lb-merge-all-local",
+        "style": "button",
+        "caption": [
+         "lb.merge-all-mine"
+        ],
+        "tags": [
+         "choice"
+        ]
+       }
+      ]
+     },
+     {
+      "type": "scroll-pane",
+      "style": "scroll_pane",
+      "props": {
+       "maximal_height": 380
+      },
+      "children": [
+       {
+        "type": "table",
+        "style": "table",
+        "column_count": 5,
+        "props": {
+         "horizontal_spacing": 16,
+         "vertical_spacing": 6
+        },
+        "children": [
+         {
+          "type": "label",
+          "style": "caption_label",
+          "caption": [
+           "lb.merge-col-part"
+          ]
+         },
+         {
+          "type": "label",
+          "style": "caption_label",
+          "caption": [
+           "lb.merge-col-base"
+          ]
+         },
+         {
+          "type": "label",
+          "style": "caption_label",
+          "caption": [
+           "lb.merge-col-design"
+          ]
+         },
+         {
+          "type": "label",
+          "style": "caption_label",
+          "caption": [
+           "lb.merge-col-mine"
+          ]
+         },
+         {
+          "type": "label",
+          "style": "caption_label",
+          "caption": [
+           "lb.merge-col-result"
+          ]
+         },
+         {
+          "type": "label",
+          "style": "label",
+          "caption": [
+           "entity-name.inserter"
+          ]
+         },
+         {
+          "type": "label",
+          "style": "label",
+          "caption": [
+           "lb.merge-none"
+          ]
+         },
+         {
+          "type": "label",
+          "style": "label",
+          "caption": [
+           "",
+           [
+            "entity-name.inserter"
+           ]
+          ]
+         },
+         {
+          "type": "label",
+          "style": "label",
+          "caption": [
+           "",
+           [
+            "entity-name.small-electric-pole"
+           ]
+          ],
+          "props": {
+           "font_color": {
+            "r": 0.30000001192092896,
+            "g": 0.8999999761581421,
+            "b": 0.4000000059604645,
+            "a": 1
+           }
+          }
+         },
+         {
+          "type": "switch",
+          "name": "lb-merge-pick-e_shot",
+          "style": "switch",
+          "tooltip": [
+           "lb.use-design-blocked-tip"
+          ],
+          "tags": [
+           "element"
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "type": "flow",
+    "style": "dialog_buttons_horizontal_flow",
+    "direction": "horizontal",
+    "children": [
+     {
+      "type": "button",
+      "name": "lb-merge-cancel",
+      "style": "back_button",
+      "caption": [
+       "lb.cancel"
+      ]
+     },
+     {
+      "type": "empty-widget",
+      "style": "draggable_space",
+      "props": {
+       "minimal_height": 32,
+       "maximal_height": 32,
+       "horizontally_stretchable": true
+      }
+     },
+     {
+      "type": "button",
+      "name": "lb-merge-apply",
+      "style": "confirm_button",
+      "caption": [
+       "lb.merge-apply"
+      ],
+      "tags": [
+       "instance"
+      ]
+     }
+    ]
+   }
+  ],
+  "location": {
+   "y": 535,
+   "x": 960
+  }
+ }
+}

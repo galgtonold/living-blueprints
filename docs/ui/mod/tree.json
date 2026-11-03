@@ -1,0 +1,213 @@
+{
+ "lb-tree-window": {
+  "type": "frame",
+  "name": "lb-tree-window",
+  "style": "frame",
+  "direction": "vertical",
+  "children": [
+   {
+    "type": "flow",
+    "style": "horizontal_flow",
+    "direction": "horizontal",
+    "props": {
+     "horizontal_spacing": 8,
+     "vertical_align": "center"
+    },
+    "children": [
+     {
+      "type": "label",
+      "style": "frame_title",
+      "caption": [
+       "lb.tree-title",
+       "Gear cell"
+      ]
+     },
+     {
+      "type": "empty-widget",
+      "style": "draggable_space_header",
+      "props": {
+       "minimal_height": 24,
+       "maximal_height": 24,
+       "horizontally_stretchable": true
+      }
+     },
+     {
+      "type": "sprite-button",
+      "name": "lb-close-window",
+      "style": "frame_action_button",
+      "sprite": "utility/close",
+      "tags": [
+       "window"
+      ]
+     }
+    ]
+   },
+   {
+    "type": "frame",
+    "style": "inside_shallow_frame_with_padding",
+    "direction": "vertical",
+    "props": {
+     "horizontally_stretchable": true
+    },
+    "children": [
+     {
+      "type": "scroll-pane",
+      "style": "scroll_pane",
+      "props": {
+       "minimal_width": 440,
+       "maximal_height": 460
+      },
+      "children": [
+       {
+        "type": "label",
+        "style": "caption_label",
+        "caption": [
+         "lb.tree-contains"
+        ],
+        "props": {
+         "top_margin": 6
+        }
+       },
+       {
+        "type": "label",
+        "style": "label",
+        "caption": [
+         "lb.tree-nothing"
+        ],
+        "props": {
+         "font_color": {
+          "r": 0.699999988079071,
+          "g": 0.699999988079071,
+          "b": 0.699999988079071,
+          "a": 1
+         }
+        }
+       },
+       {
+        "type": "label",
+        "style": "caption_label",
+        "caption": [
+         "lb.tree-used-by"
+        ],
+        "props": {
+         "top_margin": 6
+        }
+       },
+       {
+        "type": "label",
+        "style": "label",
+        "caption": [
+         "lb.tree-nothing"
+        ],
+        "props": {
+         "font_color": {
+          "r": 0.699999988079071,
+          "g": 0.699999988079071,
+          "b": 0.699999988079071,
+          "a": 1
+         }
+        }
+       },
+       {
+        "type": "label",
+        "style": "caption_label",
+        "caption": [
+         "lb.tree-needs"
+        ],
+        "props": {
+         "top_margin": 6
+        }
+       },
+       {
+        "type": "flow",
+        "style": "horizontal_flow",
+        "direction": "horizontal",
+        "props": {
+         "vertical_align": "center"
+        },
+        "children": [
+         {
+          "type": "label",
+          "style": "label",
+          "caption": [
+           "",
+           "[item=iron-plate] ",
+           [
+            "item-name.iron-plate"
+           ]
+          ]
+         },
+         {
+          "type": "label",
+          "style": "label",
+          "caption": [
+           "lb.tree-nobody-makes"
+          ],
+          "props": {
+           "font_color": {
+            "r": 1,
+            "g": 0.699999988079071,
+            "b": 0.30000001192092896,
+            "a": 1
+           }
+          }
+         }
+        ]
+       },
+       {
+        "type": "label",
+        "style": "caption_label",
+        "caption": [
+         "lb.tree-makes"
+        ],
+        "props": {
+         "top_margin": 6
+        }
+       },
+       {
+        "type": "flow",
+        "style": "horizontal_flow",
+        "direction": "horizontal",
+        "props": {
+         "vertical_align": "center"
+        },
+        "children": [
+         {
+          "type": "label",
+          "style": "label",
+          "caption": [
+           "",
+           "[item=iron-gear-wheel] ",
+           [
+            "item-name.iron-gear-wheel"
+           ]
+          ]
+         },
+         {
+          "type": "label",
+          "style": "label",
+          "caption": [
+           "lb.tree-nobody-needs"
+          ],
+          "props": {
+           "font_color": {
+            "r": 1,
+            "g": 0.699999988079071,
+            "b": 0.30000001192092896,
+            "a": 1
+           }
+          }
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  ],
+  "location": {
+   "y": 481,
+   "x": 975
+  }
+ }
+}

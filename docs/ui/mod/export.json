@@ -1,0 +1,154 @@
+{
+ "lb-exchange-window": {
+  "type": "frame",
+  "name": "lb-exchange-window",
+  "style": "frame",
+  "direction": "vertical",
+  "children": [
+   {
+    "type": "flow",
+    "style": "horizontal_flow",
+    "direction": "horizontal",
+    "props": {
+     "horizontal_spacing": 8,
+     "vertical_align": "center"
+    },
+    "children": [
+     {
+      "type": "label",
+      "style": "frame_title",
+      "caption": [
+       "lb.exchange-title"
+      ]
+     },
+     {
+      "type": "empty-widget",
+      "style": "draggable_space_header",
+      "props": {
+       "minimal_height": 24,
+       "maximal_height": 24,
+       "horizontally_stretchable": true
+      }
+     },
+     {
+      "type": "sprite-button",
+      "name": "lb-close-window",
+      "style": "frame_action_button",
+      "sprite": "utility/close",
+      "tags": [
+       "window"
+      ]
+     }
+    ]
+   },
+   {
+    "type": "frame",
+    "style": "inside_shallow_frame_with_padding",
+    "direction": "vertical",
+    "props": {
+     "minimal_width": 520,
+     "horizontally_stretchable": true
+    },
+    "children": [
+     {
+      "type": "label",
+      "style": "caption_label",
+      "caption": [
+       "lb.export-of",
+       "Gear cell"
+      ]
+     },
+     {
+      "type": "text-box",
+      "name": "lb-export-text",
+      "style": "textbox",
+      "props": {
+       "minimal_width": 500,
+       "minimal_height": 90,
+       "maximal_height": 90,
+       "horizontally_stretchable": true
+      }
+     },
+     {
+      "type": "flow",
+      "style": "horizontal_flow",
+      "direction": "horizontal",
+      "children": [
+       {
+        "type": "button",
+        "name": "lb-give-book",
+        "style": "button",
+        "caption": [
+         "lb.give-book"
+        ],
+        "tooltip": [
+         "lb.give-book-tip"
+        ],
+        "tags": [
+         "single"
+        ]
+       }
+      ]
+     },
+     {
+      "type": "label",
+      "style": "caption_label",
+      "caption": [
+       "lb.import-title"
+      ],
+      "props": {
+       "top_margin": 10
+      }
+     },
+     {
+      "type": "text-box",
+      "name": "lb-import-text",
+      "style": "textbox",
+      "props": {
+       "minimal_width": 500,
+       "minimal_height": 90,
+       "maximal_height": 90,
+       "horizontally_stretchable": true
+      }
+     }
+    ]
+   },
+   {
+    "type": "flow",
+    "style": "dialog_buttons_horizontal_flow",
+    "direction": "horizontal",
+    "children": [
+     {
+      "type": "button",
+      "name": "lb-exchange-close",
+      "style": "back_button",
+      "caption": [
+       "lb.close"
+      ]
+     },
+     {
+      "type": "empty-widget",
+      "style": "draggable_space",
+      "props": {
+       "minimal_height": 32,
+       "maximal_height": 32,
+       "horizontally_stretchable": true
+      }
+     },
+     {
+      "type": "button",
+      "name": "lb-import-apply",
+      "style": "confirm_button",
+      "caption": [
+       "lb.import"
+      ]
+     }
+    ]
+   }
+  ],
+  "location": {
+   "y": 424,
+   "x": 937
+  }
+ }
+}

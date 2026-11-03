@@ -1,0 +1,466 @@
+{
+ "lb-params": {
+  "type": "frame",
+  "name": "lb-params",
+  "style": "frame",
+  "direction": "vertical",
+  "children": [
+   {
+    "type": "flow",
+    "style": "horizontal_flow",
+    "direction": "horizontal",
+    "props": {
+     "horizontal_spacing": 8,
+     "vertical_align": "center"
+    },
+    "children": [
+     {
+      "type": "label",
+      "style": "frame_title",
+      "caption": [
+       "lb.pm-title"
+      ]
+     },
+     {
+      "type": "empty-widget",
+      "style": "draggable_space_header",
+      "props": {
+       "minimal_height": 24,
+       "maximal_height": 24,
+       "horizontally_stretchable": true
+      }
+     },
+     {
+      "type": "sprite-button",
+      "name": "lb-close-window",
+      "style": "frame_action_button",
+      "sprite": "utility/close",
+      "tags": [
+       "window"
+      ]
+     }
+    ]
+   },
+   {
+    "type": "frame",
+    "style": "inside_shallow_frame_with_padding",
+    "direction": "vertical",
+    "props": {
+     "minimal_width": 640,
+     "horizontally_stretchable": true
+    },
+    "children": [
+     {
+      "type": "scroll-pane",
+      "name": "lb-pm-scroll",
+      "style": "scroll_pane",
+      "props": {
+       "minimal_height": 120,
+       "maximal_height": 691,
+       "horizontally_stretchable": true
+      },
+      "children": [
+       {
+        "type": "flow",
+        "style": "horizontal_flow",
+        "direction": "horizontal",
+        "props": {
+         "horizontal_spacing": 10,
+         "vertical_align": "center"
+        },
+        "children": [
+         {
+          "type": "button",
+          "name": "lb-pm-back",
+          "style": "button",
+          "caption": [
+           "lb.pm-back"
+          ],
+          "tooltip": [
+           "lb.pm-back-tip"
+          ]
+         },
+         {
+          "type": "label",
+          "style": "caption_label",
+          "caption": "pole"
+         }
+        ]
+       },
+       {
+        "type": "line",
+        "style": "line",
+        "direction": "horizontal",
+        "props": {
+         "top_margin": 2,
+         "bottom_margin": 2
+        }
+       },
+       {
+        "type": "table",
+        "style": "table",
+        "column_count": 2,
+        "props": {
+         "horizontal_spacing": 14,
+         "vertical_spacing": 10
+        },
+        "children": [
+         {
+          "type": "label",
+          "style": "caption_label",
+          "caption": [
+           "lb.pm-f-name"
+          ],
+          "props": {
+           "minimal_width": 120,
+           "maximal_width": 120,
+           "top_margin": 4
+          }
+         },
+         {
+          "type": "flow",
+          "style": "vertical_flow",
+          "direction": "vertical",
+          "props": {
+           "vertical_spacing": 4
+          },
+          "children": [
+           {
+            "type": "flow",
+            "style": "horizontal_flow",
+            "direction": "horizontal",
+            "props": {
+             "horizontal_spacing": 6,
+             "vertical_align": "center"
+            },
+            "children": [
+             {
+              "type": "textfield",
+              "name": "lb-pm-name",
+              "style": "textbox",
+              "props": {
+               "minimal_width": 180,
+               "maximal_width": 180
+              },
+              "tags": [
+               "param"
+              ]
+             },
+             {
+              "type": "sprite-button",
+              "name": "lb-pm-remove",
+              "style": "tool_button",
+              "tooltip": [
+               "lb.pm-remove"
+              ],
+              "sprite": "utility/trash",
+              "tags": [
+               "param"
+              ]
+             }
+            ]
+           },
+           {
+            "type": "label",
+            "name": "lb-pm-name-state",
+            "style": "label",
+            "props": {
+             "maximal_width": 330,
+             "font_color": {
+              "r": 1,
+              "g": 0.5,
+              "b": 0.30000001192092896,
+              "a": 1
+             }
+            }
+           }
+          ]
+         },
+         {
+          "type": "label",
+          "style": "caption_label",
+          "caption": [
+           "lb.pm-f-type"
+          ],
+          "props": {
+           "minimal_width": 120,
+           "maximal_width": 120,
+           "top_margin": 4
+          }
+         },
+         {
+          "type": "flow",
+          "style": "vertical_flow",
+          "direction": "vertical",
+          "props": {
+           "vertical_spacing": 4
+          },
+          "children": [
+           {
+            "type": "flow",
+            "style": "horizontal_flow",
+            "direction": "horizontal",
+            "props": {
+             "horizontal_spacing": 6,
+             "vertical_align": "center"
+            },
+            "children": [
+             {
+              "type": "drop-down",
+              "name": "lb-pm-type",
+              "style": "dropdown",
+              "props": {
+               "minimal_width": 140,
+               "maximal_width": 140
+              },
+              "tags": [
+               "param"
+              ]
+             }
+            ]
+           }
+          ]
+         },
+         {
+          "type": "label",
+          "style": "caption_label",
+          "caption": [
+           "lb.pm-default"
+          ],
+          "props": {
+           "minimal_width": 120,
+           "maximal_width": 120,
+           "top_margin": 4
+          }
+         },
+         {
+          "type": "flow",
+          "style": "vertical_flow",
+          "direction": "vertical",
+          "props": {
+           "vertical_spacing": 4
+          },
+          "children": [
+           {
+            "type": "flow",
+            "style": "horizontal_flow",
+            "direction": "horizontal",
+            "props": {
+             "horizontal_spacing": 6,
+             "vertical_align": "center"
+            },
+            "children": [
+             {
+              "type": "choose-elem-button",
+              "name": "lb-pm-default",
+              "style": "slot_button",
+              "elem_type": "entity",
+              "tags": [
+               "param"
+              ]
+             },
+             {
+              "type": "label",
+              "style": "label",
+              "caption": [
+               "lb.pm-entity-kind",
+               "electric-pole",
+               "1",
+               "1"
+              ],
+              "props": {
+               "font_color": {
+                "r": 0.699999988079071,
+                "g": 0.699999988079071,
+                "b": 0.699999988079071,
+                "a": 1
+               }
+              }
+             }
+            ]
+           }
+          ]
+         },
+         {
+          "type": "label",
+          "style": "caption_label",
+          "caption": [
+           "lb.pm-f-allowed"
+          ],
+          "tooltip": [
+           "lb.pm-allowed-tip"
+          ],
+          "props": {
+           "minimal_width": 120,
+           "maximal_width": 120,
+           "top_margin": 4
+          }
+         },
+         {
+          "type": "flow",
+          "style": "vertical_flow",
+          "direction": "vertical",
+          "props": {
+           "vertical_spacing": 4
+          },
+          "children": [
+           {
+            "type": "flow",
+            "style": "horizontal_flow",
+            "direction": "horizontal",
+            "props": {
+             "horizontal_spacing": 4,
+             "vertical_align": "center"
+            },
+            "children": [
+             {
+              "type": "flow",
+              "style": "horizontal_flow",
+              "direction": "horizontal",
+              "props": {
+               "vertical_align": "center"
+              },
+              "children": [
+               {
+                "type": "choose-elem-button",
+                "name": "lb-pm-allowed",
+                "style": "slot_button",
+                "tooltip": [
+                 "lb.pm-allowed-add"
+                ],
+                "elem_type": "entity",
+                "tags": [
+                 "index",
+                 "param"
+                ]
+               }
+              ]
+             }
+            ]
+           },
+           {
+            "type": "label",
+            "style": "label",
+            "caption": [
+             "lb.pm-allowed-all",
+             "2"
+            ],
+            "props": {
+             "font_color": {
+              "r": 0.699999988079071,
+              "g": 0.699999988079071,
+              "b": 0.699999988079071,
+              "a": 1
+             }
+            }
+           }
+          ]
+         },
+         {
+          "type": "label",
+          "style": "caption_label",
+          "caption": [
+           "lb.pm-f-parts"
+          ],
+          "props": {
+           "minimal_width": 120,
+           "maximal_width": 120,
+           "top_margin": 4
+          }
+         },
+         {
+          "type": "flow",
+          "style": "vertical_flow",
+          "direction": "vertical",
+          "props": {
+           "vertical_spacing": 4
+          },
+          "children": [
+           {
+            "type": "flow",
+            "style": "horizontal_flow",
+            "direction": "horizontal",
+            "props": {
+             "horizontal_spacing": 8,
+             "vertical_align": "center"
+            },
+            "children": [
+             {
+              "type": "label",
+              "style": "label",
+              "caption": [
+               "lb.pm-uses-inside",
+               "0",
+               "2"
+              ]
+             },
+             {
+              "type": "button",
+              "name": "lb-pm-bind",
+              "style": "button",
+              "caption": [
+               "lb.pm-bind"
+              ],
+              "tooltip": [
+               "lb.pm-bind-tip"
+              ],
+              "tags": [
+               "param"
+              ]
+             }
+            ]
+           },
+           {
+            "type": "label",
+            "style": "label",
+            "caption": [
+             "lb.pm-bind-hint"
+            ],
+            "props": {
+             "font_color": {
+              "r": 0.699999988079071,
+              "g": 0.699999988079071,
+              "b": 0.699999988079071,
+              "a": 1
+             }
+            }
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "type": "flow",
+    "style": "dialog_buttons_horizontal_flow",
+    "direction": "horizontal",
+    "children": [
+     {
+      "type": "empty-widget",
+      "style": "draggable_space",
+      "props": {
+       "minimal_height": 32,
+       "maximal_height": 32,
+       "horizontally_stretchable": true
+      }
+     },
+     {
+      "type": "button",
+      "name": "lb-pm-close",
+      "style": "confirm_button",
+      "caption": [
+       "lb.close"
+      ]
+     }
+    ]
+   }
+  ],
+  "location": {
+   "y": 319,
+   "x": 803
+  }
+ }
+}

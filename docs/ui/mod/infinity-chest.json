@@ -1,0 +1,76 @@
+{
+ "lb-infinity-b": {
+  "type": "frame",
+  "name": "lb-infinity-b",
+  "style": "frame",
+  "direction": "vertical",
+  "caption": [
+   "lb.infinity-title"
+  ],
+  "children": [
+   {
+    "type": "frame",
+    "style": "inside_shallow_frame_with_padding",
+    "direction": "vertical",
+    "children": [
+     {
+      "type": "frame",
+      "style": "slot_button_deep_frame",
+      "direction": "horizontal",
+      "children": [
+       {
+        "type": "table",
+        "name": "lb-inf-slots",
+        "style": "table",
+        "column_count": 5,
+        "children": [
+         {
+          "type": "choose-elem-button",
+          "name": "lb-inf-item-1",
+          "style": "slot_button",
+          "elem_type": "item"
+         },
+         {
+          "type": "choose-elem-button",
+          "name": "lb-inf-item-2",
+          "style": "slot_button",
+          "elem_type": "item"
+         },
+         {
+          "type": "choose-elem-button",
+          "name": "lb-inf-item-3",
+          "style": "slot_button",
+          "elem_type": "item"
+         },
+         {
+          "type": "choose-elem-button",
+          "name": "lb-inf-item-4",
+          "style": "slot_button",
+          "elem_type": "item"
+         },
+         {
+          "type": "choose-elem-button",
+          "name": "lb-inf-item-5",
+          "style": "slot_button",
+          "elem_type": "item"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "type": "switch",
+      "name": "lb-inf-mode",
+      "style": "switch",
+      "tooltip": [
+       "lb.infinity-mode-tip"
+      ],
+      "props": {
+       "top_margin": 8
+      }
+     }
+    ]
+   }
+  ]
+ }
+}

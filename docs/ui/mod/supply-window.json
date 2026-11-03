@@ -1,0 +1,254 @@
+{
+ "lb-supply-window": {
+  "type": "frame",
+  "name": "lb-supply-window",
+  "style": "frame",
+  "direction": "vertical",
+  "children": [
+   {
+    "type": "flow",
+    "style": "horizontal_flow",
+    "direction": "horizontal",
+    "props": {
+     "horizontal_spacing": 8,
+     "vertical_align": "center"
+    },
+    "children": [
+     {
+      "type": "label",
+      "style": "frame_title",
+      "caption": [
+       "entity-name.lb-supply"
+      ]
+     },
+     {
+      "type": "empty-widget",
+      "style": "draggable_space_header",
+      "props": {
+       "minimal_height": 24,
+       "maximal_height": 24,
+       "horizontally_stretchable": true
+      }
+     },
+     {
+      "type": "sprite-button",
+      "name": "lb-close-window",
+      "style": "frame_action_button",
+      "sprite": "utility/close",
+      "tags": [
+       "window"
+      ]
+     }
+    ]
+   },
+   {
+    "type": "frame",
+    "style": "inside_shallow_frame",
+    "direction": "vertical",
+    "children": [
+     {
+      "type": "frame",
+      "style": "subheader_frame",
+      "direction": "horizontal",
+      "props": {
+       "horizontally_stretchable": true
+      },
+      "children": [
+       {
+        "type": "flow",
+        "style": "horizontal_flow",
+        "direction": "horizontal",
+        "props": {
+         "horizontal_spacing": 8,
+         "vertical_align": "center"
+        },
+        "children": [
+         {
+          "type": "sprite",
+          "style": "image",
+          "sprite": "utility/status_working"
+         },
+         {
+          "type": "label",
+          "style": "label",
+          "caption": [
+           "entity-status.working"
+          ]
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "type": "flow",
+      "style": "vertical_flow",
+      "direction": "vertical",
+      "props": {
+       "top_padding": 12,
+       "bottom_padding": 12,
+       "left_padding": 12,
+       "right_padding": 12,
+       "vertical_spacing": 8,
+       "horizontal_align": "center"
+      },
+      "children": [
+       {
+        "type": "entity-preview",
+        "style": "wide_entity_button",
+        "props": {
+         "minimal_height": 96,
+         "maximal_height": 96,
+         "horizontally_stretchable": true
+        }
+       },
+       {
+        "type": "flow",
+        "style": "horizontal_flow",
+        "direction": "horizontal",
+        "props": {
+         "horizontal_spacing": 24
+        },
+        "children": [
+         {
+          "type": "flow",
+          "style": "vertical_flow",
+          "direction": "vertical",
+          "props": {
+           "horizontal_align": "center"
+          },
+          "children": [
+           {
+            "type": "label",
+            "style": "label",
+            "caption": [
+             "lb.supply-left"
+            ]
+           },
+           {
+            "type": "frame",
+            "style": "slot_button_deep_frame",
+            "direction": "horizontal",
+            "children": [
+             {
+              "type": "choose-elem-button",
+              "name": "lb-supply-L1",
+              "style": "slot_button",
+              "tooltip": [
+               "lb.supply-hint"
+              ],
+              "elem_type": "item"
+             }
+            ]
+           },
+           {
+            "type": "flow",
+            "style": "horizontal_flow",
+            "direction": "horizontal",
+            "props": {
+             "vertical_align": "center"
+            },
+            "children": [
+             {
+              "type": "label",
+              "style": "label",
+              "caption": [
+               "lb.supply-stack"
+              ],
+              "tooltip": [
+               "lb.supply-stack-tip"
+              ]
+             },
+             {
+              "type": "drop-down",
+              "name": "lb-supply-LS",
+              "style": "dropdown",
+              "tooltip": [
+               "lb.supply-stack-tip"
+              ],
+              "props": {
+               "minimal_width": 56,
+               "maximal_width": 56
+              }
+             }
+            ]
+           }
+          ]
+         },
+         {
+          "type": "flow",
+          "style": "vertical_flow",
+          "direction": "vertical",
+          "props": {
+           "horizontal_align": "center"
+          },
+          "children": [
+           {
+            "type": "label",
+            "style": "label",
+            "caption": [
+             "lb.supply-right"
+            ]
+           },
+           {
+            "type": "frame",
+            "style": "slot_button_deep_frame",
+            "direction": "horizontal",
+            "children": [
+             {
+              "type": "choose-elem-button",
+              "name": "lb-supply-R1",
+              "style": "slot_button",
+              "tooltip": [
+               "lb.supply-hint"
+              ],
+              "elem_type": "item"
+             }
+            ]
+           },
+           {
+            "type": "flow",
+            "style": "horizontal_flow",
+            "direction": "horizontal",
+            "props": {
+             "vertical_align": "center"
+            },
+            "children": [
+             {
+              "type": "label",
+              "style": "label",
+              "caption": [
+               "lb.supply-stack"
+              ],
+              "tooltip": [
+               "lb.supply-stack-tip"
+              ]
+             },
+             {
+              "type": "drop-down",
+              "name": "lb-supply-RS",
+              "style": "dropdown",
+              "tooltip": [
+               "lb.supply-stack-tip"
+              ],
+              "props": {
+               "minimal_width": 56,
+               "maximal_width": 56
+              }
+             }
+            ]
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  ],
+  "location": {
+   "y": 465,
+   "x": 1120
+  }
+ }
+}

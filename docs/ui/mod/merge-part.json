@@ -1,0 +1,366 @@
+{
+ "lb-merge-part": {
+  "type": "frame",
+  "name": "lb-merge-part",
+  "style": "frame",
+  "direction": "vertical",
+  "children": [
+   {
+    "type": "flow",
+    "style": "horizontal_flow",
+    "direction": "horizontal",
+    "props": {
+     "horizontal_spacing": 8,
+     "vertical_align": "center"
+    },
+    "children": [
+     {
+      "type": "label",
+      "style": "frame_title",
+      "caption": [
+       "lb.merge-part-title",
+       [
+        "entity-name.inserter"
+       ]
+      ]
+     },
+     {
+      "type": "empty-widget",
+      "style": "draggable_space_header",
+      "props": {
+       "minimal_height": 24,
+       "maximal_height": 24,
+       "horizontally_stretchable": true
+      }
+     },
+     {
+      "type": "sprite-button",
+      "name": "lb-close-window",
+      "style": "frame_action_button",
+      "sprite": "utility/close",
+      "tags": [
+       "window"
+      ]
+     }
+    ]
+   },
+   {
+    "type": "frame",
+    "style": "inside_shallow_frame_with_padding",
+    "direction": "vertical",
+    "props": {
+     "horizontally_stretchable": true
+    },
+    "children": [
+     {
+      "type": "flow",
+      "style": "horizontal_flow",
+      "direction": "horizontal",
+      "props": {
+       "vertical_align": "center"
+      },
+      "children": [
+       {
+        "type": "button",
+        "name": "lb-merge-part-prev",
+        "style": "button",
+        "caption": [
+         "lb.merge-prev"
+        ],
+        "tooltip": [
+         "lb.merge-prev-tip"
+        ]
+       },
+       {
+        "type": "empty-widget",
+        "style": "empty_widget",
+        "props": {
+         "horizontally_stretchable": true
+        }
+       },
+       {
+        "type": "label",
+        "style": "label",
+        "caption": [
+         "lb.merge-count",
+         "1",
+         "1"
+        ]
+       },
+       {
+        "type": "empty-widget",
+        "style": "empty_widget",
+        "props": {
+         "horizontally_stretchable": true
+        }
+       },
+       {
+        "type": "button",
+        "name": "lb-merge-part-next",
+        "style": "button",
+        "caption": [
+         "lb.merge-next"
+        ],
+        "tooltip": [
+         "lb.merge-next-tip"
+        ]
+       }
+      ]
+     },
+     {
+      "type": "flow",
+      "style": "horizontal_flow",
+      "direction": "horizontal",
+      "props": {
+       "top_margin": 8,
+       "horizontal_spacing": 8
+      },
+      "children": [
+       {
+        "type": "flow",
+        "style": "vertical_flow",
+        "direction": "vertical",
+        "children": [
+         {
+          "type": "flow",
+          "style": "horizontal_flow",
+          "direction": "horizontal",
+          "props": {
+           "bottom_margin": 2,
+           "horizontally_stretchable": true,
+           "horizontal_align": "left"
+          },
+          "children": [
+           {
+            "type": "label",
+            "style": "caption_label",
+            "caption": [
+             "lb.merge-view-design"
+            ]
+           }
+          ]
+         },
+         {
+          "type": "frame",
+          "style": "deep_frame_in_shallow_frame",
+          "direction": "horizontal",
+          "children": [
+           {
+            "type": "camera",
+            "name": "lb-merge-view-1",
+            "style": "camera",
+            "props": {
+             "minimal_width": 230,
+             "maximal_width": 230,
+             "minimal_height": 210,
+             "maximal_height": 210
+            }
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "type": "flow",
+        "style": "vertical_flow",
+        "direction": "vertical",
+        "children": [
+         {
+          "type": "flow",
+          "style": "horizontal_flow",
+          "direction": "horizontal",
+          "props": {
+           "bottom_margin": 2,
+           "horizontally_stretchable": true,
+           "horizontal_align": "center"
+          },
+          "children": [
+           {
+            "type": "label",
+            "style": "caption_label",
+            "caption": [
+             "lb.merge-view-result"
+            ],
+            "props": {
+             "font_color": {
+              "r": 0.30000001192092896,
+              "g": 0.8999999761581421,
+              "b": 0.4000000059604645,
+              "a": 1
+             }
+            }
+           }
+          ]
+         },
+         {
+          "type": "frame",
+          "style": "deep_frame_in_shallow_frame",
+          "direction": "horizontal",
+          "children": [
+           {
+            "type": "camera",
+            "name": "lb-merge-view-3",
+            "style": "camera",
+            "props": {
+             "minimal_width": 230,
+             "maximal_width": 230,
+             "minimal_height": 210,
+             "maximal_height": 210
+            }
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "type": "flow",
+        "style": "vertical_flow",
+        "direction": "vertical",
+        "children": [
+         {
+          "type": "flow",
+          "style": "horizontal_flow",
+          "direction": "horizontal",
+          "props": {
+           "bottom_margin": 2,
+           "horizontally_stretchable": true,
+           "horizontal_align": "right"
+          },
+          "children": [
+           {
+            "type": "label",
+            "style": "caption_label",
+            "caption": [
+             "lb.merge-view-mine"
+            ]
+           }
+          ]
+         },
+         {
+          "type": "frame",
+          "style": "deep_frame_in_shallow_frame",
+          "direction": "horizontal",
+          "children": [
+           {
+            "type": "camera",
+            "name": "lb-merge-view-2",
+            "style": "camera",
+            "props": {
+             "minimal_width": 230,
+             "maximal_width": 230,
+             "minimal_height": 210,
+             "maximal_height": 210
+            }
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "type": "empty-widget",
+      "style": "empty_widget",
+      "props": {
+       "minimal_height": 12,
+       "maximal_height": 12
+      }
+     },
+     {
+      "type": "flow",
+      "style": "horizontal_flow",
+      "direction": "horizontal",
+      "props": {
+       "vertical_align": "center"
+      },
+      "children": [
+       {
+        "type": "label",
+        "style": "label",
+        "caption": [
+         "entity-name.inserter"
+        ],
+        "props": {
+         "maximal_width": 240
+        }
+       },
+       {
+        "type": "empty-widget",
+        "style": "empty_widget",
+        "props": {
+         "horizontally_stretchable": true
+        }
+       },
+       {
+        "type": "switch",
+        "name": "lb-merge-part-pick-e_shot",
+        "style": "switch",
+        "tooltip": [
+         "lb.use-design-blocked-tip"
+        ],
+        "tags": [
+         "element"
+        ]
+       }
+      ]
+     },
+     {
+      "type": "label",
+      "style": "label",
+      "caption": [
+       "lb.reason-blocked-by",
+       [
+        "entity-name.small-electric-pole"
+       ]
+      ],
+      "props": {
+       "maximal_width": 706,
+       "font_color": {
+        "r": 1,
+        "g": 0.699999988079071,
+        "b": 0.10000000149011612,
+        "a": 1
+       }
+      }
+     }
+    ]
+   },
+   {
+    "type": "flow",
+    "style": "dialog_buttons_horizontal_flow",
+    "direction": "horizontal",
+    "children": [
+     {
+      "type": "button",
+      "name": "lb-merge-part-cancel",
+      "style": "back_button",
+      "caption": [
+       "lb.cancel"
+      ]
+     },
+     {
+      "type": "empty-widget",
+      "style": "draggable_space",
+      "props": {
+       "minimal_height": 32,
+       "maximal_height": 32,
+       "horizontally_stretchable": true
+      }
+     },
+     {
+      "type": "button",
+      "name": "lb-merge-part-apply",
+      "style": "confirm_button",
+      "caption": [
+       "lb.merge-apply"
+      ]
+     }
+    ]
+   }
+  ],
+  "location": {
+   "y": 470,
+   "x": 805
+  }
+ }
+}

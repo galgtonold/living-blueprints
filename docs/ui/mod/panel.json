@@ -1,0 +1,168 @@
+{
+ "lb-panel": {
+  "type": "frame",
+  "name": "lb-panel",
+  "style": "frame",
+  "direction": "vertical",
+  "children": [
+   {
+    "type": "flow",
+    "style": "horizontal_flow",
+    "direction": "horizontal",
+    "props": {
+     "horizontal_spacing": 8,
+     "vertical_align": "center"
+    },
+    "children": [
+     {
+      "type": "label",
+      "style": "frame_title",
+      "caption": [
+       "lb.placements-here"
+      ]
+     },
+     {
+      "type": "empty-widget",
+      "style": "draggable_space_header",
+      "props": {
+       "minimal_height": 24,
+       "maximal_height": 24,
+       "horizontally_stretchable": true
+      }
+     },
+     {
+      "type": "sprite-button",
+      "name": "lb-close-window",
+      "style": "frame_action_button",
+      "sprite": "utility/close",
+      "tags": [
+       "window"
+      ]
+     }
+    ]
+   },
+   {
+    "type": "frame",
+    "style": "deep_frame_in_tabbed_pane",
+    "direction": "vertical",
+    "props": {
+     "horizontally_stretchable": true
+    },
+    "children": [
+     {
+      "type": "scroll-pane",
+      "style": "naked_scroll_pane",
+      "props": {
+       "minimal_width": 480,
+       "minimal_height": 240,
+       "maximal_height": 460,
+       "top_padding": 8,
+       "bottom_padding": 8,
+       "left_padding": 8,
+       "right_padding": 8
+      },
+      "children": [
+       {
+        "type": "frame",
+        "style": "bordered_frame",
+        "direction": "vertical",
+        "props": {
+         "horizontally_stretchable": true
+        },
+        "children": [
+         {
+          "type": "flow",
+          "style": "horizontal_flow",
+          "direction": "horizontal",
+          "props": {
+           "horizontal_spacing": 8,
+           "vertical_align": "center"
+          },
+          "children": [
+           {
+            "type": "sprite",
+            "style": "image",
+            "sprite": "item/blueprint"
+           },
+           {
+            "type": "label",
+            "style": "caption_label",
+            "caption": "Gear cell"
+           },
+           {
+            "type": "label",
+            "style": "label",
+            "caption": [
+             "lb.at",
+             "21",
+             "22",
+             [
+              "space-location-name.nauvis"
+             ]
+            ],
+            "props": {
+             "font_color": {
+              "r": 0.699999988079071,
+              "g": 0.699999988079071,
+              "b": 0.699999988079071,
+              "a": 1
+             }
+            }
+           },
+           {
+            "type": "empty-widget",
+            "style": "empty_widget",
+            "props": {
+             "horizontally_stretchable": true
+            }
+           },
+           {
+            "type": "sprite-button",
+            "name": "lb-show",
+            "style": "tool_button",
+            "tooltip": [
+             "lb.show"
+            ],
+            "sprite": "utility/center",
+            "tags": [
+             "instance"
+            ]
+           },
+           {
+            "type": "button",
+            "name": "lb-open-def",
+            "style": "button",
+            "caption": [
+             "lb.edit-design"
+            ],
+            "tags": [
+             "definition"
+            ]
+           },
+           {
+            "type": "sprite-button",
+            "name": "lb-detach",
+            "style": "tool_button",
+            "tooltip": [
+             "lb.stop-tracking"
+            ],
+            "sprite": "utility/close",
+            "tags": [
+             "instance"
+            ]
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  ],
+  "location": {
+   "y": 475,
+   "x": 955
+  }
+ }
+}

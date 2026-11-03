@@ -1,0 +1,308 @@
+{
+ "lb-pp": {
+  "type": "frame",
+  "name": "lb-pp",
+  "style": "frame",
+  "direction": "vertical",
+  "tags": [
+   "instance"
+  ],
+  "children": [
+   {
+    "type": "flow",
+    "style": "horizontal_flow",
+    "direction": "horizontal",
+    "props": {
+     "horizontal_spacing": 8,
+     "vertical_align": "center"
+    },
+    "children": [
+     {
+      "type": "label",
+      "style": "frame_title",
+      "caption": [
+       "lb.pp-title",
+       "Design 1 2"
+      ]
+     },
+     {
+      "type": "empty-widget",
+      "style": "draggable_space_header",
+      "props": {
+       "minimal_height": 24,
+       "maximal_height": 24,
+       "horizontally_stretchable": true
+      }
+     },
+     {
+      "type": "sprite-button",
+      "name": "lb-close-window",
+      "style": "frame_action_button",
+      "sprite": "utility/close",
+      "tags": [
+       "window"
+      ]
+     }
+    ]
+   },
+   {
+    "type": "frame",
+    "style": "inside_shallow_frame_with_padding",
+    "direction": "vertical",
+    "props": {
+     "minimal_width": 440,
+     "horizontally_stretchable": true
+    },
+    "children": [
+     {
+      "type": "flow",
+      "name": "lb-pp-body",
+      "style": "vertical_flow",
+      "direction": "vertical",
+      "props": {
+       "vertical_spacing": 6
+      },
+      "children": [
+       {
+        "type": "flow",
+        "style": "horizontal_flow",
+        "direction": "horizontal",
+        "props": {
+         "horizontal_spacing": 10,
+         "vertical_align": "center"
+        },
+        "children": [
+         {
+          "type": "label",
+          "style": "caption_label",
+          "caption": "count",
+          "props": {
+           "minimal_width": 140,
+           "maximal_width": 140
+          }
+         },
+         {
+          "type": "slider",
+          "name": "lb-pp-slider",
+          "style": "slider",
+          "props": {
+           "minimal_width": 160,
+           "maximal_width": 160
+          },
+          "tags": [
+           "param"
+          ]
+         },
+         {
+          "type": "textfield",
+          "name": "lb-pp-number",
+          "style": "textbox",
+          "props": {
+           "minimal_width": 70,
+           "maximal_width": 70
+          },
+          "tags": [
+           "param"
+          ]
+         }
+        ]
+       },
+       {
+        "type": "flow",
+        "style": "horizontal_flow",
+        "direction": "horizontal",
+        "props": {
+         "horizontal_spacing": 10,
+         "vertical_align": "center"
+        },
+        "children": [
+         {
+          "type": "label",
+          "style": "caption_label",
+          "caption": "copper_number",
+          "props": {
+           "minimal_width": 140,
+           "maximal_width": 140
+          }
+         },
+         {
+          "type": "label",
+          "name": "lb-pp-derived",
+          "style": "label",
+          "caption": "3",
+          "tags": [
+           "param"
+          ]
+         },
+         {
+          "type": "label",
+          "style": "label",
+          "caption": [
+           "lb.pp-derived",
+           "count * 3"
+          ],
+          "props": {
+           "font_color": {
+            "r": 0.699999988079071,
+            "g": 0.699999988079071,
+            "b": 0.699999988079071,
+            "a": 1
+           }
+          }
+         }
+        ]
+       },
+       {
+        "type": "flow",
+        "style": "horizontal_flow",
+        "direction": "horizontal",
+        "props": {
+         "horizontal_spacing": 10,
+         "vertical_align": "center"
+        },
+        "children": [
+         {
+          "type": "label",
+          "style": "caption_label",
+          "caption": "circuit_count",
+          "props": {
+           "minimal_width": 140,
+           "maximal_width": 140
+          }
+         },
+         {
+          "type": "label",
+          "name": "lb-pp-derived",
+          "style": "label",
+          "caption": "2",
+          "tags": [
+           "param"
+          ]
+         },
+         {
+          "type": "label",
+          "style": "label",
+          "caption": [
+           "lb.pp-derived",
+           "count * 2"
+          ],
+          "props": {
+           "font_color": {
+            "r": 0.699999988079071,
+            "g": 0.699999988079071,
+            "b": 0.699999988079071,
+            "a": 1
+           }
+          }
+         }
+        ]
+       },
+       {
+        "type": "flow",
+        "style": "horizontal_flow",
+        "direction": "horizontal",
+        "props": {
+         "horizontal_spacing": 10,
+         "vertical_align": "center"
+        },
+        "children": [
+         {
+          "type": "label",
+          "style": "caption_label",
+          "caption": "pole",
+          "props": {
+           "minimal_width": 140,
+           "maximal_width": 140
+          }
+         },
+         {
+          "type": "choose-elem-button",
+          "name": "lb-pp-value",
+          "style": "slot_button",
+          "elem_type": "entity",
+          "tags": [
+           "param"
+          ]
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "type": "button",
+      "name": "lb-pp-all",
+      "style": "button",
+      "caption": [
+       "lb.pp-all"
+      ],
+      "tooltip": [
+       "lb.pp-all-tip"
+      ],
+      "props": {
+       "top_margin": 8
+      }
+     },
+     {
+      "type": "label",
+      "name": "lb-pp-status",
+      "style": "label",
+      "caption": [
+       "lb.pp-in-sync"
+      ],
+      "props": {
+       "top_margin": 4,
+       "font_color": {
+        "r": 0.6000000238418579,
+        "g": 0.8999999761581421,
+        "b": 0.6000000238418579,
+        "a": 1
+       }
+      }
+     },
+     {
+      "type": "flow",
+      "name": "lb-pp-problems",
+      "style": "vertical_flow",
+      "direction": "vertical"
+     }
+    ]
+   },
+   {
+    "type": "flow",
+    "style": "dialog_buttons_horizontal_flow",
+    "direction": "horizontal",
+    "children": [
+     {
+      "type": "button",
+      "name": "lb-pp-reset",
+      "style": "back_button",
+      "caption": [
+       "lb.pp-reset"
+      ]
+     },
+     {
+      "type": "empty-widget",
+      "style": "draggable_space",
+      "props": {
+       "minimal_height": 32,
+       "maximal_height": 32,
+       "horizontally_stretchable": true
+      }
+     },
+     {
+      "type": "button",
+      "name": "lb-pp-close",
+      "style": "confirm_button",
+      "caption": [
+       "lb.close"
+      ]
+     }
+    ]
+   }
+  ],
+  "location": {
+   "y": 469,
+   "x": 990
+  }
+ }
+}

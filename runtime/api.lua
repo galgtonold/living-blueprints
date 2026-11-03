@@ -957,6 +957,75 @@ function api.params_count_with(definition_id, param_id, value)
   return json({ count = n, total = #instances.of_definition(definition_id) })
 end
 
+-- A window as a tree of what it is made of: type, name, style name, text and the style properties that set its size and
+-- spacing (for tools/ui, which compares the mod's windows with the game's own).
+local DUMP_PROPS = { "width", "height", "minimal_width", "maximal_width", "minimal_height", "maximal_height", "natural_width",
+  "natural_height", "top_padding", "bottom_padding", "left_padding", "right_padding", "top_margin", "bottom_margin", "left_margin",
+  "right_margin", "horizontal_spacing", "vertical_spacing", "horizontally_stretchable", "vertically_stretchable",
+  "horizontal_align", "vertical_align", "font", "font_color", "single_line" }
+
+local function dump_element(element)
+  local node = { type = element.type, name = element.name ~= "" and element.name or nil }
+  pcall(function() node.style = element.style.name end)
+  pcall(function() node.visible = element.visible == false and false or nil end)
+  pcall(function() node.enabled = element.enabled == false and false or nil end)
+  pcall(function() node.direction = element.direction end)
+  pcall(function() node.column_count = element.column_count end)
+  pcall(function() node.size = { width = element.size.width, height = element.size.height } end)
+  pcall(function()
+    local caption = element.caption
+    if caption ~= nil and caption ~= "" then
+      node.caption = caption
+    end
+  end)
+  pcall(function()
+    if element.tooltip ~= nil and element.tooltip ~= "" then
+      node.tooltip = element.tooltip
+    end
+  end)
+  pcall(function() node.sprite = element.sprite ~= "" and element.sprite or nil end)
+  pcall(function() node.elem_type = element.elem_type end)
+  local props = {}
+  for _, key in ipairs(DUMP_PROPS) do
+    local ok, value = pcall(function() return element.style[key] end)
+    if ok and value ~= nil and value ~= 0 and value ~= false then
+      props[key] = value
+    end
+  end
+  if next(props) then
+    node.props = props
+  end
+  pcall(function()
+    if element.tags and next(element.tags) then
+      local keys = {}
+      for key in pairs(element.tags) do
+        keys[#keys + 1] = key
+      end
+      table.sort(keys)
+      node.tags = keys
+    end
+  end)
+  local children = {}
+  for _, child in ipairs(element.children or {}) do
+    children[#children + 1] = dump_element(child)
+  end
+  if #children > 0 then
+    node.children = children
+  end
+  return node
+end
+
+function api.gui_dump(window, where)
+  local gui_root = game.players[1].gui[where or "screen"]
+  local frame = gui_root[window]
+  if not frame then
+    return json({ found = false })
+  end
+  local tree = dump_element(frame)
+  pcall(function() tree.location = frame.location end)
+  return json({ found = true, tree = tree })
+end
+
 -- How many elements of a name a window has.
 function api.gui_count(frame_name, element_name)
   local frame = game.players[1].gui.screen[frame_name]

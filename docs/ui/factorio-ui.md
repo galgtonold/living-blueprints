@@ -1,0 +1,98 @@
+# How Factorio's own windows are built
+
+What can and cannot be known. The game's own windows (inventory, entity windows, production, blueprint...) are drawn by the
+engine, not by Lua, so there is no widget tree to read for them. What the game does expose, and what this folder collects:
+
+| Source | What it gives | Where |
+|---|---|---|
+| `data/core/prototypes/style.lua` | every named GUI style: its type, parent and properties (585 styles) | [factorio-styles.md](factorio-styles.md), [factorio-styles.json](factorio-styles.json) (`python tools/ui/extract_styles.py`) |
+| Windows the game builds from Lua (`base/script/pvp/pvp.lua`, `base/script/sandbox/sandbox-gui.lua`, `core/lualib/mod-gui.lua`, `crash-site.lua`) | the nesting and the styles Wube itself uses when it builds a window with the mod API | quoted below |
+| Pictures taken by the game itself | how each window looks, in the real client | [shots/vanilla/](shots/vanilla/) (`python tools/ui/shot_vanilla.py`) |
+
+Not reachable from a script, so not captured here: the pause menu, options, mod settings, save and load, new game, confirmation
+questions, the pop-up that picks a signal or item, and the blueprint window's parameters panel. They need real mouse input
+(see the end of [comparison.md](comparison.md)).
+
+## Anatomy of a window
+
+All of it is the same recipe. The numbers are from the style file (generic `padding` replaces the sides inherited from the parent).
+
+```
+frame  (style "frame": padding top 4, others 8; direction vertical; auto_center = true or a saved location)
+├─ flow, horizontal  (style "frame_header_flow": spacing 8, bottom padding 4)           ← the title row
+│  ├─ label          style "frame_title"  (font heading-1, colour 255,230,192)       drag_target = frame
+│  ├─ empty-widget   style "draggable_space_header"  (stretches, height 24)          drag_target = frame
+│  ├─ sprite-button  style "frame_action_button"  (24 x 24; search, pin, ...)
+│  └─ sprite-button  style "frame_action_button"  sprite "utility/close"
+├─ frame  style "inside_shallow_frame_with_padding"  (padding 12, stretches horizontally)   ← the content
+│  └─ flow/table/...  the window's own widgets
+├─ frame  style "subfooter_frame"  (optional: height 36, a strip below the content)
+└─ flow, horizontal  style "dialog_buttons_horizontal_flow"  (top padding 8, spacing 8)   ← the footer
+   ├─ button  style "back_button"      (dialog button, 32 high, min 112 wide, arrow on the left)
+   ├─ empty-widget style "draggable_space"  (stretches; drag_target = frame)
+   └─ button  style "confirm_button"   (green; "red_confirm_button" for what destroys something)
+```
+
+Wube's own Lua version of the title row is in `pvp.lua` (the team picker, line ~1525): a plain `flow` with spacing 8, the title label
+with `drag_target`, a stretching `draggable_space_header` with height 24, and a `frame_action_button` with `utility/close`.
+The footer is the same `dialog_buttons_horizontal_flow` with a `draggable_space` between the buttons. `sandbox-gui.lua` is the simplest
+window: `screen.add{type="frame", caption=...}` with one `inside_shallow_frame_with_padding` inside it, a vertical flow in the
+`two_module_spacing_vertical_flow` style (spacing 8), a `bold_label`, and a `player_input_horizontal_flow` (spacing 8) of buttons. It also
+sets `player.opened = window` (so Escape and the controller close it) and listens to `on_gui_closed`.
+
+### Content frames: which one for what
+
+| Style | Looks | Used for |
+|---|---|---|
+| `inside_shallow_frame_with_padding` | lighter panel, padding 12 | a dialog's content (forms, text) |
+| `inside_shallow_frame` | lighter panel, no padding | a panel that holds a `subheader_frame` and a scroll list |
+| `inside_deep_frame` | dark recessed panel, no padding | tabbed content (production, trains), lists |
+| `deep_frame_in_shallow_frame` | dark recessed panel inside a light one | a preview, a slot grid |
+| `slot_button_deep_frame` | recessed frame for slot grids | a row or grid of `slot_button`s |
+| `subheader_frame` | strip, height 36, content vertically centred | name + tool buttons above a list (item windows) |
+| `entity_frame` / `inventory_frame` | the two halves of an entity window | entity windows: left the character's inventory, right the entity |
+| `bordered_frame`, `bordered_table` | lines between rows | lists of equal rows |
+
+### Widgets and their usual style
+
+| Widget | Style(s) | Size and spacing |
+|---|---|---|
+| Action in a title row | `frame_action_button` | 24 x 24 |
+| Icon button in a row or strip | `tool_button` (`tool_button_green` / `_red` / `_blue` for the state) | 28 x 28, padding 2 |
+| Text button | `button` | min 108 x 28; dialog buttons min 112, height 32 |
+| Slot | `slot_button` in `slot_button_deep_frame`, `filter_slot_table` for a grid | 40 x 40, no spacing |
+| Heading in a window | `caption_label` (bold, gold) / `subheader_caption_label` (heading-2, gold) | |
+| Secondary text | `grey_label` (0.5 grey) | |
+| States | `green_label`, `orange_label`, `red_label`, `info_label` | |
+| Tabs | `tabbed_pane` + `tab`, inside an `inside_deep_frame` | tab min 84 wide |
+| Flows | `horizontal_flow` / `vertical_flow` (spacing 4), `frame_header_flow` / `player_input_horizontal_flow` (8), `two_module_spacing_vertical_flow` (8), `packed_horizontal_flow` (0) | |
+| Table | `table` (spacing 4), `bordered_table` | |
+
+The spacing scale in the style file is 0, 2, 4, 8, 12 and 16 (paddings: 0, 2, 4, 8, 12, with a few single-pixel fixes for graphics).
+
+### Extending a game window from a mod
+
+Mod panels that belong to a game window use `player.gui.relative` with an `anchor` (a `relative_gui_type`, a position, optional entity
+names), as this mod does for the infinity chest. Mod buttons that belong in the top left go through `core/lualib/mod-gui.lua`
+(`slot_window_frame` > `mod_gui_inside_deep_frame` > `mod_gui_button`, 40 x 40).
+
+## The windows, as the game shows them
+
+Half-size pictures from the real client (`shots/vanilla/<name>.jpg`; full size in `.itest/ui/raw`, not kept). What is visible in each:
+
+| Window | Picture | Structure to take from it |
+|---|---|---|
+| Blueprint (item with content) | [blueprint](shots/vanilla/blueprint.jpg) | Title; a subheader with the name and pen at the left, tool buttons at the right; left column: Icon (4 slots), Description, Snap to grid (checkbox + fields), Components; right: a deep preview frame; green confirm button at the bottom right |
+| Blueprint book | [blueprint-book](shots/vanilla/blueprint-book.jpg) | Entity-window layout: the character's inventory at the left, the item's panel at the right |
+| Blueprint library | [blueprint-library](shots/vanilla/blueprint-library.jpg) | Two columns: inventory (left), tabs "My blueprints" / "Game blueprints" over a slot grid with record buttons (right) |
+| Deconstruction / upgrade planner | [deconstruction-planner](shots/vanilla/deconstruction-planner.jpg), [upgrade-planner](shots/vanilla/upgrade-planner.jpg) | Same two columns; the right side has a subheader (name, pen, copy / export / red delete), then tabs and a slot grid |
+| Entity windows | [assembling-machine](shots/vanilla/assembling-machine.jpg), [chest](shots/vanilla/chest.jpg), [inserter](shots/vanilla/inserter.jpg), [furnace](shots/vanilla/furnace.jpg), [boiler](shots/vanilla/boiler.jpg), [lab](shots/vanilla/lab.jpg), [roboport](shots/vanilla/roboport.jpg), [gun-turret](shots/vanilla/gun-turret.jpg), [mining-drill](shots/vanilla/mining-drill.jpg), [train-stop](shots/vanilla/train-stop.jpg), [pump](shots/vanilla/pump.jpg), [radar](shots/vanilla/radar.jpg), [storage-tank](shots/vanilla/storage-tank.jpg), [belt](shots/vanilla/belt.jpg), [lamp](shots/vanilla/lamp.jpg) | Title row with search / pin / close; a status line (coloured dot + text); an entity preview in a deep frame; the entity's own controls below; most also show the character's inventory at the left |
+| Combinators | [constant](shots/vanilla/constant-combinator.jpg), [arithmetic](shots/vanilla/arithmetic-combinator.jpg), [decider](shots/vanilla/decider-combinator.jpg) | One narrow column; sections separated by subheaders; "Add description" at the foot |
+| Production | [production](shots/vanilla/production.jpg) | Tabbed window; time-range buttons across the top; two panels (production / consumption) each with a subheader, a graph and a list |
+| Trains | [trains](shots/vanilla/trains.jpg) | Tabbed window with a list at the left and the selected item at the right |
+| Technology | [technology](shots/vanilla/technology.jpg) | Full-screen: research queue and list at the left, the tree at the right |
+| Character | [character](shots/vanilla/character.jpg) | Three columns: inventory, logistics, crafting |
+| Bonuses, achievements | [bonus](shots/vanilla/bonus.jpg), [achievements](shots/vanilla/achievements.jpg) | Card grid; list of rows with an icon and two text lines |
+| Permissions, player management | [permissions](shots/vanilla/permissions.jpg), [player-management](shots/vanilla/player-management.jpg) | Tool buttons in a header strip over lists / a table |
+
+Without a window in this build: the splitter and the tutorials button (nothing opens).

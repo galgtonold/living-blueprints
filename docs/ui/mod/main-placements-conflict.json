@@ -1,0 +1,1536 @@
+{
+ "lb-frame": {
+  "type": "frame",
+  "name": "lb-frame",
+  "style": "frame",
+  "direction": "vertical",
+  "props": {
+   "minimal_width": 700,
+   "maximal_width": 700
+  },
+  "children": [
+   {
+    "type": "flow",
+    "style": "horizontal_flow",
+    "direction": "horizontal",
+    "props": {
+     "horizontal_spacing": 8,
+     "vertical_align": "center"
+    },
+    "children": [
+     {
+      "type": "label",
+      "style": "frame_title",
+      "caption": [
+       "lb.title"
+      ]
+     },
+     {
+      "type": "empty-widget",
+      "style": "draggable_space_header",
+      "props": {
+       "minimal_height": 24,
+       "maximal_height": 24,
+       "horizontally_stretchable": true
+      }
+     },
+     {
+      "type": "sprite-button",
+      "name": "lb-close-window",
+      "style": "frame_action_button",
+      "sprite": "utility/close",
+      "tags": [
+       "window"
+      ]
+     }
+    ]
+   },
+   {
+    "type": "frame",
+    "style": "inside_deep_frame",
+    "direction": "vertical",
+    "children": [
+     {
+      "type": "tabbed-pane",
+      "name": "lb-tabs",
+      "style": "tabbed_pane",
+      "props": {
+       "horizontally_stretchable": true
+      },
+      "children": [
+       {
+        "type": "flow",
+        "style": "vertical_flow",
+        "direction": "vertical",
+        "children": [
+         {
+          "type": "frame",
+          "style": "deep_frame_in_tabbed_pane",
+          "direction": "vertical",
+          "props": {
+           "horizontally_stretchable": true
+          },
+          "children": [
+           {
+            "type": "frame",
+            "style": "subheader_frame",
+            "direction": "horizontal",
+            "props": {
+             "horizontally_stretchable": true,
+             "vertical_align": "center"
+            },
+            "children": [
+             {
+              "type": "label",
+              "name": "lb-design-count",
+              "style": "subheader_caption_label",
+              "caption": [
+               "lb.designs-many",
+               "2"
+              ],
+              "props": {
+               "font_color": {
+                "r": 0.699999988079071,
+                "g": 0.699999988079071,
+                "b": 0.699999988079071,
+                "a": 1
+               }
+              }
+             },
+             {
+              "type": "empty-widget",
+              "style": "empty_widget",
+              "props": {
+               "horizontally_stretchable": true
+              }
+             },
+             {
+              "type": "textfield",
+              "name": "lb-design-search",
+              "style": "search_popup_textfield",
+              "tooltip": [
+               "lb.search-tip"
+              ],
+              "props": {
+               "minimal_height": 24,
+               "maximal_height": 24
+              }
+             },
+             {
+              "type": "sprite-button",
+              "name": "lb-search-toggle",
+              "style": "tool_button",
+              "tooltip": [
+               "lb.search-tip"
+              ],
+              "sprite": "utility/search_icon",
+              "tags": [
+               "field"
+              ]
+             },
+             {
+              "type": "drop-down",
+              "name": "lb-design-sort",
+              "style": "dropdown",
+              "props": {
+               "minimal_width": 120,
+               "maximal_width": 120
+              }
+             },
+             {
+              "type": "sprite-button",
+              "name": "lb-new-design",
+              "style": "tool_button",
+              "tooltip": [
+               "lb.new-design"
+              ],
+              "sprite": "utility/add"
+             },
+             {
+              "type": "sprite-button",
+              "name": "lb-exchange",
+              "style": "tool_button",
+              "tooltip": [
+               "lb.exchange-tip"
+              ],
+              "sprite": "utility/import"
+             },
+             {
+              "type": "sprite-button",
+              "name": "lb-get-tool",
+              "style": "tool_button",
+              "tooltip": [
+               "",
+               [
+                "lb.get-tool"
+               ],
+               "\n",
+               [
+                "lb.tool-hint"
+               ]
+              ],
+              "sprite": "item/lb-selection-tool"
+             }
+            ]
+           },
+           {
+            "type": "scroll-pane",
+            "name": "lb-design-list",
+            "style": "naked_scroll_pane",
+            "props": {
+             "minimal_width": 640,
+             "minimal_height": 240,
+             "maximal_height": 460,
+             "top_padding": 8,
+             "bottom_padding": 8,
+             "left_padding": 8,
+             "right_padding": 8
+            },
+            "children": [
+             {
+              "type": "flow",
+              "name": "lb-folder-trail",
+              "style": "horizontal_flow",
+              "direction": "horizontal",
+              "props": {
+               "minimal_height": 28,
+               "horizontal_spacing": 4,
+               "vertical_align": "center"
+              },
+              "children": [
+               {
+                "type": "sprite-button",
+                "name": "lb-folder-go",
+                "style": "tool_button",
+                "tooltip": [
+                 "lb.folder-up"
+                ],
+                "sprite": "utility/left_arrow",
+                "tags": [
+                 "path"
+                ]
+               },
+               {
+                "type": "button",
+                "name": "lb-folder-crumb-0",
+                "style": "list_box_item",
+                "caption": [
+                 "lb.folder-root"
+                ],
+                "props": {
+                 "minimal_height": 28,
+                 "maximal_height": 28
+                },
+                "tags": [
+                 "path"
+                ]
+               }
+              ]
+             },
+             {
+              "type": "frame",
+              "style": "bordered_frame",
+              "direction": "vertical",
+              "props": {
+               "horizontally_stretchable": true
+              },
+              "children": [
+               {
+                "type": "flow",
+                "style": "horizontal_flow",
+                "direction": "horizontal",
+                "props": {
+                 "horizontal_spacing": 6,
+                 "vertical_align": "center"
+                },
+                "children": [
+                 {
+                  "type": "sprite",
+                  "style": "image",
+                  "sprite": "item/blueprint"
+                 },
+                 {
+                  "type": "label",
+                  "style": "caption_label",
+                  "caption": "Design 1",
+                  "tooltip": "Design 1"
+                 },
+                 {
+                  "type": "label",
+                  "style": "label",
+                  "caption": [
+                   "",
+                   "\u00d7",
+                   "1"
+                  ],
+                  "tooltip": [
+                   "lb.placements-one"
+                  ],
+                  "props": {
+                   "font_color": {
+                    "r": 0.699999988079071,
+                    "g": 0.699999988079071,
+                    "b": 0.699999988079071,
+                    "a": 1
+                   }
+                  }
+                 },
+                 {
+                  "type": "empty-widget",
+                  "style": "empty_widget",
+                  "props": {
+                   "horizontally_stretchable": true
+                  }
+                 },
+                 {
+                  "type": "button",
+                  "name": "lb-open-def",
+                  "style": "button",
+                  "caption": [
+                   "lb.edit-short"
+                  ],
+                  "tooltip": [
+                   "lb.edit-design-tip"
+                  ],
+                  "props": {
+                   "minimal_width": 52
+                  },
+                  "tags": [
+                   "definition"
+                  ]
+                 },
+                 {
+                  "type": "sprite-button",
+                  "name": "lb-give",
+                  "style": "tool_button",
+                  "tooltip": [
+                   "lb.get-blueprint"
+                  ],
+                  "sprite": "item/blueprint",
+                  "tags": [
+                   "definition"
+                  ]
+                 },
+                 {
+                  "type": "sprite-button",
+                  "name": "lb-move-def",
+                  "style": "tool_button",
+                  "tooltip": [
+                   "lb.move-to-folder"
+                  ],
+                  "sprite": "utility/enter",
+                  "tags": [
+                   "definition"
+                  ]
+                 },
+                 {
+                  "type": "sprite-button",
+                  "name": "lb-show-placements",
+                  "style": "tool_button",
+                  "tooltip": [
+                   "lb.show-placement-one"
+                  ],
+                  "sprite": "utility/map",
+                  "tags": [
+                   "definition"
+                  ]
+                 },
+                 {
+                  "type": "sprite-button",
+                  "name": "lb-delete",
+                  "style": "tool_button",
+                  "tooltip": [
+                   "lb.msg-delete-placed",
+                   "1"
+                  ],
+                  "sprite": "utility/trash",
+                  "tags": [
+                   "definition"
+                  ]
+                 }
+                ]
+               }
+              ]
+             },
+             {
+              "type": "frame",
+              "style": "bordered_frame",
+              "direction": "vertical",
+              "props": {
+               "horizontally_stretchable": true
+              },
+              "children": [
+               {
+                "type": "flow",
+                "style": "horizontal_flow",
+                "direction": "horizontal",
+                "props": {
+                 "horizontal_spacing": 6,
+                 "vertical_align": "center"
+                },
+                "children": [
+                 {
+                  "type": "sprite",
+                  "style": "image",
+                  "sprite": "item/blueprint"
+                 },
+                 {
+                  "type": "label",
+                  "style": "caption_label",
+                  "caption": "Gear cell",
+                  "tooltip": "Gear cell"
+                 },
+                 {
+                  "type": "label",
+                  "style": "label",
+                  "caption": [
+                   "",
+                   "\u00d7",
+                   "1"
+                  ],
+                  "tooltip": [
+                   "lb.placements-one"
+                  ],
+                  "props": {
+                   "font_color": {
+                    "r": 0.699999988079071,
+                    "g": 0.699999988079071,
+                    "b": 0.699999988079071,
+                    "a": 1
+                   }
+                  }
+                 },
+                 {
+                  "type": "sprite",
+                  "style": "image",
+                  "tooltip": [
+                   "lb.conflict-one"
+                  ],
+                  "sprite": "utility/warning_icon",
+                  "props": {
+                   "minimal_width": 18,
+                   "maximal_width": 18,
+                   "minimal_height": 18,
+                   "maximal_height": 18
+                  }
+                 },
+                 {
+                  "type": "label",
+                  "style": "label",
+                  "caption": "1",
+                  "props": {
+                   "font_color": {
+                    "r": 1,
+                    "g": 0.699999988079071,
+                    "b": 0.10000000149011612,
+                    "a": 1
+                   }
+                  }
+                 },
+                 {
+                  "type": "empty-widget",
+                  "style": "empty_widget",
+                  "props": {
+                   "horizontally_stretchable": true
+                  }
+                 },
+                 {
+                  "type": "button",
+                  "name": "lb-open-def",
+                  "style": "button",
+                  "caption": [
+                   "lb.edit-short"
+                  ],
+                  "tooltip": [
+                   "lb.edit-design-tip"
+                  ],
+                  "props": {
+                   "minimal_width": 52
+                  },
+                  "tags": [
+                   "definition"
+                  ]
+                 },
+                 {
+                  "type": "sprite-button",
+                  "name": "lb-give",
+                  "style": "tool_button",
+                  "tooltip": [
+                   "lb.get-blueprint"
+                  ],
+                  "sprite": "item/blueprint",
+                  "tags": [
+                   "definition"
+                  ]
+                 },
+                 {
+                  "type": "sprite-button",
+                  "name": "lb-move-def",
+                  "style": "tool_button",
+                  "tooltip": [
+                   "lb.move-to-folder"
+                  ],
+                  "sprite": "utility/enter",
+                  "tags": [
+                   "definition"
+                  ]
+                 },
+                 {
+                  "type": "sprite-button",
+                  "name": "lb-show-placements",
+                  "style": "tool_button",
+                  "tooltip": [
+                   "lb.show-placement-one"
+                  ],
+                  "sprite": "utility/map",
+                  "tags": [
+                   "definition"
+                  ]
+                 },
+                 {
+                  "type": "sprite-button",
+                  "name": "lb-delete",
+                  "style": "tool_button",
+                  "tooltip": [
+                   "lb.msg-delete-placed",
+                   "1"
+                  ],
+                  "sprite": "utility/trash",
+                  "tags": [
+                   "definition"
+                  ]
+                 }
+                ]
+               }
+              ]
+             }
+            ]
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "type": "flow",
+        "style": "vertical_flow",
+        "direction": "vertical",
+        "children": [
+         {
+          "type": "frame",
+          "style": "deep_frame_in_tabbed_pane",
+          "direction": "vertical",
+          "props": {
+           "horizontally_stretchable": true
+          },
+          "children": [
+           {
+            "type": "frame",
+            "style": "subheader_frame",
+            "direction": "horizontal",
+            "props": {
+             "horizontally_stretchable": true,
+             "vertical_align": "center"
+            },
+            "children": [
+             {
+              "type": "checkbox",
+              "name": "lb-overlay",
+              "style": "checkbox",
+              "caption": [
+               "lb.show-boxes"
+              ]
+             },
+             {
+              "type": "empty-widget",
+              "style": "empty_widget",
+              "props": {
+               "horizontally_stretchable": true
+              }
+             }
+            ]
+           },
+           {
+            "type": "scroll-pane",
+            "style": "naked_scroll_pane",
+            "props": {
+             "minimal_width": 640,
+             "minimal_height": 240,
+             "maximal_height": 460,
+             "top_padding": 8,
+             "bottom_padding": 8,
+             "left_padding": 8,
+             "right_padding": 8
+            },
+            "children": [
+             {
+              "type": "frame",
+              "style": "bordered_frame",
+              "direction": "vertical",
+              "props": {
+               "horizontally_stretchable": true
+              },
+              "children": [
+               {
+                "type": "flow",
+                "style": "horizontal_flow",
+                "direction": "horizontal",
+                "props": {
+                 "horizontal_spacing": 8,
+                 "vertical_align": "center"
+                },
+                "children": [
+                 {
+                  "type": "sprite",
+                  "style": "image",
+                  "sprite": "item/blueprint"
+                 },
+                 {
+                  "type": "label",
+                  "style": "caption_label",
+                  "caption": "Gear cell",
+                  "tooltip": "Gear cell"
+                 },
+                 {
+                  "type": "label",
+                  "style": "label",
+                  "caption": [
+                   "lb.at-short",
+                   "21",
+                   "22"
+                  ],
+                  "props": {
+                   "font_color": {
+                    "r": 0.699999988079071,
+                    "g": 0.699999988079071,
+                    "b": 0.699999988079071,
+                    "a": 1
+                   }
+                  }
+                 },
+                 {
+                  "type": "sprite",
+                  "style": "image",
+                  "sprite": "utility/warning_icon",
+                  "props": {
+                   "minimal_width": 18,
+                   "maximal_width": 18,
+                   "minimal_height": 18,
+                   "maximal_height": 18
+                  }
+                 },
+                 {
+                  "type": "label",
+                  "style": "label",
+                  "caption": "1",
+                  "props": {
+                   "font_color": {
+                    "r": 1,
+                    "g": 0.699999988079071,
+                    "b": 0.10000000149011612,
+                    "a": 1
+                   }
+                  }
+                 },
+                 {
+                  "type": "empty-widget",
+                  "style": "empty_widget",
+                  "props": {
+                   "horizontally_stretchable": true
+                  }
+                 },
+                 {
+                  "type": "sprite-button",
+                  "name": "lb-show",
+                  "style": "tool_button",
+                  "tooltip": [
+                   "lb.show"
+                  ],
+                  "sprite": "utility/center",
+                  "tags": [
+                   "instance"
+                  ]
+                 },
+                 {
+                  "type": "button",
+                  "name": "lb-open-def",
+                  "style": "button",
+                  "caption": [
+                   "lb.edit-design"
+                  ],
+                  "tags": [
+                   "definition"
+                  ]
+                 },
+                 {
+                  "type": "sprite-button",
+                  "name": "lb-detach",
+                  "style": "tool_button",
+                  "tooltip": [
+                   "lb.stop-tracking"
+                  ],
+                  "sprite": "utility/close",
+                  "tags": [
+                   "instance"
+                  ]
+                 }
+                ]
+               },
+               {
+                "type": "flow",
+                "style": "horizontal_flow",
+                "direction": "horizontal",
+                "props": {
+                 "vertical_align": "center"
+                },
+                "children": [
+                 {
+                  "type": "label",
+                  "style": "label",
+                  "caption": [
+                   "lb.conflict-one"
+                  ],
+                  "props": {
+                   "font_color": {
+                    "r": 1,
+                    "g": 0.699999988079071,
+                    "b": 0.10000000149011612,
+                    "a": 1
+                   }
+                  }
+                 },
+                 {
+                  "type": "empty-widget",
+                  "style": "empty_widget",
+                  "props": {
+                   "horizontally_stretchable": true
+                  }
+                 },
+                 {
+                  "type": "button",
+                  "name": "lb-resolve-all-master",
+                  "style": "button",
+                  "caption": [
+                   "lb.accept-all"
+                  ],
+                  "tooltip": [
+                   "lb.accept-all-tip"
+                  ],
+                  "tags": [
+                   "choice",
+                   "instance"
+                  ]
+                 },
+                 {
+                  "type": "button",
+                  "name": "lb-resolve-all-local",
+                  "style": "button",
+                  "caption": [
+                   "lb.keep-all"
+                  ],
+                  "tooltip": [
+                   "lb.keep-all-tip"
+                  ],
+                  "tags": [
+                   "choice",
+                   "instance"
+                  ]
+                 },
+                 {
+                  "type": "button",
+                  "name": "lb-merge-open",
+                  "style": "button",
+                  "caption": [
+                   "lb.merge-open"
+                  ],
+                  "tooltip": [
+                   "lb.merge-open-tip"
+                  ],
+                  "tags": [
+                   "instance"
+                  ]
+                 }
+                ]
+               },
+               {
+                "type": "label",
+                "style": "label",
+                "caption": [
+                 "lb.needs-decision",
+                 [
+                  "entity-name.inserter"
+                 ],
+                 [
+                  "lb.reason-blocked-by",
+                  [
+                   "entity-name.small-electric-pole"
+                  ]
+                 ]
+                ],
+                "props": {
+                 "maximal_width": 620,
+                 "font_color": {
+                  "r": 1,
+                  "g": 0.699999988079071,
+                  "b": 0.10000000149011612,
+                  "a": 1
+                 }
+                }
+               },
+               {
+                "type": "flow",
+                "style": "horizontal_flow",
+                "direction": "horizontal",
+                "children": [
+                 {
+                  "type": "empty-widget",
+                  "style": "empty_widget",
+                  "props": {
+                   "horizontally_stretchable": true
+                  }
+                 },
+                 {
+                  "type": "button",
+                  "name": "lb-show",
+                  "style": "button",
+                  "caption": [
+                   "lb.show-part"
+                  ],
+                  "props": {
+                   "minimal_width": 130
+                  },
+                  "tags": [
+                   "instance",
+                   "x",
+                   "y"
+                  ]
+                 },
+                 {
+                  "type": "button",
+                  "name": "lb-keep-local",
+                  "style": "button",
+                  "caption": [
+                   "lb.skip-change"
+                  ],
+                  "tooltip": [
+                   "lb.skip-change-tip"
+                  ],
+                  "props": {
+                   "minimal_width": 130
+                  },
+                  "tags": [
+                   "choice",
+                   "element",
+                   "instance"
+                  ]
+                 },
+                 {
+                  "type": "flow",
+                  "style": "vertical_flow",
+                  "direction": "vertical",
+                  "children": [
+                   {
+                    "type": "button",
+                    "name": "lb-use-master",
+                    "style": "button",
+                    "caption": [
+                     "lb.use-design"
+                    ],
+                    "tooltip": [
+                     "lb.use-design-blocked-tip"
+                    ],
+                    "props": {
+                     "minimal_width": 130
+                    },
+                    "tags": [
+                     "choice",
+                     "element",
+                     "instance"
+                    ]
+                   }
+                  ]
+                 }
+                ]
+               }
+              ]
+             },
+             {
+              "type": "frame",
+              "style": "bordered_frame",
+              "direction": "vertical",
+              "props": {
+               "horizontally_stretchable": true
+              },
+              "children": [
+               {
+                "type": "flow",
+                "style": "horizontal_flow",
+                "direction": "horizontal",
+                "props": {
+                 "horizontal_spacing": 8,
+                 "vertical_align": "center"
+                },
+                "children": [
+                 {
+                  "type": "sprite",
+                  "style": "image",
+                  "sprite": "item/blueprint"
+                 },
+                 {
+                  "type": "label",
+                  "style": "caption_label",
+                  "caption": "Design 1",
+                  "tooltip": "Design 1"
+                 },
+                 {
+                  "type": "label",
+                  "style": "label",
+                  "caption": [
+                   "lb.at-short",
+                   "60",
+                   "60"
+                  ],
+                  "props": {
+                   "font_color": {
+                    "r": 0.699999988079071,
+                    "g": 0.699999988079071,
+                    "b": 0.699999988079071,
+                    "a": 1
+                   }
+                  }
+                 },
+                 {
+                  "type": "sprite",
+                  "style": "image",
+                  "tooltip": [
+                   "lb.up-to-date"
+                  ],
+                  "sprite": "utility/check_mark_green",
+                  "props": {
+                   "minimal_width": 18,
+                   "maximal_width": 18,
+                   "minimal_height": 18,
+                   "maximal_height": 18
+                  }
+                 },
+                 {
+                  "type": "empty-widget",
+                  "style": "empty_widget",
+                  "props": {
+                   "horizontally_stretchable": true
+                  }
+                 },
+                 {
+                  "type": "sprite-button",
+                  "name": "lb-show",
+                  "style": "tool_button",
+                  "tooltip": [
+                   "lb.show"
+                  ],
+                  "sprite": "utility/center",
+                  "tags": [
+                   "instance"
+                  ]
+                 },
+                 {
+                  "type": "button",
+                  "name": "lb-open-def",
+                  "style": "button",
+                  "caption": [
+                   "lb.edit-design"
+                  ],
+                  "tags": [
+                   "definition"
+                  ]
+                 },
+                 {
+                  "type": "sprite-button",
+                  "name": "lb-detach",
+                  "style": "tool_button",
+                  "tooltip": [
+                   "lb.stop-tracking"
+                  ],
+                  "sprite": "utility/close",
+                  "tags": [
+                   "instance"
+                  ]
+                 }
+                ]
+               }
+              ]
+             }
+            ]
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "type": "flow",
+        "style": "vertical_flow",
+        "direction": "vertical",
+        "children": [
+         {
+          "type": "table",
+          "style": "table",
+          "column_count": 6,
+          "props": {
+           "top_margin": 4,
+           "horizontal_spacing": 4
+          },
+          "children": [
+           {
+            "type": "frame",
+            "style": "bordered_frame",
+            "direction": "vertical",
+            "props": {
+             "minimal_width": 100,
+             "top_padding": 6,
+             "bottom_padding": 6,
+             "left_padding": 6,
+             "right_padding": 6
+            },
+            "children": [
+             {
+              "type": "label",
+              "style": "caption_label",
+              "caption": "2"
+             },
+             {
+              "type": "label",
+              "style": "label",
+              "caption": [
+               "lb.kpi-placements"
+              ],
+              "props": {
+               "font_color": {
+                "r": 0.699999988079071,
+                "g": 0.699999988079071,
+                "b": 0.699999988079071,
+                "a": 1
+               }
+              }
+             }
+            ]
+           },
+           {
+            "type": "frame",
+            "style": "bordered_frame",
+            "direction": "vertical",
+            "props": {
+             "minimal_width": 100,
+             "top_padding": 6,
+             "bottom_padding": 6,
+             "left_padding": 6,
+             "right_padding": 6
+            },
+            "children": [
+             {
+              "type": "label",
+              "style": "caption_label",
+              "caption": "2"
+             },
+             {
+              "type": "label",
+              "style": "label",
+              "caption": [
+               "lb.kpi-designs"
+              ],
+              "props": {
+               "font_color": {
+                "r": 0.699999988079071,
+                "g": 0.699999988079071,
+                "b": 0.699999988079071,
+                "a": 1
+               }
+              }
+             }
+            ]
+           },
+           {
+            "type": "frame",
+            "style": "bordered_frame",
+            "direction": "vertical",
+            "props": {
+             "minimal_width": 100,
+             "top_padding": 6,
+             "bottom_padding": 6,
+             "left_padding": 6,
+             "right_padding": 6
+            },
+            "children": [
+             {
+              "type": "label",
+              "style": "caption_label",
+              "caption": "1"
+             },
+             {
+              "type": "label",
+              "style": "label",
+              "caption": [
+               "lb.kpi-machines"
+              ],
+              "props": {
+               "font_color": {
+                "r": 0.699999988079071,
+                "g": 0.699999988079071,
+                "b": 0.699999988079071,
+                "a": 1
+               }
+              }
+             }
+            ]
+           },
+           {
+            "type": "frame",
+            "style": "bordered_frame",
+            "direction": "vertical",
+            "props": {
+             "minimal_width": 100,
+             "top_padding": 6,
+             "bottom_padding": 6,
+             "left_padding": 6,
+             "right_padding": 6
+            },
+            "children": [
+             {
+              "type": "label",
+              "style": "caption_label",
+              "caption": "104 kW"
+             },
+             {
+              "type": "label",
+              "style": "label",
+              "caption": [
+               "lb.kpi-power"
+              ],
+              "props": {
+               "font_color": {
+                "r": 0.699999988079071,
+                "g": 0.699999988079071,
+                "b": 0.699999988079071,
+                "a": 1
+               }
+              }
+             }
+            ]
+           },
+           {
+            "type": "frame",
+            "style": "bordered_frame",
+            "direction": "vertical",
+            "props": {
+             "minimal_width": 100,
+             "top_padding": 6,
+             "bottom_padding": 6,
+             "left_padding": 6,
+             "right_padding": 6
+            },
+            "children": [
+             {
+              "type": "label",
+              "style": "caption_label",
+              "caption": "1",
+              "props": {
+               "font_color": {
+                "r": 1,
+                "g": 0.6000000238418579,
+                "b": 0.20000000298023224,
+                "a": 1
+               }
+              }
+             },
+             {
+              "type": "label",
+              "style": "label",
+              "caption": [
+               "lb.kpi-short"
+              ],
+              "props": {
+               "font_color": {
+                "r": 0.699999988079071,
+                "g": 0.699999988079071,
+                "b": 0.699999988079071,
+                "a": 1
+               }
+              }
+             }
+            ]
+           },
+           {
+            "type": "frame",
+            "style": "bordered_frame",
+            "direction": "vertical",
+            "props": {
+             "minimal_width": 100,
+             "top_padding": 6,
+             "bottom_padding": 6,
+             "left_padding": 6,
+             "right_padding": 6
+            },
+            "children": [
+             {
+              "type": "label",
+              "style": "caption_label",
+              "caption": "1",
+              "props": {
+               "font_color": {
+                "r": 1,
+                "g": 0.6000000238418579,
+                "b": 0.20000000298023224,
+                "a": 1
+               }
+              }
+             },
+             {
+              "type": "label",
+              "style": "label",
+              "caption": [
+               "lb.kpi-conflicts"
+              ],
+              "props": {
+               "font_color": {
+                "r": 0.699999988079071,
+                "g": 0.699999988079071,
+                "b": 0.699999988079071,
+                "a": 1
+               }
+              }
+             }
+            ]
+           }
+          ]
+         },
+         {
+          "type": "flow",
+          "style": "horizontal_flow",
+          "direction": "horizontal",
+          "props": {
+           "top_margin": 8,
+           "vertical_align": "center"
+          },
+          "children": [
+           {
+            "type": "label",
+            "style": "caption_label",
+            "caption": [
+             "lb.production-items"
+            ]
+           },
+           {
+            "type": "empty-widget",
+            "style": "empty_widget",
+            "props": {
+             "horizontally_stretchable": true
+            }
+           },
+           {
+            "type": "button",
+            "name": "lb-prod-unit-second",
+            "style": "tool_button",
+            "caption": [
+             "lb.unit-second"
+            ],
+            "props": {
+             "minimal_width": 40,
+             "horizontal_align": "center"
+            },
+            "tags": [
+             "unit"
+            ]
+           },
+           {
+            "type": "button",
+            "name": "lb-prod-unit-minute",
+            "style": "tool_button",
+            "caption": [
+             "lb.unit-minute"
+            ],
+            "props": {
+             "minimal_width": 40,
+             "horizontal_align": "center"
+            },
+            "tags": [
+             "unit"
+            ]
+           },
+           {
+            "type": "button",
+            "name": "lb-prod-unit-hour",
+            "style": "tool_button",
+            "caption": [
+             "lb.unit-hour"
+            ],
+            "props": {
+             "minimal_width": 40,
+             "horizontal_align": "center"
+            },
+            "tags": [
+             "unit"
+            ]
+           }
+          ]
+         },
+         {
+          "type": "scroll-pane",
+          "style": "naked_scroll_pane",
+          "props": {
+           "maximal_height": 250
+          },
+          "children": [
+           {
+            "type": "table",
+            "style": "table",
+            "column_count": 4,
+            "props": {
+             "horizontal_spacing": 16,
+             "vertical_spacing": 2
+            },
+            "children": [
+             {
+              "type": "label",
+              "style": "caption_label",
+              "caption": [
+               "lb.col-item"
+              ],
+              "props": {
+               "minimal_width": 110
+              }
+             },
+             {
+              "type": "label",
+              "style": "caption_label",
+              "caption": [
+               "lb.col-made"
+              ],
+              "props": {
+               "minimal_width": 110
+              }
+             },
+             {
+              "type": "label",
+              "style": "caption_label",
+              "caption": [
+               "lb.col-used"
+              ],
+              "props": {
+               "minimal_width": 110
+              }
+             },
+             {
+              "type": "label",
+              "style": "caption_label",
+              "caption": [
+               "lb.col-balance"
+              ],
+              "props": {
+               "minimal_width": 110
+              }
+             },
+             {
+              "type": "label",
+              "style": "label",
+              "caption": [
+               "",
+               "[item=iron-plate] ",
+               [
+                "item-name.iron-plate"
+               ]
+              ]
+             },
+             {
+              "type": "label",
+              "style": "label",
+              "caption": "0"
+             },
+             {
+              "type": "label",
+              "style": "label",
+              "caption": "120"
+             },
+             {
+              "type": "label",
+              "style": "label",
+              "caption": "-120",
+              "props": {
+               "font_color": {
+                "r": 1,
+                "g": 0.44999998807907104,
+                "b": 0.4000000059604645,
+                "a": 1
+               }
+              }
+             },
+             {
+              "type": "label",
+              "style": "label",
+              "caption": [
+               "",
+               "[item=iron-gear-wheel] ",
+               [
+                "item-name.iron-gear-wheel"
+               ]
+              ]
+             },
+             {
+              "type": "label",
+              "style": "label",
+              "caption": "60.0"
+             },
+             {
+              "type": "label",
+              "style": "label",
+              "caption": "0"
+             },
+             {
+              "type": "label",
+              "style": "label",
+              "caption": "+60.0",
+              "props": {
+               "font_color": {
+                "r": 0.5,
+                "g": 0.8999999761581421,
+                "b": 0.5,
+                "a": 1
+               }
+              }
+             }
+            ]
+           }
+          ]
+         },
+         {
+          "type": "label",
+          "style": "caption_label",
+          "caption": [
+           "lb.production-designs"
+          ],
+          "props": {
+           "top_margin": 8
+          }
+         },
+         {
+          "type": "table",
+          "style": "table",
+          "column_count": 4,
+          "props": {
+           "horizontal_spacing": 16
+          },
+          "children": [
+           {
+            "type": "label",
+            "style": "caption_label",
+            "caption": [
+             "lb.col-design"
+            ],
+            "props": {
+             "minimal_width": 110
+            }
+           },
+           {
+            "type": "label",
+            "style": "caption_label",
+            "caption": [
+             "lb.col-placed"
+            ],
+            "props": {
+             "minimal_width": 110
+            }
+           },
+           {
+            "type": "label",
+            "style": "caption_label",
+            "caption": [
+             "lb.col-machines"
+            ],
+            "props": {
+             "minimal_width": 110
+            }
+           },
+           {
+            "type": "label",
+            "style": "caption_label",
+            "caption": [
+             "lb.col-power"
+            ],
+            "props": {
+             "minimal_width": 110
+            }
+           },
+           {
+            "type": "label",
+            "style": "label",
+            "caption": "Design 1",
+            "tooltip": "Design 1"
+           },
+           {
+            "type": "label",
+            "style": "label",
+            "caption": "\u00d71"
+           },
+           {
+            "type": "label",
+            "style": "label",
+            "caption": "0"
+           },
+           {
+            "type": "label",
+            "style": "label",
+            "caption": "0 kW"
+           },
+           {
+            "type": "label",
+            "style": "label",
+            "caption": "Gear cell",
+            "tooltip": "Gear cell"
+           },
+           {
+            "type": "label",
+            "style": "label",
+            "caption": "\u00d71"
+           },
+           {
+            "type": "label",
+            "style": "label",
+            "caption": "1"
+           },
+           {
+            "type": "label",
+            "style": "label",
+            "caption": "104 kW"
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "type": "tab",
+        "style": "tab",
+        "caption": [
+         "lb.tab-designs"
+        ]
+       },
+       {
+        "type": "tab",
+        "style": "tab",
+        "caption": [
+         "lb.tab-placements"
+        ]
+       },
+       {
+        "type": "tab",
+        "style": "tab",
+        "caption": [
+         "lb.tab-production"
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  ],
+  "location": {
+   "y": 410,
+   "x": 842
+  }
+ }
+}

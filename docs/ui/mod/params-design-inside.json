@@ -1,0 +1,350 @@
+{
+ "lb-params": {
+  "type": "frame",
+  "name": "lb-params",
+  "style": "frame",
+  "direction": "vertical",
+  "children": [
+   {
+    "type": "flow",
+    "style": "horizontal_flow",
+    "direction": "horizontal",
+    "props": {
+     "horizontal_spacing": 8,
+     "vertical_align": "center"
+    },
+    "children": [
+     {
+      "type": "label",
+      "style": "frame_title",
+      "caption": [
+       "lb.pm-title"
+      ]
+     },
+     {
+      "type": "empty-widget",
+      "style": "draggable_space_header",
+      "props": {
+       "minimal_height": 24,
+       "maximal_height": 24,
+       "horizontally_stretchable": true
+      }
+     },
+     {
+      "type": "sprite-button",
+      "name": "lb-close-window",
+      "style": "frame_action_button",
+      "sprite": "utility/close",
+      "tags": [
+       "window"
+      ]
+     }
+    ]
+   },
+   {
+    "type": "frame",
+    "style": "inside_shallow_frame_with_padding",
+    "direction": "vertical",
+    "props": {
+     "minimal_width": 640,
+     "horizontally_stretchable": true
+    },
+    "children": [
+     {
+      "type": "scroll-pane",
+      "name": "lb-pm-scroll",
+      "style": "scroll_pane",
+      "props": {
+       "minimal_height": 120,
+       "maximal_height": 691,
+       "horizontally_stretchable": true
+      },
+      "children": [
+       {
+        "type": "flow",
+        "style": "horizontal_flow",
+        "direction": "horizontal",
+        "props": {
+         "horizontal_spacing": 10,
+         "vertical_align": "center"
+        },
+        "children": [
+         {
+          "type": "button",
+          "name": "lb-pm-back",
+          "style": "button",
+          "caption": [
+           "lb.pm-back"
+          ],
+          "tooltip": [
+           "lb.pm-back-tip"
+          ]
+         },
+         {
+          "type": "label",
+          "style": "caption_label",
+          "caption": [
+           "",
+           "Design",
+           [
+            "",
+            "  \u00d7",
+            "2"
+           ]
+          ]
+         }
+        ]
+       },
+       {
+        "type": "line",
+        "style": "line",
+        "direction": "horizontal",
+        "props": {
+         "top_margin": 2,
+         "bottom_margin": 2
+        }
+       },
+       {
+        "type": "table",
+        "style": "table",
+        "column_count": 2,
+        "props": {
+         "horizontal_spacing": 14,
+         "vertical_spacing": 10
+        },
+        "children": [
+         {
+          "type": "label",
+          "style": "caption_label",
+          "caption": [
+           "lb.pm-repeat"
+          ],
+          "props": {
+           "minimal_width": 120,
+           "maximal_width": 120,
+           "top_margin": 4
+          }
+         },
+         {
+          "type": "flow",
+          "style": "vertical_flow",
+          "direction": "vertical",
+          "props": {
+           "vertical_spacing": 4
+          },
+          "children": [
+           {
+            "type": "flow",
+            "style": "horizontal_flow",
+            "direction": "horizontal",
+            "props": {
+             "horizontal_spacing": 8,
+             "vertical_align": "center"
+            },
+            "children": [
+             {
+              "type": "label",
+              "style": "label",
+              "caption": [
+               "lb.pm-repeat-now",
+               "2",
+               [
+                "lb.dir-east"
+               ],
+               "0"
+              ]
+             },
+             {
+              "type": "button",
+              "name": "lb-pm-repeat",
+              "style": "button",
+              "caption": [
+               "lb.pm-repeat-change"
+              ],
+              "tags": [
+               "direction",
+               "link"
+              ]
+             },
+             {
+              "type": "button",
+              "name": "lb-pm-unrepeat",
+              "style": "button",
+              "caption": [
+               "lb.pm-repeat-stop"
+              ],
+              "tooltip": [
+               "lb.pm-repeat-stop-tip"
+              ],
+              "tags": [
+               "direction",
+               "gap",
+               "link"
+              ]
+             }
+            ]
+           },
+           {
+            "type": "flow",
+            "style": "horizontal_flow",
+            "direction": "horizontal",
+            "props": {
+             "horizontal_spacing": 8,
+             "vertical_align": "center"
+            },
+            "children": [
+             {
+              "type": "label",
+              "style": "label",
+              "caption": [
+               "lb.pm-link-count"
+              ]
+             },
+             {
+              "type": "drop-down",
+              "name": "lb-pm-link-count",
+              "style": "dropdown",
+              "props": {
+               "minimal_width": 160,
+               "maximal_width": 160
+              },
+              "tags": [
+               "ids",
+               "link"
+              ]
+             },
+             {
+              "type": "button",
+              "name": "lb-pm-count-new",
+              "style": "button",
+              "caption": [
+               "lb.pm-count-new"
+              ],
+              "tooltip": [
+               "lb.pm-count-new-tip"
+              ],
+              "tags": [
+               "count",
+               "link"
+              ]
+             }
+            ]
+           }
+          ]
+         }
+        ]
+       },
+       {
+        "type": "flow",
+        "style": "horizontal_flow",
+        "direction": "horizontal",
+        "props": {
+         "top_margin": 12,
+         "horizontal_spacing": 10,
+         "vertical_align": "center"
+        },
+        "children": [
+         {
+          "type": "label",
+          "style": "caption_label",
+          "caption": [
+           "lb.pm-passed"
+          ]
+         }
+        ]
+       },
+       {
+        "type": "table",
+        "style": "table",
+        "column_count": 2,
+        "props": {
+         "horizontal_spacing": 14,
+         "vertical_spacing": 10
+        },
+        "children": [
+         {
+          "type": "label",
+          "style": "caption_label",
+          "caption": [
+           "",
+           "pole",
+           " \u2190"
+          ],
+          "props": {
+           "minimal_width": 120,
+           "maximal_width": 120,
+           "top_margin": 4
+          }
+         },
+         {
+          "type": "flow",
+          "style": "vertical_flow",
+          "direction": "vertical",
+          "props": {
+           "vertical_spacing": 4
+          },
+          "children": [
+           {
+            "type": "flow",
+            "style": "horizontal_flow",
+            "direction": "horizontal",
+            "props": {
+             "horizontal_spacing": 6,
+             "vertical_align": "center"
+            },
+            "children": [
+             {
+              "type": "drop-down",
+              "name": "lb-pm-link-param",
+              "style": "dropdown",
+              "props": {
+               "minimal_width": 180,
+               "maximal_width": 180
+              },
+              "tags": [
+               "child",
+               "ids",
+               "link"
+              ]
+             }
+            ]
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "type": "flow",
+    "style": "dialog_buttons_horizontal_flow",
+    "direction": "horizontal",
+    "children": [
+     {
+      "type": "empty-widget",
+      "style": "draggable_space",
+      "props": {
+       "minimal_height": 32,
+       "maximal_height": 32,
+       "horizontally_stretchable": true
+      }
+     },
+     {
+      "type": "button",
+      "name": "lb-pm-close",
+      "style": "confirm_button",
+      "caption": [
+       "lb.close"
+      ]
+     }
+    ]
+   }
+  ],
+  "location": {
+   "y": 319,
+   "x": 803
+  }
+ }
+}
