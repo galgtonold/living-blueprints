@@ -28,7 +28,8 @@ def main(argv) -> int:
             sandbox.ctl("move", str(x), str(y))
             time.sleep(1.6)
             image = Image.open(sandbox.shot("_hover")).convert("RGB")
-            box = (max(0, x - 30), max(0, y - 30), min(image.width, x + 720), min(image.height, y + 470))
+            # (Near the right edge the panel opens to the left of the pointer, so the picture reaches both ways.)
+            box = (max(0, x - 760), max(0, y - 340), min(image.width, x + 760), min(image.height, y + 560))
             crop = image.crop(box)
             # The tooltip is a cluster of red rectangles right of the pointer: more red means it is there.
             red = sum(1 for r, g, b in crop.getdata() if r > 200 and g < 60 and b < 60)

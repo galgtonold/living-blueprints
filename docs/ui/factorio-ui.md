@@ -29,8 +29,23 @@ With Ctrl+F5 and Ctrl+F6 both on, resting the pointer on an element shows a pane
 squash sizes), its **children with their classes and sizes**, and a second panel with the **style name, the properties the style sets and the chain it
 derives from**. That is the widget tree and the style of each element, one hover at a time. It needs a real pointer, so it was done with the
 mouse in the Windows Sandbox (`python tools/ui/sandbox_hover.py NAME X Y ...`); a pointer posted to a window or moved on a desktop of its own is
-not enough. The tooltip showed for labels, flows, frames and text fields, but not for buttons, drop-downs, slots and check boxes (the game's own
-tooltips take over there), so those styles are inferred from the catalog.
+not enough. It shows for every kind of element, buttons, drop-downs, slots and check boxes included. (An earlier version of this note said it did not: the pictures were
+cropped to the right of the pointer, and near the right edge of the screen the panel opens to the *left* of it, so it was cut off. The tool now crops both ways.
+Taking the blueprint out of the hand, so the pointer carries nothing, was done at the same time; whether a held item also suppresses the panel was not tested on its own.)
+Buttons and slots show the long chain of a style, so the picture needs to be tall.
+
+What the parametrisation window's controls are, from their hovers ([checkbox](shots/vanilla-debug/hover-checkbox.jpg), [drop-down](shots/vanilla-debug/hover-dropdown.jpg),
+[slot](shots/vanilla-debug/hover-valueslot.jpg), [confirm](shots/vanilla-debug/hover-confirm.jpg)):
+
+| Control | Class and size | Style (derived from) |
+|---|---|---|
+| "Parameter" check box | `agui::CheckBox`, 85 x 20 | `checkbox` (text padding 8, click sound, disabled font colour 0.5) |
+| "Independent" drop-down | `agui::DropDown`, 145 x 28 | `train_schedule_circuit_condition_comparator_dropdown` (height 28, paddings 4 / 0) < `circuit_condition_comparator_dropdown` < `dropdown` (min width 116, min height 28) |
+| Value slot | `ChooseButton<IDWithQuality<ID>>`, 28 x 28 | `train_schedule_item_select_button` (28 x 28, padding -3) < `dark_rounded_button` < `button` |
+| Confirm check mark | a button | derived from `green_button` (green confirm sound) |
+
+The window **reuses the train schedule's and the circuit condition's styles** for its slot and drop-down. The game has one set of row widgets (a 28 px slot, a 28 px
+drop-down) that every condition-like window shares, which is the set a mod should reuse for its own condition rows.
 
 Read this way, the **Blueprint parametrisation** window ([plain](shots/vanilla/blueprint-parametrisation.jpg),
 [inspector](shots/vanilla/blueprint-parametrisation-inspector.jpg), hovers in [shots/vanilla-debug](shots/vanilla-debug/)):
