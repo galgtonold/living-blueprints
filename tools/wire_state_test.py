@@ -48,6 +48,18 @@ def main() -> int:
         game.wait_ticks(300)
         stacked = game.call("supply_flow_count", 700, 700)
         t.check("a stack of 4 puts four items together", stacked["left"] > flow["left"], stacked)
+        # A rate: at most that many items a second on a lane (2 a second for ten seconds on a belt that ends, so nothing is taken away).
+        game.call("supply_flow_setup", 700, 700, "iron-plate", 1, 2, False)
+        game.wait_ticks(600)
+        slow = game.call("supply_flow_count", 700, 700)
+        t.check("a lane with a rate of 2 a second gets about 20 items in ten seconds, not a full belt",
+                14 <= slow["left"] <= 26 and 14 <= slow["right"] <= 26, slow)
+        # A fluid supply with a rate: 10 units a second for five seconds is about 50 units in the pipe, not the 100 it would hold.
+        set_up = game.call("pipe_rate_setup", 720, 700, "water", 10)
+        t.check("a pipe with a rate keeps it", set_up["rate"] == 10 and set_up["fluid"] == "water", set_up)
+        game.wait_ticks(300)
+        held = game.call("pipe_rate_amount", 720, 700)
+        t.check("and puts out only that much fluid", 35 <= held["amount"] <= 65, held)
         # A drill without ore and a pump away from the water are built where the design has them.
         game.run("local s = game.surfaces.nauvis local t = {} for x = 800, 812 do for y = 800, 812 do t[#t + 1] = {name = 'grass-1', position = {x = x, y = y}} end end s.set_tiles(t)")
         drill = game.call("build_bare", "electric-mining-drill", 805.5, 805.5)

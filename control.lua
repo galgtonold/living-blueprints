@@ -326,7 +326,24 @@ end)
 script.on_event(defines.events.on_marked_for_deconstruction, function(event)
   local entity = event.entity
   if entity and entity.valid and entity.surface.name == lab.surface_name() then
+    -- A part of a design inside that goes this way is remembered, so Ctrl+Z gives the design back (see lab.undo_removed_links).
+    for _, player in pairs(game.connected_players) do
+      local open = lab.open_for(player) and storage.lb.lab.open[player.index]
+      local owned = open and entity.unit_number and open.child_units and open.child_units[entity.unit_number]
+      if owned then
+        lab.note_removed_link(player, owned.key)
+      end
+    end
     entity.destroy()
+  end
+end)
+
+-- Ctrl+Z (the game's own undo control, which this input only listens to): in the editing area it also gives back a design inside that
+-- was just removed, and with it the link and what it was given.
+script.on_event("lb-undo", function(event)
+  local player = game.get_player(event.player_index)
+  if player and lab.open_for(player) and lab.undo_removed_links(player) > 0 then
+    gui.build_banner(player)
   end
 end)
 
@@ -739,6 +756,11 @@ script.on_event(defines.events.on_built_entity, function(event)
     lab.apply_pasted(event.entity, event.tick)
     local built = event.entity
     local pasted_tags = tags_of(event.entity, event.tags)
+    -- (A build is what the game's undo takes back next, not a design inside that was removed before it.)
+    local builder = game.get_player(event.player_index)
+    if builder and not (pasted_tags and pasted_tags.lb_link) then
+      lab.forget_removed_links(builder)
+    end
     if event.entity.type == "entity-ghost" or event.entity.type == "tile-ghost" then
       -- Made real at once; what the pasted blueprint said about the part is applied to the building.
       built = lab.realise(event.player_index, event.entity)

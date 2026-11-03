@@ -121,6 +121,13 @@ data:extend({
 data:extend({
   {
     type = "custom-input",
+    name = "lb-undo",
+    key_sequence = "",
+    linked_game_control = "undo",
+    action = "lua",
+  },
+  {
+    type = "custom-input",
     name = "lb-focus-search",
     key_sequence = "",
     linked_game_control = "focus-search",

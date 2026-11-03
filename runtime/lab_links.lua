@@ -63,6 +63,9 @@ function lab.remove_pending_link(player, link_id)
   end
   local link = open.links[index]
   table.remove(open.links, index)
+  open.dropped_links = open.dropped_links or {}
+  open.dropped_links["p:" .. link.id] = link
+  lab.note_removed_link(player, "p:" .. link.id)
   remove_child_parts(open, "p:" .. link.id)
   -- The child's ghosts placed when it was added are removed with it. Only ghosts are removed:
   -- a real building the player placed there stays.
@@ -95,6 +98,7 @@ function lab.remove_saved_link(player, link_id)
     return false
   end
   open.removed[link_id] = true
+  lab.note_removed_link(player, "s:" .. link_id)
   remove_child_parts(open, "s:" .. link_id)
   local elements = link_elements(open, link, library.read_all())
   local lab_surface = surface()
@@ -171,6 +175,88 @@ function lab.prune_links(player)
     open.dirty = true
   end
   return dropped
+end
+
+-- ---------------------------------------------------------------------------------------------------------------------
+-- Taking back the removal of a design inside (Ctrl+Z)
+
+-- A design inside lost parts or its link (Alt+D over it, the planner, its Remove button): remembered by the link's key, in one group for
+-- everything removed in the same moment, so Ctrl+Z gives the design back as it was, with its place and what it was given.
+function lab.note_removed_link(player, key)
+  local open = state_root().open[player.index]
+  if not (open and key) then
+    return
+  end
+  open.removal_groups = open.removal_groups or {}
+  local last = open.removal_groups[#open.removal_groups]
+  if not last or game.tick - last.tick > 2 then
+    last = { tick = game.tick, keys = {}, seen = {} }
+    open.removal_groups[#open.removal_groups + 1] = last
+  end
+  if not last.seen[key] then
+    last.seen[key] = true
+    last.keys[#last.keys + 1] = key
+  end
+end
+
+-- What the player builds or mines in the editing area is what the game's own undo takes back next, so earlier removals are forgotten.
+function lab.forget_removed_links(player)
+  local open = state_root().open[player.index]
+  if open then
+    open.removal_groups = nil
+  end
+end
+
+-- Takes back the last removal of designs inside: the links come back (a waiting one from where it was dropped, a saved one by not removing it) and
+-- their parts are drawn again with the values they are given. Returns how many designs inside came back.
+function lab.undo_removed_links(player)
+  local open = state_root().open[player.index]
+  local groups = open and open.removal_groups
+  local group = groups and table.remove(groups)
+  if not group then
+    return 0
+  end
+  local back = 0
+  for _, key in ipairs(group.keys) do
+    local kind, id = string.match(key, "^(%a):(.+)$")
+    local restored = false
+    if kind == "p" then
+      local present = false
+      for _, link in ipairs(open.links or {}) do
+        present = present or link.id == tonumber(id)
+      end
+      if not present and open.dropped_links and open.dropped_links[key] then
+        open.links = open.links or {}
+        open.links[#open.links + 1] = open.dropped_links[key]
+        open.dropped_links[key] = nil
+        present = true
+      end
+      restored = present
+    elseif open.removed and open.removed[id] then
+      open.removed[id] = nil
+      restored = true
+    else
+      restored = open.removed ~= nil
+    end
+    local ref = kind == "p" and { pending = tonumber(id) } or { link = id }
+    local fields = restored and lab.link_fields(player, ref)
+    if fields and fields.position then
+      -- Whatever of it still stands goes, and the whole design is drawn again where it was, with what it is given now.
+      remove_child_parts(open, key)
+      local overrides = lab.link_overrides(player, fields.data)
+      lab.draw_child_plan(player, fields.definition, { x = open.origin.x + fields.position.x, y = open.origin.y + fields.position.y },
+        fields.rotation or 0, key, overrides)
+      open.child_values = open.child_values or {}
+      open.child_values[key] = lab.child_values_key(overrides)
+      open.seen_links = open.seen_links or {}
+      open.seen_links[(kind == "p" and "pending" or "saved") .. id] = true
+      back = back + 1
+    end
+  end
+  if back > 0 then
+    open.dirty = true
+  end
+  return back
 end
 
 -- ---------------------------------------------------------------------------------------------------------------------

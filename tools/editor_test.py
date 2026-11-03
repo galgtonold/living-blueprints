@@ -260,10 +260,15 @@ def main() -> int:
         # The windows of a supply and of an infinity pipe, which have none in the game.
         chosen = game.call("object_window_set", "linked-blueprints-lab", cx - 4.5, cy - 2.5, "coal", "iron-ore")
         t.check("the window of a supply sets the item for each lane", chosen.get("left") == "coal" and chosen.get("right") == "iron-ore", chosen)
+        rated = game.call("object_rate_set", "linked-blueprints-lab", cx - 4.5, cy - 2.5, 4)
+        t.check("and the items a second of a lane, typed in the window", rated.get("rate") == 4, rated)
         game.run("game.surfaces['linked-blueprints-lab'].create_entity{name='infinity-pipe', position={x=%s, y=%s}, force=game.players[1].force}"
                  % (rx - 9.5, ry + 8.5))
         pipe_set = game.call("object_window_set", "linked-blueprints-lab", rx - 9.5, ry + 8.5, "crude-oil", None)
         t.check("the window of an infinity pipe sets its fluid", pipe_set.get("fluid") == "crude-oil", pipe_set)
+        pipe_rated = game.call("object_rate_set", "linked-blueprints-lab", rx - 9.5, ry + 8.5, 25)
+        t.check("and the fluid a second it puts out", pipe_rated.get("rate") == 25, pipe_rated)
+        game.call("object_rate_set", "linked-blueprints-lab", rx - 9.5, ry + 8.5, 0)
         pipe_none = game.call("object_window_set", "linked-blueprints-lab", rx - 9.5, ry + 8.5, None, None)
         t.check("with no fluid chosen it is a drain", pipe_none.get("fluid") is False, pipe_none)
         # A shoreline pump and a mining drill placed here start with water and with ore, and are set through their window.

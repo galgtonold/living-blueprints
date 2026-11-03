@@ -108,13 +108,32 @@ function gui.open_object_window(player, entity)
       local dropdown = stack.add({ type = "drop-down", name = "lb-supply-" .. lane[1] .. "S", items = choices,
         selected_index = items.stack[lane[2]], tooltip = { "lb.supply-stack-tip" } })
       dropdown.style.width = 56
+      -- How many items a second the lane gets at most (nothing or 0: as fast as the belt takes them).
+      local rate = column.add({ type = "flow", direction = "horizontal" })
+      rate.style.vertical_align = "center"
+      rate.add({ type = "label", caption = { "lb.supply-rate" }, tooltip = { "lb.supply-rate-tip" } })
+      local field = rate.add({ type = "textfield", name = "lb-supply-" .. lane[1] .. "R", numeric = true, allow_decimal = true,
+        text = items.rate[lane[2]] > 0 and tostring(items.rate[lane[2]]) or "", tooltip = { "lb.supply-rate-tip" } })
+      field.style.width = 56
     end
   elseif entity.type == "offshore-pump" then
     labelled_slot(body, { "lb.pump-fluid" }, { type = "choose-elem-button", name = "lb-pump-fluid", elem_type = "fluid",
       fluid = supply.pump_fluid(entity), tooltip = { "lb.pump-hint" } })
+    local rate = supply.pump_rate(entity)
+    local row = body.add({ type = "flow", direction = "horizontal" })
+    row.style.vertical_align = "center"
+    row.add({ type = "label", caption = { "lb.fluid-rate" }, tooltip = { "lb.fluid-rate-tip" } })
+    row.add({ type = "textfield", name = "lb-pump-rate", numeric = true, allow_decimal = true, text = rate > 0 and tostring(rate) or "",
+      tooltip = { "lb.fluid-rate-tip" } }).style.width = 72
   else
     labelled_slot(body, { "lb.pipe-fluid" }, { type = "choose-elem-button", name = "lb-pipe-fluid", elem_type = "fluid",
       fluid = supply.pipe_fluid(entity), tooltip = { "lb.pipe-hint" } })
+    local rate = supply.pipe_rate(entity)
+    local row = body.add({ type = "flow", direction = "horizontal" })
+    row.style.vertical_align = "center"
+    row.add({ type = "label", caption = { "lb.fluid-rate" }, tooltip = { "lb.fluid-rate-tip" } })
+    row.add({ type = "textfield", name = "lb-pipe-rate", numeric = true, allow_decimal = true, text = rate > 0 and tostring(rate) or "",
+      tooltip = { "lb.fluid-rate-tip" } }).style.width = 72
   end
   remember(player, entity)
 end
@@ -151,6 +170,14 @@ function gui.object_changed(player, element)
     supply.set_pipe_fluid(entity, element.elem_value)
     return
   end
+  if element.name == "lb-pipe-rate" then
+    supply.set_pipe_fluid(entity, supply.pipe_fluid(entity), tonumber(element.text) or 0)
+    return
+  end
+  if element.name == "lb-pump-rate" then
+    supply.set_pump_rate(entity, tonumber(element.text) or 0)
+    return
+  end
   if element.name == "lb-pump-fluid" then
     supply.set_pump_fluid(entity, element.elem_value)
     return
@@ -182,5 +209,10 @@ function gui.object_changed(player, element)
     local dropdown = shared.find_named(frame, "lb-supply-" .. side[1] .. "S")[1]
     stack[side[2]] = dropdown and dropdown.selected_index or 1
   end
-  supply.configure(entity, left, right, stack)
+  local rate = {}
+  for _, side in ipairs({ { "L", "left" }, { "R", "right" } }) do
+    local field = shared.find_named(frame, "lb-supply-" .. side[1] .. "R")[1]
+    rate[side[2]] = field and tonumber(field.text) or 0
+  end
+  supply.configure(entity, left, right, stack, rate)
 end

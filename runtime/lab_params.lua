@@ -931,6 +931,10 @@ local function overrides_key(overrides)
   return table.concat(parts, ";")
 end
 
+function lab.child_values_key(overrides)
+  return overrides_key(overrides)
+end
+
 -- What the parts of each design inside were drawn with, to tell when they must be drawn again.
 function lab.remember_child_values(player)
   local open = open_of(player)

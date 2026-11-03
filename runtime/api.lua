@@ -753,6 +753,27 @@ function api.asks_values(definition_id)
   return json({ asks = library.asks_values(definition_id) })
 end
 
+-- What Ctrl+Z does for a removed design inside, and Alt+D over a part of one (the planner's order, handled as the game raises it).
+function api.lab_undo_links()
+  local player = game.players[1]
+  local back = lab.undo_removed_links(player)
+  if back > 0 then
+    gui.build_banner(player)
+  end
+  return json({ back = back })
+end
+
+function api.lab_deconstruct_at(definition_id, x, y)
+  local player = game.players[1]
+  local origin = lab.origin_of(definition_id)
+  local entity = game.surfaces["linked-blueprints-lab"].find_entities_filtered({ position = { origin.x + x, origin.y + y }, radius = 0.5,
+    type = "assembling-machine" })[1]
+  if entity then
+    entity.order_deconstruction(player.force, player)
+  end
+  return json({ ordered = entity ~= nil })
+end
+
 -- Opens the game's blueprint window on a design's blueprint and says whether the design's panel stands beside it.
 function api.design_panel_open(definition_id)
   local player = game.players[1]
@@ -1347,7 +1368,7 @@ function api.build_bare(name, x, y)
 end
 
 -- A supply, 20 belts of the fastest kind and a drain, on plain grass; the supply puts `item` in stacks of `stack`.
-function api.supply_flow_setup(x, y, item, stack)
+function api.supply_flow_setup(x, y, item, stack, rate, drain)
   local surface = game.surfaces.nauvis
   local tiles = {}
   for dx = -2, 26 do
@@ -1362,18 +1383,60 @@ function api.supply_flow_setup(x, y, item, stack)
   local belt = prototypes.entity["turbo-transport-belt"] and "turbo-transport-belt" or "express-transport-belt"
   local source = surface.create_entity({ name = "lb-supply", position = { x = x + 0.5, y = y + 0.5 },
     direction = defines.direction.east, force = game.forces.player })
-  supply.configure(source, { item }, { item }, { left = stack, right = stack })
+  supply.configure(source, { item }, { item }, { left = stack, right = stack }, { left = rate or 0, right = rate or 0 })
   for index = 1, 20 do
     surface.create_entity({ name = belt, position = { x = x + index + 0.5, y = y + 0.5 },
       direction = defines.direction.east, force = game.forces.player })
   end
-  local drain = surface.create_entity({ name = "lb-supply", position = { x = x + 21.5, y = y + 0.5 },
-    direction = defines.direction.east, force = game.forces.player })
-  supply.configure(drain, {}, {})
+  if drain ~= false then
+    local end_tile = surface.create_entity({ name = "lb-supply", position = { x = x + 21.5, y = y + 0.5 },
+      direction = defines.direction.east, force = game.forces.player })
+    supply.configure(end_tile, {}, {})
+  end
   return json({ belt = belt })
 end
 
 -- Items on the 20 belts after the flow has settled: per lane, and as the number of items lying together.
+-- Opens the window of a supply, an infinity pipe or a pump at a spot and types a rate in it (the left lane's for a supply), as a player does.
+function api.object_rate_set(surface_name, x, y, rate)
+  local player = game.players[1]
+  local surface = game.surfaces[surface_name]
+  local entity = surface.find_entities_filtered({ name = { "lb-supply", "infinity-pipe", "lb-infinity-pipe-h" }, position = { x, y }, radius = 0.6 })[1]
+    or surface.find_entities_filtered({ type = "offshore-pump", position = { x, y }, radius = 0.6 })[1]
+  gui.open_object_window(player, entity)
+  local frame = player.gui.screen["lb-supply-window"] or player.gui.screen["lb-pipe-window"]
+  local name = entity.name == "lb-supply" and "lb-supply-LR" or (entity.type == "offshore-pump" and "lb-pump-rate" or "lb-pipe-rate")
+  local field = find_named(frame, name)[1]
+  field.text = tostring(rate)
+  gui.meta_text_changed(player, field)
+  local now
+  if entity.name == "lb-supply" then
+    now = supply.read(entity).rate.left
+  elseif entity.type == "offshore-pump" then
+    now = supply.pump_rate(entity)
+  else
+    now = supply.pipe_rate(entity)
+  end
+  return json({ rate = now })
+end
+
+-- A fluid supply: an infinity pipe at a spot set to a fluid at a rate, and the units of fluid it holds or has put out so far.
+function api.pipe_rate_setup(x, y, fluid, rate)
+  local surface = game.surfaces.nauvis
+  surface.set_tiles({ { name = "grass-1", position = { x = x, y = y } } })
+  for _, entity in pairs(surface.find_entities_filtered({ area = { { x - 2, y - 2 }, { x + 3, y + 3 } } })) do
+    entity.destroy()
+  end
+  local pipe = surface.create_entity({ name = "infinity-pipe", position = { x = x + 0.5, y = y + 0.5 }, force = game.forces.player })
+  supply.set_pipe_fluid(pipe, fluid, rate)
+  return json({ rate = supply.pipe_rate(pipe), fluid = supply.pipe_fluid(pipe) })
+end
+
+function api.pipe_rate_amount(x, y)
+  local pipe = game.surfaces.nauvis.find_entities_filtered({ name = "infinity-pipe", position = { x + 0.5, y + 0.5 }, radius = 0.5 })[1]
+  return json({ amount = pipe and pipe.get_fluid_count() or -1, rate = pipe and supply.pipe_rate(pipe) or -1 })
+end
+
 function api.supply_flow_count(x, y)
   local surface = game.surfaces.nauvis
   local counts = { 0, 0 }

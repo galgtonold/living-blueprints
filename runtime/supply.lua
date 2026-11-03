@@ -85,12 +85,13 @@ end
 -- a design's test parts are kept).
 function supply.read(entity)
   local stored = settings()[entity.unit_number] or {}
-  local result = { left = {}, right = {}, stack = { left = 1, right = 1 } }
+  local result = { left = {}, right = {}, stack = { left = 1, right = 1 }, rate = { left = 0, right = 0 } }
   for _, side in ipairs({ "left", "right" }) do
     for _, name in ipairs(stored[side] or {}) do
       result[side][#result[side] + 1] = { name = name, share = 1 }
     end
     result.stack[side] = stored.stack and stored.stack[side] or 1
+    result.rate[side] = stored.rate and stored.rate[side] or 0
   end
   return result
 end
@@ -102,8 +103,18 @@ local function stack_of(value)
 end
 supply.MAX_STACK = MAX_STACK
 
--- Sets what a supply puts on each lane: lists of { name } (or of names), up to three items for a lane.
-function supply.configure(entity, left, right, stack)
+-- A rate as it is kept: items (or units of fluid) a second, 0 for "as fast as it is taken".
+local function rate_of(value)
+  local number = tonumber(value) or 0
+  if number ~= number or number < 0 then
+    return 0
+  end
+  return math.min(number, 100000)
+end
+
+-- Sets what a supply puts on each lane: lists of { name } (or of names), up to three items for a lane, the stack on each lane and the
+-- items a second on each lane ({ left, right }; 0 or nothing: as fast as the belt takes them).
+function supply.configure(entity, left, right, stack, rate)
   local function names(list)
     local out = {}
     for _, item in ipairs(list or {}) do
@@ -117,8 +128,10 @@ function supply.configure(entity, left, right, stack)
   -- The stack on each lane: how many items lie together on the belt (the belt stack size), 1 unless asked for.
   local previous = settings()[entity.unit_number]
   local kept = stack or (previous and previous.stack) or {}
+  local kept_rate = rate or (previous and previous.rate) or {}
   settings()[entity.unit_number] = { left = names(left), right = names(right),
-    stack = { left = stack_of(kept.left), right = stack_of(kept.right) } }
+    stack = { left = stack_of(kept.left), right = stack_of(kept.right) },
+    rate = { left = rate_of(kept_rate.left), right = rate_of(kept_rate.right) } }
   supply.register(entity)
   return true
 end
@@ -129,11 +142,25 @@ function supply.pipe_fluid(entity)
   return filter and filter.name or nil
 end
 
-function supply.set_pipe_fluid(entity, fluid)
-  if fluid then
+-- Units of fluid a second an infinity pipe puts out (0: it holds the fluid, so whatever is taken is replaced at once).
+function supply.pipe_rate(entity)
+  local stored = settings()[entity.unit_number]
+  return stored and stored.rate or 0
+end
+
+-- A pipe with a rate does not keep itself full as the game's infinity pipe does: its filter only takes away what is above full ("at most"),
+-- and this module feeds it what the rate allows, a little every tick, so what leaves it can never be more than the rate.
+function supply.set_pipe_fluid(entity, fluid, rate)
+  rate = rate_of(rate == nil and supply.pipe_rate(entity) or rate)
+  if fluid and rate > 0 then
+    entity.set_infinity_pipe_filter({ name = fluid, percentage = 1, mode = "at-most" })
+    settings()[entity.unit_number] = { rate = rate }
+  elseif fluid then
     entity.set_infinity_pipe_filter({ name = fluid, percentage = 1, mode = "exactly" })
+    settings()[entity.unit_number] = nil
   else
     entity.set_infinity_pipe_filter(nil)
+    settings()[entity.unit_number] = nil
   end
   supply.register(entity)
 end
@@ -142,6 +169,18 @@ end
 function supply.pump_fluid(entity)
   local stored = settings()[entity.unit_number]
   return stored and stored.fluid or nil
+end
+
+function supply.pump_rate(entity)
+  local stored = settings()[entity.unit_number]
+  return stored and stored.rate or 0
+end
+
+function supply.set_pump_rate(entity, rate)
+  local stored = settings()[entity.unit_number] or {}
+  stored.rate = rate_of(rate)
+  settings()[entity.unit_number] = stored
+  supply.register(entity)
 end
 
 function supply.set_pump_fluid(entity, fluid)
@@ -317,9 +356,12 @@ function supply.paste(source, destination)
   return false
 end
 
-local function serve_belt(entry)
+local function serve_belt(entry, tick)
   local entity = entry.entity
   local stored = settings()[entity.unit_number] or {}
+  local elapsed = tick - (entry.last or tick)
+  entry.last = tick
+  entry.tokens = entry.tokens or { 0, 0 }
   for lane, side in ipairs({ "left", "right" }) do
     local line = entity.get_transport_line(lane)
     local items = stored[side] or {}
@@ -330,12 +372,21 @@ local function serve_belt(entry)
       end
     else
       local count = stack_of(stored.stack and stored.stack[side])
+      local rate = stored.rate and stored.rate[side] or 0
+      if rate > 0 then
+        -- A rate: what has come due since the last time is put on, no more (a second's worth at most is kept, so a full belt does
+        -- not build up a burst).
+        entry.tokens[lane] = math.min((entry.tokens[lane] or 0) + rate * elapsed / 60, math.max(count, rate))
+      end
       -- At the very start of the tile, every tick: inserting "at the back" leaves a gap now and then, and the fastest belt
       -- then carries only three quarters of what it can.
       for _ = 1, 2 do
-        if line.can_insert_at(0) then
+        if (rate <= 0 or entry.tokens[lane] >= count) and line.can_insert_at(0) then
           entry.turn[lane] = entry.turn[lane] % #items + 1
           line.insert_at(0, { name = items[entry.turn[lane]], count = count }, count)
+          if rate > 0 then
+            entry.tokens[lane] = entry.tokens[lane] - count
+          end
         end
       end
     end
@@ -350,14 +401,28 @@ function supply.tick(tick)
       registry()[unit] = nil
       settings()[unit] = nil
     elseif entity.name == NAME then
-      serve_belt(entry)
+      serve_belt(entry, tick)
     elseif entity.type == "offshore-pump" then
       local fluid = supply.pump_fluid(entity)
       if fluid then
-        entity.insert_fluid({ name = fluid, amount = FLUID_AMOUNT })
+        local rate = supply.pump_rate(entity)
+        local elapsed = tick - (entry.last or tick)
+        entry.last = tick
+        entity.insert_fluid({ name = fluid, amount = rate > 0 and rate * elapsed / 60 or FLUID_AMOUNT })
       end
-    elseif tick % 6 == 0 and not entity.get_infinity_pipe_filter() then
-      entity.clear_fluid_inside()
+    else
+      local rate = supply.pipe_rate(entity)
+      if rate > 0 then
+        -- Fed what the rate allows since the last time (the pipe holds nothing else: it has no filter of its own).
+        local elapsed = tick - (entry.last or tick)
+        entry.last = tick
+        local fluid = supply.pipe_fluid(entity)
+        if fluid and elapsed > 0 then
+          entity.insert_fluid({ name = fluid, amount = rate * elapsed / 60 })
+        end
+      elseif tick % 6 == 0 and not entity.get_infinity_pipe_filter() then
+        entity.clear_fluid_inside()
+      end
     end
   end
 end

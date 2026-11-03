@@ -545,6 +545,20 @@ def run_cut_paste(game):
     t.check("saved, the design has two links to it and no loose machine",
             len(game.call("links", "ptparent")["links"]) == 2 and len(game.call("definition", "ptparent")["elements"]) == 0,
             game.call("links", "ptparent"))
+    # Ctrl+Z gives back a design inside that was removed with Alt+D (the order is carried out at once in the editing area).
+    game.call("lab_open_player", "ptparent")
+    all_machines = [e for e in game.call("lab_entities", "ptparent") if e["name"] == "assembling-machine-1" and not e["ghost"]]
+    t.check("opened again, both designs inside stand there", len(all_machines) == 2, all_machines)
+    game.call("lab_deconstruct_at", "ptparent", all_machines[0]["x"], all_machines[0]["y"])
+    game.wait_ticks(70)
+    left = [e for e in game.call("lab_entities", "ptparent") if e["name"] == "assembling-machine-1" and not e["ghost"]]
+    t.check("Alt+D removes one of them at once", len(left) == 1, left)
+    back = game.call("lab_undo_links")["back"]
+    again = [e for e in game.call("lab_entities", "ptparent") if e["name"] == "assembling-machine-1" and not e["ghost"]]
+    t.check("Ctrl+Z gives the design inside back", back == 1 and len(again) == 2, (back, again))
+    game.call("lab_commit_player")
+    t.check("and with it its link: saved, the design still has two", len(game.call("links", "ptparent")["links"]) == 2,
+            game.call("links", "ptparent"))
 
 
 def run_power(game):

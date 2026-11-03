@@ -109,6 +109,8 @@ local function read_test_part(entity, origin)
     data.supply = shared.supply.read(entity)
   elseif shared.supply.is_pipe(entity.name) then
     data.filter = entity.get_infinity_pipe_filter()
+    data.rate = shared.supply.pipe_rate(entity)
+    data.fluid = shared.supply.pipe_fluid(entity)
   elseif entity.name == "electric-energy-interface" then
     data.buffer = entity.electric_buffer_size
     data.production = entity.power_production
@@ -143,11 +145,13 @@ local function make_test_part(lab_surface, force, origin, part)
     elseif part.name == "lb-supply" then
       shared.supply.register(entity)
       if data.supply then
-        shared.supply.configure(entity, data.supply.left, data.supply.right, data.supply.stack)
+        shared.supply.configure(entity, data.supply.left, data.supply.right, data.supply.stack, data.supply.rate)
       end
     elseif shared.supply.is_pipe(part.name) then
       shared.supply.register(entity)
-      if data.filter then
+      if data.rate and data.rate > 0 and data.fluid then
+        shared.supply.set_pipe_fluid(entity, data.fluid, data.rate)
+      elseif data.filter then
         entity.set_infinity_pipe_filter(data.filter)
       end
     elseif part.name == "electric-energy-interface" then
