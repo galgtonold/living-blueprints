@@ -7,6 +7,7 @@ local library = require("runtime.library")
 local instances = require("runtime.instances")
 local sync = require("runtime.sync")
 local map = require("runtime.map")
+local expand = require("core.expand")
 
 local parametrize = {}
 
@@ -57,6 +58,15 @@ function parametrize.set(instance_id, changes, replace)
   end
   map.refresh()
   return #instances.get(instance_id).conflicts
+end
+
+-- The values a placement hands down that a design inside does not take as they are (see expand.mismatches).
+function parametrize.mismatches(instance)
+  local definitions = library.read_all()
+  if not definitions[instance.definition] then
+    return {}
+  end
+  return expand.mismatches(definitions, instance.definition, instance.params)
 end
 
 -- Takes every parameter of a placement back to its default.

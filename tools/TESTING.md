@@ -144,3 +144,8 @@ stops the server long enough for the client to be dropped). The client is starte
 `.itest/client-data-t`, RCON 27016, game port 34198, `server-t.pid`, `gui-t.pid`, `keep-t.json`). A sample game started with
 `tools/demo_game.py` (main instance) keeps running while tests run; never `taskkill` factorio.exe by name. The client login is
 copied once into `client-data-t` (it stays on this machine).
+
+## How long a value change takes
+
+`python tools/perf_params.py` imports `tools/data/formula_example.txt` (a design with repeated sub designs and formulas), places it and
+times changes of its parameters in its own test instance. Use it to see whether `sync.instance` (matching, planning) got slower.

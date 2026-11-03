@@ -189,16 +189,23 @@ function world.scan_ghosts(surface, force, area)
   return entries
 end
 
+-- (The size of each kind of part, found once: prototypes do not change while the game runs.)
+local box_sizes = {}
+
 local function half_extents(element_state)
-  local ok, prototype = pcall(function()
-    return prototypes.entity[element_state.name]
-  end)
-  local half_x, half_y = 0.5, 0.5
-  if ok and prototype and prototype.collision_box then
-    local box = prototype.collision_box
-    half_x = (box.right_bottom.x - box.left_top.x) / 2
-    half_y = (box.right_bottom.y - box.left_top.y) / 2
+  local size = box_sizes[element_state.name]
+  if not size then
+    local ok, prototype = pcall(function()
+      return prototypes.entity[element_state.name]
+    end)
+    size = { 0.5, 0.5 }
+    if ok and prototype and prototype.collision_box then
+      local box = prototype.collision_box
+      size = { (box.right_bottom.x - box.left_top.x) / 2, (box.right_bottom.y - box.left_top.y) / 2 }
+    end
+    box_sizes[element_state.name] = size
   end
+  local half_x, half_y = size[1], size[2]
   -- Directions are sixteenths of a turn: east and west (4 and 12) are quarter turns, so
   -- the box is turned on its side there.
   local quarter = (element_state.direction or 0) % 8

@@ -726,12 +726,35 @@ script.on_event(defines.events.on_built_entity, function(event)
   -- Editing has unlimited items: what a build used is given back.
   if event.entity and event.entity.valid and event.entity.surface.name == lab.surface_name() then
     lab.apply_pasted(event.entity, event.tick)
+    local built = event.entity
+    local pasted_tags = tags_of(event.entity, event.tags)
     if event.entity.type == "entity-ghost" or event.entity.type == "tile-ghost" then
       -- Made real at once; what the pasted blueprint said about the part is applied to the building.
-      lab.apply_pasted(lab.realise(event.player_index, event.entity), event.tick)
+      built = lab.realise(event.player_index, event.entity)
+      lab.apply_pasted(built, event.tick)
     else
       lab.refill(event.player_index, event.entity)
     end
+    if built and built.valid and built.type == "electric-pole" then
+      lab.check_power_soon(event.player_index, event.tick)
+    end
+    -- A part cut or copied from a design inside is that design again (see lab.adopt_pasted_child).
+    local pasting = pasted_tags and pasted_tags.lb_link and game.get_player(event.player_index)
+    if pasting then
+      lab.adopt_pasted_child(pasting, built, pasted_tags, event.tick)
+    end
+  end
+end)
+
+-- Copying or cutting parts of a design inside in the editing area: the blueprint remembers what they belonged to.
+script.on_event(defines.events.on_player_setup_blueprint, function(event)
+  local player = game.get_player(event.player_index)
+  if player and lab.open_for(player) and player.surface.name == lab.surface_name() then
+    local stack = event.stack
+    if not (stack and stack.valid_for_read) then
+      stack = player.cursor_stack
+    end
+    lab.tag_copied_children(player, stack, event.mapping)
   end
 end)
 
@@ -851,6 +874,9 @@ script.on_nth_tick(2, function(event)
   map_actions.flush(event.tick, gui.click)
   gui.close_stale_object_windows()
   gui.close_stale_params_windows()
+  if storage.lb.param_drags and next(storage.lb.param_drags) then
+    gui.flush_param_drags(event.tick)
+  end
   local requests = storage.lb and storage.lb.object_request
   if requests and next(requests) then
     for player_index, request in pairs(requests) do
@@ -870,6 +896,7 @@ script.on_nth_tick(10, function()
   -- Item plans made in the editing area (modules, items for a chest) are carried out at once.
   if storage.lb.lab and next(storage.lb.lab.open) then
     lab.fulfil_requests()
+    lab.run_power_checks(game.tick)
   end
 end)
 

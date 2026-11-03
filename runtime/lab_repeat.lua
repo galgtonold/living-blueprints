@@ -170,6 +170,9 @@ function lab.add_pending_link(player, child_id, x, y, rotation)
   open.link_counter = (open.link_counter or 0) + 1
   open.links[#open.links + 1] = { id = open.link_counter, definition = child_id,
     position = { x = x, y = y }, rotation = rotation % 4 }
+  -- (It is drawn with the design's own defaults; see lab.refresh_children.)
+  open.child_values = open.child_values or {}
+  open.child_values["p:" .. open.link_counter] = ""
   open.dirty = true
   return true
 end

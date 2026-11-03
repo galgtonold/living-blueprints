@@ -310,3 +310,121 @@ function lab.apply_pasted(entity, tick)
   end)
   insert_plans(entity, bp.items)
 end
+
+-- ---------------------------------------------------------------------------------------------------------------------
+-- Power for the poles of the design
+
+-- What makes electricity: a network with one of these has its own power.
+local PRODUCER_TYPES = { "generator", "solar-panel", "burner-generator", "fusion-generator", "electric-energy-interface" }
+-- The power a source put in by the editing area gives (watts).
+local SOURCE_POWER = 200e6
+
+local function network_of(entity)
+  local ok, id = pcall(function()
+    return entity.electric_network_id
+  end)
+  return ok and id or nil
+end
+
+-- A free place for the source where a pole's supply area reaches, as far from the middle of the design as there is room.
+local function source_spot(lab_surface, force, pole, centre, limits)
+  local ok, reach = pcall(function()
+    return pole.prototype.get_supply_area_distance(pole.quality)
+  end)
+  reach = ok and reach or 2.5
+  local best, best_distance
+  local steps = math.ceil(reach) + 1
+  for dx = -steps, steps do
+    for dy = -steps, steps do
+      local x, y = math.floor(pole.position.x + dx + 0.5), math.floor(pole.position.y + dy + 0.5)
+      -- It must touch the supply area (the source is 2 x 2).
+      if math.abs(x - pole.position.x) < reach + 1 and math.abs(y - pole.position.y) < reach + 1
+          and x >= limits.left and x <= limits.right and y >= limits.top and y <= limits.bottom
+          and lab_surface.can_place_entity({ name = "electric-energy-interface", position = { x = x, y = y }, force = force }) then
+        local distance = (x - centre.x) ^ 2 + (y - centre.y) ^ 2
+        if not best_distance or distance > best_distance then
+          best, best_distance = { x = x, y = y }, distance
+        end
+      end
+    end
+  end
+  return best
+end
+
+-- Every group of poles in the editing area that has nothing making electricity gets a power source (the test part
+-- "electric energy interface") by one of its poles, so what the design runs on works when it is tried. Returns how many
+-- were put in.
+function lab.ensure_power(player)
+  local open = state_root().open[player.index]
+  if not (open and open.origin and prototypes.entity["electric-energy-interface"]) then
+    return 0
+  end
+  local lab_surface = surface()
+  local size = shared.size_at(open.origin)
+  local area = { left_top = { x = open.origin.x, y = open.origin.y }, right_bottom = { x = open.origin.x + size, y = open.origin.y + size } }
+  local poles = lab_surface.find_entities_filtered({ area = area, type = "electric-pole", force = player.force })
+  if #poles == 0 then
+    return 0
+  end
+  local powered = {}
+  for _, producer in ipairs(lab_surface.find_entities_filtered({ area = area, type = PRODUCER_TYPES, force = player.force })) do
+    local id = network_of(producer)
+    if id then
+      powered[id] = true
+    end
+  end
+  -- The middle of the poles, to put the source toward the edge of the design.
+  local centre = { x = 0, y = 0 }
+  for _, pole in ipairs(poles) do
+    centre.x, centre.y = centre.x + pole.position.x / #poles, centre.y + pole.position.y / #poles
+  end
+  local limits = { left = open.origin.x + 2, right = open.origin.x + size - 2, top = open.origin.y + 2, bottom = open.origin.y + size - 2 }
+  local placed = 0
+  for _, pole in ipairs(poles) do
+    local id = network_of(pole)
+    if id and not powered[id] then
+      local spot = source_spot(lab_surface, player.force, pole, centre, limits)
+      if spot then
+        local source = lab_surface.create_entity({ name = "electric-energy-interface", position = spot, force = player.force,
+          raise_built = false })
+        if source and source.valid then
+          pcall(function()
+            local per_tick = SOURCE_POWER / 60
+            source.power_production = per_tick
+            source.electric_buffer_size = per_tick * 60
+          end)
+          powered[id] = true
+          placed = placed + 1
+        end
+      end
+    end
+  end
+  return placed
+end
+
+-- A pole was built in the editing area: whether it left poles without power is looked at soon (not at once: a row of
+-- poles is built one after another).
+function lab.check_power_soon(player_index, tick)
+  local open = state_root().open[player_index]
+  if open then
+    open.power_check = tick + 30
+  end
+end
+
+-- Called often: the checks that are due are made.
+function lab.run_power_checks(tick)
+  for player_index, open in pairs(state_root().open) do
+    if open.power_check and tick >= open.power_check then
+      open.power_check = nil
+      local player = game.get_player(player_index)
+      if player and player.valid then
+        -- (A source put in here is not a change the player made, unless they had changed the test parts themselves.)
+        local unchanged = open.tests_key and lab.tests_key(open) == open.tests_key
+        lab.ensure_power(player)
+        if unchanged then
+          open.tests_key = lab.tests_key(open)
+        end
+      end
+    end
+  end
+end

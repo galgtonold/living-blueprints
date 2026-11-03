@@ -129,9 +129,11 @@ def run(game):
     game.call("gui_act", "lb-pp", "lb-pp-slider", "drag", 4)
     after = game.run("local f = game.players[1].gui.screen['lb-pp'] local function find(e) if e.name == 'lb-pp-slider' then return e end for _, c in pairs(e.children) do local r = find(c) if r then return r end end end rcon.print(find(f).index)").strip()
     t.check("dragging the slider keeps the very same slider in the window", before == after, (before, after))
+    # (Quick changes of a dragged slider are made at most a few times a second; the last one comes when it pauses.)
     t.check("and the placement follows the drag, the number beside it shows it",
-            game.call("params_state", instance)["values"]["p4"] == 4
-            and game.call("gui_act", "lb-pp", "lb-pp-number", "none", None).get("value") == "4", game.call("params_state", instance))
+            bool(wait_for(lambda: game.call("params_state", instance)["values"]["p4"] == 4
+                          and game.call("gui_act", "lb-pp", "lb-pp-number", "none", None).get("value") == "4")),
+            game.call("params_state", instance))
     game.call("gui_act", "lb-pp", "lb-pp-slider", "slide", 3)
     t.check("moving the slider changes the count", bool(wait_for(lambda: len(parts(game, "assembling-machine-1")) == 3)), parts(game))
     game.call("gui_act", "lb-pp", "lb-pp-number", "text", "2")
@@ -313,7 +315,11 @@ def run_editor(game):
     count = game.call("gui_count", "lb-params", "lb-pm-edit")["count"]
     game.call("gui_act", "lb-params", "lb-pm-edit", "click", None, count - 2)
     game.call("gui_act", "lb-params", "lb-pm-name", "text", names[second["id"]], 1)
+    t.check("while typing, a name that is taken is said to be taken",
+            game.call("gui_act", "lb-params", "lb-pm-name-state", "none", None, 1).get("value") == "lb.pm-name-taken")
     game.call("gui_act", "lb-params", "lb-pm-name", "confirm", None, 1)
+    t.check("and after Enter, that it was changed",
+            game.call("gui_act", "lb-params", "lb-pm-name-state", "none", None, 1).get("value") == "lb.pm-name-changed")
     after = {p["id"]: p for p in game.call("lab_params_state")["params"]}
     t.check("a name that is taken is made free on Enter, and the formulas follow",
             after[first["id"]]["name"] != "numx" and after[first["id"]]["name"] in after[third["id"]]["formula"], after)
@@ -357,6 +363,20 @@ def run_links(game):
             game.call("gui_count", "lb-params", "lb-pm-link-when")["count"] == 1
             and game.call("gui_count", "lb-params", "lb-pm-link-count")["count"] == 1
             and game.call("gui_count", "lb-params", "lb-pm-link-param")["count"] == 1, None)
+    game.call("gui_act", "lb-params", "lb-pm-link-param", "select", 2)
+    # The design inside stands in the editing area as the values given to it make it.
+    def child_recipes():
+        return sorted(e.get("recipe") for e in game.call("lab_entities", "plparent") if e["name"] == "assembling-machine-1" and not e["ghost"])
+    t.check("the row of three stands there with the child's own recipe", child_recipes() == ["iron-gear-wheel"] * 3, child_recipes())
+    game.call("gui_act", "lb-params", "lb-pm-back", "click")
+    game.call("gui_act", "lb-params", "lb-pm-edit", "click", None, 1)
+    game.call("gui_act", "lb-params", "lb-pm-default", "elem", "copper-cable")
+    t.check("changing the parameter's default shows on the design inside at once", bool(wait_for(lambda: child_recipes() == ["copper-cable"] * 3)),
+            child_recipes())
+    game.call("gui_act", "lb-params", "lb-pm-back", "click")
+    game.call("gui_act", "lb-params", "lb-pm-link-edit", "click")
+    game.call("gui_act", "lb-params", "lb-pm-link-param", "select", 1)
+    t.check("and so does passing it on differently", bool(wait_for(lambda: child_recipes() == ["iron-gear-wheel"] * 3)), child_recipes())
     game.call("gui_act", "lb-params", "lb-pm-link-param", "select", 2)
     game.call("gui_act", "lb-params", "lb-pm-link-count", "select", 2)
     game.call("gui_act", "lb-params", "lb-pm-link-when", "select", 2)
@@ -409,6 +429,136 @@ def run_links(game):
     state = game.call("lab_params_state")
     t.check("the count of a repeated design can come from a number parameter made right there",
             len(state["params"]) == before + 1 and state["params"][-1]["type"] == "number", state)
+    game.call("gui_click", "lb-discard")
+    game.call("gui_click", "lb-do-discard")
+
+
+def run_mismatch(game):
+    """A value a design hands down that the design inside cannot take is said so, in both windows."""
+    game.call("ensure_character")
+    game.call("clear_area", 530, 0, 600, 25)
+    game.call("place", "assembling-machine-1", 535.5, 5.5, 0, "iron-gear-wheel")
+    game.call("capture", "mmchild", 530, 0, 540, 10)
+    game.call("clear_area", 530, 0, 600, 25)
+    game.call("params_define", "mmchild", {"params": [{"id": "c1", "name": "size", "type": "number", "default": 2, "min": 1, "max": 4,
+                                                        "integer": True}]})
+    game.call("create_definition", "mmparent")
+    link = game.call("link", "mmparent", "mmchild", 0, 0, 0)["link"]
+    game.call("params_define", "mmparent", {
+        "params": [{"id": "m1", "name": "width", "type": "number", "default": 2, "min": 1, "max": 10, "integer": True}],
+        "links": {link: {"params": {"c1": {"param": "m1"}}}},
+    })
+    game.call("track", "mmparent", 560.5, 4.5, 0)
+    placed = [i["id"] for i in game.call("instances") if i["definition"] == "mmparent"][-1]
+    t.check("a value the design inside takes is no problem", game.call("params_mismatches", placed) == [])
+    game.call("params_set", placed, {"m1": 9})
+    problems = game.call("params_mismatches", placed)
+    t.check("one it cannot take is found, with what it keeps instead",
+            len(problems) == 1 and problems[0]["value"] == 9 and problems[0]["taken"] == 4, problems)
+    game.call("params_values_open", placed)
+    t.check("the window of the placement says so", game.call("gui_count", "lb-pp", "lb-pp-problem-1")["count"] == 1)
+    game.call("gui_act", "lb-pp", "lb-pp-close", "click")
+    game.call("lab_open_player", "mmparent")
+    game.call("params_editor_open")
+    game.call("gui_act", "lb-params", "lb-pm-link-edit", "click")
+    t.check("and so does the editor, where it is passed on (the default is within range there)",
+            game.call("gui_count", "lb-params", "lb-pm-mismatch")["count"] == 0)
+    game.call("lab_param_update", "m1", "max", 10)
+    game.call("lab_param_update", "m1", "default", 9)
+    game.call("gui_act", "lb-params", "lb-pm-back", "click")
+    game.call("gui_act", "lb-params", "lb-pm-link-edit", "click")
+    t.check("a default the design inside cannot take is shown in the editor", game.call("gui_count", "lb-params", "lb-pm-mismatch")["count"] == 1)
+    game.call("gui_click", "lb-discard")
+    game.call("gui_click", "lb-do-discard")
+
+
+def run_cut_paste(game):
+    """A design inside, cut and pasted in the editing area, is that design again: it keeps its link and what it was given."""
+    game.call("ensure_character")
+    game.call("clear_area", 530, 0, 600, 25)
+    game.call("place", "assembling-machine-1", 535.5, 5.5, 0, "iron-gear-wheel")
+    game.call("capture", "ptchild", 530, 0, 540, 10)
+    game.call("clear_area", 530, 0, 600, 25)
+    game.call("create_definition", "ptparent")
+    game.call("lab_open_player", "ptparent")
+    origin = game.call("lab_origin", "ptparent")
+    game.call("lab_place_child", "ptparent", "ptchild", 20, 20)
+    t.check("the child is placed", bool(wait_for(lambda: game.call("lab_pending_now")["pending"] >= 1)))
+    machines = lambda: [e for e in game.call("lab_entities", "ptparent") if e["name"] == "assembling-machine-1" and not e["ghost"]]
+    start = game.call("lab_pending_now")["positions"][0]
+    before = machines()
+    t.check("its machine stands in the editing area", len(before) == 1, before)
+
+    tags = game.call("lab_cut_paste", "ptparent", before[0]["x"] - 3, before[0]["y"] - 3, before[0]["x"] + 3, before[0]["y"] + 3, 0, 0, True)
+    t.check("a part of a design inside is told from the rest when copied", tags["tagged"] == 1 and tags["parts"] == 1, tags)
+    game.call("place_from_cursor", origin["x"] + before[0]["x"] + 12, origin["y"] + before[0]["y"], 0)
+    game.wait_ticks(70)
+    t.check("pasted further on, it is a design inside still: one link waits, not a loose part",
+            game.call("lab_pending_now")["pending"] == 1, game.call("lab_pending_now"))
+    after = machines()
+    moved = (after[0]["x"] - before[0]["x"], after[0]["y"] - before[0]["y"])
+    t.check("and it did move", abs(moved[0]) > 5, moved)
+    saved = game.call("lab_commit_player")
+    t.check("saved", "error" not in saved, saved)
+    links = game.call("links", "ptparent")["links"]
+    t.check("the design has one link to the child, moved by the same distance and no loose machine in it",
+            len(links) == 1 and links[0]["definition"] == "ptchild" and abs(links[0]["position"]["x"] - (start["x"] + moved[0])) < 0.1
+            and abs(links[0]["position"]["y"] - (start["y"] + moved[1])) < 0.1
+            and len(game.call("definition", "ptparent")["elements"]) == 0, [links, moved, game.call("definition", "ptparent")])
+    first = links[0]["position"]
+    # The saved link is cut and pasted too.
+    game.call("lab_open_player", "ptparent")
+    origin = game.call("lab_origin", "ptparent")
+    before = [e for e in game.call("lab_entities", "ptparent") if e["name"] == "assembling-machine-1" and not e["ghost"]]
+    t.check("opened again, the child's machine stands there", len(before) == 1, before)
+    game.call("lab_cut_paste", "ptparent", before[0]["x"] - 3, before[0]["y"] - 3, before[0]["x"] + 3, before[0]["y"] + 3, 0, 0, True)
+    game.call("place_from_cursor", origin["x"] + before[0]["x"] - 10, origin["y"] + before[0]["y"] + 4, 0)
+    game.wait_ticks(70)
+    after = [e for e in game.call("lab_entities", "ptparent") if e["name"] == "assembling-machine-1" and not e["ghost"]]
+    moved = (after[0]["x"] - before[0]["x"], after[0]["y"] - before[0]["y"])
+    saved = game.call("lab_commit_player")
+    links = game.call("links", "ptparent")["links"]
+    t.check("a saved link keeps its identity when cut and pasted, at its new place",
+            len(links) == 1 and links[0]["definition"] == "ptchild" and abs(links[0]["position"]["x"] - (first["x"] + moved[0])) < 0.1
+            and abs(links[0]["position"]["y"] - (first["y"] + moved[1])) < 0.1
+            and len(game.call("definition", "ptparent")["elements"]) == 0, [links, moved, saved])
+    # Copied whole, it is a second design inside.
+    game.call("lab_open_player", "ptparent")
+    origin = game.call("lab_origin", "ptparent")
+    here = [e for e in game.call("lab_entities", "ptparent") if e["name"] == "assembling-machine-1" and not e["ghost"]]
+    game.call("lab_cut_paste", "ptparent", here[0]["x"] - 3, here[0]["y"] - 3, here[0]["x"] + 3, here[0]["y"] + 3, 0, 0, False)
+    game.call("place_from_cursor", origin["x"] + here[0]["x"] + 14, origin["y"] + here[0]["y"], 0)
+    game.wait_ticks(70)
+    t.check("a design inside copied whole is a second one", game.call("lab_pending_now")["pending"] == 1, game.call("lab_pending_now"))
+    game.call("lab_commit_player")
+    t.check("saved, the design has two links to it and no loose machine",
+            len(game.call("links", "ptparent")["links"]) == 2 and len(game.call("definition", "ptparent")["elements"]) == 0,
+            game.call("links", "ptparent"))
+
+
+def run_power(game):
+    """The poles of a design in the editing area have power when the design makes none."""
+    game.call("ensure_character")
+    game.call("create_definition", "pwr1")
+    game.call("lab_open_player", "pwr1")
+    game.call("lab_place", "pwr1", "small-electric-pole", 10.5, 10.5, 0)
+    game.call("lab_place", "pwr1", "assembling-machine-1", 13.5, 10.5, 0, "iron-gear-wheel")
+    sources = lambda name, design: [e for e in game.call("lab_entities", design) if e["name"] == name and not e["ghost"]]
+    t.check("poles with nothing making power get a source", game.call("lab_ensure_power")["placed"] == 1
+            and len(sources("electric-energy-interface", "pwr1")) == 1, sources("electric-energy-interface", "pwr1"))
+    t.check("one source is enough for the group of poles", game.call("lab_ensure_power")["placed"] == 0)
+    game.call("lab_place", "pwr1", "small-electric-pole", 60.5, 10.5, 0)
+    t.check("a group of poles apart from the first gets its own", game.call("lab_ensure_power")["placed"] == 1
+            and len(sources("electric-energy-interface", "pwr1")) == 2, sources("electric-energy-interface", "pwr1"))
+    t.check("the machine is powered", bool(wait_for(lambda: game.call("lab_machine_powered", "pwr1")["powered"])))
+    game.call("gui_click", "lb-discard")
+    game.call("gui_click", "lb-do-discard")
+    game.call("create_definition", "pwr2")
+    game.call("lab_open_player", "pwr2")
+    game.call("lab_place", "pwr2", "small-electric-pole", 10.5, 10.5, 0)
+    game.call("lab_place", "pwr2", "solar-panel", 13.5, 10.5, 0)
+    t.check("poles that have a generator in their group get no source", game.call("lab_ensure_power")["placed"] == 0
+            and not sources("electric-energy-interface", "pwr2"), sources("electric-energy-interface", "pwr2"))
     game.call("gui_click", "lb-discard")
     game.call("gui_click", "lb-do-discard")
 
@@ -580,6 +730,9 @@ def main() -> int:
         run(game)
         run_editor(game)
         run_links(game)
+        run_mismatch(game)
+        run_cut_paste(game)
+        run_power(game)
         run_types(game)
     finally:
         rcon.close()

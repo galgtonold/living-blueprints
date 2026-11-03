@@ -213,6 +213,10 @@ function lab.open(player, definition_id)
     lab.refresh_markers(player)
   end
   session.params_key = lab.params_key(session)
+  lab.remember_child_values(player)
+  -- (A power source put in here is not a change the player made.)
+  lab.ensure_power(player)
+  session.tests_key = lab.tests_key(session)
   -- The player builds from the god controller: the character stays where it is, and the editing
   -- area has no visible character on it. Building is not limited by reach there.
   if player.valid and player.controller_type ~= defines.controllers.god then

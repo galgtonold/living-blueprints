@@ -110,6 +110,12 @@ local function edit_mirrors()
   return storage.lb.edit_mirrors
 end
 
+-- (A design drawn with values for its parameters is kept apart: it is made when it is wanted.)
+local function value_mirrors()
+  storage.lb.value_mirrors = storage.lb.value_mirrors or {}
+  return storage.lb.value_mirrors
+end
+
 local function copy(value)
   if type(value) ~= "table" then
     return value
@@ -171,19 +177,19 @@ end
 
 -- Rebuilds one mirror from the expanded elements. Skips definitions whose
 -- expansion fails (for example a link to a missing definition).
-local function refresh_mirror(definition_id, editing)
+local function refresh_mirror(definition_id, editing, overrides)
   local stored = definitions()[definition_id]
   if not stored then
     return
   end
   -- The mirror a player gets holds the design as its defaults make it; the one the editing area is built from holds
   -- everything the design has, whatever its conditions say.
-  local ok, elements = pcall(expand.local_elements, definitions(), definition_id, nil, editing)
+  local ok, elements = pcall(expand.local_elements, definitions(), definition_id, overrides, editing)
   if not ok then
     return
   end
 
-  local holder = editing and edit_mirrors() or mirrors()
+  local holder = overrides and value_mirrors() or (editing and edit_mirrors() or mirrors())
   local inventory = holder[definition_id]
   if not inventory then
     inventory = game.create_inventory(1)
@@ -230,7 +236,7 @@ local function refresh_mirror(definition_id, editing)
     entities[#entities + 1] = train_entity
   end
   -- The circuit wires, on both of the parts they join, as a blueprint keeps them.
-  local ok_wires, wires = pcall(expand.local_wires, definitions(), definition_id, nil, editing)
+  local ok_wires, wires = pcall(expand.local_wires, definitions(), definition_id, overrides, editing)
   for _, wire in ipairs(ok_wires and wires or {}) do
     local one, two = number_of[wire.a], number_of[wire.b]
     if one and two then
@@ -322,6 +328,13 @@ function library.editing_stack(definition_id)
     return inventory and inventory[1]
   end
   return library.stack(definition_id)
+end
+
+-- The blueprint of a design as it is with these values for its parameters ({ [parameter id] = value }), made now.
+function library.stack_with_values(definition_id, overrides)
+  refresh_mirror(definition_id, false, overrides or {})
+  local inventory = value_mirrors()[definition_id]
+  return inventory and inventory[1]
 end
 
 -- Stores a definition and refreshes every mirror, since any of them may include it.

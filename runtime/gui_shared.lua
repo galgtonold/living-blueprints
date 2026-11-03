@@ -542,6 +542,13 @@ shared.map = map
 shared.nesting = nesting
 shared.sync = sync
 shared.expand = expand
+-- A parameter's value as text (a name stays a name, a number a number).
+function shared.value_text(value)
+  if value == nil then
+    return "-"
+  end
+  return tostring(value)
+end
 shared.world = world
 shared.rates = rates
 shared.production = production

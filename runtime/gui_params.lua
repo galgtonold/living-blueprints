@@ -470,10 +470,18 @@ local function param_detail(scroll, player, param, list)
   local tags = { param = param.id }
   back_row(scroll, param.name)
   local grid = field_grid(scroll)
-  local row = row_in(field(grid, { "lb.pm-f-name" }))
+  local name_cell = field(grid, { "lb.pm-f-name" })
+  local row = row_in(name_cell)
   local name = row.add({ type = "textfield", name = "lb-pm-name", text = param.name, tags = tags })
   name.style.width = 180
   tool_button(row, "lb-pm-remove", "utility/trash", { "lb.pm-remove" }, tags)
+  -- Said when the name wanted was taken (while typing, and after Enter when it was changed to a free one).
+  local note = lab.session_ui(player).name_notes
+  local taken = name_cell.add({ type = "label", name = "lb-pm-name-state",
+    caption = note and note[param.id] and { "lb.pm-name-changed", note[param.id], param.name } or "" })
+  taken.style.font_color = { r = 1, g = 0.5, b = 0.3 }
+  taken.style.single_line = false
+  taken.style.maximal_width = 330
   local dropdown = row_in(field(grid, { "lb.pm-f-type" })).add({ type = "drop-down", name = "lb-pm-type", items = type_items(),
     selected_index = index_of(TYPES, param.type) or 1, tags = tags })
   dropdown.style.width = 140
@@ -505,6 +513,8 @@ local function values_passed(scroll, player, fields, child, list)
   local tags = link_tags(fields)
   local grid = field_grid(scroll)
   local any = false
+  local definitions = library.read_all()
+  local values = params.values({ params = list }, nil, definitions)
   for _, child_param in ipairs(child and child.params or {}) do
     any = true
     local ids, labels = { false }, { { "lb.pm-child-default" } }
@@ -522,6 +532,17 @@ local function values_passed(scroll, player, fields, child, list)
       selected_index = index_of(ids, binding and binding.param or false) or 1,
       tags = { link = tags.link, pending = tags.pending, ids = ids, child = child_param.id } })
     dropdown.style.width = 180
+    -- A value this design hands down that the design inside cannot take is said so (it keeps its own).
+    local value = binding and binding.param and values[binding.param]
+    if value ~= nil and not (child_param.formula and child_param.formula ~= "") then
+      local taken = params.coerce(child_param, value, definitions)
+      if taken ~= value then
+        local problem = cell.add({ type = "label", name = "lb-pm-mismatch", caption = { "lb.pm-mismatch", shared.value_text(value), shared.value_text(taken) } })
+        problem.style.font_color = { r = 1, g = 0.5, b = 0.3 }
+        problem.style.single_line = false
+        problem.style.maximal_width = 380
+      end
+    end
     if not binding and not (child_param.formula and child_param.formula ~= "") then
       row.add({ type = "button", name = "lb-pm-forward", caption = { "lb.pm-forward" }, tooltip = { "lb.pm-forward-tip" },
         tags = { link = tags.link, pending = tags.pending, child = child_param.id } })
@@ -688,6 +709,7 @@ function gui.open_params_editor(player)
 end
 
 function gui.refresh_params_editor(player)
+  lab.refresh_children(player)
   if player.gui.screen[EDITOR] then
     gui.fill_params_editor(player)
   end
@@ -770,6 +792,36 @@ local function value_control(row, param, value, tags, owner_id)
   end
 end
 
+-- What the window says about the placement: whether it follows the values, and any value a design inside cannot take
+-- (it keeps its own, so nothing would show otherwise).
+local function show_status(frame, instance)
+  local status = find_named(frame, "lb-pp-status")[1]
+  if status then
+    local conflicts = #instance.conflicts
+    status.caption = conflicts > 0 and { "lb.pp-conflicts", conflicts } or { "lb.pp-in-sync" }
+    status.style.font_color = conflicts > 0 and { r = 1, g = 0.7, b = 0.1 } or { r = 0.6, g = 0.9, b = 0.6 }
+  end
+  local problems = find_named(frame, "lb-pp-problems")[1]
+  if problems then
+    problems.clear()
+    local definitions = library.read_all()
+    local list = parametrize.mismatches(instance)
+    for index, item in ipairs(list) do
+      if index > 3 then
+        muted(problems.add({ type = "label", caption = { "lb.pp-problem-more", #list - 3 } }))
+        break
+      end
+      local parent_param = params.find(definitions[item.design], item.parent_param)
+      local child = definitions[item.child]
+      local line = problems.add({ type = "label", name = "lb-pp-problem-" .. index, caption = { "lb.pp-problem", parent_param and parent_param.name or "?",
+        shared.value_text(item.value), child and child.name or "?", item.child_param, shared.value_text(item.taken) } })
+      line.style.single_line = false
+      line.style.maximal_width = 400
+      line.style.font_color = { r = 1, g = 0.5, b = 0.3 }
+    end
+  end
+end
+
 function gui.fill_instance_params(player, instance_id)
   local frame = player.gui.screen[VALUES]
   local body = frame and find_named(frame, "lb-pp-body")[1]
@@ -794,21 +846,7 @@ function gui.fill_instance_params(player, instance_id)
       value_control(row, param, values[param.id], tags, instance.definition)
     end
   end
-  local status = find_named(frame, "lb-pp-status")[1]
-  if status then
-    local conflicts = #instance.conflicts
-    status.caption = conflicts > 0 and { "lb.pp-conflicts", conflicts } or { "lb.pp-in-sync" }
-    status.style.font_color = conflicts > 0 and { r = 1, g = 0.7, b = 0.1 } or { r = 0.6, g = 0.9, b = 0.6 }
-  end
-end
-
-local function show_status(frame, instance)
-  local status = find_named(frame, "lb-pp-status")[1]
-  if status then
-    local conflicts = #instance.conflicts
-    status.caption = conflicts > 0 and { "lb.pp-conflicts", conflicts } or { "lb.pp-in-sync" }
-    status.style.font_color = conflicts > 0 and { r = 1, g = 0.7, b = 0.1 } or { r = 0.6, g = 0.9, b = 0.6 }
-  end
+  show_status(frame, instance)
 end
 
 -- While a slider is being dragged the controls are not built again (that would take the slider out of the player's hand and
@@ -855,6 +893,7 @@ function gui.open_instance_params(player, instance_id)
   everywhere.style.top_margin = 8
   local status = inner.add({ type = "label", name = "lb-pp-status" })
   status.style.top_margin = 4
+  inner.add({ type = "flow", name = "lb-pp-problems", direction = "vertical" })
   dialog_footer(frame, { name = "lb-pp-reset", caption = { "lb.pp-reset" } }, { name = "lb-pp-close", caption = { "lb.close" } })
   gui.fill_instance_params(player, instance_id)
 end
@@ -871,20 +910,64 @@ local function instance_of_values_window(player)
   return frame and frame.tags and frame.tags.instance, frame
 end
 
--- A value was changed in the window of a placement: it is applied to this placement at once. `dragging` keeps the controls
--- as they are (a slider being dragged).
+-- A value was changed in the window of a placement: it is applied to this placement at once. A slider being dragged
+-- changes its value many times a second, and each change puts the placement in sync again: such a change is made at most
+-- every DRAG_GAP ticks, and the last one when the dragging pauses (see gui.flush_param_drags).
+local DRAG_GAP = 15
+local DRAG_PAUSE = 5
+
+local function apply_now(player, instance_id, param_id, value, dragging)
+  parametrize.set(instance_id, { [param_id] = value })
+  if dragging then
+    gui.refresh_instance_values(player, instance_id)
+  else
+    gui.refresh_open()
+    gui.fill_instance_params(player, instance_id)
+  end
+end
+
 local function apply_value(player, param_id, value, dragging)
   local instance_id = instance_of_values_window(player)
   local instance = instance_id and instances.get(instance_id)
   if not instance then
     return
   end
-  parametrize.set(instance_id, { [param_id] = value })
-  gui.refresh_open()
-  if dragging then
-    gui.refresh_instance_values(player, instance_id)
+  if not dragging then
+    local drags = storage.lb.param_drags
+    if drags then
+      drags[player.index] = nil
+    end
+    apply_now(player, instance_id, param_id, value, false)
+    return
+  end
+  storage.lb.param_drags = storage.lb.param_drags or {}
+  local drag = storage.lb.param_drags[player.index] or { applied = -DRAG_GAP }
+  storage.lb.param_drags[player.index] = drag
+  drag.instance, drag.param, drag.value, drag.changed = instance_id, param_id, value, game.tick
+  if game.tick - drag.applied >= DRAG_GAP then
+    drag.applied, drag.waiting = game.tick, false
+    apply_now(player, instance_id, param_id, value, true)
   else
-    gui.fill_instance_params(player, instance_id)
+    drag.waiting = true
+  end
+end
+
+-- The last value of a slider that stopped moving is applied, and the windows that show placements are redrawn once.
+function gui.flush_param_drags(tick)
+  for player_index, drag in pairs(storage.lb.param_drags or {}) do
+    if tick - drag.changed >= DRAG_PAUSE then
+      storage.lb.param_drags[player_index] = nil
+      local player = game.get_player(player_index)
+      if player and player.valid and instances.get(drag.instance) then
+        if drag.waiting then
+          parametrize.set(drag.instance, { [drag.param] = drag.value })
+          if player.gui.screen[VALUES] then
+            gui.refresh_instance_values(player, drag.instance)
+          end
+        end
+        gui.refresh_open()
+      end
+    end
   end
 end
 
@@ -925,10 +1008,22 @@ function gui.params_text(player, element)
   end
   if name == "lb-pm-name" then
     local wanted = params.clean_name(element.text)
+    local frame = player.gui.screen[EDITOR]
+    local state = frame and find_named(frame, "lb-pm-name-state")[1]
+    local notes = lab.session_ui(player).name_notes
+    if notes then
+      notes[param.id] = nil
+    end
     for _, other in ipairs(list) do
       if other ~= param and other.name == wanted then
+        if state then
+          state.caption = { "lb.pm-name-taken", wanted }
+        end
         return true
       end
+    end
+    if state then
+      state.caption = ""
     end
     if element.text ~= "" then
       -- The formulas follow the name when the typing is done (a word half typed must not be written into them).
@@ -969,6 +1064,11 @@ function gui.params_confirmed(player, element)
       lab.note_rename(player, param.id, param.name)
       lab.update_param(player, param.id, "name", element.text, true)
       finish_renames(player)
+      -- A name that was taken (or is a word of the formulas) comes out as another one: the window says so.
+      local notes = lab.session_ui(player).name_notes or {}
+      lab.session_ui(player).name_notes = notes
+      local wanted = params.clean_name(element.text)
+      notes[param.id] = wanted ~= "" and wanted ~= param.name and wanted or nil
     elseif param and name == "lb-pm-options" and param.type == "choice" then
       -- The default is one of the options once the typing is done.
       local still = false

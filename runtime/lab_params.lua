@@ -31,6 +31,8 @@ local function copy(value)
   return result
 end
 
+lab.copy_value = copy
+
 local function open_of(player)
   return state_root().open[player.index]
 end
@@ -868,7 +870,8 @@ function lab.link_fields(player, ref)
       if link.id == ref.pending then
         link.params = link.params or {}
         link.when = link.when or {}
-        return { data = link, loop = link.loop, definition = link.definition, ref = ref }
+        return { data = link, loop = link.loop, definition = link.definition, ref = ref, key = "p:" .. link.id,
+          position = link.position, rotation = link.rotation }
       end
     end
     return nil
@@ -885,7 +888,8 @@ function lab.link_fields(player, ref)
       count_param = link.loop and link.loop.count_param }
     open.link_edits[ref.link] = edit
   end
-  return { data = edit, loop = link.loop, definition = link.definition, ref = ref }
+  return { data = edit, loop = link.loop, definition = link.definition, ref = ref, key = "s:" .. ref.link,
+    position = open.link_moves and open.link_moves[ref.link] or link.position, rotation = link.rotation }
 end
 
 -- Every link of the design being edited (saved and waiting) with its fields.
@@ -904,11 +908,74 @@ function lab.link_fields_all(player)
   return list
 end
 
+-- ---------------------------------------------------------------------------------------------------------------------
+-- Designs inside, drawn with the values they are given
+
+-- The values this design's parameters give to a design inside, as the child's own parameter values: { [id] = value }.
+function lab.link_overrides(player, data)
+  local open = open_of(player)
+  if not open then
+    return {}
+  end
+  local values = params.values({ params = open.meta.params }, nil, library.read_all())
+  return shared.expand.link_overrides({ params = data.params }, values)
+end
+
+local function overrides_key(overrides)
+  local names = {}
+  for id in pairs(overrides) do
+    names[#names + 1] = id
+  end
+  table.sort(names)
+  local parts = {}
+  for _, id in ipairs(names) do
+    parts[#parts + 1] = id .. "=" .. tostring(overrides[id])
+  end
+  return table.concat(parts, ";")
+end
+
+-- What the parts of each design inside were drawn with, to tell when they must be drawn again.
+function lab.remember_child_values(player)
+  local open = open_of(player)
+  if not open then
+    return
+  end
+  open.child_values = {}
+  for _, fields in ipairs(lab.link_fields_all(player)) do
+    open.child_values[fields.key] = overrides_key(lab.link_overrides(player, fields.data))
+  end
+end
+
+-- The designs inside stand in the editing area as the values this design's parameters give them: a parameter changed, or
+-- passed on differently, is seen on them at once.
+function lab.refresh_children(player)
+  local open = open_of(player)
+  if not (open and open.child_values) then
+    return 0
+  end
+  local drawn = 0
+  for _, fields in ipairs(lab.link_fields_all(player)) do
+    local overrides = lab.link_overrides(player, fields.data)
+    local key = overrides_key(overrides)
+    if open.child_values[fields.key] ~= key and fields.position then
+      open.child_values[fields.key] = key
+      lab.remove_child_parts(open, fields.key)
+      lab.draw_child_plan(player, fields.definition, { x = open.origin.x + fields.position.x, y = open.origin.y + fields.position.y },
+        fields.rotation or 0, fields.key, overrides)
+      drawn = drawn + 1
+    end
+  end
+  return drawn
+end
+
 -- Writes what the session holds about saved links into the design (called by the commit).
 function lab.apply_link_edits(open, definition)
   for link_id, edit in pairs(open.link_edits or {}) do
     local link = definition.children[link_id]
     if link then
+      if open.link_moves and open.link_moves[link_id] then
+        link.position = { x = open.link_moves[link_id].x, y = open.link_moves[link_id].y }
+      end
       link.params = next(edit.params or {}) ~= nil and copy(edit.params) or nil
       link.when = edit.when and #edit.when > 0 and copy(edit.when) or nil
       link.design_param = edit.design_param

@@ -272,7 +272,11 @@ end
 
 -- Pending child links of the real player's open edit.
 function api.lab_pending_now()
-  return json({ pending = lab.pending_link_count(game.players[1]) })
+  local positions = {}
+  for _, link in ipairs(lab.pending_links(game.players[1])) do
+    positions[#positions + 1] = { x = link.position.x, y = link.position.y }
+  end
+  return json({ pending = lab.pending_link_count(game.players[1]), positions = positions })
 end
 
 -- Position and name of the first ghost inside a design's editing area.
@@ -595,8 +599,9 @@ function api.lab_entities(definition_id)
   })) do
     if entity.type ~= "character" then
       local is_ghost = entity.type == "entity-ghost"
+      local recipe = not is_ghost and entity.type == "assembling-machine" and entity.get_recipe()
       list[#list + 1] = { name = is_ghost and entity.ghost_name or entity.name, x = entity.position.x - origin.x,
-        y = entity.position.y - origin.y, ghost = is_ghost }
+        y = entity.position.y - origin.y, ghost = is_ghost, recipe = recipe and recipe.name or nil }
     end
   end
   return json(list)
@@ -690,6 +695,84 @@ end
 function api.params_set(instance_id, changes)
   local conflicts, reason = parametrize.set(instance_id, changes)
   return json({ conflicts = conflicts, error = reason })
+end
+
+-- Copies (or, with `cut`, cuts) the parts in an area of the editing area as a blueprint and pastes it again `dx`, `dy` further,
+-- the way a player does it (the setup of the blueprint is what the game raises as an event).
+function api.lab_cut_paste(definition_id, x1, y1, x2, y2, dx, dy, cut)
+  local player = game.players[1]
+  local origin = lab.origin_of(definition_id)
+  local lab_surface = game.surfaces["linked-blueprints-lab"]
+  local area = { { origin.x + x1, origin.y + y1 }, { origin.x + x2, origin.y + y2 } }
+  player.clear_cursor()
+  player.cursor_stack.set_stack({ name = "blueprint" })
+  local mapping = player.cursor_stack.create_blueprint({ surface = lab_surface, force = player.force, area = area })
+  local tagged = lab.tag_copied_children(player, player.cursor_stack, mapping)
+  if cut then
+    for _, entity in pairs(mapping) do
+      if entity.valid then
+        entity.destroy()
+      end
+    end
+  end
+  player.cursor_stack_temporary = true
+  return json({ tagged = tagged, parts = (function() local n = 0 for _ in pairs(mapping) do n = n + 1 end return n end)() })
+end
+
+-- Whether the machines in the editing area of a design are getting electricity.
+function api.lab_machine_powered(definition_id)
+  local origin = lab.origin_of(definition_id)
+  for _, entity in pairs(game.surfaces["linked-blueprints-lab"].find_entities_filtered({ type = "assembling-machine",
+      area = { { origin.x, origin.y }, { origin.x + 140, origin.y + 140 } } })) do
+    if entity.status ~= defines.entity_status.no_power and entity.status ~= defines.entity_status.low_power then
+      return json({ powered = true })
+    end
+  end
+  return json({ powered = false })
+end
+
+-- Puts a power source by each group of poles that has none (what the editing area does when it opens and when poles are built).
+function api.lab_ensure_power()
+  return json({ placed = lab.ensure_power(game.players[1]) })
+end
+
+-- The values a placement hands down that a design inside does not take.
+function api.params_mismatches(instance_id)
+  local instance = instances.get(instance_id)
+  return json(instance and parametrize.mismatches(instance) or {})
+end
+
+-- What stands in the way of a placement: the codes, parts and blockers of its conflicts.
+function api.instance_conflicts(instance_id)
+  local instance = instances.get(instance_id)
+  local list = {}
+  for _, item in ipairs(instance and instance.conflicts or {}) do
+    list[#list + 1] = { id = item.element_id, code = item.code, part = item.part, blocker = item.blocker, blocker_id = item.blocker_id,
+      x = item.position and item.position.x, y = item.position and item.position.y }
+  end
+  return json(list)
+end
+
+-- Every design with its name, parts, designs inside and parameters (for finding what an import made).
+function api.designs_overview()
+  local list = {}
+  for id, definition in pairs(library.read_all()) do
+    local parts = 0
+    for _ in pairs(definition.elements) do
+      parts = parts + 1
+    end
+    local links = 0
+    for _ in pairs(definition.children or {}) do
+      links = links + 1
+    end
+    local names = {}
+    for _, param in ipairs(definition.params or {}) do
+      names[#names + 1] = { id = param.id, name = param.name, type = param.type, default = param.default }
+    end
+    list[#list + 1] = { id = id, name = definition.name, parts = parts, links = links, params = names }
+  end
+  table.sort(list, function(a, b) return a.name < b.name end)
+  return json(list)
 end
 
 function api.params_reset(instance_id)
@@ -853,6 +936,8 @@ function api.gui_act(frame_name, element_name, action, value, nth)
       shown = element.selected_index
     elseif element.type == "slider" then
       shown = element.slider_value
+    elseif element.type == "label" then
+      shown = type(element.caption) == "table" and element.caption[1] or element.caption
     else
       shown = element.text
     end

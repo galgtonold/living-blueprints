@@ -271,9 +271,9 @@ end
 
 -- Draws a child design as its plan (ghosts) in the editing area, with its own origin at the world position `anchor`
 -- and turned by `rotation` quarter turns, the way the design's own blueprint would be placed.
-function lab.draw_child_plan(player, child_id, anchor, rotation, key)
+function lab.draw_child_plan(player, child_id, anchor, rotation, key, overrides)
   rotation = rotation or 0
-  local ok, contents = pcall(expand.local_elements, library.read_all(), child_id)
+  local ok, contents = pcall(expand.local_elements, library.read_all(), child_id, overrides)
   local left, top, right, bottom = math.huge, math.huge, -math.huge, -math.huge
   for _, element_state in pairs(ok and contents or {}) do
     left, top = math.min(left, element_state.position.x), math.min(top, element_state.position.y)
@@ -284,7 +284,10 @@ function lab.draw_child_plan(player, child_id, anchor, rotation, key)
   end
   local centre = expand.rotate_position({ x = (left + right) / 2, y = (top + bottom) / 2 }, rotation)
   storage.lb.suppress_tracking = true
-  local child_stack = library.stack(child_id)
+  local child_stack = overrides and library.stack_with_values(child_id, overrides) or library.stack(child_id)
+  if not child_stack then
+    return
+  end
   local grid = child_stack.blueprint_snap_to_grid
   child_stack.blueprint_snap_to_grid = nil
   local ok_built, built = pcall(function()

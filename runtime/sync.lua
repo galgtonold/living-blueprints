@@ -49,44 +49,66 @@ local function match_locals(base, master, entries)
 
   -- An entity already marked for removal is matched last: when a replacement is built on the same
   -- spot, the new part must not be taken for the old one that is waiting to go.
-  local function marked(index)
-    local world_entity = entries[index].world
-    return world_entity ~= nil and world_entity.valid and world_entity.to_be_deconstructed == true
+  local rank, marked_ones, next_rank = {}, {}, 0
+  for index, entry in ipairs(entries) do
+    local world_entity = entry.world
+    if world_entity ~= nil and world_entity.valid and world_entity.to_be_deconstructed == true then
+      marked_ones[#marked_ones + 1] = index
+    else
+      next_rank = next_rank + 1
+      rank[index] = next_rank
+    end
+  end
+  for _, index in ipairs(marked_ones) do
+    next_rank = next_rank + 1
+    rank[index] = next_rank
+  end
+
+  -- The entries by the square (1 x 1) they stand in, so a part is looked for only near its place.
+  local cells = {}
+  for index, entry in ipairs(entries) do
+    local p = entry.state.position
+    local key = math.floor(p.x) .. "," .. math.floor(p.y)
+    local cell = cells[key]
+    if not cell then
+      cell = {}
+      cells[key] = cell
+    end
+    cell[#cell + 1] = index
   end
 
   local function find(element_state, element_id)
-    local order = {}
-    for index in ipairs(entries) do
-      if not marked(index) then
-        order[#order + 1] = index
-      end
-    end
-    for index in ipairs(entries) do
-      if marked(index) then
-        order[#order + 1] = index
-      end
-    end
-    for _, index in ipairs(order) do
-      local entry = entries[index]
-      if not used[index] and same_part(entry.state.name, element_state.name)
-        and same_point(entry.state.position, element_state.position) then
-        used[index] = true
-        local entry_state = entry.state
-        if entry.ghost then
-          -- Ghosts carry no settings; assume the intended ones.
-          entry_state = {
-            name = entry_state.name,
-            quality = entry_state.quality,
-            direction = entry_state.direction,
-            position = entry_state.position,
-            -- What was built from the design is what the ghost still holds, not the design's newer version.
-            settings = (base[element_id] or master[element_id] or element_state).settings,
-          }
+    local position = element_state.position
+    local cx, cy = math.floor(position.x), math.floor(position.y)
+    local best
+    for dx = -1, 1 do
+      for dy = -1, 1 do
+        for _, index in ipairs(cells[(cx + dx) .. "," .. (cy + dy)] or {}) do
+          local entry = entries[index]
+          if not used[index] and (not best or rank[index] < rank[best]) and same_part(entry.state.name, element_state.name)
+              and same_point(entry.state.position, position) then
+            best = index
+          end
         end
-        locals[element_id] = entry_state
-        world_entities[element_id] = entry.world
-        return
       end
+    end
+    if best then
+      local entry = entries[best]
+      used[best] = true
+      local entry_state = entry.state
+      if entry.ghost then
+        -- Ghosts carry no settings; assume the intended ones.
+        entry_state = {
+          name = entry_state.name,
+          quality = entry_state.quality,
+          direction = entry_state.direction,
+          position = entry_state.position,
+          -- What was built from the design is what the ghost still holds, not the design's newer version.
+          settings = (base[element_id] or master[element_id] or element_state).settings,
+        }
+      end
+      locals[element_id] = entry_state
+      world_entities[element_id] = entry.world
     end
   end
 

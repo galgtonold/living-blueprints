@@ -25,6 +25,8 @@ local function remove_child_parts(open, key)
   end
 end
 
+lab.remove_child_parts = remove_child_parts
+
 -- Lets go of a link's parts without removing them: they are the design's own from now on.
 local function forget_child_parts(open, key)
   for unit, entry in pairs(open.child_units or {}) do
@@ -145,6 +147,9 @@ function lab.prune_links(player)
       for position, candidate in ipairs(open.links) do
         if candidate.id == link.id then
           table.remove(open.links, position)
+          -- (Kept, in case the parts come back: a cut design inside is pasted again.)
+          open.dropped_links = open.dropped_links or {}
+          open.dropped_links["p:" .. link.id] = candidate
           break
         end
       end
@@ -166,6 +171,102 @@ function lab.prune_links(player)
     open.dirty = true
   end
   return dropped
+end
+
+-- ---------------------------------------------------------------------------------------------------------------------
+-- Cutting and pasting a design inside
+
+-- Copying or cutting parts of a design inside: the blueprint remembers which link each part belongs to and where it stood,
+-- and whether the whole link was taken. `mapping` is the blueprint's entity numbers to the entities they came from.
+function lab.tag_copied_children(player, stack, mapping)
+  local open = state_root().open[player.index]
+  if not (open and open.origin and stack and mapping) then
+    return 0
+  end
+  if mapping.get then
+    mapping = mapping.get()
+  end
+  local taken = {}
+  for _, entity in pairs(mapping) do
+    local entry = entity.valid and entity.unit_number and open.child_units and open.child_units[entity.unit_number]
+    if entry then
+      taken[entry.key] = (taken[entry.key] or 0) + 1
+    end
+  end
+  local tagged = 0
+  for index, entity in pairs(mapping) do
+    local entry = entity.valid and entity.unit_number and open.child_units and open.child_units[entity.unit_number]
+    if entry then
+      local total = #lab.child_parts_of(open, entry.key)
+      stack.set_blueprint_entity_tags(index, { lb_link = entry.key, lb_unit = entity.unit_number, lb_full = taken[entry.key] == total,
+        lb_x = entity.position.x - open.origin.x, lb_y = entity.position.y - open.origin.y })
+      tagged = tagged + 1
+    end
+  end
+  return tagged
+end
+
+-- A part pasted in the editing area that was copied from a design inside: when the whole design was cut, it is that
+-- design again, moved (its place, values and conditions stay); when it was copied whole, a copy of the link is made.
+-- Returns what was done: "moved", "copied", or nil.
+function lab.adopt_pasted_child(player, entity, tags, tick)
+  local open = state_root().open[player.index]
+  if not (open and open.origin and tags and tags.lb_link and tags.lb_full and entity and entity.valid and entity.type ~= "entity-ghost") then
+    return nil
+  end
+  local key = tags.lb_link
+  open.paste_links = open.paste_links or {}
+  local record = open.paste_links[key]
+  if not record or tick - record.tick > 2 then
+    record = nil
+    local original = open.child_units and open.child_units[tags.lb_unit]
+    local copy = original ~= nil and original.entity.valid
+    local kind, id = string.match(key, "^(%a):(.+)$")
+    local ref = kind == "p" and { pending = tonumber(id) } or { link = id }
+    local dx = entity.position.x - open.origin.x - tags.lb_x
+    local dy = entity.position.y - open.origin.y - tags.lb_y
+    if not copy and #lab.child_parts_of(open, key) > 0 then
+      return nil -- some of the original is still there: not a whole cut
+    end
+    -- A link dropped between the cut and the paste (its parts were gone) comes back.
+    if not lab.link_fields(player, ref) then
+      if kind == "p" and open.dropped_links and open.dropped_links[key] then
+        open.links = open.links or {}
+        open.links[#open.links + 1] = open.dropped_links[key]
+        open.dropped_links[key] = nil
+      elseif kind == "s" and open.removed[id] then
+        open.removed[id] = nil
+      end
+    end
+    local fields = lab.link_fields(player, ref)
+    if not fields then
+      return nil
+    end
+    if copy then
+      -- A copy of the link: another design inside with the same values, laid where the parts were pasted.
+      local rotation = fields.rotation or 0
+      if not lab.add_pending_link(player, fields.definition, fields.position.x + dx, fields.position.y + dy, rotation) then
+        return nil
+      end
+      local added = open.links[#open.links]
+      added.params, added.when, added.design_param = lab.copy_value(fields.data.params), lab.copy_value(fields.data.when),
+        fields.data.design_param
+      record = { tick = tick, key = "p:" .. added.id, kind = "copied" }
+    else
+      if kind == "p" then
+        fields.data.position = { x = fields.data.position.x + dx, y = fields.data.position.y + dy }
+      else
+        open.link_moves = open.link_moves or {}
+        local from = open.link_moves[id] or fields.position
+        open.link_moves[id] = { x = from.x + dx, y = from.y + dy }
+      end
+      open.dirty = true
+      record = { tick = tick, key = key, kind = "moved" }
+    end
+    open.paste_links[key] = record
+  end
+  lab.track_child(open, entity, record.key)
+  return record.kind
 end
 
 -- Takes a child out of the design but keeps its buildings: they become this design's own parts. The change

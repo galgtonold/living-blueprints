@@ -132,6 +132,9 @@ local function child_overrides(link, values)
   return overrides
 end
 
+-- The values a link hands to the design it places, for the placing design's own values: { [child parameter id] = value }.
+expand.link_overrides = child_overrides
+
 -- The designs that a definition may place besides the ones it links: the candidates of its design parameters.
 local function candidates(definition)
   local list = {}
@@ -255,6 +258,39 @@ end
 function expand.local_wires(definitions, definition_id, overrides, edit)
   local result = {}
   wires_into(definitions, definition_id, {}, result, "", overrides, edit)
+  return result
+end
+
+local function mismatches_into(definitions, definition_id, overrides, active, result)
+  local definition = definitions[definition_id]
+  if not definition or active[definition_id] then
+    return
+  end
+  active[definition_id] = true
+  local values = params.values(definition, overrides, definitions)
+  for _, entry in ipairs(expand.child_links(definitions, definition, values, false, active)) do
+    local child = definitions[entry.child_id]
+    for child_param_id, value in pairs(entry.overrides) do
+      local child_param = params.find(child, child_param_id)
+      local binding = entry.link.params and entry.link.params[child_param_id]
+      if child_param and binding and binding.param and not (child_param.formula and child_param.formula ~= "") then
+        local taken = params.coerce(child_param, value, definitions)
+        if taken ~= value then
+          result[#result + 1] = { design = definition_id, child = entry.child_id, child_param = child_param.name,
+            parent_param = binding.param, value = value, taken = taken }
+        end
+      end
+    end
+    mismatches_into(definitions, entry.child_id, entry.overrides, active, result)
+  end
+  active[definition_id] = nil
+end
+
+-- The values a design hands down that the design inside does not take as they are (a building it cannot hold, a number
+-- out of its range): a list of { design, child, child_param, parent_param, value, taken }, for the given values.
+function expand.mismatches(definitions, definition_id, overrides)
+  local result = {}
+  mismatches_into(definitions, definition_id, overrides, {}, result)
   return result
 end
 
