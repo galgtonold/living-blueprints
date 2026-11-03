@@ -282,6 +282,8 @@ function flow_graph.build(surface, area)
         if entity.name == SUPPLY then
           local chosen, _, rate = items_of(entity, lane)
           if #chosen == 0 then
+            segment.shown = segment.shown or {}
+            segment.shown[lane] = here -- a drain shows what it takes in
             graph:sink(new_id("drain"), { from = here, drain = true })
             graph:source(new_id("empty"), { out = out, items = {} })
           else
@@ -336,7 +338,8 @@ function flow_graph.build(surface, area)
   -- Output lanes that nobody reads are the ends of belts: a dead end.
   local ends = {}
   for _, segment in ipairs(list) do
-    if not read[segment.id] then
+    -- A supply that puts something on every lane is a start, not an end.
+    if not read[segment.id] and (segment.entity.name ~= SUPPLY or segment.shown) then
       ends[#ends + 1] = segment
       for lane = 1, 2 do
         graph:sink(new_id("end"), { from = out_edge(segment, lane), drain = false })
@@ -358,7 +361,7 @@ end
 
 -- Solves the area and reads the answer back: for every belt tile what arrives on each lane (`flow`) and what could at most (`up_to`),
 -- for every machine its crafts and what holds it back, and the notes of what was not counted.
--- Returns { tiles = { ["x,y"] = { left = { flow, up_to }, right = ... } }, ends = { "x,y"... }, machines = {...}, notes = {...} } or { error = text }.
+-- Returns { tiles = { ["x,y"] = { left = { flow, up_to }, right = ... } }, ends = { { key, x, y, direction }... }, machines = {...}, notes = {...} } or { error = text }.
 function flow_graph.solve(surface, area)
   local built = flow_graph.build(surface, area)
   local ok, solution = pcall(flow.solve, built.graph)
@@ -369,14 +372,14 @@ function flow_graph.solve(surface, area)
   for _, segment in ipairs(built.list) do
     local entry = {}
     for lane, name in ipairs({ "left", "right" }) do
-      local lane_result = solution.lanes[built.out_edge(segment, lane)]
+      local lane_result = solution.lanes[segment.shown and segment.shown[lane] or built.out_edge(segment, lane)]
       entry[name] = lane_result and { flow = rounded(lane_result.flow), up_to = rounded(lane_result.up_to) } or { flow = {}, up_to = {} }
     end
     tiles[tile_key(segment.x, segment.y)] = entry
   end
   local ends = {}
   for _, segment in ipairs(built.ends) do
-    ends[#ends + 1] = tile_key(segment.x, segment.y)
+    ends[#ends + 1] = { key = tile_key(segment.x, segment.y), x = segment.x, y = segment.y, direction = segment.direction }
   end
   local machines = {}
   for _, machine in pairs(built.machines) do

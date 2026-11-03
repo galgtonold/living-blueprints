@@ -15,6 +15,11 @@ local function close_session(root, index)
       object.destroy()
     end
   end
+  for _, object in ipairs(session and session.flow_marks or {}) do
+    if object.valid then
+      object.destroy()
+    end
+  end
   if session and session.fill and session.fill.valid then
     session.fill.destroy()
   end

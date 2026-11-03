@@ -108,6 +108,29 @@ def machine(game):
             and near(end_of_iron["left"]["up_to"].get("iron-plate"), 4.17, 0.05), str(end_of_iron))
 
 
+def display(game):
+    ox, oy = BASE[0] + 100, BASE[1] + 100
+    game.call("clear_area", ox - 5, oy - 5, ox + 40, oy + 40)
+    game.call("place", "transport-belt", ox + 4.5, oy + 4.5, 0)
+    design = game.call("create_design", "Flow display", ox + 4, oy + 4, ox + 8, oy + 8)["id"]
+    t.check("the design opens", game.call("lab_open_player", design).get("ok") is True)
+    origin = game.call("lab_origin", design)
+    x, y = origin["x"] + 10, origin["y"] + 10
+    game.run("local s = game.surfaces['linked-blueprints-lab'] local f = game.players[1].force "
+             "for i = 1, 4 do s.create_entity{name = 'transport-belt', position = {x = %s + i, y = %s}, direction = defines.direction.east, force = f} end"
+             % (x + 0.5, y + 0.5))
+    game.call("supply_make", x + 0.5, y + 0.5, "east", ["iron-plate"], [], 5, 0, "linked-blueprints-lab")
+    t.wait_until(lambda: game.call("flow_marks")["texts"], 10)
+    texts = game.call("flow_marks")["texts"]
+    t.check("a dead end at the end of the belt says nothing arrives, and what could", any("flow-dead-end" in s for s in texts)
+            and any("5" in s and "flow-up-to" in s for s in texts), str(texts))
+    game.run("local s = game.surfaces['linked-blueprints-lab'] s.create_entity{name = 'lb-supply', position = {x = %s, y = %s}, "
+             "direction = defines.direction.east, force = game.players[1].force}" % (x + 5.5, y + 0.5))
+    t.wait_until(lambda: any("[item=iron-plate] 5/s" in s for s in game.call("flow_marks")["texts"]), 10)
+    texts = game.call("flow_marks")["texts"]
+    t.check("with a drain at the end, 5 a second arrive", any("[item=iron-plate] 5/s" in s for s in texts), str(texts))
+
+
 def main() -> int:
     rcon = t.start_server()
     game = t.Game(rcon)
@@ -118,6 +141,7 @@ def main() -> int:
         priority_and_filter(game)
         side_load(game)
         machine(game)
+        display(game)
     finally:
         rcon.close()
         t.stop_server()

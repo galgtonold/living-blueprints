@@ -1422,8 +1422,8 @@ function api.object_rate_set(surface_name, x, y, rate)
 end
 
 -- A supply at a spot with items on its lanes at rates, for the flow checks (tools/flow_calibration.py).
-function api.supply_make(x, y, direction, left, right, rate_left, rate_right)
-  local entity = game.surfaces.nauvis.create_entity({ name = "lb-supply", position = { x = x, y = y }, direction = defines.direction[direction],
+function api.supply_make(x, y, direction, left, right, rate_left, rate_right, surface_name)
+  local entity = game.surfaces[surface_name or "nauvis"].create_entity({ name = "lb-supply", position = { x = x, y = y }, direction = defines.direction[direction],
     force = game.forces.player })
   supply.configure(entity, left, right, { left = 1, right = 1 }, { left = rate_left or 0, right = rate_right or 0 })
   return json({ placed = entity ~= nil })
@@ -1438,6 +1438,19 @@ end
 -- The item flow of the nauvis area between two corners (see runtime/flow_graph.lua).
 function api.flow_report(x1, y1, x2, y2)
   return json(flow_graph.solve(game.surfaces.nauvis, { { x1, y1 }, { x2, y2 } }))
+end
+
+-- The figures drawn at belt ends in the editing area of the first player: { texts }.
+function api.flow_marks()
+  local open = storage.lb.lab.open[1]
+  local texts = {}
+  for _, object in ipairs(open and open.flow_marks or {}) do
+    if object.valid then
+      local text = object.text
+      texts[#texts + 1] = type(text) == "table" and (text[1] .. "|" .. tostring(text[2])) or text
+    end
+  end
+  return json({ texts = texts })
 end
 
 -- A fluid supply: an infinity pipe at a spot set to a fluid at a rate, and the units of fluid it holds or has put out so far.

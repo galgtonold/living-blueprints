@@ -973,6 +973,7 @@ script.on_nth_tick(60, function()
     if lab.open_for(player) then
       gui.update_rates(player)
       gui.update_components(player)
+      lab.refresh_flow(player)
     end
   end
   local definitions = nil

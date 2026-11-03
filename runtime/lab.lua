@@ -11,5 +11,6 @@ require("runtime.lab_repeat")
 require("runtime.lab_build")
 require("runtime.lab_links")
 require("runtime.lab_params")
+require("runtime.lab_flow")
 
 return shared.lab
