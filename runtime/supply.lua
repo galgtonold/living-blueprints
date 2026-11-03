@@ -366,8 +366,12 @@ local function serve_belt(entry, tick)
     local line = entity.get_transport_line(lane)
     local items = stored[side] or {}
     if #items == 0 then
-      -- No item chosen: this lane takes away what comes in.
+      -- No item chosen: this lane takes away what comes in (and counts it: what arrives at the end of a belt, by lane and item).
       if line.get_item_count() > 0 then
+        entry.removed = entry.removed or { {}, {} }
+        for _, stack in pairs(line.get_contents()) do
+          entry.removed[lane][stack.name] = (entry.removed[lane][stack.name] or 0) + stack.count
+        end
         line.clear()
       end
     else
@@ -391,6 +395,17 @@ local function serve_belt(entry, tick)
       end
     end
   end
+end
+
+-- What a supply that takes away has taken away so far: { left = { item = count }, right = ... } (and it starts again from nothing with `reset`).
+function supply.removed(entity, reset)
+  local entry = registry()[entity.unit_number]
+  local removed = entry and entry.removed or { {}, {} }
+  local result = { left = removed[1], right = removed[2] }
+  if reset and entry then
+    entry.removed = { {}, {} }
+  end
+  return result
 end
 
 -- Serves every supply and every infinity pipe; called every few ticks.

@@ -1420,6 +1420,20 @@ function api.object_rate_set(surface_name, x, y, rate)
   return json({ rate = now })
 end
 
+-- A supply at a spot with items on its lanes at rates, for the flow checks (tools/flow_calibration.py).
+function api.supply_make(x, y, direction, left, right, rate_left, rate_right)
+  local entity = game.surfaces.nauvis.create_entity({ name = "lb-supply", position = { x = x, y = y }, direction = defines.direction[direction],
+    force = game.forces.player })
+  supply.configure(entity, left, right, { left = 1, right = 1 }, { left = rate_left or 0, right = rate_right or 0 })
+  return json({ placed = entity ~= nil })
+end
+
+-- What the supply that takes away at a spot has taken (see supply.removed).
+function api.supply_removed(x, y, reset)
+  local entity = game.surfaces.nauvis.find_entities_filtered({ name = "lb-supply", position = { x, y }, radius = 0.5 })[1]
+  return json(entity and supply.removed(entity, reset) or { left = {}, right = {} })
+end
+
 -- A fluid supply: an infinity pipe at a spot set to a fluid at a rate, and the units of fluid it holds or has put out so far.
 function api.pipe_rate_setup(x, y, fluid, rate)
   local surface = game.surfaces.nauvis

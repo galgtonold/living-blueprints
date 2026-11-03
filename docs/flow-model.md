@@ -28,15 +28,27 @@ The lanes must form a graph without loops (a loop raises an error).
 `flow.solve(graph)` returns, for every lane, `flow` (what arrives, by item), `total`, `up_to` (what would arrive if the other branches of the splitters took nothing),
 `up_to_total` and `capacity`; for every machine `crafts` a second, `max` and `limited_by` (`speed`, `input:<item>`, `output:<item>`).
 
-## Assumptions to check against the game (not yet done)
+## Checked against the game
 
-These are the rules the tests encode from memory of how Factorio behaves; each should be confirmed once on the headless server before the model is trusted on real designs.
+`python tools/flow_calibration.py` builds each layout in a headless test game with the mod's supplies (an item at a rate on a lane) and drains (which count what they take
+away), runs it for 15 seconds after a 15 second warm-up, and reads the drains. All nine rules held as the model assumes:
 
-1. A splitter shares each lane evenly and passes the overflow to the side with room; priority fills one side first.
-2. A side-load fills only the near lane, and the main lane keeps its flow (the side lane fills the gaps).
-3. An inserter drops on the far lane of a belt.
-4. Where two sources merge on a full lane, the shares are as the rules above say, not proportional.
-5. A lane's capacity is 7.5 / 15 / 22.5 / 30 items a second for yellow, red, blue and turbo belts (half of the belt's speed in items a second).
+| Rule | Measured |
+|---|---|
+| A splitter shares a lane evenly (5 a second in) | 2.52 and 2.52 |
+| One output full or a dead end: the other gets everything | 4.98 of 5 |
+| An output priority sends everything to that side while it can take it | 4.98 and 0 |
+| A filter sends its item one way and the rest the other | iron 2.99 left, copper 3.06 right |
+| A side-load fills the near lane only (the right lane of an east-going belt coming from the south) | gears only on the right lane |
+| The main lane keeps its share, the side lane fills what is left | copper 3.06 kept, gears 4.52 of the 4.5 room |
+| A full main lane leaves the side-load nothing | gears 0, copper 7.57 |
+| A yellow belt lane carries 7.5 items a second | 7.51 and 7.57 |
+| An inserter on the south side drops on the far lane (left lane of an east-going belt) | left only (0.8 a second for a burner inserter from a chest) |
+
+Still to check as they come into use: a splitter with two inputs, input priority, an underground belt or a curve changing nothing, red / blue / turbo lanes (the table 7.5 / 15 / 22.5 / 30 is
+from the belt speeds), mixed lanes merging on a full lane (here the main lane went first, but the shares of a mix were not measured), and the real rates of inserters.
+
+(A game with nobody in it is paused, so the check lets a player join as the other tests do.)
 
 ## Left out on purpose, for now
 
@@ -44,4 +56,4 @@ Loops of belts, mixed lanes that clog on an item nobody takes, inserter timing (
 
 ## Next
 
-The adapter (`runtime/flow_graph.lua`) that reads the built entities of the editing area into this graph, the five calibration checks, and the display at the ends of belts ("arriving", with "up to" beside it).
+The adapter (`runtime/flow_graph.lua`) that reads the built entities of the editing area into this graph, and the display at the ends of belts ("arriving", with "up to" beside it).
