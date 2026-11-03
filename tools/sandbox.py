@@ -122,6 +122,11 @@ def stage_mod():
     source = ROOT / "dist" / "2.1" / "linked-blueprints_0.1.0"
     shutil.rmtree(MODS, ignore_errors=True)
     shutil.copytree(source, MODS / "linked-blueprints_0.1.0")
+    # Small test-only mods that set a game up for a picture (tools/sandbox/extra_mods).
+    extra = ROOT / "tools" / "sandbox" / "extra_mods"
+    if extra.exists():
+        for folder in extra.iterdir():
+            shutil.copytree(folder, MODS / folder.name)
     # Informatron (the in-game help), when it was unpacked to .itest/informatron_src, so the help pages can be seen.
     help_mod = ROOT / ".itest" / "informatron_src" / "informatron_0.5.0"
     if help_mod.exists():

@@ -22,6 +22,36 @@ own window switches them on without touching the desktop's keyboard (`python too
 styles that the inspector shows on hover did not appear when the mouse was moved the same way (a posted mouse move is not enough for the
 game's tooltip), so names still come from the style catalog and from matching sizes.
 
+### What the inspector shows on hover (read in the sandbox)
+
+With Ctrl+F5 and Ctrl+F6 both on, resting the pointer on an element shows a panel with its **engine class** (`agui::Label`, `agui::TextField`,
+`agui::HorizontalFlow`, `DragPaneWidget<agui::VerticalFlow,0,1>`...), its position and size (`relative`, `size`, `content_size`, `clip_size`,
+squash sizes), its **children with their classes and sizes**, and a second panel with the **style name, the properties the style sets and the chain it
+derives from**. That is the widget tree and the style of each element, one hover at a time. It needs a real pointer, so it was done with the
+mouse in the Windows Sandbox (`python tools/ui/sandbox_hover.py NAME X Y ...`); a pointer posted to a window or moved on a desktop of its own is
+not enough. The tooltip showed for labels, flows, frames and text fields, but not for buttons, drop-downs, slots and check boxes (the game's own
+tooltips take over there), so those styles are inferred from the catalog.
+
+Read this way, the **Blueprint parametrisation** window ([plain](shots/vanilla/blueprint-parametrisation.jpg),
+[inspector](shots/vanilla/blueprint-parametrisation-inspector.jpg), hovers in [shots/vanilla-debug](shots/vanilla-debug/)):
+
+```
+frame (a second window, opened over the blueprint window, which stays)
+├─ title row: label "Blueprint parametrisation"   style frame_title (heading-1, gold, bottom padding 3, top margin -3), drag space, close X
+├─ label "Parameters are evaluated top to bottom. (i)"   style subheader_label (left padding 8), a dark strip, with an info mark
+├─ DragPaneWidget<VerticalFlow>   style padded_vertical_flow (padding 4, vertical spacing 4)     ← the list of parameter rows, 799 x 164
+│  ├─ row  HorizontalFlow  style blueprint_parameter_frame ← player_input_horizontal_flow (min height 28, centred, spacing 8)
+│  │   └─ Table (one row, 775 x 36): "Name:" label, TextField (style textbox, 200 x 28), "Value:" label, slot,
+│  │       check box "Parameter", drop-down "Independent", a drag handle at the right end of the row
+│  ├─ a full-width row that holds a **warning** ("Impossible to create selection button for the combination of usages.")  ← inline, between the rows it concerns
+│  └─ row for a number: Name, Value (a number field), "Parameter", "Variable: (i) [count]", check box "Formula: (i)" + field, drag handle
+└─ a footer strip with one green check-mark button at the right (confirm; no cancel: the X closes)
+```
+
+What it shows about habits: rows are one line of labelled controls ("Label: control"); a row's problem is written as a line **between rows**, in the list;
+the window is a pop-up over its parent, applied with a check mark; every term with a concept behind it has a blue info mark ("i") with the explanation
+in its tooltip; and there is no per-row "Edit" page.
+
 ## Anatomy of a window
 
 All of it is the same recipe. The numbers are from the style file (generic `padding` replaces the sides inherited from the parent).

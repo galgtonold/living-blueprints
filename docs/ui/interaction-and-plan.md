@@ -1,0 +1,89 @@
+# Interaction habits, and the plan to bring the mod in line
+
+[comparison.md](comparison.md) is about how windows look and are built, [ux-patterns.md](ux-patterns.md) about what the game says and when. This file
+is about the rest of the experience: what is in the hand, what opens over what, what closes when, and what a click costs. It ends with one plan
+that gathers every suggestion in the three files, in the order I would do it.
+
+How sure each statement is: **Observed** = seen in a picture taken for this study; **Data** = read from the game's files; **Play** = from how the game
+behaves (not checked in code, so worth a second look before relying on it).
+
+## How the game behaves
+
+| Topic | The game's habit | Basis |
+|---|---|---|
+| One main window | `player.opened` holds one thing. Opening an entity, a planner, the library or the map replaces what was open. E and Escape close it. A hotkey for a window that is open closes it (a toggle) | Play; the Lua API shape (one `opened`) is Data |
+| A window from a window | A **pop-up on top of its parent**, parent still visible and unchanged: the parametrisation window opens over the blueprint window; the signal picker over whatever asked. Escape closes the top one only, and focus returns to the parent | Observed (parametrisation over the blueprint window) |
+| Modal or not | Almost nothing blocks the game. Windows are non-modal and the world keeps running. Only questions block, and they are small | Play |
+| The hand | Opening a window **from an item keeps the item in hand**, and the item's name and icon follow the pointer as a label (the blueprint's name at the pointer in the sandbox picture). Entity windows keep what is in hand so it can be dropped into slots. Putting the hand away is Q or a right click, and it never closes a window by itself | Observed (label at the pointer); Play for the rest |
+| Tools | Planners and the selection tools are items in the hand. The world responds to a drag; the item keeps its own window for settings, which is opened by a click, not forced open by using the tool | Play |
+| Apply | Entity and condition windows apply **live**, with no OK. Windows that build or save a thing have an explicit end: "Save blueprint", the green check in the parametrisation window | Observed |
+| Cancel | A window that does not apply live has either an X that discards (parametrisation) or a back button (dialogs). There is no "close and ask whether to keep" | Observed / Play |
+| Position | New windows centre; moving one is remembered only within the session; windows do not cover the world more than they must | Play |
+| First use | Tips and tricks entries and the blue info marks carry the explanations; windows do not open on their own after a click elsewhere | Play; info marks Observed |
+
+## How the mod behaves today
+
+Read from `runtime/gui_shared.lua` (`open_window`), `gui_session.lua` (`restore_under`), `control.lua` (`on_gui_closed`), `gui_params.lua`, `gui_picker.lua`,
+`gui_click.lua`, `lab_*.lua`.
+
+- **A window stack of our own.** `open_window` pushes the previous window, sets `player.opened`, and `restore_under` hands Escape back to the one below. This is the
+  game's pop-up-over-parent idea, done by hand. It also needs a "switching" flag and a one-tick "pending escape" for the editing panel, because the panel is a `screen`
+  frame locked at the corner and the game closes it whenever another game window opens.
+- **The editing panel is a window that must never close**, and the game closes windows. Hence the special cases in `on_gui_closed` for the banner and the picker
+  (hidden, not destroyed; the banner re-opened on the next tick). That is a lot of code for one concept.
+- **The hand is used by our tools, and we manage it.** On entering the editing area the held item is saved and restored on leaving
+  (`lab_open.lua`, `lab_session.lua`); the picker clears the cursor and puts the chosen item in; the selection tool and the binding tool replace the hand, and
+  `msg-hand-full` is printed if the hand cannot be emptied.
+- **The binding tool closes the parameters window.** Pressing "Bind parts" destroys the editor, arms the tool, and `on_player_cursor_stack_changed` brings the
+  window back when the tool is put away (`check_binding_ended`). The player loses the list they were working from while they bind, and gets it back on a trigger they
+  could not have known about.
+- **The first values window opens by itself** after a placement of a design that has parameters (`lb-ask-params`), a window nobody asked for in that moment.
+- **Six questions** are asked before actions (see ux-patterns.md); each is a small modal window that takes Escape.
+
+## What to change
+
+Each item names the habit it follows. Order is by value for effort; items 1 to 6 are mostly mechanical, 7 to 12 change how things behave, 13 to 15 are structural.
+
+**Looks and structure** (from comparison.md)
+
+1. **Tokens in one place**: colours by name (`orange_label`, `red_label`, `green_label`, one grey), spacing 4 / 8 / 12, three window widths, `drag_target` on the title text.
+2. **Use the game's flows and row styles** instead of per-element spacing: `frame_header_flow`, `player_input_horizontal_flow`, `padded_vertical_flow`, `two_module_spacing_vertical_flow`; for a labelled row, `blueprint_parameter_frame`. Builders `row()`, `column()`, `filler()`, `section()` in `gui_shared.lua`.
+3. **A blue info mark with a tooltip** for every explanation that is now a muted line under a field (`pm-bind-hint`, `pm-allowed-*`, the repeat hints). The game puts the *why* behind the mark and keeps the row one line.
+
+**Words and signals** (from ux-patterns.md)
+
+4. **Disabled instead of refused**: Delete, Save and Apply grey out with the reason in the tooltip when the answer is known beforehand.
+5. **Inline problems**: a red line between the rows it concerns (as the parametrisation window does) and `invalid_value_textfield` on a wrong entry; already begun for parameter names and mismatches, to be carried to design names, repeat counts, import.
+6. **One channel per kind of message**: failure at a place = flying text + `cannot_build`; failure in a window = inline; success = silence (the window already shows it); the chat only for the one long explanation that cannot live in a tooltip.
+
+**Behaviour** (from this file)
+
+7. **Pop-ups over the parent, not replacements.** The parameters editor becomes a pop-up over the editing panel (parent visible, X discards, a green check applies), as the parametrisation window is. The values window of a placement the same over the main window. That makes `restore_under` the exception rather than the mechanism.
+8. **Binding without losing the list.** While the binding tool is armed, keep the parameters window open but **collapsed to a narrow strip** at the edge ("Binding: count. Drag over parts. Q to finish. 3 parts"), or dock the list beside the editing panel. The strip, not a hidden trigger, tells the player how to come back. The yellow frames stay.
+9. **A hand protocol.** One helper `with_hand(player, tool)` that: remembers the held item, puts the tool in, shows the tool's purpose where the game shows a held item's name (a label at the pointer or the cursor tooltip), and puts the old item back when the tool is put away or the window closes. Use it for the selection tool, the binding tool, the picker, and entering and leaving the editing area, so each does the same.
+10. **Windows that were not asked for do not open.** Make the values window after placement opt-in per design (a switch in the design's metadata: "Ask for values when placed"), default off for designs with a single parameter, and say why in the first message.
+11. **Escape means one thing.** Escape closes the top pop-up, then the main window, never the editing panel; and the question windows are replaced by undo where the action can be undone (ux-patterns.md), which removes most second-level windows.
+12. **Apply semantics per window, written down.** Live (values window, picker choices, the parameter detail), explicit with a check (the parameters editor as a whole, the merge window), and none that mix the two; the footer button names the effect ("Apply merge", "Save changes") as the game's do.
+
+**Structure** (larger)
+
+13. **Reshape the parameters editor after the game's two windows.** Rows as the parametrisation window has them (`Name:` field, `Value:` slot, a checkbox, a kind drop-down, one line), conditions as the circuit-condition rows (signal slot, narrow comparator, value) with AND / OR joiners and a flat "+ Add condition" button, a design inside as a train-schedule station block with its conditions inside it, "Add parameter" as one flat full-width button, and the warning rows between rows. The detail pages go away for anything that fits on a line; what does not (formulas, allowed buildings) is an expandable part of the row.
+14. **Anchor to the game's windows where the thing is the same.** A `relative` panel on the blueprint window for a blueprint that is a design (name, folder, parameters, Edit), so the editing entry point is where players already are.
+15. **Make the editing panel a proper game-style window.** Draggable by its title, with the closing rule of any window, and its three sections (name strip, parts, parameters) as the game's item windows have them; the special-case code for "never closes" goes with it. Needs a decision on whether the panel may leave the screen's corner.
+
+**Friendliness, across all of it**
+
+- **Every control has a tooltip with its effect and its hotkey**, in the game's tooltip form (title, description, key), and every term with a concept an info mark.
+- **A first-use path**: a tips-and-tricks entry that makes a design from the start, because the game's own players expect new features to be explained there.
+- **Undo for what the mod does**: Ctrl+Z after Save, Unlink, Stop tracking, Delete (a kept previous version for a few minutes), as the game does for platform deletion ("You will be able to undo this for 5 minutes").
+- **The same words for the same things** in every window (design / blueprint, placement / copy, editing area / lab); a glossary page in the guide, and a check in the tests that no window uses two words for one thing.
+
+## What I would do first
+
+1 to 6 in one pass (a day of mechanical change, easy to verify with `shot_mod.py` before and after), then 8 and 9 because the binding flow is where players lose their place, then 7 and 13
+together as the parameters redesign, then 14. 10 and 11 can ride along with whichever window is touched.
+
+## Not yet checked
+
+The signal picker pop-up, the confirmation questions and the pause menu, which `sandbox_hover.py` can now read; and the buttons and drop-downs of the parametrisation window,
+whose styles the inspector's hover did not show (the game's own tooltips take over on them).
