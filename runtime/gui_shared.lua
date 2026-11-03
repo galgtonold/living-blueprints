@@ -160,6 +160,108 @@ local function fail(player, key, ...)
   end)
 end
 
+-- Undo, as the game offers it for what a window cannot show the loss of: no question first, and a bar for half a minute says what was done and
+-- takes it back. (A question is only for what cannot be taken back.)
+local UNDO_BAR = "lb-undo-bar"
+local UNDO_SECONDS = 30
+
+local function deep_copy(value)
+  if type(value) ~= "table" then
+    return value
+  end
+  local result = {}
+  for key, item in pairs(value) do
+    result[key] = deep_copy(item)
+  end
+  return result
+end
+shared.deep_copy = deep_copy
+
+function shared.offer_undo(player, text, kind, data)
+  storage.lb.undo = storage.lb.undo or {}
+  storage.lb.undo[player.index] = { kind = kind, data = data, tick = game.tick }
+  local old = player.gui.screen[UNDO_BAR]
+  if old then
+    old.destroy()
+  end
+  local frame = player.gui.screen.add({ type = "frame", name = UNDO_BAR, direction = "vertical" })
+  frame.auto_center = false
+  local width = math.floor(player.display_resolution.width / (player.display_scale or 1))
+  local height = math.floor(player.display_resolution.height / (player.display_scale or 1))
+  frame.location = { x = math.max(0, math.floor(width / 2) - 220), y = math.max(0, height - 190) }
+  local row = frame.add({ type = "flow", direction = "horizontal", style = "player_input_horizontal_flow" })
+  row.style.vertical_align = "center"
+  row.add({ type = "label", caption = text })
+  shared.filler(row)
+  row.add({ type = "button", name = "lb-undo-do", caption = { "lb.undo" }, tooltip = { "lb.undo-tip", UNDO_SECONDS } })
+  row.add({ type = "sprite-button", name = "lb-undo-close", sprite = "utility/close", style = "frame_action_button" })
+end
+
+function shared.close_undo_bar(player)
+  local frame = player.gui.screen[UNDO_BAR]
+  if frame then
+    frame.destroy()
+  end
+  if storage.lb.undo then
+    storage.lb.undo[player.index] = nil
+  end
+end
+
+-- Called often: an offer that is half a minute old is withdrawn.
+function shared.expire_undo(tick)
+  for player_index, offer in pairs(storage.lb.undo or {}) do
+    if tick - offer.tick > UNDO_SECONDS * 60 then
+      local player = game.get_player(player_index)
+      if player then
+        shared.close_undo_bar(player)
+      else
+        storage.lb.undo[player_index] = nil
+      end
+    end
+  end
+end
+
+gui.expire_undo = shared.expire_undo
+
+-- Takes back what the offer says (the state is the copy that was kept).
+function shared.do_undo(player)
+  local offer = storage.lb.undo and storage.lb.undo[player.index]
+  if not offer then
+    return
+  end
+  if offer.kind == "instance" then
+    instances.restore(deep_copy(offer.data))
+  elseif offer.kind == "definition" then
+    library.write(deep_copy(offer.data))
+    sync.definition_changed(offer.data.id)
+  end
+  map.refresh()
+  shared.close_undo_bar(player)
+end
+
+-- Small builders for what every window repeats, so a window is written as what it holds, not as spacing and alignment.
+-- A horizontal row of controls, vertically centred, with the game's spacing (8).
+function shared.row(parent, spacing)
+  local row = parent.add({ type = "flow", direction = "horizontal" })
+  row.style.vertical_align = "center"
+  row.style.horizontal_spacing = spacing or 8
+  return row
+end
+
+-- A vertical column with the game's spacing (4, or 8 for sections).
+function shared.column(parent, spacing)
+  local column = parent.add({ type = "flow", direction = "vertical" })
+  column.style.vertical_spacing = spacing or 4
+  return column
+end
+
+-- Empty space that takes what is left in a row, pushing what follows to the right edge.
+function shared.filler(parent)
+  local filler = parent.add({ type = "empty-widget" })
+  filler.style.horizontally_stretchable = true
+  return filler
+end
+
 local function say(player, key, ...)
   if FAILS[key] ~= nil then
     fail(player, key, ...)
@@ -285,7 +387,7 @@ local function decision_row(card, instance, item)
   text.style.font_color = shared.TONE.warn
   local row = card.add({ type = "flow", direction = "horizontal" })
   -- Pushed to the right edge, as the placement's own buttons below it are, so the two rows line up.
-  row.add({ type = "empty-widget" }).style.horizontally_stretchable = true
+  shared.filler(row)
   -- Show part first, then the two decisions, so the choices sit together. Equal widths make a grid.
   row.add({
     type = "button",

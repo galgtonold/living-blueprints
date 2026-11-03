@@ -127,6 +127,19 @@ local function copy(value)
   return result
 end
 
+-- Whether placing a design asks for its values at once: what its author chose, else only a design with more than one parameter does
+-- (one parameter is a change the window of the placement offers when wanted, not a question to put to everyone).
+function library.asks_values(definition_id)
+  local stored = definitions()[definition_id]
+  if not stored then
+    return false
+  end
+  if stored.ask_params ~= nil then
+    return stored.ask_params
+  end
+  return #(stored.params or {}) > 1
+end
+
 -- Whether a design has parameters (without copying it).
 function library.has_params(definition_id)
   local stored = definitions()[definition_id]

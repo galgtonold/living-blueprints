@@ -147,6 +147,7 @@ function lab.commit(player, force_overlaps)
   definition.bindings = next(bindings) ~= nil and bindings or nil
   definition.params = #edited_params > 0 and edited_params or nil
   definition.param_counter = open.meta and open.meta.param_counter or definition.param_counter
+  definition.ask_params = open.meta and open.meta.ask_params
   lab.apply_link_edits(open, definition)
   definition.version = definition.version + 1
   -- The metadata edited in the panel is saved with the parts.

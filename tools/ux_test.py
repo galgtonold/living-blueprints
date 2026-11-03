@@ -508,11 +508,11 @@ def main() -> int:
         game.call("rename", child, "Gear machine v2")
         t.check("rename changes the displayed name", game.call("links", child)["name"] == "Gear machine v2")
 
-        # Placements: track, then stop tracking from the panel.
+        # Placements: track, then stop tracking from the panel (acting at once, with an undo bar, is the default).
+        game.call("set_player_setting", "lb-confirm-untrack", False)
         instance = game.call("track", parent, 340, 0, 0)["instance"]
         game.call("gui_click", "lb-detach", {"instance": instance})
-        game.call("gui_click", "lb-do-detach", {"instance": instance})
-        t.check("stop tracking removes the placement from the list",
+        t.check("stop tracking removes the placement from the list, at once",
                 all(i["id"] != instance for i in game.call("instances")))
 
         # Map buttons: drawn next to each placement; a click on one finds its action.
@@ -526,16 +526,20 @@ def main() -> int:
                 (edit_button, stop_button))
         miss = game.call("map_click", edit_button["x"] + 500, edit_button["y"])
         t.check("a click away from the buttons does nothing", miss["hit"] is False and miss["pressed"] is False, miss)
+        tracked = len(game.call("instances"))
+        game.call("clear_hand")
         stop_hit = game.call("map_click", stop_button["x"], stop_button["y"])
-        t.check("a click on Stop tracking asks for confirmation",
-                stop_hit["action"] == "lb-detach" and stop_hit["pressed"] is True
-                and game.run("rcon.print(game.players[1].gui.screen['lb-confirm'] and 1 or 0)").strip() == "1", stop_hit)
-        game.run("local c = game.players[1].gui.screen['lb-confirm'] if c then c.destroy() end")
+        t.check("a click on Stop tracking untracks at once and offers to take it back",
+                stop_hit["action"] == "lb-detach" and stop_hit["hit"] is True
+                and game.run("rcon.print(game.players[1].gui.screen['lb-undo-bar'] and 1 or 0)").strip() == "1"
+                and len(game.call("instances")) == tracked - 1, (stop_hit, tracked, len(game.call("instances"))))
+        game.call("gui_click", "lb-undo-do")
+        t.check("Undo brings the placement back", len(game.call("instances")) == tracked)
         game.run("game.players[1].set_controller{type=defines.controllers.character, "
                  "character=game.players[1].character}")
         t.wait_until(lambda: "x" in game.call("map_button", "lb-open-def"), 4)
         # The buttons are also in the normal game view; a click with something in the hand is a build, not a press.
-        game.run("local p = game.players[1] p.clear_cursor()")
+        game.run("local p = game.players[1] p.clear_cursor() p.clear_cursor()")  # (a tool put away gives back what was held; twice empties the hand)
         edit_button = game.call("map_button", "lb-open-def")
         game_hit = game.call("map_click", edit_button["x"], edit_button["y"])
         t.check("the buttons also work in the normal game view with an empty hand",

@@ -82,10 +82,7 @@ local function design_choices(options, owner_id)
 end
 
 local function row_in(parent, spacing)
-  local row = parent.add({ type = "flow", direction = "horizontal" })
-  row.style.vertical_align = "center"
-  row.style.horizontal_spacing = spacing or 6
-  return row
+  return shared.row(parent, spacing)
 end
 
 local function number_field(parent, name, value, width, tags, decimals)
@@ -320,7 +317,7 @@ local function overview_param(scroll, player, param)
   local uses = muted(row.add({ type = "label", caption = param.type == "design" and "" or uses_caption(sets + whens, lab.param_link_uses(player, param.id)) }))
   uses.style.width = 150
   uses.style.single_line = true
-  row.add({ type = "empty-widget" }).style.horizontally_stretchable = true
+  shared.filler(row)
   row.add({ type = "button", name = "lb-pm-edit", caption = { "lb.pm-edit-one" }, tooltip = { "lb.pm-edit-one-tip" }, tags = { param = param.id } })
   tool_button(row, "lb-pm-remove", "utility/trash", { "lb.pm-remove" }, { param = param.id })
 end
@@ -349,7 +346,7 @@ local function overview_link(scroll, player, entry)
   name.style.single_line = true
   local summary = muted(row.add({ type = "label", caption = link_summary(entry) }))
   summary.style.single_line = true
-  row.add({ type = "empty-widget" }).style.horizontally_stretchable = true
+  shared.filler(row)
   row.add({ type = "button", name = "lb-pm-link-edit", caption = { "lb.pm-edit-one" }, tooltip = { "lb.pm-link-edit-tip" }, tags = link_tags(fields) })
 end
 
@@ -375,6 +372,14 @@ local function overview(scroll, player, list)
       overview_link(scroll, player, entry)
     end
   end
+  -- Whether placing a design asks for these values at once (what the author decides; see library.asks_values).
+  local meta = lab.meta(player) or {}
+  local asks = meta.ask_params
+  if asks == nil then
+    asks = #list > 1
+  end
+  local ask = scroll.add({ type = "checkbox", name = "lb-pm-ask", caption = { "lb.pm-ask" }, tooltip = { "lb.pm-ask-tip" }, state = asks })
+  ask.style.top_margin = 8
   -- Adding a parameter, as the game adds a row ("Add section", "+ Add condition"): one flat button the width of the list; it shows the
   -- kinds as icons (the name and what it is for in the tooltip), and one of them makes the parameter and shows it.
   local add = scroll.add({ type = "button", name = "lb-pm-add-open", caption = { "lb.pm-add-open" }, tooltip = { "lb.pm-add-open-tip" } })
@@ -940,7 +945,8 @@ end
 
 -- A placement was just made: the window of its values opens, when its design has parameters.
 function gui.params_placed(player, instance)
-  if player and player.valid and player.mod_settings["lb-ask-params"].value and parametrize.has_params(instance) then
+  if player and player.valid and player.mod_settings["lb-ask-params"].value and parametrize.has_params(instance)
+      and library.asks_values(instance.definition) then
     gui.open_instance_params(player, instance.id)
   end
 end
@@ -1175,6 +1181,12 @@ function gui.params_checked(player, element)
   local name = element.name
   if name == "lb-pp-bool" then
     apply_value(player, element.tags.param, element.state)
+    return true
+  elseif name == "lb-pm-ask" then
+    local open_meta = lab.meta(player)
+    if open_meta then
+      open_meta.ask_params = element.state
+    end
     return true
   elseif name == "lb-pm-integer" or name == "lb-pm-default-bool" then
     local param = param_of(player, element)

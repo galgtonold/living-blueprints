@@ -575,6 +575,23 @@ def run_design_panel(game):
     game.run("game.players[1].opened = nil")
     t.check("and it goes with the window", bool(wait_for(lambda: not game.call("design_panel_state")["panel"])))
     game.run("game.players[1].clear_cursor()")
+    # Placing asks for the values only when the design has more than one parameter, unless its author chose.
+    one = {"id": "a", "name": "a", "type": "number", "default": 1}
+    two = {"id": "b", "name": "b", "type": "number", "default": 1}
+    game.call("params_define", "dpanel", {"params": [one]})
+    t.check("a design with one parameter does not ask for values when placed", game.call("asks_values", "dpanel")["asks"] is False)
+    game.call("params_define", "dpanel", {"params": [one, two]})
+    t.check("one with two does", game.call("asks_values", "dpanel")["asks"] is True)
+    # Deleting a design asks nothing, offers to take it back, and Undo brings it back whole.
+    game.call("create_definition", "undoit")
+    game.call("edit_definition", "undoit", {"op": "add", "element_id": "c", "name": "iron-chest", "x": 0.5, "y": 0.5, "direction": 0, "settings": {}})
+    game.call("gui_click", "lb-delete", {"definition": "undoit"})
+    t.check("a design is deleted at once and an undo bar stands there",
+            game.call("definition", "undoit").get("error") == "unknown definition"
+            and game.call("gui_count", "lb-undo-bar", "lb-undo-do")["count"] == 1)
+    game.call("gui_click", "lb-undo-do")
+    t.check("Undo brings the design back with its parts", len(game.call("definition", "undoit").get("elements", [])) == 1)
+    game.run("local f = game.players[1].gui.screen['lb-frame'] if f then f.destroy() end")
 
 
 def run_types(game):

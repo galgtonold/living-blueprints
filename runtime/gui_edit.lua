@@ -111,7 +111,7 @@ function gui.build_merge(player, instance_id)
   bulk.style.vertical_align = "center"
   bulk.style.bottom_margin = 8
   bulk.add({ type = "label", caption = { "lb.merge-take-all" } })
-  bulk.add({ type = "empty-widget" }).style.horizontally_stretchable = true
+  shared.filler(bulk)
   bulk.add({ type = "button", name = "lb-merge-all-master", caption = { "lb.merge-all-design" }, tags = { choice = "master" } })
   bulk.add({ type = "button", name = "lb-merge-all-local", caption = { "lb.merge-all-mine" }, tags = { choice = "local" } })
   local scroll = inner.add({ type = "scroll-pane", horizontal_scroll_policy = "never" })
@@ -197,9 +197,10 @@ local function stop_tracking(player, instance_id)
   local instance = instances.get(instance_id)
   if instance then
     sync.cancel_waiting(instance)
+    local copy = shared.deep_copy(instance)
     instances.remove(instance_id)
     map.refresh()
-    say(player, "msg-stopped")
+    shared.offer_undo(player, { "lb.undo-stopped" }, "instance", copy)
   end
   gui.refresh_panel(player)
   -- A decision never opens a window: the main window is rebuilt only if it is already open.

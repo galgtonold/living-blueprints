@@ -151,7 +151,7 @@ local function fill_designs(scroll, player)
       local amount = top.add({ type = "label", caption = tostring(conflicts) })
       amount.style.font_color = shared.TONE.warn
     end
-    top.add({ type = "empty-widget" }).style.horizontally_stretchable = true
+    shared.filler(top)
     top.add({ type = "button", name = "lb-open-def", caption = { "lb.edit-short" },
       tooltip = { "lb.edit-design-tip" }, tags = { definition = id } }).style.minimal_width = 52
     tool_button(top, "lb-give", "item/blueprint", { "lb.get-blueprint" }, { definition = id })
@@ -208,7 +208,7 @@ local function fill_designs(scroll, player)
       if item.looped and #item.members > 1 then
         muted(row.add({ type = "label", caption = { "", "×", #item.members } }))
       end
-      row.add({ type = "empty-widget" }).style.horizontally_stretchable = true
+      shared.filler(row)
       -- A parent that is being edited cannot lose a child until the edit is saved or cancelled.
       local remove = tool_button(row, "lb-unlink", "utility/close",
         (lab.is_open(id) and { "lb.reason-being-edited" })
@@ -229,7 +229,7 @@ local function fill_designs(scroll, player)
         text.style.maximal_width = 560
         local buttons = card.add({ type = "flow", direction = "horizontal" })
         buttons.add({ type = "button", name = "lb-cancel-unlink", caption = { "lb.keep-link" }, style = "back_button" })
-        buttons.add({ type = "empty-widget" }).style.horizontally_stretchable = true
+        shared.filler(buttons)
         buttons.add({ type = "button", name = "lb-do-unlink", caption = { "lb.unlink" }, style = "red_confirm_button",
           tags = { parent = id, link = item.id, members = item.looped and item.members or nil } })
       end
@@ -247,7 +247,7 @@ local function designs_tab(content, player)
     local count = bar.add({ type = "label", name = "lb-design-count", style = "subheader_caption_label",
       caption = counted(#list, "lb.designs-one", "lb.designs-many") })
     muted(count)
-    bar.add({ type = "empty-widget" }).style.horizontally_stretchable = true
+    shared.filler(bar)
     -- Find a design by name or group, and the order of the list.
     shared.search_box(bar, "lb-design-search", view.text)
     bar.add({ type = "drop-down", name = "lb-design-sort", selected_index = view.sort == "placed" and 2 or view.sort == "size" and 3 or 1,
@@ -302,7 +302,7 @@ local function placement_body(card, instance)
     bulk.style.vertical_align = "center"
     local summary = bulk.add({ type = "label", caption = counted(#instance.conflicts, "lb.conflict-one", "lb.conflict-many") })
     summary.style.font_color = shared.TONE.warn
-    bulk.add({ type = "empty-widget" }).style.horizontally_stretchable = true
+    shared.filler(bulk)
     bulk.add({ type = "button", name = "lb-resolve-all-master", caption = { "lb.accept-all" }, tooltip = { "lb.accept-all-tip" },
       tags = { instance = instance.id, choice = "master" } })
     bulk.add({ type = "button", name = "lb-resolve-all-local", caption = { "lb.keep-all" }, tooltip = { "lb.keep-all-tip" },
@@ -360,7 +360,7 @@ local function placements_tab(content, player)
       caption = { "lb.show-boxes" },
       state = map.enabled(player),
     })
-    bar.add({ type = "empty-widget" }).style.horizontally_stretchable = true
+    shared.filler(bar)
   end)
 
   local all = {}
@@ -384,7 +384,7 @@ local function placements_tab(content, player)
       tooltip = definition and definition.name })
     muted(top_row.add({ type = "label", caption = { "lb.at-short", instance.anchor.x, instance.anchor.y } }))
     placement_state(top_row, instance)
-    top_row.add({ type = "empty-widget" }).style.horizontally_stretchable = true
+    shared.filler(top_row)
     placement_actions(top_row, instance)
     placement_body(card, instance)
   end
@@ -482,7 +482,7 @@ local function production_tab(content, player)
   head.style.vertical_align = "center"
   head.style.top_margin = 8
   head.add({ type = "label", caption = { "lb.production-items" }, style = "caption_label" })
-  head.add({ type = "empty-widget" }).style.horizontally_stretchable = true
+  shared.filler(head)
   for _, choice in ipairs({ { "second", "lb.unit-second" }, { "minute", "lb.unit-minute" }, { "hour", "lb.unit-hour" } }) do
     local button = head.add({ type = "button", name = "lb-prod-unit-" .. choice[1], caption = { choice[2] },
       style = "tool_button", tags = { unit = choice[1] }, toggled = unit == choice[1] })

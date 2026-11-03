@@ -7,7 +7,8 @@ local map_actions = {}
 local PANEL = "lb-ma-panel"
 
 -- Windows of the mod that stay on screen without being a dialog: they never take the map's clicks away.
-local PERSISTENT = { ["lb-banner"] = true, ["lb-toolbar"] = true, ["lb-return"] = true, ["lb-merge-part"] = true }
+local PERSISTENT = { ["lb-banner"] = true, ["lb-toolbar"] = true, ["lb-return"] = true, ["lb-merge-part"] = true, ["lb-undo-bar"] = true,
+  ["lb-bind-strip"] = true }
 
 -- Whether a dialog is open, the mod's own or one of the game's (inventory, blueprint library, a chest...).
 -- While one is, a click is for the dialog and the map's buttons are ignored.

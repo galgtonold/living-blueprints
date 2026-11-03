@@ -736,6 +736,23 @@ function api.lab_ensure_power()
   return json({ placed = lab.ensure_power(game.players[1]) })
 end
 
+-- Empties the hand for good: what a tool put away would give back is forgotten too.
+function api.clear_hand()
+  storage.lb.hand_before = nil
+  game.players[1].clear_cursor()
+  return json({ empty = not game.players[1].cursor_stack.valid_for_read })
+end
+
+-- A runtime setting of the player, set by the mod (the owner of the setting), for tests.
+function api.set_player_setting(name, value)
+  settings.get_player_settings(game.players[1])[name] = { value = value }
+  return json({ value = game.players[1].mod_settings[name].value })
+end
+
+function api.asks_values(definition_id)
+  return json({ asks = library.asks_values(definition_id) })
+end
+
 -- Opens the game's blueprint window on a design's blueprint and says whether the design's panel stands beside it.
 function api.design_panel_open(definition_id)
   local player = game.players[1]

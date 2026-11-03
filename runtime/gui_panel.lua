@@ -202,7 +202,7 @@ function gui.build_panel(player, list)
     top_row.add({ type = "sprite", sprite = ICON })
     top_row.add({ type = "label", caption = definition and definition.name or "?", style = "caption_label" })
     muted(top_row.add({ type = "label", caption = { "lb.at", instance.anchor.x, instance.anchor.y, planet_of(instance) } }))
-    top_row.add({ type = "empty-widget" }).style.horizontally_stretchable = true
+    shared.filler(top_row)
     placement_actions(top_row, instance)
     placement_body(card, instance)
   end

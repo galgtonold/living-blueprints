@@ -78,6 +78,14 @@ local function placement_key(definition_id, surface_index, anchor, rotation)
   return string.format("%s|%d|%g|%g|%d", definition_id, surface_index, anchor.x, anchor.y, rotation)
 end
 
+-- Takes a placement back that was removed (a copy of it as it was).
+function instances.restore(copy)
+  registry()[copy.id] = copy
+  if storage.lb.detached then
+    storage.lb.detached[placement_key(copy.definition, copy.surface_index, copy.anchor, copy.rotation)] = nil
+  end
+end
+
 function instances.remove(instance_id)
   local instance = registry()[instance_id]
   if instance then

@@ -466,6 +466,19 @@ local function on_get_tool(player, element, tags, name)
 end
 HANDLERS["lb-get-tool"] = on_get_tool
 
+local function on_undo_do(player)
+  shared.do_undo(player)
+  -- (The lists are drawn again only if the window is open: an undo never opens one.)
+  if player.gui.screen[FRAME] then
+    gui.build(player)
+  end
+  gui.refresh_panel(player)
+end
+HANDLERS["lb-undo-do"] = on_undo_do
+HANDLERS["lb-undo-close"] = function(player)
+  shared.close_undo_bar(player)
+end
+
 local function on_delete(player, element, tags, name)
   local id = tags.definition
   local design = library.read(id)
@@ -476,7 +489,11 @@ local function on_delete(player, element, tags, name)
   if blocked_key then
     return say(player, blocked_key, blocked_arg)
   end
-  ask(player, { "lb.delete-question", design.name }, "delete", { definition = id }, "lb.delete", "lb.keep-it")
+  -- Nothing places or contains it (checked above), so it can be taken back: no question, an undo bar.
+  library.remove(id)
+  map.refresh()
+  gui.build(player)
+  shared.offer_undo(player, { "lb.undo-deleted", design.name }, "definition", design)
 end
 HANDLERS["lb-delete"] = on_delete
 
@@ -494,10 +511,14 @@ end
 HANDLERS["lb-do-delete"] = on_do_delete
 
 local function on_unlink(player, element, tags, name)
+  -- Unlinking keeps the child design, so it is done at once and offered back.
+  local before = library.read(tags.parent)
   storage.lb.unlinking = storage.lb.unlinking or {}
-  storage.lb.unlinking[player.index] = { parent = tags.parent, link = tags.link }
-  storage.lb.unlinking[player.index].members = tags.members
-  gui.build(player)
+  storage.lb.unlinking[player.index] = { parent = tags.parent, link = tags.link, members = tags.members }
+  HANDLERS["lb-do-unlink"](player, element, tags, name)
+  if before then
+    shared.offer_undo(player, { "lb.undo-unlinked" }, "definition", before)
+  end
 end
 HANDLERS["lb-unlink"] = on_unlink
 
@@ -694,7 +715,7 @@ end
 HANDLERS["lb-show"] = on_show
 
 local function on_detach(player, element, tags, name)
-  -- The question can be switched off in the mod settings; then the placement is untracked at once.
+  -- The placement is untracked at once, with an undo bar; the question stays available as a setting.
   if player.mod_settings["lb-confirm-untrack"].value then
     ask(player, { "lb.stop-question" }, "detach", { instance = tags.instance }, "lb.stop-tracking", "lb.keep-tracking")
   else

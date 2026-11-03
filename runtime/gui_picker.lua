@@ -22,7 +22,7 @@ function gui.build_toolbar(player)
     style = "tool_button" })
   picker.style.minimal_width = 60
   picker.style.horizontal_align = "center"
-  bar.add({ type = "empty-widget" }).style.horizontally_stretchable = true
+  shared.filler(bar)
   -- Inputs and outputs where the design is open to the outside, found and placed for the player.
   local wire_button = bar.add({ type = "button", name = "lb-wire", caption = { "lb.wire" }, tooltip = { "lb.wire-tip" },
     style = "tool_button" })

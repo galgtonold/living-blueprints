@@ -215,14 +215,14 @@ function gui.build_banner(player)
     local absolute = snap.absolute or false
     local size = line_in(1)
     labelled(size, { "lb.meta-grid-size" }, snapping).tooltip = { "lb.meta-grid-size-tip" }
-    size.add({ type = "empty-widget" }).style.horizontally_stretchable = true
+    shared.filler(size)
     column_label(size, { "lb.meta-width" }, snapping)
     field(size, "lb-meta-snap-x", snap.x or 1, snapping)
     column_label(size, { "lb.meta-height" }, snapping)
     field(size, "lb-meta-snap-y", snap.y or 1, snapping)
     local position = line_in(1)
     labelled(position, { "lb.meta-grid-position" }, snapping and absolute).tooltip = { "lb.meta-grid-position-tip" }
-    position.add({ type = "empty-widget" }).style.horizontally_stretchable = true
+    shared.filler(position)
     column_label(position, "X:", snapping and absolute)
     field(position, "lb-meta-rel-x", snap.rx or 0, snapping and absolute)
     column_label(position, "Y:", snapping and absolute)
@@ -236,7 +236,7 @@ function gui.build_banner(player)
     local absolute_line = radio("lb-meta-mode-absolute", absolute, { "lb.meta-absolute" }, { "lb.meta-absolute-tip" })
     -- As in the blueprint dialog the absolute row has its own X and Y; the game keeps one offset, so they show and
     -- change the same numbers as the Grid position row.
-    absolute_line.add({ type = "empty-widget" }).style.horizontally_stretchable = true
+    shared.filler(absolute_line)
     column_label(absolute_line, "X:", snapping and absolute)
     field(absolute_line, "lb-meta-abs-x", snap.rx or 0, snapping and absolute)
     column_label(absolute_line, "Y:", snapping and absolute)
@@ -280,7 +280,7 @@ function gui.build_banner(player)
       line.add({ type = "sprite", sprite = design_sprite(child) })
       line.add({ type = "label", caption = short(child and child.name or "?", 24), tooltip = child and child.name })
       muted(line.add({ type = "label", caption = { "", "×", counts[definition_id] } }))
-      line.add({ type = "empty-widget" }).style.horizontally_stretchable = true
+      shared.filler(line)
       tool_button(line, "lb-child-edit", "utility/rename_icon", { "lb.edit-design" }, { definition = definition_id })
     end
   end
@@ -290,7 +290,7 @@ function gui.build_banner(player)
   local rate_head = rate_section.add({ type = "flow", direction = "horizontal" })
   rate_head.style.vertical_align = "center"
   rate_head.add({ type = "label", caption = { "lb.meta-rates" }, style = "caption_label" })
-  rate_head.add({ type = "empty-widget" }).style.horizontally_stretchable = true
+  shared.filler(rate_head)
   -- The unit, one of three; the chosen one is pressed in.
   local unit = storage.lb.rate_unit and storage.lb.rate_unit[player.index] or "minute"
   for _, choice in ipairs({ { "second", "lb.unit-second" }, { "minute", "lb.unit-minute" }, { "hour", "lb.unit-hour" } }) do

@@ -249,9 +249,9 @@ function gui.build_merge_part(player, instance_id, element_id)
   nav.style.vertical_align = "center"
   nav.add({ type = "button", name = "lb-merge-part-prev", caption = { "lb.merge-prev" }, tooltip = { "lb.merge-prev-tip" } })
     .enabled = (total or 0) > #session.group
-  nav.add({ type = "empty-widget" }).style.horizontally_stretchable = true
+  shared.filler(nav)
   nav.add({ type = "label", caption = { "lb.merge-count", here or 1, total or 1 } })
-  nav.add({ type = "empty-widget" }).style.horizontally_stretchable = true
+  shared.filler(nav)
   nav.add({ type = "button", name = "lb-merge-part-next", caption = { "lb.merge-next" }, tooltip = { "lb.merge-next-tip" } })
     .enabled = (total or 0) > #session.group
   -- As a merge tool shows it: the design on the left, what stands in the world on the right, the result between them.
@@ -284,7 +284,7 @@ function gui.build_merge_part(player, instance_id, element_id)
     row.style.vertical_align = "center"
     local label = row.add({ type = "label", caption = entity_caption(side_of(item).name) })
     label.style.maximal_width = 240
-    row.add({ type = "empty-widget" }).style.horizontally_stretchable = true
+    shared.filler(row)
     local pick = row.add({ type = "switch", name = "lb-merge-part-pick-" .. item.element_id,
       switch_state = session.choices[item.element_id] == "master" and "left" or "right",
       left_label_caption = { "lb.merge-pick-design" }, right_label_caption = { "lb.merge-pick-mine" },

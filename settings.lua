@@ -17,7 +17,7 @@ data:extend({
     type = "bool-setting",
     name = "lb-confirm-untrack",
     setting_type = "runtime-per-user",
-    default_value = true,
+    default_value = false,
     order = "b",
   },
 })

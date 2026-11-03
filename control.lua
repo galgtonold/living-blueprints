@@ -885,6 +885,9 @@ script.on_nth_tick(2, function(event)
   map_actions.flush(event.tick, gui.click)
   gui.close_stale_object_windows()
   gui.close_stale_params_windows()
+  if storage.lb.undo and next(storage.lb.undo) then
+    gui.expire_undo(event.tick)
+  end
   if storage.lb.param_drags and next(storage.lb.param_drags) then
     gui.flush_param_drags(event.tick)
   end

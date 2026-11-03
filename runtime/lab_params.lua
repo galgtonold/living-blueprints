@@ -811,7 +811,7 @@ function lab.params_key(open)
       edited[link_id] = edit
     end
   end
-  return canonical.of({ params = open.meta and open.meta.params or {}, bound = list, links = edited })
+  return canonical.of({ params = open.meta and open.meta.params or {}, bound = list, links = edited, ask = open.meta and open.meta.ask_params })
 end
 
 -- The bindings of the parts that are being saved, by their element ids: `ids` maps a captured entry to its element id.
