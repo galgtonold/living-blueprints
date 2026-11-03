@@ -1,0 +1,394 @@
+-- Reads the belts, splitters, supplies, inserters and machines in an area of a surface into a flow graph (core/flow.lua) and solves it:
+-- what really arrives at the end of each belt, what could arrive at most, and what holds each machine back.
+--
+-- What it understands: belts (straight, curved, side-loaded), undergrounds, splitters (priority, filter, two inputs), the mod's supplies
+-- (an item at a rate on a lane) and drains, inserters between a belt and a machine, machines with a recipe (speed and productivity from
+-- modules and beacons). What it leaves out, and says so in `notes`: fluids, power, circuit conditions, chests, robots, trains, loops.
+local flow = require("core.flow")
+local supply = require("runtime.supply")
+
+local flow_graph = {}
+
+local SUPPLY = "lb-supply"
+local CRAFTERS = { ["assembling-machine"] = true, furnace = true, ["rocket-silo"] = true }
+local BELT_TYPES = { ["transport-belt"] = true, ["underground-belt"] = true, splitter = true }
+-- Items a second an inserter moves from a belt into a machine and back, one item to a swing (a stack bonus multiplies it).
+local INSERTER_RATE = { inserter = 0.83, ["long-handed-inserter"] = 1.15, ["fast-inserter"] = 2.31, ["bulk-inserter"] = 2.31,
+  ["burner-inserter"] = 0.6, ["stack-inserter"] = 2.31 }
+
+-- Unit vectors by direction (north, east, south, west) in the 16 directions of Factorio 2.x.
+local VECTORS = { [0] = { 0, -1 }, [4] = { 1, 0 }, [8] = { 0, 1 }, [12] = { -1, 0 } }
+
+local function vector(direction)
+  return VECTORS[direction % 16] or VECTORS[0]
+end
+
+local function tile_key(x, y)
+  return math.floor(x) .. "," .. math.floor(y)
+end
+
+local function is_belt_like(entity)
+  return entity.name == SUPPLY or BELT_TYPES[entity.type] ~= nil
+end
+
+-- The items a second one lane of a belt of this kind carries.
+local function lane_capacity(entity)
+  local ok, speed = pcall(function()
+    return entity.prototype.belt_speed
+  end)
+  return ok and speed and speed * 240 or 7.5
+end
+
+local function recipe_of(entity)
+  local ok, recipe = pcall(function()
+    return entity.get_recipe()
+  end)
+  if ok and recipe then
+    return type(recipe) == "string" and prototypes.recipe[recipe] or recipe
+  end
+  ok, recipe = pcall(function()
+    return entity.previous_recipe
+  end)
+  if ok and recipe then
+    return prototypes.recipe[recipe.name or recipe]
+  end
+  return nil
+end
+
+-- The graph of an area of a surface, with the bookkeeping that reads the solution back in terms of belts.
+function flow_graph.build(surface, area)
+  local graph = flow.graph()
+  local notes = {}
+  local counter = 0
+  local function new_id(kind)
+    counter = counter + 1
+    return kind .. counter
+  end
+  local function edge(id, capacity)
+    graph:edge(id, capacity)
+    return id
+  end
+
+  -- Every belt-like piece, by the tile it fills: a segment is one tile of belt, or one half of a splitter.
+  local segments, by_tile, list, machine_entities, inserters, splitters = {}, {}, {}, {}, {}, {}
+  local function add_segment(entity, half, x, y)
+    local segment = { entity = entity, half = half, x = x, y = y, direction = entity.direction, capacity = lane_capacity(entity),
+      id = entity.unit_number .. "_" .. half, feeders = {}, perpendicular = {}, sides = {}, drops = {}, taps = {} }
+    segments[segment.id] = segment
+    by_tile[tile_key(x, y)] = segment
+    list[#list + 1] = segment
+    return segment
+  end
+  for _, entity in pairs(surface.find_entities_filtered({ area = area })) do
+    if entity.type == "splitter" then
+      local forward = vector(entity.direction)
+      local sideways = { -forward[2], forward[1] }
+      -- Half 1 is on the left of the direction of travel.
+      local first = add_segment(entity, 1, entity.position.x - sideways[1] * 0.5, entity.position.y - sideways[2] * 0.5)
+      local second = add_segment(entity, 2, entity.position.x + sideways[1] * 0.5, entity.position.y + sideways[2] * 0.5)
+      first.splitter, second.splitter = true, true
+      splitters[#splitters + 1] = { entity = entity, first = first, second = second }
+    elseif is_belt_like(entity) then
+      add_segment(entity, 1, entity.position.x, entity.position.y)
+    elseif CRAFTERS[entity.type] then
+      machine_entities[#machine_entities + 1] = entity
+    elseif entity.type == "inserter" then
+      inserters[#inserters + 1] = entity
+    end
+  end
+
+  -- Where a segment's items go: the exit of an underground belt for its entrance, anything else the tile ahead.
+  local function target_of(segment)
+    local entity = segment.entity
+    if entity.type == "underground-belt" and entity.belt_to_ground_type == "input" then
+      local other = entity.neighbours
+      return other and segments[other.unit_number .. "_1"] or nil
+    end
+    local forward = vector(segment.direction)
+    return by_tile[tile_key(segment.x + forward[1], segment.y + forward[2])]
+  end
+
+  local read = {} -- segment id -> true, when a later segment reads the output lanes
+  for _, segment in ipairs(list) do
+    local target = target_of(segment)
+    if target and target ~= segment then
+      local turned = (target.direction - segment.direction) % 16
+      local entity = target.entity
+      local exit = entity.type == "underground-belt" and entity.belt_to_ground_type == "output"
+      if exit then
+        -- An underground exit takes from its entrance only.
+        if segment.entity.type == "underground-belt" and segment.entity.belt_to_ground_type == "input" and turned == 0 then
+          target.feeders[#target.feeders + 1] = segment
+          read[segment.id] = true
+        end
+      elseif target.splitter then
+        if turned == 0 then
+          target.feeders[#target.feeders + 1] = segment
+          read[segment.id] = true
+        end
+      elseif turned == 0 then
+        target.feeders[#target.feeders + 1] = segment
+        read[segment.id] = true
+      elseif turned == 4 or turned == 12 then
+        target.perpendicular[#target.perpendicular + 1] = { segment = segment, turned = turned }
+        read[segment.id] = true
+      end
+    end
+  end
+  for _, segment in ipairs(list) do
+    local across = segment.perpendicular
+    if #across == 1 and #segment.feeders == 0 then
+      segment.feeders[1] = across[1].segment -- a curve: the lanes go on as they are
+    else
+      for _, side in ipairs(across) do
+        -- A belt that comes from the left of the direction of travel (and turns right into this one) lands on the left lane.
+        segment.sides[#segment.sides + 1] = { segment = side.segment, lane = side.turned == 12 and 1 or 2 }
+      end
+    end
+  end
+
+  local function out_edge(segment, lane)
+    return "o" .. segment.id .. "_" .. lane
+  end
+
+  -- Machines.
+  local machine_of = {}
+  for _, entity in ipairs(machine_entities) do
+    local recipe = recipe_of(entity)
+    if recipe and recipe.energy and recipe.energy > 0 then
+      local inputs, outputs, fluids = {}, {}, false
+      for _, ingredient in pairs(recipe.ingredients) do
+        if ingredient.type == "fluid" then
+          fluids = true
+        else
+          inputs[ingredient.name] = (inputs[ingredient.name] or 0) + ingredient.amount
+        end
+      end
+      for _, product in pairs(recipe.products) do
+        if product.type == "fluid" then
+          fluids = true
+        else
+          local amount = (product.amount or ((product.amount_min + product.amount_max) / 2)) * (product.probability or 1)
+          outputs[product.name] = (outputs[product.name] or 0) + amount
+        end
+      end
+      if fluids then
+        notes[#notes + 1] = "fluids of " .. entity.name .. " at " .. entity.position.x .. "," .. entity.position.y .. " are not counted"
+      end
+      local id = "m" .. entity.unit_number
+      graph:machine(id, { inputs = inputs, outputs = outputs, time = recipe.energy, speed = entity.crafting_speed,
+        productivity = entity.productivity_bonus or 0 })
+      machine_of[entity.unit_number] = { id = id, entity = entity, recipe = recipe.name }
+    end
+  end
+
+  -- Inserters: from a belt into a machine, or from a machine onto a belt.
+  for _, inserter in ipairs(inserters) do
+    local pickup, drop = inserter.pickup_target, inserter.drop_target
+    if pickup and drop then
+      local bonus = inserter.inserter_stack_size_override or (1 + (inserter.force.inserter_stack_size_bonus or 0))
+      local rate = (INSERTER_RATE[inserter.name] or 0.83) * math.max(1, bonus)
+      if is_belt_like(pickup) and machine_of[drop.unit_number] then
+        local segment = by_tile[tile_key(pickup.position.x, pickup.position.y)]
+        if segment then
+          segment.taps[#segment.taps + 1] = { machine = machine_of[drop.unit_number].id, rate = rate, group = "i" .. inserter.unit_number }
+        end
+      elseif machine_of[pickup.unit_number] and is_belt_like(drop) then
+        local segment = by_tile[tile_key(drop.position.x, drop.position.y)]
+        if segment then
+          -- It lays the item on the far lane from where it stands.
+          local forward = vector(segment.direction)
+          local left = { forward[2], -forward[1] }
+          local on_left = (inserter.position.x - segment.x) * left[1] + (inserter.position.y - segment.y) * left[2]
+          segment.drops[#segment.drops + 1] = { machine = machine_of[pickup.unit_number].id, rate = rate, lane = on_left > 0.01 and 2 or 1 }
+        end
+      else
+        notes[#notes + 1] = "an inserter at " .. inserter.position.x .. "," .. inserter.position.y .. " between " .. pickup.name .. " and "
+          .. drop.name .. " is not counted"
+      end
+    end
+  end
+
+  -- What a segment's lane gets from behind it: the lane of the belt straight behind, the side-loads on top of that.
+  local function incoming(segment, lane)
+    local result = edge("i" .. segment.id .. "_" .. lane, segment.capacity)
+    local main
+    if segment.feeders[1] then
+      main = edge("p" .. segment.id .. "_" .. lane, segment.capacity)
+      graph:pass(new_id("pass"), { from = out_edge(segment.feeders[1], lane), to = main })
+    end
+    local sides = {}
+    for _, side in ipairs(segment.sides) do
+      if side.lane == lane then
+        local joined = edge("j" .. side.segment.id .. "_to_" .. segment.id, segment.capacity)
+        graph:join(new_id("join"), { a = out_edge(side.segment, 1), b = out_edge(side.segment, 2), to = joined })
+        sides[#sides + 1] = joined
+      end
+    end
+    if main and #sides == 0 then
+      graph:pass(new_id("pass"), { from = main, to = result })
+    elseif main then
+      graph:merge(new_id("merge"), { main = main, side = sides[1], to = result })
+    elseif #sides == 1 then
+      graph:pass(new_id("pass"), { from = sides[1], to = result })
+    elseif #sides == 2 then
+      graph:join(new_id("join"), { a = sides[1], b = sides[2], to = result })
+    else
+      graph:source(new_id("empty"), { out = result, items = {} })
+    end
+    return result
+  end
+
+  -- A lane on which an inserter puts what a machine makes, and from which inserters take for machines.
+  local function with_inserters(segment, lane, from, to)
+    local current = from
+    local steps = {}
+    for _, drop in ipairs(segment.drops) do
+      if drop.lane == lane then
+        steps[#steps + 1] = { "drop", drop }
+      end
+    end
+    for _, tap in ipairs(segment.taps) do
+      steps[#steps + 1] = { "tap", tap }
+    end
+    for index, step in ipairs(steps) do
+      local target = index == #steps and to or edge(new_id("e"), segment.capacity)
+      graph[step[1] == "drop" and "drop" or "tap"](graph, new_id(step[1]),
+        { from = current, to = target, machine = step[2].machine, rate = step[2].rate, group = step[2].group })
+      current = target
+    end
+    if #steps == 0 then
+      graph:pass(new_id("pass"), { from = from, to = to })
+    end
+  end
+
+  local splitter_halves = {}
+  for _, pair in ipairs(splitters) do
+    splitter_halves[pair.first.id], splitter_halves[pair.second.id] = true, true
+  end
+
+  local items_of = function(entity, lane)
+    local settings = supply.read(entity)
+    local side = lane == 1 and "left" or "right"
+    return settings[side], settings.stack[side], settings.rate[side]
+  end
+
+  for _, segment in ipairs(list) do
+    if not splitter_halves[segment.id] then
+      local entity = segment.entity
+      for lane = 1, 2 do
+        local here = incoming(segment, lane)
+        local out = edge(out_edge(segment, lane), segment.capacity)
+        if entity.name == SUPPLY then
+          local chosen, _, rate = items_of(entity, lane)
+          if #chosen == 0 then
+            graph:sink(new_id("drain"), { from = here, drain = true })
+            graph:source(new_id("empty"), { out = out, items = {} })
+          else
+            graph:sink(new_id("blocked"), { from = here, drain = false })
+            local each = (rate > 0 and rate or segment.capacity) / #chosen
+            local items = {}
+            for _, item in ipairs(chosen) do
+              items[item.name] = each
+            end
+            graph:source(new_id("supply"), { out = out, items = items })
+          end
+        else
+          with_inserters(segment, lane, here, out)
+        end
+      end
+    end
+  end
+
+  for _, pair in ipairs(splitters) do
+    local entity = pair.entity
+    local ok_priority, priority = pcall(function()
+      return entity.splitter_output_priority
+    end)
+    local ok_filter, filter = pcall(function()
+      return entity.splitter_filter
+    end)
+    local side = ok_priority and (priority == "left" and 1 or priority == "right" and 2) or nil
+    local filter_item = ok_filter and filter and (type(filter) == "table" and filter.name or filter) or nil
+    if filter_item and not side then
+      notes[#notes + 1] = "the filter of a splitter at " .. entity.position.x .. "," .. entity.position.y .. " has no side, so it is ignored"
+    end
+    local ok_input, input_priority = pcall(function()
+      return entity.splitter_input_priority
+    end)
+    if ok_input and input_priority and input_priority ~= "none" then
+      notes[#notes + 1] = "the input priority of a splitter at " .. entity.position.x .. "," .. entity.position.y .. " is not counted"
+    end
+    for lane = 1, 2 do
+      local a, b = incoming(pair.first, lane), incoming(pair.second, lane)
+      local both = edge("b" .. pair.first.id .. "_" .. lane, pair.first.capacity * 2)
+      graph:join(new_id("join"), { a = a, b = b, to = both })
+      local spec = { from = both, to = { edge(out_edge(pair.first, lane), pair.first.capacity), edge(out_edge(pair.second, lane), pair.first.capacity) } }
+      if filter_item and side then
+        spec.filter = { item = filter_item, side = side }
+      elseif side then
+        spec.priority = side
+      end
+      graph:splitter(new_id("splitter"), spec)
+    end
+  end
+
+  -- Output lanes that nobody reads are the ends of belts: a dead end.
+  local ends = {}
+  for _, segment in ipairs(list) do
+    if not read[segment.id] then
+      ends[#ends + 1] = segment
+      for lane = 1, 2 do
+        graph:sink(new_id("end"), { from = out_edge(segment, lane), drain = false })
+      end
+    end
+  end
+  return { graph = graph, list = list, ends = ends, machines = machine_of, notes = notes, out_edge = out_edge }
+end
+
+local function rounded(vector_of_items)
+  local result = {}
+  for item, rate in pairs(vector_of_items or {}) do
+    if rate > 0.005 then
+      result[item] = math.floor(rate * 100 + 0.5) / 100
+    end
+  end
+  return result
+end
+
+-- Solves the area and reads the answer back: for every belt tile what arrives on each lane (`flow`) and what could at most (`up_to`),
+-- for every machine its crafts and what holds it back, and the notes of what was not counted.
+-- Returns { tiles = { ["x,y"] = { left = { flow, up_to }, right = ... } }, ends = { "x,y"... }, machines = {...}, notes = {...} } or { error = text }.
+function flow_graph.solve(surface, area)
+  local built = flow_graph.build(surface, area)
+  local ok, solution = pcall(flow.solve, built.graph)
+  if not ok then
+    return { error = tostring(solution), notes = built.notes }
+  end
+  local tiles = {}
+  for _, segment in ipairs(built.list) do
+    local entry = {}
+    for lane, name in ipairs({ "left", "right" }) do
+      local lane_result = solution.lanes[built.out_edge(segment, lane)]
+      entry[name] = lane_result and { flow = rounded(lane_result.flow), up_to = rounded(lane_result.up_to) } or { flow = {}, up_to = {} }
+    end
+    tiles[tile_key(segment.x, segment.y)] = entry
+  end
+  local ends = {}
+  for _, segment in ipairs(built.ends) do
+    ends[#ends + 1] = tile_key(segment.x, segment.y)
+  end
+  local machines = {}
+  for _, machine in pairs(built.machines) do
+    local result = solution.machines[machine.id]
+    machines[#machines + 1] = { name = machine.entity.name, recipe = machine.recipe, x = machine.entity.position.x, y = machine.entity.position.y,
+      crafts = result and math.floor(result.crafts * 1000 + 0.5) / 1000 or 0, max = result and math.floor(result.max * 1000 + 0.5) / 1000 or 0,
+      limited_by = result and result.limited_by or nil }
+  end
+  for _, note in ipairs(solution.notes or {}) do
+    built.notes[#built.notes + 1] = note
+  end
+  return { tiles = tiles, ends = ends, machines = machines, notes = built.notes }
+end
+
+return flow_graph

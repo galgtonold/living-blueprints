@@ -58,6 +58,11 @@ function Graph:tap(id, spec) return add_node(self, "tap", id, spec) end
 function Graph:drop(id, spec) return add_node(self, "drop", id, spec) end
 function Graph:splitter(id, spec) return add_node(self, "splitter", id, spec) end
 function Graph:merge(id, spec) return add_node(self, "merge", id, spec) end
+-- A lane that goes on as it is (the end of one belt tile into the next).
+function Graph:pass(id, spec) return add_node(self, "pass", id, spec) end
+-- Two lanes that meet with no one first: each gets half of the room, and what one cannot use goes to the other (two lanes of a side-loading
+-- belt, or the two inputs of a splitter).
+function Graph:join(id, spec) return add_node(self, "join", id, spec) end
 
 -- A machine: inputs and outputs are item -> count a craft; `time` is the recipe's seconds; `speed` the crafting speed it has with its
 -- modules and beacons; `productivity` the extra products (0.1 is 10%).
@@ -84,6 +89,8 @@ local function node_edges(node)
     return { spec.from }, { spec.to[1], spec.to[2] }
   elseif node.kind == "merge" then
     return { spec.main, spec.side }, { spec.to }
+  elseif node.kind == "join" then
+    return { spec.a, spec.b }, { spec.to }
   end
   return { spec.from }, { spec.to }
 end
@@ -248,11 +255,19 @@ local function accepts(graph, order, crafts)
       for item in pairs(items) do
         into[item] = unlimited(out, item) + (wants[item] or 0)
       end
-    elseif node.kind == "drop" then
+    elseif node.kind == "drop" or node.kind == "pass" then
       local out = limits_of(spec.to)
       local into = limits_of(spec.from)
       for item in pairs(items) do
         into[item] = unlimited(out, item)
+      end
+    elseif node.kind == "join" then
+      local out = limits_of(spec.to)
+      for _, edge in ipairs({ spec.a, spec.b }) do
+        local into = limits_of(edge)
+        for item in pairs(items) do
+          into[item] = unlimited(out, item)
+        end
       end
     elseif node.kind == "splitter" then
       local first, second = limits_of(spec.to[1]), limits_of(spec.to[2])
@@ -325,7 +340,7 @@ end
 local function forward(graph, order, crafts, accept, potential)
   local lanes = {}
   local taken, placed, notes = {}, {}, {}
-  local remaining, pool = {}, {}
+  local remaining, pool, budget = {}, {}, {}
   for id, machine in pairs(graph.machines) do
     remaining[id], pool[id] = {}, {}
     for item, count in pairs(machine.inputs) do
@@ -354,10 +369,30 @@ local function forward(graph, order, crafts, accept, potential)
       end
       local fraction = fraction_through(vector, limits_of(spec.out), capacity_of(spec.out))
       lanes[spec.out] = scaled(vector, fraction)
+    elseif node.kind == "pass" then
+      local arriving = lanes[spec.from] or {}
+      lanes[spec.to] = scaled(arriving, fraction_through(arriving, limits_of(spec.to), capacity_of(spec.to)))
+    elseif node.kind == "join" then
+      local a, b = lanes[spec.a] or {}, lanes[spec.b] or {}
+      local capacity = capacity_of(spec.to)
+      local sum_a, sum_b = total(a), total(b)
+      local share_a, share_b = math.min(sum_a, capacity / 2), math.min(sum_b, capacity / 2)
+      if sum_a < capacity / 2 then
+        share_b = math.min(sum_b, capacity - sum_a)
+      elseif sum_b < capacity / 2 then
+        share_a = math.min(sum_a, capacity - sum_b)
+      end
+      local out = plus(scaled(a, sum_a > EPSILON and share_a / sum_a or 0), scaled(b, sum_b > EPSILON and share_b / sum_b or 0))
+      lanes[spec.to] = scaled(out, fraction_through(out, limits_of(spec.to), capacity))
     elseif node.kind == "tap" then
       local arriving = lanes[spec.from] or {}
       local machine = graph.machines[spec.machine]
-      local wants = tap_wants(machine, crafts[spec.machine], spec.rate)
+      -- Taps of one inserter (it takes from both lanes of a belt) share its rate: a group.
+      local group = spec.group
+      if group and budget[group] == nil then
+        budget[group] = spec.rate or INF
+      end
+      local wants = tap_wants(machine, crafts[spec.machine], group and budget[group] or spec.rate)
       local take = {}
       for item, want in pairs(wants) do
         local amount = math.min(arriving[item] or 0, want, remaining[spec.machine][item] or 0)
@@ -365,6 +400,9 @@ local function forward(graph, order, crafts, accept, potential)
           take[item] = amount
           remaining[spec.machine][item] = remaining[spec.machine][item] - amount
           taken[spec.machine][item] = (taken[spec.machine][item] or 0) + amount
+          if group then
+            budget[group] = budget[group] - amount
+          end
         end
       end
       lanes[spec.to] = minus(arriving, take)

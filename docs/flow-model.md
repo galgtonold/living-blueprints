@@ -54,6 +54,16 @@ from the belt speeds), mixed lanes merging on a full lane (here the main lane we
 
 Loops of belts, mixed lanes that clog on an item nobody takes, inserter timing (a fixed rate stands in), curves, power (assumed full), circuit logic, trains, robots, and fluids.
 
+## The adapter
+
+`runtime/flow_graph.lua` reads an area of a surface into the graph (`flow_graph.build`) and gives the answer back by tile (`flow_graph.solve`:
+`tiles["x,y"] = {left, right}` with `flow` and `up_to`, the `ends` of belts that nothing reads, the `machines` with crafts and what holds them
+back, and `notes` for what was not counted). Belts, curves, side-loads (both lanes of the side belt land on the near lane), undergrounds,
+splitters (priority, filter, two inputs), the mod's supplies and drains, inserters between belt and machine (a fixed rate by kind, stack
+bonus included, both lanes of a belt sharing it; a drop goes on the far lane) and machines (speed and productivity as the game reports
+them, so modules and beacons count) are understood. `tools/flow_test.py` builds layouts and checks the answers; the rates of real inserters are
+still an estimate.
+
 ## Next
 
-The adapter (`runtime/flow_graph.lua`) that reads the built entities of the editing area into this graph, and the display at the ends of belts ("arriving", with "up to" beside it).
+The display at the ends of belts ("arriving", with "up to" beside it), then the rest of the checks above.

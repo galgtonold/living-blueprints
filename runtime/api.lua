@@ -11,6 +11,7 @@ local production = require("runtime.production")
 local dependencies = require("runtime.dependencies")
 local wire = require("runtime.wire")
 local supply = require("runtime.supply")
+local flow_graph = require("runtime.flow_graph")
 local exchange = require("runtime.exchange")
 local adopt = require("runtime.adopt")
 local world = require("runtime.world")
@@ -1432,6 +1433,11 @@ end
 function api.supply_removed(x, y, reset)
   local entity = game.surfaces.nauvis.find_entities_filtered({ name = "lb-supply", position = { x, y }, radius = 0.5 })[1]
   return json(entity and supply.removed(entity, reset) or { left = {}, right = {} })
+end
+
+-- The item flow of the nauvis area between two corners (see runtime/flow_graph.lua).
+function api.flow_report(x1, y1, x2, y2)
+  return json(flow_graph.solve(game.surfaces.nauvis, { { x1, y1 }, { x2, y2 } }))
 end
 
 -- A fluid supply: an infinity pipe at a spot set to a fluid at a rate, and the units of fluid it holds or has put out so far.
