@@ -13,6 +13,15 @@ Not reachable from a script, so not captured here: the pause menu, options, mod 
 questions, the pop-up that picks a signal or item, and the blueprint window's parameters panel. They need real mouse input
 (see the end of [comparison.md](comparison.md)).
 
+## The game's own inspector
+
+Ctrl+F5 ("Toggle GUI debug") draws a red rectangle around every element of every window, so the nesting and the sizes can be read off a
+picture ([plain](shots/vanilla-debug/blueprint-plain.jpg), [with the inspector](shots/vanilla-debug/blueprint-gui-debug.jpg), the blueprint
+window). Ctrl+F6 is "Toggle GUI style view". These are engine inputs with no Lua call behind them, but a key posted to the test client's
+own window switches them on without touching the desktop's keyboard (`python tools/ui/probe_debug.py`). The rectangles come out; the names and
+styles that the inspector shows on hover did not appear when the mouse was moved the same way (a posted mouse move is not enough for the
+game's tooltip), so names still come from the style catalog and from matching sizes.
+
 ## Anatomy of a window
 
 All of it is the same recipe. The numbers are from the style file (generic `padding` replaces the sides inherited from the parent).
