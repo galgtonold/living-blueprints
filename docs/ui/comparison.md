@@ -64,6 +64,17 @@ many windows), large (a new structure).
 Not suggested: replacing our title bar by the game's `caption` frame (the game's windows that can be moved have a title row like ours), or
 changing the picker, the tabs or the footer buttons, which already match.
 
+## What our parameter windows could borrow, now that those windows are captured
+
+The parameter editor does three things the game already has a window for.
+
+| In the mod | The game's version | Concretely |
+|---|---|---|
+| A design inside is placed only under a condition ("Placed: when ..."), a part only under a condition | The circuit condition row and the combinator's condition list | One row: **parameter slot/name, comparator, value**, with the joiner as an AND / OR toggle button; "+ Add condition" as a flat full-width button. Today it is a drop-down listing every possible condition |
+| A list of parameters, each with kind, default, uses, Edit and delete | Constant-combinator sections and the train schedule's stations | A block per parameter: enable checkbox (is it in use), the name with a pen, the kind as a small icon, a red delete tool button; the defaults and bindings inside the block (as wait conditions sit inside a station); "Add parameter" as one flat full-width button under the list |
+| The values that a design inside takes from the parent | The condition panel anchored to the entity window | Show the passed values as rows in a panel next to the window of the design (a `relative` panel) instead of a detail page one level down |
+| The binding tool and its "Used by N parts" | The inserter's "Enable if" with its wire toggles | A small header strip per section with toggles at the right (which colour wires, here which kinds of parts) |
+
 ## What I could not capture without real input
 
 The comparison would be stronger with: the **blueprint window with its parameters panel** open (the game's own answer to what our

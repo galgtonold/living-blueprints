@@ -85,6 +85,20 @@ Mod panels that belong to a game window use `player.gui.relative` with an `ancho
 names), as this mod does for the infinity chest. Mod buttons that belong in the top left go through `core/lualib/mod-gui.lua`
 (`slot_window_frame` > `mod_gui_inside_deep_frame` > `mod_gui_button`, 40 x 40).
 
+## The windows closest to what the mod does
+
+Filled with sensible content (`python tools/ui/shot_circuits_trains.py`), each plain and with the inspector. They matter because they are the
+game's own answer to the same problems as ours: conditions, ordered lists of things with settings, and panels that extend a window.
+
+| Window | Pictures | What to take from it |
+|---|---|---|
+| Circuit condition (inserter) | [plain](shots/vanilla/circuit-condition-inserter.jpg), [inspector](shots/vanilla/circuit-condition-inserter-inspector.jpg) | A **panel anchored to the right of the entity window** ("Circuit connection"), made of titled sections ("Input", "Output"), each with a header strip (title at the left; wire toggles R / G at the right). A condition is one row: a checkbox ("Enable if"), then **signal slot, a narrow comparator drop-down, a value or a second signal slot**. Further options are plain checkboxes under it ("Set filters", "Set hand size"), with their own signal slot when needed. Greyed rows stay visible while off |
+| Circuit condition (lamp) | [plain](shots/vanilla/circuit-condition-lamp.jpg) | The same panel, with the condition comparing two signals; the status line says "Disabled by control behavior" in the entity window: the *reason* for a state is named where the state is shown |
+| Decider and arithmetic combinator | [decider](shots/vanilla/decider-filled.jpg), [inspector](shots/vanilla/decider-filled-inspector.jpg), [arithmetic](shots/vanilla/arithmetic-filled.jpg) | Two columns, Conditions and Outputs. Several conditions are stacked rows; the joiner between rows is a small **AND / OR toggle button**, not a drop-down. "+ Add condition" and "+ Add output" are flat full-width buttons under the rows. Input and output signals listed below in slot grids |
+| Constant combinator | [filled](shots/vanilla/constant-combinator-filled.jpg) | A list of **sections**: each a row with an enable checkbox, a name field with a pen, a red delete tool button, then a slot row; "Add section" is a flat full-width button under the list |
+| Train schedule | [schedule](shots/vanilla/train-schedule.jpg), [inspector](shots/vanilla/train-schedule-inspector.jpg) | A list of **stations**, each a block: an enable checkbox, the name, then its **wait conditions as rows** with the same AND / OR joiner button and a "+ Add wait condition" flat button *inside the block*; below the list "+ Add station" and "+ Add interrupt" as full-width flat buttons. Tabs ("Schedule", "Fuel") over the list |
+| Train overview | [list](shots/vanilla/trains-list.jpg) | Tabs (Trains / Stations / Groups); a list at the left, a card for the selected item (a small map picture and its status) at the right |
+
 ## The windows, as the game shows them
 
 Half-size pictures from the real client (`shots/vanilla/<name>.jpg`; full size in `.itest/ui/raw`, not kept). What is visible in each:
