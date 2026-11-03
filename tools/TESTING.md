@@ -149,3 +149,11 @@ copied once into `client-data-t` (it stays on this machine).
 
 `python tools/perf_params.py` imports `tools/data/formula_example.txt` (a design with repeated sub designs and formulas), places it and
 times changes of its parameters in its own test instance. Use it to see whether `sync.instance` (matching, planning) got slower.
+
+## Pictures of a window without any input
+
+`python tools/shot_params.py` opens the parameters windows through the test interface in the test instance's windowed client and
+the probe mod saves pictures with the interface shown (`screenshots/params-*.png`). No mouse or keyboard is used, so it cannot
+interfere with what you are doing; prefer it to the sandbox whenever only the look of a window is in question. The sandbox is for
+real input only (see above): its window on your desktop receives your own keys and mouse while it has focus, and the game inside
+reacts to them, so leave it alone while a sandbox run is going.

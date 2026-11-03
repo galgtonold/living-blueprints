@@ -26,7 +26,7 @@ def main() -> int:
         designs = {d["name"]: d for d in game.call("designs_overview")}
         parent = designs["Design 1"]
         by_name = {p["name"]: p["id"] for p in parent["params"]}
-        placed = game.call("track", parent["id"], 540.5, 4.5, 0)["instance"]
+        placed = game.call("track", parent["id"], 540.0, 4.0, 0)["instance"]
         game.wait_ticks(120)
         for name, values in (("count", [2, 4, 8, 16, 4, 1]), ("copper_number", [2, 3, 1]), ("circuit_count", [3, 6, 1])):
             for value in values:
