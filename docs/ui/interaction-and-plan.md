@@ -29,7 +29,7 @@ Read from `runtime/gui_shared.lua` (`open_window`), `gui_session.lua` (`restore_
 - **A window stack of our own.** `open_window` pushes the previous window, sets `player.opened`, and `restore_under` hands Escape back to the one below. This is the
   game's pop-up-over-parent idea, done by hand. It also needs a "switching" flag and a one-tick "pending escape" for the editing panel, because the panel is a `screen`
   frame locked at the corner and the game closes it whenever another game window opens.
-- **The editing panel is a window that must never close**, and the game closes windows. Hence the special cases in `on_gui_closed` for the banner and the picker
+- **The editing panel is the HUD of the simulation world, a window that must never close**, and the game closes windows. Hence the special cases in `on_gui_closed` for the banner and the picker
   (hidden, not destroyed; the banner re-opened on the next tick). That is a lot of code for one concept.
 - **The hand is used by our tools, and we manage it.** On entering the editing area the held item is saved and restored on leaving
   (`lab_open.lua`, `lab_session.lua`); the picker clears the cursor and puts the chosen item in; the selection tool and the binding tool replace the hand, and
@@ -42,7 +42,7 @@ Read from `runtime/gui_shared.lua` (`open_window`), `gui_session.lua` (`restore_
 
 ## What to change
 
-Each item names the habit it follows. Order is by value for effort; items 1 to 6 are mostly mechanical, 7 to 12 change how things behave, 13 to 15 are structural.
+Each item names the habit it follows. Order is by value for effort; items 1 to 6 are mostly mechanical, 7 to 12 change how things behave, 13 and 14 are structural (15 was dropped).
 
 **Looks and structure** (from comparison.md)
 
@@ -69,7 +69,11 @@ Each item names the habit it follows. Order is by value for effort; items 1 to 6
 
 13. **Reshape the parameters editor after the game's two windows.** Rows as the parametrisation window has them (`Name:` field, `Value:` slot, a checkbox, a kind drop-down, one line), conditions as the circuit-condition rows (signal slot, narrow comparator, value) with AND / OR joiners and a flat "+ Add condition" button, a design inside as a train-schedule station block with its conditions inside it, "Add parameter" as one flat full-width button, and the warning rows between rows. The detail pages go away for anything that fits on a line; what does not (formulas, allowed buildings) is an expandable part of the row.
 14. **Anchor to the game's windows where the thing is the same.** A `relative` panel on the blueprint window for a blueprint that is a design (name, folder, parameters, Edit), so the editing entry point is where players already are.
-15. **Make the editing panel a proper game-style window.** Draggable by its title, with the closing rule of any window, and its three sections (name strip, parts, parameters) as the game's item windows have them; the special-case code for "never closes" goes with it. Needs a decision on whether the panel may leave the screen's corner.
+15. ~~Make the editing panel a proper game-style window.~~ **Decided against.** The editing area is a separate surface, a simulation world with its own rules
+    (unlimited items, test parts, no bots), and the panel is that world's HUD, not one of the game's windows. Keeping it a locked, always-present panel
+    makes the line between the game and the simulation clear, and a window cannot hold a second running surface anyway. The special cases in
+    `on_gui_closed` for it stay, but they are fenced in one place and named for what they are (the HUD of the editing area), and the panel's *content* still
+    follows items 1 to 3 and 12.
 
 **Friendliness, across all of it**
 
