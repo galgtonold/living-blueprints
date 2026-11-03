@@ -35,7 +35,7 @@ function gui.build_exchange(player, single_id)
   local row = inner.add({ type = "flow", direction = "horizontal" })
   row.add({ type = "button", name = "lb-give-book", caption = { "lb.give-book" }, tooltip = { "lb.give-book-tip" },
     tags = { single = single_id } })
-  inner.add({ type = "label", caption = { "lb.import-title" }, style = "caption_label" }).style.top_margin = 10
+  inner.add({ type = "label", caption = { "lb.import-title" }, style = "caption_label" }).style.top_margin = 8
   local box = inner.add({ type = "text-box", name = "lb-import-text", word_wrap = true })
   box.style.minimal_width = 500
   box.style.horizontally_stretchable = true
@@ -55,7 +55,7 @@ local function tree_rows(parent, node, depth)
   row.style.vertical_align = "center"
   row.style.horizontal_spacing = 4
   if depth > 0 then
-    row.add({ type = "label", caption = "└" }).style.font_color = { r = 0.6, g = 0.6, b = 0.6 }
+    row.add({ type = "label", caption = "└" }).style.font_color = shared.TONE.muted
   end
   row.add({ type = "sprite", sprite = design_sprite(definition) })
   row.add({ type = "label", caption = short(node.name, 30), tooltip = node.name })
@@ -86,7 +86,7 @@ function gui.build_tree(player, definition_id)
 
   local function heading(key)
     local label = scroll.add({ type = "label", caption = { key }, style = "caption_label" })
-    label.style.top_margin = 6
+    label.style.top_margin = 8
   end
   heading("lb.tree-contains")
   if #data.contains.children == 0 then
@@ -123,9 +123,9 @@ function gui.build_tree(player, definition_id)
       local text = #names > 0 and table.concat(names, ", ") or nil
       local label = row.add({ type = "label", caption = text and { "", { group[3] }, " ", text } or { group[4] } })
       if not text then
-        label.style.font_color = { r = 1, g = 0.7, b = 0.3 }
+        label.style.font_color = shared.TONE.warn
       else
-        label.style.font_color = { r = 0.75, g = 0.75, b = 0.75 }
+        label.style.font_color = shared.TONE.muted
       end
     end
   end
@@ -224,8 +224,8 @@ function gui.build_folder_picker(player, target, path)
   for _, child in ipairs(children) do
     local row = scroll.add({ type = "flow", direction = "horizontal" })
     row.style.vertical_align = "center"
-    row.style.horizontal_spacing = 6
-    row.style.left_margin = 6
+    row.style.horizontal_spacing = 8
+    row.style.left_margin = 8
     local book = row.add({ type = "sprite", sprite = "item/blueprint-book" })
     book.style.size = 24
     book.style.stretch_image_to_widget_size = true

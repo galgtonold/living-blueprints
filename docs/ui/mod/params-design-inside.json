@@ -109,8 +109,8 @@
         "style": "table",
         "column_count": 2,
         "props": {
-         "horizontal_spacing": 14,
-         "vertical_spacing": 10
+         "horizontal_spacing": 12,
+         "vertical_spacing": 8
         },
         "children": [
          {
@@ -258,8 +258,8 @@
         "style": "table",
         "column_count": 2,
         "props": {
-         "horizontal_spacing": 14,
-         "vertical_spacing": 10
+         "horizontal_spacing": 12,
+         "vertical_spacing": 8
         },
         "children": [
          {
@@ -343,7 +343,7 @@
    }
   ],
   "location": {
-   "y": 319,
+   "y": 374,
    "x": 803
   }
  }

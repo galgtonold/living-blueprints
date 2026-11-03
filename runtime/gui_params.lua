@@ -9,6 +9,11 @@ local gui, open_window, destroy, find_named, title_bar = shared.gui, shared.open
 local dialog_content, dialog_footer, tool_button, muted = shared.dialog_content, shared.dialog_footer, shared.tool_button, shared.muted
 local lab, library, instances = shared.lab, shared.library, shared.instances
 
+-- One icon for each kind of parameter (the buttons that add one).
+local KIND_SPRITES = { recipe = "item/iron-gear-wheel", item = "item/iron-plate", fluid = "fluid/water", entity = "item/assembling-machine-1",
+  quality = "item/speed-module", number = "virtual-signal/signal-1", boolean = "virtual-signal/signal-check", choice = "virtual-signal/signal-info",
+  design = "item/blueprint" }
+
 local EDITOR = "lb-params"
 local VALUES = "lb-pp"
 local TYPES = params.TYPES
@@ -370,17 +375,19 @@ local function overview(scroll, player, list)
       overview_link(scroll, player, entry)
     end
   end
-  -- Adding a parameter: one button for each kind, which makes it and shows it.
-  local heading = scroll.add({ type = "label", caption = { "lb.pm-new" }, style = "caption_label" })
-  heading.style.top_margin = 12
-  local kinds = scroll.add({ type = "table", column_count = 3 })
-  kinds.style.horizontal_spacing = 4
-  kinds.style.vertical_spacing = 4
-  for _, kind in ipairs(TYPES) do
-    local button = kinds.add({ type = "button", name = "lb-pm-add-" .. kind, caption = { "lb.ptype-" .. kind },
-      tooltip = { "lb.pm-add-" .. kind } })
-    button.style.minimal_width = 140
-    button.style.horizontally_stretchable = true
+  -- Adding a parameter, as the game adds a row ("Add section", "+ Add condition"): one flat button the width of the list; it shows the
+  -- kinds as icons (the name and what it is for in the tooltip), and one of them makes the parameter and shows it.
+  local add = scroll.add({ type = "button", name = "lb-pm-add-open", caption = { "lb.pm-add-open" }, tooltip = { "lb.pm-add-open-tip" } })
+  add.style.horizontally_stretchable = true
+  add.style.top_margin = 12
+  if ui_state(player).adding then
+    local kinds = scroll.add({ type = "flow", direction = "horizontal", style = "packed_horizontal_flow" })
+    kinds.style.top_margin = 4
+    for _, kind in ipairs(TYPES) do
+      local button = kinds.add({ type = "sprite-button", name = "lb-pm-add-" .. kind, sprite = KIND_SPRITES[kind], style = "slot_button",
+        tooltip = { "", { "lb.ptype-" .. kind }, "\n", { "lb.pm-add-" .. kind } } })
+      button.style.horizontally_stretchable = false
+    end
   end
 end
 
@@ -394,8 +401,8 @@ end
 
 local function field_grid(parent)
   local grid = parent.add({ type = "table", column_count = 2 })
-  grid.style.horizontal_spacing = 14
-  grid.style.vertical_spacing = 10
+  grid.style.horizontal_spacing = 12
+  grid.style.vertical_spacing = 8
   return grid
 end
 
@@ -431,7 +438,7 @@ local function allowed_cell(cell, param)
   if #options > 0 then
     row.add({ type = "button", name = "lb-pm-allowed-clear", caption = { "lb.pm-allowed-clear" }, tags = { param = param.id } })
   end
-  muted(cell.add({ type = "label", caption = #options > 0 and { "lb.pm-allowed-some" } or { "lb.pm-allowed-all", #candidates } }))
+  shared.info_icon(row, #options > 0 and { "lb.pm-allowed-some" } or { "lb.pm-allowed-all", #candidates })
 end
 
 -- Which parts follow a parameter, and how to change that.
@@ -463,7 +470,8 @@ local function bound_cell(cell, player, param)
   if sets + whens > 0 then
     row.add({ type = "button", name = "lb-pm-release", caption = { "lb.pm-release" }, tooltip = { "lb.pm-release-tip" }, tags = tags })
   end
-  muted(cell.add({ type = "label", caption = { "lb.pm-bind-hint" } })).style.single_line = false
+  -- (What the frames mean sits behind the info mark, as the game puts the why of a term.)
+  shared.info_icon(row, { "lb.pm-bind-hint" })
 end
 
 local function param_detail(scroll, player, param, list)
@@ -479,7 +487,7 @@ local function param_detail(scroll, player, param, list)
   local note = lab.session_ui(player).name_notes
   local taken = name_cell.add({ type = "label", name = "lb-pm-name-state",
     caption = note and note[param.id] and { "lb.pm-name-changed", note[param.id], param.name } or "" })
-  taken.style.font_color = { r = 1, g = 0.5, b = 0.3 }
+  taken.style.font_color = shared.TONE.error
   taken.style.single_line = false
   taken.style.maximal_width = 330
   local dropdown = row_in(field(grid, { "lb.pm-f-type" })).add({ type = "drop-down", name = "lb-pm-type", items = type_items(),
@@ -496,7 +504,7 @@ local function param_detail(scroll, player, param, list)
     local cell = field(grid, { "lb.pm-formula" }, { "lb.pm-formula-tip" })
     local formula = cell.add({ type = "textfield", name = "lb-pm-formula", text = param.formula or "", tags = tags, tooltip = { "lb.pm-formula-tip" } })
     formula.style.width = 300
-    cell.add({ type = "label", name = "lb-pm-formula-state" }).style.font_color = { r = 1, g = 0.5, b = 0.3 }
+    cell.add({ type = "label", name = "lb-pm-formula-state" }).style.font_color = shared.TONE.error
   elseif param.type == "choice" then
     local options = row_in(field(grid, { "lb.pm-f-options" })).add({ type = "textfield", name = "lb-pm-options",
       text = table.concat(param.options or {}, ", "), tags = tags, tooltip = { "lb.pm-options-tip" } })
@@ -538,7 +546,7 @@ local function values_passed(scroll, player, fields, child, list)
       local taken = params.coerce(child_param, value, definitions)
       if taken ~= value then
         local problem = cell.add({ type = "label", name = "lb-pm-mismatch", caption = { "lb.pm-mismatch", shared.value_text(value), shared.value_text(taken) } })
-        problem.style.font_color = { r = 1, g = 0.5, b = 0.3 }
+        problem.style.font_color = shared.TONE.error
         problem.style.single_line = false
         problem.style.maximal_width = 380
       end
@@ -590,7 +598,7 @@ local function link_detail(scroll, player, entry, list)
     dropdown.style.width = 90
     row.add({ type = "button", name = "lb-pm-repeat", caption = { "lb.pm-repeat-make" }, tooltip = { "lb.pm-repeat-tip" },
       tags = { link = tags.link, pending = tags.pending } })
-    muted(cell.add({ type = "label", caption = { "lb.pm-count-after" } })).style.single_line = false
+    shared.info_icon(row, { "lb.pm-count-after" })
   end
   -- Present only under a condition.
   local entries = condition_entries(list)
@@ -725,6 +733,37 @@ function gui.show_params_detail(player, detail)
   gui.refresh_params_editor(player)
 end
 
+-- While the binding tool is in the hand the parameters window is out of the way, and this small strip says what is being bound, how many
+-- parts follow it so far, and how to finish: the way back is written on the screen, not a trigger to guess.
+local STRIP = "lb-bind-strip"
+
+function gui.show_bind_strip(player, param)
+  destroy(player, STRIP)
+  local frame = player.gui.screen.add({ type = "frame", name = STRIP, direction = "vertical" })
+  frame.auto_center = false
+  local width = math.floor(player.display_resolution.width / (player.display_scale or 1))
+  frame.location = { x = math.max(0, math.floor(width / 2) - 300), y = 56 }
+  local row = frame.add({ type = "flow", direction = "horizontal", style = "player_input_horizontal_flow" })
+  row.style.vertical_align = "center"
+  row.add({ type = "label", caption = { "lb.pm-bind-strip", param.name }, style = "caption_label" })
+  muted(row.add({ type = "label", name = "lb-pm-bind-count" }))
+  local filler = row.add({ type = "empty-widget" })
+  filler.style.horizontally_stretchable = true
+  row.add({ type = "button", name = "lb-pm-bind-done", caption = { "lb.pm-bind-done" }, tooltip = { "lb.pm-bind-done-tip" },
+    style = "confirm_button" })
+  gui.update_bind_strip(player)
+end
+
+function gui.update_bind_strip(player)
+  local frame = player.gui.screen[STRIP]
+  local armed = lab.armed_binding(player)
+  local label = frame and find_named(frame, "lb-pm-bind-count")[1]
+  if label and armed then
+    local sets, whens = lab.param_uses(player, armed.param)
+    label.caption = { "lb.pm-bind-count", sets + whens }
+  end
+end
+
 -- The player put the binding tool away: the window comes back at the parameter they were binding.
 function gui.check_binding_ended(player)
   local armed = lab.armed_binding(player)
@@ -736,6 +775,7 @@ function gui.check_binding_ended(player)
     return
   end
   storage.lb.binding[player.index] = nil
+  destroy(player, STRIP)
   if lab.open_for(player) then
     lab.session_ui(player).detail = { kind = "param", id = armed.param }
     gui.open_params_editor(player)
@@ -817,7 +857,7 @@ local function show_status(frame, instance)
         shared.value_text(item.value), child and child.name or "?", item.child_param, shared.value_text(item.taken) } })
       line.style.single_line = false
       line.style.maximal_width = 400
-      line.style.font_color = { r = 1, g = 0.5, b = 0.3 }
+      line.style.font_color = shared.TONE.error
     end
   end
 end
@@ -887,7 +927,7 @@ function gui.open_instance_params(player, instance_id)
   local inner = dialog_content(frame)
   inner.style.minimal_width = 440
   local body = inner.add({ type = "flow", name = "lb-pp-body", direction = "vertical" })
-  body.style.vertical_spacing = 6
+  body.style.vertical_spacing = 8
   -- What is chosen here is seen on this placement first; this button then gives every other placement of the design the same.
   local everywhere = inner.add({ type = "button", name = "lb-pp-all", caption = { "lb.pp-all" }, tooltip = { "lb.pp-all-tip" } })
   everywhere.style.top_margin = 8
@@ -1279,8 +1319,13 @@ function gui.params_click(player, element)
     gui.restore_under(player)
     return
   end
-  if name:sub(1, 10) == "lb-pm-add-" then
+  if name == "lb-pm-add-open" then
+    local state = ui_state(player)
+    state.adding = not state.adding
+    gui.refresh_params_editor(player)
+  elseif name:sub(1, 10) == "lb-pm-add-" then
     local kind = name:sub(11)
+    ui_state(player).adding = nil
     local param = lab.add_param(player, kind, kind)
     -- A new parameter is set up at once.
     lab.session_ui(player).detail = param and { kind = "param", id = param.id } or nil
@@ -1355,6 +1400,12 @@ function gui.params_click(player, element)
       end
     end
     gui.refresh_params_editor(player)
+  elseif name == "lb-pm-bind-done" then
+    -- Putting the tool away is what ends binding (check_binding_ended brings the window back).
+    player.clear_cursor()
+    if lab.armed_binding(player) then
+      gui.check_binding_ended(player)
+    end
   elseif name == "lb-pm-release" then
     lab.release_param(player, tags.param)
     gui.refresh_params_editor(player)
@@ -1376,7 +1427,7 @@ function gui.params_click(player, element)
     end
     storage.lb.top[player.index] = nil
     gui.restore_under(player)
-    player.print({ "", { "lb.prefix" }, " ", { "lb.pm-bind-armed", param.name } })
+    gui.show_bind_strip(player, param)
   elseif name == "lb-pp-reset" then
     local instance_id = instance_of_values_window(player)
     if instance_id then

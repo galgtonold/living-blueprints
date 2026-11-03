@@ -1,0 +1,65 @@
+{
+ "lb-design-panel": {
+  "type": "frame",
+  "name": "lb-design-panel",
+  "style": "frame",
+  "direction": "vertical",
+  "caption": [
+   "lb.design-panel-title"
+  ],
+  "children": [
+   {
+    "type": "frame",
+    "style": "inside_shallow_frame_with_padding",
+    "direction": "vertical",
+    "children": [
+     {
+      "type": "flow",
+      "style": "two_module_spacing_vertical_flow",
+      "direction": "vertical",
+      "children": [
+       {
+        "type": "label",
+        "style": "caption_label",
+        "caption": "Gear cell"
+       },
+       {
+        "type": "label",
+        "style": "label",
+        "caption": [
+         "lb.design-panel-placed",
+         "1"
+        ],
+        "props": {
+         "font_color": {
+          "r": 0.5,
+          "g": 0.5,
+          "b": 0.5,
+          "a": 1
+         }
+        }
+       },
+       {
+        "type": "button",
+        "name": "lb-open-def",
+        "style": "button",
+        "caption": [
+         "lb.edit-design"
+        ],
+        "tooltip": [
+         "lb.design-panel-edit-tip"
+        ],
+        "props": {
+         "horizontally_stretchable": true
+        },
+        "tags": [
+         "definition"
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  ]
+ }
+}

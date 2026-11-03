@@ -64,7 +64,7 @@ local function small_icon(parent, sprite, tooltip)
 end
 
 local function muted(label)
-  label.style.font_color = { r = 0.7, g = 0.7, b = 0.7 }
+  label.style.font_color = shared.TONE.muted
   return label
 end
 
@@ -108,7 +108,7 @@ local function fill_designs(scroll, player)
       local card = list_row(scroll)
       local line = card.add({ type = "flow", direction = "horizontal" })
       line.style.vertical_align = "center"
-      line.style.horizontal_spacing = 6
+      line.style.horizontal_spacing = 8
       local book = line.add({ type = "sprite", sprite = "item/blueprint-book" })
       book.style.size = 24
       book.style.stretch_image_to_widget_size = true
@@ -131,7 +131,7 @@ local function fill_designs(scroll, player)
     local top = card.add({ type = "flow", direction = "horizontal" })
     -- Icon, name and counts on one line, the actions at its right end.
     top.style.vertical_align = "center"
-    top.style.horizontal_spacing = 6
+    top.style.horizontal_spacing = 8
     top.add({ type = "sprite", sprite = design_sprite(definition) })
     local name_label = top.add({ type = "label", caption = short(definition.name), style = "caption_label",
       tooltip = definition.name })
@@ -149,7 +149,7 @@ local function fill_designs(scroll, player)
     if conflicts > 0 then
       small_icon(top, "utility/warning_icon", counted(conflicts, "lb.conflict-one", "lb.conflict-many"))
       local amount = top.add({ type = "label", caption = tostring(conflicts) })
-      amount.style.font_color = { r = 1, g = 0.7, b = 0.1 }
+      amount.style.font_color = shared.TONE.warn
     end
     top.add({ type = "empty-widget" }).style.horizontally_stretchable = true
     top.add({ type = "button", name = "lb-open-def", caption = { "lb.edit-short" },
@@ -201,8 +201,8 @@ local function fill_designs(scroll, player)
       local child = library.read(item.link.definition)
       local row = card.add({ type = "flow", direction = "horizontal" })
       row.style.vertical_align = "center"
-      row.style.horizontal_spacing = 6
-      row.style.left_margin = 20
+      row.style.horizontal_spacing = 8
+      row.style.left_margin = 16
       row.add({ type = "sprite", sprite = design_sprite(child) })
       row.add({ type = "label", caption = short(child and child.name or item.link.definition), tooltip = child and child.name })
       if item.looped and #item.members > 1 then
@@ -222,7 +222,7 @@ local function fill_designs(scroll, player)
         remove.enabled = false
         local question = card.add({ type = "flow", direction = "horizontal" })
         question.style.vertical_align = "center"
-        question.style.top_margin = 6
+        question.style.top_margin = 8
         local text = question.add({ type = "label", caption = { "lb.remove-question",
           short(child and child.name or "", 24), short(definition.name, 24) } })
         text.style.single_line = false
@@ -301,7 +301,7 @@ local function placement_body(card, instance)
     local bulk = card.add({ type = "flow", direction = "horizontal" })
     bulk.style.vertical_align = "center"
     local summary = bulk.add({ type = "label", caption = counted(#instance.conflicts, "lb.conflict-one", "lb.conflict-many") })
-    summary.style.font_color = { r = 1, g = 0.7, b = 0.1 }
+    summary.style.font_color = shared.TONE.warn
     bulk.add({ type = "empty-widget" }).style.horizontally_stretchable = true
     bulk.add({ type = "button", name = "lb-resolve-all-master", caption = { "lb.accept-all" }, tooltip = { "lb.accept-all-tip" },
       tags = { instance = instance.id, choice = "master" } })
@@ -328,7 +328,7 @@ local function placement_state(row, instance)
     small_icon(row, "utility/warning_icon")
     if #instance.conflicts > 0 then
       local amount = row.add({ type = "label", caption = tostring(#instance.conflicts) })
-      amount.style.font_color = { r = 1, g = 0.7, b = 0.1 }
+      amount.style.font_color = shared.TONE.warn
     end
   end
 end
@@ -463,10 +463,10 @@ local function production_tab(content, player)
   local function kpi(value, caption, warn)
     local box = kpis.add({ type = "frame", style = "bordered_frame", direction = "vertical" })
     box.style.minimal_width = 100
-    box.style.padding = 6
+    box.style.padding = 8
     local number = box.add({ type = "label", caption = value, style = "caption_label" })
     if warn then
-      number.style.font_color = { r = 1, g = 0.6, b = 0.2 }
+      number.style.font_color = shared.TONE.warn
     end
     muted(box.add({ type = "label", caption = caption }))
   end
@@ -494,7 +494,7 @@ local function production_tab(content, player)
   scroll.style.maximal_height = 250
   local list = scroll.add({ type = "table", column_count = 4 })
   list.style.horizontal_spacing = 16
-  list.style.vertical_spacing = 2
+  list.style.vertical_spacing = 4
   for _, heading in ipairs({ "lb.col-item", "lb.col-made", "lb.col-used", "lb.col-balance" }) do
     local label = list.add({ type = "label", caption = { heading }, style = "caption_label" })
     label.style.minimal_width = 110
@@ -506,9 +506,9 @@ local function production_tab(content, player)
     local sign = row.balance > 1e-6 and "+" or (row.balance < -1e-6 and "-" or "")
     local balance = list.add({ type = "label", caption = sign .. production_number(math.abs(row.balance) * factor) })
     if row.balance < -1e-6 then
-      balance.style.font_color = { r = 1, g = 0.45, b = 0.4 }
+      balance.style.font_color = shared.TONE.error
     elseif row.balance > 1e-6 then
-      balance.style.font_color = { r = 0.5, g = 0.9, b = 0.5 }
+      balance.style.font_color = shared.TONE.ok
     end
   end
 

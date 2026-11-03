@@ -91,3 +91,25 @@ together as the parameters redesign, then 14. 10 and 11 can ride along with whic
 
 The signal picker pop-up, the confirmation questions and the pause menu, which `sandbox_hover.py` can now read; and the buttons and drop-downs of the parametrisation window,
 whose styles the inspector's hover did not show (the game's own tooltips take over on them).
+
+## Status
+
+Done (tests: 527 game checks and 34 core checks pass; pictures in `docs/ui/shots/mod/`).
+
+| # | What was done |
+|---|---|
+| 1 | Colours come from one table (`shared.TONE`: the game's orange / red / green / grey); 21 hand-written colours replaced. Spacing values 6, 10, 14, 24 moved to 8, 8, 12, 16 (21 places). The title text drags the window |
+| 2 | The spacing scale is applied. The game's named flows are used in the new code (`player_input_horizontal_flow`, `packed_horizontal_flow`, `two_module_spacing_vertical_flow`); the old code still sets spacing by hand, and the `row()` / `column()` builders are not written yet |
+| 3 | The hints in the parameters window (what the yellow frames mean, which buildings are allowed, the repeat note) are behind info marks |
+| 4 | The Delete button was already disabled with its reason in the tooltip (the audit above was wrong about that). Save changes is now greyed out with the reason while the design's name is empty or taken |
+| 5 | A wrong design name turns the field red (`invalid_value_textfield`) as it is typed, together with item 4 |
+| 6 | Failures (hand full, could not place, bad import, name problems, save refused, delete blocked...) are a short red text over the character with the game's error sound; long ones also go to the chat. "Saved" and "Discarded" no longer flash |
+| 8 | Binding no longer leaves the player without a trace: a strip at the top says which parameter, how many parts follow it so far, how to let go, and has a Done button; putting the tool away still brings the window back |
+| 9 | One hand protocol (`lab.hold_tool` / `lab.release_tool`) for the selection tool and the binding tool: the held item is remembered and given back when the tool is put away |
+| 14 | The game's blueprint window, opened on a design's blueprint, has a panel beside it (name, how often it is placed, parameters, Edit design) |
+| (6, part) | "Add parameter" is one flat full-width button that shows the nine kinds as icons |
+
+Not done yet, in the order I would take them: 13 and 7 (the parameters editor as a pop-up with rows after the game's, which is a rewrite of `gui_params.lua` and its 135 checks),
+11 (undo instead of questions, which needs a kept previous version per action), 10 (the values window after a placement as an option), 12 (a written apply rule per window),
+the first-use tips-and-tricks entry, the glossary check, and the remaining hand-set spacing and the builders of items 1 and 2. The picker and entering the editing area still manage the hand
+their own way (item 9).

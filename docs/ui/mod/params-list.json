@@ -95,9 +95,9 @@
            "minimal_width": 72,
            "maximal_width": 72,
            "font_color": {
-            "r": 0.699999988079071,
-            "g": 0.699999988079071,
-            "b": 0.699999988079071,
+            "r": 0.5,
+            "g": 0.5,
+            "b": 0.5,
             "a": 1
            }
           }
@@ -123,9 +123,9 @@
            "minimal_width": 150,
            "maximal_width": 150,
            "font_color": {
-            "r": 0.699999988079071,
-            "g": 0.699999988079071,
-            "b": 0.699999988079071,
+            "r": 0.5,
+            "g": 0.5,
+            "b": 0.5,
             "a": 1
            },
            "single_line": true
@@ -203,9 +203,9 @@
            "minimal_width": 72,
            "maximal_width": 72,
            "font_color": {
-            "r": 0.699999988079071,
-            "g": 0.699999988079071,
-            "b": 0.699999988079071,
+            "r": 0.5,
+            "g": 0.5,
+            "b": 0.5,
             "a": 1
            }
           }
@@ -232,9 +232,9 @@
            "minimal_width": 150,
            "maximal_width": 150,
            "font_color": {
-            "r": 0.699999988079071,
-            "g": 0.699999988079071,
-            "b": 0.699999988079071,
+            "r": 0.5,
+            "g": 0.5,
+            "b": 0.5,
             "a": 1
            },
            "single_line": true
@@ -312,9 +312,9 @@
            "minimal_width": 72,
            "maximal_width": 72,
            "font_color": {
-            "r": 0.699999988079071,
-            "g": 0.699999988079071,
-            "b": 0.699999988079071,
+            "r": 0.5,
+            "g": 0.5,
+            "b": 0.5,
             "a": 1
            }
           }
@@ -341,9 +341,9 @@
            "minimal_width": 150,
            "maximal_width": 150,
            "font_color": {
-            "r": 0.699999988079071,
-            "g": 0.699999988079071,
-            "b": 0.699999988079071,
+            "r": 0.5,
+            "g": 0.5,
+            "b": 0.5,
             "a": 1
            },
            "single_line": true
@@ -421,9 +421,9 @@
            "minimal_width": 72,
            "maximal_width": 72,
            "font_color": {
-            "r": 0.699999988079071,
-            "g": 0.699999988079071,
-            "b": 0.699999988079071,
+            "r": 0.5,
+            "g": 0.5,
+            "b": 0.5,
             "a": 1
            }
           }
@@ -456,9 +456,9 @@
            "minimal_width": 150,
            "maximal_width": 150,
            "font_color": {
-            "r": 0.699999988079071,
-            "g": 0.699999988079071,
-            "b": 0.699999988079071,
+            "r": 0.5,
+            "g": 0.5,
+            "b": 0.5,
             "a": 1
            },
            "single_line": true
@@ -549,9 +549,9 @@
           ],
           "props": {
            "font_color": {
-            "r": 0.699999988079071,
-            "g": 0.699999988079071,
-            "b": 0.699999988079071,
+            "r": 0.5,
+            "g": 0.5,
+            "b": 0.5,
             "a": 1
            },
            "single_line": true
@@ -630,9 +630,9 @@
           ],
           "props": {
            "font_color": {
-            "r": 0.699999988079071,
-            "g": 0.699999988079071,
-            "b": 0.699999988079071,
+            "r": 0.5,
+            "g": 0.5,
+            "b": 0.5,
             "a": 1
            },
            "single_line": true
@@ -663,160 +663,19 @@
         ]
        },
        {
-        "type": "label",
-        "style": "caption_label",
+        "type": "button",
+        "name": "lb-pm-add-open",
+        "style": "button",
         "caption": [
-         "lb.pm-new"
+         "lb.pm-add-open"
+        ],
+        "tooltip": [
+         "lb.pm-add-open-tip"
         ],
         "props": {
-         "top_margin": 12
+         "top_margin": 12,
+         "horizontally_stretchable": true
         }
-       },
-       {
-        "type": "table",
-        "style": "table",
-        "column_count": 3,
-        "props": {
-         "horizontal_spacing": 4,
-         "vertical_spacing": 4
-        },
-        "children": [
-         {
-          "type": "button",
-          "name": "lb-pm-add-recipe",
-          "style": "button",
-          "caption": [
-           "lb.ptype-recipe"
-          ],
-          "tooltip": [
-           "lb.pm-add-recipe"
-          ],
-          "props": {
-           "minimal_width": 140,
-           "horizontally_stretchable": true
-          }
-         },
-         {
-          "type": "button",
-          "name": "lb-pm-add-item",
-          "style": "button",
-          "caption": [
-           "lb.ptype-item"
-          ],
-          "tooltip": [
-           "lb.pm-add-item"
-          ],
-          "props": {
-           "minimal_width": 140,
-           "horizontally_stretchable": true
-          }
-         },
-         {
-          "type": "button",
-          "name": "lb-pm-add-fluid",
-          "style": "button",
-          "caption": [
-           "lb.ptype-fluid"
-          ],
-          "tooltip": [
-           "lb.pm-add-fluid"
-          ],
-          "props": {
-           "minimal_width": 140,
-           "horizontally_stretchable": true
-          }
-         },
-         {
-          "type": "button",
-          "name": "lb-pm-add-entity",
-          "style": "button",
-          "caption": [
-           "lb.ptype-entity"
-          ],
-          "tooltip": [
-           "lb.pm-add-entity"
-          ],
-          "props": {
-           "minimal_width": 140,
-           "horizontally_stretchable": true
-          }
-         },
-         {
-          "type": "button",
-          "name": "lb-pm-add-quality",
-          "style": "button",
-          "caption": [
-           "lb.ptype-quality"
-          ],
-          "tooltip": [
-           "lb.pm-add-quality"
-          ],
-          "props": {
-           "minimal_width": 140,
-           "horizontally_stretchable": true
-          }
-         },
-         {
-          "type": "button",
-          "name": "lb-pm-add-number",
-          "style": "button",
-          "caption": [
-           "lb.ptype-number"
-          ],
-          "tooltip": [
-           "lb.pm-add-number"
-          ],
-          "props": {
-           "minimal_width": 140,
-           "horizontally_stretchable": true
-          }
-         },
-         {
-          "type": "button",
-          "name": "lb-pm-add-boolean",
-          "style": "button",
-          "caption": [
-           "lb.ptype-boolean"
-          ],
-          "tooltip": [
-           "lb.pm-add-boolean"
-          ],
-          "props": {
-           "minimal_width": 140,
-           "horizontally_stretchable": true
-          }
-         },
-         {
-          "type": "button",
-          "name": "lb-pm-add-choice",
-          "style": "button",
-          "caption": [
-           "lb.ptype-choice"
-          ],
-          "tooltip": [
-           "lb.pm-add-choice"
-          ],
-          "props": {
-           "minimal_width": 140,
-           "horizontally_stretchable": true
-          }
-         },
-         {
-          "type": "button",
-          "name": "lb-pm-add-design",
-          "style": "button",
-          "caption": [
-           "lb.ptype-design"
-          ],
-          "tooltip": [
-           "lb.pm-add-design"
-          ],
-          "props": {
-           "minimal_width": 140,
-           "horizontally_stretchable": true
-          }
-         }
-        ]
        }
       ]
      }
@@ -848,7 +707,7 @@
    }
   ],
   "location": {
-   "y": 319,
+   "y": 374,
    "x": 803
   }
  }

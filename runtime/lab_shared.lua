@@ -164,6 +164,57 @@ local function make_test_part(lab_surface, force, origin, part)
   end)
 end
 
+-- The hand protocol. A tool of the mod (the selection tool, the binding tool) goes into the hand through hold_tool, which remembers what
+-- was held; when the tool is put away, release_tool gives the held item back. Every tool does the same, and nothing is lost on the way.
+local OUR_TOOLS = { ["lb-selection-tool"] = true, ["lb-bind-tool"] = true }
+
+function lab.is_our_tool(name)
+  return OUR_TOOLS[name] == true
+end
+
+-- Puts the tool in the player's hand. Returns false (and leaves the hand as it was) when the hand cannot be emptied.
+function lab.hold_tool(player, name)
+  local stack = player.cursor_stack
+  if not stack then
+    return false
+  end
+  storage.lb.hand_before = storage.lb.hand_before or {}
+  local before
+  if stack.valid_for_read and not OUR_TOOLS[stack.name] then
+    local ok, exported = pcall(stack.export_stack)
+    before = ok and { string = exported } or { name = stack.name, count = stack.count, quality = stack.quality and stack.quality.name }
+  elseif stack.valid_for_read then
+    before = storage.lb.hand_before[player.index] and storage.lb.hand_before[player.index].held
+  end
+  player.clear_cursor()
+  if stack.valid_for_read then
+    return false
+  end
+  stack.set_stack({ name = name, count = 1 })
+  storage.lb.hand_before[player.index] = { held = before, tick = game.tick }
+  return true
+end
+
+-- The tool was put away: what was held before comes back, when the hand is empty.
+function lab.release_tool(player)
+  local record = storage.lb.hand_before and storage.lb.hand_before[player.index]
+  if not record or record.tick == game.tick then
+    return
+  end
+  local stack = player.cursor_stack
+  if stack and stack.valid_for_read and OUR_TOOLS[stack.name] then
+    return
+  end
+  storage.lb.hand_before[player.index] = nil
+  if record.held and stack and not stack.valid_for_read then
+    if record.held.string then
+      pcall(stack.import_stack, record.held.string)
+    else
+      pcall(stack.set_stack, record.held)
+    end
+  end
+end
+
 shared.library = library
 shared.world = world
 shared.sync = sync

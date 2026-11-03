@@ -577,11 +577,8 @@ function lab.arm_binding(player, id, condition)
   end
   storage.lb.binding = storage.lb.binding or {}
   storage.lb.binding[player.index] = { param = id, condition = condition, tick = game.tick }
-  if player.cursor_stack and player.valid then
-    player.clear_cursor()
-    if player.cursor_stack then
-      player.cursor_stack.set_stack({ name = BIND_TOOL, count = 1 })
-    end
+  if player.valid then
+    lab.hold_tool(player, BIND_TOOL)
   end
   return true
 end

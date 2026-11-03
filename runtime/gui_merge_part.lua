@@ -270,7 +270,7 @@ function gui.build_merge_part(player, instance_id, element_id)
     head_row.style.bottom_margin = 2
     local head = head_row.add({ type = "label", caption = { caption }, style = "caption_label" })
     if view == 3 then
-      head.style.font_color = { r = 0.3, g = 0.9, b = 0.4 }
+      head.style.font_color = shared.TONE.ok
     end
     local holder = column.add({ type = "frame", style = "deep_frame_in_shallow_frame" })
     local camera = holder.add({ type = "camera", name = "lb-merge-view-" .. view, position = { 0, 0 }, surface_index = 1, zoom = 1 })
@@ -293,7 +293,7 @@ function gui.build_merge_part(player, instance_id, element_id)
       pick.tooltip = { "lb.use-design-blocked-tip" }
     end
     local why = inner.add({ type = "label", caption = plain(item, side_of(item).name) })
-    why.style.font_color = { r = 1, g = 0.7, b = 0.1 }
+    why.style.font_color = shared.TONE.warn
     why.style.single_line = false
     why.style.maximal_width = 3 * VIEW_WIDTH + 16
   end

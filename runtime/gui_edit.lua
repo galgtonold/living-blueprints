@@ -55,7 +55,6 @@ local function commit_edit(player, force_overlaps)
   end
   map.refresh()
   say(player, "msg-saved")
-  flash(player, "msg-saved")
   -- The main window is not opened by a save: it opens only from its own button. Open windows
   -- for every player are refreshed, since the saved design changes their counts.
   destroy(player, BANNER)
@@ -110,7 +109,7 @@ function gui.build_merge(player, instance_id)
   local inner = dialog_content(frame)
   local bulk = inner.add({ type = "flow", direction = "horizontal" })
   bulk.style.vertical_align = "center"
-  bulk.style.bottom_margin = 6
+  bulk.style.bottom_margin = 8
   bulk.add({ type = "label", caption = { "lb.merge-take-all" } })
   bulk.add({ type = "empty-widget" }).style.horizontally_stretchable = true
   bulk.add({ type = "button", name = "lb-merge-all-master", caption = { "lb.merge-all-design" }, tags = { choice = "master" } })
@@ -119,7 +118,7 @@ function gui.build_merge(player, instance_id)
   scroll.style.maximal_height = 380
   local grid = scroll.add({ type = "table", column_count = 5 })
   grid.style.horizontal_spacing = 16
-  grid.style.vertical_spacing = 6
+  grid.style.vertical_spacing = 8
   for _, heading in ipairs({ "lb.merge-col-part", "lb.merge-col-base", "lb.merge-col-design", "lb.merge-col-mine",
       "lb.merge-col-result" }) do
     grid.add({ type = "label", caption = { heading }, style = "caption_label" })
@@ -142,9 +141,9 @@ function gui.build_merge(player, instance_id)
       end
       local mine_label = grid.add({ type = "label", caption = mine_text })
       if choice == "master" then
-        design_label.style.font_color = { r = 0.3, g = 0.9, b = 0.4 }
+        design_label.style.font_color = shared.TONE.ok
       else
-        mine_label.style.font_color = { r = 0.3, g = 0.9, b = 0.4 }
+        mine_label.style.font_color = shared.TONE.ok
       end
       -- The merged result: a switch between the design's version and the one standing in the world.
       local result = grid.add({ type = "switch", name = "lb-merge-pick-" .. element_id, switch_state = choice == "master" and "left" or "right",

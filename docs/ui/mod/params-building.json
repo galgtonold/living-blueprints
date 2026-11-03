@@ -101,8 +101,8 @@
         "style": "table",
         "column_count": 2,
         "props": {
-         "horizontal_spacing": 14,
-         "vertical_spacing": 10
+         "horizontal_spacing": 12,
+         "vertical_spacing": 8
         },
         "children": [
          {
@@ -168,8 +168,8 @@
              "maximal_width": 330,
              "font_color": {
               "r": 1,
-              "g": 0.5,
-              "b": 0.30000001192092896,
+              "g": 0.5569999814033508,
+              "b": 0.5569999814033508,
               "a": 1
              }
             }
@@ -270,9 +270,9 @@
               ],
               "props": {
                "font_color": {
-                "r": 0.699999988079071,
-                "g": 0.699999988079071,
-                "b": 0.699999988079071,
+                "r": 0.5,
+                "g": 0.5,
+                "b": 0.5,
                 "a": 1
                }
               }
@@ -335,24 +335,17 @@
                 ]
                }
               ]
+             },
+             {
+              "type": "label",
+              "style": "label",
+              "caption": "[img=info]",
+              "tooltip": [
+               "lb.pm-allowed-all",
+               "2"
+              ]
              }
             ]
-           },
-           {
-            "type": "label",
-            "style": "label",
-            "caption": [
-             "lb.pm-allowed-all",
-             "2"
-            ],
-            "props": {
-             "font_color": {
-              "r": 0.699999988079071,
-              "g": 0.699999988079071,
-              "b": 0.699999988079071,
-              "a": 1
-             }
-            }
            }
           ]
          },
@@ -407,23 +400,16 @@
               "tags": [
                "param"
               ]
+             },
+             {
+              "type": "label",
+              "style": "label",
+              "caption": "[img=info]",
+              "tooltip": [
+               "lb.pm-bind-hint"
+              ]
              }
             ]
-           },
-           {
-            "type": "label",
-            "style": "label",
-            "caption": [
-             "lb.pm-bind-hint"
-            ],
-            "props": {
-             "font_color": {
-              "r": 0.699999988079071,
-              "g": 0.699999988079071,
-              "b": 0.699999988079071,
-              "a": 1
-             }
-            }
            }
           ]
          }
@@ -459,7 +445,7 @@
    }
   ],
   "location": {
-   "y": 319,
+   "y": 374,
    "x": 803
   }
  }

@@ -113,6 +113,10 @@ def main() -> int:
         game.call("gui_click", "lb-discard")
         close_all(game)
 
+        # The game's blueprint window on a design's blueprint, with the design's panel beside it.
+        game.call("design_panel_open", design)
+        snap(game, "design-panel", [("lb-design-panel", "relative")])
+        game.run("game.players[1].opened = nil game.players[1].clear_cursor()")
         # Select with the tool: the panel of a placement.
         game.call("tool", "select", 18, 16, 36, 30)
         snap(game, "panel", [("lb-panel", "screen")])
@@ -177,6 +181,9 @@ def main() -> int:
         snap(game, "editing-panel-params", [("lb-banner", "screen")])
         game.call("params_editor_open")
         snap(game, "params-list", [("lb-params", "screen")])
+        game.call("gui_act", "lb-params", "lb-pm-add-open", "click")
+        snap(game, "params-list-adding", [("lb-params", "screen")])
+        game.call("gui_act", "lb-params", "lb-pm-add-open", "click")
         game.call("gui_act", "lb-params", "lb-pm-edit", "click", None, 4)
         snap(game, "params-building", [("lb-params", "screen")])
         game.call("gui_act", "lb-params", "lb-pm-back", "click")
@@ -185,6 +192,12 @@ def main() -> int:
         game.call("gui_act", "lb-params", "lb-pm-back", "click")
         game.call("gui_act", "lb-params", "lb-pm-link-edit", "click")
         snap(game, "params-design-inside", [("lb-params", "screen")])
+        game.call("gui_act", "lb-params", "lb-pm-back", "click")
+        game.call("gui_act", "lb-params", "lb-pm-edit", "click", None, 1)
+        game.call("gui_act", "lb-params", "lb-pm-bind", "click")
+        snap(game, "bind-strip", [("lb-bind-strip", "screen")])
+        game.run("game.players[1].clear_cursor()")
+        game.wait_ticks(20)
         game.call("gui_click", "lb-discard")
         close_all(game)
         placed = game.call("track", parent, 540.0, 4.0, 0)["instance"]

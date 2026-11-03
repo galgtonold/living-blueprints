@@ -382,6 +382,7 @@ script.on_event(defines.events.on_player_cursor_stack_changed, function(event)
   local player = game.get_player(event.player_index)
   if player then
     gui.check_binding_ended(player)
+    lab.release_tool(player)
   end
 end)
 
@@ -578,6 +579,12 @@ end)
 
 script.on_event(defines.events.on_gui_closed, function(event)
   local element = event.element
+  if event.gui_type == defines.gui_type.item then
+    local closing = game.get_player(event.player_index)
+    if closing then
+      gui.close_design_panel(closing)
+    end
+  end
   if event.entity and event.entity.valid and event.entity.name == "infinity-chest" then
     infinity.close(game.get_player(event.player_index))
   end
@@ -685,6 +692,10 @@ script.on_event(defines.events.on_gui_opened, function(event)
   local player = game.get_player(event.player_index)
   if player and event.entity and event.entity.valid and event.entity.name == "infinity-chest" then
     infinity.open(player, event.entity)
+  end
+  -- The game's blueprint window on a design's blueprint gets the design's panel beside it.
+  if player and event.gui_type == defines.gui_type.item and event.item then
+    gui.open_design_panel(player, event.item)
   end
   -- A mining drill's own window gets a panel beside it for the resource under the drill.
   if player and event.entity and event.entity.valid and event.entity.type == "mining-drill" and lab.open_for(player)

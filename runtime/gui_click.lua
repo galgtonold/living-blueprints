@@ -428,6 +428,10 @@ end
 HANDLERS["lb-repeat-apply"] = on_repeat_apply
 
 local function on_open_def(player, element, tags, name)
+  -- (From the panel beside the game's blueprint window: that window is done with.)
+  if player.opened_gui_type == defines.gui_type.item then
+    player.opened = nil
+  end
   -- While a design is being edited, another one is opened the way a sub-design is: the unsaved changes are asked about,
   -- and the design being edited waits to be returned to.
   local editing = lab.open_for(player)
@@ -455,13 +459,10 @@ local function on_get_tool(player, element, tags, name)
   if not hand then
     return say(player, "msg-hand-full")
   end
-  player.clear_cursor()
   -- If the hand cannot be emptied, keep what is in it rather than overwrite it.
-  if hand.valid_for_read then
+  if not lab.hold_tool(player, "lb-selection-tool") then
     say(player, "msg-hand-full")
-    return
   end
-  player.cursor_stack.set_stack({ name = "lb-selection-tool", count = 1 })
 end
 HANDLERS["lb-get-tool"] = on_get_tool
 
@@ -654,7 +655,6 @@ local function on_discard(player, element, tags, name)
     -- Nothing was changed, so there is nothing to lose: the editing ends without asking.
     local ok, err = lab.discard(player)
     if ok then
-      flash(player, "msg-discarded")
     else
       say(player, "msg-text", err)
     end
@@ -675,7 +675,6 @@ local function on_do_discard(player, element, tags, name)
   local ok, err = lab.discard(player)
   if ok then
     say(player, "msg-discarded")
-    flash(player, "msg-discarded")
   else
     say(player, "msg-text", err)
   end

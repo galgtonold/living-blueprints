@@ -40,6 +40,7 @@ function tool.bind(player, area, release)
     player.print({ "", { "lb.prefix" }, " ", { "lb.bind-done", done, skipped, sets + whens } })
   end
   gui.refresh_params_editor(player)
+  gui.update_bind_strip(player)
 end
 
 -- Alt-select: name a new design from the area.

@@ -259,8 +259,10 @@ def run_editor(game):
             game.call("gui_count", "lb-params", "lb-pm-edit")["count"] == 3
             and game.call("gui_count", "lb-params", "lb-pm-name")["count"] == 0)
     t.check("the kinds to add are buttons of their own, nothing like a footer button",
-            game.call("gui_count", "lb-params", "lb-pm-add-number")["count"] == 1
-            and game.call("gui_count", "lb-params", "lb-pm-newtype")["count"] == 0)
+            game.call("gui_count", "lb-params", "lb-pm-add-open")["count"] == 1
+            and game.call("gui_count", "lb-params", "lb-pm-add-number")["count"] == 0)
+    game.call("gui_act", "lb-params", "lb-pm-add-open", "click")
+    t.check("pressed, it shows a button for each kind", game.call("gui_count", "lb-params", "lb-pm-add-number")["count"] == 1)
     game.call("gui_act", "lb-params", "lb-pm-add-number", "click")
     t.check("a parameter just added is shown in detail", game.call("gui_count", "lb-params", "lb-pm-name")["count"] == 1)
     state = game.call("lab_params_state")
@@ -563,6 +565,18 @@ def run_power(game):
     game.call("gui_click", "lb-do-discard")
 
 
+def run_design_panel(game):
+    """The game's blueprint window, opened on a design's blueprint, has the design's panel beside it."""
+    game.call("ensure_character")
+    game.call("create_definition", "dpanel")
+    game.call("edit_definition", "dpanel", {"op": "add", "element_id": "c", "name": "iron-chest", "x": 0.5, "y": 0.5, "direction": 0, "settings": {}})
+    opened = game.call("design_panel_open", "dpanel")
+    t.check("a design's blueprint opened in the game's window gets the design's panel", bool(wait_for(lambda: game.call("design_panel_state")["panel"])), opened)
+    game.run("game.players[1].opened = nil")
+    t.check("and it goes with the window", bool(wait_for(lambda: not game.call("design_panel_state")["panel"])))
+    game.run("game.players[1].clear_cursor()")
+
+
 def run_types(game):
     """A parameter of every type: shown in both windows, changed through them, and what each does to the design."""
     game.call("create_definition", "pall")
@@ -733,6 +747,7 @@ def main() -> int:
         run_mismatch(game)
         run_cut_paste(game)
         run_power(game)
+        run_design_panel(game)
         run_types(game)
     finally:
         rcon.close()

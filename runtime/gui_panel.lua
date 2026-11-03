@@ -6,6 +6,72 @@ local destroy, find_named, title_bar, list_frame = shared.destroy, shared.find_n
 local list_row, muted, placement_body, placement_actions = shared.list_row, shared.muted, shared.placement_body, shared.placement_actions
 local open_for_editing, next_design_name = shared.open_for_editing, shared.next_design_name
 
+-- The game's blueprint window, opened on a design's blueprint, gets a panel beside it (as a chest gets one for its filters): the design's name,
+-- folder and use, and the way into editing it, so players find the editing entry where they already are.
+local DESIGN_PANEL = "lb-design-panel"
+
+function gui.close_design_panel(player)
+  local frame = player.gui.relative[DESIGN_PANEL]
+  if frame then
+    frame.destroy()
+  end
+end
+
+function gui.open_design_panel(player, stack)
+  gui.close_design_panel(player)
+  if not (stack and stack.valid_for_read and stack.is_blueprint and stack.is_blueprint_setup()) then
+    return
+  end
+  local ok, tags = pcall(stack.get_blueprint_entity_tags, 1)
+  local definition_id = ok and tags and tags.lb_def
+  local definition = definition_id and library.read(definition_id)
+  if not definition then
+    return
+  end
+  local frame = player.gui.relative.add({ type = "frame", name = DESIGN_PANEL, direction = "vertical", caption = { "lb.design-panel-title" },
+    anchor = { gui = defines.relative_gui_type.blueprint_setup_gui, position = defines.relative_gui_position.right } })
+  local frame_inner = frame.add({ type = "frame", style = "inside_shallow_frame_with_padding", direction = "vertical" })
+  local inner = frame_inner.add({ type = "flow", direction = "vertical", style = "two_module_spacing_vertical_flow" })
+  inner.add({ type = "label", caption = definition.name, style = "caption_label" })
+  local placed = #instances.of_definition(definition_id)
+  muted(inner.add({ type = "label", caption = { "lb.design-panel-placed", placed } }))
+  local count = #(definition.params or {})
+  if count > 0 then
+    muted(inner.add({ type = "label", caption = { "lb.design-panel-params", count } }))
+  end
+  local edit = inner.add({ type = "button", name = "lb-open-def", caption = { "lb.edit-design" }, tags = { definition = definition_id },
+    tooltip = { "lb.design-panel-edit-tip" } })
+  edit.style.horizontally_stretchable = true
+end
+
+-- The design's name is checked while it is typed, as the game checks a field: a wrong entry turns the field red and the Save button is greyed
+-- out, with the reason in its tooltip, instead of Save answering in the chat afterwards.
+function gui.refresh_name_validity(player)
+  local banner = player.gui.screen[BANNER]
+  local meta = banner and lab.meta(player)
+  if not meta then
+    return
+  end
+  local typed = (meta.name or ""):match("^%s*(.-)%s*$")
+  local reason
+  if typed == "" then
+    reason = { "lb.msg-need-name" }
+  elseif shared.name_taken(typed, lab.open_for(player)) then
+    reason = { "lb.msg-name-taken", typed }
+  end
+  local field = find_named(banner, "lb-meta-name")[1]
+  if field then
+    field.style = reason and "invalid_value_textfield" or "textbox"
+    field.style.horizontally_stretchable = true
+    field.tooltip = reason or ""
+  end
+  local commit = find_named(banner, "lb-commit")[1]
+  if commit then
+    commit.enabled = reason == nil
+    commit.tooltip = reason or ""
+  end
+end
+
 -- A field of the metadata panel changed: it is held in the editing session until Save.
 function gui.meta_text_changed(player, element)
   if element.name == "lb-design-search" then
@@ -17,6 +83,7 @@ function gui.meta_text_changed(player, element)
     gui.picker_changed(player, element)
   elseif element.name == "lb-meta-name" then
     lab.set_meta(player, "name", element.text)
+    gui.refresh_name_validity(player)
   elseif element.name == "lb-meta-desc" then
     lab.set_meta(player, "description", element.text)
   elseif element.name == "lb-meta-snap-x" or element.name == "lb-meta-snap-y"

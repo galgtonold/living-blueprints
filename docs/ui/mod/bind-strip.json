@@ -1,0 +1,67 @@
+{
+ "lb-bind-strip": {
+  "type": "frame",
+  "name": "lb-bind-strip",
+  "style": "frame",
+  "direction": "vertical",
+  "children": [
+   {
+    "type": "flow",
+    "style": "player_input_horizontal_flow",
+    "direction": "horizontal",
+    "props": {
+     "vertical_align": "center"
+    },
+    "children": [
+     {
+      "type": "label",
+      "style": "caption_label",
+      "caption": [
+       "lb.pm-bind-strip",
+       "count"
+      ]
+     },
+     {
+      "type": "label",
+      "name": "lb-pm-bind-count",
+      "style": "label",
+      "caption": [
+       "lb.pm-bind-count",
+       "0"
+      ],
+      "props": {
+       "font_color": {
+        "r": 0.5,
+        "g": 0.5,
+        "b": 0.5,
+        "a": 1
+       }
+      }
+     },
+     {
+      "type": "empty-widget",
+      "style": "empty_widget",
+      "props": {
+       "horizontally_stretchable": true
+      }
+     },
+     {
+      "type": "button",
+      "name": "lb-pm-bind-done",
+      "style": "confirm_button",
+      "caption": [
+       "lb.pm-bind-done"
+      ],
+      "tooltip": [
+       "lb.pm-bind-done-tip"
+      ]
+     }
+    ]
+   }
+  ],
+  "location": {
+   "y": 56,
+   "x": 724
+  }
+ }
+}

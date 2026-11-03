@@ -34,8 +34,8 @@ Counted from `locale/en/locale.cfg` and `runtime/`.
   over the character, but only for "Design saved" and "Changes discarded" (3 call sites): the reverse of the game, where the flying text
   is for what failed. There are no error sounds and no `invalid_value_textfield` anywhere in `runtime/`. Failures of a button in a window
   go to the chat, away from the button.
-- **Preconditions are answered after the click.** Delete on a design that is placed, open or contained answers with a chat message
-  (`msg-delete-placed`, `-open`, `-used`, `-named`) after the player pressed it; the game would grey the button and say why in its tooltip.
+- **Preconditions are mostly answered before the click.** Delete on a design that is placed, open or contained is greyed out with the reason in its tooltip (the chat messages
+  `msg-delete-*` are the fallback). Save with a taken or empty name was answered in the chat; it is now greyed with the reason (see interaction-and-plan.md, Status).
 - **Six questions** (`ask(...)` in `gui_click.lua`, `gui_edit.lua`): delete a design, discard changes, save changes, save a child design
   first, stop tracking a placement, save over an overlap. Delete and discard follow the game's rule (nothing can bring the work back). The
   others are choices between two ways forward, not losses, and no undo is offered for them.
@@ -48,7 +48,7 @@ Counted from `locale/en/locale.cfg` and `runtime/`.
 | Our case | Today | The game's way | Change |
 |---|---|---|---|
 | Name taken, name missing (design, parameter) | Chat on save | Field red + inline reason + confirm disabled | Use `invalid_value_textfield` plus a `red_label` under the field, as done for parameters; disable Save while invalid |
-| Delete a design that is in use | Chat after the click | Button greyed, tooltip says why | Disable the Delete button and put the reason (the same strings) in its tooltip |
+| Delete a design that is in use | Button greyed with the reason in the tooltip (already so) | Button greyed, tooltip says why | Done |
 | Save refused ("cannot be saved as it is") | One chat line | Reason at the point of action | Show the reasons in the editing panel (a red list under the Save button), with the part highlighted in the area |
 | Placing a design where it does not fit; repeat that does not fit; import of a bad string | Chat | Red text at the cursor + `cannot_build` sound | The existing `flash()` (flying text) at the position for the failure, plus `player.play_sound{path = "utility/cannot_build"}`; keep chat for the long explanation only |
 | "Saved", "Discarded", "Unlinked", "Stopped tracking" | Flying text (saved, discarded) or chat | Silence, or a short flying text; undoable where possible | Drop the chat line for what the window already shows changing; for removals offer the game's undo window instead of asking first |

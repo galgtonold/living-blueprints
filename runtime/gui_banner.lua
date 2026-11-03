@@ -94,7 +94,7 @@ function gui.build_banner(player)
     local crumbs = inset.add({ type = "frame", style = "subheader_frame" })
     crumbs.style.horizontally_stretchable = true
     local trail = crumbs.add({ type = "label", caption = table.concat(names, "  ›  ") .. "  ›" })
-    trail.style.font_color = { r = 0.75, g = 0.75, b = 0.75 }
+    trail.style.font_color = shared.TONE.muted
     trail.tooltip = { "lb.crumbs-tip" }
   end
   local strip = inset.add({ type = "frame", style = "subheader_frame" })
@@ -161,13 +161,13 @@ function gui.build_banner(player)
   local group_section = section(scroll, { "lb.group-label" })
   local group_row = group_section.add({ type = "flow", direction = "horizontal" })
   group_row.style.vertical_align = "center"
-  group_row.style.horizontal_spacing = 6
+  group_row.style.horizontal_spacing = 8
   local folder_path = folders.clean(meta.group)
   local folder_label = group_row.add({ type = "label", name = "lb-meta-group-label",
     caption = folder_path ~= "" and folder_path or { "lb.group-none" }, tooltip = { "lb.group-hint" } })
   folder_label.style.horizontally_stretchable = true
   if folder_path == "" then
-    folder_label.style.font_color = { r = 0.7, g = 0.7, b = 0.7 }
+    folder_label.style.font_color = shared.TONE.muted
   end
   group_row.add({ type = "button", name = "lb-meta-group-pick", caption = { "lb.folder-choose" } })
 
@@ -190,7 +190,7 @@ function gui.build_banner(player)
       local line = snap_section.add({ type = "flow", direction = "horizontal" })
       line.style.vertical_align = "center"
       line.style.top_margin = top or 4
-      line.style.horizontal_spacing = 6
+      line.style.horizontal_spacing = 8
       return line
     end
     local function field(parent, name, value, enabled)
@@ -276,7 +276,7 @@ function gui.build_banner(player)
       local child = library.read(definition_id)
       local line = contains.add({ type = "flow", direction = "horizontal" })
       line.style.vertical_align = "center"
-      line.style.horizontal_spacing = 6
+      line.style.horizontal_spacing = 8
       line.add({ type = "sprite", sprite = design_sprite(child) })
       line.add({ type = "label", caption = short(child and child.name or "?", 24), tooltip = child and child.name })
       muted(line.add({ type = "label", caption = { "", "×", counts[definition_id] } }))
@@ -307,6 +307,7 @@ function gui.build_banner(player)
   dialog_footer(banner, { name = "lb-discard", caption = { "lb.discard-edits" } },
     { name = "lb-commit", caption = { "lb.save-changes" } }, true)
   -- Escape leaves the editing area as the Discard button does (asking first when there is something to lose).
+  gui.refresh_name_validity(player)
   open_window(player, banner)
   gui.build_toolbar(player)
 end
@@ -453,7 +454,7 @@ function gui.update_rates(player)
   end
   if result.power > 0 then
     local power = body.add({ type = "label", caption = { "lb.rates-power", format_power(result.power) } })
-    power.style.top_margin = 6
+    power.style.top_margin = 8
   end
   if percent then
     local line = body.add({ type = "label", caption = { "lb.rates-efficiency", percent }, tooltip = { "lb.rates-efficiency-tip" } })

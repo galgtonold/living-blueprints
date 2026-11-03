@@ -27,6 +27,15 @@ local exchange = require("runtime.exchange")
 
 local shared = {}
 
+-- The colours of what a label says, as the game's own label styles have them (orange_label, red_label, green_label, grey_label):
+-- one meaning, one colour. Use these instead of writing numbers.
+shared.TONE = {
+  warn = { r = 0.98, g = 0.66, b = 0.22 },
+  error = { r = 1, g = 0.557, b = 0.557 },
+  ok = { r = 0, g = 1, b = 0 },
+  muted = { r = 0.5, g = 0.5, b = 0.5 },
+}
+
 local gui = {}
 
 -- Localised count text: picks the singular or plural key.
@@ -132,7 +141,32 @@ local function entity_caption(name)
   return { "entity-name." .. name }
 end
 
+-- What failed is said where the player is looking, as the game says "Cannot build here": a short red text over the character and the
+-- game's error sound. Messages that need more than a line also go to the chat.
+local FAILS = {
+  ["msg-hand-full"] = false, ["msg-give-hand-full"] = false, ["msg-could-not-build"] = false, ["msg-no-room"] = false,
+  ["msg-import-invalid"] = false, ["msg-import-empty"] = false, ["msg-import-nothing"] = false, ["msg-not-in-editor"] = false,
+  ["msg-element-missing"] = false, ["msg-resolve-usage"] = false, ["msg-extract-empty"] = false, ["msg-extract-failed"] = false,
+  ["msg-need-name"] = false, ["msg-name-taken"] = false, ["msg-no-parts"] = false, ["msg-blocked"] = true,
+  ["msg-save-refused"] = true, ["msg-delete-placed"] = true, ["msg-delete-open"] = true, ["msg-delete-used"] = true,
+  ["msg-delete-named"] = true,
+}
+
+local function fail(player, key, ...)
+  local text = { "lb." .. key, ... }
+  pcall(function()
+    player.create_local_flying_text({ text = text, position = player.position, color = shared.TONE.error, time_to_live = 180 })
+    player.play_sound({ path = "utility/cannot_build" })
+  end)
+end
+
 local function say(player, key, ...)
+  if FAILS[key] ~= nil then
+    fail(player, key, ...)
+    if not FAILS[key] then
+      return
+    end
+  end
   player.print({ "", { "lb.prefix" }, " ", { "lb." .. key, ... } })
 end
 
@@ -248,7 +282,7 @@ local function decision_row(card, instance, item)
   text.style.single_line = false
   text.style.maximal_width = 620
   -- A conflict is a warning, so it is drawn in the warning colour.
-  text.style.font_color = { r = 1, g = 0.7, b = 0.1 }
+  text.style.font_color = shared.TONE.warn
   local row = card.add({ type = "flow", direction = "horizontal" })
   -- Pushed to the right edge, as the placement's own buttons below it are, so the two rows line up.
   row.add({ type = "empty-widget" }).style.horizontally_stretchable = true
@@ -448,7 +482,8 @@ local function title_bar(frame, caption, search_name, search_text)
   local header = frame.add({ type = "flow", direction = "horizontal" })
   header.style.vertical_align = "center"
   header.style.horizontal_spacing = 8
-  header.add({ type = "label", caption = caption, style = "frame_title" })
+  local title = header.add({ type = "label", caption = caption, style = "frame_title" })
+  title.drag_target = frame
   local filler = header.add({ type = "empty-widget", style = "draggable_space_header" })
   filler.style.horizontally_stretchable = true
   filler.style.height = 24

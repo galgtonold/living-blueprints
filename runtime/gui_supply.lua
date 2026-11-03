@@ -92,7 +92,7 @@ function gui.open_object_window(player, entity)
   if entity.name == supply.NAME then
     local items = supply.read(entity)
     local row = body.add({ type = "flow", direction = "horizontal" })
-    row.style.horizontal_spacing = 24
+    row.style.horizontal_spacing = 16
     for _, lane in ipairs({ { "L", "left", "lb.supply-left" }, { "R", "right", "lb.supply-right" } }) do
       local column = labelled_slot(row, { lane[3] }, { type = "choose-elem-button", name = "lb-supply-" .. lane[1] .. "1",
         elem_type = "item", item = items[lane[2]][1] and items[lane[2]][1].name, tooltip = { "lb.supply-hint" } })

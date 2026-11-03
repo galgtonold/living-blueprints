@@ -736,6 +736,19 @@ function api.lab_ensure_power()
   return json({ placed = lab.ensure_power(game.players[1]) })
 end
 
+-- Opens the game's blueprint window on a design's blueprint and says whether the design's panel stands beside it.
+function api.design_panel_open(definition_id)
+  local player = game.players[1]
+  console.dispatch("lb-give", player, definition_id)
+  player.opened = player.cursor_stack
+  local frame = player.gui.relative["lb-design-panel"]
+  return json({ panel = frame ~= nil })
+end
+
+function api.design_panel_state()
+  return json({ panel = game.players[1].gui.relative["lb-design-panel"] ~= nil })
+end
+
 -- The values a placement hands down that a design inside does not take.
 function api.params_mismatches(instance_id)
   local instance = instances.get(instance_id)

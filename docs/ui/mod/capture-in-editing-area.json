@@ -299,7 +299,7 @@
           "style": "horizontal_flow",
           "direction": "horizontal",
           "props": {
-           "horizontal_spacing": 6,
+           "horizontal_spacing": 8,
            "vertical_align": "center"
           },
           "children": [
@@ -316,9 +316,9 @@
             "props": {
              "horizontally_stretchable": true,
              "font_color": {
-              "r": 0.699999988079071,
-              "g": 0.699999988079071,
-              "b": 0.699999988079071,
+              "r": 0.5,
+              "g": 0.5,
+              "b": 0.5,
               "a": 1
              }
             }
@@ -389,7 +389,7 @@
           "direction": "horizontal",
           "props": {
            "top_margin": 1,
-           "horizontal_spacing": 6,
+           "horizontal_spacing": 8,
            "vertical_align": "center"
           },
           "children": [
@@ -482,7 +482,7 @@
           "direction": "horizontal",
           "props": {
            "top_margin": 1,
-           "horizontal_spacing": 6,
+           "horizontal_spacing": 8,
            "vertical_align": "center"
           },
           "children": [
@@ -571,7 +571,7 @@
           "direction": "horizontal",
           "props": {
            "top_margin": 4,
-           "horizontal_spacing": 6,
+           "horizontal_spacing": 8,
            "vertical_align": "center"
           },
           "children": [
@@ -653,7 +653,7 @@
           "direction": "horizontal",
           "props": {
            "top_margin": 4,
-           "horizontal_spacing": 6,
+           "horizontal_spacing": 8,
            "vertical_align": "center"
           },
           "children": [
@@ -842,9 +842,9 @@
             "props": {
              "maximal_width": 340,
              "font_color": {
-              "r": 0.699999988079071,
-              "g": 0.699999988079071,
-              "b": 0.699999988079071,
+              "r": 0.5,
+              "g": 0.5,
+              "b": 0.5,
               "a": 1
              }
             }

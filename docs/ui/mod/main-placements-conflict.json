@@ -90,9 +90,9 @@
               ],
               "props": {
                "font_color": {
-                "r": 0.699999988079071,
-                "g": 0.699999988079071,
-                "b": 0.699999988079071,
+                "r": 0.5,
+                "g": 0.5,
+                "b": 0.5,
                 "a": 1
                }
               }
@@ -240,7 +240,7 @@
                 "style": "horizontal_flow",
                 "direction": "horizontal",
                 "props": {
-                 "horizontal_spacing": 6,
+                 "horizontal_spacing": 8,
                  "vertical_align": "center"
                 },
                 "children": [
@@ -268,9 +268,9 @@
                   ],
                   "props": {
                    "font_color": {
-                    "r": 0.699999988079071,
-                    "g": 0.699999988079071,
-                    "b": 0.699999988079071,
+                    "r": 0.5,
+                    "g": 0.5,
+                    "b": 0.5,
                     "a": 1
                    }
                   }
@@ -365,7 +365,7 @@
                 "style": "horizontal_flow",
                 "direction": "horizontal",
                 "props": {
-                 "horizontal_spacing": 6,
+                 "horizontal_spacing": 8,
                  "vertical_align": "center"
                 },
                 "children": [
@@ -393,9 +393,9 @@
                   ],
                   "props": {
                    "font_color": {
-                    "r": 0.699999988079071,
-                    "g": 0.699999988079071,
-                    "b": 0.699999988079071,
+                    "r": 0.5,
+                    "g": 0.5,
+                    "b": 0.5,
                     "a": 1
                    }
                   }
@@ -420,9 +420,9 @@
                   "caption": "1",
                   "props": {
                    "font_color": {
-                    "r": 1,
-                    "g": 0.699999988079071,
-                    "b": 0.10000000149011612,
+                    "r": 0.9800000190734863,
+                    "g": 0.6600000262260437,
+                    "b": 0.2199999988079071,
                     "a": 1
                    }
                   }
@@ -600,9 +600,9 @@
                   ],
                   "props": {
                    "font_color": {
-                    "r": 0.699999988079071,
-                    "g": 0.699999988079071,
-                    "b": 0.699999988079071,
+                    "r": 0.5,
+                    "g": 0.5,
+                    "b": 0.5,
                     "a": 1
                    }
                   }
@@ -624,9 +624,9 @@
                   "caption": "1",
                   "props": {
                    "font_color": {
-                    "r": 1,
-                    "g": 0.699999988079071,
-                    "b": 0.10000000149011612,
+                    "r": 0.9800000190734863,
+                    "g": 0.6600000262260437,
+                    "b": 0.2199999988079071,
                     "a": 1
                    }
                   }
@@ -691,9 +691,9 @@
                   ],
                   "props": {
                    "font_color": {
-                    "r": 1,
-                    "g": 0.699999988079071,
-                    "b": 0.10000000149011612,
+                    "r": 0.9800000190734863,
+                    "g": 0.6600000262260437,
+                    "b": 0.2199999988079071,
                     "a": 1
                    }
                   }
@@ -769,9 +769,9 @@
                 "props": {
                  "maximal_width": 620,
                  "font_color": {
-                  "r": 1,
-                  "g": 0.699999988079071,
-                  "b": 0.10000000149011612,
+                  "r": 0.9800000190734863,
+                  "g": 0.6600000262260437,
+                  "b": 0.2199999988079071,
                   "a": 1
                  }
                 }
@@ -891,9 +891,9 @@
                   ],
                   "props": {
                    "font_color": {
-                    "r": 0.699999988079071,
-                    "g": 0.699999988079071,
-                    "b": 0.699999988079071,
+                    "r": 0.5,
+                    "g": 0.5,
+                    "b": 0.5,
                     "a": 1
                    }
                   }
@@ -984,10 +984,10 @@
             "direction": "vertical",
             "props": {
              "minimal_width": 100,
-             "top_padding": 6,
-             "bottom_padding": 6,
-             "left_padding": 6,
-             "right_padding": 6
+             "top_padding": 8,
+             "bottom_padding": 8,
+             "left_padding": 8,
+             "right_padding": 8
             },
             "children": [
              {
@@ -1003,9 +1003,9 @@
               ],
               "props": {
                "font_color": {
-                "r": 0.699999988079071,
-                "g": 0.699999988079071,
-                "b": 0.699999988079071,
+                "r": 0.5,
+                "g": 0.5,
+                "b": 0.5,
                 "a": 1
                }
               }
@@ -1018,10 +1018,10 @@
             "direction": "vertical",
             "props": {
              "minimal_width": 100,
-             "top_padding": 6,
-             "bottom_padding": 6,
-             "left_padding": 6,
-             "right_padding": 6
+             "top_padding": 8,
+             "bottom_padding": 8,
+             "left_padding": 8,
+             "right_padding": 8
             },
             "children": [
              {
@@ -1037,9 +1037,9 @@
               ],
               "props": {
                "font_color": {
-                "r": 0.699999988079071,
-                "g": 0.699999988079071,
-                "b": 0.699999988079071,
+                "r": 0.5,
+                "g": 0.5,
+                "b": 0.5,
                 "a": 1
                }
               }
@@ -1052,10 +1052,10 @@
             "direction": "vertical",
             "props": {
              "minimal_width": 100,
-             "top_padding": 6,
-             "bottom_padding": 6,
-             "left_padding": 6,
-             "right_padding": 6
+             "top_padding": 8,
+             "bottom_padding": 8,
+             "left_padding": 8,
+             "right_padding": 8
             },
             "children": [
              {
@@ -1071,9 +1071,9 @@
               ],
               "props": {
                "font_color": {
-                "r": 0.699999988079071,
-                "g": 0.699999988079071,
-                "b": 0.699999988079071,
+                "r": 0.5,
+                "g": 0.5,
+                "b": 0.5,
                 "a": 1
                }
               }
@@ -1086,10 +1086,10 @@
             "direction": "vertical",
             "props": {
              "minimal_width": 100,
-             "top_padding": 6,
-             "bottom_padding": 6,
-             "left_padding": 6,
-             "right_padding": 6
+             "top_padding": 8,
+             "bottom_padding": 8,
+             "left_padding": 8,
+             "right_padding": 8
             },
             "children": [
              {
@@ -1105,9 +1105,9 @@
               ],
               "props": {
                "font_color": {
-                "r": 0.699999988079071,
-                "g": 0.699999988079071,
-                "b": 0.699999988079071,
+                "r": 0.5,
+                "g": 0.5,
+                "b": 0.5,
                 "a": 1
                }
               }
@@ -1120,10 +1120,10 @@
             "direction": "vertical",
             "props": {
              "minimal_width": 100,
-             "top_padding": 6,
-             "bottom_padding": 6,
-             "left_padding": 6,
-             "right_padding": 6
+             "top_padding": 8,
+             "bottom_padding": 8,
+             "left_padding": 8,
+             "right_padding": 8
             },
             "children": [
              {
@@ -1132,9 +1132,9 @@
               "caption": "1",
               "props": {
                "font_color": {
-                "r": 1,
-                "g": 0.6000000238418579,
-                "b": 0.20000000298023224,
+                "r": 0.9800000190734863,
+                "g": 0.6600000262260437,
+                "b": 0.2199999988079071,
                 "a": 1
                }
               }
@@ -1147,9 +1147,9 @@
               ],
               "props": {
                "font_color": {
-                "r": 0.699999988079071,
-                "g": 0.699999988079071,
-                "b": 0.699999988079071,
+                "r": 0.5,
+                "g": 0.5,
+                "b": 0.5,
                 "a": 1
                }
               }
@@ -1162,10 +1162,10 @@
             "direction": "vertical",
             "props": {
              "minimal_width": 100,
-             "top_padding": 6,
-             "bottom_padding": 6,
-             "left_padding": 6,
-             "right_padding": 6
+             "top_padding": 8,
+             "bottom_padding": 8,
+             "left_padding": 8,
+             "right_padding": 8
             },
             "children": [
              {
@@ -1174,9 +1174,9 @@
               "caption": "1",
               "props": {
                "font_color": {
-                "r": 1,
-                "g": 0.6000000238418579,
-                "b": 0.20000000298023224,
+                "r": 0.9800000190734863,
+                "g": 0.6600000262260437,
+                "b": 0.2199999988079071,
                 "a": 1
                }
               }
@@ -1189,9 +1189,9 @@
               ],
               "props": {
                "font_color": {
-                "r": 0.699999988079071,
-                "g": 0.699999988079071,
-                "b": 0.699999988079071,
+                "r": 0.5,
+                "g": 0.5,
+                "b": 0.5,
                 "a": 1
                }
               }
@@ -1283,7 +1283,7 @@
             "column_count": 4,
             "props": {
              "horizontal_spacing": 16,
-             "vertical_spacing": 2
+             "vertical_spacing": 4
             },
             "children": [
              {
@@ -1354,8 +1354,8 @@
               "props": {
                "font_color": {
                 "r": 1,
-                "g": 0.44999998807907104,
-                "b": 0.4000000059604645,
+                "g": 0.5569999814033508,
+                "b": 0.5569999814033508,
                 "a": 1
                }
               }
@@ -1387,9 +1387,9 @@
               "caption": "+60.0",
               "props": {
                "font_color": {
-                "r": 0.5,
-                "g": 0.8999999761581421,
-                "b": 0.5,
+                "r": 0,
+                "g": 1,
+                "b": 0,
                 "a": 1
                }
               }
