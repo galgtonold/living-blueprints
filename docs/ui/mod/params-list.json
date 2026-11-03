@@ -46,7 +46,7 @@
     "style": "inside_shallow_frame_with_padding",
     "direction": "vertical",
     "props": {
-     "minimal_width": 640,
+     "minimal_width": 760,
      "horizontally_stretchable": true
     },
     "children": [
@@ -77,13 +77,16 @@
         },
         "children": [
          {
-          "type": "label",
-          "style": "caption_label",
-          "caption": "count",
+          "type": "textfield",
+          "name": "lb-pm-name",
+          "style": "textbox",
           "props": {
            "minimal_width": 120,
            "maximal_width": 120
-          }
+          },
+          "tags": [
+           "param"
+          ]
          },
          {
           "type": "label",
@@ -92,8 +95,8 @@
            "lb.ptype-number"
           ],
           "props": {
-           "minimal_width": 72,
-           "maximal_width": 72,
+           "minimal_width": 64,
+           "maximal_width": 64,
            "font_color": {
             "r": 0.5,
             "g": 0.5,
@@ -103,14 +106,29 @@
           }
          },
          {
-          "type": "label",
-          "style": "label",
-          "caption": "1   (1 \u2013 10)",
+          "type": "flow",
+          "style": "horizontal_flow",
+          "direction": "horizontal",
           "props": {
-           "minimal_width": 190,
-           "maximal_width": 190,
-           "single_line": true
-          }
+           "minimal_width": 170,
+           "maximal_width": 170,
+           "horizontal_spacing": 4,
+           "vertical_align": "center"
+          },
+          "children": [
+           {
+            "type": "textfield",
+            "name": "lb-pm-number-default",
+            "style": "textbox",
+            "props": {
+             "minimal_width": 80,
+             "maximal_width": 80
+            },
+            "tags": [
+             "param"
+            ]
+           }
+          ]
          },
          {
           "type": "label",
@@ -120,8 +138,8 @@
            "0"
           ],
           "props": {
-           "minimal_width": 150,
-           "maximal_width": 150,
+           "minimal_width": 110,
+           "maximal_width": 110,
            "font_color": {
             "r": 0.5,
             "g": 0.5,
@@ -185,13 +203,16 @@
         },
         "children": [
          {
-          "type": "label",
-          "style": "caption_label",
-          "caption": "copper_number",
+          "type": "textfield",
+          "name": "lb-pm-name",
+          "style": "textbox",
           "props": {
            "minimal_width": 120,
            "maximal_width": 120
-          }
+          },
+          "tags": [
+           "param"
+          ]
          },
          {
           "type": "label",
@@ -200,8 +221,8 @@
            "lb.ptype-number"
           ],
           "props": {
-           "minimal_width": 72,
-           "maximal_width": 72,
+           "minimal_width": 64,
+           "maximal_width": 64,
            "font_color": {
             "r": 0.5,
             "g": 0.5,
@@ -215,9 +236,8 @@
           "style": "label",
           "caption": "= count * 3",
           "props": {
-           "minimal_width": 190,
-           "maximal_width": 190,
-           "single_line": true
+           "minimal_width": 170,
+           "maximal_width": 170
           }
          },
          {
@@ -229,8 +249,8 @@
            "1"
           ],
           "props": {
-           "minimal_width": 150,
-           "maximal_width": 150,
+           "minimal_width": 110,
+           "maximal_width": 110,
            "font_color": {
             "r": 0.5,
             "g": 0.5,
@@ -294,13 +314,16 @@
         },
         "children": [
          {
-          "type": "label",
-          "style": "caption_label",
-          "caption": "circuit_count",
+          "type": "textfield",
+          "name": "lb-pm-name",
+          "style": "textbox",
           "props": {
            "minimal_width": 120,
            "maximal_width": 120
-          }
+          },
+          "tags": [
+           "param"
+          ]
          },
          {
           "type": "label",
@@ -309,8 +332,8 @@
            "lb.ptype-number"
           ],
           "props": {
-           "minimal_width": 72,
-           "maximal_width": 72,
+           "minimal_width": 64,
+           "maximal_width": 64,
            "font_color": {
             "r": 0.5,
             "g": 0.5,
@@ -324,9 +347,8 @@
           "style": "label",
           "caption": "= count * 2",
           "props": {
-           "minimal_width": 190,
-           "maximal_width": 190,
-           "single_line": true
+           "minimal_width": 170,
+           "maximal_width": 170
           }
          },
          {
@@ -338,8 +360,8 @@
            "1"
           ],
           "props": {
-           "minimal_width": 150,
-           "maximal_width": 150,
+           "minimal_width": 110,
+           "maximal_width": 110,
            "font_color": {
             "r": 0.5,
             "g": 0.5,
@@ -403,13 +425,16 @@
         },
         "children": [
          {
-          "type": "label",
-          "style": "caption_label",
-          "caption": "pole",
+          "type": "textfield",
+          "name": "lb-pm-name",
+          "style": "textbox",
           "props": {
            "minimal_width": 120,
            "maximal_width": 120
-          }
+          },
+          "tags": [
+           "param"
+          ]
          },
          {
           "type": "label",
@@ -418,8 +443,8 @@
            "lb.ptype-entity"
           ],
           "props": {
-           "minimal_width": 72,
-           "maximal_width": 72,
+           "minimal_width": 64,
+           "maximal_width": 64,
            "font_color": {
             "r": 0.5,
             "g": 0.5,
@@ -429,20 +454,32 @@
           }
          },
          {
-          "type": "label",
-          "style": "label",
-          "caption": [
-           "",
-           "[entity=medium-electric-pole] ",
-           [
-            "entity-name.medium-electric-pole"
-           ]
-          ],
+          "type": "flow",
+          "style": "horizontal_flow",
+          "direction": "horizontal",
           "props": {
-           "minimal_width": 190,
-           "maximal_width": 190,
-           "single_line": true
-          }
+           "minimal_width": 170,
+           "maximal_width": 170,
+           "horizontal_spacing": 4,
+           "vertical_align": "center"
+          },
+          "children": [
+           {
+            "type": "choose-elem-button",
+            "name": "lb-pm-default",
+            "style": "slot_button",
+            "tooltip": [
+             "lb.pm-entity-kind",
+             "electric-pole",
+             "1",
+             "1"
+            ],
+            "elem_type": "entity",
+            "tags": [
+             "param"
+            ]
+           }
+          ]
          },
          {
           "type": "label",
@@ -453,8 +490,8 @@
            "2"
           ],
           "props": {
-           "minimal_width": 150,
-           "maximal_width": 150,
+           "minimal_width": 110,
+           "maximal_width": 110,
            "font_color": {
             "r": 0.5,
             "g": 0.5,
@@ -663,6 +700,20 @@
         ]
        },
        {
+        "type": "checkbox",
+        "name": "lb-pm-ask",
+        "style": "checkbox",
+        "caption": [
+         "lb.pm-ask"
+        ],
+        "tooltip": [
+         "lb.pm-ask-tip"
+        ],
+        "props": {
+         "top_margin": 8
+        }
+       },
+       {
         "type": "button",
         "name": "lb-pm-add-open",
         "style": "button",
@@ -707,8 +758,8 @@
    }
   ],
   "location": {
-   "y": 374,
-   "x": 803
+   "y": 347,
+   "x": 790
   }
  }
 }

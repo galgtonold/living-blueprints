@@ -46,7 +46,7 @@
     "style": "inside_shallow_frame_with_padding",
     "direction": "vertical",
     "props": {
-     "minimal_width": 640,
+     "minimal_width": 760,
      "horizontally_stretchable": true
     },
     "children": [
@@ -130,7 +130,7 @@
             "style": "horizontal_flow",
             "direction": "horizontal",
             "props": {
-             "horizontal_spacing": 6,
+             "horizontal_spacing": 8,
              "vertical_align": "center"
             },
             "children": [
@@ -201,7 +201,7 @@
             "style": "horizontal_flow",
             "direction": "horizontal",
             "props": {
-             "horizontal_spacing": 6,
+             "horizontal_spacing": 8,
              "vertical_align": "center"
             },
             "children": [
@@ -246,7 +246,7 @@
             "style": "horizontal_flow",
             "direction": "horizontal",
             "props": {
-             "horizontal_spacing": 6,
+             "horizontal_spacing": 8,
              "vertical_align": "center"
             },
             "children": [
@@ -496,8 +496,8 @@
    }
   ],
   "location": {
-   "y": 374,
-   "x": 803
+   "y": 347,
+   "x": 790
   }
  }
 }

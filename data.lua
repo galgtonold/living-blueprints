@@ -298,3 +298,17 @@ do
     data:extend({ sideways })
   end
 end
+
+-- A first-use path in the game's own place for explanations: tips and tricks. One entry that makes a design from the start, shown after
+-- the player has placed a blueprint a few times (the moment the idea is useful).
+data:extend({
+  { type = "tips-and-tricks-item-category", name = "linked-blueprints", order = "z-[linked-blueprints]" },
+  {
+    type = "tips-and-tricks-item",
+    name = "lb-first-design",
+    category = "linked-blueprints",
+    order = "a",
+    trigger = { type = "build-entity", entity = "assembling-machine-1", count = 3 },
+    tag = "[img=utility/blueprint]",
+  },
+})

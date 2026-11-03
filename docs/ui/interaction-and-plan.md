@@ -113,3 +113,33 @@ Not done yet, in the order I would take them: 13 and 7 (the parameters editor as
 11 (undo instead of questions, which needs a kept previous version per action), 10 (the values window after a placement as an option), 12 (a written apply rule per window),
 the first-use tips-and-tricks entry, the glossary check, and the remaining hand-set spacing and the builders of items 1 and 2. The picker and entering the editing area still manage the hand
 their own way (item 9).
+
+## When each window applies what it changes (item 12)
+
+Three kinds, and a window is exactly one of them. The footer names the effect of the one button that ends it.
+
+| Window | Kind | Ends with |
+|---|---|---|
+| Values of a placement (`lb-pp`) | **Live**: every change is made on the placement at once (sliders at most four times a second) | Close; "Reset" and "Apply to all placements" are separate buttons that say what they do |
+| Picker (`lb-picker`) | **Live**: choosing puts the item in the hand | Escape or the X |
+| Parameters editor (`lb-params`) | **Live** on the design being edited (kept in the editing session until Save changes): every field, row and condition | Close |
+| Editing panel (`lb-banner`) | **Explicit**: nothing is written to the design until Save changes; Discard changes throws the session away | "Save changes" / "Discard changes" |
+| Merge and the visual merge | **Explicit**: nothing is built until Apply merge | "Apply merge" / Cancel |
+| Capture, Export / import | **Explicit**: the design is made or imported when the green button is pressed | the green button (Make design, Import) |
+| Folder window | **Explicit** | "Move here" / Cancel |
+| Repeat dialog | **Explicit** | "Apply" / Cancel |
+| Questions | **Explicit** | the red or green confirm, named for the effect |
+
+Rule when adding a window: if what the player does in it can be seen at once and taken back by doing the opposite, it is live and has only Close. If it makes something that was not there, it is explicit
+and has a back button and a green button named for the effect. A window never mixes the two.
+
+## Status, second part
+
+Done since the first part: the builders `row()`, `column()` and `filler()` (22 hand-written fillers replaced); the values window after placing is a per-design option (default: only for a design with more than one parameter);
+**undo instead of questions** for deleting a design, unlinking a design inside and stopping to track a placement (an undo bar for 30 seconds; the question remains available as the old setting);
+**parameter rows with their name and starting value in the line**, and **condition rows** (parameter, comparison, value, "+ Add condition", all must hold) for a design inside; a tips-and-tricks entry for a first design;
+the glossary (`glossary.md`, with `tools/glossary_test.py`) and the apply rules above.
+
+Still open: the picker and entering the editing area keep the hand by their own code instead of `lab.hold_tool` (they work; they are not the same code); OR between conditions (the model only has AND, so the
+interface does not offer it); the parameters editor is still one window with a detail page for what does not fit on a line (formula, range, allowed buildings, bound parts), which the game's own parametrisation window avoids by having
+only one line per parameter, because it has no such details.

@@ -46,7 +46,7 @@
     "style": "inside_shallow_frame_with_padding",
     "direction": "vertical",
     "props": {
-     "minimal_width": 640,
+     "minimal_width": 760,
      "horizontally_stretchable": true
     },
     "children": [
@@ -231,6 +231,60 @@
             ]
            }
           ]
+         },
+         {
+          "type": "label",
+          "style": "caption_label",
+          "caption": [
+           "lb.pm-link-when"
+          ],
+          "props": {
+           "minimal_width": 120,
+           "maximal_width": 120,
+           "top_margin": 4
+          }
+         },
+         {
+          "type": "flow",
+          "style": "vertical_flow",
+          "direction": "vertical",
+          "props": {
+           "vertical_spacing": 4
+          },
+          "children": [
+           {
+            "type": "label",
+            "style": "label",
+            "caption": [
+             "lb.pm-always"
+            ],
+            "props": {
+             "font_color": {
+              "r": 0.5,
+              "g": 0.5,
+              "b": 0.5,
+              "a": 1
+             }
+            }
+           },
+           {
+            "type": "button",
+            "name": "lb-pm-cond-add",
+            "style": "button",
+            "caption": [
+             "lb.pm-cond-add"
+            ],
+            "tooltip": [
+             "lb.pm-cond-add-tip"
+            ],
+            "props": {
+             "horizontally_stretchable": true
+            },
+            "tags": [
+             "link"
+            ]
+           }
+          ]
          }
         ]
        },
@@ -343,8 +397,8 @@
    }
   ],
   "location": {
-   "y": 374,
-   "x": 803
+   "y": 347,
+   "x": 790
   }
  }
 }

@@ -255,9 +255,14 @@ def run_editor(game):
     # The parameters editor window.
     game.call("lab_open_player", "pedit")
     t.check("the editor window opens", game.call("params_editor_open")["window"] is True)
-    t.check("it shows one line for each parameter, none of them with fields to type in",
+    t.check("it shows one line for each parameter, with its name and its starting value in the line",
             game.call("gui_count", "lb-params", "lb-pm-edit")["count"] == 3
-            and game.call("gui_count", "lb-params", "lb-pm-name")["count"] == 0)
+            and game.call("gui_count", "lb-params", "lb-pm-name")["count"] == 3)
+    first_name = game.call("lab_params_state")["params"][0]["name"]
+    game.call("gui_act", "lb-params", "lb-pm-name", "text", "typedinrow", 1)
+    t.check("a name typed in the line of a parameter is taken", game.call("lab_params_state")["params"][0]["name"] == "typedinrow")
+    game.call("gui_act", "lb-params", "lb-pm-name", "text", first_name, 1)
+    game.call("gui_act", "lb-params", "lb-pm-name", "confirm", None, 1)
     t.check("the kinds to add are buttons of their own, nothing like a footer button",
             game.call("gui_count", "lb-params", "lb-pm-add-open")["count"] == 1
             and game.call("gui_count", "lb-params", "lb-pm-add-number")["count"] == 0)
@@ -362,7 +367,7 @@ def run_links(game):
             game.call("gui_count", "lb-params", "lb-pm-repeat")["count"] == 1
             and game.call("gui_count", "lb-params", "lb-pm-unrepeat")["count"] == 1)
     t.check("the editor shows the design inside, with its choices",
-            game.call("gui_count", "lb-params", "lb-pm-link-when")["count"] == 1
+            game.call("gui_count", "lb-params", "lb-pm-cond-add")["count"] == 1
             and game.call("gui_count", "lb-params", "lb-pm-link-count")["count"] == 1
             and game.call("gui_count", "lb-params", "lb-pm-link-param")["count"] == 1, None)
     game.call("gui_act", "lb-params", "lb-pm-link-param", "select", 2)
@@ -381,7 +386,11 @@ def run_links(game):
     t.check("and so does passing it on differently", bool(wait_for(lambda: child_recipes() == ["iron-gear-wheel"] * 3)), child_recipes())
     game.call("gui_act", "lb-params", "lb-pm-link-param", "select", 2)
     game.call("gui_act", "lb-params", "lb-pm-link-count", "select", 2)
-    game.call("gui_act", "lb-params", "lb-pm-link-when", "select", 2)
+    game.call("gui_act", "lb-params", "lb-pm-cond-add", "click")
+    t.check("a condition is a row with the parameter, the comparison and a button to take it away",
+            game.call("gui_count", "lb-params", "lb-pm-cond-param")["count"] == 1
+            and game.call("gui_count", "lb-params", "lb-pm-cond-op")["count"] == 1
+            and game.call("gui_count", "lb-params", "lb-pm-cond-del")["count"] == 1)
     # Laying the loop again (a different count) keeps what was chosen for it.
     t.check("the row is laid again", game.call("lab_loop", "east", 3)["added"] == 3)
     saved = game.call("lab_commit_player")
@@ -640,7 +649,7 @@ def run_types(game):
     game.call("gui_act", "lb-params", "lb-pm-link-edit", "click")
     t.check("and a design inside shows its choices in detail",
             game.call("gui_count", "lb-params", "lb-pm-link-design")["count"] == 1
-            and game.call("gui_count", "lb-params", "lb-pm-link-when")["count"] == 1
+            and game.call("gui_count", "lb-params", "lb-pm-cond-add")["count"] == 1
             and game.call("gui_count", "lb-params", "lb-pm-repeat")["count"] == 1)
     game.call("gui_act", "lb-params", "lb-pm-back", "click")
     game.call("gui_act", "lb-params", "lb-pm-edit", "click", None, 4)
