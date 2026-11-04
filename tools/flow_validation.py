@@ -89,7 +89,7 @@ def validate(game, text, index, label, slot):
         game.call("supply_removed", spot["x"], spot["y"], True)
     for spot in inputs:
         game.call("supply_emitted", spot["x"], spot["y"], True)
-    before = {(m["x"], m["y"]): m["finished"] for m in game.call("fv_machines", *box)}
+    before = {(m["x"], m["y"]): (m["finished"], m["stock"]) for m in game.call("fv_machines", *box)}
     start = int(game.run("rcon.print(game.tick)"))
     for _ in range(MEASURE // 600):
         game.call("fv_fuel", *box)
@@ -101,7 +101,9 @@ def validate(game, text, index, label, slot):
     predicted = {(round(m["x"], 1), round(m["y"], 1)): m for m in model["machines"]}
     for machine in machines_now:
         spot = (round(machine["x"], 1), round(machine["y"], 1))
-        made = (machine["finished"] - before.get((machine["x"], machine["y"]), 0)) / seconds
+        was = before.get((machine["x"], machine["y"]), (0, 0))
+        # crafts that went somewhere: those done, less those that stayed in the machine
+        made = (machine["finished"] - was[0] - (machine["stock"] - was[1])) / seconds
         expected = predicted.get(spot)
         result["machines"].append({"recipe": machine.get("recipe"), "measured": round(made, 3), "model": expected["crafts"] if expected else None,
                                    "status": machine["status"]})

@@ -280,9 +280,15 @@ end
 -- the side of a merge) each gets what the others left, as that round found it.
 local function accepts(graph, order, crafts, feedback, before, ent)
   local accept = {}
+  -- (besides the limit per item, the most of everything together that a lane can still take on: a lane of 7.5 an item is not 15 of two)
+  local totals = {}
   for edge in pairs(feedback) do
     -- (a lane that is read before it is written: what the last round found)
     accept[edge] = before and before.accept and before.accept[edge] or nil
+    totals[edge] = before and before.totals and before.totals[edge] or nil
+  end
+  local function total_of(edge)
+    return totals[edge] or INF
   end
   local function limits_of(edge)
     accept[edge] = accept[edge] or {}
@@ -329,23 +335,28 @@ local function accepts(graph, order, crafts, feedback, before, ent)
       for item in pairs(items) do
         limits[item] = spec.drain == false and 0 or INF
       end
+      totals[spec.from] = spec.drain == false and 0 or INF
     elseif node.kind == "tap" then
       local out = limits_of(spec.to)
       local into = limits_of(spec.from)
       local machine = graph.machines[spec.machine]
+      local allowed = 0
       for item in pairs(items) do
         local want = 0
         if machine.inputs[item] then
           want = ent and ent[id] and (ent[id][item] or 0) or crafts[spec.machine] * machine.inputs[item]
         end
         into[item] = unlimited(out, item) + want
+        allowed = allowed + want
       end
+      totals[spec.from] = total_of(spec.to) + allowed
     elseif node.kind == "drop" or node.kind == "pass" then
       local out = limits_of(spec.to)
       local into = limits_of(spec.from)
       for item in pairs(items) do
         into[item] = unlimited(out, item)
       end
+      totals[spec.from] = total_of(spec.to)
     elseif node.kind == "join" then
       local out = limits_of(spec.to)
       local lanes = { spec.a, spec.b }
@@ -361,6 +372,13 @@ local function accepts(graph, order, crafts, feedback, before, ent)
           end
           into[item] = limit
         end
+        local room = total_of(spec.to)
+        if room < INF then
+          local other_total = total(other)
+          local floor = spec.priority == number and room or (spec.priority and 0 or room / 2)
+          room = math.max(floor, room - other_total)
+        end
+        totals[edge] = room
       end
     elseif node.kind == "splitter" then
       local first, second = limits_of(spec.to[1]), limits_of(spec.to[2])
@@ -373,6 +391,11 @@ local function accepts(graph, order, crafts, feedback, before, ent)
         else
           into[item] = unlimited(first, item) + unlimited(second, item)
         end
+      end
+      if spec.filter then
+        totals[spec.from] = INF
+      else
+        totals[spec.from] = total_of(spec.to[1]) + total_of(spec.to[2])
       end
     elseif node.kind == "merge" then
       local out = limits_of(spec.to)
@@ -387,6 +410,7 @@ local function accepts(graph, order, crafts, feedback, before, ent)
             into[item] = math.min(into[item] - (main_flow[item] or 0) * (into[item] < INF and 1 or 0), room)
           end
         end
+        totals[edge] = edge == spec.side and math.min(total_of(spec.to), room) or total_of(spec.to)
       end
     end
     -- A lane never holds more than its capacity of anything.
@@ -396,9 +420,10 @@ local function accepts(graph, order, crafts, feedback, before, ent)
       for item in pairs(limits) do
         limits[item] = math.min(limits[item], graph.edges[edge].capacity)
       end
+      totals[edge] = math.min(total_of(edge), graph.edges[edge].capacity)
     end
   end
-  return accept
+  return accept, totals
 end
 
 -- The split of a lane's flow between two outputs, as fractions that add up to at most 1.
@@ -435,7 +460,7 @@ local function split_fractions(vector, limits, capacities, spec, potential)
 end
 
 -- Forward: what flows on every lane, for these machine rates. `potential` leaves out the limits other branches put on a splitter's output.
-local function forward(graph, order, crafts, accept, potential, feedback, before, ent)
+local function forward(graph, order, crafts, accept, potential, feedback, before, ent, totals)
   local lanes = {}
   for edge in pairs(feedback) do
     lanes[edge] = before and before[edge] or {}
@@ -456,7 +481,12 @@ local function forward(graph, order, crafts, accept, potential, feedback, before
     placed[id] = {}
   end
   local function capacity_of(edge)
-    return graph.edges[edge].capacity
+    -- (what the lane holds, or what the nodes after it can take on, if that is less)
+    local capacity = graph.edges[edge].capacity
+    if not potential and totals and totals[edge] then
+      capacity = math.min(capacity, totals[edge])
+    end
+    return capacity
   end
   local function limits_of(edge)
     return not potential and accept[edge] or nil
@@ -647,14 +677,15 @@ function flow.solve(graph)
   local function round(crafts)
     local pot = forward(graph, order, crafts, {}, true, feedback, last and (last.pot or last.lanes))
     local ent = entitlements(graph, order, crafts, pot)
-    accept = accepts(graph, order, crafts, feedback, last, ent)
-    lanes, taken, placed, notes, tap_take = forward(graph, order, crafts, accept, false, feedback, last and last.lanes, ent)
+    local totals
+    accept, totals = accepts(graph, order, crafts, feedback, last, ent)
+    lanes, taken, placed, notes, tap_take = forward(graph, order, crafts, accept, false, feedback, last and last.lanes, ent, totals)
     change = 0
     -- What the lanes did since the last round (loops and side-loads settle over several rounds).
     for id, vector in pairs(lanes) do
       change = math.max(change, math.abs(total(vector) - total(last and last.lanes[id] or {})))
     end
-    last = { lanes = lanes, accept = accept, tap_take = tap_take, pot = pot }
+    last = { lanes = lanes, accept = accept, tap_take = tap_take, pot = pot, totals = totals }
   end
   repeat
     iterations = iterations + 1

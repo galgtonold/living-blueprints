@@ -213,8 +213,18 @@ function validation.machines(area)
   local result = {}
   for _, machine in pairs(game.surfaces.nauvis.find_entities_filtered({ area = area, type = { "assembling-machine", "furnace" } })) do
     local recipe = machine.get_recipe()
+    -- What sits in the output slots (of the first product), in crafts: a machine that cannot get rid of its products piles them up, which
+    -- is not a rate it can keep.
+    local stock, per_craft = 0, 1
+    if recipe then
+      local product = recipe.products[1]
+      if product and product.type == "item" then
+        per_craft = math.max(0.01, ((product.amount or 1) * (product.probability or 1)) * (1 + (machine.productivity_bonus or 0)))
+        stock = machine.get_output_inventory().get_item_count(product.name) / per_craft
+      end
+    end
     result[#result + 1] = { x = machine.position.x, y = machine.position.y, name = machine.name, recipe = recipe and recipe.name or nil,
-      finished = machine.products_finished, status = tostring(machine.status) }
+      finished = machine.products_finished, stock = stock, status = tostring(machine.status) }
   end
   return result
 end

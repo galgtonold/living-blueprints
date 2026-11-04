@@ -245,6 +245,14 @@ function flow_graph.build(surface, area)
       item_names[filter.name] = true
     end
   end
+  -- A chest that nothing takes from (no inserter, not a logistic chest) is where its items end up: it takes all that comes, as a drain does.
+  local has_exit = {}
+  for _, inserter in ipairs(inserters) do
+    local source = inserter.pickup_target
+    if source and CHESTS[source.type] then
+      has_exit[source.unit_number] = true
+    end
+  end
   for _, chest in ipairs(chests) do
     local filters = {}
     if chest.type == "infinity-container" then
@@ -258,6 +266,7 @@ function flow_graph.build(surface, area)
       local filter = filters[item]
       local makes = filter and (filter.mode == "exactly" or filter.mode == "at-least") and (filter.count or 0) > 0
       local voids = filter and (filter.mode == "at-most" or (filter.mode == "exactly" and (filter.count or 0) == 0))
+      voids = voids or (not has_exit[chest.unit_number] and chest.type ~= "logistic-container")
       graph:machine(id, { inputs = (not makes) and { [item] = 1 } or {}, outputs = (not voids) and { [item] = 1 } or {}, time = 1e-6 })
       entries[#entries + 1] = { id = id, takes = (not makes) and { item } or {}, gives = (not voids) and { item } or {} }
     end
