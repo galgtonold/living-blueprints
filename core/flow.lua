@@ -776,49 +776,105 @@ function flow.solve(graph, options)
     return x < y
   end)
   local sweeps, budget = 0, (options and options.rounds) or 3000
-  local moved
-  repeat
-    sweeps = sweeps + 1
-    moved = 0
-    -- (one sweep forward through the order, the next backward, so that what a machine downstream changes reaches the ones before it quickly)
-    for number = 1, #sequence do
-      local id = sequence[sweeps % 2 == 1 and number or (#sequence + 1 - number)]
-      local machine = graph.machines[id]
-      local offer = {}
-      for other, value in pairs(crafts) do
-        offer[other] = value
-      end
-      offer[id] = machine.max
-      local value, reason, first_reason
-      -- Offered all it can do, then what it got: machines that share one inserter's rate or one belt's room only claim a share of it, so the
-      -- result is offered again until it is something the machine really gets.
-      for _ = 1, 5 do
-        iterations = iterations + 1
-        budget = budget - 1
-        round(offer)
-        local by_input, input_reason = input_limit(machine, offer[id], taken[id] or {})
-        local by_room, room_reason = output_limit(machine, offer[id], placed[id] or {})
-        value, reason = by_input, input_reason
-        if by_room < by_input then
-          value, reason = by_room, room_reason
-        end
-        first_reason = first_reason or reason
-        if value >= offer[id] * (1 - 1e-9) then
-          break
-        end
-        offer[id] = value
-      end
-      reason = first_reason
-      moved = math.max(moved, math.abs(value - crafts[id]) / math.max(machine.max, 1e-12))
-      crafts[id] = value
-      why[id] = reason
+  local moved = 0
+
+  -- Settles the crafts from the given start by going through the machines one after the other until nothing moves.
+  local function settle(start)
+    for id, machine in pairs(graph.machines) do
+      crafts[id] = start[id] or machine.max
     end
-    if options and options.trace then
-      options.trace(sweeps, crafts)
+    local count = 0
+    repeat
+      count = count + 1
+      sweeps = sweeps + 1
+      moved = 0
+      -- (one sweep forward through the order, the next backward, so that what a machine downstream changes reaches the ones before it quickly)
+      for number = 1, #sequence do
+        local id = sequence[count % 2 == 1 and number or (#sequence + 1 - number)]
+        local machine = graph.machines[id]
+        local offer = {}
+        for other, value in pairs(crafts) do
+          offer[other] = value
+        end
+        offer[id] = machine.max
+        local value, reason, first_reason
+        -- Offered all it can do, then what it got: machines that share one inserter's rate or one belt's room only claim a share of it, so
+        -- the result is offered again until it is something the machine really gets.
+        for _ = 1, 5 do
+          iterations = iterations + 1
+          budget = budget - 1
+          round(offer)
+          local by_input, input_reason = input_limit(machine, offer[id], taken[id] or {})
+          local by_room, room_reason = output_limit(machine, offer[id], placed[id] or {})
+          value, reason = by_input, input_reason
+          if by_room < by_input then
+            value, reason = by_room, room_reason
+          end
+          first_reason = first_reason or reason
+          if value >= offer[id] * (1 - 1e-9) then
+            break
+          end
+          offer[id] = value
+        end
+        moved = math.max(moved, math.abs(value - crafts[id]) / math.max(machine.max, 1e-12))
+        crafts[id] = value
+        why[id] = first_reason
+      end
+      if options and options.trace then
+        options.trace(sweeps, crafts)
+      end
+    until moved < 1e-7 or count >= 60 or budget <= 0
+    return moved < 1e-7
+  end
+
+  -- How well the crafts hold together (every machine takes and places what its crafts say) and how much they add up to.
+  local function quality()
+    iterations = iterations + 1
+    round(crafts)
+    local inconsistent = 0
+    local sum = 0
+    for id, machine in pairs(graph.machines) do
+      local tolerance = 1e-5 * math.max(1, machine.max)
+      if input_limit(machine, crafts[id], taken[id] or {}) < crafts[id] - tolerance or output_limit(machine, crafts[id], placed[id] or {}) < crafts[id] - tolerance then
+        inconsistent = inconsistent + 1
+      end
+      sum = sum + crafts[id] / math.max(machine.max, 1e-12)
     end
-  until moved < 1e-7 or sweeps >= 60 or budget <= 0
-  change = moved
-  local settled = moved < 1e-7
+    return inconsistent, sum
+  end
+
+  local start = {}
+  local settled = settle(start)
+  -- Machines that hold each other down (a maker and the one that uses what it makes, each limited by the other) have more than one steady
+  -- state; the belts reach the highest. So it is tried again from the state in which every machine is offered all it can do at once, and the
+  -- result that holds together and does more is taken.
+  local lowered = false
+  for id, machine in pairs(graph.machines) do
+    lowered = lowered or crafts[id] < machine.max * (1 - 1e-6)
+  end
+  if lowered and budget > 0 then
+    local first, first_why = {}, {}
+    for id, value in pairs(crafts) do first[id], first_why[id] = value, why[id] end
+    local bad_first, sum_first = quality()
+    local all = {}
+    for id, machine in pairs(graph.machines) do
+      all[id] = machine.max
+    end
+    iterations = iterations + 1
+    round(all)
+    for id, machine in pairs(graph.machines) do
+      local rate = math.min((input_limit(machine, machine.max, taken[id] or {})), (output_limit(machine, machine.max, placed[id] or {})))
+      start[id] = rate
+    end
+    local settled_again = settle(start)
+    local bad_second, sum_second = quality()
+    if bad_second > bad_first or (bad_second == bad_first and sum_second <= sum_first + 1e-9) then
+      for id, value in pairs(first) do crafts[id], why[id] = value, first_why[id] end
+    else
+      settled = settled_again
+    end
+  end
+  change = 0
   -- The lanes at the crafts themselves.
   for _ = 1, 100 do
     iterations = iterations + 1
