@@ -256,6 +256,24 @@ def display(game):
     texts = game.call("flow_marks")["texts"]
     t.check("with a drain at the end, 5 a second arrive", any("[item=iron-plate] 5/s" in s for s in texts), str(texts))
 
+    # A splitter's priority changed with nothing built or removed shows within a few seconds, not after half a minute.
+    game.run("local s = game.surfaces['linked-blueprints-lab'] local f = game.players[1].force "
+             "for dy = 0, 1 do for i = 1, 2 do s.create_entity{name = 'transport-belt', position = {x = %s + 7 + i, y = %s + dy}, direction = defines.direction.east, force = f} end end"
+             % (x + 0.5, y + 4.5))
+    game.run("local s = game.surfaces['linked-blueprints-lab'] "
+             "s.create_entity{name = 'transport-belt', position = {x = %s + 6, y = %s}, direction = defines.direction.east, force = game.players[1].force} "
+             "s.create_entity{name = 'splitter', position = {x = %s + 7, y = %s + 0.5}, direction = defines.direction.east, force = game.players[1].force}"
+             % (x + 0.5, y + 4.5, x + 0.5, y + 4.5))
+    game.call("supply_make", x + 0.5 + 5, y + 4.5, "east", ["iron-plate"], [], 5, 0, "linked-blueprints-lab")
+    game.call("supply_make", x + 0.5 + 10, y + 4.5, "east", [], [], 0, 0, "linked-blueprints-lab")
+    game.call("supply_make", x + 0.5 + 10, y + 5.5, "east", [], [], 0, 0, "linked-blueprints-lab")
+    t.wait_until(lambda: len([m for m in game.call("flow_marks")["texts"] if "2.5/s" in m]) >= 2, 10)
+    t.check("a splitter shares the 5 a second evenly between two drains", len([m for m in game.call("flow_marks")["texts"] if "2.5/s" in m]) >= 2,
+            str(game.call("flow_marks")["texts"]))
+    game.run("local s = game.surfaces['linked-blueprints-lab'] for _, e in pairs(s.find_entities_filtered{name = 'splitter'}) do e.splitter_output_priority = 'left' end")
+    t.check("a changed output priority shows within 3 seconds", t.wait_until(lambda: not any("2.5/s" in m for m in game.call("flow_marks")["texts"]), 3),
+            str(game.call("flow_marks")["texts"]))
+
 
 def main() -> int:
     rcon = t.start_server()

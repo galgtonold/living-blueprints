@@ -975,13 +975,21 @@ script.on_nth_tick(7, function()
   end
 end)
 
+-- (the figures at the belt ends follow a change within a fraction of a second)
+script.on_nth_tick(15, function()
+  for _, player in pairs(game.connected_players) do
+    if lab.open_for(player) then
+      lab.refresh_flow(player)
+    end
+  end
+end)
+
 script.on_nth_tick(60, function()
   -- The rates in the editing panel follow what is built in the editing area.
   for _, player in pairs(game.connected_players) do
     if lab.open_for(player) then
       gui.update_rates(player)
       gui.update_components(player)
-      lab.refresh_flow(player)
     end
   end
   local definitions = nil

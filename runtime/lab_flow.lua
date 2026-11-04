@@ -40,20 +40,70 @@ local function line_of(left, right)
   return table.concat(parts, "  ")
 end
 
+-- A short text that changes when something that matters to the figures changes without anything being built or removed: a belt turned, a
+-- splitter's priority or filter, a recipe, a supply's items. Read a few times a second, so it stays cheap; past a few thousand parts only the
+-- count of them is used.
+local SIGNATURE_TYPES = {
+  "transport-belt", "underground-belt", "splitter", "loader", "loader-1x1", "linked-belt", "inserter", "assembling-machine", "furnace",
+}
+local function signature(surface, area)
+  local box = { { area.left_top.x, area.left_top.y }, { area.right_bottom.x, area.right_bottom.y } }
+  local found = surface.find_entities_filtered({ area = box, type = SIGNATURE_TYPES })
+  local supplies = surface.find_entities_filtered({ area = box, name = "lb-supply" })
+  if #found + #supplies > 4000 then
+    return tostring(#found + #supplies)
+  end
+  local parts = {}
+  for _, entity in ipairs(found) do
+    local type = entity.type
+    local text = entity.direction
+    if type == "splitter" then
+      local ok, priority = pcall(function() return entity.splitter_output_priority .. entity.splitter_input_priority end)
+      local filter = entity.splitter_filter
+      text = text .. (ok and priority or "") .. (filter and filter.name or "")
+    elseif type == "assembling-machine" or type == "furnace" then
+      local recipe = entity.get_recipe and entity.get_recipe()
+      text = text .. (recipe and recipe.name or "")
+    elseif type == "inserter" then
+      text = text .. tostring(entity.inserter_filter_mode)
+    end
+    parts[#parts + 1] = text
+  end
+  for _, entity in ipairs(supplies) do
+    local settings = shared.supply.read(entity)
+    local text = entity.direction
+    for _, side in ipairs({ "left", "right" }) do
+      for _, item in ipairs(settings[side]) do
+        text = text .. item.name
+      end
+      text = text .. "/" .. tostring(settings.rate[side])
+    end
+    parts[#parts + 1] = text
+  end
+  return table.concat(parts, ",")
+end
+
 -- At the end of each belt in the editing area: what arrives (white), what could arrive at most if nothing else took any (grey), and when
 -- the belt is a dead end, that nothing does. Redrawn only when the figures change.
 function lab.refresh_flow(player)
   local open = open_of(player)
   local surface, area = lab.editing_area(player)
-  if not (open and surface) or game.tick < (open.flow_wait or 0) then
+  if not (open and surface) then
     return
   end
-  -- Worked out again at once when something was built or removed, and otherwise only now and then (a rotated belt or a changed recipe).
+  -- Worked out again at once when something was built, removed or set differently, and otherwise only now and then; after a figure that took
+  -- many rounds to settle, only after a while, unless something changed (then after half a second at the earliest).
   local count = surface.count_entities_filtered({ area = { { area.left_top.x, area.left_top.y }, { area.right_bottom.x, area.right_bottom.y } } })
-  if count == open.flow_count and game.tick < (open.flow_last or 0) + 1800 then
+  local sign = signature(surface, area)
+  local changed = count ~= open.flow_count or sign ~= open.flow_signature
+  if changed then
+    if game.tick < (open.flow_last or 0) + 30 then
+      return
+    end
+  elseif game.tick < (open.flow_wait or 0) or game.tick < (open.flow_last or 0) + 1800 then
     return
   end
-  open.flow_count, open.flow_last = count, game.tick
+  open.flow_count, open.flow_signature, open.flow_last = count, sign, game.tick
   -- (a budget, so that a large or awkward design cannot hold the game up: it is then shown as roughly right)
   local ok, result = pcall(flow_graph.solve, surface, { { area.left_top.x, area.left_top.y }, { area.right_bottom.x, area.right_bottom.y } },
     { work = 80000, max_nodes = 1200 })

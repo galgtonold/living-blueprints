@@ -41,7 +41,20 @@ end
 local EDITOR_FORCE = "lb-editor"
 
 local function editor_force()
-  return game.forces[EDITOR_FORCE] or game.create_force(EDITOR_FORCE)
+  local editor = game.forces[EDITOR_FORCE] or game.create_force(EDITOR_FORCE)
+  -- Friends with every other player force: what another force built (a supply placed before the edit, a part the design brought along) shows
+  -- as one's own, not as an enemy's (red when selected), and can be copied, opened and picked up.
+  for _, other in pairs(game.forces) do
+    if other ~= editor and other.name ~= "enemy" and other.name ~= "neutral" then
+      pcall(function()
+        editor.set_friend(other, true)
+        other.set_friend(editor, true)
+        editor.set_cease_fire(other, true)
+        other.set_cease_fire(editor, true)
+      end)
+    end
+  end
+  return editor
 end
 
 -- Loaders put on a belt as many items per slot as the force's belt stacking allows, so the editor force gets the

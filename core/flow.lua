@@ -902,6 +902,30 @@ local function forward(graph, order, crafts, accept, potential, feedback, before
       -- (what arrives is already in the lane)
     end
   end
+  -- What could reach a lane is never more than what is put in: sources and what the machines make. (A loop that gives its content back to
+  -- itself must not count the same items again and again.)
+  if potential then
+    local most = {}
+    for _, node in pairs(graph.nodes) do
+      if node.kind == "source" then
+        for item, rate in pairs(node.spec.items or {}) do
+          most[item] = (most[item] or 0) + rate
+        end
+      end
+    end
+    for id, machine in pairs(graph.machines) do
+      for item, count in pairs(machine.outputs) do
+        most[item] = (most[item] or 0) + (produced or crafts)[id] * count * machine.bonus
+      end
+    end
+    for _, vector in pairs(lanes) do
+      for item, rate in pairs(vector) do
+        if rate > (most[item] or 0) then
+          vector[item] = most[item] or 0
+        end
+      end
+    end
+  end
   return lanes, taken, placed, notes, tap_take
 end
 
