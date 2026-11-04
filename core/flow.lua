@@ -801,7 +801,10 @@ function flow.solve(graph, options)
       moved = 0
       -- (one sweep forward through the order, the next backward, so that what a machine downstream changes reaches the ones before it quickly)
       for number = 1, #sequence do
-        local id = sequence[count % 2 == 1 and number or (#sequence + 1 - number)]
+        if budget <= 0 then
+        break
+      end
+      local id = sequence[count % 2 == 1 and number or (#sequence + 1 - number)]
         local machine = graph.machines[id]
         local offer = {}
         for other, value in pairs(crafts) do
