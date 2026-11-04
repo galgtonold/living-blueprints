@@ -395,19 +395,75 @@ local function entitlements(graph, order, crafts, pot)
         tap.available = tap.raw > EPSILON and INF or 0 -- (an item that is not on the lane is not asked for there)
       end
     end
-    fill() -- (ent is now what each tap is asked for)
+    -- An inserter takes from the lane nearest to it first (measured), so where the near lane has the item the far lane is not asked for it.
+    local near_of = {}
     for _, group in pairs(groups) do
-      local sum = 0
       for _, id in ipairs(group.taps) do
-        for _, value in pairs(ent[id]) do
-          sum = sum + value
+        if graph.nodes[id].spec.near then
+          near_of[group] = id
         end
       end
-      local scale = sum > group.rate and group.rate / sum or 1
-      for _, id in ipairs(group.taps) do
-        for item, value in pairs(ent[id]) do
-          local record = records[id][item]
-          record.kept = math.min(record.raw, value * scale)
+    end
+    for _, group in pairs(groups) do
+      local near = near_of[group]
+      if near then
+        for _, id in ipairs(group.taps) do
+          if id ~= near then
+            for item, record in pairs(records[id]) do
+              local near_record = records[near][item]
+              if near_record and near_record.raw > EPSILON then
+                record.available = 0
+              end
+            end
+          end
+        end
+      end
+    end
+    fill() -- (ent is now what each tap is asked for)
+    for _, group in pairs(groups) do
+      local near = near_of[group]
+      if near then
+        -- the near lane's taps are served first from the inserter's rate; what the near lane cannot give is asked of the far lane
+        local budget = group.rate
+        local ask_near, kept_near = ent[near], {}
+        local sum = 0
+        for _, value in pairs(ask_near) do
+          sum = sum + value
+        end
+        local scale = sum > budget and budget / sum or 1
+        for item, value in pairs(ask_near) do
+          kept_near[item] = math.min(records[near][item].raw, value * scale)
+          records[near][item].kept = kept_near[item]
+          budget = budget - kept_near[item]
+        end
+        for _, id in ipairs(group.taps) do
+          if id ~= near then
+            local asks, total_ask = {}, 0
+            for item, record in pairs(records[id]) do
+              local own = ent[id][item] or 0
+              local spill = math.max(0, (ask_near[item] or 0) - (kept_near[item] or 0))
+              asks[item] = math.min(record.raw, own + spill)
+              total_ask = total_ask + asks[item]
+            end
+            local far_scale = total_ask > math.max(budget, 0) and math.max(budget, 0) / total_ask or 1
+            for item, record in pairs(records[id]) do
+              record.kept = asks[item] * far_scale
+            end
+          end
+        end
+      else
+        local sum = 0
+        for _, id in ipairs(group.taps) do
+          for _, value in pairs(ent[id]) do
+            sum = sum + value
+          end
+        end
+        local scale = sum > group.rate and group.rate / sum or 1
+        for _, id in ipairs(group.taps) do
+          for item, value in pairs(ent[id]) do
+            local record = records[id][item]
+            record.kept = math.min(record.raw, value * scale)
+          end
         end
       end
     end

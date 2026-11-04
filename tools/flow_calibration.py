@@ -370,6 +370,25 @@ def experiments_stack(game):
     lua(game, "game.forces.player.inserter_stack_size_bonus = 0")
 
 
+def experiments_lane_preference(game):
+    """An inserter that takes from a belt with the same item on both lanes takes from the lane nearest to it, and only from that one while it can."""
+    for index, side in enumerate(["south", "north"]):
+        x, y = 700.0, 1000.0 + index * 12
+        clear(game, x, y)
+        belts(game, x + 1, y + 1.5, 10)
+        supply(game, x + 0.5, y + 1.5, "east", ["iron-plate"], ["iron-plate"], 5, 5)
+        drain(game, x + 11.5, y + 1.5)
+        offset = 1 if side == "south" else -1
+        place(game, "wooden-chest", x + 3.5, y + 1.5 + offset * 2)
+        place_inserter(game, "fast-inserter", x + 3.5, y + 1.5 + offset, "wooden-chest")
+        power(game, x + 5.5, y + 1.5 + offset)
+        taken, = run_and_read(game, [(x + 11.5, y + 1.5)])
+        near_lane, far_lane = ("right", "left") if side == "south" else ("left", "right")
+        arrived = {lane: sum(taken[lane].values()) for lane in ("left", "right")}
+        check(f"an inserter on the {side} side takes from the {near_lane} lane (the near one) first", f"{near_lane} 5 a second less 2.52, {far_lane} untouched",
+              f"left {arrived['left']:.2f}, right {arrived['right']:.2f}", near(arrived[far_lane], 5, 0.35) and near(arrived[near_lane], 2.48, 0.35))
+
+
 def main() -> int:
     rcon = t.start_server()
     game = t.Game(rcon)
@@ -381,6 +400,7 @@ def main() -> int:
         experiments_more(game)
         experiments_inserters(game)
         experiments_sideload(game)
+        experiments_lane_preference(game)
         experiments_stack(game)
     finally:
         rcon.close()

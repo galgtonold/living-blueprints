@@ -397,7 +397,7 @@ function flow_graph.build(surface, area)
         elseif segment then
           for _, entry in ipairs(to_store) do
             if #entry.takes > 0 then
-              segment.taps[#segment.taps + 1] = { machine = entry.id, rate = rate, group = group }
+              segment.taps[#segment.taps + 1] = { machine = entry.id, rate = rate, group = group, near_lane = 3 - lane_far_from(inserter, segment) }
             end
           end
         end
@@ -535,7 +535,8 @@ function flow_graph.build(surface, area)
     for index, step in ipairs(steps) do
       local target = index == #steps and to or edge(new_id("e"), segment.capacity)
       graph[step[1] == "drop" and "drop" or "tap"](graph, new_id(step[1]),
-        { from = current, to = target, machine = step[2].machine, rate = step[2].rate, group = step[2].group })
+        { from = current, to = target, machine = step[2].machine, rate = step[2].rate, group = step[2].group,
+          near = step[1] == "tap" and step[2].near_lane == lane or nil })
       current = target
     end
     if #steps == 0 then
