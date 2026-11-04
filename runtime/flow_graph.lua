@@ -3,14 +3,15 @@
 --
 -- What it understands: belts (straight, curved, side-loaded), undergrounds, splitters (priority, filter, two inputs), the mod's supplies
 -- (an item at a rate on a lane) and drains, inserters between a belt and a machine, machines with a recipe (speed and productivity from
--- modules and beacons). What it leaves out, and says so in `notes`: fluids, power, circuit conditions, chests, robots, trains, loops.
+-- modules and beacons), chests (also infinity chests), requester chests fed by robots, loops. What it leaves out, and says so in `notes`:
+-- fluids, power, circuit conditions, trains, mining, a side-load onto an underground belt, an inserter at a splitter.
 local flow = require("core.flow")
 local supply = require("runtime.supply")
 
 local flow_graph = {}
 
 local SUPPLY = "lb-supply"
-local CRAFTERS = { ["assembling-machine"] = true, furnace = true, ["rocket-silo"] = true }
+local CRAFTERS = { ["assembling-machine"] = true, furnace = true }
 local CHESTS = { container = true, ["logistic-container"] = true, ["infinity-container"] = true }
 local BELT_TYPES = { ["transport-belt"] = true, ["underground-belt"] = true, splitter = true }
 -- Items a second an inserter moves from a belt into a machine and back, one item to a swing (a stack bonus multiplies it).
@@ -52,12 +53,12 @@ local function recipe_of(entity)
     return type(recipe) == "string" and prototypes.recipe[recipe] or recipe
   end
   ok, recipe = pcall(function()
-    return entity.previous_recipe
+    local previous = entity.previous_recipe
+    local name = type(previous) == "table" and previous.name or previous
+    name = type(name) == "table" and name.name or name
+    return name and prototypes.recipe[name] or nil
   end)
-  if ok and recipe then
-    return prototypes.recipe[recipe.name or recipe]
-  end
-  return nil
+  return ok and recipe or nil
 end
 
 -- The graph of an area of a surface, with the bookkeeping that reads the solution back in terms of belts.
@@ -108,8 +109,20 @@ function flow_graph.build(surface, area)
   local function target_of(segment)
     local entity = segment.entity
     if entity.type == "underground-belt" and entity.belt_to_ground_type == "input" then
-      local other = entity.neighbours
-      return other and segments[other.unit_number .. "_1"] or nil
+      -- (The game does not say which exit an entrance is paired with: it is the first underground of the same kind ahead that is not
+      -- another entrance facing the same way, within the reach of the belt.)
+      local forward = vector(segment.direction)
+      local reach = entity.prototype.max_underground_distance or 5
+      for step = 1, reach + 1 do
+        local other = by_tile[tile_key(segment.x + forward[1] * step, segment.y + forward[2] * step)]
+        if other and other.entity.type == "underground-belt" and other.entity.name == entity.name and other.direction == segment.direction then
+          if other.entity.belt_to_ground_type == "output" then
+            return other
+          end
+          return nil
+        end
+      end
+      return nil
     end
     local forward = vector(segment.direction)
     return by_tile[tile_key(segment.x + forward[1], segment.y + forward[2])]
@@ -137,8 +150,12 @@ function flow_graph.build(surface, area)
         target.feeders[#target.feeders + 1] = segment
         read[segment.id] = true
       elseif turned == 4 or turned == 12 then
-        target.perpendicular[#target.perpendicular + 1] = { segment = segment, turned = turned }
-        read[segment.id] = true
+        if entity.type == "transport-belt" then
+          target.perpendicular[#target.perpendicular + 1] = { segment = segment, turned = turned }
+          read[segment.id] = true
+        else
+          notes[#notes + 1] = "a belt side-loading onto an underground belt at " .. target.x .. "," .. target.y .. " is not counted"
+        end
       end
     end
   end
@@ -180,16 +197,18 @@ function flow_graph.build(surface, area)
         if product.type == "fluid" then
           fluids = true
         else
-          local amount = (product.amount or ((product.amount_min + product.amount_max) / 2)) * (product.probability or 1)
-          outputs[product.name] = (outputs[product.name] or 0) + amount
+          local chance = product.probability or 1
+          local amount = (product.amount or ((product.amount_min + product.amount_max) / 2)) * chance
+          local ignored = math.min(amount, (product.ignored_by_productivity or 0) * chance)
+          local bonus = entity.productivity_bonus or 0
+          outputs[product.name] = (outputs[product.name] or 0) + (amount - ignored) * (1 + bonus) + ignored
         end
       end
       if fluids then
         note("fluids of " .. entity.name .. " at " .. entity.position.x .. "," .. entity.position.y .. " are not counted")
       end
       local id = "m" .. entity.unit_number
-      graph:machine(id, { inputs = inputs, outputs = outputs, time = recipe.energy, speed = entity.crafting_speed,
-        productivity = entity.productivity_bonus or 0 })
+      graph:machine(id, { inputs = inputs, outputs = outputs, time = recipe.energy, speed = entity.crafting_speed })
       machine_of[entity.unit_number] = { id = id, entity = entity, recipe = recipe.name }
       local takes, gives = {}, {}
       for item in pairs(inputs) do takes[#takes + 1] = item end
@@ -213,6 +232,15 @@ function flow_graph.build(surface, area)
     end
   end
   for _, chest in ipairs(chests) do
+    if chest.type == "logistic-container" then
+      pcall(function()
+        for _, filter in pairs(chest.get_requester_point().filters or {}) do
+          item_names[filter.name] = true
+        end
+      end)
+    end
+  end
+  for _, chest in ipairs(chests) do
     for _, filter in pairs(chest.type == "infinity-container" and chest.infinity_container_filters or {}) do
       item_names[filter.name] = true
     end
@@ -229,7 +257,7 @@ function flow_graph.build(surface, area)
       local id = "c" .. chest.unit_number .. "_" .. item
       local filter = filters[item]
       local makes = filter and (filter.mode == "exactly" or filter.mode == "at-least") and (filter.count or 0) > 0
-      local voids = filter and filter.mode == "at-most"
+      local voids = filter and (filter.mode == "at-most" or (filter.mode == "exactly" and (filter.count or 0) == 0))
       graph:machine(id, { inputs = (not makes) and { [item] = 1 } or {}, outputs = (not voids) and { [item] = 1 } or {}, time = 1e-6 })
       entries[#entries + 1] = { id = id, takes = (not makes) and { item } or {}, gives = (not voids) and { item } or {} }
     end
@@ -247,13 +275,19 @@ function flow_graph.build(surface, area)
   for _, inserter in ipairs(inserters) do
     local pickup, drop = inserter.pickup_target, inserter.drop_target
     if pickup and drop then
-      local bonus = inserter.inserter_stack_size_override or (1 + (inserter.force.inserter_stack_size_bonus or 0))
+      local override = inserter.inserter_stack_size_override
+      local big = inserter.name == "bulk-inserter" or inserter.name == "stack-inserter"
+      local bonus = (override and override > 0) and override
+        or (1 + ((big and inserter.force.bulk_inserter_capacity_bonus or inserter.force.inserter_stack_size_bonus) or 0))
       local rate = (INSERTER_RATE[inserter.name] or 0.86) * math.max(1, bonus)
       local group = "i" .. inserter.unit_number
       local from_store, to_store = stores[pickup.unit_number], stores[drop.unit_number]
       if is_belt_like(pickup) and to_store then
-        local segment = by_tile[tile_key(pickup.position.x, pickup.position.y)]
-        if segment then
+        local spot = inserter.pickup_position
+        local segment = by_tile[tile_key(spot.x, spot.y)]
+        if segment and segment.splitter then
+          note("an inserter at a splitter at " .. spot.x .. "," .. spot.y .. " is not counted")
+        elseif segment then
           for _, entry in ipairs(to_store) do
             if #entry.takes > 0 then
               segment.taps[#segment.taps + 1] = { machine = entry.id, rate = rate, group = group }
@@ -261,8 +295,11 @@ function flow_graph.build(surface, area)
           end
         end
       elseif from_store and is_belt_like(drop) then
-        local segment = by_tile[tile_key(drop.position.x, drop.position.y)]
-        if segment then
+        local spot = inserter.drop_position
+        local segment = by_tile[tile_key(spot.x, spot.y)]
+        if segment and (segment.splitter or segment.entity.name == SUPPLY) then
+          note("an inserter at a splitter or supply at " .. spot.x .. "," .. spot.y .. " is not counted")
+        elseif segment then
           for _, entry in ipairs(from_store) do
             if #entry.gives > 0 then
               segment.drops[#segment.drops + 1] = { machine = entry.id, rate = rate, lane = lane_far_from(inserter, segment), group = group }
@@ -272,16 +309,18 @@ function flow_graph.build(surface, area)
       elseif from_store and to_store then
         for _, from in ipairs(from_store) do
           for _, to in ipairs(to_store) do
-            local shared = false
+            local shared, only = false, {}
             for _, item in ipairs(from.gives) do
               for _, wanted in ipairs(to.takes) do
-                shared = shared or item == wanted
+                if item == wanted then
+                  shared, only[item] = true, true
+                end
               end
             end
             if shared then
               local start, between, rest = edge(new_id("hand"), rate), edge(new_id("hand"), rate), edge(new_id("hand"), rate)
               graph:source(new_id("hand_empty"), { out = start, items = {} })
-              graph:drop(new_id("hand_drop"), { from = start, to = between, machine = from.id, rate = rate, group = group })
+              graph:drop(new_id("hand_drop"), { from = start, to = between, machine = from.id, rate = rate, group = group, only = only })
               graph:tap(new_id("hand_tap"), { from = between, to = rest, machine = to.id, rate = rate, group = group })
               graph:sink(new_id("hand_end"), { from = rest, drain = false })
             end
@@ -294,26 +333,70 @@ function flow_graph.build(surface, area)
     end
   end
 
+  -- Robots: a requester (or buffer) chest gets the items it asks for from the provider chests, at no limit (as many robots as it takes).
+  local providers, requesters = {}, {}
+  for _, chest in ipairs(chests) do
+    if chest.type == "logistic-container" then
+      local _, mode = pcall(function()
+        return chest.prototype.logistic_mode
+      end)
+      if mode == "passive-provider" or mode == "active-provider" then
+        providers[#providers + 1] = chest
+      end
+      if mode == "requester" or mode == "buffer" then
+        local ok, asked = pcall(function()
+          local names = {}
+          for _, filter in pairs(chest.get_requester_point().filters or {}) do
+            names[filter.name] = true
+          end
+          return names
+        end)
+        if ok then
+          requesters[#requesters + 1] = { chest = chest, items = asked }
+        end
+      end
+    end
+  end
+  if #requesters > 0 then
+    note("robots are counted as taking what the requester chests ask for from the provider chests at once, as if one network with enough robots")
+  end
+  for _, requester in ipairs(requesters) do
+    for item in pairs(requester.items) do
+      for _, provider in ipairs(providers) do
+        if provider ~= requester.chest then
+          local from_id, to_id = "c" .. provider.unit_number .. "_" .. item, "c" .. requester.chest.unit_number .. "_" .. item
+          if graph.machines[from_id] and graph.machines[to_id] then
+            local start, between, rest = edge(new_id("bot"), math.huge), edge(new_id("bot"), math.huge), edge(new_id("bot"), math.huge)
+            graph:source(new_id("bot_empty"), { out = start, items = {} })
+            graph:drop(new_id("bot_drop"), { from = start, to = between, machine = from_id })
+            graph:tap(new_id("bot_tap"), { from = between, to = rest, machine = to_id })
+            graph:sink(new_id("bot_end"), { from = rest, drain = false })
+          end
+        end
+      end
+    end
+  end
+
   -- What a segment's lane gets from behind it: the lane of the belt straight behind, the side-loads on top of that.
   local function incoming(segment, lane)
     local result = edge("i" .. segment.id .. "_" .. lane, segment.capacity)
     local main
     if segment.feeders[1] then
       main = edge("p" .. segment.id .. "_" .. lane, segment.capacity)
-      graph:pass(new_id("pass"), { from = out_edge(segment.feeders[1], lane), to = main })
+      graph:pass(new_id("pass"), { from = out_edge(segment.feeders[1], lane), to = main, where = tile_key(segment.x, segment.y) })
     end
     local sides = {}
     for _, side in ipairs(segment.sides) do
       if side.lane == lane then
         local joined = edge("j" .. side.segment.id .. "_to_" .. segment.id, segment.capacity)
-        graph:join(new_id("join"), { a = out_edge(side.segment, 1), b = out_edge(side.segment, 2), to = joined })
+        graph:join(new_id("join"), { a = out_edge(side.segment, 1), b = out_edge(side.segment, 2), to = joined, where = tile_key(segment.x, segment.y) })
         sides[#sides + 1] = joined
       end
     end
     if main and #sides == 0 then
-      graph:pass(new_id("pass"), { from = main, to = result })
+      graph:pass(new_id("pass"), { from = main, to = result, where = tile_key(segment.x, segment.y) })
     elseif main then
-      graph:merge(new_id("merge"), { main = main, side = sides[1], to = result })
+      graph:merge(new_id("merge"), { main = main, side = sides[1], to = result, where = tile_key(segment.x, segment.y) })
     elseif #sides == 1 then
       graph:pass(new_id("pass"), { from = sides[1], to = result })
     elseif #sides == 2 then
@@ -407,8 +490,8 @@ function flow_graph.build(surface, area)
     for lane = 1, 2 do
       local a, b = incoming(pair.first, lane), incoming(pair.second, lane)
       local both = edge("b" .. pair.first.id .. "_" .. lane, pair.first.capacity * 2)
-      graph:join(new_id("join"), { a = a, b = b, to = both, priority = input_side })
-      local spec = { from = both, to = { edge(out_edge(pair.first, lane), pair.first.capacity), edge(out_edge(pair.second, lane), pair.first.capacity) } }
+      graph:join(new_id("join"), { a = a, b = b, to = both, priority = input_side, where = tile_key(pair.entity.position.x, pair.entity.position.y) })
+      local spec = { where = tile_key(pair.entity.position.x, pair.entity.position.y), from = both, to = { edge(out_edge(pair.first, lane), pair.first.capacity), edge(out_edge(pair.second, lane), pair.first.capacity) } }
       if filter_item and side then
         spec.filter = { item = filter_item, side = side }
       elseif side then
@@ -427,8 +510,8 @@ function flow_graph.build(surface, area)
       -- An open end hands its items on (to the rest of the factory) and so takes everything; one that runs into a wall, a chest or a
       -- machine is blocked.
       local forward = vector(segment.direction)
-      local blocked = false
-      for _, ahead in pairs(surface.find_entities_filtered({ position = { segment.x + forward[1], segment.y + forward[2] }, radius = 0.3 })) do
+      local blocked = by_tile[tile_key(segment.x + forward[1], segment.y + forward[2])] ~= nil
+      for _, ahead in pairs(surface.find_entities_filtered({ area = { { segment.x + forward[1] - 0.2, segment.y + forward[2] - 0.2 }, { segment.x + forward[1] + 0.2, segment.y + forward[2] + 0.2 } } })) do
         if not NOT_BLOCKING[ahead.type] then
           blocked = true
         end
@@ -480,10 +563,12 @@ function flow_graph.solve(surface, area)
       crafts = result and math.floor(result.crafts * 1000 + 0.5) / 1000 or 0, max = result and math.floor(result.max * 1000 + 0.5) / 1000 or 0,
       limited_by = result and result.limited_by or nil }
   end
+  local unsettled = false
   for _, note in ipairs(solution.notes or {}) do
-    built.notes[#built.notes + 1] = note
+    unsettled = unsettled or note.kind == "unsettled"
   end
-  return { tiles = tiles, ends = ends, machines = machines, notes = built.notes }
+  return { tiles = tiles, ends = ends, machines = machines, notes = built.notes, lost = solution.lost, unsettled = unsettled,
+    approximate = unsettled or #solution.lost > 0, iterations = solution.iterations }
 end
 
 return flow_graph

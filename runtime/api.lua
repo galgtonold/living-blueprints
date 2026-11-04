@@ -12,6 +12,7 @@ local dependencies = require("runtime.dependencies")
 local wire = require("runtime.wire")
 local supply = require("runtime.supply")
 local flow_graph = require("runtime.flow_graph")
+local flow_validation = require("runtime.flow_validation")
 local exchange = require("runtime.exchange")
 local adopt = require("runtime.adopt")
 local world = require("runtime.world")
@@ -1451,6 +1452,23 @@ function api.flow_marks()
     end
   end
   return json({ texts = texts })
+end
+
+-- Helpers of tools/flow_validation.py (see runtime/flow_validation.lua).
+function api.fv_list(text)
+  return json(flow_validation.list(text))
+end
+
+function api.fv_build(text, index, x, y)
+  local built = flow_validation.build(text, index, x, y)
+  built.ends = flow_validation.ends(built.area)
+  built.externals = flow_validation.externals(built.area)
+  built.powered = flow_validation.power(built.area)
+  return json(built)
+end
+
+function api.fv_machines(x1, y1, x2, y2)
+  return json(flow_validation.machines({ { x1, y1 }, { x2, y2 } }))
 end
 
 -- A fluid supply: an infinity pipe at a spot set to a fluid at a rate, and the units of fluid it holds or has put out so far.

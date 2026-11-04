@@ -21,7 +21,7 @@ A graph is built from lanes (called edges; one lane of a belt, with a capacity i
 
 Every machine starts at full speed. A backward pass finds what each lane could take (a dead end takes nothing, a tap takes what its machine wants), a forward pass finds what
 flows given that, and each machine is lowered to what it actually got and could place. Repeated until nothing changes: the highest steady state the factory can keep up.
-The lanes must form a graph without loops (a loop raises an error).
+A loop of lanes is cut open at one lane and solved by repeating until what comes round equals what went in (`result.notes` says `unsettled` when it does not).
 
 ## What it reports
 
@@ -45,14 +45,27 @@ away), runs it for 15 seconds after a 15 second warm-up, and reads the drains. A
 | A yellow belt lane carries 7.5 items a second | 7.51 and 7.57 |
 | An inserter on the south side drops on the far lane (left lane of an east-going belt) | left only (0.8 a second for a burner inserter from a chest) |
 
-Still to check as they come into use: a splitter with two inputs, input priority, an underground belt or a curve changing nothing, red / blue / turbo lanes (the table 7.5 / 15 / 22.5 / 30 is
-from the belt speeds), mixed lanes merging on a full lane (here the main lane went first, but the shares of a mix were not measured), and the real rates of inserters.
+A second round (all 14 further rules held):
+
+| Rule | Measured |
+|---|---|
+| Two inputs into one open output share it evenly (5 + 5 offered) | 3.75 and 3.81 |
+| An input priority on the left takes the left belt first | 4.98 and 2.56 |
+| An underground belt keeps both lanes | 3.0 left, 4.05 right |
+| A curve keeps the left lane left | 2.98 left, 4.04 right |
+| Red / blue lanes carry 15 / 22.5; mixed speeds hold to the slowest | 14.09 of 14; 22.62 of 24; 7.51 either order |
+| Inserter, chest to belt / belt to chest | 0.86 / 0.87 a second |
+| Long-handed inserter | 1.26 / 1.20 |
+| Fast inserter | 2.52 / 2.53 |
+
+The adapter's inserter rates are these measured figures (a stack bonus multiplies them). A loop takes several rounds of itself to fill, so it only agrees with the model after a while:
+a loop of a splitter and a side-load carrying 4 a second settled at 2 and 2 on the two lanes after about 90 game seconds.
 
 (A game with nobody in it is paused, so the check lets a player join as the other tests do.)
 
 ## Left out on purpose, for now
 
-Loops of belts, mixed lanes that clog on an item nobody takes, inserter timing (a fixed rate stands in), curves, power (assumed full), circuit logic, trains, robots, and fluids.
+Mixed lanes (a lane carries one item; the two lanes of a belt can differ), how long a loop takes to fill, inserter timing beyond a fixed rate, power (assumed full), circuit logic, trains, robot travel time and robot counts (robots are taken as instant and unlimited, in one network), mining and fluids.
 
 ## The adapter
 
@@ -66,4 +79,14 @@ still an estimate.
 
 ## Next
 
-The display at the ends of belts ("arriving", with "up to" beside it), then the rest of the checks above.
+Loops are solved by cutting each one open at a lane and repeating until what comes back equals what was put in. Chests are one pass-through
+"machine" per item, an infinity chest with a filter a source or a drain, a requester chest takes from the provider chests at once, and
+two stores joined by an inserter (machine to machine, chest to machine ...) go over a lane of their own that has room for just that.
+
+## Validation on blueprints
+
+`python tools/flow_fetch_blueprints.py` collects blueprint strings from factorioprints.com into `.itest/flow_blueprints`, and
+`python tools/flow_validation.py` builds each one in a test game, puts a supply on every belt input and a drain on every exit, runs it for a
+minute of game time, and holds the model's figures (what arrives at each exit, crafts of each machine) against what was measured.
+`python tools/flow_inspect.py KEY INDEX` prints the model's flow per tile of one blueprint, to see where a figure goes wrong.
+

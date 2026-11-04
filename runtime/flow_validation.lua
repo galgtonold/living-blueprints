@@ -1,0 +1,209 @@
+-- Test helpers for tools/flow_validation.py: build a blueprint from a string on nauvis, find where items go in and out of it, and read what its
+-- machines have made. Not used by the mod itself.
+local validation = {}
+
+local inventory
+
+local function flatten(stack, out)
+  if stack.is_blueprint_book then
+    local inside = stack.get_inventory(defines.inventory.item_main)
+    for index = 1, #inside do
+      if inside[index].valid_for_read then
+        flatten(inside[index], out)
+      end
+    end
+  elseif stack.is_blueprint and stack.is_blueprint_setup() then
+    out[#out + 1] = stack
+  end
+end
+
+local function stacks_of(text)
+  if inventory and inventory.valid then
+    inventory.destroy()
+  end
+  inventory = game.create_inventory(1)
+  local ok = pcall(function()
+    return inventory[1].import_stack(text)
+  end)
+  local out = {}
+  if ok and inventory[1].valid_for_read then
+    flatten(inventory[1], out)
+  end
+  return out
+end
+
+-- The blueprints in a string (a book gives several): { index, label, entities }.
+function validation.list(text)
+  local result = {}
+  for index, stack in ipairs(stacks_of(text)) do
+    local names = {}
+    for _, entity in pairs(stack.get_blueprint_entities() or {}) do
+      names[entity.name] = (names[entity.name] or 0) + 1
+    end
+    result[#result + 1] = { index = index, label = stack.label, names = names, count = stack.get_blueprint_entity_count() }
+  end
+  return result
+end
+
+local DIRECTION_VECTORS = { [0] = { 0, -1 }, [4] = { 1, 0 }, [8] = { 0, 1 }, [12] = { -1, 0 } }
+
+-- Builds blueprint `index` of the string with its top left near (x, y) on nauvis. Returns the area it fills, where belts take items in and
+-- put them out, and how many of each part there are.
+function validation.build(text, index, x, y)
+  local stack = stacks_of(text)[index]
+  local surface = game.surfaces.nauvis
+  local force = game.forces.player
+  force.enable_all_recipes()
+  local entities = stack.get_blueprint_entities() or {}
+  local left, top, right, bottom = math.huge, math.huge, -math.huge, -math.huge
+  for _, entity in pairs(entities) do
+    left, top = math.min(left, entity.position.x), math.min(top, entity.position.y)
+    right, bottom = math.max(right, entity.position.x), math.max(bottom, entity.position.y)
+  end
+  local area = { { x, y }, { x + (right - left) + 7, y + (bottom - top) + 7 } }
+  -- Bare, buildable ground, and nothing left from an earlier blueprint.
+  local tiles = {}
+  for tx = math.floor(area[1][1]) - 2, math.ceil(area[2][1]) + 2 do
+    for ty = math.floor(area[1][2]) - 2, math.ceil(area[2][2]) + 2 do
+      tiles[#tiles + 1] = { name = "grass-1", position = { x = tx, y = ty } }
+    end
+  end
+  surface.set_tiles(tiles)
+  for _, old in pairs(surface.find_entities_filtered({ area = { { area[1][1] - 3, area[1][2] - 3 }, { area[2][1] + 3, area[2][2] + 3 } } })) do
+    if old.valid and old.type ~= "character" then
+      old.destroy()
+    end
+  end
+  stack.build_blueprint({ surface = surface, force = force, position = { x = (area[1][1] + area[2][1]) / 2, y = (area[1][2] + area[2][2]) / 2 },
+    build_mode = defines.build_mode.forced, raise_built = true })
+  for _ = 1, 4 do
+    for _, ghost in pairs(surface.find_entities_filtered({ area = area, type = "entity-ghost" })) do
+      pcall(function()
+        ghost.revive({ raise_revive = true })
+      end)
+    end
+  end
+  local leftover = #surface.find_entities_filtered({ area = area, type = "entity-ghost" })
+  local counts = {}
+  for _, entity in pairs(surface.find_entities_filtered({ area = area })) do
+    counts[entity.name] = (counts[entity.name] or 0) + 1
+  end
+  return { area = area, counts = counts, ghosts = leftover }
+end
+
+-- Where belts of the built blueprint take items in and put them out. An input is a belt nothing leads into, with a free tile behind it and no
+-- inserter putting items on it; an output is a belt that leads nowhere and that no inserter takes from. Each has the tile just outside.
+local function occupied(surface, spot)
+  return #surface.find_entities_filtered({ area = { { spot.x - 0.2, spot.y - 0.2 }, { spot.x + 0.2, spot.y + 0.2 } } }) > 0
+end
+
+function validation.ends(area)
+  local surface = game.surfaces.nauvis
+  local inputs, outputs = {}, {}
+  local picked, dropped = {}, {}
+  for _, inserter in pairs(surface.find_entities_filtered({ area = area, type = "inserter" })) do
+    if inserter.pickup_target then picked[inserter.pickup_target.unit_number] = true end
+    if inserter.drop_target then dropped[inserter.drop_target.unit_number] = true end
+  end
+  for _, belt in pairs(surface.find_entities_filtered({ area = area, type = { "transport-belt", "underground-belt" } })) do
+    local vector = DIRECTION_VECTORS[belt.direction % 16]
+    local neighbours = belt.belt_neighbours
+    local is_exit = belt.type == "underground-belt" and belt.belt_to_ground_type == "output"
+    local is_entrance = belt.type == "underground-belt" and belt.belt_to_ground_type == "input"
+    if #neighbours.inputs == 0 and not is_exit and not dropped[belt.unit_number] then
+      local behind = { x = belt.position.x - vector[1], y = belt.position.y - vector[2] }
+      if not occupied(surface, behind) then
+        inputs[#inputs + 1] = { x = behind.x, y = behind.y, direction = belt.direction }
+      end
+    end
+    if #neighbours.outputs == 0 and not is_entrance and not picked[belt.unit_number] then
+      local ahead = { x = belt.position.x + vector[1], y = belt.position.y + vector[2] }
+      if not occupied(surface, ahead) then
+        outputs[#outputs + 1] = { x = ahead.x, y = ahead.y, direction = belt.direction }
+      end
+    end
+  end
+  -- A splitter's free output sides count as exits (its free input sides stay unused: a balancer is often fed on some of them only).
+  for _, splitter in pairs(surface.find_entities_filtered({ area = area, type = "splitter" })) do
+    local vector = DIRECTION_VECTORS[splitter.direction % 16]
+    local sideways = { -vector[2], vector[1] }
+    -- A splitter with nothing on either input side is fed from outside: one supply on its first side.
+    local first_behind = { x = splitter.position.x - sideways[1] * 0.5 - vector[1], y = splitter.position.y - sideways[2] * 0.5 - vector[2] }
+    local second_behind = { x = splitter.position.x + sideways[1] * 0.5 - vector[1], y = splitter.position.y + sideways[2] * 0.5 - vector[2] }
+    if not occupied(surface, first_behind) and not occupied(surface, second_behind) then
+      inputs[#inputs + 1] = { x = first_behind.x, y = first_behind.y, direction = splitter.direction }
+    end
+    for _, offset in ipairs({ -0.5, 0.5 }) do
+      local base = { x = splitter.position.x + sideways[1] * offset, y = splitter.position.y + sideways[2] * offset }
+      local behind = { x = base.x - vector[1], y = base.y - vector[2] }
+      local ahead = { x = base.x + vector[1], y = base.y + vector[2] }
+      if not occupied(surface, ahead) then
+        outputs[#outputs + 1] = { x = ahead.x, y = ahead.y, direction = splitter.direction }
+      end
+    end
+  end
+  return { inputs = inputs, outputs = outputs }
+end
+
+-- Machines that need an item from outside: recipe ingredients that no machine in the area makes.
+function validation.externals(area)
+  local surface = game.surfaces.nauvis
+  local made, needed = {}, {}
+  for _, machine in pairs(surface.find_entities_filtered({ area = area, type = { "assembling-machine", "furnace" } })) do
+    local recipe = machine.get_recipe()
+    if recipe then
+      for _, product in pairs(recipe.products) do made[product.name] = true end
+      for _, ingredient in pairs(recipe.ingredients) do
+        if ingredient.type == "item" then needed[ingredient.name] = true end
+      end
+    end
+  end
+  local result = {}
+  for item in pairs(needed) do
+    if not made[item] then result[#result + 1] = item end
+  end
+  table.sort(result)
+  return result
+end
+
+-- Power for every separate electric network of the poles in the area: an energy source beside one pole of each.
+function validation.power(area)
+  local surface = game.surfaces.nauvis
+  local done, count = {}, 0
+  for _, pole in pairs(surface.find_entities_filtered({ area = area, type = "electric-pole" })) do
+    local network = pole.electric_network_id
+    if network and not done[network] then
+      for _, radius in ipairs({ 1.5, 2.5, 3.5 }) do
+        local spot = surface.find_non_colliding_position("electric-energy-interface", pole.position, radius, 0.5)
+        if spot then
+          local source = surface.create_entity({ name = "electric-energy-interface", position = spot, force = game.forces.player })
+          if source then
+            if source.electric_network_id == network then
+              source.electric_buffer_size = 1e12
+              source.power_production = 1e12 / 60
+              source.power_usage = 0
+              done[network] = true
+              count = count + 1
+              break
+            end
+            source.destroy()
+          end
+        end
+      end
+    end
+  end
+  return count
+end
+
+-- What the machines of an area have finished so far, by recipe and place.
+function validation.machines(area)
+  local result = {}
+  for _, machine in pairs(game.surfaces.nauvis.find_entities_filtered({ area = area, type = { "assembling-machine", "furnace" } })) do
+    local recipe = machine.get_recipe()
+    result[#result + 1] = { x = machine.position.x, y = machine.position.y, name = machine.name, recipe = recipe and recipe.name or nil,
+      finished = machine.products_finished, status = tostring(machine.status) }
+  end
+  return result
+end
+
+return validation

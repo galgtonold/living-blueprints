@@ -45,7 +45,7 @@ end
 function lab.refresh_flow(player)
   local open = open_of(player)
   local surface, area = lab.editing_area(player)
-  if not (open and surface) then
+  if not (open and surface) or game.tick < (open.flow_wait or 0) then
     return
   end
   local ok, result = pcall(flow_graph.solve, surface, { { area.left_top.x, area.left_top.y }, { area.right_bottom.x, area.right_bottom.y } })
@@ -53,11 +53,17 @@ function lab.refresh_flow(player)
     log("linked-blueprints: flow failed: " .. tostring(ok and result.error or result))
     result = { tiles = {}, ends = {} }
   end
+  -- A figure that took many rounds to settle is not worth working out every second.
+  open.flow_wait = game.tick + ((result.iterations or 0) > 60 and 600 or 0)
   local labels = {}
   for _, tip in ipairs(result.ends) do
     local tile = result.tiles[tip.key]
     if tile then
       local arriving, up_to = line_of(tile.left.flow, tile.right.flow), line_of(tile.left.up_to, tile.right.up_to)
+      -- (a figure the solver could not make consistent is marked as roughly right)
+      if result.approximate and arriving ~= "" then
+        arriving = "~ " .. arriving
+      end
       if arriving ~= "" or up_to ~= "" then
         local forward = ({ [0] = { 0, -1 }, [4] = { 1, 0 }, [8] = { 0, 1 }, [12] = { -1, 0 } })[tip.direction % 16] or { 0, 0 }
         labels[#labels + 1] = { x = tip.x + forward[1] * 1.6, y = tip.y + forward[2] * 1.6, arriving = arriving, up_to = up_to }
