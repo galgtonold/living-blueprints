@@ -114,7 +114,9 @@ def validate(game, text, index, label, slot):
     outputs = [s for s in outputs if (round(s["x"], 1), round(s["y"], 1)) not in taken_spots]
     if not inputs or not outputs:
         return {"label": label, "skipped": f"{len(inputs)} inputs, {len(outputs)} outputs found"}
-    pool = externals or ["iron-plate", "copper-plate"]
+    # Smelting designs take ore (their furnaces have no recipe until something is put in them); everything else gets plates.
+    smelting = any("furnace" in name for name in built.get("counts", {}))
+    pool = externals or (["iron-ore", "copper-ore"] if smelting else ["iron-plate", "copper-plate"])
     failed = []
     setup = []
 
