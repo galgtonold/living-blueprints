@@ -16,12 +16,20 @@
 --     allows. The ingredients come through taps, the products leave through drops.
 --
 -- How it is solved
---   A loop of lanes is cut open at one lane (read before it is written) and settles by repetition. The machines tie it together: how many
---   crafts a machine does decides how much it takes and puts out. Each round a backward pass finds what each lane could take in (a dead end
---   takes nothing; things that draw on one limit share it as the last round found), a forward pass finds what flows given that, and each
---   machine's ingredient allowance goes down to what it really got, while the room for its products is measured afresh. That is repeated
---   until nothing changes: the highest steady state the factory can keep up. `lost` lists where items went in and did not come out (a sign
---   the answer is only roughly right).
+--   A ROUND works out what flows when every machine is offered a given number of crafts: a potential pass (what could reach each lane), a
+--   backward pass (what the nodes after each lane could take: a limit per item and one for the lane's total; things that draw on one limit
+--   share it as the last round found, the taps of one machine fairly, the taps of one inserter in the proportions of the recipe), and a
+--   forward pass (what really flows: splitters share evenly, overflow goes where there is room, priorities and filters apply, a side lane
+--   gets what the main lane leaves). A loop of lanes is cut open at one lane and started from what it would carry.
+--   The MACHINES are settled one after the other in the order the items meet them (so an upstream machine takes before one downstream, as a
+--   belt does). Each is offered all it can do while the others keep what they have; what it then gets of its scarcest ingredient and can
+--   place is what it does, offered again until that is something it really gets (machines sharing an inserter or a belt claim only a share).
+--   The sweeps alternate direction and repeat until nothing moves. The whole thing is then tried a second time from the state in which every
+--   machine is offered everything at once, and the better of the two (consistent first, then more crafts) is kept, since machines that hold
+--   each other down have more than one steady state and the belts reach the highest. The method is a heuristic: it is not proven to find
+--   the highest state, and in rare layouts (mixed lanes jammed by a dead end) the answer depends on the order of declaration.
+--   `lost` lists where items went in and did not come out, where a dead end received flow and machines whose balance does not hold (a sign
+--   the answer is only roughly right). A budget (`options.work`, in node-rounds) bounds the work; an exhausted budget is `unsettled`.
 --
 -- What it reports
 --   For each lane: `flow` (item -> rate that really arrives) and `up_to` (what would arrive if every other branch took nothing: the
@@ -719,7 +727,7 @@ function flow.solve(graph, options)
     end
   end
   local order, feedback = ordered(graph)
-  local crafts, why, probe = {}, {}, {}
+  local crafts, why = {}, {}
   for id, machine in pairs(graph.machines) do
     crafts[id] = machine.max
   end

@@ -19,21 +19,29 @@ A graph is built from lanes (called edges; one lane of a belt, with a capacity i
 
 ## How it is solved
 
-Each round has two halves. A *backward* pass finds, for every lane, what the nodes after it could take: a limit per item and a limit on the
-lane's total (a dead end takes nothing, a tap takes what its machine still wants, a splitter output that is full gives its share to the other).
-Where several things draw on one limit (the taps that feed one machine, the two sides of a join, the side of a merge) each gets what the
-others left, as the last round found it; the taps of one machine share what it wants fairly (water-filling over what could reach each of them),
-and the taps of one inserter share its rate in the proportions of the recipe. A *forward* pass then finds what flows, given those limits.
+A *round* works out what flows when every machine is offered a given number of crafts a second. It has three passes:
 
-Machines are moved by an *offer and probe* iteration: each round every machine is first offered exactly what it does (a machine that does
-not get or place that goes down to what it does), and those that were fully served are offered a quarter more to find out whether more is there
-(machines that turn out not to be able to rise are taken out of the offer and it is tried again, so they do not hand on more than they will make).
-Crafts move half way to the result, so machines that compete for the same belt settle. The crafts go up as well as down. At the end the lanes
-are worked out at the crafts themselves and every machine's balance (what it took and put out against its crafts) is checked.
+1. a potential pass: what could reach each lane;
+2. a backward pass: what the nodes after each lane could still take, as a limit per item and a limit on the lane's total. A dead end takes
+   nothing. Where several things draw on one limit (the taps that feed one machine, the two sides of a join, the side lane of a merge) each
+   gets what the others left, as the last round found it. The taps of one machine share what it wants fairly (water-filling over what could
+   reach each of them); the taps of one inserter share its rate in the proportions of the recipe;
+3. a forward pass: what really flows. A splitter shares evenly with the overflow going where there is room, priorities and filters apply, a
+   side-load puts the lane on the upstream side of the belt it loads onto first (measured) and the other gets what is left.
 
-A loop of lanes is cut open at one lane and started from what it would carry if nothing held it back; it settles by repetition
-(`result.notes` says `unsettled` when it does not). `result.lost` lists where items went in and did not come out, where a dead end received
-flow, and machines whose balance does not hold: a sign that the answer is only roughly right (the editor then shows the figure with a `~`).
+A loop of lanes is cut open at one lane and started from what it would carry if nothing held it back.
+
+The *machines* are settled one after the other in the order the items meet them, so that an upstream machine takes what it needs before one
+downstream, as a belt does. Each is offered all it can do while the others keep what they have; what it then gets of its scarcest ingredient
+and can place is what it does. That is offered again until it is something the machine really gets (machines that share an inserter or a belt
+only claim a share). The sweeps alternate direction and repeat until nothing moves. The whole is then tried a second time from the state in
+which every machine is offered everything at once, and the better result is kept (the one that holds together, then the one with more crafts),
+because machines that hold each other down have more than one steady state and the belts reach the highest.
+
+This is a heuristic: it is not proven to find the highest steady state, and in rare layouts (mixed lanes jammed by a dead end) the answer
+depends on the order in which the parts were declared. `result.lost` lists where items went in and did not come out, where a dead end
+received flow, and machines whose balance does not hold; `result.notes` says `unsettled` when the iteration did not settle or its budget
+(`options.work`, in node-rounds, used by the editor) ran out. In both cases the editor shows the figure with a `~`.
 
 ## What it reports
 
