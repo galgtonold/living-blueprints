@@ -602,7 +602,7 @@ local function split_fractions(vector, limits, capacities, spec, potential)
 end
 
 -- Forward: what flows on every lane, for these machine rates. `potential` leaves out the limits other branches put on a splitter's output.
-local function forward(graph, order, crafts, accept, potential, feedback, before, ent, totals)
+local function forward(graph, order, crafts, accept, potential, feedback, before, ent, totals, produced)
   local lanes = {}
   for edge in pairs(feedback) do
     lanes[edge] = before and before[edge] or {}
@@ -617,7 +617,7 @@ local function forward(graph, order, crafts, accept, potential, feedback, before
       taken[id] = taken[id] or {}
     end
     for item, count in pairs(machine.outputs) do
-      pool[id][item] = crafts[id] * count * machine.bonus
+      pool[id][item] = (produced or crafts)[id] * count * machine.bonus
     end
     taken[id] = taken[id] or {}
     placed[id] = {}
@@ -850,12 +850,13 @@ function flow.solve(graph, options)
     end
     last = { lanes = seed, tap_take = {} }
   end
-  local function round(offered)
-    local pot = forward(graph, order, offered, {}, true, feedback, last and last.lanes)
+  -- `offered` is what each machine asks for (its ingredients); `produced` what it makes (the same unless given).
+  local function round(offered, produced)
+    local pot = forward(graph, order, offered, {}, true, feedback, last and last.lanes, nil, nil, produced)
     local ent = entitlements(graph, order, offered, pot)
     local totals
     accept, totals = accepts(graph, order, offered, feedback, last, ent)
-    lanes, taken, placed, notes, tap_take = forward(graph, order, offered, accept, false, feedback, last and last.lanes, ent, totals)
+    lanes, taken, placed, notes, tap_take = forward(graph, order, offered, accept, false, feedback, last and last.lanes, ent, totals, produced)
     change = lanes_change(lanes, last and last.lanes)
     last = { lanes = lanes, accept = accept, tap_take = tap_take, pot = pot, totals = totals }
   end
@@ -891,6 +892,7 @@ function flow.solve(graph, options)
   local moved = 0
 
   -- Settles the crafts from the given start by going through the machines one after the other until nothing moves.
+  local potential_crafts = {}
   local function settle(start)
     for id, machine in pairs(graph.machines) do
       crafts[id] = start[id] or machine.max
@@ -900,6 +902,19 @@ function flow.solve(graph, options)
       count = count + 1
       sweeps = sweeps + 1
       moved = 0
+      -- What each machine could do if everything were offered at once (a guide to what the consumers of a machine could take).
+      do
+        local all = {}
+        for id, machine in pairs(graph.machines) do
+          all[id] = machine.max
+        end
+        iterations = iterations + 1
+        budget = budget - 1
+        round(all)
+        for id, machine in pairs(graph.machines) do
+          potential_crafts[id] = math.min((input_limit(machine, machine.max, taken[id] or {})), (output_limit(machine, machine.max, placed[id] or {})))
+        end
+      end
       -- (one sweep forward through the order, the next backward, so that what a machine downstream changes reaches the ones before it quickly)
       for number = 1, #sequence do
         if budget <= 0 then
@@ -907,19 +922,23 @@ function flow.solve(graph, options)
       end
       local id = sequence[count % 2 == 1 and number or (#sequence + 1 - number)]
         local machine = graph.machines[id]
-        local offer = {}
+        local offer, wanted = {}, {}
         for other, value in pairs(crafts) do
           offer[other] = value
+          -- what the others could take of what this one makes: what they do, or more if they would with plentiful inputs
+          wanted[other] = math.max(value, potential_crafts[other] or 0)
         end
-        offer[id] = machine.max
+        offer[id], wanted[id] = machine.max, machine.max
         local value, reason, first_reason
         -- Offered all it can do, then what it got: machines that share one inserter's rate or one belt's room only claim a share of it, so
         -- the result is offered again until it is something the machine really gets.
         for _ = 1, 5 do
-          iterations = iterations + 1
-          budget = budget - 1
+          iterations = iterations + 2
+          budget = budget - 2
           round(offer)
           local by_input, input_reason = input_limit(machine, offer[id], taken[id] or {})
+          wanted[id] = offer[id]
+          round(wanted, offer)
           local by_room, room_reason = output_limit(machine, offer[id], placed[id] or {})
           value, reason = by_input, input_reason
           if by_room < by_input then
