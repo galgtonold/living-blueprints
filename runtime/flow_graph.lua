@@ -62,6 +62,20 @@ local function lane_capacity(entity)
   return ok and speed and speed * 240 or 7.5
 end
 
+-- What a burner machine burns: its power while it works, the share of the fuel's energy that is used, and the fuel categories it takes (nil for
+-- anything not burning fuel).
+local function burner_of(entity)
+  local ok, burner = pcall(function() return entity.prototype.burner_prototype end)
+  if not (ok and burner) then
+    return nil
+  end
+  local ok_power, per_tick = pcall(function() return entity.prototype.get_max_energy_usage(entity.quality) end)
+  if not (ok_power and per_tick and per_tick > 0) then
+    return nil
+  end
+  return { power = per_tick * 60, effectivity = burner.effectivity or 1, categories = burner.fuel_categories or {} }
+end
+
 local function recipe_of(entity)
   local ok, recipe = pcall(function()
     return entity.get_recipe()
@@ -244,7 +258,8 @@ function flow_graph.build(surface, area)
       end
       local id = "m" .. entity.unit_number
       graph:machine(id, { inputs = inputs, outputs = outputs, time = recipe.energy, speed = entity.crafting_speed })
-      machine_of[entity.unit_number] = { id = id, entity = entity, recipe = recipe.name }
+      machine_of[entity.unit_number] = { id = id, entity = entity, recipe = recipe.name, burner = burner_of(entity),
+        seconds = recipe.energy / math.max(entity.crafting_speed or 1, 1e-9) }
       local takes, gives = {}, {}
       for item in pairs(inputs) do takes[#takes + 1] = item end
       for item in pairs(outputs) do gives[#gives + 1] = item end
@@ -284,7 +299,8 @@ function flow_graph.build(surface, area)
       local id = "d" .. drill.unit_number
       graph:machine(id, { inputs = {}, outputs = outputs, time = cycle,
         speed = (drill.prototype.mining_speed or 0.5) * (1 + (ok_speed and speed_bonus or 0)) })
-      machine_of[drill.unit_number] = { id = id, entity = drill, recipe = "mining" }
+      machine_of[drill.unit_number] = { id = id, entity = drill, recipe = "mining", burner = burner_of(drill),
+        seconds = cycle / math.max((drill.prototype.mining_speed or 0.5) * (1 + (ok_speed and speed_bonus or 0)), 1e-9) }
       drill_of[drill.unit_number] = machine_of[drill.unit_number]
       local gives = {}
       for item in pairs(outputs) do gives[#gives + 1] = item end
@@ -377,6 +393,33 @@ function flow_graph.build(surface, area)
       end
     end
     return found
+  end
+  -- A burner machine uses fuel while it works: its power times the time of a craft, over the energy of the fuel it burns. Where an inserter brings
+  -- it items that can burn (the best of them), they become one more ingredient, so a lane that runs out of fuel starves the machine. A machine
+  -- that no belt or chest brings fuel to is taken to be fuelled by hand.
+  local fuelled = {} -- unit number -> true
+  local function assign_fuel(entity, entry, available)
+    local made = machine_of[entity.unit_number]
+    if not (made and made.burner) or fuelled[entity.unit_number] then
+      return
+    end
+    local best, best_value
+    for item in pairs(available) do
+      local prototype = prototypes.item[item]
+      if prototype and (prototype.fuel_value or 0) > 0 then
+        for _, category in ipairs(type(prototype.fuel_categories) == "table" and prototype.fuel_categories or {}) do
+          if made.burner.categories[category] and (not best_value or prototype.fuel_value > best_value) then
+            best, best_value = item, prototype.fuel_value
+          end
+        end
+      end
+    end
+    if best then
+      fuelled[entity.unit_number] = true
+      local machine = graph.machines[made.id]
+      machine.inputs[best] = (machine.inputs[best] or 0) + made.burner.power * made.seconds / (best_value * made.burner.effectivity)
+      entry.takes[#entry.takes + 1] = best
+    end
   end
   local chest_items = {}
   for _, chest in ipairs(chests) do
@@ -488,7 +531,9 @@ function flow_graph.build(surface, area)
         local segment = by_tile[tile_key(spot.x, spot.y)]
         -- (an inserter at a splitter takes from the belt of the half next to it, after the split: measured)
         if segment then
+          local arriving_items = items_upstream(segment)
           for _, entry in ipairs(to_store) do
+            assign_fuel(drop, entry, arriving_items)
             if #entry.takes > 0 then
               segment.taps[#segment.taps + 1] = { machine = entry.id, rate = rate, group = group, near_lane = 3 - lane_far_from(inserter, segment),
                 only = filtered(inserter, entry.takes) }
@@ -529,6 +574,13 @@ function flow_graph.build(surface, area)
           end
         end
       elseif from_store and to_store then
+        local brought = {}
+        for _, from in ipairs(from_store) do
+          for _, item in ipairs(from.gives) do brought[item] = true end
+        end
+        for _, to in ipairs(to_store) do
+          assign_fuel(drop, to, brought)
+        end
         for _, from in ipairs(from_store) do
           for _, to in ipairs(to_store) do
             local shared, only = false, {}

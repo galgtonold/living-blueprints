@@ -361,6 +361,37 @@ def mining(game):
         t.check("and the game gives the same", game_fine, str(measured))
 
 
+def fuel(game):
+    # A stone furnace burns coal as it smelts: 90 kW over 4 MJ a coal, 3.2 s a plate, so 0.072 coal a plate and 0.0225 coal a second (measured: 0.0217).
+    # Ore 3 a second and coal 1 a second on the two lanes of a belt; the furnace takes 0.3125 ore and 0.0225 coal.
+    x, y = BASE[0], BASE[1] + 330
+    game.run("game.surfaces.nauvis.request_to_generate_chunks({x=%s, y=%s}, 3) game.surfaces.nauvis.force_generate_chunk_requests()" % (x + 10, y + 7))
+    fc.clear(game, x, y, 20, 12)
+    fc.belts(game, x + 1, y + 0.5, 9)
+    fc.drain(game, x + 10.5, y + 0.5)
+    fc.supply(game, x + 0.5, y + 0.5, "east", ["iron-ore"], ["coal"], 3, 1)
+    game.run("game.surfaces.nauvis.create_entity{name = 'stone-furnace', position = {x = %s, y = %s}, force = game.forces.player}" % (x + 6, y + 3))
+    fc.place_inserter(game, "fast-inserter", x + 5.5, y + 1.5, "stone-furnace")
+    fc.place(game, "infinity-chest", x + 5.5, y + 5.5, "north",
+             "e.infinity_container_filters = {{name = 'iron-plate', count = 0, mode = 'exactly', index = 1}}")
+    fc.place_inserter(game, "fast-inserter", x + 5.5, y + 4.5, "infinity-chest")
+    fc.place(game, "small-electric-pole", x + 7.5, y + 1.5)
+    fc.place(game, "small-electric-pole", x + 7.5, y + 4.5)
+    game.run("local e = game.surfaces.nauvis.create_entity{name = 'electric-energy-interface', position = {x = %s, y = %s}, force = game.forces.player} "
+             "e.electric_buffer_size = 1e10 e.power_production = 1e9 / 60 e.power_usage = 0" % (x + 10, y + 3))
+    game.wait_ticks(1800)
+    result = game.call("flow_report", x - 1, y - 1, x + 12, y + 8)
+    last = tile(result, x + 10.5, y + 0.5)
+    flow = lambda lane: last[lane]["flow"] if isinstance(last[lane]["flow"], dict) else {}
+    t.check("the model: the furnace takes 0.3125 ore and 0.0225 coal a second", near(flow("left").get("iron-ore"), 2.6875, 0.02) and near(flow("right").get("coal"), 0.9775, 0.005),
+            f"{last} {result['notes']}")
+    was = fc.MEASURE
+    fc.MEASURE = 5400
+    measured, = fc.run_and_read(game, [(x + 10.5, y + 0.5)])
+    fc.MEASURE = was
+    t.check("and the game agrees", near(measured["left"].get("iron-ore", 0), 2.6875, 0.08) and near(measured["right"].get("coal", 0), 0.9775, 0.03), str(measured))
+
+
 def sideload_priority(game):
     # A belt with both lanes full side-loads onto another from the south: only its west (upstream) lane gets on, as measured.
     x, y = BASE[0], BASE[1] + 150
@@ -434,6 +465,7 @@ def main() -> int:
         splitter_pickup(game)
         linked_belt(game)
         mining(game)
+        fuel(game)
         display(game)
     finally:
         rcon.close()
