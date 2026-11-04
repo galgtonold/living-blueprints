@@ -426,6 +426,35 @@ def drills_and_furnaces(game):
     t.check("and the game agrees", near(measured["left"].get("iron-ore", 0), 0.375, 0.1) and near(measured["right"].get("coal", 0), 0.955, 0.04), str(measured))
 
 
+def fluid(game):
+    # An assembling machine filling barrels takes 50 water a barrel. Water from an infinity pipe at 25 a second makes 0.5 barrels a second, whatever
+    # the 3 empty barrels a second on the belt could do (the machine itself could do 3.75): 2.5 empty barrels a second reach the end of the belt.
+    x, y = BASE[0], BASE[1] + 400
+    game.run("game.surfaces.nauvis.request_to_generate_chunks({x=%s, y=%s}, 3) game.surfaces.nauvis.force_generate_chunk_requests()" % (x + 10, y + 7))
+    fc.clear(game, x, y, 20, 12)
+    fc.belts(game, x + 1, y + 0.5, 10)
+    fc.drain(game, x + 11.5, y + 0.5)
+    fc.supply(game, x + 0.5, y + 0.5, "east", ["barrel"], [], 3, 0)
+    game.run("local m = game.surfaces.nauvis.create_entity{name = 'assembling-machine-2', position = {x = %s, y = %s}, force = game.forces.player} game.forces.player.enable_all_recipes() m.set_recipe('water-barrel')" % (x + 6.5, y + 3.5))
+    fc.place_inserter(game, "fast-inserter", x + 7.5, y + 1.5, "assembling-machine-2")
+    game.call("pipe_rate_setup", x + 6, y + 1, "water", 25, True)  # (the machine's water connection is at the middle of its north side)
+    fc.place(game, "infinity-chest", x + 6.5, y + 6.5, "north", "e.infinity_container_filters = {{name = 'water-barrel', count = 0, mode = 'exactly', index = 1}}")
+    fc.place_inserter(game, "fast-inserter", x + 6.5, y + 5.5, "infinity-chest")
+    fc.place(game, "medium-electric-pole", x + 9.5, y + 3.5)
+    game.run("local e = game.surfaces.nauvis.create_entity{name = 'electric-energy-interface', position = {x = %s, y = %s}, force = game.forces.player} "
+             "e.electric_buffer_size = 1e10 e.power_production = 1e9 / 60 e.power_usage = 0" % (x + 12, y + 4))
+    game.wait_ticks(1800)
+    result = game.call("flow_report", x - 1, y - 1, x + 14, y + 9)
+    last = tile(result, x + 11.5, y + 0.5)
+    flow = lambda lane: last[lane]["flow"] if isinstance(last[lane]["flow"], dict) else {}
+    t.check("the model: 0.5 barrels a second are filled, 2.5 empty ones reach the end", near(flow("left").get("barrel"), 2.5, 0.05), f"{last} {result['notes']} {result['machines']}")
+    was = fc.MEASURE
+    fc.MEASURE = 5400
+    measured, = fc.run_and_read(game, [(x + 11.5, y + 0.5)])
+    fc.MEASURE = was
+    t.check("and the game agrees", near(measured["left"].get("barrel", 0), 2.5, 0.12), str(measured))
+
+
 def sideload_priority(game):
     # A belt with both lanes full side-loads onto another from the south: only its west (upstream) lane gets on, as measured.
     x, y = BASE[0], BASE[1] + 150
@@ -501,6 +530,7 @@ def main() -> int:
         mining(game)
         fuel(game)
         drills_and_furnaces(game)
+        fluid(game)
         display(game)
     finally:
         rcon.close()

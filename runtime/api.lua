@@ -1504,10 +1504,11 @@ function api.fv_machines(x1, y1, x2, y2)
 end
 
 -- A fluid supply: an infinity pipe at a spot set to a fluid at a rate, and the units of fluid it holds or has put out so far.
-function api.pipe_rate_setup(x, y, fluid, rate)
+function api.pipe_rate_setup(x, y, fluid, rate, keep)
   local surface = game.surfaces.nauvis
   surface.set_tiles({ { name = "grass-1", position = { x = x, y = y } } })
-  for _, entity in pairs(surface.find_entities_filtered({ area = { { x - 2, y - 2 }, { x + 3, y + 3 } } })) do
+  -- (the ground around it is cleared, unless `keep`: a pipe put in a layout that is already built)
+  for _, entity in pairs(keep and {} or surface.find_entities_filtered({ area = { { x - 2, y - 2 }, { x + 3, y + 3 } } })) do
     entity.destroy()
   end
   local pipe = surface.create_entity({ name = "infinity-pipe", position = { x = x + 0.5, y = y + 0.5 }, force = game.forces.player })

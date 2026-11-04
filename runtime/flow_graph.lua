@@ -109,6 +109,8 @@ function flow_graph.build(surface, area)
   -- Every belt-like piece, by the tile it fills: a segment is one tile of belt, or one half of a splitter.
   local segments, by_tile, list, machine_entities, inserters, splitters, chests = {}, {}, {}, {}, {}, {}, {}
   local drill_entities = {}
+  local fluid_entities = {} -- infinity pipes, offshore pumps and drills, which put fluid in a network or take it out
+  local unknown_fluid = {} -- other buildings with fluid in them
   local function add_segment(entity, half, x, y)
     local segment = { entity = entity, half = half, x = x, y = y, direction = entity.direction, capacity = lane_capacity(entity),
       id = entity.unit_number .. "_" .. half, feeders = {}, perpendicular = {}, sides = {}, drops = {}, taps = {} }
@@ -132,10 +134,20 @@ function flow_graph.build(surface, area)
       machine_entities[#machine_entities + 1] = entity
     elseif entity.type == "mining-drill" then
       drill_entities[#drill_entities + 1] = entity
+      fluid_entities[#fluid_entities + 1] = entity
+    elseif supply.is_pipe(entity.name) or entity.type == "offshore-pump" then
+      fluid_entities[#fluid_entities + 1] = entity
+    elseif entity.type == "pipe" or entity.type == "pipe-to-ground" or entity.type == "pump" or entity.type == "storage-tank" or entity.type == "valve" then
+      -- (these only carry fluid: what they join is what counts)
     elseif CHESTS[entity.type] and entity.name ~= SUPPLY then
       chests[#chests + 1] = entity
     elseif entity.type == "inserter" then
       inserters[#inserters + 1] = entity
+    else
+      local ok, count = pcall(function() return entity.fluids_count end)
+      if ok and count and count > 0 then
+        unknown_fluid[#unknown_fluid + 1] = entity -- (a boiler, a turret ...: not modelled)
+      end
     end
   end
 
@@ -230,18 +242,13 @@ function flow_graph.build(surface, area)
   for _, entity in ipairs(machine_entities) do
     local recipe = recipe_of(entity)
     if recipe and recipe.energy and recipe.energy > 0 then
-      local inputs, outputs, fluids = {}, {}, false
+      local inputs, outputs = {}, {}
+      -- (a fluid is an ingredient or a product like any other, in units; it travels by pipe, see the fluid networks below)
       for _, ingredient in pairs(recipe.ingredients) do
-        if ingredient.type == "fluid" then
-          fluids = true
-        else
-          inputs[ingredient.name] = (inputs[ingredient.name] or 0) + ingredient.amount
-        end
+        inputs[ingredient.name] = (inputs[ingredient.name] or 0) + ingredient.amount
       end
       for _, product in pairs(recipe.products) do
-        if product.type == "fluid" then
-          fluids = true
-        else
+        do
           -- (a product's chance: `probability` before 2.1; in 2.1 an independent roll and a share of one roll it has with other products)
           local chance = (product.independent_probability or product.probability or 1)
           if product.shared_probability then
@@ -252,9 +259,6 @@ function flow_graph.build(surface, area)
           local bonus = entity.productivity_bonus or 0
           outputs[product.name] = (outputs[product.name] or 0) + (amount - ignored) * (1 + bonus) + ignored
         end
-      end
-      if fluids then
-        note("fluids of " .. entity.name .. " at " .. entity.position.x .. "," .. entity.position.y .. " are not counted")
       end
       local id = "m" .. entity.unit_number
       graph:machine(id, { inputs = inputs, outputs = outputs, time = recipe.energy, speed = entity.crafting_speed })
@@ -308,6 +312,106 @@ function flow_graph.build(surface, area)
     elseif total > 0 then
       note("fluids of " .. drill.name .. " at " .. drill.position.x .. "," .. drill.position.y .. " are not counted")
     end
+  end
+
+  -- Fluid networks: the pipes that are joined are one network (the game numbers them), and in one a machine that takes a fluid draws on what the
+  -- machines that make it, the pumps and the infinity pipes put in; what nobody takes backs up, so producers are held to what is used. In the
+  -- graph a network of one fluid is a lane of its own: the sources first, then what is made, then what is taken, and a dead end.
+  local networks = {} -- segment id -> fluid -> { producers, consumers, source, unlimited, void, unknown }
+  local function network(segment_id, fluid)
+    networks[segment_id] = networks[segment_id] or {}
+    networks[segment_id][fluid] = networks[segment_id][fluid] or { producers = {}, consumers = {}, source = 0, unlimited = false, void = false }
+    return networks[segment_id][fluid]
+  end
+  -- The network a fluid storage of a building belongs to. A pipe, a tank or a pump has a segment of its own; the fluidbox of a machine is a
+  -- buffer beside the pipes it touches, so it is in the network of the pipe it is joined to (or, two machines joined directly, of the pair).
+  local function segment_of(entity, index)
+    local ok, id = pcall(function() return entity.get_fluid_segment_id(index) end)
+    if ok and id then
+      return id
+    end
+    local ok_n, neighbours = pcall(function() return entity.get_fluid_box_neighbours(index) end)
+    if ok_n and neighbours then
+      for _, neighbour in pairs(neighbours) do
+        local ok_s, segment = pcall(function() return neighbour.entity.get_fluid_segment_id(neighbour.index) end)
+        if ok_s and segment then
+          return segment
+        end
+      end
+      for _, neighbour in pairs(neighbours) do
+        if neighbour.entity and neighbour.entity.valid then
+          local mine, theirs = entity.unit_number .. "_" .. index, neighbour.entity.unit_number .. "_" .. neighbour.index
+          return "pair:" .. (mine < theirs and (mine .. "/" .. theirs) or (theirs .. "/" .. mine))
+        end
+      end
+    end
+    return nil
+  end
+  for _, entity in ipairs(machine_entities) do
+    local made = machine_of[entity.unit_number]
+    local count = made and select(2, pcall(function() return entity.fluids_count end)) or 0
+    for index = 1, type(count) == "number" and count or 0 do
+      local ok, box = pcall(function() return entity.get_fluid_box_prototype(index) end)
+      local ok_filter, filter = pcall(function() return entity.get_fluid_filter(index) end)
+      local kind = ok and box and (box.production_type or (type(box) == "table" and box[1] and box[1].production_type)) or nil
+      local fluid = ok_filter and filter and filter.name or nil
+      local id = segment_of(entity, index)
+      if id and fluid then
+        local machine = graph.machines[made.id]
+        if kind == "input" and machine.inputs[fluid] then
+          table.insert(network(id, fluid).consumers, made.id)
+        elseif kind == "output" and machine.outputs[fluid] then
+          table.insert(network(id, fluid).producers, made.id)
+        end
+      end
+    end
+  end
+  for _, entity in ipairs(fluid_entities) do
+    local id = segment_of(entity, 1)
+    if id then
+      if supply.is_pipe(entity.name) then
+        local fluid = supply.pipe_fluid(entity)
+        if fluid then
+          local rate = supply.pipe_rate(entity)
+          local info = network(id, fluid)
+          if rate > 0 then
+            info.source = info.source + rate
+          else
+            info.unlimited = true
+          end
+        end
+      elseif entity.type == "offshore-pump" then
+        local fluid = supply.pump_fluid(entity)
+        if not fluid then
+          local ok, filter = pcall(function() return entity.get_fluid_filter(1) end)
+          fluid = ok and filter and filter.name or nil
+        end
+        if fluid then
+          local info = network(id, fluid)
+          local rate = supply.pump_rate(entity)
+          if rate > 0 then
+            info.source = info.source + rate
+          else
+            info.unlimited = true
+          end
+        end
+      else
+        note("fluids of " .. entity.name .. " at " .. entity.position.x .. "," .. entity.position.y .. " are not counted")
+        for index = 1, select(2, pcall(function() return entity.fluids_count end)) or 0 do
+          local segment = segment_of(entity, index)
+          if segment then
+            for _, fluids in pairs({ networks[segment] or {} }) do
+              for _, info in pairs(fluids) do info.unlimited = true end
+            end
+            networks[segment] = networks[segment] or {}
+            networks[segment]["*unknown"] = networks[segment]["*unknown"] or { producers = {}, consumers = {}, source = 0, unlimited = true, void = false }
+          end
+        end
+      end
+    end
+  end
+  for _, entity in ipairs(unknown_fluid) do
+    note("fluids of " .. entity.name .. " at " .. entity.position.x .. "," .. entity.position.y .. " are not counted")
   end
 
   -- Every item that can be on a belt or in a chest here.
@@ -659,6 +763,28 @@ function flow_graph.build(surface, area)
     end
   end
 
+  for _, fluids in pairs(networks) do
+    local assumed = fluids["*unknown"] ~= nil -- (a drill or something else not modelled is in the network: whatever is asked for is given)
+    for fluid, info in pairs(fluids) do
+      if fluid ~= "*unknown" and (#info.producers > 0 or #info.consumers > 0 or info.source > 0 or info.unlimited) then
+        local current = edge(new_id("f"), 1e9)
+        local supply_rate = (info.unlimited or assumed) and 1e6 or info.source
+        graph:source(new_id("fsource"), { out = current, items = supply_rate > 0 and { [fluid] = supply_rate } or {} })
+        for _, id in ipairs(info.producers) do
+          local after = edge(new_id("f"), 1e9)
+          graph:drop(new_id("fdrop"), { from = current, to = after, machine = id, only = { [fluid] = true } })
+          current = after
+        end
+        for _, id in ipairs(info.consumers) do
+          local after = edge(new_id("f"), 1e9)
+          graph:tap(new_id("ftap"), { from = current, to = after, machine = id, only = { [fluid] = true } })
+          current = after
+        end
+        graph:sink(new_id("fend"), { from = current, drain = info.void })
+      end
+    end
+  end
+
   -- Robots: a requester (or buffer) chest gets the items it asks for from the provider chests, at no limit (as many robots as it takes).
   local providers, requesters = {}, {}
   for _, chest in ipairs(chests) do
@@ -934,7 +1060,9 @@ function flow_graph.needs(surface, area, spots)
         seen[segment.id] = true
         for _, tap in ipairs(segment.taps) do
           for item in pairs(built.graph.machines[tap.machine].inputs) do
-            found[item] = true
+            if not prototypes.fluid[item] then -- (a fluid comes by pipe, not on a belt)
+              found[item] = true
+            end
           end
         end
         for _, next_segment in ipairs(following[segment.id] or {}) do
