@@ -158,20 +158,23 @@ single exit and item; crafts of a recipe summed over its machines):
 | Tiered Universal Smelters / Early-Game Universal Stone F (48/48) | 2% | 2% | 0% |
 | Early game smelting / Basic Smelting (20/24) | 3% | 3% | 1% |
 
-Reading it plainly:
+Reading it plainly (the claim this supports, and no more):
 
-* The **belt side** (splitters, side-loads, undergrounds, lanes, priorities, speeds) is validated on 40 balancers and agrees to within 5% on
-  every exit in 35 of them. The five that do not (3 to 2, 4 to 5, 5 to 3, 5 to 4, 5 to 1) get the totals right but not which belt gets which item.
-* The **machine side** rests on 10 designs in which machines run at full inputs and 10 at 60%. The strongest evidence is the two tiered
-  stone-furnace smelters (48 machines each, fed ore): exits within 2%, every machine within 2% and recipe crafts within 1%, at full inputs
-  and at 60%; "Early game smelting" (3%) and the Red Circuits blocks and an electric-furnace smelter also agree. It disagrees on modular green
-  circuits, the mall, Red/Green science, the military block and the compressed green circuits. (An earlier version of this test fed plates
+* **Verified against real blueprints' long-term averages: belts and smelting.** Splitters, side-loads, undergrounds, lanes, priorities and
+  speeds agree on 35 of 40 balancers to within 5% on every exit (the other five get the totals right but not which belt gets which item). Both
+  48-furnace tiered smelters (fed ore) agree to within 2% on every exit and every machine and 1% on recipe crafts, at full and at 60% inputs;
+  "Early game smelting" agrees to 3% at 60%, and an electric-furnace smelter agrees at full inputs. (An earlier version of this test fed plates
   to the smelters, which gave 18-20% errors; that was a fault of the test, not the model.)
+* **Not verified: assembler blocks.** Of the designs with several assemblers running, the model matches the game on the two Red Circuits blocks
+  (recipes 0-1% at 60%) and not on modular green circuits, the mall, Red/Green science, the military block or the compressed green circuits
+  (recipe sums 32-100% off). There are effectively four or five such designs, too few to give a percentage either way. Some runs are also
+  unsteady (the two measuring minutes differ by more than 5%), so they are not long-term averages yet.
 * Designs with machines but none running (13 at full inputs) are consistent between model and game but say nothing about machine rates.
-* Inserter stack bonus: a hand of 2 gives 1.9 times the rate and a hand of 3 gives 2.6 times (measured, calibration script); the adapter uses that.
-* It is not validated for robots, requester/provider/buffer chests, loops that contain machines, or fluids; the validation set excludes
-  those on purpose (`SKIP_WORDS` in `tools/flow_validation.py`). Chests and machine-to-machine inserters are checked in `tools/flow_test.py`
-  against hand-computed figures, not against measurements.
+* Inserter stack bonus: a hand of 2 gives 1.9 times the rate and a hand of 3 gives 2.6 times (measured, calibration script). Larger hands are
+  extrapolated (0.6 more per extra item) and not measured.
+* Not validated at all: robots, requester/provider/buffer chests, loops that contain machines, fluids. The validation set excludes those on
+  purpose (`SKIP_WORDS` in `tools/flow_validation.py`). Chests and machine-to-machine inserters are checked in `tools/flow_test.py` against
+  hand-computed figures, not against measurements. "Ideal Smelting steel" dropped out of the set when its input finder stopped seeing its inputs.
 
 Where the model does not match (each was looked into):
 
