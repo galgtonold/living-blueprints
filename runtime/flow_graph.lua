@@ -11,9 +11,10 @@ local flow_graph = {}
 
 local SUPPLY = "lb-supply"
 local CRAFTERS = { ["assembling-machine"] = true, furnace = true, ["rocket-silo"] = true }
+local CHESTS = { container = true, ["logistic-container"] = true, ["infinity-container"] = true }
 local BELT_TYPES = { ["transport-belt"] = true, ["underground-belt"] = true, splitter = true }
 -- Items a second an inserter moves from a belt into a machine and back, one item to a swing (a stack bonus multiplies it).
-local INSERTER_RATE = { inserter = 0.83, ["long-handed-inserter"] = 1.15, ["fast-inserter"] = 2.31, ["bulk-inserter"] = 2.31,
+local INSERTER_RATE = { inserter = 0.86, ["long-handed-inserter"] = 1.23, ["fast-inserter"] = 2.52, ["bulk-inserter"] = 2.31,
   ["burner-inserter"] = 0.6, ["stack-inserter"] = 2.31 }
 
 -- Things that stand on a tile without stopping a belt from going on.
@@ -74,7 +75,7 @@ function flow_graph.build(surface, area)
   end
 
   -- Every belt-like piece, by the tile it fills: a segment is one tile of belt, or one half of a splitter.
-  local segments, by_tile, list, machine_entities, inserters, splitters = {}, {}, {}, {}, {}, {}
+  local segments, by_tile, list, machine_entities, inserters, splitters, chests = {}, {}, {}, {}, {}, {}, {}
   local function add_segment(entity, half, x, y)
     local segment = { entity = entity, half = half, x = x, y = y, direction = entity.direction, capacity = lane_capacity(entity),
       id = entity.unit_number .. "_" .. half, feeders = {}, perpendicular = {}, sides = {}, drops = {}, taps = {} }
@@ -96,6 +97,8 @@ function flow_graph.build(surface, area)
       add_segment(entity, 1, entity.position.x, entity.position.y)
     elseif CRAFTERS[entity.type] then
       machine_entities[#machine_entities + 1] = entity
+    elseif CHESTS[entity.type] and entity.name ~= SUPPLY then
+      chests[#chests + 1] = entity
     elseif entity.type == "inserter" then
       inserters[#inserters + 1] = entity
     end
@@ -155,8 +158,13 @@ function flow_graph.build(surface, area)
     return "o" .. segment.id .. "_" .. lane
   end
 
-  -- Machines.
+  -- Machines, and chests: a chest is one pass-through "machine" per item (what comes in goes out, as fast as the inserters move it); an
+  -- infinity chest with a filter is also a source of that item, or a drain for it.
   local machine_of = {}
+  local stores = {} -- unit number -> list of { id, takes = { item }, gives = { item } }
+  local function note(text)
+    notes[#notes + 1] = text
+  end
   for _, entity in ipairs(machine_entities) do
     local recipe = recipe_of(entity)
     if recipe and recipe.energy and recipe.energy > 0 then
@@ -177,38 +185,111 @@ function flow_graph.build(surface, area)
         end
       end
       if fluids then
-        notes[#notes + 1] = "fluids of " .. entity.name .. " at " .. entity.position.x .. "," .. entity.position.y .. " are not counted"
+        note("fluids of " .. entity.name .. " at " .. entity.position.x .. "," .. entity.position.y .. " are not counted")
       end
       local id = "m" .. entity.unit_number
       graph:machine(id, { inputs = inputs, outputs = outputs, time = recipe.energy, speed = entity.crafting_speed,
         productivity = entity.productivity_bonus or 0 })
       machine_of[entity.unit_number] = { id = id, entity = entity, recipe = recipe.name }
+      local takes, gives = {}, {}
+      for item in pairs(inputs) do takes[#takes + 1] = item end
+      for item in pairs(outputs) do gives[#gives + 1] = item end
+      stores[entity.unit_number] = { { id = id, takes = takes, gives = gives } }
     end
   end
 
-  -- Inserters: from a belt into a machine, or from a machine onto a belt.
+  -- Every item that can be on a belt or in a chest here.
+  local item_names = {}
+  for _, entry in pairs(machine_of) do
+    for item in pairs(graph.machines[entry.id].inputs) do item_names[item] = true end
+    for item in pairs(graph.machines[entry.id].outputs) do item_names[item] = true end
+  end
+  for _, segment in ipairs(list) do
+    if segment.entity.name == SUPPLY then
+      local settings = supply.read(segment.entity)
+      for _, side in ipairs({ settings.left, settings.right }) do
+        for _, item in ipairs(side) do item_names[item.name] = true end
+      end
+    end
+  end
+  for _, chest in ipairs(chests) do
+    for _, filter in pairs(chest.type == "infinity-container" and chest.infinity_container_filters or {}) do
+      item_names[filter.name] = true
+    end
+  end
+  for _, chest in ipairs(chests) do
+    local filters = {}
+    if chest.type == "infinity-container" then
+      for _, filter in pairs(chest.infinity_container_filters or {}) do
+        filters[filter.name] = filter
+      end
+    end
+    local entries = {}
+    for item in pairs(item_names) do
+      local id = "c" .. chest.unit_number .. "_" .. item
+      local filter = filters[item]
+      local makes = filter and (filter.mode == "exactly" or filter.mode == "at-least") and (filter.count or 0) > 0
+      local voids = filter and filter.mode == "at-most"
+      graph:machine(id, { inputs = (not makes) and { [item] = 1 } or {}, outputs = (not voids) and { [item] = 1 } or {}, time = 1e-6 })
+      entries[#entries + 1] = { id = id, takes = (not makes) and { item } or {}, gives = (not voids) and { item } or {} }
+    end
+    stores[chest.unit_number] = entries
+  end
+
+  -- Inserters: between belts, machines and chests. From a belt it taps; onto a belt it drops, on the lane far from it; between two stores
+  -- it moves what the one makes and the other takes over a lane of its own that has room for just that.
+  local function lane_far_from(inserter, segment)
+    local forward = vector(segment.direction)
+    local left = { forward[2], -forward[1] }
+    local on_left = (inserter.position.x - segment.x) * left[1] + (inserter.position.y - segment.y) * left[2]
+    return on_left > 0.01 and 2 or 1
+  end
   for _, inserter in ipairs(inserters) do
     local pickup, drop = inserter.pickup_target, inserter.drop_target
     if pickup and drop then
       local bonus = inserter.inserter_stack_size_override or (1 + (inserter.force.inserter_stack_size_bonus or 0))
-      local rate = (INSERTER_RATE[inserter.name] or 0.83) * math.max(1, bonus)
-      if is_belt_like(pickup) and machine_of[drop.unit_number] then
+      local rate = (INSERTER_RATE[inserter.name] or 0.86) * math.max(1, bonus)
+      local group = "i" .. inserter.unit_number
+      local from_store, to_store = stores[pickup.unit_number], stores[drop.unit_number]
+      if is_belt_like(pickup) and to_store then
         local segment = by_tile[tile_key(pickup.position.x, pickup.position.y)]
         if segment then
-          segment.taps[#segment.taps + 1] = { machine = machine_of[drop.unit_number].id, rate = rate, group = "i" .. inserter.unit_number }
+          for _, entry in ipairs(to_store) do
+            if #entry.takes > 0 then
+              segment.taps[#segment.taps + 1] = { machine = entry.id, rate = rate, group = group }
+            end
+          end
         end
-      elseif machine_of[pickup.unit_number] and is_belt_like(drop) then
+      elseif from_store and is_belt_like(drop) then
         local segment = by_tile[tile_key(drop.position.x, drop.position.y)]
         if segment then
-          -- It lays the item on the far lane from where it stands.
-          local forward = vector(segment.direction)
-          local left = { forward[2], -forward[1] }
-          local on_left = (inserter.position.x - segment.x) * left[1] + (inserter.position.y - segment.y) * left[2]
-          segment.drops[#segment.drops + 1] = { machine = machine_of[pickup.unit_number].id, rate = rate, lane = on_left > 0.01 and 2 or 1 }
+          for _, entry in ipairs(from_store) do
+            if #entry.gives > 0 then
+              segment.drops[#segment.drops + 1] = { machine = entry.id, rate = rate, lane = lane_far_from(inserter, segment), group = group }
+            end
+          end
+        end
+      elseif from_store and to_store then
+        for _, from in ipairs(from_store) do
+          for _, to in ipairs(to_store) do
+            local shared = false
+            for _, item in ipairs(from.gives) do
+              for _, wanted in ipairs(to.takes) do
+                shared = shared or item == wanted
+              end
+            end
+            if shared then
+              local start, between, rest = edge(new_id("hand"), rate), edge(new_id("hand"), rate), edge(new_id("hand"), rate)
+              graph:source(new_id("hand_empty"), { out = start, items = {} })
+              graph:drop(new_id("hand_drop"), { from = start, to = between, machine = from.id, rate = rate, group = group })
+              graph:tap(new_id("hand_tap"), { from = between, to = rest, machine = to.id, rate = rate, group = group })
+              graph:sink(new_id("hand_end"), { from = rest, drain = false })
+            end
+          end
         end
       else
-        notes[#notes + 1] = "an inserter at " .. inserter.position.x .. "," .. inserter.position.y .. " between " .. pickup.name .. " and "
-          .. drop.name .. " is not counted"
+        note("an inserter at " .. inserter.position.x .. "," .. inserter.position.y .. " between " .. pickup.name .. " and " .. drop.name
+          .. " is not counted")
       end
     end
   end
@@ -322,13 +403,11 @@ function flow_graph.build(surface, area)
     local ok_input, input_priority = pcall(function()
       return entity.splitter_input_priority
     end)
-    if ok_input and input_priority and input_priority ~= "none" then
-      notes[#notes + 1] = "the input priority of a splitter at " .. entity.position.x .. "," .. entity.position.y .. " is not counted"
-    end
+    local input_side = ok_input and (input_priority == "left" and 1 or input_priority == "right" and 2) or nil
     for lane = 1, 2 do
       local a, b = incoming(pair.first, lane), incoming(pair.second, lane)
       local both = edge("b" .. pair.first.id .. "_" .. lane, pair.first.capacity * 2)
-      graph:join(new_id("join"), { a = a, b = b, to = both })
+      graph:join(new_id("join"), { a = a, b = b, to = both, priority = input_side })
       local spec = { from = both, to = { edge(out_edge(pair.first, lane), pair.first.capacity), edge(out_edge(pair.second, lane), pair.first.capacity) } }
       if filter_item and side then
         spec.filter = { item = filter_item, side = side }

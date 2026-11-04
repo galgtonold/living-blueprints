@@ -60,7 +60,7 @@ function Graph:splitter(id, spec) return add_node(self, "splitter", id, spec) en
 function Graph:merge(id, spec) return add_node(self, "merge", id, spec) end
 -- A lane that goes on as it is (the end of one belt tile into the next).
 function Graph:pass(id, spec) return add_node(self, "pass", id, spec) end
--- Two lanes that meet with no one first: each gets half of the room, and what one cannot use goes to the other (two lanes of a side-loading
+-- Two lanes that meet with no one first (or with `priority` = 1 or 2: that one first): each gets half of the room, and what one cannot use goes to the other (two lanes of a side-loading
 -- belt, or the two inputs of a splitter).
 function Graph:join(id, spec) return add_node(self, "join", id, spec) end
 
@@ -407,7 +407,13 @@ local function forward(graph, order, crafts, accept, potential, feedback, before
       local capacity = capacity_of(spec.to)
       local sum_a, sum_b = total(a), total(b)
       local share_a, share_b = math.min(sum_a, capacity / 2), math.min(sum_b, capacity / 2)
-      if sum_a < capacity / 2 then
+      if spec.priority == 1 then
+        share_a = math.min(sum_a, capacity)
+        share_b = math.min(sum_b, capacity - share_a)
+      elseif spec.priority == 2 then
+        share_b = math.min(sum_b, capacity)
+        share_a = math.min(sum_a, capacity - share_b)
+      elseif sum_a < capacity / 2 then
         share_b = math.min(sum_b, capacity - sum_a)
       elseif sum_b < capacity / 2 then
         share_a = math.min(sum_a, capacity - sum_b)
@@ -418,7 +424,7 @@ local function forward(graph, order, crafts, accept, potential, feedback, before
       local arriving = lanes[spec.from] or {}
       local machine = graph.machines[spec.machine]
       -- Taps of one inserter (it takes from both lanes of a belt) share its rate: a group.
-      local group = spec.group
+      local group = spec.group and ("t:" .. spec.group)
       if group and budget[group] == nil then
         budget[group] = spec.rate or INF
       end
@@ -446,9 +452,17 @@ local function forward(graph, order, crafts, accept, potential, feedback, before
         end
       end
       local room = math.max(0, capacity_of(spec.to) - total(arriving))
-      local limit_rate = spec.rate or INF
+      -- Drops of one inserter (several items of a chest) share its rate too.
+      local group = spec.group and ("d:" .. spec.group)
+      if group and budget[group] == nil then
+        budget[group] = spec.rate or INF
+      end
+      local limit_rate = group and budget[group] or spec.rate or INF
       local fraction = fraction_through(offer, limits_of(spec.to), math.min(room, limit_rate))
       local add = scaled(offer, fraction)
+      if group then
+        budget[group] = budget[group] - total(add)
+      end
       for item, rate in pairs(add) do
         pool[spec.machine][item] = pool[spec.machine][item] - rate
         placed[spec.machine][item] = (placed[spec.machine][item] or 0) + rate

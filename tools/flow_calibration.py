@@ -183,6 +183,150 @@ def experiments(game):
           f"left {left}, right {right}", left > 0.1 and right < 0.05)
 
 
+def two_input_layout(game, x, y):
+    clear(game, x, y)
+    belts(game, x + 1, y + 0.5, 4)
+    belts(game, x + 1, y + 1.5, 4)
+    place(game, "splitter", x + 5.5, y + 1)
+    belts(game, x + 6.5, y + 0.5, 4)
+    belts(game, x + 6.5, y + 1.5, 4)  # (a dead end: it fills and blocks)
+    drain(game, x + 10.5, y + 0.5)
+    supply(game, x + 0.5, y + 0.5, "east", ["iron-plate"], [], 5, 0)
+    supply(game, x + 0.5, y + 1.5, "east", ["copper-plate"], [], 5, 0)
+
+
+def underground_pair(game, x, y):
+    lua(game, "local s = game.surfaces.nauvis "
+              "s.create_entity{name = 'underground-belt', position = {x = %s, y = %s}, direction = defines.direction.east, type = 'input', force = game.forces.player} "
+              "s.create_entity{name = 'underground-belt', position = {x = %s, y = %s}, direction = defines.direction.east, type = 'output', force = game.forces.player}"
+        % (x + 3.5, y + 0.5, x + 7.5, y + 0.5))
+
+
+def experiments_more(game):
+    base_x, base_y = 700.0, 760.0
+
+    # 8. A splitter with two inputs: the input lanes share a full output evenly.
+    x, y = base_x, base_y
+    two_input_layout(game, x, y)
+    top, = run_and_read(game, [(x + 10.5, y + 0.5)])
+    iron, copper = top["left"].get("iron-plate", 0), top["left"].get("copper-plate", 0)
+    check("two inputs into one open output share it evenly (5 + 5 offered, 7.5 fits)", "3.75 and 3.75", f"{iron} and {copper}",
+          near(iron, 3.75) and near(copper, 3.75))
+
+    # 9. Input priority.
+    x, y = base_x, base_y + 14
+    two_input_layout(game, x, y)
+    lua(game, "local s = game.surfaces.nauvis local e = s.find_entities_filtered{name = 'splitter', position = {%s, %s}, radius = 1}[1] "
+              "e.splitter_input_priority = 'left'" % (x + 5.5, y + 1))
+    top, = run_and_read(game, [(x + 10.5, y + 0.5)])
+    iron, copper = top["left"].get("iron-plate", 0), top["left"].get("copper-plate", 0)
+    check("an input priority on the left takes the left belt first", "iron (left belt) 5, copper 2.5", f"{iron} and {copper}",
+          near(iron, 5) and near(copper, 2.5))
+
+    # 10. An underground belt changes nothing.
+    x, y = base_x, base_y + 28
+    clear(game, x, y)
+    belts(game, x + 1, y + 0.5, 2)
+    underground_pair(game, x, y)
+    belts(game, x + 8, y + 0.5, 2)
+    drain(game, x + 10.5, y + 0.5)
+    supply(game, x + 0.5, y + 0.5, "east", ["iron-plate"], ["copper-plate"], 3, 4)
+    end_taken, = run_and_read(game, [(x + 10.5, y + 0.5)])
+    check("an underground belt keeps both lanes as they are", "iron 3 left, copper 4 right",
+          f"left {end_taken['left']}, right {end_taken['right']}",
+          near(end_taken["left"].get("iron-plate"), 3) and near(end_taken["right"].get("copper-plate"), 4))
+
+    # 11. A curve keeps the lanes (left stays left).
+    x, y = base_x, base_y + 42
+    clear(game, x, y)
+    belts(game, x + 1, y + 6.5, 4)
+    belts(game, x + 5.5, y + 6.5, 6, "north")
+    drain(game, x + 5.5, y + 0.5)
+    supply(game, x + 0.5, y + 6.5, "east", ["iron-plate"], ["copper-plate"], 3, 4)
+    end_taken, = run_and_read(game, [(x + 5.5, y + 0.5)])
+    check("a curve keeps the left lane left and the right lane right", "iron 3 left, copper 4 right",
+          f"left {end_taken['left']}, right {end_taken['right']}",
+          near(end_taken["left"].get("iron-plate"), 3) and near(end_taken["right"].get("copper-plate"), 4))
+
+    # 12. Faster belts carry more; mixed speeds are held back by the slowest.
+    cases = [
+        ("fast-transport-belt", "fast-transport-belt", 14, 14, "a red belt lane carries 15 (14 offered)"),
+        ("fast-transport-belt", "transport-belt", 14, 7.5, "red then yellow: the yellow lane holds it to 7.5"),
+        ("transport-belt", "fast-transport-belt", 14, 7.5, "yellow then red: 7.5"),
+        ("express-transport-belt", "express-transport-belt", 24, 22.5, "a blue belt lane carries 22.5"),
+    ]
+    for index, (first, second, offered, wanted, text) in enumerate(cases):
+        x, y = base_x, base_y + 56 + index * 8
+        clear(game, x, y)
+        for number in range(1, 5):
+            place(game, first, x + number, y + 0.5)
+        for number in range(5, 9):
+            place(game, second, x + number, y + 0.5)
+        drain(game, x + 9.5, y + 0.5)
+        supply(game, x + 0.5, y + 0.5, "east", ["iron-plate"], [], offered, 0)
+        end_taken, = run_and_read(game, [(x + 9.5, y + 0.5)])
+        got = end_taken["left"].get("iron-plate", 0)
+        check(text, str(wanted), str(got), near(got, wanted, 0.8))
+
+
+def power(game, x, y):
+    """A pole and a source of power at a spot, for electric inserters."""
+    lua(game, "local s = game.surfaces.nauvis "
+              "local pole = s.create_entity{name = 'small-electric-pole', position = {x = %s, y = %s}, force = game.forces.player} "
+              "local e = s.create_entity{name = 'electric-energy-interface', position = {x = %s, y = %s}, force = game.forces.player} "
+              "e.electric_buffer_size = 1e10 e.power_production = 1e9 / 60 e.power_usage = 0" % (x, y, x + 1.5, y + 1.5))
+
+
+def count_in(game, x, y):
+    return int(lua(game, "local c = game.surfaces.nauvis.find_entities_filtered{name = 'wooden-chest', position = {%s, %s}, radius = 0.4}[1] "
+                         "rcon.print(tostring(c.get_item_count('iron-plate')))" % (x, y)).strip())
+
+
+def place_inserter(game, name, x, y, wanted_target):
+    for direction in ("north", "south"):
+        place(game, name, x, y, direction)
+        target = lua(game, "local e = game.surfaces.nauvis.find_entities_filtered{name = '%s', position = {%s, %s}, radius = 0.4}[1] "
+                           "rcon.print(tostring(e.drop_target and e.drop_target.name))" % (name, x, y)).strip()
+        if target == wanted_target:
+            return
+        lua(game, "game.surfaces.nauvis.find_entities_filtered{name = '%s', position = {%s, %s}, radius = 0.4}[1].destroy()" % (name, x, y))
+
+
+def experiments_inserters(game):
+    base_x, base_y = 700.0, 840.0
+    for index, name in enumerate(["inserter", "long-handed-inserter", "fast-inserter"]):
+        wanted = {"inserter": 0.83, "long-handed-inserter": 1.15, "fast-inserter": 2.52}[name]
+        offset = 2 if name == "long-handed-inserter" else 1
+        # Chest to belt (a drop).
+        x, y = base_x, base_y + index * 12
+        clear(game, x, y)
+        belts(game, x + 1, y + 1.5, 10)
+        drain(game, x + 11.5, y + 1.5)
+        place(game, "infinity-chest", x + 3.5, y + 1.5 + offset * 2, "north",
+              "e.infinity_container_filters = {{name = 'iron-plate', count = 50, mode = 'exactly', index = 1}}")
+        place_inserter(game, name, x + 3.5, y + 1.5 + offset, "transport-belt")
+        power(game, x + 5.5, y + 1.5 + offset)
+        taken, = run_and_read(game, [(x + 11.5, y + 1.5)])
+        rate = sum(taken["left"].values()) + sum(taken["right"].values())
+        check(f"a {name} puts {wanted} items a second from a chest on a belt", str(wanted), str(round(rate, 2)), near(rate, wanted, 0.12))
+
+        # Belt to chest (a tap), from a belt running past.
+        x, y = base_x + 20, base_y + index * 12
+        clear(game, x, y)
+        belts(game, x + 1, y + 1.5, 10)
+        supply(game, x + 0.5, y + 1.5, "east", ["iron-plate"], ["iron-plate"], 5, 5)
+        drain(game, x + 11.5, y + 1.5)
+        place(game, "wooden-chest", x + 3.5, y + 1.5 + offset * 2)
+        place_inserter(game, name, x + 3.5, y + 1.5 + offset, "wooden-chest")
+        power(game, x + 5.5, y + 1.5 + offset)
+        lua(game, "game.speed = 4")
+        game.wait_ticks(WARM)
+        before = count_in(game, x + 3.5, y + 1.5 + offset * 2)
+        game.wait_ticks(MEASURE)
+        rate = (count_in(game, x + 3.5, y + 1.5 + offset * 2) - before) / (MEASURE / 60)
+        check(f"a {name} takes {wanted} items a second from a belt", str(wanted), str(round(rate, 2)), near(rate, wanted, 0.15))
+
+
 def main() -> int:
     rcon = t.start_server()
     game = t.Game(rcon)
@@ -191,6 +335,8 @@ def main() -> int:
         pt.start_client()
         pt.wait_for_player(game)
         experiments(game)
+        experiments_more(game)
+        experiments_inserters(game)
     finally:
         rcon.close()
         t.stop_server()

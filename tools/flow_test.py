@@ -99,13 +99,106 @@ def machine(game):
         game.run("game.surfaces.nauvis.find_entities_filtered{name = 'inserter', position = {%s, %s}, radius = 0.4}[1].destroy()" % (x + 5.5, y + 3.5))
     result = report(game, x, y, 14, 8)
     gear = [m for m in result["machines"] if m["recipe"] == "iron-gear-wheel"]
-    t.check("the assembler is found, held back by its inserter", len(gear) == 1 and near(gear[0]["crafts"], 0.415, 0.01), str(result["machines"]))
+    t.check("the assembler is found, held back by its inserter", len(gear) == 1 and near(gear[0]["crafts"], 0.43, 0.01), str(result["machines"]))
     out = tile(result, x + 9.5, y + 3.5)
-    t.check("its gears reach the end of the output belt on one lane", out and near(total(out["left"]["flow"]) + total(out["right"]["flow"]), 0.415, 0.02),
+    t.check("its gears reach the end of the output belt on one lane", out and near(total(out["left"]["flow"]) + total(out["right"]["flow"]), 0.43, 0.02),
             str(out))
     end_of_iron = tile(result, x + 6.5, y + 0.5)
     t.check("the iron that is not taken arrives at the open end of the belt: 4.17 a second", near(end_of_iron["left"]["flow"].get("iron-plate"), 4.17, 0.05),
             str(end_of_iron))
+
+
+def inserter_toward(game, name, x, y, tx, ty):
+    """An inserter at a spot whose drop target is the thing at (tx, ty): the direction is tried until it is."""
+    for direction in ("north", "east", "south", "west"):
+        fc.place(game, name, x, y, direction)
+        found = game.run("local e = game.surfaces.nauvis.find_entities_filtered{name = '%s', position = {%s, %s}, radius = 0.4}[1] "
+                         "local d = e.drop_target rcon.print(d and (d.position.x .. ',' .. d.position.y .. ',' .. d.bounding_box.left_top.x .. ',' "
+                         ".. d.bounding_box.left_top.y .. ',' .. d.bounding_box.right_bottom.x .. ',' .. d.bounding_box.right_bottom.y) or 'none')"
+                         % (name, x, y)).strip()
+        if found != "none":
+            _, _, lx, ly, rx, ry = [float(v) for v in found.split(",")]
+            if lx - 0.01 <= tx <= rx + 0.01 and ly - 0.01 <= ty <= ry + 0.01:
+                return True
+        game.run("game.surfaces.nauvis.find_entities_filtered{name = '%s', position = {%s, %s}, radius = 0.4}[1].destroy()" % (name, x, y))
+    return False
+
+
+def stores(game):
+    # A belt, an inserter into a chest and another out of it onto a second belt: the second belt gets what the inserter moves.
+    x, y = BASE[0], BASE[1] + 60
+    fc.clear(game, x, y, 20, 12)
+    fc.belts(game, x + 1, y + 0.5, 8)
+    fc.supply(game, x + 0.5, y + 0.5, "east", ["iron-plate"], [], 5, 0)
+    fc.place(game, "wooden-chest", x + 3.5, y + 2.5)
+    fc.belts(game, x + 1, y + 4.5, 8)
+    fc.drain(game, x + 9.5, y + 4.5)
+    t.check("the inserter into the chest", inserter_toward(game, "inserter", x + 3.5, y + 1.5, x + 3.5, y + 2.5))
+    t.check("the inserter out of the chest", inserter_toward(game, "inserter", x + 3.5, y + 3.5, x + 3.5, y + 4.5))
+    result = report(game, x, y, 14, 9)
+    second = tile(result, x + 8.5, y + 4.5)
+    first = tile(result, x + 8.5, y + 0.5)
+    got = total(second["left"]["flow"]) + total(second["right"]["flow"])
+    t.check("a chest passes on what its inserters move: 0.86 a second", near(got, 0.86, 0.03), str(second))
+    t.check("and the first belt keeps the rest", near(first["left"]["flow"].get("iron-plate"), 4.14, 0.05), str(first))
+
+    # An infinity chest with a filter is a supply, one at most 0 a drain.
+    x, y = BASE[0], BASE[1] + 76
+    fc.clear(game, x, y, 20, 12)
+    fc.belts(game, x + 1, y + 1.5, 8)
+    fc.drain(game, x + 9.5, y + 1.5)
+    fc.place(game, "infinity-chest", x + 3.5, y + 3.5, "north",
+             "e.infinity_container_filters = {{name = 'copper-plate', count = 50, mode = 'exactly', index = 1}}")
+    inserter_toward(game, "fast-inserter", x + 3.5, y + 2.5, x + 3.5, y + 1.5)
+    result = report(game, x, y, 14, 6)
+    last = tile(result, x + 8.5, y + 1.5)
+    got = total(last["left"]["flow"]) + total(last["right"]["flow"])
+    t.check("an infinity chest feeds a belt at its inserter's rate (fast: 2.52)", near(got, 2.52, 0.05), str(last))
+
+    # Machine to machine: gears made from the belt's iron go by inserter to a second machine that makes belts from gears and iron.
+    x, y = BASE[0], BASE[1] + 90
+    fc.clear(game, x, y, 20, 12)
+    fc.belts(game, x + 1, y + 0.5, 10)
+    fc.supply(game, x + 0.5, y + 0.5, "east", ["iron-plate"], [], 5, 0)
+    game.run("local s = game.surfaces.nauvis local f = game.forces.player "
+             "s.create_entity{name = 'assembling-machine-1', position = {x = %s, y = %s}, force = f}.set_recipe('iron-gear-wheel') "
+             "s.create_entity{name = 'assembling-machine-1', position = {x = %s, y = %s}, force = f}.set_recipe('transport-belt')"
+             % (x + 3.5, y + 3.5, x + 7.5, y + 3.5))
+    fc.belts(game, x + 5, y + 6.5, 6)
+    fc.drain(game, x + 11.5, y + 6.5)
+    ok = [inserter_toward(game, "inserter", x + 3.5, y + 1.5, x + 3.5, y + 2.5),
+          inserter_toward(game, "inserter", x + 5.5, y + 3.5, x + 6.5, y + 3.5),
+          inserter_toward(game, "inserter", x + 7.5, y + 1.5, x + 7.5, y + 2.5),
+          inserter_toward(game, "inserter", x + 7.5, y + 5.5, x + 7.5, y + 6.5)]
+    t.check("the four inserters stand the right way", all(ok), str(ok))
+    result = report(game, x, y, 14, 9)
+    crafts = sorted(m["crafts"] for m in result["machines"])
+    t.check("the second machine makes belts from the first one's gears: 0.43 crafts a second each", len(crafts) == 2
+            and near(crafts[0], 0.43, 0.02) and near(crafts[1], 0.43, 0.02), str(result["machines"]))
+
+
+def loop(game):
+    # A splitter sends half of 4 a second round a loop that side-loads back onto the belt before it. What goes in comes out: 2 on each lane.
+    x, y = BASE[0], BASE[1] + 110
+    fc.clear(game, x, y, 14, 8)
+    fc.belts(game, x + 1, y + 0.5, 4)
+    fc.place(game, "splitter", x + 5.5, y + 1)
+    fc.belts(game, x + 6.5, y + 0.5, 4)
+    fc.drain(game, x + 10.5, y + 0.5)
+    fc.belts(game, x + 6.5, y + 1.5, 2)
+    fc.belts(game, x + 8.5, y + 1.5, 2, "south")
+    fc.belts(game, x + 8.5, y + 3.5, 6, "west")
+    fc.belts(game, x + 2.5, y + 3.5, 3, "north")
+    fc.supply(game, x + 0.5, y + 0.5, "east", ["iron-plate"], [], 4, 0)
+    result = report(game, x, y, 12, 6)
+    t.check("the loop is solved", "error" not in result, str(result.get("error")))
+    last = tile(result, x + 9.5, y + 0.5)
+    t.check("the model says 2 a second on each lane leave", near(last["left"]["flow"].get("iron-plate"), 2, 0.05)
+            and near(last["right"]["flow"].get("iron-plate"), 2, 0.05), str(last))
+    game.run("game.speed = 4")
+    game.wait_ticks(5000)  # a loop fills over several rounds of it
+    measured, = fc.run_and_read(game, [(x + 10.5, y + 0.5)])
+    t.check("and the game agrees", near(measured["left"].get("iron-plate"), 2, 0.3) and near(measured["right"].get("iron-plate"), 2, 0.3), str(measured))
 
 
 def display(game):
@@ -142,6 +235,8 @@ def main() -> int:
         priority_and_filter(game)
         side_load(game)
         machine(game)
+        stores(game)
+        loop(game)
         display(game)
     finally:
         rcon.close()
