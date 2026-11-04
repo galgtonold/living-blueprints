@@ -299,4 +299,42 @@ function validation.sample_read()
   return result
 end
 
+-- A pipe on every open fluid connection of the machines in the area: an infinity pipe holding the fluid of an input (as much as is asked), one with
+-- nothing chosen, which takes away what comes, on an output. Returns how many of each.
+function validation.fluids(area)
+  local surface = game.surfaces.nauvis
+  local force = game.forces.player
+  local supply = require("runtime.supply")
+  local inputs, outputs = 0, 0
+  for _, machine in pairs(surface.find_entities_filtered({ area = area, type = { "assembling-machine", "furnace" } })) do
+    local count = machine.fluids_count or 0
+    for index = 1, count do
+      local ok_filter, filter = pcall(function() return machine.get_fluid_filter(index) end)
+      local ok_box, box = pcall(function() return machine.get_fluid_box_prototype(index) end)
+      local kind = ok_box and box and box.production_type or nil
+      local ok, connections = pcall(function() return machine.get_fluid_box_pipe_connections(index) end)
+      for _, connection in ipairs(ok and connections or {}) do
+        if not (connection.target and connection.target.valid) and connection.connection_type ~= "underground" and connection.target_position then
+          local spot = { x = math.floor(connection.target_position.x) + 0.5, y = math.floor(connection.target_position.y) + 0.5 }
+          local horizontal = math.abs(connection.target_position.x - connection.position.x) > 0.1
+          local name = horizontal and supply.PIPE_H or supply.PIPE
+          local pipe = surface.can_place_entity({ name = name, position = spot, force = force }) and surface.create_entity({ name = name, position = spot, force = force, raise_built = false })
+          if pipe then
+            if kind == "input" and ok_filter and filter then
+              supply.set_pipe_fluid(pipe, filter.name)
+              inputs = inputs + 1
+            elseif kind == "output" then
+              supply.register(pipe)
+              outputs = outputs + 1
+            else
+              pipe.destroy()
+            end
+          end
+        end
+      end
+    end
+  end
+  return { inputs = inputs, outputs = outputs }
+end
+
 return validation

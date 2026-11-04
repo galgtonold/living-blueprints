@@ -366,11 +366,15 @@ function flow_graph.build(surface, area)
       end
     end
   end
+  local voids = {} -- network -> true: an infinity pipe with no fluid chosen takes away whatever comes in (an output of the test setup)
   for _, entity in ipairs(fluid_entities) do
     local id = segment_of(entity, 1)
     if id then
       if supply.is_pipe(entity.name) then
         local fluid = supply.pipe_fluid(entity)
+        if not fluid then
+          voids[id] = true
+        end
         if fluid then
           local rate = supply.pipe_rate(entity)
           local info = network(id, fluid)
@@ -763,7 +767,7 @@ function flow_graph.build(surface, area)
     end
   end
 
-  for _, fluids in pairs(networks) do
+  for segment_id, fluids in pairs(networks) do
     local assumed = fluids["*unknown"] ~= nil -- (a drill or something else not modelled is in the network: whatever is asked for is given)
     for fluid, info in pairs(fluids) do
       if fluid ~= "*unknown" and (#info.producers > 0 or #info.consumers > 0 or info.source > 0 or info.unlimited) then
@@ -780,7 +784,7 @@ function flow_graph.build(surface, area)
           graph:tap(new_id("ftap"), { from = current, to = after, machine = id, only = { [fluid] = true } })
           current = after
         end
-        graph:sink(new_id("fend"), { from = current, drain = info.void })
+        graph:sink(new_id("fend"), { from = current, drain = info.void or voids[segment_id] or false })
       end
     end
   end

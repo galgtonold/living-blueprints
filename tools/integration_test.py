@@ -29,7 +29,7 @@ FACTORIO = pathlib.Path(r"C:\Program Files (x86)\Steam\steamapps\common\Factorio
 CONFIG = ITEST / f"config{SUFFIX}.ini"
 SAVE = ITEST / f"itest{SUFFIX}.zip"
 PID_FILE = ITEST / f"server{SUFFIX}.pid"
-PORT_OFFSET = {"": 0, "t": 1, "p": 2}.get(INSTANCE, 3)
+PORT_OFFSET = {"": 0, "t": 1, "p": 2, "x": 3, "q": 4}.get(INSTANCE, 5)  # (q: a Pyanodon game to look at by hand)
 RCON_PORT = 27015 + PORT_OFFSET
 GAME_PORT = 34197 + PORT_OFFSET
 SERVER_SETTINGS = ITEST / f"server-settings{SUFFIX}.json"
@@ -101,7 +101,7 @@ def start_server(from_save=None) -> Rcon:
         shutil.copyfile(from_save, SAVE)
     else:
         generation = dict(FLAT_MAP_GEN)
-        if INSTANCE == "p":
+        if INSTANCE in ("p", "q"):
             generation.pop("autoplace_controls")  # (the control names of the base game are not all valid with the Pyanodon mods)
         MAP_GEN.write_text(json.dumps(generation, indent=2), encoding="utf-8")
         subprocess.run([str(FACTORIO), "--config", str(CONFIG), "--create", str(SAVE), "--mod-directory", str(MODS),

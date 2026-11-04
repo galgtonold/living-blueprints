@@ -262,6 +262,9 @@ def main() -> int:
         # The windows of a supply and of an infinity pipe, which have none in the game.
         chosen = game.call("object_window_set", "linked-blueprints-lab", cx - 4.5, cy - 2.5, "coal", "iron-ore")
         t.check("the window of a supply sets the item for each lane", chosen.get("left") == "coal" and chosen.get("right") == "iron-ore", chosen)
+        chosen = game.call("object_window_set", "linked-blueprints-lab", cx - 4.5, cy - 2.5, "both:copper-ore")
+        t.check("one slot puts the same item on both lanes", chosen.get("left") == "copper-ore" and chosen.get("right") == "copper-ore", chosen)
+        game.call("object_window_set", "linked-blueprints-lab", cx - 4.5, cy - 2.5, "coal", "iron-ore")
         rated = game.call("object_rate_set", "linked-blueprints-lab", cx - 4.5, cy - 2.5, 4)
         t.check("and the items a second of a lane, typed in the window", rated.get("rate") == 4, rated)
         game.run("game.surfaces['linked-blueprints-lab'].create_entity{name='infinity-pipe', position={x=%s, y=%s}, force=game.players[1].force}"

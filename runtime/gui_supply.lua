@@ -91,6 +91,10 @@ function gui.open_object_window(player, entity)
   local body = entity_frame(frame, entity)
   if entity.name == supply.NAME then
     local items = supply.read(entity)
+    -- One slot for the usual case, the same item on both lanes; it shows an item only while both lanes hold it alone.
+    local same = items.left[1] and #items.left == 1 and #items.right == 1 and items.right[1].name == items.left[1].name and items.left[1].name
+    labelled_slot(body, { "lb.supply-both" }, { type = "choose-elem-button", name = "lb-supply-B", elem_type = "item",
+      item = same or nil, tooltip = { "lb.supply-both-tip" } })
     local row = body.add({ type = "flow", direction = "horizontal" })
     row.style.horizontal_spacing = 16
     for _, lane in ipairs({ { "L", "left", "lb.supply-left" }, { "R", "right", "lb.supply-right" } }) do
@@ -194,6 +198,22 @@ function gui.object_changed(player, element)
   local frame = player.gui.screen[SUPPLY_WINDOW]
   if not frame then
     return
+  end
+  local both = shared.find_named(frame, "lb-supply-B")[1]
+  if element.name == "lb-supply-B" then
+    for _, side in ipairs({ "L", "R" }) do
+      local button = shared.find_named(frame, "lb-supply-" .. side .. "1")[1]
+      if button then
+        button.elem_value = element.elem_value
+      end
+    end
+  elseif both and (element.name == "lb-supply-L1" or element.name == "lb-supply-R1") then
+    -- the shared slot follows the lanes
+    local one = shared.find_named(frame, "lb-supply-L1")[1]
+    local two = shared.find_named(frame, "lb-supply-R1")[1]
+    if both and one and two then
+      both.elem_value = one.elem_value == two.elem_value and one.elem_value or nil
+    end
   end
   local left, right = {}, {}
   for _, side in ipairs({ { "L", left }, { "R", right } }) do

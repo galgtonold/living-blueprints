@@ -1284,8 +1284,12 @@ function api.object_window_set(surface_name, x, y, first, second)
     gui.object_changed(player, button)
   end
   if entity.name == "lb-supply" then
-    set("lb-supply-L1", first)
-    set("lb-supply-R1", second)
+    if type(first) == "string" and first:sub(1, 5) == "both:" then
+      set("lb-supply-B", first:sub(6))
+    else
+      set("lb-supply-L1", first)
+      set("lb-supply-R1", second)
+    end
     local read = supply.read(entity)
     return json({ window = true, left = read.left[1] and read.left[1].name, right = read.right[1] and read.right[1].name })
   end
@@ -1476,6 +1480,10 @@ end
 function api.fv_dump(x1, y1, x2, y2)
   helpers.write_file("flow_dump.lua", flow_graph.dump(game.surfaces.nauvis, { { x1, y1 }, { x2, y2 } }), false)
   return json({ written = true })
+end
+
+function api.fv_fluids(x1, y1, x2, y2)
+  return json(flow_validation.fluids({ { x1, y1 }, { x2, y2 } }))
 end
 
 function api.fv_needs(x1, y1, x2, y2, spots)
