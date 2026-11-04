@@ -108,26 +108,38 @@ figures against them: what arrives at every exit, item by item, and the crafts o
 products piling up in a machine do not count). `python tools/flow_trace.py KEY LABEL` counts the items on every lane of every belt tile and
 prints a map of where the model and the game differ, which is how the larger differences below were tracked down.
 
-Results (worst relative error over any single exit and item, over any single machine, and over the crafts of a recipe summed):
+Results (worst relative error over any single exit and item; crafts of a recipe summed over its machines):
 
-| Set | Designs | every exit within 5% | within 15% | recipe crafts within 5% |
-|---|---|---|---|---|
-| Belt balancers (factorioprints "Complete Belt Series", full inputs) | 40 | 35 | 35 | 40 of 40 (no machines) |
-| Smelters, circuit blocks, science blocks, malls (full inputs) | 31 | 25 | 26 | 27 |
-| the same with inputs at 60% of the belt | 31 | 20 | 23 | 23 |
+| Set | Designs | every exit within 5% | recipe crafts within 5% |
+|---|---|---|---|
+| Belt balancers (factorioprints "Complete Belt Series"), full inputs, no machines | 40 | 35 | (no machines) |
+| Other designs, full inputs: belt-only (7), no machine running in game or model (14), machines running (10) | 31 | 25 | 25 |
+| The 10 designs in which machines run, full inputs: tiered smelters (2), modular green circuits, mall, Red/Green science (2 sets), Ideal smelting steel, military science, a science block | 10 | 5 | 5 |
+| the same designs with inputs at 60% of the belt (8 run so far) | 8 | 3 | 3 |
 
-Where the model does not match yet (each was looked into; except 5 to 3 the solver reports no inconsistency, the answers are consistent but different):
+So the honest reading is: the belt side (splitters, side-loads, undergrounds, lanes, priorities, speeds) is validated on 40 + 7 designs
+(35 and 6 of them within 5% on every single exit and item); the machine side is validated on 10 designs, and there it agrees for half of
+them. 14 of the 31 "machine" designs have no machine running in the game as set up (smelting columns need ore, not plates), which the
+model and the game agree on, but which says nothing about machine rates; they are listed as idle.
 
-* Unbalanced balancers (3 to 2, 4 to 5, 5 to 3, 5 to 4, 5 to 1): which output belt gets which item differs, with the totals right. The game
-  keeps the side-loaded lanes apart in ways the lane model does not follow in these layouts.
-* The tiered stone-furnace smelter (two copies): crafts and steel output match to 2%, but the iron left over at the exits is 18% off at full
-  inputs, and at 60% the model leaves iron at the exits where the game uses it all. The input end of this design is a loop of splitters,
-  undergrounds and a west-facing splitter; its row-by-row flows agree with the game on 91% of the tile lanes, the rest being at the far ends of the rows.
-* Production mall (chests, one gear assembler feeding a belt assembler): the model has the gear assemblers output-blocked where the game runs one.
-* Red/Green science (exit 54%), the military science block, and the compressed green circuits at 60% load: not yet understood.
+Where the model does not match (each was looked into; except modular green circuits the solver reports no inconsistency, the answers are
+consistent but different):
+
+* Unbalanced balancers (3 to 2, 4 to 5, 5 to 3, 5 to 4, 5 to 1): which output belt gets which item differs, the totals are right.
+* The tiered stone-furnace smelter (two copies): steel output and crafts match (to 2%), but the iron left over at the exits is 18-20% off
+  at full inputs (the design is also unsteady: the two measuring minutes differ by more than 5%), and at 60% the model leaves iron at the exits
+  where the game uses it all. Its input end is a loop of splitters, undergrounds and a west-facing splitter.
+* Modular green circuits at full inputs: the model finds a lower steady state than the game (circuit makers 0.3 against 1.5 crafts a
+  second). The makers hand cable to the circuit makers by inserter and put circuits on a belt whose lanes are completely full of plates;
+  in the game the circuits displace plates (the test supply is not perfectly compressed), in the model plates go first. At 60% inputs the
+  recipe sums agree (0%) and the worst exit is off by 9%.
+* Production mall: the model has the gear assemblers output-blocked where the game runs one; Red/Green science and the military
+  science block: a gear/belt assembler pair and a magazine line differ; not understood.
 * Inserters pick among belt lanes and machines by timing: the model shares evenly, so the individual machines of a symmetric block differ
-  from the game by up to a quarter while their sum over the recipe agrees (modular green circuits: 0% on the sums, 26% on the worst machine).
+  from the game by up to a quarter while their sum over the recipe agrees.
 * A drop onto a belt lane that is completely full gets nothing in the game and in the model (measured), but a lane that is merely very full
   behaves less sharply in the game; the test supplies fill lanes completely, which is harder on the model than a factory is.
 
-Every one of these numbers can be regenerated with `python tools/flow_report.py FILE` from the output of `flow_validation.py`.
+The comparison is made by `tools/flow_validation.py` (about 10 minutes for a full pass at the game's top speed; `--quick` for a handful of
+designs; the measured numbers are kept in `.itest/flow_truth` by set-up, so only changed set-ups are run again: `--remeasure` forces it) and
+summarised with `tools/flow_report.py`. `tools/flow_dump.py` writes a design's graph as Lua so a difference can be replayed away from the game.
