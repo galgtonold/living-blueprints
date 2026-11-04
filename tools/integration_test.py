@@ -19,17 +19,19 @@ from rcon import Rcon  # noqa: E402
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 ITEST = ROOT / ".itest"
-MODS = ITEST / "mods"
 # The sample game (tools/demo_game.py) runs in the main instance. The test runner sets LB_INSTANCE=t and gets an instance of its
 # own: other config and data folders, other ports, other pid and save files, so a game being played is never touched.
 INSTANCE = os.environ.get("LB_INSTANCE", "")
 SUFFIX = "-" + INSTANCE if INSTANCE else ""
+# (an instance can have a folder of mods of its own, mods-NAME: the Pyanodon instance `p`)
+MODS = ITEST / (f"mods{SUFFIX}" if (ITEST / f"mods{SUFFIX}").exists() else "mods")
 FACTORIO = pathlib.Path(r"C:\Program Files (x86)\Steam\steamapps\common\Factorio\bin\x64\factorio.exe")
 CONFIG = ITEST / f"config{SUFFIX}.ini"
 SAVE = ITEST / f"itest{SUFFIX}.zip"
 PID_FILE = ITEST / f"server{SUFFIX}.pid"
-RCON_PORT = 27015 + (1 if INSTANCE else 0)
-GAME_PORT = 34197 + (1 if INSTANCE else 0)
+PORT_OFFSET = {"": 0, "t": 1, "p": 2}.get(INSTANCE, 3)
+RCON_PORT = 27015 + PORT_OFFSET
+GAME_PORT = 34197 + PORT_OFFSET
 SERVER_SETTINGS = ITEST / f"server-settings{SUFFIX}.json"
 RCON_PASSWORD = "itest"
 MAP_GEN = ITEST / f"map-gen-settings{SUFFIX}.json"
@@ -98,7 +100,10 @@ def start_server(from_save=None) -> Rcon:
     if from_save:
         shutil.copyfile(from_save, SAVE)
     else:
-        MAP_GEN.write_text(json.dumps(FLAT_MAP_GEN, indent=2), encoding="utf-8")
+        generation = dict(FLAT_MAP_GEN)
+        if INSTANCE == "p":
+            generation.pop("autoplace_controls")  # (the control names of the base game are not all valid with the Pyanodon mods)
+        MAP_GEN.write_text(json.dumps(generation, indent=2), encoding="utf-8")
         subprocess.run([str(FACTORIO), "--config", str(CONFIG), "--create", str(SAVE), "--mod-directory", str(MODS),
                         "--map-gen-settings", str(MAP_GEN)], check=True, capture_output=True)
     # The test server only accepts this machine, so it does not ask the Steam auth server to verify
@@ -107,6 +112,8 @@ def start_server(from_save=None) -> Rcon:
     settings = json.loads(example.read_text(encoding="utf-8"))
     settings.update({"name": "linked-blueprints-test", "visibility": {"public": False, "lan": False},
                      "require_user_verification": False})
+    if INSTANCE == "p":
+        settings["auto_pause"] = False  # (the Pyanodon instance runs without a client joined: its graphics take minutes and gigabytes to load)
     SERVER_SETTINGS.write_text(json.dumps(settings, indent=2), encoding="utf-8")
     process = subprocess.Popen([
         str(FACTORIO), "--config", str(CONFIG), "--start-server", str(SAVE),

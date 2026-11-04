@@ -201,7 +201,11 @@ function flow_graph.build(surface, area)
         if product.type == "fluid" then
           fluids = true
         else
-          local chance = product.probability or 1
+          -- (a product's chance: `probability` before 2.1; in 2.1 an independent roll and a share of one roll it has with other products)
+          local chance = (product.independent_probability or product.probability or 1)
+          if product.shared_probability then
+            chance = chance * math.max(0, (product.shared_probability.max or 1) - (product.shared_probability.min or 0))
+          end
           local amount = (product.amount or ((product.amount_min + product.amount_max) / 2)) * chance
           local ignored = math.min(amount, (product.ignored_by_productivity or 0) * chance)
           local bonus = entity.productivity_bonus or 0
@@ -376,6 +380,34 @@ function flow_graph.build(surface, area)
     local on_left = (inserter.position.x - segment.x) * left[1] + (inserter.position.y - segment.y) * left[2]
     return on_left > 0.01 and 2 or 1
   end
+  -- The items an inserter's filter lets through, out of `candidates` (nil: it moves anything), as a set.
+  local function filtered(inserter, candidates)
+    local ok, slots = pcall(function() return inserter.filter_slot_count end)
+    if not ok or not slots or slots == 0 then
+      return nil
+    end
+    local named = {}
+    local any = false
+    for slot = 1, slots do
+      local fine, filter = pcall(inserter.get_filter, slot)
+      local name = fine and filter and (type(filter) == "table" and filter.name or filter)
+      if name then
+        named[name], any = true, true
+      end
+    end
+    if not any then
+      return nil
+    end
+    local fine, mode = pcall(function() return inserter.inserter_filter_mode end)
+    local blacklist = fine and mode == "blacklist"
+    local allowed = {}
+    for _, item in ipairs(candidates) do
+      if (named[item] or false) ~= blacklist then
+        allowed[item] = true
+      end
+    end
+    return allowed
+  end
   for _, inserter in ipairs(inserters) do
     local pickup, drop = inserter.pickup_target, inserter.drop_target
     if pickup and drop then
@@ -397,19 +429,41 @@ function flow_graph.build(surface, area)
         elseif segment then
           for _, entry in ipairs(to_store) do
             if #entry.takes > 0 then
-              segment.taps[#segment.taps + 1] = { machine = entry.id, rate = rate, group = group, near_lane = 3 - lane_far_from(inserter, segment) }
+              segment.taps[#segment.taps + 1] = { machine = entry.id, rate = rate, group = group, near_lane = 3 - lane_far_from(inserter, segment),
+                only = filtered(inserter, entry.takes) }
             end
           end
         end
       elseif from_store and is_belt_like(drop) then
         local spot = inserter.drop_position
         local segment = by_tile[tile_key(spot.x, spot.y)]
-        if segment and (segment.splitter or segment.entity.name == SUPPLY) then
-          note("an inserter at a splitter or supply at " .. spot.x .. "," .. spot.y .. " is not counted")
+        local is_drain = false
+        if segment and segment.entity.name == SUPPLY then
+          local settings = supply.read(segment.entity)
+          is_drain = #settings.left == 0 and #settings.right == 0
+        end
+        if segment and is_drain then
+          -- (what an inserter puts straight on a drain is taken away)
+          for _, entry in ipairs(from_store) do
+            if #entry.gives > 0 then
+              segment.drops[#segment.drops + 1] = { machine = entry.id, rate = rate, lane = 1, group = group, only = filtered(inserter, entry.gives) }
+            end
+          end
+        elseif segment and segment.splitter then
+          -- (what an inserter puts on a splitter joins the lane going through it, before the split)
+          for _, entry in ipairs(from_store) do
+            if #entry.gives > 0 then
+              segment.drops[#segment.drops + 1] = { machine = entry.id, rate = rate, lane = lane_far_from(inserter, segment), group = group,
+                only = filtered(inserter, entry.gives) }
+            end
+          end
+        elseif segment and segment.entity.name == SUPPLY then
+          note("an inserter at a supply at " .. spot.x .. "," .. spot.y .. " is not counted")
         elseif segment then
           for _, entry in ipairs(from_store) do
             if #entry.gives > 0 then
-              segment.drops[#segment.drops + 1] = { machine = entry.id, rate = rate, lane = lane_far_from(inserter, segment), group = group }
+              segment.drops[#segment.drops + 1] = { machine = entry.id, rate = rate, lane = lane_far_from(inserter, segment), group = group,
+                only = filtered(inserter, entry.gives) }
             end
           end
         end
@@ -417,9 +471,10 @@ function flow_graph.build(surface, area)
         for _, from in ipairs(from_store) do
           for _, to in ipairs(to_store) do
             local shared, only = false, {}
+            local allowed = filtered(inserter, from.gives)
             for _, item in ipairs(from.gives) do
               for _, wanted in ipairs(to.takes) do
-                if item == wanted then
+                if item == wanted and (not allowed or allowed[item]) then
                   shared, only[item] = true, true
                 end
               end
@@ -535,7 +590,7 @@ function flow_graph.build(surface, area)
     for index, step in ipairs(steps) do
       local target = index == #steps and to or edge(new_id("e"), segment.capacity)
       graph[step[1] == "drop" and "drop" or "tap"](graph, new_id(step[1]),
-        { from = current, to = target, machine = step[2].machine, rate = step[2].rate, group = step[2].group,
+        { from = current, to = target, machine = step[2].machine, rate = step[2].rate, group = step[2].group, only = step[2].only,
           near = step[1] == "tap" and step[2].near_lane == lane or nil })
       current = target
     end
@@ -567,6 +622,14 @@ function flow_graph.build(surface, area)
             segment.shown = segment.shown or {}
             segment.shown[lane] = here -- a drain shows what it takes in
             graph:sink(new_id("drain"), { from = here, drain = true })
+            if lane == 1 then
+              for _, drop in ipairs(segment.drops) do
+                local start, landed = edge(new_id("drained"), 1e6), edge(new_id("drained"), 1e6)
+                graph:source(new_id("drained_empty"), { out = start, items = {} })
+                graph:drop(new_id("drained_drop"), { from = start, to = landed, machine = drop.machine, rate = drop.rate, group = drop.group, only = drop.only })
+                graph:sink(new_id("drained_end"), { from = landed, drain = true })
+              end
+            end
             graph:source(new_id("empty"), { out = out, items = {} })
           else
             graph:sink(new_id("blocked"), { from = here, drain = false })
@@ -603,6 +666,23 @@ function flow_graph.build(surface, area)
     local input_side = ok_input and (input_priority == "left" and 1 or input_priority == "right" and 2) or nil
     for lane = 1, 2 do
       local a, b = incoming(pair.first, lane), incoming(pair.second, lane)
+      for _, half in ipairs({ pair.first, pair.second }) do
+        local drops = {}
+        for _, drop in ipairs(half.drops) do
+          if drop.lane == lane then
+            drops[#drops + 1] = drop
+          end
+        end
+        if #drops > 0 then
+          local source = half == pair.first and a or b
+          for _, drop in ipairs(drops) do
+            local landed = edge(new_id("e"), half.capacity)
+            graph:drop(new_id("drop"), { from = source, to = landed, machine = drop.machine, rate = drop.rate, group = drop.group, only = drop.only })
+            source = landed
+          end
+          if half == pair.first then a = source else b = source end
+        end
+      end
       local both = edge("b" .. pair.first.id .. "_" .. lane, pair.first.capacity * 2)
       graph:join(new_id("join"), { a = a, b = b, to = both, priority = input_side, where = tile_key(pair.entity.position.x, pair.entity.position.y) })
       local spec = { where = tile_key(pair.entity.position.x, pair.entity.position.y), from = both, to = { edge(out_edge(pair.first, lane), pair.first.capacity), edge(out_edge(pair.second, lane), pair.first.capacity) } }

@@ -13,6 +13,7 @@ import sys
 import time
 
 os.environ.setdefault("LB_INSTANCE", "t")
+WITH_CLIENT = os.environ.get("LB_INSTANCE", "t") != "p"  # (the Pyanodon instance runs without a client)
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import integration_test as t  # noqa: E402
 import player_test as pt  # noqa: E402
@@ -43,11 +44,11 @@ def _alive(pid_file: pathlib.Path) -> bool:
 def _attach():
     if not SESSION.exists() or json.loads(SESSION.read_text()).get("mod") != mod_hash():
         return None
-    if not (_alive(t.PID_FILE) and _alive(pt.CLIENT_PID)):
+    if not (_alive(t.PID_FILE) and (not WITH_CLIENT or _alive(pt.CLIENT_PID))):
         return None
     try:
         rcon = Rcon("127.0.0.1", t.RCON_PORT, t.RCON_PASSWORD, timeout=5)
-        if rcon.command('/c rcon.print(#game.connected_players)').strip() != "1":
+        if WITH_CLIENT and rcon.command('/c rcon.print(#game.connected_players)').strip() != "1":
             rcon.close()
             return None
         rcon.sock.settimeout(180)
@@ -66,8 +67,9 @@ def open_game():
     shutdown()
     rcon = t.start_server()
     game = t.Game(rcon)
-    pt.start_client()
-    pt.wait_for_player(game)
+    if WITH_CLIENT:
+        pt.start_client()
+        pt.wait_for_player(game)
     SESSION.write_text(json.dumps({"mod": mod_hash(), "started": time.time()}))
     return game
 

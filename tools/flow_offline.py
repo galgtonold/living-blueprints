@@ -11,7 +11,8 @@ import time
 from lupa import LuaRuntime
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-TRUTH = ROOT / ".itest" / "flow_truth"
+import os
+TRUTH = ROOT / ".itest" / ("flow_truth" if os.environ.get("FLOW_SOURCE", "flow_blueprints") == "flow_blueprints" else "flow_truth_" + os.environ["FLOW_SOURCE"])
 
 
 def main() -> int:

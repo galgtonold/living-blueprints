@@ -40,7 +40,12 @@ function validation.list(text)
     for _, entity in pairs(stack.get_blueprint_entities() or {}) do
       names[entity.name] = (names[entity.name] or 0) + 1
     end
-    result[#result + 1] = { index = index, label = stack.label, names = names, count = stack.get_blueprint_entity_count() }
+    local types = {}
+    for name in pairs(names) do
+      local prototype = prototypes.entity[name]
+      types[name] = prototype and prototype.type or "unknown"
+    end
+    result[#result + 1] = { index = index, label = stack.label, names = names, types = types, count = stack.get_blueprint_entity_count() }
   end
   return result
 end

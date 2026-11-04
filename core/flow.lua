@@ -324,10 +324,10 @@ end
 
 -- What a tap can take from a lane for a machine at this rate of crafts: its ingredients that are on the lane (all of them when `present` is
 -- not given), at most the inserter's rate in all.
-local function tap_wants(machine, crafts, rate, present)
+local function tap_wants(machine, crafts, rate, present, only)
   local wants = {}
   for item, count in pairs(machine.inputs) do
-    if not present or (present[item] or 0) > EPSILON then
+    if (not only or only[item]) and (not present or (present[item] or 0) > EPSILON) then
       wants[item] = crafts * count
     end
   end
@@ -357,6 +357,9 @@ local function entitlements(graph, order, crafts, pot, caps)
         groups[spec.group].taps[#groups[spec.group].taps + 1] = id
       end
       for item, count in pairs(machine.inputs) do
+        if spec.only and not spec.only[item] then
+          goto skip_item
+        end
         local key = spec.machine .. "|" .. item
         by[key] = by[key] or { item = item, count = count, taps = {}, id = spec.machine }
         local available = pot[spec.from] and pot[spec.from][item] or 0
@@ -368,6 +371,7 @@ local function entitlements(graph, order, crafts, pot, caps)
         by[key].taps[#by[key].taps + 1] = record
         records[id] = records[id] or {}
         records[id][item] = record
+        ::skip_item::
       end
     end
   end
@@ -442,7 +446,7 @@ local function entitlements(graph, order, crafts, pot, caps)
         for _, value in pairs(group.ask_near) do
           sum = sum + value
         end
-        local scale = sum > group.budget and group.budget / sum or 1
+        local scale = 1 -- (the inserter's rate is shared out over everything it moves, below, once the far lanes have been asked too)
         for item, value in pairs(group.ask_near) do
           local record = records[near][item]
           group.kept_near[item] = math.min(record.raw, value * scale)
@@ -497,9 +501,26 @@ local function entitlements(graph, order, crafts, pot, caps)
               asks[item] = math.min(record.raw, shortfall[record.key] or 0)
               total_ask = total_ask + asks[item]
             end
-            local far_scale = total_ask > math.max(group.budget, 0) and math.max(group.budget, 0) / total_ask or 1
             for item, record in pairs(records[id]) do
-              record.kept = asks[item] * far_scale
+              record.kept = asks[item]
+            end
+          end
+        end
+      end
+    end
+    -- An inserter moves what the machine asks of it in the proportions it asks, whichever lane each item is on, up to its rate.
+    for _, group in pairs(groups) do
+      if near_of[group] then
+        local sum = 0
+        for _, id in ipairs(group.taps) do
+          for _, record in pairs(records[id]) do
+            sum = sum + (record.kept or 0)
+          end
+        end
+        if sum > group.rate then
+          for _, id in ipairs(group.taps) do
+            for _, record in pairs(records[id]) do
+              record.kept = (record.kept or 0) * group.rate / sum
             end
           end
         end
@@ -801,7 +822,7 @@ local function forward(graph, order, crafts, accept, potential, feedback, before
       if group and budget[group] == nil then
         budget[group] = spec.rate or INF
       end
-      local wants = tap_wants(machine, crafts[spec.machine], group and budget[group] or spec.rate, arriving)
+      local wants = tap_wants(machine, crafts[spec.machine], group and budget[group] or spec.rate, arriving, spec.only)
       if ent and ent[id] then
         for item in pairs(wants) do
           wants[item] = math.min(wants[item], ent[id][item] or 0)

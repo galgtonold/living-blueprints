@@ -19,9 +19,10 @@ import lab_session  # noqa: E402
 import player_test as pt  # noqa: E402
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-SOURCE = ROOT / ".itest" / "flow_blueprints"
-REPORT = ROOT / ".itest" / "flow_validation.txt"
-TRUTH = ROOT / ".itest" / "flow_truth"  # what the game did, kept by set-up: it does not change until the blueprint, the set-up or the game does
+# (FLOW_SOURCE=py_blueprints: the Pyanodon designs, to be run in the Pyanodon instance, LB_INSTANCE=p)
+SOURCE = ROOT / ".itest" / os.environ.get("FLOW_SOURCE", "flow_blueprints")
+REPORT = ROOT / ".itest" / ("flow_validation.txt" if os.environ.get("FLOW_SOURCE", "flow_blueprints") == "flow_blueprints" else "flow_validation_" + os.environ["FLOW_SOURCE"] + ".txt")
+TRUTH = ROOT / ".itest" / ("flow_truth" if SOURCE.name == "flow_blueprints" else "flow_truth_" + SOURCE.name)  # what the game did, kept by set-up: it does not change until the blueprint, the set-up or the game does
 WARM, MEASURE = 5400, 5400
 SPEED = 1000  # (the most the game allows; this machine does about 1800 ticks a second on these designs, 30 times real time)
 QUICK = False
@@ -41,7 +42,8 @@ def usable(info):
         return False
     if any(word in name for name in names for word in SKIP_WORDS):
         return False
-    return any(("assembling" in name or "furnace" in name or name == "splitter" or "splitter" in name) for name in names)
+    types = info.get("types") if isinstance(info.get("types"), dict) else {}
+    return any(("assembling" in name or "furnace" in name or "splitter" in name or types.get(name) in ("assembling-machine", "furnace", "splitter")) for name in names)
 
 
 def total(flow):
