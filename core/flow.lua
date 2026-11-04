@@ -844,7 +844,12 @@ function flow.solve(graph, options)
   end
 
   local start = {}
-  local settled = settle(start)
+  local fixed = options and options.fixed
+  if fixed then
+    -- (for checking a state somebody else found, such as one measured in the game: no settling, only the balance of each machine)
+    for id, machine in pairs(graph.machines) do crafts[id] = fixed[id] or 0 end
+  end
+  local settled = fixed and true or settle(start)
   -- Machines that hold each other down (a maker and the one that uses what it makes, each limited by the other) have more than one steady
   -- state; the belts reach the highest. So it is tried again from the state in which every machine is offered all it can do at once, and the
   -- result that holds together and does more is taken.
@@ -852,7 +857,7 @@ function flow.solve(graph, options)
   for id, machine in pairs(graph.machines) do
     lowered = lowered or crafts[id] < machine.max * (1 - 1e-6)
   end
-  if lowered and budget > 0 then
+  if lowered and budget > 0 and not fixed then
     local first, first_why = {}, {}
     for id, value in pairs(crafts) do first[id], first_why[id] = value, why[id] end
     local bad_first, sum_first = quality()
