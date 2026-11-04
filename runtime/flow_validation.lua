@@ -113,7 +113,7 @@ function validation.ends(area)
     if #neighbours.inputs == 0 and not is_exit and not dropped[belt.unit_number] then
       local behind = { x = belt.position.x - vector[1], y = belt.position.y - vector[2] }
       if not occupied(surface, behind) then
-        inputs[#inputs + 1] = { x = behind.x, y = behind.y, direction = belt.direction }
+        inputs[#inputs + 1] = { x = behind.x, y = behind.y, direction = belt.direction, capacity = belt.prototype.belt_speed * 240 }
       end
     end
     if #neighbours.outputs == 0 and not is_entrance and not picked[belt.unit_number] then
@@ -131,7 +131,7 @@ function validation.ends(area)
     local first_behind = { x = splitter.position.x - sideways[1] * 0.5 - vector[1], y = splitter.position.y - sideways[2] * 0.5 - vector[2] }
     local second_behind = { x = splitter.position.x + sideways[1] * 0.5 - vector[1], y = splitter.position.y + sideways[2] * 0.5 - vector[2] }
     if not occupied(surface, first_behind) and not occupied(surface, second_behind) then
-      inputs[#inputs + 1] = { x = first_behind.x, y = first_behind.y, direction = splitter.direction }
+      inputs[#inputs + 1] = { x = first_behind.x, y = first_behind.y, direction = splitter.direction, capacity = splitter.prototype.belt_speed * 240 }
     end
     for _, offset in ipairs({ -0.5, 0.5 }) do
       local base = { x = splitter.position.x + sideways[1] * offset, y = splitter.position.y + sideways[2] * offset }

@@ -20,6 +20,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 SOURCE = ROOT / ".itest" / "flow_blueprints"
 REPORT = ROOT / ".itest" / "flow_validation.txt"
 WARM, MEASURE = 5400, 3600
+LOAD = 0.0  # 0: inputs as full as the belt takes them; otherwise this share of the belt's lane capacity on each lane
 SKIP_WORDS = ["pipe", "pump", "tank", "rail", "train", "locomotive", "wagon", "roboport", "arithmetic", "decider", "selector", "radar", "oil",
               "refinery", "chemical", "boiler", "steam", "offshore", "centrifuge", "reactor", "rocket", "mining-drill", "power-switch",
               "programmable", "turret", "lab", "requester", "provider", "storage-chest", "buffer-chest", "foundry", "recycler", "biochamber"]
@@ -75,7 +76,8 @@ def validate(game, text, index, label, slot):
     for number, spot in enumerate(inputs):
         left = [pool[(2 * number) % len(pool)]]
         right = [pool[(2 * number + 1) % len(pool)]] if len(pool) > 1 else []
-        put(spot["x"], spot["y"], DIRECTIONS[spot["direction"]], left, right, 0, 0)
+        rate = round(LOAD * spot.get("capacity", 7.5), 3) if LOAD else 0
+        put(spot["x"], spot["y"], DIRECTIONS[spot["direction"]], left, right, rate, rate)
     for spot in outputs:
         put(spot["x"], spot["y"], DIRECTIONS[spot["direction"]], [], [], 0, 0)
     game.run("game.speed = 8")
@@ -85,6 +87,15 @@ def validate(game, text, index, label, slot):
     model = game.call("flow_report", *box)
     if "error" in model:
         return {"label": label, "skipped": "model: " + model["error"]}
+    def window():
+        for spot in outputs:
+            game.call("supply_removed", spot["x"], spot["y"], True)
+        for _ in range(MEASURE // 600):
+            game.call("fv_fuel", *box)
+            game.wait_ticks(600)
+        return [sum(sum(v for v in (taken[lane] if isinstance(taken[lane], dict) else {}).values()) for lane in ("left", "right")) / (MEASURE / 60)
+                for taken in (game.call("supply_removed", spot["x"], spot["y"], False) for spot in outputs)]
+    first_window = window()
     for spot in outputs:
         game.call("supply_removed", spot["x"], spot["y"], True)
     for spot in inputs:
@@ -96,7 +107,7 @@ def validate(game, text, index, label, slot):
         game.wait_ticks(600)
     seconds = (int(game.run("rcon.print(game.tick)")) - start) / 60
     machines_now = game.call("fv_machines", *box)
-    result = {"label": label, "inputs": len(inputs), "outputs": len(outputs), "externals": externals, "powered": built["powered"],
+    result = {"label": label, "load": LOAD, "inputs": len(inputs), "outputs": len(outputs), "externals": externals, "powered": built["powered"],
               "ghosts": built["ghosts"], "placing_failed": failed, "notes": model["notes"], "lost": model.get("lost"), "approximate": model.get("approximate"), "iterations": model.get("iterations"), "machines": [], "drains": []}
     predicted = {(round(m["x"], 1), round(m["y"], 1)): m for m in model["machines"]}
     for machine in machines_now:
@@ -125,49 +136,55 @@ def validate(game, text, index, label, slot):
             for item, rate in (tile[lane]["flow"] if tile and isinstance(tile[lane]["flow"], dict) else {}).items():
                 expected[item] = expected.get(item, 0) + rate
         result["drains"].append({"measured": {k: round(v, 2) for k, v in measured.items()}, "model": expected})
+    result["drift"] = round(max([abs(a - sum(d["measured"].values())) for a, d in zip(first_window, result["drains"])] or [0]), 2)
     return result
 
 
 def errors(result):
-    """The worst relative error of the model, by recipe (crafts a second) and by item at the exits, ignoring figures under 0.05 a second."""
-    worst, where = 0.0, ""
-    recipes, items = {}, {}
-    for machine in result["machines"]:
-        entry = recipes.setdefault(machine["recipe"], [0.0, 0.0])
-        entry[0] += machine["model"] or 0
-        entry[1] += machine["measured"]
-    for drain in result["drains"]:
-        for item, rate in drain["measured"].items():
-            items.setdefault(item, [0.0, 0.0])[1] += rate
-        for item, rate in drain["model"].items():
-            items.setdefault(item, [0.0, 0.0])[0] += rate
-    for label, table in (("recipe", recipes), ("item", items)):
-        for name, (model, measured) in table.items():
-            if max(model, measured) < 0.05:
-                continue
-            error = abs(model - measured) / max(model, measured)
-            if error > worst:
-                worst, where = error, f"{label} {name}"
-    return worst, where
+    """The worst errors of the model: for any one exit and item, for any one machine, and for the sum over a recipe. Each as the difference over
+    the larger figure, with a floor so that noise on tiny figures does not count (1 item a second for exits, 0.05 crafts for machines)."""
+    exit_worst, exit_where = 0.0, ""
+    for number, drain in enumerate(result["drains"]):
+        for item in set(drain["measured"]) | set(drain["model"]):
+            measured, model = drain["measured"].get(item, 0.0), drain["model"].get(item, 0.0)
+            error = abs(model - measured) / max(measured, model, 1.0)
+            if error > exit_worst:
+                exit_worst, exit_where = error, f"exit {number + 1} {item}"
+    machine_worst, machine_where = 0.0, ""
+    recipes = {}
+    for number, machine in enumerate(result["machines"]):
+        measured, model = machine["measured"], machine["model"] or 0
+        error = abs(model - measured) / max(measured, model, 0.05)
+        if error > machine_worst:
+            machine_worst, machine_where = error, f"machine {number + 1} {machine.get('recipe')}"
+        entry = recipes.setdefault(machine.get("recipe"), [0.0, 0.0])
+        entry[0] += model
+        entry[1] += measured
+    recipe_worst = max([abs(m - c) / max(m, c, 0.05) for m, c in recipes.values()] or [0])
+    return exit_worst, exit_where, machine_worst, machine_where, recipe_worst
 
 
 def summarise(result):
     if "skipped" in result:
         return f"{result['label'][:60]:60s} skipped: {result['skipped'][:150]}"
-    machine_measured = sum(m["measured"] for m in result["machines"])
-    machine_model = sum(m["model"] or 0 for m in result["machines"])
-    drain_measured = sum(sum(d["measured"].values()) for d in result["drains"])
-    drain_model = sum(sum(d["model"].values()) for d in result["drains"])
-    worst, where = errors(result)
-    return (f"{result['label'][:60]:60s} crafts {machine_model:7.2f}/{machine_measured:7.2f}   outputs {drain_model:7.2f}/{drain_measured:7.2f}   "
-            f"worst {worst * 100:4.0f}% ({where})")
+    exit_worst, exit_where, machine_worst, machine_where, recipe_worst = errors(result)
+    approx = " ~" if result.get("approximate") else ""
+    return (f"{result['label'][:56]:56s} load {result['load'] or 'full':>5}  worst exit {exit_worst * 100:3.0f}% ({exit_where[:24]})  "
+            f"worst machine {machine_worst * 100:3.0f}% ({machine_where[:22]})  recipes {recipe_worst * 100:3.0f}%  drift {result['drift']}{approx}")
 
 
 def main() -> int:
     argv = sys.argv[1:]
     limit = int(argv[argv.index("--limit") + 1]) if "--limit" in argv else 12
-    only = [a for a in (argv[argv.index("--only") + 1:] if "--only" in argv else []) if not a.startswith("--")]
+    only = []
+    if "--only" in argv:
+        for value in argv[argv.index("--only") + 1:]:
+            if value.startswith("--") and not value.startswith("---") and value in ("--match", "--load", "--limit"):
+                break
+            only.append(value)
     match = argv[argv.index("--match") + 1] if "--match" in argv else None
+    global LOAD
+    LOAD = float(argv[argv.index("--load") + 1]) if "--load" in argv else 0.0
     index = json.loads((SOURCE / "index.json").read_text())
     rcon = t.start_server()
     game = t.Game(rcon)

@@ -247,30 +247,66 @@ end
 local function entitlements(graph, order, crafts, pot)
   local ent = {}
   local by = {}
+  local groups = {}
+  local records = {} -- tap id -> item -> its record in `by`
   for _, id in ipairs(order) do
     local node = graph.nodes[id]
     if node.kind == "tap" then
       ent[id] = {}
-      local machine = graph.machines[node.spec.machine]
+      local spec = node.spec
+      local machine = graph.machines[spec.machine]
+      if spec.group then
+        groups[spec.group] = groups[spec.group] or { rate = spec.rate or INF, taps = {} }
+        groups[spec.group].taps[#groups[spec.group].taps + 1] = id
+      end
       for item, count in pairs(machine.inputs) do
-        local key = node.spec.machine .. "\0" .. item
-        by[key] = by[key] or { machine = machine, item = item, count = count, taps = {}, id = node.spec.machine }
-        local available = pot[node.spec.from] and pot[node.spec.from][item] or 0
-        by[key].taps[#by[key].taps + 1] = { id = id, available = math.min(available, node.spec.rate or INF) }
+        local key = spec.machine .. "|" .. item
+        by[key] = by[key] or { item = item, count = count, taps = {}, id = spec.machine }
+        local available = pot[spec.from] and pot[spec.from][item] or 0
+        local record = { id = id, available = math.min(available, spec.rate or INF) }
+        by[key].taps[#by[key].taps + 1] = record
+        records[id] = records[id] or {}
+        records[id][item] = record
       end
     end
   end
-  for _, entry in pairs(by) do
-    local left = crafts[entry.id] * entry.count
-    table.sort(entry.taps, function(a, b)
-      return a.available < b.available
-    end)
-    for index, tap in ipairs(entry.taps) do
-      local share = left / (#entry.taps - index + 1)
-      local give = math.min(tap.available, share)
-      ent[tap.id][entry.item] = give
-      left = left - give
+  local function fill()
+    for _, entry in pairs(by) do
+      local left = crafts[entry.id] * entry.count
+      table.sort(entry.taps, function(x, y)
+        return x.available < y.available
+      end)
+      for index, tap in ipairs(entry.taps) do
+        local share = left / (#entry.taps - index + 1)
+        local give = math.min(tap.available, share)
+        ent[tap.id][entry.item] = give
+        left = left - give
+      end
     end
+  end
+  fill()
+  -- The taps of one inserter share its rate, in the proportions they were going to take; what that cuts off the others may make up.
+  local cut = false
+  for _, group in pairs(groups) do
+    local sum = 0
+    for _, id in ipairs(group.taps) do
+      for _, value in pairs(ent[id]) do
+        sum = sum + value
+      end
+    end
+    if sum > group.rate + 1e-9 then
+      local scale = group.rate / sum
+      for _, id in ipairs(group.taps) do
+        for item, value in pairs(ent[id]) do
+          local record = records[id][item]
+          record.available = math.min(record.available, value * scale)
+        end
+      end
+      cut = true
+    end
+  end
+  if cut then
+    fill()
   end
   return ent
 end
@@ -641,17 +677,36 @@ local function copy(vector)
   return result
 end
 
+-- How much two sets of lanes differ, item by item (the mix on a lane can keep moving when its total does not).
+local function lanes_change(now, before)
+  local change = 0
+  for id, vector in pairs(now) do
+    local other = before and before[id] or {}
+    for item, rate in pairs(vector) do
+      change = math.max(change, math.abs(rate - (other[item] or 0)))
+    end
+    for item, rate in pairs(other) do
+      change = math.max(change, math.abs(rate - (vector[item] or 0)))
+    end
+  end
+  return change
+end
+
+local PROBE = 1.25 -- each round a machine is offered a quarter more than it did so far, to find out whether it could do more
+local DAMPING = 0.5
+
 -- Solves the graph. Returns { lanes = { id = { flow, total, up_to, up_to_total, capacity } }, machines = { id = { crafts, max, limited_by } },
 -- notes = {...}, lost = {...}, iterations = n }.
 --
--- Each round offers every machine its full ingredient allowance (`reach`, which only ever goes down: what it did not get it cannot get) and
--- lets its products go wherever there is room; the room is measured afresh every round, so a machine that was crowded out by another one's
--- plans in an early round is not held down by them later.
+-- A machine's crafts start at the most it can do. Each round it is offered a little more than it does (so it can find out whether more is
+-- there), and what it really got and could place sets where it goes next (half way, so that machines competing for the same belt settle). That
+-- goes up as well as down, so a machine that was starved only by another's early plans recovers. At the end the lanes are worked out at the
+-- crafts themselves, and every machine's balance (what it took and what it put out against its crafts) is checked.
 function flow.solve(graph)
   local order, feedback = ordered(graph)
-  local reach, reach_why, room, room_why = {}, {}, {}, {}
+  local crafts, why, probe = {}, {}, {}
   for id, machine in pairs(graph.machines) do
-    reach[id], room[id] = machine.max, machine.max
+    crafts[id] = machine.max
   end
   local lanes, taken, placed, notes, accept, tap_take
   local iterations = 0
@@ -660,13 +715,10 @@ function flow.solve(graph)
   if next(feedback) then
     -- A loop starts from what it would carry if nothing held it back, not from empty: a machine that reads a lane before anything has been
     -- put on it must not conclude that there is nothing to read.
-    local seed = forward(graph, order, reach, {}, true, feedback, nil)
+    local seed = forward(graph, order, crafts, {}, true, feedback, nil)
     for _ = 1, 100 do
-      local again = forward(graph, order, reach, {}, true, feedback, seed)
-      local shift = 0
-      for id, vector in pairs(again) do
-        shift = math.max(shift, math.abs(total(vector) - total(seed[id] or {})))
-      end
+      local again = forward(graph, order, crafts, {}, true, feedback, seed)
+      local shift = lanes_change(again, seed)
       seed = again
       if shift < 1e-7 then
         break
@@ -674,39 +726,75 @@ function flow.solve(graph)
     end
     last = { lanes = seed, tap_take = {} }
   end
-  local function round(crafts)
-    local pot = forward(graph, order, crafts, {}, true, feedback, last and (last.pot or last.lanes))
-    local ent = entitlements(graph, order, crafts, pot)
+  local function round(offered)
+    local pot = forward(graph, order, offered, {}, true, feedback, last and (last.pot or last.lanes))
+    local ent = entitlements(graph, order, offered, pot)
     local totals
-    accept, totals = accepts(graph, order, crafts, feedback, last, ent)
-    lanes, taken, placed, notes, tap_take = forward(graph, order, crafts, accept, false, feedback, last and last.lanes, ent, totals)
-    change = 0
-    -- What the lanes did since the last round (loops and side-loads settle over several rounds).
-    for id, vector in pairs(lanes) do
-      change = math.max(change, math.abs(total(vector) - total(last and last.lanes[id] or {})))
-    end
+    accept, totals = accepts(graph, order, offered, feedback, last, ent)
+    lanes, taken, placed, notes, tap_take = forward(graph, order, offered, accept, false, feedback, last and last.lanes, ent, totals)
+    change = lanes_change(lanes, last and last.lanes)
     last = { lanes = lanes, accept = accept, tap_take = tap_take, pot = pot, totals = totals }
   end
   repeat
     iterations = iterations + 1
-    round(reach)
+    -- First as things stand: a machine that does not get or place what its crafts need goes down to what it does.
+    round(crafts)
+    local target, reason, wants_more = {}, {}, false
     for id, machine in pairs(graph.machines) do
-      local rate, reason = input_limit(machine, reach[id], taken[id] or {})
-      if rate < reach[id] - EPSILON then
-        reach_why[id] = reason
+      local by_input, input_reason = input_limit(machine, crafts[id], taken[id] or {})
+      local by_room, room_reason = output_limit(machine, crafts[id], placed[id] or {})
+      local tolerance = 1e-9 * math.max(1, machine.max)
+      if by_input < crafts[id] - tolerance or by_room < crafts[id] - tolerance then
+        target[id] = math.min(by_input, by_room)
+        reason[id] = by_room < by_input and room_reason or input_reason
+      else
+        wants_more = true
       end
-      change = math.max(change, reach[id] - rate)
-      reach[id] = math.min(reach[id], rate)
-      local space, space_reason = output_limit(machine, reach[id], placed[id] or {})
-      change = math.max(change, math.abs((room[id] or 0) - space))
-      room[id], room_why[id] = space, space_reason
     end
-  until change < 1e-7 or iterations > 400
-  -- The machines now do as much as both allow; the lanes are worked out once more at that.
-  local crafts = {}
-  for id in pairs(graph.machines) do
-    crafts[id] = math.min(reach[id], room[id])
-  end
+    -- Then, for those that were fully served, with a little more offered: do they have more to get and room for it? Those that turn out not
+    -- to be able to do more are taken out of the offer and it is tried again, so that they do not hand more to the ones after them than they
+    -- will really make.
+    if wants_more then
+      local rising = {}
+      for id in pairs(graph.machines) do
+        rising[id] = not target[id]
+      end
+      for _ = 1, 4 do
+        for id, machine in pairs(graph.machines) do
+          probe[id] = rising[id] and math.min(machine.max, math.max(crafts[id] * PROBE, machine.max * 1e-3)) or crafts[id]
+        end
+        round(probe)
+        local fewer = false
+        for id, machine in pairs(graph.machines) do
+          if rising[id] then
+            local by_input, input_reason = input_limit(machine, probe[id], taken[id] or {})
+            local by_room, room_reason = output_limit(machine, probe[id], placed[id] or {})
+            target[id] = math.min(by_input, by_room)
+            reason[id] = by_room < by_input and room_reason or input_reason
+            if target[id] <= crafts[id] + 1e-9 * math.max(1, machine.max) then
+              rising[id] = false
+              fewer = true
+            end
+          end
+        end
+        if not fewer then
+          break
+        end
+      end
+    end
+    change = 0
+    for id in pairs(graph.machines) do
+      local next_value = crafts[id] + DAMPING * (target[id] - crafts[id])
+      if next_value < 1e-7 * math.max(1, graph.machines[id].max) and target[id] <= 0 then
+        next_value = 0
+      end
+      change = math.max(change, math.abs(next_value - crafts[id]))
+      crafts[id] = next_value
+      why[id] = reason[id]
+    end
+  until change < 1e-7 or iterations > 600
+  local settled = change < 1e-7
+  -- The lanes at the crafts themselves.
   for _ = 1, 100 do
     iterations = iterations + 1
     round(crafts)
@@ -714,17 +802,15 @@ function flow.solve(graph)
       break
     end
   end
-  if change >= 1e-7 then
+  settled = settled and change < 1e-7
+  if not settled then
     notes[#notes + 1] = { kind = "unsettled" }
   end
   local up_to = forward(graph, order, crafts, accept, true, feedback, nil)
   if next(feedback) then
     for _ = 1, 100 do
       local again = forward(graph, order, crafts, accept, true, feedback, up_to)
-      local shift = 0
-      for id, vector in pairs(again) do
-        shift = math.max(shift, math.abs(total(vector) - total(up_to[id] or {})))
-      end
+      local shift = lanes_change(again, up_to)
       up_to = again
       if shift < 1e-7 then
         break
@@ -737,7 +823,8 @@ function flow.solve(graph)
     local possible = up_to[id] or {}
     result.lanes[id] = { flow = arriving, total = total(arriving), up_to = possible, up_to_total = total(possible), capacity = edge.capacity }
   end
-  -- Items that went in at a node and did not come out, or reached a dead end that cannot hold them (a sign the answer is not consistent).
+  -- Where items went in and did not come out, or reached a dead end that cannot hold them, or where a machine took or placed other than
+  -- its crafts say: signs that the answer is only roughly right.
   result.lost = {}
   for id, node in pairs(graph.nodes) do
     if node.kind == "pass" or node.kind == "join" or node.kind == "merge" or node.kind == "splitter" then
@@ -756,11 +843,17 @@ function flow.solve(graph)
     end
   end
   for id, machine in pairs(graph.machines) do
-    local why = "speed"
-    if crafts[id] < machine.max - EPSILON then
-      why = room[id] < reach[id] - EPSILON and room_why[id] or reach_why[id] or "speed"
+    local by_input = input_limit(machine, crafts[id], taken[id] or {})
+    local by_room = output_limit(machine, crafts[id], placed[id] or {})
+    local tolerance = 1e-5 * math.max(1, machine.max)
+    if by_input < crafts[id] - tolerance or by_room < crafts[id] - tolerance then
+      result.lost[#result.lost + 1] = { node = id, kind = "machine", into = crafts[id], out = math.min(by_input, by_room) }
     end
-    result.machines[id] = { crafts = crafts[id], max = machine.max, limited_by = why }
+    local reason = "speed"
+    if crafts[id] < machine.max - 1e-6 * math.max(1, machine.max) then
+      reason = why[id] or "speed"
+    end
+    result.machines[id] = { crafts = crafts[id], max = machine.max, limited_by = reason }
   end
   return result
 end

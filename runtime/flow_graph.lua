@@ -257,6 +257,97 @@ function flow_graph.build(surface, area)
       has_exit[source.unit_number] = true
     end
   end
+  -- Which items can reach each chest (so that it is not given a pseudo-machine for every item there is): what its inserters can pick up,
+  -- worked out by following belts back to the supplies and machines that put things on them, and chests into chests until nothing new turns up.
+  local function outputs_of(machine_id)
+    local result = {}
+    for item in pairs(graph.machines[machine_id].outputs) do
+      result[item] = true
+    end
+    return result
+  end
+  local put_on = {} -- segment id -> items that machines' inserters put on it
+  for _, inserter in ipairs(inserters) do
+    local pickup, drop = inserter.pickup_target, inserter.drop_target
+    if pickup and drop and machine_of[pickup.unit_number] and is_belt_like(drop) then
+      local spot = inserter.drop_position
+      local segment = by_tile[tile_key(spot.x, spot.y)]
+      if segment then
+        put_on[segment.id] = put_on[segment.id] or {}
+        for item in pairs(outputs_of(machine_of[pickup.unit_number].id)) do
+          put_on[segment.id][item] = true
+        end
+      end
+    end
+  end
+  local function items_upstream(start)
+    local found, seen, queue = {}, { [start.id] = true }, { start }
+    while #queue > 0 do
+      local segment = table.remove(queue)
+      if segment.entity.name == SUPPLY then
+        local settings = supply.read(segment.entity)
+        for _, side in ipairs({ settings.left, settings.right }) do
+          for _, item in ipairs(side) do found[item.name] = true end
+        end
+      end
+      for item in pairs(put_on[segment.id] or {}) do
+        found[item] = true
+      end
+      local before = {}
+      for _, feeder in ipairs(segment.feeders) do before[#before + 1] = feeder end
+      for _, side in ipairs(segment.sides) do before[#before + 1] = side.segment end
+      for _, feeder in ipairs(before) do
+        if not seen[feeder.id] then
+          seen[feeder.id] = true
+          queue[#queue + 1] = feeder
+        end
+      end
+    end
+    return found
+  end
+  local chest_items = {}
+  for _, chest in ipairs(chests) do
+    chest_items[chest.unit_number] = {}
+    if chest.type == "infinity-container" then
+      for _, filter in pairs(chest.infinity_container_filters or {}) do
+        chest_items[chest.unit_number][filter.name] = true
+      end
+    end
+    if chest.type == "logistic-container" then
+      pcall(function()
+        for _, filter in pairs(chest.get_requester_point().filters or {}) do
+          chest_items[chest.unit_number][filter.name] = true
+        end
+      end)
+    end
+  end
+  local changed = true
+  local rounds = 0
+  while changed and rounds < #chests + 2 do
+    changed = false
+    rounds = rounds + 1
+    for _, inserter in ipairs(inserters) do
+      local pickup, drop = inserter.pickup_target, inserter.drop_target
+      if pickup and drop and chest_items[drop.unit_number] then
+        local arriving = {}
+        if is_belt_like(pickup) then
+          local spot = inserter.pickup_position
+          local segment = by_tile[tile_key(spot.x, spot.y)]
+          arriving = segment and items_upstream(segment) or {}
+        elseif machine_of[pickup.unit_number] then
+          arriving = outputs_of(machine_of[pickup.unit_number].id)
+        elseif chest_items[pickup.unit_number] then
+          arriving = chest_items[pickup.unit_number]
+        end
+        for item in pairs(arriving) do
+          if not chest_items[drop.unit_number][item] then
+            chest_items[drop.unit_number][item] = true
+            changed = true
+          end
+        end
+      end
+    end
+  end
   for _, chest in ipairs(chests) do
     local filters = {}
     if chest.type == "infinity-container" then
@@ -265,7 +356,7 @@ function flow_graph.build(surface, area)
       end
     end
     local entries = {}
-    for item in pairs(item_names) do
+    for item in pairs(chest_items[chest.unit_number]) do
       local id = "c" .. chest.unit_number .. "_" .. item
       local filter = filters[item]
       local makes = filter and (filter.mode == "exactly" or filter.mode == "at-least") and (filter.count or 0) > 0
