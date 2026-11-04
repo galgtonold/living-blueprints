@@ -13,7 +13,7 @@ local flow_graph = {}
 local SUPPLY = "lb-supply"
 local CRAFTERS = { ["assembling-machine"] = true, furnace = true }
 local CHESTS = { container = true, ["logistic-container"] = true, ["infinity-container"] = true }
-local BELT_TYPES = { ["transport-belt"] = true, ["underground-belt"] = true, splitter = true }
+local BELT_TYPES = { ["transport-belt"] = true, ["underground-belt"] = true, splitter = true, ["linked-belt"] = true }
 -- Items a second an inserter moves from a belt into a machine and back, one item to a swing (a stack bonus multiplies it).
 local INSERTER_RATE = { inserter = 0.86, ["long-handed-inserter"] = 1.23, ["fast-inserter"] = 2.52, ["bulk-inserter"] = 2.31,
   ["burner-inserter"] = 0.6, ["stack-inserter"] = 2.31 }
@@ -141,6 +141,14 @@ function flow_graph.build(surface, area)
       end
       return nil
     end
+    if entity.type == "linked-belt" and entity.linked_belt_type == "input" then
+      -- A linked belt's entrance hands over to the exit it is paired with, wherever that is (if it is not in the area, nothing is read).
+      local ok, other = pcall(function() return entity.linked_belt_neighbour end)
+      if ok and other and other.valid and other.surface == entity.surface then
+        return by_tile[tile_key(other.position.x, other.position.y)]
+      end
+      return nil
+    end
     local forward = vector(segment.direction)
     return by_tile[tile_key(segment.x + forward[1], segment.y + forward[2])]
   end
@@ -151,11 +159,17 @@ function flow_graph.build(surface, area)
     if target and target ~= segment then
       local turned = (target.direction - segment.direction) % 16
       local entity = target.entity
-      local exit = entity.type == "underground-belt" and entity.belt_to_ground_type == "output"
+      local exit = (entity.type == "underground-belt" and entity.belt_to_ground_type == "output")
+        or (entity.type == "linked-belt" and entity.linked_belt_type == "output")
       if exit then
-        -- An underground exit takes from its entrance only.
-        if segment.entity.type == "underground-belt" and segment.entity.belt_to_ground_type == "input" and turned == 0 then
+        -- An underground exit takes from its entrance only (a linked belt's, from its pair, whichever way that faces).
+        if (segment.entity.type == "underground-belt" and segment.entity.belt_to_ground_type == "input" and turned == 0)
+            or segment.entity.type == "linked-belt" then
           target.feeders[#target.feeders + 1] = segment
+          read[segment.id] = true
+        elseif turned == 4 or turned == 12 then
+          -- (a belt from the side: one lane of it gets on, see `incoming`)
+          target.perpendicular[#target.perpendicular + 1] = { segment = segment, turned = turned }
           read[segment.id] = true
         end
       elseif target.splitter then
@@ -167,18 +181,15 @@ function flow_graph.build(surface, area)
         target.feeders[#target.feeders + 1] = segment
         read[segment.id] = true
       elseif turned == 4 or turned == 12 then
-        if entity.type == "transport-belt" then
-          target.perpendicular[#target.perpendicular + 1] = { segment = segment, turned = turned }
-          read[segment.id] = true
-        else
-          notes[#notes + 1] = "a belt side-loading onto an underground belt at " .. target.x .. "," .. target.y .. " is not counted"
-        end
+        -- (an underground entrance or exit takes a side-load too, but only from one lane of the side belt: see `incoming`)
+        target.perpendicular[#target.perpendicular + 1] = { segment = segment, turned = turned }
+        read[segment.id] = true
       end
     end
   end
   for _, segment in ipairs(list) do
     local across = segment.perpendicular
-    if #across == 1 and #segment.feeders == 0 then
+    if #across == 1 and #segment.feeders == 0 and segment.entity.type ~= "underground-belt" then
       segment.feeders[1] = across[1].segment -- a curve: the lanes go on as they are
     else
       for _, side in ipairs(across) do
@@ -379,7 +390,7 @@ function flow_graph.build(surface, area)
       local makes = filter and (filter.mode == "exactly" or filter.mode == "at-least") and (filter.count or 0) > 0
       local voids = filter and (filter.mode == "at-most" or (filter.mode == "exactly" and (filter.count or 0) == 0))
       voids = voids or (not has_exit[chest.unit_number] and chest.type ~= "logistic-container")
-      graph:machine(id, { inputs = (not makes) and { [item] = 1 } or {}, outputs = (not voids) and { [item] = 1 } or {}, time = 1e-3 })
+      graph:machine(id, { inputs = (not makes) and { [item] = 1 } or {}, outputs = (not voids) and { [item] = 1 } or {}, time = 1e-3, store = true })
       entries[#entries + 1] = { id = id, takes = (not makes) and { item } or {}, gives = (not voids) and { item } or {} }
     end
     stores[chest.unit_number] = entries
@@ -430,9 +441,8 @@ function flow_graph.build(surface, area)
       if is_belt_like(pickup) and to_store then
         local spot = inserter.pickup_position
         local segment = by_tile[tile_key(spot.x, spot.y)]
-        if segment and segment.splitter then
-          note("an inserter at a splitter at " .. spot.x .. "," .. spot.y .. " is not counted")
-        elseif segment then
+        -- (an inserter at a splitter takes from the belt of the half next to it, after the split: measured)
+        if segment then
           for _, entry in ipairs(to_store) do
             if #entry.takes > 0 then
               segment.taps[#segment.taps + 1] = { machine = entry.id, rate = rate, group = group, near_lane = 3 - lane_far_from(inserter, segment),
@@ -562,8 +572,19 @@ function flow_graph.build(surface, area)
         local across = vector(side.segment.direction)
         local along = vector(segment.direction)
         local first = (across[2] * along[1] - across[1] * along[2]) < 0 and 1 or 2
-        graph:join(new_id("join"), { a = out_edge(side.segment, 1), b = out_edge(side.segment, 2), to = joined, priority = first,
-          where = tile_key(segment.x, segment.y) })
+        if segment.entity.type == "underground-belt" then
+          -- Onto an underground belt only one lane of the side belt gets in (measured): the one on the open side of the tile, which is
+          -- the upstream side for an entrance and the downstream side for an exit. The other lane is stopped.
+          local left_along = across[2] * along[1] - across[1] * along[2] -- (the left lane's offset along the belt, with its sign)
+          local upstream_lane = left_along < 0 and 1 or 2
+          local entrance = segment.entity.belt_to_ground_type == "input"
+          local passing = entrance and upstream_lane or (3 - upstream_lane)
+          graph:pass(new_id("pass"), { from = out_edge(side.segment, passing), to = joined, where = tile_key(segment.x, segment.y) })
+          graph:sink(new_id("blocked"), { from = out_edge(side.segment, 3 - passing), drain = false })
+        else
+          graph:join(new_id("join"), { a = out_edge(side.segment, 1), b = out_edge(side.segment, 2), to = joined, priority = first,
+            where = tile_key(segment.x, segment.y) })
+        end
         sides[#sides + 1] = joined
       end
     end
@@ -582,10 +603,10 @@ function flow_graph.build(surface, area)
   end
 
   -- A lane on which an inserter puts what a machine makes, and from which inserters take for machines.
-  local function with_inserters(segment, lane, from, to)
+  local function with_inserters(segment, lane, from, to, taps_only)
     local current = from
     local steps = {}
-    for _, drop in ipairs(segment.drops) do
+    for _, drop in ipairs(taps_only and {} or segment.drops) do
       if drop.lane == lane then
         steps[#steps + 1] = { "drop", drop }
       end
@@ -691,7 +712,19 @@ function flow_graph.build(surface, area)
       end
       local both = edge("b" .. pair.first.id .. "_" .. lane, pair.first.capacity * 2)
       graph:join(new_id("join"), { a = a, b = b, to = both, priority = input_side, where = tile_key(pair.entity.position.x, pair.entity.position.y) })
-      local spec = { where = tile_key(pair.entity.position.x, pair.entity.position.y), from = both, to = { edge(out_edge(pair.first, lane), pair.first.capacity), edge(out_edge(pair.second, lane), pair.first.capacity) } }
+      -- (what inserters take from a half of the splitter comes off its output lane, after the split)
+      local outs = {}
+      for number, half in ipairs({ pair.first, pair.second }) do
+        local final = edge(out_edge(half, lane), pair.first.capacity)
+        if #half.taps > 0 then
+          local before = edge(new_id("s"), pair.first.capacity)
+          with_inserters(half, lane, before, final, true)
+          outs[number] = before
+        else
+          outs[number] = final
+        end
+      end
+      local spec = { where = tile_key(pair.entity.position.x, pair.entity.position.y), from = both, to = outs }
       if filter_item and side then
         spec.filter = { item = filter_item, side = side }
       elseif side then

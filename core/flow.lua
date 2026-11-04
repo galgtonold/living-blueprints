@@ -87,6 +87,7 @@ function Graph:machine(id, spec)
     max = (spec.speed or 1) / math.max(spec.time or 1, 1e-6),
     bonus = 1 + (spec.productivity or 0),
     count = spec.count or 1,
+    store = spec.store or false, -- (a chest: it takes whatever comes, so an inserter feeding it takes from the nearest lane first, whatever the item)
   }
   self.machines[id].max = self.machines[id].max * self.machines[id].count
   return self
@@ -518,9 +519,42 @@ local function entitlements(graph, order, crafts, pot, caps)
           end
         end
         if sum > group.rate then
+          -- What the machines of the inserter ask for is cut in proportion; a chest takes whatever it meets, so what is left of the rate goes to
+          -- the items of the nearest lane first.
+          local fixed, store_sum = 0, 0
           for _, id in ipairs(group.taps) do
-            for _, record in pairs(records[id]) do
-              record.kept = (record.kept or 0) * group.rate / sum
+            for item, record in pairs(records[id]) do
+              if graph.machines[graph.nodes[id].spec.machine].store then
+                store_sum = store_sum + (record.kept or 0)
+              else
+                fixed = fixed + (record.kept or 0)
+              end
+            end
+          end
+          if store_sum > EPSILON and fixed < group.rate then
+            local scale = fixed > group.rate and group.rate / fixed or 1
+            local left = group.rate - fixed * scale
+            local near_id = near_of[group]
+            for _, id in ipairs({ near_id, table.unpack((function()
+              local others = {}
+              for _, other in ipairs(group.taps) do if other ~= near_id then others[#others + 1] = other end end
+              return others
+            end)()) }) do
+              for _, record in pairs(records[id]) do
+                if graph.machines[graph.nodes[id].spec.machine].store then
+                  local give = math.min(record.kept or 0, left)
+                  record.kept = give
+                  left = left - give
+                else
+                  record.kept = (record.kept or 0) * scale
+                end
+              end
+            end
+          else
+            for _, id in ipairs(group.taps) do
+              for _, record in pairs(records[id]) do
+                record.kept = (record.kept or 0) * group.rate / sum
+              end
             end
           end
         end

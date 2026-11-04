@@ -220,6 +220,76 @@ def underground_curve(game):
             and near(last["right"]["flow"].get("copper-plate") if isinstance(last["right"]["flow"], dict) else 0, 4), str(last))
 
 
+def underground_sideload(game):
+    # A belt side-loading onto an underground entrance (or exit): only the lane of it on the open side of the tile gets on, on the near lane
+    # (measured). Copper is on the side belt's west lane and gears on its east lane; the entrance is open to the west, so copper gets in.
+    for slot, (target, wanted, unwanted, column) in enumerate([("entrance", "copper-plate", "iron-gear-wheel", 5.5), ("exit", "iron-gear-wheel", "copper-plate", 9.5)]):
+        x, y = BASE[0], BASE[1] + 170 + slot * 14
+        fc.clear(game, x, y, 18, 12)
+        fc.belts(game, x + 1, y + 0.5, 4)
+        game.run("local s = game.surfaces.nauvis local f = game.forces.player "
+                 "s.create_entity{name = 'underground-belt', position = {x = %s, y = %s}, direction = defines.direction.east, type = 'input', force = f} "
+                 "s.create_entity{name = 'underground-belt', position = {x = %s, y = %s}, direction = defines.direction.east, type = 'output', force = f}"
+                 % (x + 5.5, y + 0.5, x + 9.5, y + 0.5))
+        fc.belts(game, x + 10.5, y + 0.5, 3)
+        fc.drain(game, x + 13.5, y + 0.5)
+        fc.belts(game, x + column, y + 3.5, 3, "north")
+        fc.supply(game, x + column, y + 4.5, "north", ["copper-plate"], ["iron-gear-wheel"], 3, 3)
+        result = report(game, x, y, 16, 8)
+        last = tile(result, x + 13.5, y + 0.5)
+        right = last["right"]["flow"] if isinstance(last["right"]["flow"], dict) else {}
+        t.check(f"the model lets only one lane of a side belt onto an underground {target}", near(right.get(wanted), 3, 0.05) and not right.get(unwanted), str(last))
+        measured, = fc.run_and_read(game, [(x + 13.5, y + 0.5)])
+        t.check(f"and the game does the same ({target})", near(measured["right"].get(wanted), 3, 0.3) and measured["right"].get(unwanted, 0) < 0.1, str(measured))
+
+
+def splitter_pickup(game):
+    # An inserter beside a splitter takes from the belt of the half next to it, after the split, and from the lane nearest to it first (measured:
+    # iron 1.53 -> 0.8 on that output only, the other output and the other lane unchanged).
+    x, y = BASE[0], BASE[1] + 200
+    fc.clear(game, x, y, 14, 10)
+    fc.belts(game, x + 1, y + 0.5, 4)
+    fc.belts(game, x + 1, y + 1.5, 4)
+    game.run("game.surfaces.nauvis.create_entity{name = 'splitter', position = {x = %s, y = %s}, direction = defines.direction.east, force = game.forces.player}" % (x + 5.5, y + 1.0))
+    fc.belts(game, x + 6.5, y + 0.5, 3)
+    fc.belts(game, x + 6.5, y + 1.5, 3)
+    fc.drain(game, x + 9.5, y + 0.5)
+    fc.drain(game, x + 9.5, y + 1.5)
+    fc.supply(game, x + 0.5, y + 0.5, "east", ["iron-plate"], ["copper-plate"], 3, 3)
+    # an inserter takes iron from the top half of the splitter into a chest that voids it (the slowest plain inserter)
+    fc.place(game, "infinity-chest", x + 5.5, y - 1.5, "north",
+             "e.infinity_container_filters = {{name = 'iron-plate', count = 0, mode = 'exactly', index = 1}}")
+    fc.place_inserter(game, "inserter", x + 5.5, y - 0.5, "infinity-chest")
+    fc.power(game, x + 7.5, y - 0.5)
+    result = game.call("flow_report", x - 1, y - 3, x + 12, y + 8)
+    top, bottom = tile(result, x + 9.5, y + 0.5), tile(result, x + 9.5, y + 1.5)
+    t.check("the model takes the inserter's iron off the top output only", near(top["left"]["flow"].get("iron-plate"), 1.5 - 0.86, 0.1)
+            and near(bottom["left"]["flow"].get("iron-plate"), 1.5, 0.05) and near(top["right"]["flow"].get("copper-plate"), 1.5, 0.05), f"{top} {bottom}")
+    measured_top, measured_bottom = fc.run_and_read(game, [(x + 9.5, y + 0.5), (x + 9.5, y + 1.5)])
+    t.check("and the game does the same", measured_top["left"].get("iron-plate", 0) < 1.0 and near(measured_bottom["left"].get("iron-plate", 0), 1.5, 0.15),
+            f"{measured_top} {measured_bottom}")
+
+
+def linked_belt(game):
+    # A pair of linked belts, far apart and facing different ways, carries both lanes from the one to the other like an underground belt.
+    x, y = BASE[0], BASE[1] + 214
+    fc.clear(game, x, y, 20, 14)
+    fc.belts(game, x + 1, y + 0.5, 2)
+    game.run("local s = game.surfaces.nauvis local f = game.forces.player "
+             "local a = s.create_entity{name = 'linked-belt', position = {x = %s, y = %s}, direction = defines.direction.east, type = 'input', force = f} "
+             "local b = s.create_entity{name = 'linked-belt', position = {x = %s, y = %s}, direction = defines.direction.south, type = 'output', force = f} "
+             "a.connect_linked_belts(b)" % (x + 3.5, y + 0.5, x + 12.5, y + 8.5))
+    fc.belts(game, x + 12.5, y + 9.5, 2, "south")
+    fc.drain(game, x + 12.5, y + 11.5)
+    fc.supply(game, x + 0.5, y + 0.5, "east", ["iron-plate"], ["copper-plate"], 3, 4)
+    result = report(game, x, y, 16, 14)
+    last = tile(result, x + 12.5, y + 11.5)
+    flow = lambda lane: last[lane]["flow"] if isinstance(last[lane]["flow"], dict) else {}
+    t.check("a linked belt carries both lanes to where it is paired", near(flow("left").get("iron-plate"), 3) and near(flow("right").get("copper-plate"), 4), str(last))
+    measured, = fc.run_and_read(game, [(x + 12.5, y + 11.5)])
+    t.check("and the game does the same", near(measured["left"].get("iron-plate", 0), 3, 0.3) and near(measured["right"].get("copper-plate", 0), 4, 0.3), str(measured))
+
+
 def sideload_priority(game):
     # A belt with both lanes full side-loads onto another from the south: only its west (upstream) lane gets on, as measured.
     x, y = BASE[0], BASE[1] + 150
@@ -289,6 +359,9 @@ def main() -> int:
         loop(game)
         underground_curve(game)
         sideload_priority(game)
+        underground_sideload(game)
+        splitter_pickup(game)
+        linked_belt(game)
         display(game)
     finally:
         rcon.close()
