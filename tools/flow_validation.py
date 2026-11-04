@@ -5,6 +5,7 @@ at each output, how often each machine crafts) is held against what was measured
 Usage: python tools/flow_validation.py [--limit N] [--only KEY ...]
 Writes .itest/flow_validation.txt.
 """
+import hashlib
 import json
 import os
 import pathlib
@@ -19,6 +20,7 @@ import player_test as pt  # noqa: E402
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 SOURCE = ROOT / ".itest" / "flow_blueprints"
 REPORT = ROOT / ".itest" / "flow_validation.txt"
+TRUTH = ROOT / ".itest" / "flow_truth"  # what the game did, kept by set-up: it does not change until the blueprint, the set-up or the game does
 WARM, MEASURE = 5400, 5400
 SPEED = 1000  # (the most the game allows; this machine does about 1800 ticks a second on these designs, 30 times real time)
 QUICK = False
@@ -43,6 +45,49 @@ def usable(info):
 
 def total(flow):
     return sum(flow.values()) if isinstance(flow, dict) else 0
+
+
+REMEASURE = False
+
+
+def index_of(text, label):
+    return label  # (the label names the design within its string)
+
+
+def measure(game, box, inputs, outputs, stuck):
+    """Runs the game and reads what it did: crafts that went somewhere for every machine, what every exit took, what every input put on."""
+    if stuck:
+        game.call("fv_prefill", stuck)
+        game.wait_ticks(1800)
+
+    def window():
+        for spot in outputs:
+            game.call("supply_removed", spot["x"], spot["y"], True)
+        for _ in range(MEASURE // 600):
+            game.call("fv_fuel", *box)
+            game.wait_ticks(600)
+        return [sum(sum(v for v in (taken[lane] if isinstance(taken[lane], dict) else {}).values()) for lane in ("left", "right")) / (MEASURE / 60)
+                for taken in (game.call("supply_removed", spot["x"], spot["y"], False) for spot in outputs)]
+    first_window = [0.0] * len(outputs) if QUICK else window()
+    for spot in outputs:
+        game.call("supply_removed", spot["x"], spot["y"], True)
+    for spot in inputs:
+        game.call("supply_emitted", spot["x"], spot["y"], True)
+    before = {(m["x"], m["y"]): (m["finished"], m["stock"]) for m in game.call("fv_machines", *box)}
+    start = int(game.run("rcon.print(game.tick)"))
+    for _ in range(MEASURE // 600):
+        game.call("fv_fuel", *box)
+        game.wait_ticks(600)
+    seconds = (int(game.run("rcon.print(game.tick)")) - start) / 60
+    machines = []
+    for machine in game.call("fv_machines", *box):
+        was = before.get((machine["x"], machine["y"]), (0, 0))
+        # crafts that went somewhere: those done, less those that stayed in the machine
+        machines.append({"x": machine["x"], "y": machine["y"], "recipe": machine.get("recipe"), "status": machine["status"],
+                         "made": (machine["finished"] - was[0] - (machine["stock"] - was[1])) / seconds})
+    return {"seconds": seconds, "first_window": first_window, "machines": machines,
+            "inputs": [game.call("supply_emitted", spot["x"], spot["y"], False) for spot in inputs],
+            "drains": [game.call("supply_removed", spot["x"], spot["y"], False) for spot in outputs]}
 
 
 def validate(game, text, index, label, slot):
@@ -71,7 +116,10 @@ def validate(game, text, index, label, slot):
         return {"label": label, "skipped": f"{len(inputs)} inputs, {len(outputs)} outputs found"}
     pool = externals or ["iron-plate", "copper-plate"]
     failed = []
+    setup = []
+
     def put(*args):
+        setup.append(list(args))
         try:
             game.call("supply_make", *args)
         except Exception:
@@ -102,49 +150,37 @@ def validate(game, text, index, label, slot):
     # Machines the model says cannot get rid of their products are brought to that state at once, rather than left to fill up over minutes
     # (a furnace takes half an hour of game time to fill its output).
     stuck = [[m["x"], m["y"]] for m in model["machines"] if m["crafts"] < 0.01 * max(m["max"], 1e-9) and str(m.get("limited_by", "")).startswith("output")]
-    if stuck:
-        game.call("fv_prefill", stuck)
-        game.wait_ticks(1800)
-
-    def window():
-        for spot in outputs:
-            game.call("supply_removed", spot["x"], spot["y"], True)
-        for _ in range(MEASURE // 600):
-            game.call("fv_fuel", *box)
-            game.wait_ticks(600)
-        return [sum(sum(v for v in (taken[lane] if isinstance(taken[lane], dict) else {}).values()) for lane in ("left", "right")) / (MEASURE / 60)
-                for taken in (game.call("supply_removed", spot["x"], spot["y"], False) for spot in outputs)]
-    first_window = [0.0] * len(outputs) if QUICK else window()
-    for spot in outputs:
-        game.call("supply_removed", spot["x"], spot["y"], True)
-    for spot in inputs:
-        game.call("supply_emitted", spot["x"], spot["y"], True)
-    before = {(m["x"], m["y"]): (m["finished"], m["stock"]) for m in game.call("fv_machines", *box)}
-    start = int(game.run("rcon.print(game.tick)"))
-    for _ in range(MEASURE // 600):
-        game.call("fv_fuel", *box)
-        game.wait_ticks(600)
-    seconds = (int(game.run("rcon.print(game.tick)")) - start) / 60
-    machines_now = game.call("fv_machines", *box)
+    version = game.run("rcon.print(script.active_mods['base'])").strip()
+    key_text = json.dumps({"bp": hashlib.sha1(text.encode()).hexdigest(), "index": index, "load": LOAD, "setup": setup, "stuck": stuck,
+                           "warm": WARM, "measure": MEASURE, "quick": QUICK, "game": version}, sort_keys=True, default=str)
+    cache_file = TRUTH / (hashlib.sha1(key_text.encode()).hexdigest() + ".json")
+    if cache_file.exists() and not REMEASURE:
+        truth = json.loads(cache_file.read_text())
+        truth["cached"] = True
+    else:
+        truth = measure(game, box, inputs, outputs, stuck)
+        TRUTH.mkdir(parents=True, exist_ok=True)
+        cache_file.write_text(json.dumps(truth))
+    seconds = truth["seconds"]
+    machines_now = truth["machines"]
+    first_window = truth["first_window"]
     result = {"label": label, "load": LOAD, "inputs": len(inputs), "outputs": len(outputs), "externals": externals, "powered": built["powered"],
               "ghosts": built["ghosts"], "placing_failed": failed, "notes": model["notes"], "lost": model.get("lost"), "approximate": model.get("approximate"), "iterations": model.get("iterations"), "machines": [], "drains": []}
     predicted = {(round(m["x"], 1), round(m["y"], 1)): m for m in model["machines"]}
     for machine in machines_now:
         spot = (round(machine["x"], 1), round(machine["y"], 1))
-        was = before.get((machine["x"], machine["y"]), (0, 0))
-        # crafts that went somewhere: those done, less those that stayed in the machine
-        made = (machine["finished"] - was[0] - (machine["stock"] - was[1])) / seconds
+        made = machine["made"]
         expected = predicted.get(spot)
         result["machines"].append({"recipe": machine.get("recipe"), "measured": round(made, 3), "model": expected["crafts"] if expected else None, "why": expected.get("limited_by") if expected else None,
                                    "status": machine["status"]})
     result["inputs_detail"] = []
-    for spot in inputs:
-        emitted = game.call("supply_emitted", spot["x"], spot["y"], False)
+    for number, spot in enumerate(inputs):
+        emitted = truth["inputs"][number]
         tile = model["tiles"].get(f"{int(spot['x'] // 1)},{int(spot['y'] // 1)}")
         result["inputs_detail"].append({"measured": {lane: {k: round(v / seconds, 2) for k, v in (emitted[lane] if isinstance(emitted[lane], dict) else {}).items()} for lane in ("left", "right")},
                                         "model": {lane: tile[lane]["flow"] if tile and isinstance(tile[lane]["flow"], dict) else {} for lane in ("left", "right")} if tile else None})
-    for spot in outputs:
-        taken = game.call("supply_removed", spot["x"], spot["y"], False)
+    for number, spot in enumerate(outputs):
+        taken = truth["drains"][number]
         measured = {}
         for lane in ("left", "right"):
             for item, count in (taken[lane] if isinstance(taken[lane], dict) else {}).items():
@@ -155,6 +191,7 @@ def validate(game, text, index, label, slot):
             for item, rate in (tile[lane]["flow"] if tile and isinstance(tile[lane]["flow"], dict) else {}).items():
                 expected[item] = expected.get(item, 0) + rate
         result["drains"].append({"measured": {k: round(v, 2) for k, v in measured.items()}, "model": expected})
+    result["cached"] = bool(truth.get("cached"))
     result["drift"] = round(max([abs(a - sum(d["measured"].values())) for a, d in zip(first_window, result["drains"])] or [0]), 2)
     return result
 
@@ -206,7 +243,8 @@ def main() -> int:
                 break
             only.append(value)
     match = argv[argv.index("--match") + 1] if "--match" in argv else None
-    global LOAD, WARM, MEASURE, SPEED, QUICK
+    global LOAD, WARM, MEASURE, SPEED, QUICK, REMEASURE
+    REMEASURE = "--remeasure" in argv
     LOAD = float(argv[argv.index("--load") + 1]) if "--load" in argv else 0.0
     QUICK = "--quick" in argv
     if QUICK:
