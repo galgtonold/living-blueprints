@@ -285,6 +285,90 @@ return function(check)
     assert(#r.lost == 0, "nothing is lost")
   end)
 
+  check("a machine that an upstream machine starves early still runs when that one turns out to need less (any declaration order)", function()
+    local function build(first)
+      local g = flow.graph()
+      g:machine("M1", { inputs = { iron = 1, copper = 1 }, outputs = { g1 = 1 }, time = 1, speed = 4 })
+      g:machine("M2", { inputs = { iron = 1 }, outputs = { g2 = 1 }, time = 1, speed = 4 })
+      local steps = {
+        function() g:source("s", { out = "a", items = { iron = 4 } }) end,
+        function() g:tap("t1", { from = "a", to = "b", machine = "M1" }) end,
+        function() g:tap("t2", { from = "b", to = "c", machine = "M2" }) end,
+        function() g:sink("k", { from = "c", drain = false }) end,
+        function() g:source("sc", { out = "cu", items = { copper = 1 } }):tap("tc", { from = "cu", to = "cu2", machine = "M1" }):sink("kc", { from = "cu2", drain = false }) end,
+        function() g:source("e1", { out = "o0", items = {} }):drop("d1", { from = "o0", to = "o1", machine = "M1" }):sink("k1", { from = "o1" }) end,
+        function() g:source("e2", { out = "p0", items = {} }):drop("d2", { from = "p0", to = "p1", machine = "M2" }):sink("k2", { from = "p1" }) end,
+      }
+      if first then
+        steps[1], steps[#steps] = steps[#steps], steps[1]
+      end
+      for _, step in ipairs(steps) do step() end
+      return flow.solve(g)
+    end
+    for _, flipped in ipairs({ false, true }) do
+      local r = build(flipped)
+      near(r.machines.M1.crafts, 1, "M1 is held to the copper there is")
+      near(r.machines.M2.crafts, 3, "M2 gets the rest of the iron")
+    end
+  end)
+
+  check("one inserter serving two lanes spends its rate in the recipe's proportions", function()
+    for _, case in ipairs({ { rate = 1, speed = 2, crafts = 0.5 }, { rate = 2.31, speed = 2, crafts = 1.155 }, { rate = 5, speed = 2, crafts = 2 } }) do
+      local g = flow.graph()
+      g:source("s1", { out = "l", items = { iron = 7.5 } }):source("s2", { out = "r", items = { copper = 7.5 } })
+      g:machine("m", { inputs = { iron = 1, copper = 1 }, outputs = { w = 1 }, time = 1, speed = case.speed })
+      g:tap("t1", { from = "l", to = "l2", machine = "m", rate = case.rate, group = "i" }):sink("k1", { from = "l2" })
+      g:tap("t2", { from = "r", to = "r2", machine = "m", rate = case.rate, group = "i" }):sink("k2", { from = "r2" })
+      g:source("e", { out = "o0", items = {} }):drop("d", { from = "o0", to = "o1", machine = "m" }):sink("ko", { from = "o1" })
+      near(flow.solve(g).machines.m.crafts, case.crafts, "rate " .. case.rate)
+    end
+    local g = flow.graph()
+    g:source("s1", { out = "l", items = { iron = 7.5 } }):source("s2", { out = "r", items = { cable = 7.5 } })
+    g:machine("m", { inputs = { iron = 1, cable = 3 }, outputs = { circuit = 1 }, time = 0.5, speed = 0.75 })
+    g:tap("t1", { from = "l", to = "l2", machine = "m", rate = 2.52, group = "i" }):sink("k1", { from = "l2" })
+    g:tap("t2", { from = "r", to = "r2", machine = "m", rate = 2.52, group = "i" }):sink("k2", { from = "r2" })
+    g:source("e", { out = "o0", items = {} }):drop("d", { from = "o0", to = "o1", machine = "m" }):sink("ko", { from = "o1" })
+    near(flow.solve(g).machines.m.crafts, 0.63, "a circuit machine on iron and cable, one fast inserter")
+  end)
+
+  check("a machine whose output is blocked does not take its ingredients, and the one after it is fed instead", function()
+    local g = flow.graph()
+    g:source("s", { out = "a", items = { iron = 4 } })
+    g:machine("M1", { inputs = { iron = 1 }, outputs = { g1 = 1 }, time = 1, speed = 4 })
+    g:machine("M2", { inputs = { iron = 1 }, outputs = { g2 = 1 }, time = 1, speed = 4 })
+    g:tap("t1", { from = "a", to = "b", machine = "M1" }):tap("t2", { from = "b", to = "c", machine = "M2" }):sink("k", { from = "c", drain = false })
+    g:source("e1", { out = "o0", items = {} }):drop("d1", { from = "o0", to = "o1", machine = "M1" }):sink("k1", { from = "o1", drain = false })
+    g:source("e2", { out = "p0", items = {} }):drop("d2", { from = "p0", to = "p1", machine = "M2" }):sink("k2", { from = "p1" })
+    local r = flow.solve(g)
+    near(r.machines.M1.crafts, 0, "blocked")
+    near(r.machines.M2.crafts, 4, "and M2 gets all the iron", 0.02)
+    assert(#r.lost == 0, "consistent")
+  end)
+
+  check("a ring with a producer and a consumer gives the same answer in any declaration order", function()
+    local seen
+    for turn = 0, 5 do
+      local g = flow.graph()
+      g:machine("A", { inputs = { iron = 1 }, outputs = { gear = 1 }, time = 1, speed = 2 })
+      g:machine("B", { inputs = { gear = 1 }, outputs = { x = 1 }, time = 1, speed = 2 })
+      local steps = {
+        function() g:source("s", { out = "in", items = { iron = 4 } }) end,
+        function() g:merge("m", { main = "back", side = "in", to = "z" }) end,
+        function() g:tap("ta", { from = "z", to = "z1", machine = "A" }) end,
+        function() g:drop("da", { from = "z1", to = "z2", machine = "A" }) end,
+        function() g:tap("tb", { from = "z2", to = "z3", machine = "B" }) end,
+        function() g:splitter("sp", { from = "z3", to = { "out", "back" } }):sink("k", { from = "out" }) end,
+        function() g:source("e", { out = "o0", items = {} }):drop("db", { from = "o0", to = "o1", machine = "B" }):sink("ko", { from = "o1" }) end,
+      }
+      for index = 1, #steps do steps[((index + turn - 1) % #steps) + 1]() end
+      local r = flow.solve(g)
+      local key = string.format("%.3f %.3f", r.machines.A.crafts, r.machines.B.crafts)
+      seen = seen or key
+      assert(key == seen, "order changes the answer: " .. key .. " against " .. seen)
+      assert(#r.lost == 0, "consistent")
+    end
+  end)
+
   check("a join with a priority serves that lane first", function()
     local g = flow.graph()
     g:source("a", { out = "x", items = { iron = 5 } })

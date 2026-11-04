@@ -229,4 +229,47 @@ function validation.machines(area)
   return result
 end
 
+-- Sampling of belts for tools/flow_trace.py: how many items lie on each lane of each belt tile of an area, averaged over many ticks. With the
+-- speed of the belt that gives the flow where the belt is not backed up.
+function validation.sample_start(area)
+  local surface = game.surfaces.nauvis
+  local tiles = {}
+  for _, belt in pairs(surface.find_entities_filtered({ area = area, type = "transport-belt" })) do
+    tiles[#tiles + 1] = { entity = belt, key = math.floor(belt.position.x) .. "," .. math.floor(belt.position.y), sum = { 0, 0 }, full = { 0, 0 },
+      speed = belt.prototype.belt_speed * 60 }
+  end
+  storage.fv_sample = { tiles = tiles, count = 0 }
+  return #tiles
+end
+
+function validation.sample_tick()
+  local sample = storage.fv_sample
+  if not sample then
+    return
+  end
+  sample.count = sample.count + 1
+  for _, tile in ipairs(sample.tiles) do
+    if tile.entity.valid then
+      for lane = 1, 2 do
+        local held = tile.entity.get_transport_line(lane).get_item_count()
+        tile.sum[lane] = tile.sum[lane] + held
+        if held >= 4 then
+          tile.full[lane] = tile.full[lane] + 1
+        end
+      end
+    end
+  end
+end
+
+function validation.sample_read()
+  local sample = storage.fv_sample
+  local result = {}
+  for _, tile in ipairs(sample and sample.tiles or {}) do
+    result[tile.key] = { left = tile.sum[1] / math.max(1, sample.count), right = tile.sum[2] / math.max(1, sample.count),
+      full_left = tile.full[1] / math.max(1, sample.count), full_right = tile.full[2] / math.max(1, sample.count), speed = tile.speed }
+  end
+  storage.fv_sample = nil
+  return result
+end
+
 return validation

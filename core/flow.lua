@@ -48,6 +48,9 @@ end
 
 local function add_node(graph, kind, id, spec)
   assert(graph.nodes[id] == nil, "node " .. id .. " is there twice")
+  if kind == "source" then
+    spec.items = spec.items or {}
+  end
   local node = { kind = kind, id = id, spec = spec }
   graph.nodes[id] = node
   graph.order[#graph.order + 1] = id
@@ -73,7 +76,7 @@ function Graph:machine(id, spec)
     id = id,
     inputs = spec.inputs or {},
     outputs = spec.outputs or {},
-    max = (spec.speed or 1) / (spec.time or 1),
+    max = (spec.speed or 1) / math.max(spec.time or 1, 1e-6),
     bonus = 1 + (spec.productivity or 0),
     count = spec.count or 1,
   }
@@ -703,6 +706,11 @@ local DAMPING = 0.5
 -- goes up as well as down, so a machine that was starved only by another's early plans recovers. At the end the lanes are worked out at the
 -- crafts themselves, and every machine's balance (what it took and what it put out against its crafts) is checked.
 function flow.solve(graph)
+  for id, node in pairs(graph.nodes) do
+    if (node.kind == "tap" or node.kind == "drop") and not graph.machines[node.spec.machine] then
+      error("node " .. id .. " refers to machine " .. tostring(node.spec.machine) .. ", which is not declared")
+    end
+  end
   local order, feedback = ordered(graph)
   local crafts, why, probe = {}, {}, {}
   for id, machine in pairs(graph.machines) do
@@ -761,7 +769,7 @@ function flow.solve(graph)
       end
       for _ = 1, 4 do
         for id, machine in pairs(graph.machines) do
-          probe[id] = rising[id] and math.min(machine.max, math.max(crafts[id] * PROBE, machine.max * 1e-3)) or crafts[id]
+          probe[id] = rising[id] and math.min(machine.max, math.max(crafts[id] * PROBE, machine.max * 1e-9)) or crafts[id]
         end
         round(probe)
         local fewer = false

@@ -117,7 +117,7 @@ function flow_graph.build(surface, area)
       -- another entrance facing the same way, within the reach of the belt.)
       local forward = vector(segment.direction)
       local reach = entity.prototype.max_underground_distance or 5
-      for step = 1, reach + 1 do
+      for step = 1, reach do
         local other = by_tile[tile_key(segment.x + forward[1] * step, segment.y + forward[2] * step)]
         if other and other.entity.type == "underground-belt" and other.entity.name == entity.name and other.direction == segment.direction then
           if other.entity.belt_to_ground_type == "output" then

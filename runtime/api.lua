@@ -1473,6 +1473,14 @@ function api.fv_build(text, index, x, y)
   return json(built)
 end
 
+function api.fv_sample_start(x1, y1, x2, y2)
+  return json({ tiles = flow_validation.sample_start({ { x1, y1 }, { x2, y2 } }) })
+end
+
+function api.fv_sample_read()
+  return json(flow_validation.sample_read())
+end
+
 function api.fv_fuel(x1, y1, x2, y2)
   flow_validation.fuel({ { x1, y1 }, { x2, y2 } })
   return json({ ok = true })

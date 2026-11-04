@@ -967,6 +967,14 @@ end
 
 -- A replacement waiting for its old part to be removed is checked every second, not left
 -- until the periodic sweep, so the new part follows as soon as the old one is gone.
+-- (test sampling of belts, see runtime/flow_validation.lua)
+local flow_validation = require("runtime.flow_validation")
+script.on_nth_tick(7, function()
+  if storage.fv_sample then
+    flow_validation.sample_tick()
+  end
+end)
+
 script.on_nth_tick(60, function()
   -- The rates in the editing panel follow what is built in the editing area.
   for _, player in pairs(game.connected_players) do
