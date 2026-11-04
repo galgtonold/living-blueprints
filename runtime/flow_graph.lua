@@ -712,6 +712,12 @@ function flow_graph.dump(surface, area)
     local node = built.graph.nodes[id]
     lines[#lines + 1] = string.format("g:%s(%q, %s)", node.kind, id, literal(node.spec))
   end
+  local where = {}
+  for _, machine in pairs(built.machines) do
+    where[#where + 1] = string.format("[%q]={x=%s,y=%s,recipe=%q}", machine.id, machine.entity.position.x, machine.entity.position.y, tostring(machine.recipe))
+  end
+  table.sort(where)
+  lines[#lines + 1] = "g.where = {" .. table.concat(where, ",") .. "}"
   lines[#lines + 1] = "return g"
   return table.concat(lines, "\n")
 end

@@ -12,6 +12,7 @@ import sys
 os.environ.setdefault("LB_INSTANCE", "t")  # its own game, never the sample game
 
 import integration_test as t  # noqa: E402
+import lab_session  # noqa: E402
 import player_test as pt  # noqa: E402
 import subprocess  # noqa: E402
 
@@ -390,12 +391,8 @@ def experiments_lane_preference(game):
 
 
 def main() -> int:
-    rcon = t.start_server()
-    game = t.Game(rcon)
+    game = lab_session.open_game()  # (kept running between runs; a game with nobody in it pauses, so a client stays joined)
     try:
-        # (A game with nobody in it pauses, so a player joins, as in the other tests.)
-        pt.start_client()
-        pt.wait_for_player(game)
         experiments(game)
         experiments_more(game)
         experiments_inserters(game)
@@ -403,9 +400,7 @@ def main() -> int:
         experiments_lane_preference(game)
         experiments_stack(game)
     finally:
-        rcon.close()
-        t.stop_server()
-        subprocess.run(["taskkill", "/PID", pt.CLIENT_PID.read_text().strip(), "/F"], capture_output=True)
+        lab_session.release(game)
     differs = [r for r in RESULTS if not r[3]]
     print(f"\n{len(RESULTS) - len(differs)} of {len(RESULTS)} rules hold as assumed")
     return 1 if differs else 0

@@ -1,0 +1,59 @@
+"""Runs the solver on the graphs that tools/flow_validation.py saved (.itest/flow_truth/*.lua) and compares each machine's crafts with what the game
+did (the .json next to it), without a game. A solver change is judged in seconds.
+
+Usage: python tools/flow_offline.py [--match TEXT] [--verbose]
+"""
+import json
+import pathlib
+import sys
+import time
+
+from lupa import LuaRuntime
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+TRUTH = ROOT / ".itest" / "flow_truth"
+
+
+def main() -> int:
+    argv = sys.argv[1:]
+    match = argv[argv.index("--match") + 1] if "--match" in argv else None
+    verbose = "--verbose" in argv
+    lua = LuaRuntime(unpack_returned_tuples=True)
+    lua.execute("package.path = package.path .. ';%s/?.lua'" % ROOT.as_posix())
+    solve = lua.eval("function(path) local g = dofile(path) local flow = require('core.flow') local t = os.clock() "
+                     "local r = flow.solve(g, { work = 80000 }) local out = {} "
+                     "for id, m in pairs(r.machines) do local w = g.where and g.where[id] "
+                     "if w then out[#out + 1] = { x = w.x, y = w.y, crafts = m.crafts, max = m.max, why = tostring(m.limited_by) } end end "
+                     "return out, os.clock() - t, r.iterations end")
+    rows = []
+    for graph in sorted(TRUTH.glob("*.lua")):
+        label = (graph.with_suffix(".label")).read_text() if graph.with_suffix(".label").exists() else graph.stem[:8]
+        if match and match not in label:
+            continue
+        truth = json.loads(graph.with_suffix(".json").read_text())
+        model, seconds, iterations = solve(str(graph))
+        predicted = {(round(m["x"], 1), round(m["y"], 1)): m for m in (model.values() if hasattr(model, "values") else model)}
+        worst, ran, total = 0.0, 0, 0
+        lines = []
+        for m in truth["machines"]:
+            p = predicted.get((round(m["x"], 1), round(m["y"], 1)))
+            if p is None:
+                continue
+            total += 1
+            scale = max(p["max"], 1e-9)
+            error = abs(p["crafts"] - m["made"]) / scale
+            if m["made"] > 0.01 * scale:
+                ran += 1
+            worst = max(worst, error)
+            lines.append(f"    {m['recipe']:<22} game {m['made']:6.3f}  model {p['crafts']:6.3f}  max {p['max']:5.2f}  {p['why']}")
+        rows.append((label, worst, ran, total, seconds, iterations))
+        print(f"{label[:62]:<62} worst machine {worst * 100:4.0f}% of max  running {ran}/{total}  {seconds:5.2f}s  {iterations} rounds")
+        if verbose:
+            print("\n".join(lines))
+    bad = [r for r in rows if r[1] > 0.05]
+    print(f"\n{len(rows) - len(bad)} of {len(rows)} designs within 5% of max on every machine")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

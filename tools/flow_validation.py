@@ -15,6 +15,7 @@ import sys
 os.environ.setdefault("LB_INSTANCE", "t")  # its own game, never the sample game
 
 import integration_test as t  # noqa: E402
+import lab_session  # noqa: E402
 import player_test as pt  # noqa: E402
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -163,6 +164,14 @@ def validate(game, text, index, label, slot):
         truth = measure(game, box, inputs, outputs, stuck)
         TRUTH.mkdir(parents=True, exist_ok=True)
         cache_file.write_text(json.dumps(truth))
+    # The graph the model solved, next to what the game did with it, so the solver can be tried on it away from the game (tools/flow_offline.py).
+    try:
+        game.call("fv_dump", *box)
+        dumped = (ROOT / ".itest" / f"data{t.SUFFIX}" / "script-output" / "flow_dump.lua").read_text()
+        (TRUTH / (cache_file.stem + ".lua")).write_text(dumped)
+        (TRUTH / (cache_file.stem + ".label")).write_text(label)
+    except Exception:
+        pass
     seconds = truth["seconds"]
     machines_now = truth["machines"]
     first_window = truth["first_window"]
@@ -256,12 +265,9 @@ def main() -> int:
             only = list(QUICK_SET)
         limit = min(limit, 12)
     index = json.loads((SOURCE / "index.json").read_text())
-    rcon = t.start_server()
-    game = t.Game(rcon)
+    game = lab_session.open_game()
     lines, slot = [], 0
     try:
-        pt.start_client()
-        pt.wait_for_player(game)
         for key, meta in index.items():
             if only and key not in only:
                 continue
@@ -295,9 +301,7 @@ def main() -> int:
                 lines.append(line)
                 lines.append("    " + json.dumps(result))
     finally:
-        rcon.close()
-        t.stop_server()
-        subprocess.run(["taskkill", "/PID", pt.CLIENT_PID.read_text().strip(), "/F"], capture_output=True)
+        lab_session.release(game)
     REPORT.write_text("\n".join(lines))
     print(f"\nreport in {REPORT}")
     return 0
