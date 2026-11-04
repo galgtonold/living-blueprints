@@ -20,6 +20,11 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 SOURCE = ROOT / ".itest" / "flow_blueprints"
 REPORT = ROOT / ".itest" / "flow_validation.txt"
 WARM, MEASURE = 5400, 5400
+SPEED = 8
+QUICK = False
+# The quick set: balancers, a smelter column, circuit blocks, science blocks, a loop-heavy input end.
+QUICK_SET = ["-KjZ17-ZfirKJBYRQT9X", "-KoqgcmWqjJGLf6csjL4", "-Km3O-6daMY2OZru9ipg", "-Kj8bHstSx0LnWi6rqhU", "-KjZIX7kOZQkjNigDi9o",
+             "-Kp6eLXuhwCqXBXr0ltW", "-Kk6cdb-zf28mDs51D5-"]
 LOAD = 0.0  # 0: inputs as full as the belt takes them; otherwise this share of the belt's lane capacity on each lane
 SKIP_WORDS = ["pipe", "pump", "tank", "rail", "train", "locomotive", "wagon", "roboport", "arithmetic", "decider", "selector", "radar", "oil",
               "refinery", "chemical", "boiler", "steam", "offshore", "centrifuge", "reactor", "rocket", "mining-drill", "power-switch",
@@ -87,7 +92,7 @@ def validate(game, text, index, label, slot):
         put(spot["x"], spot["y"], DIRECTIONS[spot["direction"]], left, right, rate, rate)
     for spot in outputs:
         put(spot["x"], spot["y"], DIRECTIONS[spot["direction"]], [], [], 0, 0)
-    game.run("game.speed = 8")
+    game.run("game.speed = %d" % SPEED)
     for _ in range(WARM // 600):
         game.call("fv_fuel", *box)
         game.wait_ticks(600)
@@ -109,7 +114,7 @@ def validate(game, text, index, label, slot):
             game.wait_ticks(600)
         return [sum(sum(v for v in (taken[lane] if isinstance(taken[lane], dict) else {}).values()) for lane in ("left", "right")) / (MEASURE / 60)
                 for taken in (game.call("supply_removed", spot["x"], spot["y"], False) for spot in outputs)]
-    first_window = window()
+    first_window = [0.0] * len(outputs) if QUICK else window()
     for spot in outputs:
         game.call("supply_removed", spot["x"], spot["y"], True)
     for spot in inputs:
@@ -201,8 +206,15 @@ def main() -> int:
                 break
             only.append(value)
     match = argv[argv.index("--match") + 1] if "--match" in argv else None
-    global LOAD
+    global LOAD, WARM, MEASURE, SPEED, QUICK
     LOAD = float(argv[argv.index("--load") + 1]) if "--load" in argv else 0.0
+    QUICK = "--quick" in argv
+    if QUICK:
+        # About ten minutes: a handful of designs that cover the rules, a shorter settle, one window, faster.
+        WARM, MEASURE, SPEED = 3000, 2400, 16
+        if not only:
+            only = list(QUICK_SET)
+        limit = min(limit, 12)
     index = json.loads((SOURCE / "index.json").read_text())
     rcon = t.start_server()
     game = t.Game(rcon)
@@ -221,11 +233,15 @@ def main() -> int:
             except Exception as error:  # a string the game cannot read
                 print("cannot read", key, error)
                 continue
+            taken_here = 0
             for entry in listed if isinstance(listed, list) else []:
                 if slot >= limit:
                     break
                 if not usable(entry):
                     continue
+                if QUICK and taken_here >= (3 if key == "-KjZ17-ZfirKJBYRQT9X" else 1):
+                    break  # (a few of the balancers, one design of each of the others)
+                taken_here += 1
                 label = f"{meta['title']} / {entry.get('label') or entry['index']}"
                 if match and match not in label:
                     continue
