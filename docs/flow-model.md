@@ -79,6 +79,13 @@ A second round (all further rules held, 26 of 26 in the script):
 | Fast inserter | 2.52 / 2.53 |
 | A side-loading belt with both lanes full: only its upstream-side lane gets on (the lane further against the direction of the belt it loads onto); the other gets what is left | iron 7.51 alone; iron 3 + copper 4.5 |
 | An underground exit into a turned belt, and a splitter output into a lone turned belt, keep the lanes (a curve) | 3.01 / 3.99; 1.5 left |
+| A belt side-loading onto an underground entrance (exit): only its lane on the open side gets in (the upstream side for an entrance, the downstream side for an exit), on the near lane of the main belt | copper 3.01 or gears 3.01, not both; both items on a plain belt |
+| An inserter beside a splitter takes from the belt of its half, after the split, from the lane nearest to it | iron on that output 1.53 -> 0.8, the other output and lane unchanged |
+| An inserter takes from the lane nearest to it first; two inserters feeding a machine each serve the items of their near lane | the Red/Green science machines take all plates from one lane |
+| An electric mining drill gives 0.5 ore a second (0.6 with +20% productivity); from the side of a belt on the near lane, from the end on the right lane | 0.5 / 0.6; left, right, right |
+| A drill on two ores gives them in the proportions of their tiles, over a long time (in turns, so short windows show long runs of one ore) | 38% copper over 8 minutes on 40% of tiles |
+| A stone furnace burns 0.0225 coal a second while it smelts (90 kW, 4 MJ a coal) | 0.0217 measured |
+| Fluids: a machine takes what a recipe needs from the network it is joined to; water at 25 a second fills 0.5 barrels a second; 10 gas a second makes 0.5 plastic crafts | barrels 2.5 of 3 empty ones left on the belt; plastic 1.0 a second |
 
 The adapter's inserter rates are these measured figures (a stack bonus multiplies them). A loop takes several rounds of itself to fill, so it only agrees with the model after a while:
 a loop of a splitter and a side-load carrying 4 a second settled at 2 and 2 on the two lanes after about 90 game seconds.
@@ -90,20 +97,32 @@ a loop of a splitter and a side-load carrying 4 a second settled at 2 and 2 on t
 `runtime/flow_graph.lua` reads an area of a surface into the graph (`flow_graph.build`) and gives the answer back by tile (`flow_graph.solve`:
 `tiles["x,y"] = {left, right}` with `flow` and `up_to`, the `ends` of belts that nothing reads, the `open_ends` (ends that take everything), the
 `machines` with crafts and what holds them back, `lost`, `approximate` and `notes` for what was not counted). It understands belts, curves,
-side-loads (both lanes of the side belt land on the near lane, the upstream-side lane first), undergrounds (paired geometrically: the game
-does not say which exit an entrance has), splitters (priority, filter, two inputs), the mod's supplies and drains, inserters between belts,
+side-loads (both lanes of the side belt land on the near lane, the upstream-side lane first; onto an underground entrance or exit only one lane
+of the side belt gets in, the one on the open side of the tile: measured), undergrounds (paired geometrically: the game does not say which exit an
+entrance has), linked belts (an entrance hands over to the exit it is paired with, wherever that is), splitters (priority, filter, two inputs; an inserter beside one takes from the belt of the half next to it, after the split: measured), the mod's
+supplies and drains, inserters between belts,
 machines and chests (a rate by kind, stack bonus included, both lanes of a belt sharing it; a drop goes on the far lane), machines (speed and
 productivity as the game reports them, so modules and beacons count), chests (one pass-through "machine" per item that can reach it; an
 infinity chest with a filter a source or a drain; a chest nothing takes from a drain), requester chests fed from provider chests by robots
-(counted as instant and unlimited, in one network), and two stores joined by an inserter over a lane of their own. A belt that simply ends is a dead end: it takes nothing, the belt fills
+(counted as instant and unlimited, in one network), and two stores joined by an inserter over a lane of their own. Inserters have filters (white or black list), take from the lane nearest to them
+first, and share their rate over what the machine asks of them. Mining drills are machines with no ingredients: the cycle is the mining time of
+what is under them (averaged by tiles) over the mining speed, the products times the productivity, and what they mine goes on the lane of the
+drop point (the lane next to the drill when it drops from the side, the right one from the end) or straight into a machine or chest. Burner
+machines (furnaces, burner drills) burn fuel as an ingredient (power times the time of a craft, over the energy of the fuel and the machine's
+efficiency: 0.072 coal a plate in a stone furnace) when an inserter brings them something that burns; with none on any belt or in any chest they
+are taken to be fuelled by hand. Fluids are networks: the pipes the game joins are one network, infinity pipes and offshore pumps supply it (at
+their rate, or without limit), machines that make a fluid put it in and machines that take it draw from it, and what nobody takes backs up, so
+producers are held to what is used; something the model does not know in a network (a pumpjack, a boiler) is assumed to supply whatever is asked. A belt that simply ends is a dead end: it takes nothing, the belt fills
 up and what arrives overflows to wherever else there is room. Only a supply tile at the end (a drain, as Wire up places at an output) takes everything.
 
 ## Left out on purpose
 
-Fluids, power (assumed full), circuit conditions, trains, mining, burner fuel (assumed supplied), a side-load onto an underground belt (not
-counted), an inserter at a splitter or supply (not counted), robot travel time and robot counts, belt stacking, inserter quality, buffer and
-storage chests as providers, furnaces that have not smelted yet (no recipe to read), and what a machine's inserters pick among several
-ingredients on a mixed lane (taken as proportional). Most of these that the adapter meets are named in `notes`; not all (a furnace with no recipe, an inserter with no target, loaders and linked belts are skipped silently).
+Power (assumed full: a machine without power counts as running), circuit conditions, trains, robot travel time and robot counts, belt stacking,
+inserter quality, buffer and storage chests as providers, furnaces that have not smelted yet (no recipe to read), pumpjacks and boilers (their
+fluid networks are assumed to supply what is asked), pipe throughput (a long pipe carries less than a short one), fluid mixing and temperatures,
+and what a machine's inserters pick among several ingredients on a mixed lane (taken as proportional). Machine fill times (how long a buffer takes
+to fill) are not modelled: the model gives the state that is reached for ever. Most of these that the adapter meets are named in `notes`; not
+all (a furnace with no recipe, an inserter with no target, loaders and a side-load onto a linked belt are skipped silently).
 
 ## Validation on blueprints
 
