@@ -369,6 +369,30 @@ return function(check)
     end
   end)
 
+  check("a row of inserter-limited assemblers on a dead-end belt: the first ones run at their inserter's rate, the one at the frontier gets the rest", function()
+    local n = 20
+    local g = flow.graph()
+    g:source("s1", { out = "L0", items = { iron = 7.5 } }):source("s2", { out = "R0", items = { copper = 7.5 } })
+    local cur = { L = "L0", R = "R0" }
+    for c = 1, n do
+      g:machine("m" .. c, { inputs = { iron = 1, copper = 1 }, outputs = { gear = 1 }, time = 1, speed = 1 })
+      for _, lane in ipairs({ "L", "R" }) do
+        local nxt = lane .. "t" .. c
+        g:tap("t" .. lane .. c, { from = cur[lane], to = nxt, machine = "m" .. c, rate = 0.86, group = "i" .. c })
+        cur[lane] = nxt
+      end
+      g:source("o" .. c, { out = "O" .. c, items = {} }):drop("d" .. c, { from = "O" .. c, to = "OO" .. c, machine = "m" .. c, rate = 0.86 }):sink("k" .. c, { from = "OO" .. c })
+    end
+    g:sink("kL", { from = cur.L, drain = false }):sink("kR", { from = cur.R, drain = false })
+    local r = flow.solve(g)
+    local sum = 0
+    for c = 1, n do sum = sum + r.machines["m" .. c].crafts end
+    near(sum, 7.5, "the belt's 7.5 iron a second is all used")
+    near(r.machines.m1.crafts, 0.43, "the first machine runs at its inserter's rate")
+    assert(#r.lost == 0, "consistent")
+    for _, note in ipairs(r.notes) do assert(note.kind ~= "unsettled", "settles") end
+  end)
+
   check("a join with a priority serves that lane first", function()
     local g = flow.graph()
     g:source("a", { out = "x", items = { iron = 5 } })
