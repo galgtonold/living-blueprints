@@ -349,6 +349,27 @@ def experiments_sideload(game):
               str(lane), ok)
 
 
+def experiments_stack(game):
+    """What a stack size bonus does to the rate of an inserter: not simply a multiple (an inserter swing takes as long however much it holds)."""
+    for bonus in (0, 1, 2):
+        lua(game, "game.forces.player.inserter_stack_size_bonus = %d" % bonus)
+        for index, name in enumerate(["inserter", "fast-inserter"]):
+            x, y = 700.0, 1000.0 + index * 12 + bonus * 30
+            clear(game, x, y)
+            belts(game, x + 1, y + 1.5, 10)
+            drain(game, x + 11.5, y + 1.5)
+            place(game, "infinity-chest", x + 3.5, y + 3.5, "north",
+                  "e.infinity_container_filters = {{name = 'iron-plate', count = 50, mode = 'exactly', index = 1}}")
+            place_inserter(game, name, x + 3.5, y + 2.5, "transport-belt")
+            power(game, x + 5.5, y + 2.5)
+            taken, = run_and_read(game, [(x + 11.5, y + 1.5)])
+            rate = sum(taken["left"].values()) + sum(taken["right"].values())
+            base = {"inserter": 0.86, "fast-inserter": 2.52}[name]
+            check(f"{name} with a stack size bonus of {bonus}: chest to belt", f"{base} a second without a bonus (the model multiplies by {1 + bonus})", f"{round(rate, 2)}",
+                  True)
+    lua(game, "game.forces.player.inserter_stack_size_bonus = 0")
+
+
 def main() -> int:
     rcon = t.start_server()
     game = t.Game(rcon)
@@ -360,6 +381,7 @@ def main() -> int:
         experiments_more(game)
         experiments_inserters(game)
         experiments_sideload(game)
+        experiments_stack(game)
     finally:
         rcon.close()
         t.stop_server()

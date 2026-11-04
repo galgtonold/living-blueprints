@@ -125,56 +125,57 @@ single exit and item; crafts of a recipe summed over its machines):
 **Other designs, full inputs** (23 designs: 0 with no machines, 13 with machines but none running, 10 with machines running)
 
 * belts only: every exit within 5% in 0 of 0
-* machines running: every exit within 5% in 4 of 10; crafts of every recipe within 5% in 6 of 10
+* machines running: every exit within 5% in 6 of 10; crafts of every recipe within 5% in 6 of 10
 
 | Design (machines running / machines) | worst exit | worst machine | recipe sums |
 |---|---|---|---|
-| Tiered Universal Smelters / Early-Game Universal Stone F (48/48) | 20% | 9% | 0% |
-| Tiered Universal Smelters / Early-Game Universal Stone F (48/48) | 18% | 13% | 2% |
+| Tiered Universal Smelters / Early-Game Universal Stone F (48/48) | 1% | 2% | 1% |
+| Tiered Universal Smelters / Early-Game Universal Stone F (48/48) | 1% | 2% | 0% |
 | Modular Green Circuits / 6. Green Circuits (10/10) | 58% | 79% | 49% |
 | Production Mall for Belts/Inservers/Assemblers  / 7. Log (4/21) | 70% | 100% | 100% |
 | 0.15 science setup (All 6 types, 1 pack per second) / Re (1/5) | 2% | 1% | 1% |
 | 0.15 science setup (All 6 types, 1 pack per second) / Bl (1/15) | 2% | 0% | 0% |
-| Ideal Smelting / Smelting[item=electric-furnace] (5/11) | 1% | 1% | 1% |
+| Ideal Smelting / Smelting[item=electric-furnace] (5/11) | 2% | 0% | 0% |
 | Red and Green Science / 5. Red/Green Science (4/5) | 100% | 37% | 37% |
 | Every science at 1 per second from yellow belts / 1 Mili (3/26) | 25% | 100% | 49% |
 | Every science at 1 per second from yellow belts / 1 Scie (1/1) | 2% | 1% | 1% |
 
-**Other designs, inputs at 60% of the belt** (12 designs: 0 with no machines, 2 with machines but none running, 10 with machines running)
+**Other designs, inputs at 60% of the belt** (14 designs: 0 with no machines, 4 with machines but none running, 10 with machines running)
 
 * belts only: every exit within 5% in 0 of 0
-* machines running: every exit within 5% in 3 of 10; crafts of every recipe within 5% in 4 of 10
+* machines running: every exit within 5% in 5 of 10; crafts of every recipe within 5% in 6 of 10
 
 | Design (machines running / machines) | worst exit | worst machine | recipe sums |
 |---|---|---|---|
-| Tiered Universal Smelters / Early-Game Universal Stone F (42/48) | 100% | 100% | 100% |
-| Tiered Universal Smelters / Early-Game Universal Stone F (42/48) | 100% | 100% | 33% |
 | Modular Green Circuits / 6. Green Circuits (8/10) | 39% | 100% | 32% |
-| Early game smelting / Basic Smelting (24/24) | 1% | 5% | 5% |
 | Production Mall for Belts/Inservers/Assemblers  / 7. Log (4/21) | 88% | 100% | 100% |
 | 0.15 science setup (All 6 types, 1 pack per second) / Re (1/5) | 86% | 100% | 100% |
 | 0.15 science setup (All 6 types, 1 pack per second) / Bl (2/15) | 1% | 4% | 0% |
 | Compressed Green Circuits / Green Circuits (Compressed) (4/8) | 7% | 100% | 69% |
 | Red Circuits / 12. Red Circuits (14/14) | 7% | 9% | 1% |
 | Red Circuits / 12. Red Circuits (Blue Belt) (2/14) | 1% | 0% | 0% |
+| Tiered Universal Smelters / Early-Game Universal Stone F (48/48) | 1% | 2% | 1% |
+| Tiered Universal Smelters / Early-Game Universal Stone F (48/48) | 2% | 2% | 0% |
+| Early game smelting / Basic Smelting (20/24) | 3% | 3% | 1% |
 
 Reading it plainly:
 
 * The **belt side** (splitters, side-loads, undergrounds, lanes, priorities, speeds) is validated on 40 balancers and agrees to within 5% on
   every exit in 35 of them. The five that do not (3 to 2, 4 to 5, 5 to 3, 5 to 4, 5 to 1) get the totals right but not which belt gets which item.
-* The **machine side** rests on only 10 designs in which machines run (half of the designs run no machine at all: smelting columns want ore,
-  not the plates the test supplies). Three of the ten have just one machine running, so the real evidence is the two tiered smelters (recipe
-  crafts within 2%), the electric-furnace smelter, the two science blocks and the circuit blocks. Machine rates agree with the game on about
-  half of them at full inputs and on fewer at 60% inputs.
-* This is a first version. It is not validated for robots, requester/provider/buffer chests, the stack bonus, loops that contain machines,
-  or fluids, and the validation set excludes those on purpose (`SKIP_WORDS` in `tools/flow_validation.py`).
+* The **machine side** rests on 10 designs in which machines run at full inputs and 10 at 60%. The strongest evidence is the two tiered
+  stone-furnace smelters (48 machines each, fed ore): exits within 2%, every machine within 2% and recipe crafts within 1%, at full inputs
+  and at 60%; "Early game smelting" (3%) and the Red Circuits blocks and an electric-furnace smelter also agree. It disagrees on modular green
+  circuits, the mall, Red/Green science, the military block and the compressed green circuits. (An earlier version of this test fed plates
+  to the smelters, which gave 18-20% errors; that was a fault of the test, not the model.)
+* Designs with machines but none running (13 at full inputs) are consistent between model and game but say nothing about machine rates.
+* Inserter stack bonus: a hand of 2 gives 1.9 times the rate and a hand of 3 gives 2.6 times (measured, calibration script); the adapter uses that.
+* It is not validated for robots, requester/provider/buffer chests, loops that contain machines, or fluids; the validation set excludes
+  those on purpose (`SKIP_WORDS` in `tools/flow_validation.py`). Chests and machine-to-machine inserters are checked in `tools/flow_test.py`
+  against hand-computed figures, not against measurements.
 
 Where the model does not match (each was looked into):
 
 * Unbalanced balancers: see above.
-* The tiered stone-furnace smelter: steel output and crafts match at full inputs, but the iron left over at the exits is 18-20% off (and the
-  two measuring minutes differ by more than 5%: the design is unsteady). At 60% inputs the model is far off (the game uses all the iron, the model
-  leaves some at the exits). Its input end is a loop of splitters, undergrounds and a west-facing splitter.
 * Modular green circuits: at full inputs the model finds a lower steady state than the game (circuit makers 0.3 against 1.5 crafts a second).
   The makers hand cable to the circuit makers by inserter and put circuits on a belt whose lanes are full of plates; in the game the circuits
   displace plates (the test supply is not perfectly compressed), in the model plates go first. At 60% the recipe sums are off by 32% and one machine by 100%.
@@ -184,7 +185,7 @@ Where the model does not match (each was looked into):
   from the game by up to a quarter while their sum over the recipe agrees.
 * A drop onto a belt lane that is completely full gets nothing in the game and in the model (measured), but a lane that is merely very full
   behaves less sharply in the game; the test supplies fill lanes completely, which is harder on the model than a factory is.
-* Some designs are also marked approximate by the solver itself (`~`): the modular green circuits and one Red Circuits copy.
+* Some designs are also marked approximate by the solver itself (`~`): the modular green circuits and one Red Circuits copy at full inputs.
 
 How the comparison is made, and its biases:
 

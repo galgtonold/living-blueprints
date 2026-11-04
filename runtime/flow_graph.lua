@@ -383,7 +383,10 @@ function flow_graph.build(surface, area)
       local big = inserter.name == "bulk-inserter" or inserter.name == "stack-inserter"
       local bonus = (override and override > 0) and override
         or (1 + ((big and inserter.force.bulk_inserter_capacity_bonus or inserter.force.inserter_stack_size_bonus) or 0))
-      local rate = (INSERTER_RATE[inserter.name] or 0.86) * math.max(1, bonus)
+      -- (measured: a hand of 2 gives 1.9 times the rate, a hand of 3 gives 2.6 times, a swing takes as long however much it holds)
+      local hand = math.max(1, bonus)
+      local factor = hand <= 1 and 1 or hand == 2 and 1.92 or 2.6 + 0.6 * (hand - 3)
+      local rate = (INSERTER_RATE[inserter.name] or 0.86) * factor
       local group = "i" .. inserter.unit_number
       local from_store, to_store = stores[pickup.unit_number], stores[drop.unit_number]
       if is_belt_like(pickup) and to_store then
