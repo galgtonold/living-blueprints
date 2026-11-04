@@ -166,7 +166,8 @@ def summarise(result):
 def main() -> int:
     argv = sys.argv[1:]
     limit = int(argv[argv.index("--limit") + 1]) if "--limit" in argv else 12
-    only = argv[argv.index("--only") + 1:] if "--only" in argv else []
+    only = [a for a in (argv[argv.index("--only") + 1:] if "--only" in argv else []) if not a.startswith("--")]
+    match = argv[argv.index("--match") + 1] if "--match" in argv else None
     index = json.loads((SOURCE / "index.json").read_text())
     rcon = t.start_server()
     game = t.Game(rcon)
@@ -191,6 +192,8 @@ def main() -> int:
                 if not usable(entry):
                     continue
                 label = f"{meta['title']} / {entry.get('label') or entry['index']}"
+                if match and match not in label:
+                    continue
                 try:
                     result = validate(game, text, entry["index"], label, slot)
                 except Exception as error:

@@ -39,6 +39,10 @@ end
 
 -- The items a second one lane of a belt of this kind carries.
 local function lane_capacity(entity)
+  if entity.name == SUPPLY then
+    -- A supply puts on and takes off whatever is asked of it, as fast as the belt next to it moves.
+    return 1e6
+  end
   local ok, speed = pcall(function()
     return entity.prototype.belt_speed
   end)
@@ -465,7 +469,7 @@ function flow_graph.build(surface, area)
             graph:source(new_id("empty"), { out = out, items = {} })
           else
             graph:sink(new_id("blocked"), { from = here, drain = false })
-            local each = (rate > 0 and rate or segment.capacity) / #chosen
+            local each = (rate > 0 and rate or 1e4) / #chosen
             local items = {}
             for _, item in ipairs(chosen) do
               items[item.name] = each
