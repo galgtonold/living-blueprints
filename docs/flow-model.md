@@ -19,9 +19,21 @@ A graph is built from lanes (called edges; one lane of a belt, with a capacity i
 
 ## How it is solved
 
-Every machine starts at full speed. A backward pass finds what each lane could take (a dead end takes nothing, a tap takes what its machine wants), a forward pass finds what
-flows given that, and each machine is lowered to what it actually got and could place. Repeated until nothing changes: the highest steady state the factory can keep up.
-A loop of lanes is cut open at one lane and solved by repeating until what comes round equals what went in (`result.notes` says `unsettled` when it does not).
+Each round has two halves. A *backward* pass finds, for every lane, what the nodes after it could take: a limit per item and a limit on the
+lane's total (a dead end takes nothing, a tap takes what its machine still wants, a splitter output that is full gives its share to the other).
+Where several things draw on one limit (the taps that feed one machine, the two sides of a join, the side of a merge) each gets what the
+others left, as the last round found it; the taps of one machine share what it wants fairly (water-filling over what could reach each of them),
+and the taps of one inserter share its rate in the proportions of the recipe. A *forward* pass then finds what flows, given those limits.
+
+Machines are moved by an *offer and probe* iteration: each round every machine is first offered exactly what it does (a machine that does
+not get or place that goes down to what it does), and those that were fully served are offered a quarter more to find out whether more is there
+(machines that turn out not to be able to rise are taken out of the offer and it is tried again, so they do not hand on more than they will make).
+Crafts move half way to the result, so machines that compete for the same belt settle. The crafts go up as well as down. At the end the lanes
+are worked out at the crafts themselves and every machine's balance (what it took and put out against its crafts) is checked.
+
+A loop of lanes is cut open at one lane and started from what it would carry if nothing held it back; it settles by repetition
+(`result.notes` says `unsettled` when it does not). `result.lost` lists where items went in and did not come out, where a dead end received
+flow, and machines whose balance does not hold: a sign that the answer is only roughly right (the editor then shows the figure with a `~`).
 
 ## What it reports
 
@@ -45,7 +57,7 @@ away), runs it for 15 seconds after a 15 second warm-up, and reads the drains. A
 | A yellow belt lane carries 7.5 items a second | 7.51 and 7.57 |
 | An inserter on the south side drops on the far lane (left lane of an east-going belt) | left only (0.8 a second for a burner inserter from a chest) |
 
-A second round (all 14 further rules held):
+A second round (all further rules held, 26 of 26 in the script):
 
 | Rule | Measured |
 |---|---|
@@ -57,36 +69,65 @@ A second round (all 14 further rules held):
 | Inserter, chest to belt / belt to chest | 0.86 / 0.87 a second |
 | Long-handed inserter | 1.26 / 1.20 |
 | Fast inserter | 2.52 / 2.53 |
+| A side-loading belt with both lanes full: only its upstream-side lane gets on (the lane further against the direction of the belt it loads onto); the other gets what is left | iron 7.51 alone; iron 3 + copper 4.5 |
+| An underground exit into a turned belt, and a splitter output into a lone turned belt, keep the lanes (a curve) | 3.01 / 3.99; 1.5 left |
 
 The adapter's inserter rates are these measured figures (a stack bonus multiplies them). A loop takes several rounds of itself to fill, so it only agrees with the model after a while:
 a loop of a splitter and a side-load carrying 4 a second settled at 2 and 2 on the two lanes after about 90 game seconds.
 
 (A game with nobody in it is paused, so the check lets a player join as the other tests do.)
 
-## Left out on purpose, for now
-
-Mixed lanes (a lane carries one item; the two lanes of a belt can differ), how long a loop takes to fill, inserter timing beyond a fixed rate, power (assumed full), circuit logic, trains, robot travel time and robot counts (robots are taken as instant and unlimited, in one network), mining and fluids.
-
 ## The adapter
 
 `runtime/flow_graph.lua` reads an area of a surface into the graph (`flow_graph.build`) and gives the answer back by tile (`flow_graph.solve`:
-`tiles["x,y"] = {left, right}` with `flow` and `up_to`, the `ends` of belts that nothing reads, the `machines` with crafts and what holds them
-back, and `notes` for what was not counted). Belts, curves, side-loads (both lanes of the side belt land on the near lane), undergrounds,
-splitters (priority, filter, two inputs), the mod's supplies and drains, inserters between belt and machine (a fixed rate by kind, stack
-bonus included, both lanes of a belt sharing it; a drop goes on the far lane) and machines (speed and productivity as the game reports
-them, so modules and beacons count) are understood. `tools/flow_test.py` builds layouts and checks the answers; the rates of real inserters are
-still an estimate.
+`tiles["x,y"] = {left, right}` with `flow` and `up_to`, the `ends` of belts that nothing reads, the `open_ends` (ends that take everything), the
+`machines` with crafts and what holds them back, `lost`, `approximate` and `notes` for what was not counted). It understands belts, curves,
+side-loads (both lanes of the side belt land on the near lane, the upstream-side lane first), undergrounds (paired geometrically: the game
+does not say which exit an entrance has), splitters (priority, filter, two inputs), the mod's supplies and drains, inserters between belts,
+machines and chests (a rate by kind, stack bonus included, both lanes of a belt sharing it; a drop goes on the far lane), machines (speed and
+productivity as the game reports them, so modules and beacons count), chests (one pass-through "machine" per item that can reach it; an
+infinity chest with a filter a source or a drain; a chest nothing takes from a drain), requester chests fed from provider chests by robots
+(counted as instant and unlimited, in one network), and two stores joined by an inserter over a lane of their own. An open belt end takes
+everything (it hands its items on to the rest of the factory) unless something stands in its way.
 
-## Next
+## Left out on purpose
 
-Loops are solved by cutting each one open at a lane and repeating until what comes back equals what was put in. Chests are one pass-through
-"machine" per item, an infinity chest with a filter a source or a drain, a requester chest takes from the provider chests at once, and
-two stores joined by an inserter (machine to machine, chest to machine ...) go over a lane of their own that has room for just that.
+Fluids, power (assumed full), circuit conditions, trains, mining, burner fuel (assumed supplied), a side-load onto an underground belt (not
+counted), an inserter at a splitter or supply (not counted), robot travel time and robot counts, belt stacking, inserter quality, buffer and
+storage chests as providers, furnaces that have not smelted yet (no recipe to read), and what a machine's inserters pick among several
+ingredients on a mixed lane (taken as proportional). Each of these that the adapter meets is named in `notes`.
 
 ## Validation on blueprints
 
-`python tools/flow_fetch_blueprints.py` collects blueprint strings from factorioprints.com into `.itest/flow_blueprints`, and
-`python tools/flow_validation.py` builds each one in a test game, puts a supply on every belt input and a drain on every exit, runs it for a
-minute of game time, and holds the model's figures (what arrives at each exit, crafts of each machine) against what was measured.
-`python tools/flow_inspect.py KEY INDEX` prints the model's flow per tile of one blueprint, to see where a figure goes wrong.
+`python tools/flow_fetch_blueprints.py` collects blueprint strings from factorioprints.com into `.itest/flow_blueprints` (not committed),
+`python tools/flow_validation.py [--load F] [--only KEY ...] [--match TEXT]` builds each one in a test game, enables the recipes, powers every
+electric network, fuels burner machines, puts a supply on every belt input (as full as the belt takes, or `--load F` of its lane capacity)
+and a drain on every open end of the model, brings machines that the model says cannot get rid of their products to that state, runs for a
+minute of game time to settle, measures two consecutive minutes (the difference between them is printed as `drift`) and holds the model's
+figures against them: what arrives at every exit, item by item, and the crafts of every machine (as crafts that went somewhere, so that
+products piling up in a machine do not count). `python tools/flow_trace.py KEY LABEL` counts the items on every lane of every belt tile and
+prints a map of where the model and the game differ, which is how the larger differences below were tracked down.
 
+Results (worst relative error over any single exit and item, over any single machine, and over the crafts of a recipe summed):
+
+| Set | Designs | every exit within 5% | within 15% | recipe crafts within 5% |
+|---|---|---|---|---|
+| Belt balancers (factorioprints "Complete Belt Series", full inputs) | 40 | 35 | 35 | 40 of 40 (no machines) |
+| Smelters, circuit blocks, science blocks, malls (full inputs) | 31 | 25 | 26 | 27 |
+| the same with inputs at 60% of the belt | 31 | 20 | 23 | 23 |
+
+Where the model does not match yet (each was looked into; except 5 to 3 the solver reports no inconsistency, the answers are consistent but different):
+
+* Unbalanced balancers (3 to 2, 4 to 5, 5 to 3, 5 to 4, 5 to 1): which output belt gets which item differs, with the totals right. The game
+  keeps the side-loaded lanes apart in ways the lane model does not follow in these layouts.
+* The tiered stone-furnace smelter (two copies): crafts and steel output match to 2%, but the iron left over at the exits is 18% off at full
+  inputs, and at 60% the model leaves iron at the exits where the game uses it all. The input end of this design is a loop of splitters,
+  undergrounds and a west-facing splitter; its row-by-row flows agree with the game on 91% of the tile lanes, the rest being at the far ends of the rows.
+* Production mall (chests, one gear assembler feeding a belt assembler): the model has the gear assemblers output-blocked where the game runs one.
+* Red/Green science (exit 54%), the military science block, and the compressed green circuits at 60% load: not yet understood.
+* Inserters pick among belt lanes and machines by timing: the model shares evenly, so the individual machines of a symmetric block differ
+  from the game by up to a quarter while their sum over the recipe agrees (modular green circuits: 0% on the sums, 26% on the worst machine).
+* A drop onto a belt lane that is completely full gets nothing in the game and in the model (measured), but a lane that is merely very full
+  behaves less sharply in the game; the test supplies fill lanes completely, which is harder on the model than a factory is.
+
+Every one of these numbers can be regenerated with `python tools/flow_report.py FILE` from the output of `flow_validation.py`.
