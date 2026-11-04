@@ -95,7 +95,9 @@ local function node_edges(node)
   return { spec.from }, { spec.to }
 end
 
--- The nodes in the order the items meet them; refuses a loop.
+-- The nodes in the order the items meet them. A loop is cut open at one lane per turn (a "feedback" lane): the order is as if that lane were
+-- read before it is written, and the solver repeats until what it gets back equals what it put in. Returns the order and the set of
+-- feedback lanes.
 local function ordered(graph)
   local writer, readers = {}, {}
   for _, id in ipairs(graph.order) do
@@ -115,7 +117,7 @@ local function ordered(graph)
       graph.edges[edge] = graph.edges[edge] or { id = edge, capacity = graph.default_capacity }
     end
   end
-  local waiting, result, queue = {}, {}, {}
+  local waiting, result, queue, done, feedback = {}, {}, {}, {}, {}
   for _, id in ipairs(graph.order) do
     local ins = node_edges(graph.nodes[id])
     local count = 0
@@ -129,24 +131,39 @@ local function ordered(graph)
       queue[#queue + 1] = id
     end
   end
-  while #queue > 0 do
+  local cursor = 1
+  while #result < #graph.order do
+    if #queue == 0 then
+      -- Only loops are left: open the first node that is still waiting, at the lanes it is waiting for.
+      while done[graph.order[cursor]] or waiting[graph.order[cursor]] == 0 do
+        cursor = cursor + 1
+      end
+      local cut = graph.order[cursor]
+      for _, edge in ipairs((node_edges(graph.nodes[cut]))) do
+        if writer[edge] and not done[writer[edge]] then
+          feedback[edge] = true
+        end
+      end
+      waiting[cut] = 0
+      queue[#queue + 1] = cut
+    end
     local id = table.remove(queue, 1)
+    done[id] = true
     result[#result + 1] = id
     local _, outs = node_edges(graph.nodes[id])
     for _, edge in ipairs(outs) do
       local next_id = readers[edge]
       if next_id then
-        waiting[next_id] = waiting[next_id] - 1
-        if waiting[next_id] == 0 then
-          queue[#queue + 1] = next_id
+        if not done[next_id] and not feedback[edge] then
+          waiting[next_id] = waiting[next_id] - 1
+          if waiting[next_id] == 0 then
+            queue[#queue + 1] = next_id
+          end
         end
       end
     end
   end
-  if #result < #graph.order then
-    error("the lanes form a loop, which this model cannot solve yet")
-  end
-  return result
+  return result, feedback
 end
 
 -- Vectors: item -> rate.
@@ -220,8 +237,12 @@ local function tap_wants(machine, crafts, rate)
 end
 
 -- Backward: for every lane, the most of each item the nodes after it could take away or hold (a limit only where there is one).
-local function accepts(graph, order, crafts)
+local function accepts(graph, order, crafts, feedback, before)
   local accept = {}
+  for edge in pairs(feedback) do
+    -- (a lane that is read before it is written: what the last round found)
+    accept[edge] = before and before.accept and before.accept[edge] or nil
+  end
   local function limits_of(edge)
     accept[edge] = accept[edge] or {}
     return accept[edge]
@@ -283,10 +304,16 @@ local function accepts(graph, order, crafts)
       end
     elseif node.kind == "merge" then
       local out = limits_of(spec.to)
+      -- The side lane only gets the room the main lane leaves (as the last round found it).
+      local main_flow = before and before.lanes and before.lanes[spec.main]
+      local room = main_flow and math.max(0, graph.edges[spec.to].capacity - total(main_flow)) or INF
       for _, edge in ipairs({ spec.main, spec.side }) do
         local into = limits_of(edge)
         for item in pairs(items) do
           into[item] = unlimited(out, item)
+          if edge == spec.side then
+            into[item] = math.min(into[item], room)
+          end
         end
       end
     end
@@ -337,8 +364,11 @@ local function split_fractions(vector, limits, capacities, spec, potential)
 end
 
 -- Forward: what flows on every lane, for these machine rates. `potential` leaves out the limits other branches put on a splitter's output.
-local function forward(graph, order, crafts, accept, potential)
+local function forward(graph, order, crafts, accept, potential, feedback, before)
   local lanes = {}
+  for edge in pairs(feedback) do
+    lanes[edge] = before and before[edge] or {}
+  end
   local taken, placed, notes = {}, {}, {}
   local remaining, pool, budget = {}, {}, {}
   for id, machine in pairs(graph.machines) do
@@ -479,18 +509,25 @@ end
 -- Solves the graph. Returns { lanes = { id = { flow, total, up_to, up_to_total, capacity } }, machines = { id = { crafts, max, limited_by } },
 -- notes = {...}, iterations = n }.
 function flow.solve(graph)
-  local order = ordered(graph)
+  local order, feedback = ordered(graph)
   local crafts, why = {}, {}
   for id, machine in pairs(graph.machines) do
     crafts[id], why[id] = machine.max, "speed"
   end
   local lanes, taken, placed, notes, accept
   local iterations = 0
+  local last = nil
+  local change
   repeat
     iterations = iterations + 1
-    accept = accepts(graph, order, crafts)
-    lanes, taken, placed, notes = forward(graph, order, crafts, accept, false)
-    local change = 0
+    accept = accepts(graph, order, crafts, feedback, last)
+    lanes, taken, placed, notes = forward(graph, order, crafts, accept, false, feedback, last and last.lanes)
+    change = 0
+    -- What the lanes did since the last round (loops and side-loads settle over several rounds).
+    for id, vector in pairs(lanes) do
+      change = math.max(change, math.abs(total(vector) - total(last and last.lanes[id] or {})))
+    end
+    last = { lanes = lanes, accept = accept }
     for id, machine in pairs(graph.machines) do
       local before = crafts[id]
       local rate, reason = machine_limit(machine, before, taken[id] or {}, placed[id] or {})
@@ -500,8 +537,24 @@ function flow.solve(graph)
         why[id] = reason
       end
     end
-  until change < EPSILON or iterations > 200
-  local up_to = forward(graph, order, crafts, accept, true)
+  until change < 1e-7 or iterations > 400
+  if change >= 1e-7 then
+    notes[#notes + 1] = { kind = "unsettled" }
+  end
+  local up_to = forward(graph, order, crafts, accept, true, feedback, nil)
+  if next(feedback) then
+    for _ = 1, 100 do
+      local again = forward(graph, order, crafts, accept, true, feedback, up_to)
+      local shift = 0
+      for id, vector in pairs(again) do
+        shift = math.max(shift, math.abs(total(vector) - total(up_to[id] or {})))
+      end
+      up_to = again
+      if shift < 1e-7 then
+        break
+      end
+    end
+  end
   local result = { lanes = {}, machines = {}, notes = notes, iterations = iterations }
   for id, edge in pairs(graph.edges) do
     local arriving = lanes[id] or {}

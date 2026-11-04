@@ -16,6 +16,10 @@ local BELT_TYPES = { ["transport-belt"] = true, ["underground-belt"] = true, spl
 local INSERTER_RATE = { inserter = 0.83, ["long-handed-inserter"] = 1.15, ["fast-inserter"] = 2.31, ["bulk-inserter"] = 2.31,
   ["burner-inserter"] = 0.6, ["stack-inserter"] = 2.31 }
 
+-- Things that stand on a tile without stopping a belt from going on.
+local NOT_BLOCKING = { resource = true, corpse = true, character = true, ["entity-ghost"] = true, ["item-entity"] = true,
+  ["transport-belt"] = true, ["underground-belt"] = true, splitter = true, ["tile-ghost"] = true, ["highlight-box"] = true }
+
 -- Unit vectors by direction (north, east, south, west) in the 16 directions of Factorio 2.x.
 local VECTORS = { [0] = { 0, -1 }, [4] = { 1, 0 }, [8] = { 0, 1 }, [12] = { -1, 0 } }
 
@@ -341,8 +345,17 @@ function flow_graph.build(surface, area)
     -- A supply that puts something on every lane is a start, not an end.
     if not read[segment.id] and (segment.entity.name ~= SUPPLY or segment.shown) then
       ends[#ends + 1] = segment
+      -- An open end hands its items on (to the rest of the factory) and so takes everything; one that runs into a wall, a chest or a
+      -- machine is blocked.
+      local forward = vector(segment.direction)
+      local blocked = false
+      for _, ahead in pairs(surface.find_entities_filtered({ position = { segment.x + forward[1], segment.y + forward[2] }, radius = 0.3 })) do
+        if not NOT_BLOCKING[ahead.type] then
+          blocked = true
+        end
+      end
       for lane = 1, 2 do
-        graph:sink(new_id("end"), { from = out_edge(segment, lane), drain = false })
+        graph:sink(new_id("end"), { from = out_edge(segment, lane), drain = not blocked })
       end
     end
   end

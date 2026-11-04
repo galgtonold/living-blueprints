@@ -58,7 +58,7 @@ function lab.refresh_flow(player)
     local tile = result.tiles[tip.key]
     if tile then
       local arriving, up_to = line_of(tile.left.flow, tile.right.flow), line_of(tile.left.up_to, tile.right.up_to)
-      if up_to ~= "" then
+      if arriving ~= "" or up_to ~= "" then
         local forward = ({ [0] = { 0, -1 }, [4] = { 1, 0 }, [8] = { 0, 1 }, [12] = { -1, 0 } })[tip.direction % 16] or { 0, 0 }
         labels[#labels + 1] = { x = tip.x + forward[1] * 1.6, y = tip.y + forward[2] * 1.6, arriving = arriving, up_to = up_to }
       end
@@ -81,14 +81,17 @@ function lab.refresh_flow(player)
   open.flow_marks = {}
   for _, label in ipairs(labels) do
     local dead = label.arriving == ""
+    local same = label.up_to == label.arriving
     open.flow_marks[#open.flow_marks + 1] = rendering.draw_text({
       text = dead and { "lb.flow-dead-end" } or label.arriving, surface = surface, target = { x = label.x, y = label.y - 0.35 },
-      color = dead and DEAD_END or ARRIVING, scale = 0.9, alignment = "center", players = { player },
+      color = dead and DEAD_END or ARRIVING, scale = 0.9, alignment = "center", players = { player }, use_rich_text = true,
     })
-    open.flow_marks[#open.flow_marks + 1] = rendering.draw_text({
-      text = { "lb.flow-up-to", label.up_to }, surface = surface, target = { x = label.x, y = label.y + 0.2 },
-      color = UP_TO, scale = 0.75, alignment = "center", players = { player },
-    })
+    if not same and label.up_to ~= "" then
+      open.flow_marks[#open.flow_marks + 1] = rendering.draw_text({
+        text = { "lb.flow-up-to", label.up_to }, surface = surface, target = { x = label.x, y = label.y + 0.2 },
+        color = UP_TO, scale = 0.75, alignment = "center", players = { player }, use_rich_text = true,
+      })
+    end
   end
 end
 
