@@ -54,7 +54,9 @@ function lab.refresh_flow(player)
     return
   end
   open.flow_count, open.flow_last = count, game.tick
-  local ok, result = pcall(flow_graph.solve, surface, { { area.left_top.x, area.left_top.y }, { area.right_bottom.x, area.right_bottom.y } })
+  -- (a budget, so that a large or awkward design cannot hold the game up: it is then shown as roughly right)
+  local ok, result = pcall(flow_graph.solve, surface, { { area.left_top.x, area.left_top.y }, { area.right_bottom.x, area.right_bottom.y } },
+    { rounds = 300, max_nodes = 6000 })
   if not ok or result.error then
     log("linked-blueprints: flow failed: " .. tostring(ok and result.error or result))
     result = { tiles = {}, ends = {} }

@@ -19,7 +19,7 @@ import player_test as pt  # noqa: E402
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 SOURCE = ROOT / ".itest" / "flow_blueprints"
 REPORT = ROOT / ".itest" / "flow_validation.txt"
-WARM, MEASURE = 5400, 3600
+WARM, MEASURE = 5400, 5400
 LOAD = 0.0  # 0: inputs as full as the belt takes them; otherwise this share of the belt's lane capacity on each lane
 SKIP_WORDS = ["pipe", "pump", "tank", "rail", "train", "locomotive", "wagon", "roboport", "arithmetic", "decider", "selector", "radar", "oil",
               "refinery", "chemical", "boiler", "steam", "offshore", "centrifuge", "reactor", "rocket", "mining-drill", "power-switch",
@@ -73,9 +73,16 @@ def validate(game, text, index, label, slot):
             near = game.run("local r = {} for _, e in pairs(game.surfaces.nauvis.find_entities_filtered{position = {%s, %s}, radius = 1.2}) do "
                             "r[#r + 1] = e.name .. '@' .. e.position.x .. ',' .. e.position.y end rcon.print(table.concat(r, ' '))" % args[:2])
             failed.append([args[0], args[1], near[:200]])
+    wanted = game.call("fv_needs", *box, inputs) if inputs else []
     for number, spot in enumerate(inputs):
-        left = [pool[(2 * number) % len(pool)]]
-        right = [pool[(2 * number + 1) % len(pool)]] if len(pool) > 1 else []
+        # what the machines downstream of this input take (of what no machine in the design makes), at most one item to a lane
+        needs = [item for item in (wanted[number] if number < len(wanted) and isinstance(wanted[number], list) else []) if item in externals]
+        if needs:
+            left = [needs[0]]
+            right = [needs[1]] if len(needs) > 1 else []
+        else:
+            left = [pool[(2 * number) % len(pool)]]
+            right = [pool[(2 * number + 1) % len(pool)]] if len(pool) > 1 else []
         rate = round(LOAD * spot.get("capacity", 7.5), 3) if LOAD else 0
         put(spot["x"], spot["y"], DIRECTIONS[spot["direction"]], left, right, rate, rate)
     for spot in outputs:
@@ -176,6 +183,10 @@ def summarise(result):
         return f"{result['label'][:60]:60s} skipped: {result['skipped'][:150]}"
     exit_worst, exit_where, machine_worst, machine_where, recipe_worst = errors(result)
     approx = " ~" if result.get("approximate") else ""
+    ran = sum(1 for m in result["machines"] if m["measured"] > 0.05)
+    approx += f"  [{ran}/{len(result['machines'])} machines running]" + ("  IDLE" if result["machines"] and not ran else "")
+    if result.get("drift", 0) > 0.05 * max(1.0, sum(sum(d["measured"].values()) for d in result["drains"])):
+        approx += "  UNSTEADY"
     return (f"{result['label'][:56]:56s} load {result['load'] or 'full':>5}  worst exit {exit_worst * 100:3.0f}% ({exit_where[:24]})  "
             f"worst machine {machine_worst * 100:3.0f}% ({machine_where[:22]})  recipes {recipe_worst * 100:3.0f}%  drift {result['drift']}{approx}")
 
@@ -226,7 +237,7 @@ def main() -> int:
                 line = summarise(result)
                 print(line, flush=True)
                 lines.append(line)
-                lines.append("    " + json.dumps(result)[:9000])
+                lines.append("    " + json.dumps(result))
     finally:
         rcon.close()
         t.stop_server()

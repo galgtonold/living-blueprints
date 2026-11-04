@@ -362,7 +362,7 @@ function flow_graph.build(surface, area)
       local makes = filter and (filter.mode == "exactly" or filter.mode == "at-least") and (filter.count or 0) > 0
       local voids = filter and (filter.mode == "at-most" or (filter.mode == "exactly" and (filter.count or 0) == 0))
       voids = voids or (not has_exit[chest.unit_number] and chest.type ~= "logistic-container")
-      graph:machine(id, { inputs = (not makes) and { [item] = 1 } or {}, outputs = (not voids) and { [item] = 1 } or {}, time = 1e-6 })
+      graph:machine(id, { inputs = (not makes) and { [item] = 1 } or {}, outputs = (not voids) and { [item] = 1 } or {}, time = 1e-3 })
       entries[#entries + 1] = { id = id, takes = (not makes) and { item } or {}, gives = (not voids) and { item } or {} }
     end
     stores[chest.unit_number] = entries
@@ -634,7 +634,48 @@ function flow_graph.build(surface, area)
       end
     end
   end
-  return { graph = graph, list = list, ends = ends, open_ends = open_ends, machines = machine_of, notes = notes, out_edge = out_edge }
+  return { graph = graph, list = list, by_tile = by_tile, ends = ends, open_ends = open_ends, machines = machine_of, notes = notes, out_edge = out_edge }
+end
+
+-- For test tools: the ingredients that machines further along take from the belts that start at each of some spots (the tile a belt there
+-- would start on is the one in front of the spot), so a test can put the right items on each input. Returns a list of lists of item names.
+function flow_graph.needs(surface, area, spots)
+  local built = flow_graph.build(surface, area)
+  local following = {}
+  for _, segment in ipairs(built.list) do
+    local before = {}
+    for _, feeder in ipairs(segment.feeders) do before[#before + 1] = feeder end
+    for _, side in ipairs(segment.sides) do before[#before + 1] = side.segment end
+    for _, feeder in ipairs(before) do
+      following[feeder.id] = following[feeder.id] or {}
+      following[feeder.id][#following[feeder.id] + 1] = segment
+    end
+  end
+  local result = {}
+  for index, spot in ipairs(spots) do
+    local forward = vector(spot.direction)
+    local start = built.by_tile[tile_key(spot.x + forward[1], spot.y + forward[2])]
+    local found, seen, queue = {}, {}, { start }
+    while #queue > 0 do
+      local segment = table.remove(queue)
+      if segment and not seen[segment.id] then
+        seen[segment.id] = true
+        for _, tap in ipairs(segment.taps) do
+          for item in pairs(built.graph.machines[tap.machine].inputs) do
+            found[item] = true
+          end
+        end
+        for _, next_segment in ipairs(following[segment.id] or {}) do
+          queue[#queue + 1] = next_segment
+        end
+      end
+    end
+    local names = {}
+    for item in pairs(found) do names[#names + 1] = item end
+    table.sort(names)
+    result[index] = names
+  end
+  return result
 end
 
 local function rounded(vector_of_items)
@@ -650,9 +691,16 @@ end
 -- Solves the area and reads the answer back: for every belt tile what arrives on each lane (`flow`) and what could at most (`up_to`),
 -- for every machine its crafts and what holds it back, and the notes of what was not counted.
 -- Returns { tiles = { ["x,y"] = { left = { flow, up_to }, right = ... } }, ends = { { key, x, y, direction }... }, machines = {...}, notes = {...} } or { error = text }.
-function flow_graph.solve(surface, area)
+function flow_graph.solve(surface, area, options)
   local built = flow_graph.build(surface, area)
-  local ok, solution = pcall(flow.solve, built.graph)
+  local nodes = 0
+  for _ in pairs(built.graph.nodes) do
+    nodes = nodes + 1
+  end
+  if options and options.max_nodes and nodes > options.max_nodes then
+    return { tiles = {}, ends = {}, machines = {}, notes = { "too large to work out here (" .. nodes .. " parts)" }, lost = {}, approximate = true, open_ends = {} }
+  end
+  local ok, solution = pcall(flow.solve, built.graph, options)
   if not ok then
     return { error = tostring(solution), notes = built.notes }
   end

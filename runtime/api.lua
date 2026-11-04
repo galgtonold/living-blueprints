@@ -1473,6 +1473,10 @@ function api.fv_build(text, index, x, y)
   return json(built)
 end
 
+function api.fv_needs(x1, y1, x2, y2, spots)
+  return json(flow_graph.needs(game.surfaces.nauvis, { { x1, y1 }, { x2, y2 } }, spots))
+end
+
 function api.fv_prefill(spots)
   return json({ filled = flow_validation.prefill(nil, spots) })
 end
