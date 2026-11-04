@@ -48,6 +48,12 @@ function lab.refresh_flow(player)
   if not (open and surface) or game.tick < (open.flow_wait or 0) then
     return
   end
+  -- Worked out again at once when something was built or removed, and otherwise only now and then (a rotated belt or a changed recipe).
+  local count = surface.count_entities_filtered({ area = { { area.left_top.x, area.left_top.y }, { area.right_bottom.x, area.right_bottom.y } } })
+  if count == open.flow_count and game.tick < (open.flow_last or 0) + 300 then
+    return
+  end
+  open.flow_count, open.flow_last = count, game.tick
   local ok, result = pcall(flow_graph.solve, surface, { { area.left_top.x, area.left_top.y }, { area.right_bottom.x, area.right_bottom.y } })
   if not ok or result.error then
     log("linked-blueprints: flow failed: " .. tostring(ok and result.error or result))
