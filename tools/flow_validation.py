@@ -20,7 +20,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 SOURCE = ROOT / ".itest" / "flow_blueprints"
 REPORT = ROOT / ".itest" / "flow_validation.txt"
 WARM, MEASURE = 5400, 5400
-SPEED = 8
+SPEED = 1000  # (the most the game allows; this machine does about 1800 ticks a second on these designs, 30 times real time)
 QUICK = False
 # The quick set: balancers, a smelter column, circuit blocks, science blocks, a loop-heavy input end.
 QUICK_SET = ["-KjZ17-ZfirKJBYRQT9X", "-KoqgcmWqjJGLf6csjL4", "-Km3O-6daMY2OZru9ipg", "-Kj8bHstSx0LnWi6rqhU", "-KjZIX7kOZQkjNigDi9o",
@@ -211,7 +211,7 @@ def main() -> int:
     QUICK = "--quick" in argv
     if QUICK:
         # About ten minutes: a handful of designs that cover the rules, a shorter settle, one window, faster.
-        WARM, MEASURE, SPEED = 3000, 2400, 16
+        WARM, MEASURE = 3000, 2400
         if not only:
             only = list(QUICK_SET)
         limit = min(limit, 12)

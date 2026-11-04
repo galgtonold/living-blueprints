@@ -708,8 +708,7 @@ function flow_graph.dump(surface, area)
     lines[#lines + 1] = string.format("g:%s(%q, %s)", node.kind, id, literal(node.spec))
   end
   lines[#lines + 1] = "return g"
-  return table.concat(lines, "
-")
+  return table.concat(lines, "\n")
 end
 
 local function rounded(vector_of_items)
