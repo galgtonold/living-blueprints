@@ -94,6 +94,7 @@ function flow_graph.build(surface, area)
 
   -- Every belt-like piece, by the tile it fills: a segment is one tile of belt, or one half of a splitter.
   local segments, by_tile, list, machine_entities, inserters, splitters, chests = {}, {}, {}, {}, {}, {}, {}
+  local drill_entities = {}
   local function add_segment(entity, half, x, y)
     local segment = { entity = entity, half = half, x = x, y = y, direction = entity.direction, capacity = lane_capacity(entity),
       id = entity.unit_number .. "_" .. half, feeders = {}, perpendicular = {}, sides = {}, drops = {}, taps = {} }
@@ -115,6 +116,8 @@ function flow_graph.build(surface, area)
       add_segment(entity, 1, entity.position.x, entity.position.y)
     elseif CRAFTERS[entity.type] then
       machine_entities[#machine_entities + 1] = entity
+    elseif entity.type == "mining-drill" then
+      drill_entities[#drill_entities + 1] = entity
     elseif CHESTS[entity.type] and entity.name ~= SUPPLY then
       chests[#chests + 1] = entity
     elseif entity.type == "inserter" then
@@ -246,6 +249,48 @@ function flow_graph.build(surface, area)
       for item in pairs(inputs) do takes[#takes + 1] = item end
       for item in pairs(outputs) do gives[#gives + 1] = item end
       stores[entity.unit_number] = { { id = id, takes = takes, gives = gives } }
+    end
+  end
+
+  -- Mining drills: a machine with no ingredients. One cycle takes the mining time of a resource under the drill (the average over what is there,
+  -- by tiles: measured, a drill on two ores gives them in the proportions of their tiles in its area) over the drill's mining speed, and makes the
+  -- products of that resource, times the productivity (which includes the force's mining productivity).
+  local drill_of = {}
+  for _, drill in ipairs(drill_entities) do
+    local radius = drill.prototype.mining_drill_radius or 0.5
+    local counts, total = {}, 0
+    for _, resource in pairs(surface.find_entities_filtered({ type = "resource", area = { { drill.position.x - radius, drill.position.y - radius },
+        { drill.position.x + radius, drill.position.y + radius } } })) do
+      counts[resource.name] = (counts[resource.name] or 0) + 1
+      total = total + 1
+    end
+    local outputs, cycle, fluid = {}, 0, false
+    for name, count in pairs(counts) do
+      local mineable = prototypes.entity[name].mineable_properties
+      local weight = count / total
+      cycle = cycle + weight * (mineable.mining_time or 1)
+      for _, product in pairs(mineable.products or {}) do
+        if product.type == "fluid" then
+          fluid = true
+        else
+          local chance = product.probability or 1
+          local amount = (product.amount or (((product.amount_min or 1) + (product.amount_max or 1)) / 2)) * chance
+          outputs[product.name] = (outputs[product.name] or 0) + weight * amount * (1 + (drill.productivity_bonus or 0))
+        end
+      end
+    end
+    if total > 0 and not fluid and next(outputs) then
+      local ok_speed, speed_bonus = pcall(function() return drill.speed_bonus end)
+      local id = "d" .. drill.unit_number
+      graph:machine(id, { inputs = {}, outputs = outputs, time = cycle,
+        speed = (drill.prototype.mining_speed or 0.5) * (1 + (ok_speed and speed_bonus or 0)) })
+      machine_of[drill.unit_number] = { id = id, entity = drill, recipe = "mining" }
+      drill_of[drill.unit_number] = machine_of[drill.unit_number]
+      local gives = {}
+      for item in pairs(outputs) do gives[#gives + 1] = item end
+      stores[drill.unit_number] = { { id = id, takes = {}, gives = gives } }
+    elseif total > 0 then
+      note("fluids of " .. drill.name .. " at " .. drill.position.x .. "," .. drill.position.y .. " are not counted")
     end
   end
 
@@ -507,6 +552,57 @@ function flow_graph.build(surface, area)
       else
         note("an inserter at " .. inserter.position.x .. "," .. inserter.position.y .. " between " .. pickup.name .. " and " .. drop.name
           .. " is not counted")
+      end
+    end
+  end
+
+  -- A drill puts what it mines where it drops: on a belt, on the lane its drop point is on (the right one when it is in the middle: measured),
+  -- or straight into a machine or a chest.
+  for _, drill in ipairs(drill_entities) do
+    local entry = drill_of[drill.unit_number]
+    local drop = entry and drill.drop_target
+    if entry and not drop then
+      -- (the game keeps the drop target from when the drill was built: look at what is on the drop point now)
+      local spot = drill.drop_position
+      for _, found in pairs(surface.find_entities_filtered({ area = { { spot.x - 0.05, spot.y - 0.05 }, { spot.x + 0.05, spot.y + 0.05 } } })) do
+        if found ~= drill and found.type ~= "resource" and (is_belt_like(found) or stores[found.unit_number]) then
+          drop = found
+          break
+        end
+      end
+    end
+    if entry and not drop then
+      note("a drill at " .. drill.position.x .. "," .. drill.position.y .. " drops on nothing the model knows (" .. drill.drop_position.x .. "," .. drill.drop_position.y .. ")")
+    end
+    if drop then
+      local spot = drill.drop_position
+      if is_belt_like(drop) then
+        local segment = by_tile[tile_key(spot.x, spot.y)]
+        if segment and segment.entity.name ~= SUPPLY then
+          local forward = vector(segment.direction)
+          local lateral = (spot.x - segment.x) * forward[2] + (spot.y - segment.y) * -forward[1]
+          segment.drops[#segment.drops + 1] = { machine = entry.id, lane = lateral > 0.001 and 1 or 2 }
+        elseif segment then
+          note("a drill at " .. drill.position.x .. "," .. drill.position.y .. " drops on a supply, which is not counted")
+        end
+      elseif stores[drop.unit_number] then
+        for _, to in ipairs(stores[drop.unit_number]) do
+          local only, shared = {}, false
+          for _, item in ipairs(stores[drill.unit_number][1].gives) do
+            for _, wanted in ipairs(to.takes) do
+              if item == wanted then
+                shared, only[item] = true, true
+              end
+            end
+          end
+          if shared then
+            local start, between, rest = edge(new_id("hand"), 1e6), edge(new_id("hand"), 1e6), edge(new_id("hand"), 1e6)
+            graph:source(new_id("hand_empty"), { out = start, items = {} })
+            graph:drop(new_id("hand_drop"), { from = start, to = between, machine = entry.id, only = only })
+            graph:tap(new_id("hand_tap"), { from = between, to = rest, machine = to.id })
+            graph:sink(new_id("hand_end"), { from = rest, drain = false })
+          end
+        end
       end
     end
   end

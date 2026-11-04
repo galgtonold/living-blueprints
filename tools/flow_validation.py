@@ -26,7 +26,7 @@ TRUTH = ROOT / ".itest" / ("flow_truth" if SOURCE.name == "flow_blueprints" else
 WARM, MEASURE = 5400, 5400
 # --long: no pre-filling of blocked machines; instead the game runs for an hour of its own time (a minute or two of ours) before measuring, so buffers
 # (chests, furnaces' output) fill as they would in a factory and the game side does not borrow the model's prediction.
-LONG, LONG_WARM = False, 216000
+LONG, LONG_WARM = False, int(os.environ.get("FLOW_LONG_WARM", 216000))
 SPEED = 1000  # (the most the game allows; this machine does about 1800 ticks a second on these designs, 30 times real time)
 QUICK = False
 # The quick set: balancers, a smelter column, circuit blocks, science blocks, a loop-heavy input end.
@@ -149,10 +149,10 @@ def validate(game, text, index, label, slot):
     for spot in outputs:
         put(spot["x"], spot["y"], DIRECTIONS[spot["direction"]], [], [], 0, 0)
     game.run("game.speed = %d" % SPEED)
-    if not LONG:
-        for _ in range(WARM // 600):
-            game.call("fv_fuel", *box)
-            game.wait_ticks(600)
+    # (a short settle first in either mode: furnaces take their recipe from what arrives, and the model reads it)
+    for _ in range(WARM // 600):
+        game.call("fv_fuel", *box)
+        game.wait_ticks(600)
     model = game.call("flow_report", *box)
     if "error" in model:
         return {"label": label, "skipped": "model: " + model["error"]}

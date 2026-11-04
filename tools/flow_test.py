@@ -290,6 +290,77 @@ def linked_belt(game):
     t.check("and the game does the same", near(measured["left"].get("iron-plate", 0), 3, 0.3) and near(measured["right"].get("copper-plate", 0), 4, 0.3), str(measured))
 
 
+def mining(game):
+    # An electric mining drill puts 0.5 ore a second on the belt in front of it, 0.6 with 20% productivity; from the side of a belt it lands on the lane
+    # next to it, from the end on the right lane; on two ores it gives them in the proportions of their tiles in its area (all measured).
+    def ore(x0, y0, w, h, name):
+        game.run("local s = game.surfaces.nauvis for dx = 0, %d do for dy = 0, %d do s.create_entity{name = '%s', position = {x = %s + dx, y = %s + dy}, amount = 1000000} end end"
+                 % (w - 1, h - 1, name, x0, y0))
+
+    def layout(slot, side, productivity=0.0, copper_rows=0):
+        x, y = BASE[0], BASE[1] + 230 + slot * 16
+        game.run("game.surfaces.nauvis.request_to_generate_chunks({x=%s, y=%s}, 3) game.surfaces.nauvis.force_generate_chunk_requests()" % (x + 10, y + 7))
+        fc.clear(game, x, y, 22, 14)
+        # (one ore on a tile. A drill goes through the ores under it in turn, so a patch laid out in rows would give long runs of one ore;
+        # copper on two tiles in five, spread evenly, gives the proportion within a short window too.)
+        if copper_rows:
+            game.run("local s = game.surfaces.nauvis for dx = 0, 17 do for dy = 0, 8 do local name = ((dx + dy) %% 5 < 2) and 'copper-ore' or 'iron-ore' "
+                     "s.create_entity{name = name, position = {x = %s + dx, y = %s + dy}, amount = 1000000} end end" % (x + 1, y + 3))
+        else:
+            ore(x + 1, y + 3, 18, 9, "iron-ore")
+        cx, cy = x + 10.5, y + 7.5
+        game.run("game.forces.player.mining_drill_productivity_bonus = %s" % productivity)
+        direction = "west" if side == "east" else "east"
+        game.run("game.surfaces.nauvis.create_entity{name = 'electric-mining-drill', position = {x = %s, y = %s}, direction = defines.direction.%s, force = game.forces.player}" % (cx, cy, direction))
+        fc.place(game, "small-electric-pole", cx, y + 9.5)
+        game.run("local e = game.surfaces.nauvis.create_entity{name = 'electric-energy-interface', position = {x = %s, y = %s}, force = game.forces.player} "
+                 "e.electric_buffer_size = 1e10 e.power_production = 1e9 / 60 e.power_usage = 0" % (cx - 1.5, y + 10))
+        if side == "parallel":
+            bx, by, d, end = cx + 2, cy, "east", (cx + 10, cy)
+        else:
+            bx, by, d = (cx + 2 if side == "west" else cx - 2), cy + 3, "north"
+            end = (bx, by - 8)
+        fc.belts(game, bx, by, 8, d)
+        fc.drain(game, end[0], end[1])
+        return x, y, end
+
+    for slot, (side, productivity, copper_rows, expected) in enumerate([
+            ("parallel", 0.0, 0, {"right": {"iron-ore": 0.5}}),
+            ("west", 0.0, 0, {"left": {"iron-ore": 0.5}}),
+            ("east", 0.0, 0, {"right": {"iron-ore": 0.5}}),
+            ("parallel", 0.2, 0, {"right": {"iron-ore": 0.6}}),
+            ("parallel", 0.0, 2, {"right": {"iron-ore": 0.3, "copper-ore": 0.2}})]):
+        x, y, end = layout(slot, side, productivity, copper_rows)
+        result = game.call("flow_report", x - 1, y - 1, x + 22, y + 16)
+        last = tile(result, end[0], end[1])
+        fine = True
+        for lane, items in expected.items():
+            flow = last[lane]["flow"] if isinstance(last[lane]["flow"], dict) else {}
+            for item, rate in items.items():
+                fine = fine and near(flow.get(item), rate, 0.03)
+        other = "left" if "right" in expected else "right"
+        fine = fine and total(last[other]["flow"]) < 0.01
+        t.check(f"the model: a drill {side}, productivity {productivity}, {copper_rows} rows of copper gives {expected}", fine, f"{last} {result['notes']}")
+        if copper_rows:
+            # (a drill goes through the ores under it in turn, in long runs: the proportions show over ten minutes, not over one)
+            game.run("game.speed = 100")
+            game.wait_ticks(1200)
+            game.call("supply_removed", end[0], end[1], True)
+            game.wait_ticks(36000)
+            taken = game.call("supply_removed", end[0], end[1], False)
+            measured = {lane: {k: v / 600.0 for k, v in taken[lane].items()} if isinstance(taken[lane], dict) else {} for lane in ("left", "right")}
+        else:
+            was = fc.MEASURE
+            fc.MEASURE = 5400  # (a long window: a drill takes a while to start)
+            measured, = fc.run_and_read(game, [end])
+            fc.MEASURE = was
+        game_fine = True
+        for lane, items in expected.items():
+            for item, rate in items.items():
+                game_fine = game_fine and near(measured[lane].get(item, 0), rate, 0.07)
+        t.check("and the game gives the same", game_fine, str(measured))
+
+
 def sideload_priority(game):
     # A belt with both lanes full side-loads onto another from the south: only its west (upstream) lane gets on, as measured.
     x, y = BASE[0], BASE[1] + 150
@@ -362,6 +433,7 @@ def main() -> int:
         underground_sideload(game)
         splitter_pickup(game)
         linked_belt(game)
+        mining(game)
         display(game)
     finally:
         rcon.close()
