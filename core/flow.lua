@@ -834,8 +834,8 @@ function flow.solve(graph, options)
       if options and options.trace then
         options.trace(sweeps, crafts)
       end
-    until (moved < 1e-7 and count >= 2) or count >= 60 or budget <= 0
-    return moved < 1e-7
+    until (moved < 1e-5 and count >= 2) or count >= 60 or budget <= 0
+    return moved < 1e-5
   end
 
   -- How well the crafts hold together (every machine takes and places what its crafts say) and how much they add up to.
