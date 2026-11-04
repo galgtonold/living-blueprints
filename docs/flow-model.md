@@ -123,22 +123,21 @@ figures without a game, which is how a solver change is tried in seconds.
 **Belt balancers** (factorioprints "Complete Belt Series", full inputs, no machines): every exit within 5% in 35 of 40.
 The five that miss (3 to 2, 4 to 5, 5 to 1, 5 to 3, 5 to 4) get the totals right but not which belt gets which item.
 
-**Base-game designs, full inputs** (22 designs: 0 with no machines, 13 with machines but none running, 9 with machines running)
+**Base-game designs, full inputs** (22 designs: 0 with no machines, 14 with machines but none running, 8 with machines running). The assembler and science designs were measured after half an hour of game time with no pre-filling of blocked machines (`--long`); the smelters, which have no buffers, after a minute.
 
-* every exit within 5%: 20 of 22 (belts only: 0 of 0; machines idle: 13 of 13; machines running: 7 of 9)
-* every machine within 5% of its maximum, designs with machines running: 8 of 9; crafts of every recipe within 5%: 8 of 9
+* every exit within 5%: 21 of 22 (machines idle: 14 of 14; machines running: 7 of 8)
+* every machine within 5% of its maximum, designs with machines running: 8 of 8; crafts of every recipe within 5%: 8 of 8
 
 | Design (machines running / machines) | worst exit | worst machine | recipe sums |
 |---|---|---|---|
 | Tiered Universal Smelters / Early-Game Universal Stone F (48/48) | 1% | 2% | 1% |
 | Tiered Universal Smelters / Early-Game Universal Stone F (48/48) | 2% | 2% | 0% |
-| Modular Green Circuits / 6. Green Circuits (10/10) | 18% | 1% | 0% |
-| Production Mall for Belts/Inservers/Assemblers  / 7. Log (3/21) | 60% | 100% | 100% |
-| 0.15 science setup (All 6 types, 1 pack per second) / Re (1/5) | 2% | 1% | 1% |
-| 0.15 science setup (All 6 types, 1 pack per second) / Bl (1/15) | 2% | 0% | 0% |
-| Red and Green Science / 5. Red/Green Science (4/5) | 2% | 0% | 0% |
-| Every science at 1 per second from yellow belts / 1 Mili (3/26) | 3% | 3% | 1% |
-| Every science at 1 per second from yellow belts / 1 Scie (1/1) | 2% | 1% | 1% |
+| Modular Green Circuits / 6. Green Circuits (10/10) long | 19% | 0% | 0% |
+| 0.15 science setup (All 6 types, 1 pack per second) / Re (1/5) long | 2% | 1% | 1% |
+| 0.15 science setup (All 6 types, 1 pack per second) / Bl (1/15) long | 2% | 0% | 0% |
+| Red and Green Science / 5. Red/Green Science (4/5) long | 2% | 0% | 0% |
+| Every science at 1 per second from yellow belts / 1 Mili (3/26) long | 2% | 2% | 0% |
+| Every science at 1 per second from yellow belts / 1 Scie (1/1) long | 2% | 0% | 0% |
 
 **Pyanodon designs, full inputs (instance `p`)** (51 designs: 11 with no machines, 28 with machines but none running, 12 with machines running)
 
@@ -166,7 +165,7 @@ Reading it plainly (the claim this supports, and no more):
   side-loads, undergrounds, lanes, priorities and speeds agree on 35 of 40 balancers to within 5% on every exit (the other five get the totals
   right but not which belt gets which item). Both 48-furnace smelters (fed ore) agree to within 2%. Of the nine base-game designs with machines
   running, eight agree on every machine to within 3% of its maximum (modular green circuits, Red/Green science, the military block, the 0.15
-  science set among them); the production mall does not, and its measurement is partly circular (see below).
+  science set among them). The production mall agrees too: measured over half an hour of game time with nothing pre-filled, none of its machines runs in the game, as the model says (an earlier 90-second measurement caught chests that were still filling, and its pre-filling borrowed the model's own prediction, which had shown 60% disagreement that was not real).
 * **Pyanodon designs (instance `p`, the user's own Py mods): partly verified.** Of 51 designs, only 12 have machines running in the game; the
   rest are idle there too (they need fluids or intermediates the test does not supply, or name recipes this Py version no longer has); the
   model agrees with the game on that (a pass), but it checks no rates. Of the 12, the ore-processing lines with filtered inserters and byproducts (titanium rejects, crushed coal, copper
@@ -198,9 +197,7 @@ Rules found by looking at the game while tracking differences (the calibration s
 Where the model does not match (each was looked into):
 
 * Unbalanced balancers: see above.
-* The production mall: its machines are model-blocked (a chest fed by the belt maker never empties), and the harness fills the output slots of such
-  machines before measuring, so the game side is partly the model's own prediction. Needs a design with a real sink to settle.
-* Modular green circuits: all machines agree to 1%, one circuit exit is 18% off.
+* Modular green circuits: all machines agree to 1%, one circuit exit is 19% off (not understood).
 * Pyanodon: the 40-machine alien sample block (belt priority between rows of machines: the model starts the first rows right but blocks two
   machines the game runs), crushed quartz (one machine 91% off), niobium concentrate (unsteady in the game), jaw crusher with filter (the total is
   right, how one machine's output splits over two exits is not), cellulose, basic substrate and filtration media (not looked into yet), the
