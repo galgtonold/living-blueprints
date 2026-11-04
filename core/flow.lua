@@ -704,8 +704,6 @@ local function lanes_change(now, before)
   return change
 end
 
-local PROBE = 1.25 -- each round a machine is offered a quarter more than it did so far, to find out whether it could do more
-local DAMPING = 0.5
 
 -- Solves the graph. Returns { lanes = { id = { flow, total, up_to, up_to_total, capacity } }, machines = { id = { crafts, max, limited_by } },
 -- notes = {...}, lost = {...}, iterations = n }.
@@ -744,7 +742,7 @@ function flow.solve(graph, options)
     last = { lanes = seed, tap_take = {} }
   end
   local function round(offered)
-    local pot = forward(graph, order, offered, {}, true, feedback, last and (last.pot or last.lanes))
+    local pot = forward(graph, order, offered, {}, true, feedback, last and last.lanes)
     local ent = entitlements(graph, order, offered, pot)
     local totals
     accept, totals = accepts(graph, order, offered, feedback, last, ent)
@@ -775,7 +773,12 @@ function flow.solve(graph, options)
     end
     return x < y
   end)
-  local sweeps, budget = 0, (options and options.rounds) or 3000
+  local node_count = 0
+  for _ in pairs(graph.nodes) do
+    node_count = node_count + 1
+  end
+  -- (a budget of work, in nodes handled: a round costs about as much as the graph is big; once it is used up the answer so far is given)
+  local sweeps, budget = 0, (options and options.work and options.work / math.max(node_count, 1)) or (options and options.rounds) or 3000
   local moved = 0
 
   -- Settles the crafts from the given start by going through the machines one after the other until nothing moves.
@@ -811,7 +814,7 @@ function flow.solve(graph, options)
             value, reason = by_room, room_reason
           end
           first_reason = first_reason or reason
-          if value >= offer[id] * (1 - 1e-9) then
+          if value >= offer[id] * (1 - 1e-9) or budget <= 0 then
             break
           end
           offer[id] = value
@@ -823,7 +826,7 @@ function flow.solve(graph, options)
       if options and options.trace then
         options.trace(sweeps, crafts)
       end
-    until moved < 1e-7 or count >= 60 or budget <= 0
+    until (moved < 1e-7 and count >= 2) or count >= 60 or budget <= 0
     return moved < 1e-7
   end
 
@@ -883,8 +886,9 @@ function flow.solve(graph, options)
   -- The lanes at the crafts themselves.
   for _ = 1, 100 do
     iterations = iterations + 1
+    budget = budget - 1
     round(crafts)
-    if change < 1e-7 then
+    if change < 1e-7 or budget < -20 then
       break
     end
   end
@@ -898,7 +902,8 @@ function flow.solve(graph, options)
       local again = forward(graph, order, crafts, accept, true, feedback, up_to)
       local shift = lanes_change(again, up_to)
       up_to = again
-      if shift < 1e-7 then
+      budget = budget - 0.5
+      if shift < 1e-7 or budget < -40 then
         break
       end
     end

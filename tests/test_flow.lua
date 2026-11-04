@@ -410,6 +410,42 @@ return function(check)
     assert(#r.lost == 0, "consistent")
   end)
 
+  check("a machine whose output side-loads onto a full lane places nothing, whatever the order of declaration", function()
+    for _, other_first in ipairs({ false, true }) do
+      local g = flow.graph()
+      g:source("full", { out = "main", items = { copper = 7.5 } })
+      g:source("s", { out = "a", items = { iron = 7.5 } })
+      if other_first then
+        g:machine("X", { inputs = { iron = 1 }, outputs = { x = 1 }, time = 1, speed = 1 })
+        g:tap("tx", { from = "a", to = "a1", machine = "X" })
+        g:source("ex", { out = "xs", items = {} }):drop("dx", { from = "xs", to = "xo", machine = "X" }):sink("kxo", { from = "xo" })
+      end
+      g:machine("F", { inputs = { iron = 1 }, outputs = { steel = 1 }, time = 1, speed = 0.625 })
+      g:tap("tf", { from = other_first and "a1" or "a", to = "a2", machine = "F" }):sink("kf", { from = "a2", drain = false })
+      g:source("e", { out = "side0", items = {} }):drop("df", { from = "side0", to = "side", machine = "F" })
+      g:merge("m", { main = "main", side = "side", to = "out" }):sink("ko", { from = "out" })
+      local r = flow.solve(g)
+      near(r.machines.F.crafts, 0, "the full lane leaves it no room")
+    end
+  end)
+
+  check("machines tapping a loop that a supply side-loads into are fed", function()
+    local g = flow.graph()
+    g:source("s", { out = "in", items = { copper = 4 } })
+    g:merge("m", { main = "back", side = "in", to = "z" })
+    local from = "z"
+    for k = 1, 3 do
+      g:machine("M" .. k, { inputs = { copper = 1 }, outputs = { w = 1 }, time = 1, speed = 0.43 })
+      g:tap("t" .. k, { from = from, to = "z" .. k, machine = "M" .. k })
+      g:source("e" .. k, { out = "o" .. k, items = {} }):drop("d" .. k, { from = "o" .. k, to = "oo" .. k, machine = "M" .. k }):sink("k" .. k, { from = "oo" .. k })
+      from = "z" .. k
+    end
+    g:splitter("sp", { from = from, to = { "out", "back" } }):sink("kout", { from = "out" })
+    local r = flow.solve(g)
+    for k = 1, 3 do near(r.machines["M" .. k].crafts, 0.43, "machine " .. k .. " runs at its speed") end
+    assert(#r.lost == 0, "consistent")
+  end)
+
   check("a join with a priority serves that lane first", function()
     local g = flow.graph()
     g:source("a", { out = "x", items = { iron = 5 } })

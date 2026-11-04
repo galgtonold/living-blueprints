@@ -50,19 +50,23 @@ function lab.refresh_flow(player)
   end
   -- Worked out again at once when something was built or removed, and otherwise only now and then (a rotated belt or a changed recipe).
   local count = surface.count_entities_filtered({ area = { { area.left_top.x, area.left_top.y }, { area.right_bottom.x, area.right_bottom.y } } })
-  if count == open.flow_count and game.tick < (open.flow_last or 0) + 300 then
+  if count == open.flow_count and game.tick < (open.flow_last or 0) + 1800 then
     return
   end
   open.flow_count, open.flow_last = count, game.tick
   -- (a budget, so that a large or awkward design cannot hold the game up: it is then shown as roughly right)
   local ok, result = pcall(flow_graph.solve, surface, { { area.left_top.x, area.left_top.y }, { area.right_bottom.x, area.right_bottom.y } },
-    { rounds = 300, max_nodes = 6000 })
+    { work = 80000, max_nodes = 1200 })
   if not ok or result.error then
-    log("linked-blueprints: flow failed: " .. tostring(ok and result.error or result))
+    local reason = tostring(ok and result.error or result)
+    if reason ~= open.flow_failed then
+      log("linked-blueprints: flow failed: " .. reason)
+    end
+    open.flow_failed = reason
     result = { tiles = {}, ends = {} }
   end
   -- A figure that took many rounds to settle is not worth working out every second.
-  open.flow_wait = game.tick + ((result.iterations or 0) > 60 and 600 or 0)
+  open.flow_wait = game.tick + ((result.iterations or 0) > 60 and 3600 or 0)
   local labels = {}
   for _, tip in ipairs(result.ends) do
     local tile = result.tiles[tip.key]
