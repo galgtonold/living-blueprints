@@ -252,6 +252,10 @@ local function on_wire(player, element, tags, name)
 end
 HANDLERS["lb-wire"] = on_wire
 
+HANDLERS["lb-research-open"] = function(player)
+  gui.open_research(player)
+end
+
 local function on_clear_items(player, element, tags, name)
   say(player, "msg-cleared-items", lab.clear_items(player))
 end

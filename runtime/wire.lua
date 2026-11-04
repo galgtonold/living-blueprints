@@ -8,6 +8,7 @@
 --
 -- What cannot be decided (a furnace without a recipe, a curved belt start, no room) is reported, not guessed.
 local lab = require("runtime.lab")
+local flow_graph = require("runtime.flow_graph")
 local supply = require("runtime.supply")
 
 local wire = {}
@@ -140,7 +141,9 @@ local INSERTER_SPEED = { inserter = 0.83, ["long-handed-inserter"] = 1.15, ["fas
   ["bulk-inserter"] = 4.62, ["stack-inserter"] = 4.62 }
 
 local function inserter_throughput(inserter)
-  return INSERTER_SPEED[inserter.name] or 0.83
+  -- (the figure the flow model uses, hand size included)
+  local ok, rate = pcall(flow_graph.inserter_rate, inserter)
+  return ok and rate or INSERTER_SPEED[inserter.name] or 0.83
 end
 
 -- Items per second one lane of a belt carries: a belt moves `belt_speed` tiles a tick, four items to a tile.
@@ -425,6 +428,8 @@ function wire.run(player)
     return report
   end
   local force = player.force
+  -- Poles that nothing powers get a source, here and only here.
+  lab.ensure_power(player)
 
   local belts, inserters, drills, machines = {}, {}, {}, {}
   for _, entity in pairs(surface.find_entities_filtered({ area = area })) do

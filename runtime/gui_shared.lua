@@ -118,7 +118,7 @@ local function name_taken(text, except_id)
   return false
 end
 
-local TOOLBAR_WIDTH = 270
+local TOOLBAR_WIDTH = 360
 local PICKER = "lb-picker"
 local MERGE = "lb-merge"
 local TOGGLE = "lb-toggle"

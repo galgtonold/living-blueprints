@@ -336,6 +336,67 @@ end
 
 -- Settings copied from `source` to `destination` (Shift+right click, Shift+left click): the resource under a drill, the
 -- fluid of a pump, the items of a supply. Returns whether the pair is one of those parts.
+-- What a supply or infinity part is set to, as plain data to keep on a blueprint (nil for any other building).
+function supply.settings_of(entity)
+  if not (entity and entity.valid) then
+    return nil
+  end
+  if entity.name == NAME then
+    local read = supply.read(entity)
+    local function names(list)
+      local out = {}
+      for _, item in ipairs(list) do out[#out + 1] = item.name end
+      return out
+    end
+    return { kind = "belt", left = names(read.left), right = names(read.right), stack = read.stack, rate = read.rate }
+  elseif supply.is_pipe(entity.name) then
+    return { kind = "pipe", fluid = supply.pipe_fluid(entity), rate = supply.pipe_rate(entity) }
+  elseif entity.type == "offshore-pump" and entity.surface.name == LAB_SURFACE then
+    return { kind = "pump", fluid = supply.pump_fluid(entity), rate = supply.pump_rate(entity) }
+  elseif entity.type == "mining-drill" and entity.surface.name == LAB_SURFACE then
+    return { kind = "drill", resource = supply.drill_resource(entity) }
+  end
+  return nil
+end
+
+-- Sets a building to what `data` (from supply.settings_of) says. Returns whether it applied.
+function supply.apply_settings(entity, data)
+  if not (entity and entity.valid and type(data) == "table") then
+    return false
+  end
+  if data.kind == "belt" and entity.name == NAME then
+    return supply.configure(entity, data.left, data.right, data.stack, data.rate)
+  elseif data.kind == "pipe" and supply.is_pipe(entity.name) then
+    supply.set_pipe_fluid(entity, data.fluid, data.rate)
+    return true
+  elseif data.kind == "pump" and entity.type == "offshore-pump" then
+    supply.set_pump_fluid(entity, data.fluid)
+    supply.set_pump_rate(entity, data.rate)
+    return true
+  elseif data.kind == "drill" and entity.type == "mining-drill" and data.resource then
+    supply.set_drill_resource(entity, data.resource)
+    return true
+  end
+  return false
+end
+
+-- A blueprint made of parts in the editing area keeps what each supply, pipe, pump and drill is set to (as a tag), so a copy pasted
+-- later is set the same.
+function supply.tag_blueprint(stack, mapping)
+  if not (stack and stack.valid_for_read and mapping) then
+    return
+  end
+  if mapping.get then
+    mapping = mapping.get()
+  end
+  for index, entity in pairs(mapping) do
+    local data = entity.valid and supply.settings_of(entity)
+    if data then
+      stack.set_blueprint_entity_tag(index, "lb_supply", data)
+    end
+  end
+end
+
 function supply.paste(source, destination)
   if not (source and source.valid and destination and destination.valid) then
     return false
@@ -343,7 +404,9 @@ function supply.paste(source, destination)
   if destination.surface.name ~= LAB_SURFACE then
     return false
   end
-  if source.type == "mining-drill" and destination.type == "mining-drill" then
+  if source.name == NAME and destination.name == NAME or (supply.is_pipe(source.name) and supply.is_pipe(destination.name)) then
+    return supply.apply_settings(destination, supply.settings_of(source))
+  elseif source.type == "mining-drill" and destination.type == "mining-drill" then
     local name = supply.drill_resource(source)
     if name then
       supply.set_drill_resource(destination, name)

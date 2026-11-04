@@ -214,6 +214,8 @@ def main() -> int:
                  "s.create_entity{name='fast-inserter', position={x=%s, y=%s}, direction=d.north, force=f} "
                  "s.create_entity{name='inserter', position={x=%s, y=%s}, direction=d.south, force=f}"
                  % (cx + 0.5, cy + 0.5, cx - 3.5, cy - 2.5, cx - 3.5, cy + 3.5, cx + 0.5, cy - 1.5, cx + 0.5, cy + 2.5))
+        # (with one item to a swing: the editing force has every hand size researched, which would let one inserter bring both)
+        game.run("game.players[1].force.inserter_stack_size_bonus = 0")
         fed = game.call("wire_run")
         north = supplies(cx - 3, cy - 2)
         south = supplies(cx - 3, cy + 3)

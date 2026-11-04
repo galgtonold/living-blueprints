@@ -71,6 +71,9 @@ function lab.realise(player_index, ghost)
     return ghost
   end
   local real = lab.make_real(ghost)
+  if real and real.valid and tags and tags.lb_supply then
+    shared.supply.apply_settings(real, tags.lb_supply)
+  end
   lab.connect_pole(real)
   return real
 end

@@ -18,6 +18,19 @@ local BELT_TYPES = { ["transport-belt"] = true, ["underground-belt"] = true, spl
 local INSERTER_RATE = { inserter = 0.86, ["long-handed-inserter"] = 1.23, ["fast-inserter"] = 2.52, ["bulk-inserter"] = 2.31,
   ["burner-inserter"] = 0.6, ["stack-inserter"] = 2.31 }
 
+-- Items a second an inserter moves in the long run: its measured rate for one item to a swing, times what its hand holds (the force's stack
+-- size bonus, or the hand it is set to).
+function flow_graph.inserter_rate(inserter)
+  local override = inserter.inserter_stack_size_override
+  local big = inserter.name == "bulk-inserter" or inserter.name == "stack-inserter"
+  local bonus = (override and override > 0) and override
+    or (1 + ((big and inserter.force.bulk_inserter_capacity_bonus or inserter.force.inserter_stack_size_bonus) or 0))
+  -- (measured: a hand of 2 gives 1.9 times the rate, a hand of 3 gives 2.6 times, a swing takes as long however much it holds)
+  local hand = math.max(1, bonus)
+  local factor = hand <= 1 and 1 or hand == 2 and 1.92 or 2.6 + 0.6 * (hand - 3)
+  return (INSERTER_RATE[inserter.name] or 0.86) * factor
+end
+
 -- Things that stand on a tile without stopping a belt from going on.
 local NOT_BLOCKING = { resource = true, corpse = true, character = true, ["entity-ghost"] = true, ["item-entity"] = true,
   ["transport-belt"] = true, ["underground-belt"] = true, splitter = true, ["tile-ghost"] = true, ["highlight-box"] = true }
@@ -411,14 +424,7 @@ function flow_graph.build(surface, area)
   for _, inserter in ipairs(inserters) do
     local pickup, drop = inserter.pickup_target, inserter.drop_target
     if pickup and drop then
-      local override = inserter.inserter_stack_size_override
-      local big = inserter.name == "bulk-inserter" or inserter.name == "stack-inserter"
-      local bonus = (override and override > 0) and override
-        or (1 + ((big and inserter.force.bulk_inserter_capacity_bonus or inserter.force.inserter_stack_size_bonus) or 0))
-      -- (measured: a hand of 2 gives 1.9 times the rate, a hand of 3 gives 2.6 times, a swing takes as long however much it holds)
-      local hand = math.max(1, bonus)
-      local factor = hand <= 1 and 1 or hand == 2 and 1.92 or 2.6 + 0.6 * (hand - 3)
-      local rate = (INSERTER_RATE[inserter.name] or 0.86) * factor
+      local rate = flow_graph.inserter_rate(inserter)
       local group = "i" .. inserter.unit_number
       local from_store, to_store = stores[pickup.unit_number], stores[drop.unit_number]
       if is_belt_like(pickup) and to_store then

@@ -69,6 +69,10 @@ end
 local function research_everything(editor)
   editor.research_all_technologies()
   allow_belt_stacks(editor)
+  -- (what the player set by hand in the research window, if anything, replaces what that gave)
+  if lab.apply_research_settings then
+    lab.apply_research_settings(editor)
+  end
 end
 
 -- Parts that only exist to try a design out: power, items and fluids from nowhere. They stay in the

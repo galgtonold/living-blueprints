@@ -28,6 +28,11 @@ function gui.build_toolbar(player)
     style = "tool_button" })
   wire_button.style.minimal_width = 72
   wire_button.style.horizontal_align = "center"
+  -- The research the editing area has: hand sizes of inserters, mining productivity.
+  local research_button = bar.add({ type = "button", name = "lb-research-open", caption = { "lb.research" }, tooltip = { "lb.research-tip" },
+    style = "tool_button" })
+  research_button.style.minimal_width = 72
+  research_button.style.horizontal_align = "center"
   -- Everything loose out of the area: items on belts and in machines, fluids, things on the ground.
   local clear_button = bar.add({ type = "button", name = "lb-clear-items", caption = { "lb.clear-items" },
     tooltip = { "lb.clear-items-tip" }, style = "tool_button" })

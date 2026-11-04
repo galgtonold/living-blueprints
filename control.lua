@@ -461,7 +461,7 @@ end)
 local CLOSABLE = { ["lb-frame"] = true, ["lb-capture"] = true, ["lb-panel"] = true,
   ["lb-confirm"] = true, ["lb-merge"] = true, ["lb-merge-part"] = true, ["lb-supply-window"] = true, ["lb-pipe-window"] = true,
   ["lb-picker"] = true, ["lb-repeat"] = true, ["lb-exchange-window"] = true, ["lb-tree-window"] = true,
-  ["lb-params"] = true, ["lb-pp"] = true }
+  ["lb-params"] = true, ["lb-pp"] = true, ["lb-research"] = true }
 -- Which game control was pressed this tick. Opening the blueprint library (B) or the inventory (E) closes
 -- the editing panel as far as the game is concerned, exactly as Escape does; the key tells them apart.
 for key, control in pairs({ library = "toggle-blueprint-library", inventory = "open-character-gui", escape = "toggle-menu" }) do
@@ -748,6 +748,11 @@ end)
 
 script.on_event(defines.events.on_built_entity, function(event)
   supply.register(event.entity)
+  -- (a supply or infinity part pasted from a blueprint is set as the one copied was)
+  local pasted = event.tags or (event.entity and event.entity.valid and event.entity.type ~= "entity-ghost" and tags_of(event.entity))
+  if pasted and pasted.lb_supply then
+    supply.apply_settings(event.entity, pasted.lb_supply)
+  end
   track(event.entity, tags_of(event.entity, event.tags), event.tick, event.player_index, event.stack)
   adopt.note(event)
   mark_changed(event.entity)
@@ -768,9 +773,7 @@ script.on_event(defines.events.on_built_entity, function(event)
     else
       lab.refill(event.player_index, event.entity)
     end
-    if built and built.valid and built.type == "electric-pole" then
-      lab.check_power_soon(event.player_index, event.tick)
-    end
+    -- (A power source is put in by "Wire up", not when a pole is built.)
     -- A part cut or copied from a design inside is that design again (see lab.adopt_pasted_child).
     local pasting = pasted_tags and pasted_tags.lb_link and game.get_player(event.player_index)
     if pasting then
@@ -788,6 +791,8 @@ script.on_event(defines.events.on_player_setup_blueprint, function(event)
       stack = player.cursor_stack
     end
     lab.tag_copied_children(player, stack, event.mapping)
+    -- (and what each supply, infinity pipe, pump and drill is set to)
+    supply.tag_blueprint(stack, event.mapping)
   end
 end)
 
@@ -932,7 +937,6 @@ script.on_nth_tick(10, function()
   -- Item plans made in the editing area (modules, items for a chest) are carried out at once.
   if storage.lb.lab and next(storage.lb.lab.open) then
     lab.fulfil_requests()
-    lab.run_power_checks(game.tick)
   end
 end)
 

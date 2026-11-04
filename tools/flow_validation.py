@@ -24,6 +24,9 @@ SOURCE = ROOT / ".itest" / os.environ.get("FLOW_SOURCE", "flow_blueprints")
 REPORT = ROOT / ".itest" / ("flow_validation.txt" if os.environ.get("FLOW_SOURCE", "flow_blueprints") == "flow_blueprints" else "flow_validation_" + os.environ["FLOW_SOURCE"] + ".txt")
 TRUTH = ROOT / ".itest" / ("flow_truth" if SOURCE.name == "flow_blueprints" else "flow_truth_" + SOURCE.name)  # what the game did, kept by set-up: it does not change until the blueprint, the set-up or the game does
 WARM, MEASURE = 5400, 5400
+# --long: no pre-filling of blocked machines; instead the game runs for an hour of its own time (a minute or two of ours) before measuring, so buffers
+# (chests, furnaces' output) fill as they would in a factory and the game side does not borrow the model's prediction.
+LONG, LONG_WARM = False, 216000
 SPEED = 1000  # (the most the game allows; this machine does about 1800 ticks a second on these designs, 30 times real time)
 QUICK = False
 # The quick set: balancers, a smelter column, circuit blocks, science blocks, a loop-heavy input end.
@@ -146,23 +149,30 @@ def validate(game, text, index, label, slot):
     for spot in outputs:
         put(spot["x"], spot["y"], DIRECTIONS[spot["direction"]], [], [], 0, 0)
     game.run("game.speed = %d" % SPEED)
-    for _ in range(WARM // 600):
-        game.call("fv_fuel", *box)
-        game.wait_ticks(600)
+    if not LONG:
+        for _ in range(WARM // 600):
+            game.call("fv_fuel", *box)
+            game.wait_ticks(600)
     model = game.call("flow_report", *box)
     if "error" in model:
         return {"label": label, "skipped": "model: " + model["error"]}
     # Machines the model says cannot get rid of their products are brought to that state at once, rather than left to fill up over minutes
     # (a furnace takes half an hour of game time to fill its output).
     stuck = [[m["x"], m["y"]] for m in model["machines"] if m["crafts"] < 0.01 * max(m["max"], 1e-9) and str(m.get("limited_by", "")).startswith("output")]
+    if LONG:
+        stuck = []
     version = game.run("rcon.print(script.active_mods['base'])").strip()
     key_text = json.dumps({"bp": hashlib.sha1(text.encode()).hexdigest(), "index": index, "load": LOAD, "setup": setup, "stuck": stuck,
-                           "warm": WARM, "measure": MEASURE, "quick": QUICK, "game": version}, sort_keys=True, default=str)
+                           "warm": LONG_WARM if LONG else WARM, "measure": MEASURE, "quick": QUICK, "game": version}, sort_keys=True, default=str)
     cache_file = TRUTH / (hashlib.sha1(key_text.encode()).hexdigest() + ".json")
     if cache_file.exists() and not REMEASURE:
         truth = json.loads(cache_file.read_text())
         truth["cached"] = True
     else:
+        if LONG:
+            for _ in range(LONG_WARM // 600):
+                game.call("fv_fuel", *box)
+                game.wait_ticks(600)
         truth = measure(game, box, inputs, outputs, stuck)
         TRUTH.mkdir(parents=True, exist_ok=True)
         cache_file.write_text(json.dumps(truth))
@@ -256,7 +266,8 @@ def main() -> int:
                 break
             only.append(value)
     match = argv[argv.index("--match") + 1] if "--match" in argv else None
-    global LOAD, WARM, MEASURE, SPEED, QUICK, REMEASURE
+    global LOAD, WARM, MEASURE, SPEED, QUICK, REMEASURE, LONG
+    LONG = "--long" in argv
     REMEASURE = "--remeasure" in argv
     LOAD = float(argv[argv.index("--load") + 1]) if "--load" in argv else 0.0
     QUICK = "--quick" in argv
