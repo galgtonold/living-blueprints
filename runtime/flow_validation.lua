@@ -195,6 +195,19 @@ function validation.power(area)
   return count
 end
 
+-- Fuel for burner machines (stone furnaces and the like), topped up so they never run dry.
+function validation.fuel(area)
+  for _, entity in pairs(game.surfaces.nauvis.find_entities_filtered({ area = area })) do
+    if entity.valid and entity.burner and entity.burner.inventory then
+      pcall(function()
+        if entity.burner.inventory.get_item_count("coal") < 20 then
+          entity.burner.inventory.insert({ name = "coal", count = 40 })
+        end
+      end)
+    end
+  end
+end
+
 -- What the machines of an area have finished so far, by recipe and place.
 function validation.machines(area)
   local result = {}

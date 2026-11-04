@@ -241,10 +241,44 @@ local function tap_wants(machine, crafts, rate, present)
   return wants
 end
 
+-- What each tap is entitled to: the taps that feed one machine with one item share what the machine wants fairly (a tap that cannot use its
+-- share, because less could ever reach it, leaves the rest to the others), so a machine fed from two belts takes from both and not all from
+-- the one that happens to be met first. `pot` is what could reach every lane (the potential pass).
+local function entitlements(graph, order, crafts, pot)
+  local ent = {}
+  local by = {}
+  for _, id in ipairs(order) do
+    local node = graph.nodes[id]
+    if node.kind == "tap" then
+      ent[id] = {}
+      local machine = graph.machines[node.spec.machine]
+      for item, count in pairs(machine.inputs) do
+        local key = node.spec.machine .. "\0" .. item
+        by[key] = by[key] or { machine = machine, item = item, count = count, taps = {}, id = node.spec.machine }
+        local available = pot[node.spec.from] and pot[node.spec.from][item] or 0
+        by[key].taps[#by[key].taps + 1] = { id = id, available = math.min(available, node.spec.rate or INF) }
+      end
+    end
+  end
+  for _, entry in pairs(by) do
+    local left = crafts[entry.id] * entry.count
+    table.sort(entry.taps, function(a, b)
+      return a.available < b.available
+    end)
+    for index, tap in ipairs(entry.taps) do
+      local share = left / (#entry.taps - index + 1)
+      local give = math.min(tap.available, share)
+      ent[tap.id][entry.item] = give
+      left = left - give
+    end
+  end
+  return ent
+end
+
 -- Backward: for every lane, the most of each item the nodes after it could take away or hold (a limit only where there is one). `before` is the
 -- last round (its lanes and what its taps took): where several things draw on one limit (the taps of one machine, the two sides of a join,
 -- the side of a merge) each gets what the others left, as that round found it.
-local function accepts(graph, order, crafts, feedback, before)
+local function accepts(graph, order, crafts, feedback, before, ent)
   local accept = {}
   for edge in pairs(feedback) do
     -- (a lane that is read before it is written: what the last round found)
@@ -299,24 +333,10 @@ local function accepts(graph, order, crafts, feedback, before)
       local out = limits_of(spec.to)
       local into = limits_of(spec.from)
       local machine = graph.machines[spec.machine]
-      -- What the machine still wants after the taps before this one, and what the inserter still has in its rate.
-      local budget = spec.rate or INF
-      if spec.group then
-        for _, other in ipairs(by_group[spec.group]) do
-          if other == id then break end
-          budget = budget - total(previous_take[other] or {})
-        end
-      end
       for item in pairs(items) do
         local want = 0
-        local count = machine.inputs[item]
-        if count then
-          local used = 0
-          for _, other in ipairs(by_machine[spec.machine]) do
-            if other == id then break end
-            used = used + (previous_take[other] and previous_take[other][item] or 0)
-          end
-          want = math.max(0, math.min(crafts[spec.machine] * count - used, budget))
+        if machine.inputs[item] then
+          want = ent and ent[id] and (ent[id][item] or 0) or crafts[spec.machine] * machine.inputs[item]
         end
         into[item] = unlimited(out, item) + want
       end
@@ -415,7 +435,7 @@ local function split_fractions(vector, limits, capacities, spec, potential)
 end
 
 -- Forward: what flows on every lane, for these machine rates. `potential` leaves out the limits other branches put on a splitter's output.
-local function forward(graph, order, crafts, accept, potential, feedback, before)
+local function forward(graph, order, crafts, accept, potential, feedback, before, ent)
   local lanes = {}
   for edge in pairs(feedback) do
     lanes[edge] = before and before[edge] or {}
@@ -481,6 +501,11 @@ local function forward(graph, order, crafts, accept, potential, feedback, before
         budget[group] = spec.rate or INF
       end
       local wants = tap_wants(machine, crafts[spec.machine], group and budget[group] or spec.rate, arriving)
+      if ent and ent[id] then
+        for item in pairs(wants) do
+          wants[item] = math.min(wants[item], ent[id][item] or 0)
+        end
+      end
       local take = {}
       for item, want in pairs(wants) do
         local amount = math.min(arriving[item] or 0, want, remaining[spec.machine][item] or 0)
@@ -602,15 +627,34 @@ function flow.solve(graph)
   local iterations = 0
   local last = nil
   local change
+  if next(feedback) then
+    -- A loop starts from what it would carry if nothing held it back, not from empty: a machine that reads a lane before anything has been
+    -- put on it must not conclude that there is nothing to read.
+    local seed = forward(graph, order, reach, {}, true, feedback, nil)
+    for _ = 1, 100 do
+      local again = forward(graph, order, reach, {}, true, feedback, seed)
+      local shift = 0
+      for id, vector in pairs(again) do
+        shift = math.max(shift, math.abs(total(vector) - total(seed[id] or {})))
+      end
+      seed = again
+      if shift < 1e-7 then
+        break
+      end
+    end
+    last = { lanes = seed, tap_take = {} }
+  end
   local function round(crafts)
-    accept = accepts(graph, order, crafts, feedback, last)
-    lanes, taken, placed, notes, tap_take = forward(graph, order, crafts, accept, false, feedback, last and last.lanes)
+    local pot = forward(graph, order, crafts, {}, true, feedback, last and (last.pot or last.lanes))
+    local ent = entitlements(graph, order, crafts, pot)
+    accept = accepts(graph, order, crafts, feedback, last, ent)
+    lanes, taken, placed, notes, tap_take = forward(graph, order, crafts, accept, false, feedback, last and last.lanes, ent)
     change = 0
     -- What the lanes did since the last round (loops and side-loads settle over several rounds).
     for id, vector in pairs(lanes) do
       change = math.max(change, math.abs(total(vector) - total(last and last.lanes[id] or {})))
     end
-    last = { lanes = lanes, accept = accept, tap_take = tap_take }
+    last = { lanes = lanes, accept = accept, tap_take = tap_take, pot = pot }
   end
   repeat
     iterations = iterations + 1

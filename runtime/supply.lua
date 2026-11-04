@@ -388,6 +388,8 @@ local function serve_belt(entry, tick)
         if (rate <= 0 or entry.tokens[lane] >= count) and line.can_insert_at(0) then
           entry.turn[lane] = entry.turn[lane] % #items + 1
           line.insert_at(0, { name = items[entry.turn[lane]], count = count }, count)
+          entry.emitted = entry.emitted or { {}, {} }
+          entry.emitted[lane][items[entry.turn[lane]]] = (entry.emitted[lane][items[entry.turn[lane]]] or 0) + count
           if rate > 0 then
             entry.tokens[lane] = entry.tokens[lane] - count
           end
@@ -395,6 +397,17 @@ local function serve_belt(entry, tick)
       end
     end
   end
+end
+
+-- What a supply has put on the belt so far, like `removed`.
+function supply.emitted(entity, reset)
+  local entry = registry()[entity.unit_number]
+  local emitted = entry and entry.emitted or { {}, {} }
+  local result = { left = emitted[1], right = emitted[2] }
+  if reset and entry then
+    entry.emitted = { {}, {} }
+  end
+  return result
 end
 
 -- What a supply that takes away has taken away so far: { left = { item = count }, right = ... } (and it starts again from nothing with `reset`).

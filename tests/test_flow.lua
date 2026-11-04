@@ -233,6 +233,45 @@ return function(check)
     near(flow.solve(g).machines.m.crafts, 1)
   end)
 
+  check("a ring with a producer and a consumer runs, whichever way round they were declared", function()
+    for _, tap_first in ipairs({ false, true }) do
+      local g = flow.graph()
+      g:machine("P", { inputs = {}, outputs = { gear = 1 }, time = 1 })
+      g:machine("C", { inputs = { gear = 1 }, outputs = {}, time = 1 })
+      if tap_first then
+        g:tap("t", { from = "r1", to = "r2", machine = "C" }):drop("d", { from = "r0", to = "r1", machine = "P" })
+      else
+        g:drop("d", { from = "r0", to = "r1", machine = "P" }):tap("t", { from = "r1", to = "r2", machine = "C" })
+      end
+      g:pass("p", { from = "r2", to = "r0" })
+      local r = flow.solve(g)
+      near(r.machines.P.crafts, 1, "producer")
+      near(r.machines.C.crafts, 1, "consumer")
+    end
+  end)
+
+  check("a loop that is a dead end carries nothing", function()
+    local g = flow.graph()
+    g:source("s", { out = "in", items = { iron = 4 } })
+    g:merge("m", { main = "in", side = "back", to = "z" })
+    g:splitter("sp", { from = "z", to = { "out", "back" } })
+    g:sink("k", { from = "out", drain = false })
+    near(flow.solve(g).lanes.z.total, 0)
+  end)
+
+  check("a machine fed from two belts takes from both, not all from the first", function()
+    local g = flow.graph()
+    g:source("a", { out = "a", items = { iron = 5 } }):source("b", { out = "b", items = { iron = 5 } })
+    g:machine("m", { inputs = { iron = 2 }, outputs = { gear = 1 }, time = 0.5 })
+    g:tap("ta", { from = "a", to = "a2", machine = "m" }):tap("tb", { from = "b", to = "b2", machine = "m" })
+    g:sink("ka", { from = "a2", drain = false }):sink("kb", { from = "b2", drain = false })
+    g:source("e", { out = "e", items = {} }):drop("d", { from = "e", to = "o", machine = "m" }):sink("ko", { from = "o" })
+    local r = flow.solve(g)
+    near(r.machines.m.crafts, 2)
+    near(r.lanes.a.total, 2, "half from the first belt")
+    near(r.lanes.b.total, 2, "half from the second")
+  end)
+
   check("a join with a priority serves that lane first", function()
     local g = flow.graph()
     g:source("a", { out = "x", items = { iron = 5 } })

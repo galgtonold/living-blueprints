@@ -201,6 +201,24 @@ def loop(game):
     t.check("and the game agrees", near(measured["left"].get("iron-plate"), 2, 0.3) and near(measured["right"].get("iron-plate"), 2, 0.3), str(measured))
 
 
+def underground_curve(game):
+    # Belts, an underground belt, and a curve south out of its exit: both lanes arrive.
+    x, y = BASE[0], BASE[1] + 130
+    fc.clear(game, x, y, 14, 10)
+    fc.belts(game, x + 1, y + 0.5, 2)
+    game.run("local s = game.surfaces.nauvis local f = game.forces.player "
+             "s.create_entity{name = 'underground-belt', position = {x = %s, y = %s}, direction = defines.direction.east, type = 'input', force = f} "
+             "s.create_entity{name = 'underground-belt', position = {x = %s, y = %s}, direction = defines.direction.east, type = 'output', force = f}"
+             % (x + 3.5, y + 0.5, x + 6.5, y + 0.5))
+    fc.belts(game, x + 7.5, y + 0.5, 5, "south")
+    fc.drain(game, x + 7.5, y + 5.5)
+    fc.supply(game, x + 0.5, y + 0.5, "east", ["iron-plate"], ["copper-plate"], 3, 4)
+    result = report(game, x, y, 12, 8)
+    last = tile(result, x + 7.5, y + 5.5)
+    t.check("an underground exit that curves keeps both lanes", near(last["left"]["flow"].get("iron-plate") if isinstance(last["left"]["flow"], dict) else 0, 3)
+            and near(last["right"]["flow"].get("copper-plate") if isinstance(last["right"]["flow"], dict) else 0, 4), str(last))
+
+
 def display(game):
     ox, oy = BASE[0] + 100, BASE[1] + 100
     game.call("clear_area", ox - 5, oy - 5, ox + 40, oy + 40)
@@ -237,6 +255,7 @@ def main() -> int:
         machine(game)
         stores(game)
         loop(game)
+        underground_curve(game)
         display(game)
     finally:
         rcon.close()

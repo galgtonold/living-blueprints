@@ -502,7 +502,7 @@ function flow_graph.build(surface, area)
   end
 
   -- Output lanes that nobody reads are the ends of belts: a dead end.
-  local ends = {}
+  local ends, open_ends = {}, {}
   for _, segment in ipairs(list) do
     -- A supply that puts something on every lane is a start, not an end.
     if not read[segment.id] and (segment.entity.name ~= SUPPLY or segment.shown) then
@@ -516,12 +516,15 @@ function flow_graph.build(surface, area)
           blocked = true
         end
       end
+      if not blocked and segment.entity.name ~= SUPPLY then
+        open_ends[#open_ends + 1] = { x = segment.x + forward[1], y = segment.y + forward[2], direction = segment.direction }
+      end
       for lane = 1, 2 do
         graph:sink(new_id("end"), { from = out_edge(segment, lane), drain = not blocked })
       end
     end
   end
-  return { graph = graph, list = list, ends = ends, machines = machine_of, notes = notes, out_edge = out_edge }
+  return { graph = graph, list = list, ends = ends, open_ends = open_ends, machines = machine_of, notes = notes, out_edge = out_edge }
 end
 
 local function rounded(vector_of_items)
@@ -568,7 +571,7 @@ function flow_graph.solve(surface, area)
     unsettled = unsettled or note.kind == "unsettled"
   end
   return { tiles = tiles, ends = ends, machines = machines, notes = built.notes, lost = solution.lost, unsettled = unsettled,
-    approximate = unsettled or #solution.lost > 0, iterations = solution.iterations }
+    approximate = unsettled or #solution.lost > 0, iterations = solution.iterations, open_ends = built.open_ends }
 end
 
 return flow_graph

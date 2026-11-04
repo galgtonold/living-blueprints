@@ -1430,6 +1430,12 @@ function api.supply_make(x, y, direction, left, right, rate_left, rate_right, su
   return json({ placed = entity ~= nil })
 end
 
+-- What the supply at a spot has put on its belt (see supply.emitted).
+function api.supply_emitted(x, y, reset)
+  local entity = game.surfaces.nauvis.find_entities_filtered({ name = "lb-supply", position = { x, y }, radius = 0.5 })[1]
+  return json(entity and supply.emitted(entity, reset) or { left = {}, right = {} })
+end
+
 -- What the supply that takes away at a spot has taken (see supply.removed).
 function api.supply_removed(x, y, reset)
   local entity = game.surfaces.nauvis.find_entities_filtered({ name = "lb-supply", position = { x, y }, radius = 0.5 })[1]
@@ -1465,6 +1471,11 @@ function api.fv_build(text, index, x, y)
   built.externals = flow_validation.externals(built.area)
   built.powered = flow_validation.power(built.area)
   return json(built)
+end
+
+function api.fv_fuel(x1, y1, x2, y2)
+  flow_validation.fuel({ { x1, y1 }, { x2, y2 } })
+  return json({ ok = true })
 end
 
 function api.fv_machines(x1, y1, x2, y2)

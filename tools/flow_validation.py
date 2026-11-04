@@ -54,9 +54,13 @@ def validate(game, text, index, label, slot):
                 seen.add(key)
                 kept.append(spot)
         return kept
-    inputs, outputs = unique(ends["inputs"]), unique(ends["outputs"])
-    overlap = {(round(s["x"], 1), round(s["y"], 1)) for s in inputs} & {(round(s["x"], 1), round(s["y"], 1)) for s in outputs}
-    outputs = [s for s in outputs if (round(s["x"], 1), round(s["y"], 1)) not in overlap]
+    inputs = unique(ends["inputs"])
+    box = (area[0][0] - 3, area[0][1] - 3, area[1][0] + 3, area[1][1] + 3)
+    # Every open belt end of the model gets a drain: the model takes an open end to hand its items on, so the game does the same.
+    first = game.call("flow_report", *box)
+    outputs = unique(first.get("open_ends", []))
+    taken_spots = {(round(s["x"], 1), round(s["y"], 1)) for s in inputs}
+    outputs = [s for s in outputs if (round(s["x"], 1), round(s["y"], 1)) not in taken_spots]
     if not inputs or not outputs:
         return {"label": label, "skipped": f"{len(inputs)} inputs, {len(outputs)} outputs found"}
     pool = externals or ["iron-plate", "copper-plate"]
@@ -74,21 +78,26 @@ def validate(game, text, index, label, slot):
         put(spot["x"], spot["y"], DIRECTIONS[spot["direction"]], left, right, 0, 0)
     for spot in outputs:
         put(spot["x"], spot["y"], DIRECTIONS[spot["direction"]], [], [], 0, 0)
-    box = (area[0][0] - 3, area[0][1] - 3, area[1][0] + 3, area[1][1] + 3)
     game.run("game.speed = 8")
-    game.wait_ticks(WARM)
+    for _ in range(WARM // 600):
+        game.call("fv_fuel", *box)
+        game.wait_ticks(600)
     model = game.call("flow_report", *box)
     if "error" in model:
         return {"label": label, "skipped": "model: " + model["error"]}
     for spot in outputs:
         game.call("supply_removed", spot["x"], spot["y"], True)
+    for spot in inputs:
+        game.call("supply_emitted", spot["x"], spot["y"], True)
     before = {(m["x"], m["y"]): m["finished"] for m in game.call("fv_machines", *box)}
     start = int(game.run("rcon.print(game.tick)"))
-    game.wait_ticks(MEASURE)
+    for _ in range(MEASURE // 600):
+        game.call("fv_fuel", *box)
+        game.wait_ticks(600)
     seconds = (int(game.run("rcon.print(game.tick)")) - start) / 60
     machines_now = game.call("fv_machines", *box)
     result = {"label": label, "inputs": len(inputs), "outputs": len(outputs), "externals": externals, "powered": built["powered"],
-              "ghosts": built["ghosts"], "placing_failed": failed, "notes": model["notes"], "machines": [], "drains": []}
+              "ghosts": built["ghosts"], "placing_failed": failed, "notes": model["notes"], "lost": model.get("lost"), "approximate": model.get("approximate"), "iterations": model.get("iterations"), "machines": [], "drains": []}
     predicted = {(round(m["x"], 1), round(m["y"], 1)): m for m in model["machines"]}
     for machine in machines_now:
         spot = (round(machine["x"], 1), round(machine["y"], 1))
@@ -96,6 +105,12 @@ def validate(game, text, index, label, slot):
         expected = predicted.get(spot)
         result["machines"].append({"recipe": machine.get("recipe"), "measured": round(made, 3), "model": expected["crafts"] if expected else None,
                                    "status": machine["status"]})
+    result["inputs_detail"] = []
+    for spot in inputs:
+        emitted = game.call("supply_emitted", spot["x"], spot["y"], False)
+        tile = model["tiles"].get(f"{int(spot['x'] // 1)},{int(spot['y'] // 1)}")
+        result["inputs_detail"].append({"measured": {lane: {k: round(v / seconds, 2) for k, v in (emitted[lane] if isinstance(emitted[lane], dict) else {}).items()} for lane in ("left", "right")},
+                                        "model": {lane: tile[lane]["flow"] if tile and isinstance(tile[lane]["flow"], dict) else {} for lane in ("left", "right")} if tile else None})
     for spot in outputs:
         taken = game.call("supply_removed", spot["x"], spot["y"], False)
         measured = {}
