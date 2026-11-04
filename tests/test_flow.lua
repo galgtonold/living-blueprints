@@ -446,6 +446,29 @@ return function(check)
     assert(#r.lost == 0, "consistent")
   end)
 
+  check("a chain of pass-through lanes is carried as one, with the same figures on every lane", function()
+    local function build()
+      local g = flow.graph()
+      g:edge("b", 5):edge("c", 7.5)
+      g:source("s", { out = "a", items = { iron = 10 } })
+      g:pass("p1", { from = "a", to = "b" }):pass("p2", { from = "b", to = "c" }):pass("p3", { from = "c", to = "d" })
+      g:machine("m", { inputs = { iron = 1 }, outputs = { gear = 1 }, time = 1, speed = 2 })
+      g:tap("t", { from = "d", to = "e", machine = "m", rate = 2 }):sink("k", { from = "e" })
+      g:source("o", { out = "o0", items = {} }):drop("dr", { from = "o0", to = "o1", machine = "m" }):sink("ko", { from = "o1" })
+      return g
+    end
+    local small = flow.solve(build())
+    local full = flow.solve(build(), { compact = false })
+    for _, id in ipairs({ "a", "b", "c", "d", "e" }) do
+      near(small.lanes[id].total, full.lanes[id].total, "flow on " .. id)
+      near(small.lanes[id].up_to_total, full.lanes[id].up_to_total, "what could reach " .. id)
+      near(small.lanes[id].capacity, full.lanes[id].capacity, "capacity of " .. id)
+    end
+    near(small.machines.m.crafts, full.machines.m.crafts)
+    near(small.lanes.d.total, 5, "the narrowest lane lets 5 through")
+    near(small.lanes.e.total, 3, "and the inserter takes 2 of it")
+  end)
+
   check("a join with a priority serves that lane first", function()
     local g = flow.graph()
     g:source("a", { out = "x", items = { iron = 5 } })

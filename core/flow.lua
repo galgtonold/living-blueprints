@@ -179,6 +179,92 @@ local function ordered(graph)
   return result, feedback
 end
 
+-- Chains of plain pass-through nodes (a belt tile after belt tile) do nothing but carry a lane on, so each chain is replaced by one pass node
+-- with the smallest capacity of the chain; the lanes in between are given their figures afterwards (the same flow, and what could reach them).
+-- Returns the smaller graph and the chains: { from = edge, edges = { the lanes the chain wrote, in order } }.
+local function contract(graph, feedback)
+  local writer = {}
+  for _, id in ipairs(graph.order) do
+    local _, outs = node_edges(graph.nodes[id])
+    for _, edge in ipairs(outs) do
+      writer[edge] = id
+    end
+  end
+  local reader = {}
+  for _, id in ipairs(graph.order) do
+    local ins = node_edges(graph.nodes[id])
+    for _, edge in ipairs(ins) do
+      reader[edge] = id
+    end
+  end
+  local function is_pass(id)
+    return id and graph.nodes[id].kind == "pass"
+  end
+  local starts, absorbed, chains = {}, {}, {}
+  for _, id in ipairs(graph.order) do
+    if is_pass(id) and not is_pass(writer[graph.nodes[id].spec.from]) then
+      starts[id] = true
+    end
+  end
+  local replacement = {}
+  for _, id in ipairs(graph.order) do
+    if starts[id] then
+      local chain = { from = graph.nodes[id].spec.from, edges = {}, first = id }
+      local current = id
+      local capacity = INF
+      while true do
+        local spec = graph.nodes[current].spec
+        chain.edges[#chain.edges + 1] = spec.to
+        capacity = math.min(capacity, graph.edges[spec.to] and graph.edges[spec.to].capacity or graph.default_capacity)
+        if current ~= id then
+          absorbed[current] = true
+        end
+        local following = reader[spec.to]
+        if is_pass(following) and not starts[following] and not absorbed[following] and following ~= id and not feedback[spec.to] then
+          current = following
+        else
+          break
+        end
+      end
+      if #chain.edges > 1 then
+        chain.last = current
+        chain.capacity = capacity
+        chains[#chains + 1] = chain
+        replacement[id] = chain
+      end
+    end
+  end
+  if #chains == 0 then
+    return graph, {}
+  end
+  local smaller = setmetatable({ nodes = {}, order = {}, edges = {}, machines = graph.machines, default_capacity = graph.default_capacity }, getmetatable(graph))
+  local removed = {}
+  for _, chain in ipairs(chains) do
+    for index = 1, #chain.edges - 1 do
+      removed[chain.edges[index]] = true
+    end
+  end
+  for id, edge in pairs(graph.edges) do
+    if not removed[id] then
+      smaller.edges[id] = edge
+    end
+  end
+  for _, id in ipairs(graph.order) do
+    if not absorbed[id] then
+      local chain = replacement[id]
+      if chain then
+        local last = graph.nodes[chain.last].spec
+        smaller.nodes[id] = { kind = "pass", id = id, spec = { from = chain.from, to = last.to, where = graph.nodes[id].spec.where } }
+        smaller.edges[last.to] = { id = last.to, capacity = chain.capacity }
+      else
+        smaller.nodes[id] = graph.nodes[id]
+      end
+      smaller.order[#smaller.order + 1] = id
+    end
+  end
+  return smaller, chains
+end
+
 -- Vectors: item -> rate.
 local function total(vector)
   local sum = 0
@@ -726,7 +812,22 @@ function flow.solve(graph, options)
       error("node " .. id .. " refers to machine " .. tostring(node.spec.machine) .. ", which is not declared")
     end
   end
+  local original = graph
+  local chains = {}
+  -- (the order of the parts is worked out on the whole graph and kept for the smaller one, so that contracting changes no answer)
   local order, feedback = ordered(graph)
+  if not (options and options.compact == false) then
+    graph, chains = contract(graph, feedback)
+    if #chains > 0 then
+      local kept = {}
+      for _, id in ipairs(order) do
+        if graph.nodes[id] then
+          kept[#kept + 1] = id
+        end
+      end
+      order = kept
+    end
+  end
   local crafts, why = {}, {}
   for id, machine in pairs(graph.machines) do
     crafts[id] = machine.max
@@ -924,6 +1025,18 @@ function flow.solve(graph, options)
     local arriving = lanes[id] or {}
     local possible = up_to[id] or {}
     result.lanes[id] = { flow = arriving, total = total(arriving), up_to = possible, up_to_total = total(possible), capacity = edge.capacity }
+  end
+  -- The lanes inside a contracted chain carry what the chain carries; what could reach them is found by going along the chain.
+  for _, chain in ipairs(chains) do
+    local last = result.lanes[chain.edges[#chain.edges]]
+    local possible = result.lanes[chain.from] and result.lanes[chain.from].up_to or {}
+    for index = 1, #chain.edges - 1 do
+      local edge = original.edges[chain.edges[index]] or { capacity = original.default_capacity }
+      possible = scaled(possible, fraction_through(possible, nil, edge.capacity))
+      result.lanes[chain.edges[index]] = { flow = last.flow, total = last.total, up_to = possible, up_to_total = total(possible), capacity = edge.capacity }
+    end
+    -- (and the last lane's capacity is its own)
+    last.capacity = original.edges[chain.edges[#chain.edges]] and original.edges[chain.edges[#chain.edges]].capacity or last.capacity
   end
   -- Where items went in and did not come out, or reached a dead end that cannot hold them, or where a machine took or placed other than
   -- its crafts say: signs that the answer is only roughly right.
