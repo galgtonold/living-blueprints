@@ -107,9 +107,9 @@ def validate(game, text, index, label, slot):
         return kept
     inputs = unique(ends["inputs"])
     box = (area[0][0] - 3, area[0][1] - 3, area[1][0] + 3, area[1][1] + 3)
-    # Every open belt end of the model gets a drain: the model takes an open end to hand its items on, so the game does the same.
-    first = game.call("flow_report", *box)
-    outputs = unique(first.get("open_ends", []))
+    # A drain (what Wire up places) at every exit the game's own finder sees: a belt or splitter output with nothing in the way that no inserter
+    # takes from. Any other belt end is a dead end, in the game and in the model.
+    outputs = unique(ends["outputs"])
     taken_spots = {(round(s["x"], 1), round(s["y"], 1)) for s in inputs}
     outputs = [s for s in outputs if (round(s["x"], 1), round(s["y"], 1)) not in taken_spots]
     if not inputs or not outputs:

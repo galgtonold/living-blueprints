@@ -620,20 +620,21 @@ function flow_graph.build(surface, area)
     -- A supply that puts something on every lane is a start, not an end.
     if not read[segment.id] and (segment.entity.name ~= SUPPLY or segment.shown) then
       ends[#ends + 1] = segment
-      -- An open end hands its items on (to the rest of the factory) and so takes everything; one that runs into a wall, a chest or a
-      -- machine is blocked.
+      -- A belt that simply ends is a dead end: nothing takes its items, the belt fills up and what arrives overflows to wherever else there
+      -- is room. Only a supply tile at the end (a drain, as Wire up places) takes everything. `open_ends` lists the ends where a drain
+      -- could be put (nothing in the way), for the test tools.
       local forward = vector(segment.direction)
-      local blocked = by_tile[tile_key(segment.x + forward[1], segment.y + forward[2])] ~= nil
+      local free = by_tile[tile_key(segment.x + forward[1], segment.y + forward[2])] == nil
       for _, ahead in pairs(surface.find_entities_filtered({ area = { { segment.x + forward[1] - 0.2, segment.y + forward[2] - 0.2 }, { segment.x + forward[1] + 0.2, segment.y + forward[2] + 0.2 } } })) do
         if not NOT_BLOCKING[ahead.type] then
-          blocked = true
+          free = false
         end
       end
-      if not blocked and segment.entity.name ~= SUPPLY then
+      if free and segment.entity.name ~= SUPPLY then
         open_ends[#open_ends + 1] = { x = segment.x + forward[1], y = segment.y + forward[2], direction = segment.direction }
       end
       for lane = 1, 2 do
-        graph:sink(new_id("end"), { from = out_edge(segment, lane), drain = not blocked })
+        graph:sink(new_id("end"), { from = out_edge(segment, lane), drain = false })
       end
     end
   end

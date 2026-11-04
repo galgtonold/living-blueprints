@@ -104,8 +104,8 @@ def machine(game):
     t.check("its gears reach the end of the output belt on one lane", out and near(total(out["left"]["flow"]) + total(out["right"]["flow"]), 0.43, 0.02),
             str(out))
     end_of_iron = tile(result, x + 6.5, y + 0.5)
-    t.check("the iron that is not taken arrives at the open end of the belt: 4.17 a second", near(end_of_iron["left"]["flow"].get("iron-plate"), 4.17, 0.05),
-            str(end_of_iron))
+    t.check("the belt of iron is a dead end: nothing arrives at its end, but 4.17 a second could", total(end_of_iron["left"]["flow"]) == 0
+            and near(end_of_iron["left"]["up_to"].get("iron-plate"), 4.17, 0.05), str(end_of_iron))
 
 
 def inserter_toward(game, name, x, y, tx, ty):
@@ -140,7 +140,8 @@ def stores(game):
     first = tile(result, x + 8.5, y + 0.5)
     got = total(second["left"]["flow"]) + total(second["right"]["flow"])
     t.check("a chest passes on what its inserters move: 0.86 a second", near(got, 0.86, 0.03), str(second))
-    t.check("and the first belt keeps the rest", near(first["left"]["flow"].get("iron-plate"), 4.14, 0.05), str(first))
+    t.check("and the first belt is a dead end, with the rest it could carry beside it", total(first["left"]["flow"]) == 0
+            and near(first["left"]["up_to"].get("iron-plate"), 4.14, 0.05), str(first))
 
     # An infinity chest with a filter is a supply, one at most 0 a drain.
     x, y = BASE[0], BASE[1] + 76
@@ -247,14 +248,13 @@ def display(game):
     game.call("supply_make", x + 0.5, y + 0.5, "east", ["iron-plate"], [], 5, 0, "linked-blueprints-lab")
     t.wait_until(lambda: game.call("flow_marks")["texts"], 10)
     texts = game.call("flow_marks")["texts"]
-    t.check("an open end shows what arrives, with nothing grey under it when that is all there is",
-            len(texts) == 1 and "[item=iron-plate] 5/s" in texts[0], str(texts))
-    game.run("local s = game.surfaces['linked-blueprints-lab'] s.create_entity{name = 'wooden-chest', position = {x = %s, y = %s}, force = game.players[1].force}"
-             % (x + 5.5, y + 0.5))
-    t.wait_until(lambda: any("flow-dead-end" in s for s in game.call("flow_marks")["texts"]), 10)
-    texts = game.call("flow_marks")["texts"]
-    t.check("a belt that runs into a chest is a dead end, and says what could arrive", any("flow-dead-end" in s for s in texts)
+    t.check("a belt that simply ends is a dead end: nothing arrives, and what could is shown beside it", any("flow-dead-end" in s for s in texts)
             and any("5" in s and "flow-up-to" in s for s in texts), str(texts))
+    # A drain (a supply tile with nothing chosen, as Wire up places) at the end takes everything.
+    game.call("supply_make", x + 5.5, y + 0.5, "east", [], [], 0, 0, "linked-blueprints-lab")
+    t.wait_until(lambda: any("[item=iron-plate] 5/s" in s for s in game.call("flow_marks")["texts"]), 10)
+    texts = game.call("flow_marks")["texts"]
+    t.check("with a drain at the end, 5 a second arrive", any("[item=iron-plate] 5/s" in s for s in texts), str(texts))
 
 
 def main() -> int:

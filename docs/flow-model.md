@@ -95,8 +95,8 @@ does not say which exit an entrance has), splitters (priority, filter, two input
 machines and chests (a rate by kind, stack bonus included, both lanes of a belt sharing it; a drop goes on the far lane), machines (speed and
 productivity as the game reports them, so modules and beacons count), chests (one pass-through "machine" per item that can reach it; an
 infinity chest with a filter a source or a drain; a chest nothing takes from a drain), requester chests fed from provider chests by robots
-(counted as instant and unlimited, in one network), and two stores joined by an inserter over a lane of their own. An open belt end takes
-everything (it hands its items on to the rest of the factory) unless something stands in its way.
+(counted as instant and unlimited, in one network), and two stores joined by an inserter over a lane of their own. A belt that simply ends is a dead end: it takes nothing, the belt fills
+up and what arrives overflows to wherever else there is room. Only a supply tile at the end (a drain, as Wire up places at an output) takes everything.
 
 ## Left out on purpose
 
@@ -194,7 +194,7 @@ How the comparison is made, and its biases:
 
 * `tools/flow_validation.py` builds each design in a test game, enables recipes, powers every electric network, fuels burner machines, puts
   a supply on each belt input (what its downstream machines take, as full as the belt takes, or `--load F` of its lane capacity) and a drain on
-  every open end *of the model* (the model's assumption that an open end takes everything is copied into the test, not tested), settles it, measures two
+  every exit found by the game's own finder (a belt or splitter output with nothing in the way that no inserter takes from); every other belt end is a dead end, in the game and in the model, settles it, measures two
   consecutive windows (the difference is printed as `drift`, `UNSTEADY` above 5%) and compares exits item by item and machines as crafts that went somewhere.
 * Machines the model calls output-blocked are filled with their products before measuring, so the game does not spend half an hour filling
   them. This pushes the game towards the model's state in designs with more than one steady state; it is a bias.
