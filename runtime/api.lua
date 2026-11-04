@@ -1473,6 +1473,10 @@ function api.fv_build(text, index, x, y)
   return json(built)
 end
 
+function api.fv_prefill(spots)
+  return json({ filled = flow_validation.prefill(nil, spots) })
+end
+
 function api.fv_sample_start(x1, y1, x2, y2)
   return json({ tiles = flow_validation.sample_start({ { x1, y1 }, { x2, y2 } }) })
 end

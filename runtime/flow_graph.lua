@@ -493,7 +493,13 @@ function flow_graph.build(surface, area)
     for _, side in ipairs(segment.sides) do
       if side.lane == lane then
         local joined = edge("j" .. side.segment.id .. "_to_" .. segment.id, segment.capacity)
-        graph:join(new_id("join"), { a = out_edge(side.segment, 1), b = out_edge(side.segment, 2), to = joined, where = tile_key(segment.x, segment.y) })
+        -- Of the two lanes of a side-loading belt, the one on the upstream side of the belt it loads onto goes first (measured), the other gets
+        -- what is left.
+        local across = vector(side.segment.direction)
+        local along = vector(segment.direction)
+        local first = (across[2] * along[1] - across[1] * along[2]) < 0 and 1 or 2
+        graph:join(new_id("join"), { a = out_edge(side.segment, 1), b = out_edge(side.segment, 2), to = joined, priority = first,
+          where = tile_key(segment.x, segment.y) })
         sides[#sides + 1] = joined
       end
     end

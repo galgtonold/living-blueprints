@@ -219,6 +219,20 @@ def underground_curve(game):
             and near(last["right"]["flow"].get("copper-plate") if isinstance(last["right"]["flow"], dict) else 0, 4), str(last))
 
 
+def sideload_priority(game):
+    # A belt with both lanes full side-loads onto another from the south: only its west (upstream) lane gets on, as measured.
+    x, y = BASE[0], BASE[1] + 150
+    fc.clear(game, x, y, 14, 12)
+    fc.belts(game, x + 1, y + 4.5, 10)
+    fc.belts(game, x + 5.5, y + 8.5, 4, "north")
+    fc.supply(game, x + 5.5, y + 9.5, "north", ["iron-plate"], ["copper-plate"], 0, 0)
+    fc.drain(game, x + 11.5, y + 4.5)
+    result = report(game, x, y, 14, 12)
+    last = tile(result, x + 10.5, y + 4.5)
+    right = last["right"]["flow"] if isinstance(last["right"]["flow"], dict) else {}
+    t.check("a side-load with both lanes full lets only the upstream-side lane on", near(right.get("iron-plate"), 7.5) and not right.get("copper-plate"), str(last))
+
+
 def display(game):
     ox, oy = BASE[0] + 100, BASE[1] + 100
     game.call("clear_area", ox - 5, oy - 5, ox + 40, oy + 40)
@@ -256,6 +270,7 @@ def main() -> int:
         stores(game)
         loop(game)
         underground_curve(game)
+        sideload_priority(game)
         display(game)
     finally:
         rcon.close()

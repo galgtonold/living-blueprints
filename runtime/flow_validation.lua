@@ -208,6 +208,28 @@ function validation.fuel(area)
   end
 end
 
+-- Fills the output slots of the machines at the given spots with their products, as far as they go: the state a machine that cannot get
+-- rid of its products ends up in, which a minute of play would only just start to reach.
+function validation.prefill(area, spots)
+  local surface = game.surfaces.nauvis
+  local filled = 0
+  for _, spot in ipairs(spots) do
+    local machine = surface.find_entities_filtered({ position = { spot[1], spot[2] }, radius = 0.5, type = { "assembling-machine", "furnace" } })[1]
+    local recipe = machine and machine.get_recipe()
+    if recipe then
+      for _, product in pairs(recipe.products) do
+        if product.type == "item" then
+          pcall(function()
+            machine.get_output_inventory().insert({ name = product.name, count = 10000 })
+          end)
+        end
+      end
+      filled = filled + 1
+    end
+  end
+  return filled
+end
+
 -- What the machines of an area have finished so far, by recipe and place.
 function validation.machines(area)
   local result = {}

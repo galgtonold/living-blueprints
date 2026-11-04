@@ -327,6 +327,28 @@ def experiments_inserters(game):
         check(f"a {name} takes {wanted} items a second from a belt", str(wanted), str(round(rate, 2)), near(rate, wanted, 0.15))
 
 
+def experiments_sideload(game):
+    """Which lane of a side-loading belt goes first when both are full: the one on the upstream side of the belt it loads onto."""
+    cases = [("south", 0, 0, "iron-plate", None), ("north", 0, 0, "copper-plate", None), ("south", 3, 0, "iron-plate", "copper-plate")]
+    for side, rate_a, rate_b, first, second in cases:
+        x, y = 700.0, 900.0
+        clear(game, x, y)
+        belts(game, x + 1, y + 4.5, 10)
+        if side == "south":
+            belts(game, x + 5.5, y + 8.5, 4, "north")
+            supply(game, x + 5.5, y + 9.5, "north", ["iron-plate"], ["copper-plate"], rate_a, rate_b)
+        else:
+            belts(game, x + 5.5, y + 0.5, 4, "south")
+            supply(game, x + 5.5, y - 0.5, "south", ["iron-plate"], ["copper-plate"], rate_a, rate_b)
+        drain(game, x + 11.5, y + 4.5)
+        taken, = run_and_read(game, [(x + 11.5, y + 4.5)])
+        lane = taken["right" if side == "south" else "left"]
+        wanted = f"{first} first" + (f", {second} what is left (4.5)" if second else " alone (7.5)")
+        ok = near(lane.get(first), 3 if second else 7.5, 0.5) and (near(lane.get(second), 4.5, 0.5) if second else not lane.get("copper-plate" if first == "iron-plate" else "iron-plate"))
+        check(f"a belt side-loading from the {side} with {'both lanes full' if not second else 'iron at 3 a second'}: its upstream-side lane goes first", wanted,
+              str(lane), ok)
+
+
 def main() -> int:
     rcon = t.start_server()
     game = t.Game(rcon)
@@ -337,6 +359,7 @@ def main() -> int:
         experiments(game)
         experiments_more(game)
         experiments_inserters(game)
+        experiments_sideload(game)
     finally:
         rcon.close()
         t.stop_server()

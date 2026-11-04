@@ -29,7 +29,7 @@
 local flow = {}
 
 local INF = math.huge
-local EPSILON = 1e-9
+local EPSILON = 1e-12
 local DEFAULT_CAPACITY = 7.5 -- items a second on one lane of a yellow belt
 
 local Graph = {}
@@ -654,7 +654,7 @@ local function input_limit(machine, crafts, taken)
   local rate, why = crafts, nil
   for item, count in pairs(machine.inputs) do
     local possible = (taken[item] or 0) / count
-    if possible < rate - EPSILON then
+    if possible < rate * (1 - 1e-9) then
       rate, why = possible, "input:" .. item
     end
   end
@@ -665,7 +665,7 @@ local function output_limit(machine, crafts, placed)
   local rate, why = crafts, nil
   for item, count in pairs(machine.outputs) do
     local possible = (placed[item] or 0) / (count * machine.bonus)
-    if possible < rate - EPSILON then
+    if possible < rate * (1 - 1e-9) then
       rate, why = possible, "output:" .. item
     end
   end

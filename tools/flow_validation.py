@@ -87,6 +87,13 @@ def validate(game, text, index, label, slot):
     model = game.call("flow_report", *box)
     if "error" in model:
         return {"label": label, "skipped": "model: " + model["error"]}
+    # Machines the model says cannot get rid of their products are brought to that state at once, rather than left to fill up over minutes
+    # (a furnace takes half an hour of game time to fill its output).
+    stuck = [[m["x"], m["y"]] for m in model["machines"] if m["crafts"] < 0.01 * max(m["max"], 1e-9) and str(m.get("limited_by", "")).startswith("output")]
+    if stuck:
+        game.call("fv_prefill", stuck)
+        game.wait_ticks(1800)
+
     def window():
         for spot in outputs:
             game.call("supply_removed", spot["x"], spot["y"], True)
@@ -116,7 +123,7 @@ def validate(game, text, index, label, slot):
         # crafts that went somewhere: those done, less those that stayed in the machine
         made = (machine["finished"] - was[0] - (machine["stock"] - was[1])) / seconds
         expected = predicted.get(spot)
-        result["machines"].append({"recipe": machine.get("recipe"), "measured": round(made, 3), "model": expected["crafts"] if expected else None,
+        result["machines"].append({"recipe": machine.get("recipe"), "measured": round(made, 3), "model": expected["crafts"] if expected else None, "why": expected.get("limited_by") if expected else None,
                                    "status": machine["status"]})
     result["inputs_detail"] = []
     for spot in inputs:
