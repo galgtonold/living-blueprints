@@ -1473,6 +1473,11 @@ function api.fv_build(text, index, x, y)
   return json(built)
 end
 
+function api.fv_dump(x1, y1, x2, y2)
+  helpers.write_file("flow_dump.lua", flow_graph.dump(game.surfaces.nauvis, { { x1, y1 }, { x2, y2 } }), false)
+  return json({ written = true })
+end
+
 function api.fv_needs(x1, y1, x2, y2, spots)
   return json(flow_graph.needs(game.surfaces.nauvis, { { x1, y1 }, { x2, y2 } }, spots))
 end

@@ -678,6 +678,40 @@ function flow_graph.needs(surface, area, spots)
   return result
 end
 
+-- The graph of an area as Lua source (to replay it away from the game, for finding out why an answer is what it is).
+function flow_graph.dump(surface, area)
+  local built = flow_graph.build(surface, area)
+  local function literal(value)
+    if type(value) == "table" then
+      local parts = {}
+      for key, item in pairs(value) do
+        parts[#parts + 1] = "[" .. literal(key) .. "]=" .. literal(item)
+      end
+      table.sort(parts)
+      return "{" .. table.concat(parts, ",") .. "}"
+    elseif type(value) == "string" then
+      return string.format("%q", value)
+    elseif type(value) == "number" and value == math.huge then
+      return "math.huge"
+    end
+    return tostring(value)
+  end
+  local lines = { "local flow = require('core.flow')", "local g = flow.graph()" }
+  for id, edge in pairs(built.graph.edges) do
+    lines[#lines + 1] = string.format("g:edge(%q, %s)", id, literal(edge.capacity))
+  end
+  for id, machine in pairs(built.graph.machines) do
+    lines[#lines + 1] = string.format("g.machines[%q] = %s", id, literal(machine))
+  end
+  for _, id in ipairs(built.graph.order) do
+    local node = built.graph.nodes[id]
+    lines[#lines + 1] = string.format("g:%s(%q, %s)", node.kind, id, literal(node.spec))
+  end
+  lines[#lines + 1] = "return g"
+  return table.concat(lines, "
+")
+end
+
 local function rounded(vector_of_items)
   local result = {}
   for item, rate in pairs(vector_of_items or {}) do
