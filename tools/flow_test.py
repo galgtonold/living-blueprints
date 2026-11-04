@@ -392,6 +392,40 @@ def fuel(game):
     t.check("and the game agrees", near(measured["left"].get("iron-ore", 0), 2.6875, 0.08) and near(measured["right"].get("coal", 0), 0.9775, 0.03), str(measured))
 
 
+def drills_and_furnaces(game):
+    # Two electric drills on one side of a belt (1 ore a second, on the near lane), coal on the other lane, and two stone furnaces taking from it
+    # (0.3125 ore and 0.0225 coal a second each): what reaches the end is 1 - 0.625 = 0.375 ore and 1 - 0.045 = 0.955 coal.
+    x0, k = BASE[0], int(BASE[1]) + 360
+    game.run("game.surfaces.nauvis.request_to_generate_chunks({x=%s, y=%s}, 3) game.surfaces.nauvis.force_generate_chunk_requests()" % (x0 + 8, k))
+    fc.clear(game, x0, k - 6, 18, 14)
+    game.run("local s = game.surfaces.nauvis for dx = 1, 11 do for dy = -5, 0 do s.create_entity{name = 'iron-ore', position = {x = %s + dx, y = %s + dy}, amount = 1000000} end end" % (x0, k))
+    game.run("game.forces.player.mining_drill_productivity_bonus = 0")
+    fc.belts(game, x0 + 0.5, k + 0.5, 15)
+    fc.drain(game, x0 + 15.5, k + 0.5)
+    fc.supply(game, x0 - 0.5, k + 0.5, "east", [], ["coal"], 0, 1)
+    for cx in (x0 + 3.5, x0 + 8.5):
+        game.run("game.surfaces.nauvis.create_entity{name = 'electric-mining-drill', position = {x = %s, y = %s}, direction = defines.direction.south, force = game.forces.player}" % (cx, k - 1.5))
+    for fx in (x0 + 4, x0 + 9):
+        game.run("game.surfaces.nauvis.create_entity{name = 'stone-furnace', position = {x = %s, y = %s}, force = game.forces.player}" % (fx, k + 3))
+        fc.place_inserter(game, "fast-inserter", fx - 0.5, k + 1.5, "stone-furnace")
+        fc.place(game, "infinity-chest", fx - 0.5, k + 5.5, "north", "e.infinity_container_filters = {{name = 'iron-plate', count = 0, mode = 'exactly', index = 1}}")
+        fc.place_inserter(game, "fast-inserter", fx - 0.5, k + 4.5, "infinity-chest")
+    fc.place(game, "medium-electric-pole", x0 + 6.5, k + 1.5)
+    game.run("local e = game.surfaces.nauvis.create_entity{name = 'electric-energy-interface', position = {x = %s, y = %s}, force = game.forces.player} "
+             "e.electric_buffer_size = 1e10 e.power_production = 1e9 / 60 e.power_usage = 0" % (x0 + 7, k + 5))
+    game.wait_ticks(1800)
+    result = game.call("flow_report", x0 - 2, k - 7, x0 + 18, k + 8)
+    last = tile(result, x0 + 15.5, k + 0.5)
+    flow = lambda lane: last[lane]["flow"] if isinstance(last[lane]["flow"], dict) else {}
+    t.check("the model: ore 0.375 and coal 0.955 reach the end", near(flow("left").get("iron-ore"), 0.375, 0.03) and near(flow("right").get("coal"), 0.955, 0.01),
+            f"{last} {result['notes']}")
+    was = fc.MEASURE
+    fc.MEASURE = 7200
+    measured, = fc.run_and_read(game, [(x0 + 15.5, k + 0.5)])
+    fc.MEASURE = was
+    t.check("and the game agrees", near(measured["left"].get("iron-ore", 0), 0.375, 0.1) and near(measured["right"].get("coal", 0), 0.955, 0.04), str(measured))
+
+
 def sideload_priority(game):
     # A belt with both lanes full side-loads onto another from the south: only its west (upstream) lane gets on, as measured.
     x, y = BASE[0], BASE[1] + 150
@@ -466,6 +500,7 @@ def main() -> int:
         linked_belt(game)
         mining(game)
         fuel(game)
+        drills_and_furnaces(game)
         display(game)
     finally:
         rcon.close()
