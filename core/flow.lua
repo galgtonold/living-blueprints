@@ -341,7 +341,7 @@ end
 -- What each tap is entitled to: the taps that feed one machine with one item share what the machine wants fairly (a tap that cannot use its
 -- share, because less could ever reach it, leaves the rest to the others), so a machine fed from two belts takes from both and not all from
 -- the one that happens to be met first. `pot` is what could reach every lane (the potential pass).
-local function entitlements(graph, order, crafts, pot)
+local function entitlements(graph, order, crafts, pot, caps)
   local ent = {}
   local by = {}
   local groups = {}
@@ -360,8 +360,11 @@ local function entitlements(graph, order, crafts, pot)
         local key = spec.machine .. "|" .. item
         by[key] = by[key] or { item = item, count = count, taps = {}, id = spec.machine }
         local available = pot[spec.from] and pot[spec.from][item] or 0
+        if caps and caps[id] and caps[id][item] then
+          available = math.min(available, caps[id][item])
+        end
         -- (the taps of an inserter are limited together, below, in the proportions of what they would take; a tap on its own by its rate)
-        local record = { id = id, key = key, available = spec.group and available or math.min(available, spec.rate or INF), raw = available }
+        local record = { id = id, key = key, group_record = spec.group and groups[spec.group] or nil, available = spec.group and available or math.min(available, spec.rate or INF), raw = available }
         by[key].taps[#by[key].taps + 1] = record
         records[id] = records[id] or {}
         records[id][item] = record
@@ -404,16 +407,14 @@ local function entitlements(graph, order, crafts, pot)
         end
       end
     end
+    -- (the taps on far lanes are not asked at first; what the near lanes of all inserters cannot give is asked of them below)
     for _, group in pairs(groups) do
       local near = near_of[group]
       if near then
         for _, id in ipairs(group.taps) do
           if id ~= near then
-            for item, record in pairs(records[id]) do
-              local near_record = records[near][item]
-              if near_record and near_record.raw > EPSILON then
-                record.available = 0
-              end
+            for _, record in pairs(records[id]) do
+              record.far, record.available = true, 0
             end
           end
         end
@@ -422,6 +423,15 @@ local function entitlements(graph, order, crafts, pot)
     fill() -- (ent is now what each tap is asked for)
     -- (what the near lanes could not give of an item is asked of the far lanes of other inserters too)
     local shortfall = {}
+    for key, entry in pairs(by) do
+      local asked = 0
+      for _, tap in ipairs(entry.taps) do
+        if not tap.far then
+          asked = asked + (ent[tap.id][entry.item] or 0)
+        end
+      end
+      shortfall[key] = math.max(0, crafts[entry.id] * entry.count - asked)
+    end
     for _, group in pairs(groups) do
       local near = near_of[group]
       if near then
@@ -448,12 +458,33 @@ local function entitlements(graph, order, crafts, pot)
           end
         end
         local scale = sum > group.rate and group.rate / sum or 1
+        group.budget = group.rate
         for _, id in ipairs(group.taps) do
           for item, value in pairs(ent[id]) do
             local record = records[id][item]
             record.kept = math.min(record.raw, value * scale)
+            group.budget = group.budget - record.kept
+            shortfall[record.key] = (shortfall[record.key] or 0) + math.max(0, value - record.kept)
           end
         end
+      end
+    end
+    -- what a tap on a near lane could not take of its share goes first to the other near lanes that have more of the item to give
+    for key, entry in pairs(by) do
+      local remaining = shortfall[key] or 0
+      if remaining > EPSILON then
+        for _, tap in ipairs(entry.taps) do
+          local group = tap.group_record
+          if not tap.far and group and group.budget then
+            local spare = math.min(tap.raw - (tap.kept or 0), group.budget, remaining)
+            if spare > EPSILON then
+              tap.kept = (tap.kept or 0) + spare
+              group.budget = group.budget - spare
+              remaining = remaining - spare
+            end
+          end
+        end
+        shortfall[key] = remaining
       end
     end
     for _, group in pairs(groups) do
@@ -463,11 +494,7 @@ local function entitlements(graph, order, crafts, pot)
           if id ~= near then
             local asks, total_ask = {}, 0
             for item, record in pairs(records[id]) do
-              local own = ent[id][item] or 0
-              local spill = math.max(0, (group.ask_near[item] or 0) - (group.kept_near[item] or 0))
-              -- (what is short of this item elsewhere is asked here, besides the part of it this lane's own near lane could not give)
-              local other = math.max(0, (shortfall[record.key] or 0) - spill)
-              asks[item] = math.min(record.raw, own + spill + other)
+              asks[item] = math.min(record.raw, shortfall[record.key] or 0)
               total_ask = total_ask + asks[item]
             end
             local far_scale = total_ask > math.max(group.budget, 0) and math.max(group.budget, 0) / total_ask or 1
@@ -700,6 +727,41 @@ local function forward(graph, order, crafts, accept, potential, feedback, before
   local function limits_of(edge)
     return not potential and accept[edge] or nil
   end
+  -- Where a machine has several inserters putting what it makes somewhere, they take it in turns, so each gets the same share (one that can take
+  -- less leaves the rest to the others) and not all of it to the first in line.
+  local fair = {}
+  if not potential then
+    local drops_of = {}
+    for _, id in ipairs(order) do
+      local node = graph.nodes[id]
+      if node.kind == "drop" then
+        drops_of[node.spec.machine] = drops_of[node.spec.machine] or {}
+        table.insert(drops_of[node.spec.machine], id)
+      end
+    end
+    for machine, ids in pairs(drops_of) do
+      if #ids > 1 then
+        for item, amount in pairs(pool[machine]) do
+          local list = {}
+          for _, id in ipairs(ids) do
+            local spec = graph.nodes[id].spec
+            if amount > EPSILON and (not spec.only or spec.only[item]) then
+              local limit = limits_of(spec.to) and limits_of(spec.to)[item]
+              list[#list + 1] = { id = id, cap = math.min(spec.rate or INF, limit == nil and INF or limit, capacity_of(spec.to)) }
+            end
+          end
+          table.sort(list, function(x, y) return x.cap < y.cap end)
+          local left = amount
+          for index, entry in ipairs(list) do
+            local give = math.min(entry.cap, left / (#list - index + 1))
+            fair[entry.id] = fair[entry.id] or {}
+            fair[entry.id][item] = give
+            left = left - give
+          end
+        end
+      end
+    end
+  end
   for _, id in ipairs(order) do
     local node = graph.nodes[id]
     local spec = node.spec
@@ -765,7 +827,7 @@ local function forward(graph, order, crafts, accept, potential, feedback, before
       local offer = {}
       for item, rate in pairs(pool[spec.machine]) do
         if rate > EPSILON and (not spec.only or spec.only[item]) then
-          offer[item] = rate
+          offer[item] = fair[id] and fair[id][item] and math.min(rate, fair[id][item]) or rate
         end
       end
       local room = math.max(0, capacity_of(spec.to) - total(arriving))
@@ -923,10 +985,36 @@ function flow.solve(graph, options)
   -- `offered` is what each machine asks for (its ingredients); `produced` what it makes (the same unless given).
   local function round(offered, produced)
     local pot = forward(graph, order, offered, {}, true, feedback, last and last.lanes, nil, nil, produced)
-    local ent = entitlements(graph, order, offered, pot)
+    -- Taps that are asked for more than they can get (several of them draw on what one machine makes, or on one lane) leave the rest to the
+    -- others: the round is made again with those taps held to what they got.
+    local caps
     local totals
-    accept, totals = accepts(graph, order, offered, feedback, last, ent)
-    lanes, taken, placed, notes, tap_take = forward(graph, order, offered, accept, false, feedback, last and last.lanes, ent, totals, produced)
+    for attempt = 1, 3 do
+      local ent = entitlements(graph, order, offered, pot, caps)
+      accept, totals = accepts(graph, order, offered, feedback, last, ent)
+      lanes, taken, placed, notes, tap_take = forward(graph, order, offered, accept, false, feedback, last and last.lanes, ent, totals, produced)
+      if attempt == 3 then
+        break
+      end
+      local again = false
+      for id, wanted in pairs(ent) do
+        local got = tap_take[id] or {}
+        for item, value in pairs(wanted) do
+          if value > EPSILON and (got[item] or 0) < value - 1e-6 then
+            caps = caps or {}
+            caps[id] = caps[id] or {}
+            if caps[id][item] == nil or got[item] or 0 < caps[id][item] - 1e-6 then
+              caps[id][item] = got[item] or 0
+              again = true
+            end
+          end
+        end
+      end
+      if not again then
+        break
+      end
+      iterations = iterations + 1
+    end
     change = lanes_change(lanes, last and last.lanes)
     last = { lanes = lanes, accept = accept, tap_take = tap_take, pot = pot, totals = totals }
   end
@@ -1084,23 +1172,38 @@ function flow.solve(graph, options)
     end
   end
   -- A machine that cannot take what its crafts say, or place what it makes, is brought down to what it can (the hopeful offers of the sweeps
-  -- above can leave one there), until the crafts hold together.
-  for _ = 1, 40 do
+  -- above can leave one there), one at a time, each seen again after the one before has been lowered, until the crafts hold together.
+  local function limit_of(id)
+    local machine = graph.machines[id]
+    local by_input, input_reason = input_limit(machine, crafts[id], taken[id] or {})
+    local by_room, room_reason = output_limit(machine, crafts[id], placed[id] or {})
+    if by_room < by_input then
+      return by_room, room_reason
+    end
+    return by_input, input_reason
+  end
+  for _ = 1, (options and options.no_polish) and 0 or 40 do
     iterations = iterations + 1
     round(crafts)
-    local lower = {}
-    local any = false
-    for id, machine in pairs(graph.machines) do
-      local limit = math.min((input_limit(machine, crafts[id], taken[id] or {})), (output_limit(machine, crafts[id], placed[id] or {})))
-      if limit < crafts[id] - 1e-5 * math.max(1, machine.max) then
-        lower[id], any = limit, true
+    local flagged = {}
+    for _, id in ipairs(sequence) do
+      local machine = graph.machines[id]
+      if limit_of(id) < crafts[id] - 1e-5 * math.max(1, machine.max) then
+        flagged[#flagged + 1] = id
       end
     end
-    if not any then
+    if #flagged == 0 then
       break
     end
-    for id, value in pairs(lower) do
-      crafts[id] = value
+    for index, id in ipairs(flagged) do
+      if index > 1 then
+        iterations = iterations + 1
+        round(crafts)
+      end
+      local limit, reason = limit_of(id)
+      if limit < crafts[id] - 1e-5 * math.max(1, graph.machines[id].max) then
+        crafts[id], why[id] = limit, reason or why[id]
+      end
     end
   end
   change = 0
