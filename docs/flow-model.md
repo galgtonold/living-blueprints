@@ -103,7 +103,7 @@ everything (it hands its items on to the rest of the factory) unless something s
 Fluids, power (assumed full), circuit conditions, trains, mining, burner fuel (assumed supplied), a side-load onto an underground belt (not
 counted), an inserter at a splitter or supply (not counted), robot travel time and robot counts, belt stacking, inserter quality, buffer and
 storage chests as providers, furnaces that have not smelted yet (no recipe to read), and what a machine's inserters pick among several
-ingredients on a mixed lane (taken as proportional). Each of these that the adapter meets is named in `notes`.
+ingredients on a mixed lane (taken as proportional). Most of these that the adapter meets are named in `notes`; not all (a furnace with no recipe, an inserter with no target, loaders and linked belts are skipped silently).
 
 ## Validation on blueprints
 
