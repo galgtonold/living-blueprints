@@ -455,6 +455,49 @@ def fluid(game):
     t.check("and the game agrees", near(measured["left"].get("barrel", 0), 2.5, 0.12), str(measured))
 
 
+def plastic(game):
+    # A chemical plant makes plastic: 1 coal and 20 petroleum gas a second for 2 plastic, one craft a second at most. Gas from an infinity pipe at
+    # 10 a second makes 0.5 crafts: 0.5 coal a second leave the belt (2.5 of 3 reach its end) and 1 plastic a second comes out.
+    x, y = BASE[0], BASE[1] + 420
+    game.run("game.surfaces.nauvis.request_to_generate_chunks({x=%s, y=%s}, 3) game.surfaces.nauvis.force_generate_chunk_requests()" % (x + 10, y + 7))
+    fc.clear(game, x, y, 22, 16)
+    game.run("game.forces.player.enable_all_recipes() local m = game.surfaces.nauvis.create_entity{name = 'chemical-plant', position = {x = %s, y = %s}, force = game.forces.player} m.set_recipe('plastic-bar')" % (x + 6.5, y + 3.5))
+    # the water, gas ... connection of the plant: a ring of pipes shows where the first input fluidbox joins
+    spot = game.run("local s = game.surfaces.nauvis local m = s.find_entities_filtered{name = 'chemical-plant', position = {%s, %s}, radius = 2}[1] "
+                    "local ring = {} for dx = 5.5, 7.5 do ring[#ring + 1] = s.create_entity{name = 'pipe', position = {x = %s + dx - 5.5, y = %s}, force = game.forces.player} "
+                    "ring[#ring + 1] = s.create_entity{name = 'pipe', position = {x = %s + dx - 5.5, y = %s}, force = game.forces.player} end "
+                    "for dy = 2.5, 4.5 do ring[#ring + 1] = s.create_entity{name = 'pipe', position = {x = %s, y = %s + dy}, force = game.forces.player} "
+                    "ring[#ring + 1] = s.create_entity{name = 'pipe', position = {x = %s, y = %s + dy}, force = game.forces.player} end "
+                    "local n = m.get_fluid_box_neighbours(1)[1] local px, py = n.entity.position.x, n.entity.position.y for _, p in pairs(ring) do p.destroy() end rcon.print(px .. ' ' .. py)"
+                    % (x + 6.5, y + 3.5, x + 5.5, y + 1.5, x + 5.5, y + 5.5, x + 4.5, y, x + 8.5, y)).split()
+    gx, gy = float(spot[0]), float(spot[1])
+    fc.belts(game, x + 1, y + 0.5, 12)
+    fc.drain(game, x + 13.5, y + 0.5)
+    fc.supply(game, x + 0.5, y + 0.5, "east", ["coal"], [], 3, 0)
+    fc.place_inserter(game, "fast-inserter", x + 6.5, y + 1.5, "chemical-plant")  # (the middle of the north side: the fluid connections are beside it)
+    game.call("pipe_rate_setup", int(gx - 0.5), int(gy - 0.5), "petroleum-gas", 10, True)
+    fc.belts(game, x + 3, y + 6.5, 10)
+    fc.drain(game, x + 13.5, y + 6.5)
+    fc.place_inserter(game, "fast-inserter", x + 6.5, y + 5.5, "transport-belt")
+    fc.place(game, "medium-electric-pole", x + 9.5, y + 3.5)  # (its supply area, 7 by 7, must overlap the inserters at x + 6.5)
+    game.run("local e = game.surfaces.nauvis.create_entity{name = 'electric-energy-interface', position = {x = %s, y = %s}, force = game.forces.player} "
+             "e.electric_buffer_size = 1e10 e.power_production = 1e9 / 60 e.power_usage = 0" % (x + 12, y + 4))
+    game.wait_ticks(1800)
+    result = game.call("flow_report", x - 1, y - 1, x + 16, y + 10)
+    coal_end = tile(result, x + 13.5, y + 0.5)
+    plastic_end = tile(result, x + 13.5, y + 6.5)
+    flow = lambda tl, lane: tl[lane]["flow"] if isinstance(tl[lane]["flow"], dict) else {}
+    plastic_model = total(flow(plastic_end, "left")) + total(flow(plastic_end, "right"))
+    t.check("the model: 0.5 coal a second is used and 1 plastic a second comes out", near(flow(coal_end, "left").get("coal"), 2.5, 0.05) and near(plastic_model, 1.0, 0.05),
+            f"{coal_end} {plastic_end} {result['notes']} {result['machines']}")
+    was = fc.MEASURE
+    fc.MEASURE = 5400
+    measured_coal, measured_plastic = fc.run_and_read(game, [(x + 13.5, y + 0.5), (x + 13.5, y + 6.5)])
+    fc.MEASURE = was
+    plastic_game = sum(measured_plastic["left"].values()) + sum(measured_plastic["right"].values())
+    t.check("and the game agrees", near(measured_coal["left"].get("coal", 0), 2.5, 0.12) and near(plastic_game, 1.0, 0.1), f"{measured_coal} {measured_plastic}")
+
+
 def sideload_priority(game):
     # A belt with both lanes full side-loads onto another from the south: only its west (upstream) lane gets on, as measured.
     x, y = BASE[0], BASE[1] + 150
@@ -531,6 +574,7 @@ def main() -> int:
         fuel(game)
         drills_and_furnaces(game)
         fluid(game)
+        plastic(game)
         display(game)
     finally:
         rcon.close()
