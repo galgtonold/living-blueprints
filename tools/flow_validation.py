@@ -23,7 +23,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 SOURCE = ROOT / ".itest" / os.environ.get("FLOW_SOURCE", "flow_blueprints")
 REPORT = ROOT / ".itest" / ("flow_validation.txt" if os.environ.get("FLOW_SOURCE", "flow_blueprints") == "flow_blueprints" else "flow_validation_" + os.environ["FLOW_SOURCE"] + ".txt")
 TRUTH = ROOT / ".itest" / ("flow_truth" if SOURCE.name == "flow_blueprints" else "flow_truth_" + SOURCE.name)  # what the game did, kept by set-up: it does not change until the blueprint, the set-up or the game does
-WARM, MEASURE = 5400, 5400
+WARM, MEASURE = 5400, int(os.environ.get("FLOW_MEASURE", 5400))  # (FLOW_MEASURE: a longer window for designs with probabilistic products, which are noisy over 90 s)
 # --long: no pre-filling of blocked machines; instead the game runs for an hour of its own time (a minute or two of ours) before measuring, so buffers
 # (chests, furnaces' output) fill as they would in a factory and the game side does not borrow the model's prediction.
 LONG, LONG_WARM = False, int(os.environ.get("FLOW_LONG_WARM", 216000))
