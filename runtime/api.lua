@@ -1277,22 +1277,63 @@ function api.object_window_set(surface_name, x, y, first, second)
   local entity = surface.find_entities_filtered({ name = { "lb-supply", "infinity-pipe", "lb-infinity-pipe-h" }, position = { x, y }, radius = 0.6 })[1]
     or surface.find_entities_filtered({ type = { "offshore-pump", "mining-drill" }, position = { x, y }, radius = 0.6 })[1]
   gui.open_object_window(player, entity)
-  local frame = player.gui.screen["lb-supply-window"] or player.gui.screen["lb-pipe-window"] or player.gui.relative["lb-drill-panel"]
+  local function window()
+    return player.gui.screen["lb-supply-window"] or player.gui.screen["lb-pipe-window"] or player.gui.relative["lb-drill-panel"]
+  end
+  -- (the window is drawn again after a change in the supply's slots: each one is found again)
   local function set(name, value)
-    local button = find_named(frame, name)[1]
+    local button = find_named(window(), name)[1]
     button.elem_value = value
     gui.object_changed(player, button)
   end
   if entity.name == "lb-supply" then
-    if type(first) == "string" and first:sub(1, 5) == "both:" then
-      set("lb-supply-L1", first:sub(6))
-      set("lb-supply-R1", nil)
-    else
-      set("lb-supply-L1", first)
-      set("lb-supply-R1", second)
+    -- `first` and `second` are an item or several joined with "+": "both:" in front puts them on both lanes, otherwise `second` is the other lane.
+    local function items(text)
+      local out = {}
+      for name in (text or ""):gsub("^both:", ""):gmatch("[^+]+") do
+        out[#out + 1] = name
+      end
+      return out
+    end
+    local both = second == nil or (type(first) == "string" and first:sub(1, 5) == "both:")
+    local lefts, rights = items(first), items(second)
+    local box = find_named(window(), "lb-supply-both")[1]
+    if box and box.state == both then
+      -- (already as asked)
+    elseif box then
+      box.state = both
+      gui.object_changed(player, box)
+    end
+    -- (a lane's slots are cleared from the last one, so that none is left over from before)
+    for number = 3, 1, -1 do
+      local slot = find_named(window(), "lb-supply-L" .. number)[1]
+      if slot and slot.elem_value and not lefts[number] then
+        set("lb-supply-L" .. number, nil)
+      end
+    end
+    for number, name in ipairs(lefts) do
+      set("lb-supply-L" .. number, name)
+    end
+    if not both then
+      for number = 3, 1, -1 do
+        local slot = find_named(window(), "lb-supply-R" .. number)[1]
+        if slot and slot.elem_value and not rights[number] then
+          set("lb-supply-R" .. number, nil)
+        end
+      end
+      for number, name in ipairs(rights) do
+        set("lb-supply-R" .. number, name)
+      end
     end
     local read = supply.read(entity)
-    return json({ window = true, left = read.left[1] and read.left[1].name, right = read.right[1] and read.right[1].name })
+    local function joined(list)
+      local out = {}
+      for _, item in ipairs(list) do
+        out[#out + 1] = item.name
+      end
+      return #out > 0 and table.concat(out, "+") or nil
+    end
+    return json({ window = true, left = joined(read.left), right = joined(read.right) })
   end
   if entity.type == "offshore-pump" then
     set("lb-pump-fluid", first)

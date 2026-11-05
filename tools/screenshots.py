@@ -161,7 +161,7 @@ def main() -> int:
         time.sleep(3)
         mark(game, "09c-wired-up")
         # The window of a supply, the blueprint icon with chosen icons, and the panel of an infinity chest.
-        game.call("object_window_set", "linked-blueprints-lab", sx, sy, "iron-plate", "copper-plate")
+        game.call("object_window_set", "linked-blueprints-lab", sx, sy, "iron-plate+copper-plate", "coal")
         time.sleep(1)
         mark(game, "09d-supply-window")
         game.run("game.players[1].gui.screen['lb-supply-window'].destroy()")

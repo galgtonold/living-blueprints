@@ -86,6 +86,8 @@ A second round (all further rules held, 26 of 26 in the script):
 | A drill on two ores gives them in the proportions of their tiles, over a long time (in turns, so short windows show long runs of one ore) | 38% copper over 8 minutes on 40% of tiles |
 | A stone furnace burns 0.0225 coal a second while it smelts (90 kW, 4 MJ a coal) | 0.0217 measured |
 | Fluids: a machine takes what a recipe needs from the network it is joined to; water at 25 a second fills 0.5 barrels a second; 10 gas a second makes 0.5 plastic crafts | barrels 2.5 of 3 empty ones left on the belt; plastic 1.0 a second |
+| A pumpjack pumps its spring's yield (10 crude oil a second on a full spring); an assembling machine filling crude-oil barrels on it fills 0.2 a second | barrels 2.8 of 3 empty ones left on the belt |
+| A boiler burns 1.8 MW (0.45 coal a second) for 60 steam a second; the steam is taken to be used, as steam engines and turbines are not modelled | coal 0.55 of 1 a second left on the belt |
 
 The adapter's inserter rates are these measured figures (a stack bonus multiplies them). A loop takes several rounds of itself to fill, so it only agrees with the model after a while:
 a loop of a splitter and a side-load carrying 4 a second settled at 2 and 2 on the two lanes after about 90 game seconds.
@@ -253,3 +255,6 @@ How the comparison is made, and its biases:
   design's graph as Lua so that a difference can be replayed away from the game; `tools/flow_validation.py` now saves every graph next to the
   game's figures (`.itest/flow_truth/*.lua`), `tools/flow_offline.py` replays them, `tools/flow_render.py` draws the blueprints, `tools/lab_session.py`
   keeps one test game running between runs, and `tools/flow_fetch_py.py` collects the Pyanodon blueprints (`FLOW_SOURCE=py_blueprints LB_INSTANCE=p`).
+
+
+The infinity pipe joins front and back only (see `data.lua`), so a boiler's or a plant's connection takes it only from one side; a plain pipe between them joins either way.

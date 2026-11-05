@@ -108,18 +108,35 @@ function gui.open_object_window(player, entity)
   local body = entity_frame(frame, entity)
   if entity.name == supply.NAME then
     local items = supply.read(entity)
-    -- One slot puts its item on both lanes; a second slot, when filled, takes the other lane.
-    local first = items.left[1] and items.left[1].name
-    local second = items.right[1] and items.right[1].name
-    if second == first then
-      second = nil
+    local function names(list)
+      local out = {}
+      for _, item in ipairs(list) do
+        out[#out + 1] = item.name
+      end
+      return out
     end
+    local left, right = names(items.left), names(items.right)
+    storage.lb.supply_split = storage.lb.supply_split or {}
+    local both = table.concat(left, ",") == table.concat(right, ",") and not storage.lb.supply_split[entity.unit_number]
     local grid = section(body, 2)
-    row_label(grid, { "lb.supply-item" }, { "lb.supply-hint" })
-    local slots = grid.add({ type = "flow", direction = "horizontal" })
-    slots.style.horizontal_spacing = 8
-    slot(slots, { type = "choose-elem-button", name = "lb-supply-L1", elem_type = "item", item = first, tooltip = { "lb.supply-hint" } })
-    slot(slots, { type = "choose-elem-button", name = "lb-supply-R1", elem_type = "item", item = second, tooltip = { "lb.supply-second-tip" } })
+    -- A row of slots as the game's filters have it: the items chosen, then one empty slot to add another (up to three, which a lane holds).
+    local function item_row(caption, prefix, chosen)
+      row_label(grid, caption, { "lb.supply-hint" })
+      local slots = grid.add({ type = "flow", direction = "horizontal" })
+      slots.style.horizontal_spacing = 8
+      for number = 1, math.min(#chosen + 1, 3) do
+        slot(slots, { type = "choose-elem-button", name = prefix .. number, elem_type = "item", item = chosen[number],
+          tooltip = { "lb.supply-items-tip" } })
+      end
+    end
+    gap(grid)
+    grid.add({ type = "checkbox", name = "lb-supply-both", state = both, caption = { "lb.supply-both" }, tooltip = { "lb.supply-both-tip" } })
+    if both then
+      item_row({ "lb.supply-item" }, "lb-supply-L", left)
+    else
+      item_row({ "lb.supply-left" }, "lb-supply-L", left)
+      item_row({ "lb.supply-right" }, "lb-supply-R", right)
+    end
     row_label(grid, { "lb.supply-stack" }, { "lb.supply-stack-tip" })
     local choices = {}
     for number = 1, supply.MAX_STACK do
@@ -213,18 +230,34 @@ function gui.object_changed(player, element)
     local button = shared.find_named(frame, name)[1]
     return button and button.elem_value
   end
-  local first, second = value("lb-supply-L1"), value("lb-supply-R1")
-  local left, right = {}, {}
-  if first then
-    left[1] = first
+  local function lane(prefix)
+    local out = {}
+    for number = 1, 3 do
+      local chosen = value(prefix .. number)
+      if chosen then
+        out[#out + 1] = chosen
+      end
+    end
+    return out
   end
-  -- (an empty second slot: the first item on this lane too)
-  if second or first then
-    right[1] = second or first
+  local left = lane("lb-supply-L")
+  local right = lane("lb-supply-R")
+  local both_box = shared.find_named(frame, "lb-supply-both")[1]
+  storage.lb.supply_split = storage.lb.supply_split or {}
+  if both_box then
+    storage.lb.supply_split[entity.unit_number] = not both_box.state or nil
+  end
+  -- (the other lane's slots are not there while both lanes are the same, and when they have only just been asked for they start as a copy)
+  if (both_box and both_box.state) or not shared.find_named(frame, "lb-supply-R1")[1] then
+    right = { table.unpack(left) }
   end
   local dropdown = shared.find_named(frame, "lb-supply-LS")[1]
   local field = shared.find_named(frame, "lb-supply-LR")[1]
   local number = dropdown and dropdown.selected_index or 1
   local per_second = field and tonumber(field.text) or 0
   supply.configure(entity, left, right, { left = number, right = number }, { left = per_second, right = per_second })
+  -- A slot or the switch changed: the window is drawn again, with a slot to add another item, or the other lane's row.
+  if element.name ~= "lb-supply-LS" and element.name ~= "lb-supply-LR" then
+    gui.open_object_window(player, entity)
+  end
 end
