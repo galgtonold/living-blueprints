@@ -13,40 +13,33 @@ local function remember(player, entity)
   storage.lb.object_open[player.index] = entity
 end
 
--- Like the windows of the game's own machines: the status under the title, the picture of the part, then its settings.
+-- Like the windows of the game's own machines: on the one panel, the status line (a dot and its words), the picture of the part in
+-- a recessed frame, a thin line, then the settings.
 local function entity_frame(frame, entity)
   local inner = frame.add({ type = "frame", style = "inside_shallow_frame", direction = "vertical" })
-  local status = inner.add({ type = "frame", style = "subheader_frame" })
-  status.style.horizontally_stretchable = true
-  local flow = status.add({ type = "flow", direction = "horizontal" })
+  local body = inner.add({ type = "flow", direction = "vertical" })
+  body.style.padding = 12
+  body.style.vertical_spacing = 8
+  local flow = body.add({ type = "flow", direction = "horizontal" })
   flow.style.vertical_align = "center"
   flow.style.horizontal_spacing = 8
   flow.add({ type = "sprite", sprite = "utility/status_working" })
   flow.add({ type = "label", caption = { "entity-status.working" } })
-  local body = inner.add({ type = "flow", direction = "vertical" })
-  body.style.padding = 12
-  body.style.horizontal_align = "center"
-  body.style.vertical_spacing = 8
-  local preview = body.add({ type = "entity-preview", style = "wide_entity_button" })
+  local deep = body.add({ type = "frame", style = "deep_frame_in_shallow_frame" })
+  deep.style.horizontally_stretchable = true
+  local preview = deep.add({ type = "entity-preview", style = "wide_entity_button" })
   preview.entity = entity
   preview.style.height = 96
   preview.style.horizontally_stretchable = true
+  body.add({ type = "line" })
   return body
 end
 
--- A settings section as in the game's side panels: a gray strip with the section's name, then the rows in a table (a caption, then
--- the controls, in columns that line up).
-local function section(body, caption, columns)
-  local inner = body.parent
-  local header = inner.add({ type = "frame", style = "subheader_frame" })
-  header.style.horizontally_stretchable = true
-  header.add({ type = "label", style = "subheader_caption_label", caption = caption })
-  local padded = inner.add({ type = "flow", direction = "vertical" })
-  padded.style.padding = 12
-  local grid = padded.add({ type = "table", column_count = columns })
+-- The settings, as rows of a table on the panel (a caption, then the controls, in columns that line up).
+local function section(body, columns)
+  local grid = body.add({ type = "table", column_count = columns })
   grid.style.horizontal_spacing = 12
   grid.style.vertical_spacing = 8
-  grid.style.column_alignments[1] = "left"
   return grid
 end
 
@@ -119,11 +112,11 @@ function gui.open_object_window(player, entity)
     local items = supply.read(entity)
     -- One slot for the usual case, the same item on both lanes; it shows an item only while both lanes hold it alone.
     local same = items.left[1] and #items.left == 1 and #items.right == 1 and items.right[1].name == items.left[1].name and items.left[1].name
-    local grid = section(body, { "lb.supply-section" }, 4)
+    local grid = section(body, 4)
     gap(grid)
     gap(grid)
-    grid.add({ type = "label", style = "bold_label", caption = { "lb.supply-stack" }, tooltip = { "lb.supply-stack-tip" } })
-    grid.add({ type = "label", style = "bold_label", caption = { "lb.supply-rate" }, tooltip = { "lb.supply-rate-tip" } })
+    grid.add({ type = "label", caption = { "lb.supply-stack" }, tooltip = { "lb.supply-stack-tip" } })
+    grid.add({ type = "label", caption = { "lb.supply-rate" }, tooltip = { "lb.supply-rate-tip" } })
     row_label(grid, { "lb.supply-both" }, { "lb.supply-both-tip" })
     slot(grid, { type = "choose-elem-button", name = "lb-supply-B", elem_type = "item", item = same or nil, tooltip = { "lb.supply-both-tip" } })
     gap(grid)
@@ -150,7 +143,7 @@ function gui.open_object_window(player, entity)
     local prefix = pump and "lb-pump-" or "lb-pipe-"
     local fluid = pump and supply.pump_fluid(entity) or supply.pipe_fluid(entity)
     local rate = pump and supply.pump_rate(entity) or supply.pipe_rate(entity)
-    local grid = section(body, { "lb.fluid-section" }, 2)
+    local grid = section(body, 2)
     row_label(grid, { "lb.fluid-name" }, { pump and "lb.pump-hint" or "lb.pipe-hint" })
     slot(grid, { type = "choose-elem-button", name = prefix .. "fluid", elem_type = "fluid", fluid = fluid,
       tooltip = { pump and "lb.pump-hint" or "lb.pipe-hint" } })
