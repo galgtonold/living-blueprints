@@ -512,6 +512,35 @@ def pumpjack(game):
     t.check("and the game agrees", near(measured["left"].get("barrel", 0), 2.8, 0.12), str(measured))
 
 
+def boiler(game):
+    # A boiler burns 1.8 MW: 0.45 coal a second (4 MJ a piece) for 60 steam a second, when the steam has somewhere to go (an unset infinity pipe
+    # takes it away). Of 1 coal a second on the belt, 0.55 reach the end.
+    x, y = BASE[0], BASE[1] + 560
+    game.run("game.surfaces.nauvis.request_to_generate_chunks({x=%s, y=%s}, 3) game.surfaces.nauvis.force_generate_chunk_requests()" % (x + 10, y + 7))
+    fc.clear(game, x, y, 20, 12)
+    fc.belts(game, x + 1, y + 0.5, 10)
+    fc.drain(game, x + 11.5, y + 0.5)
+    fc.supply(game, x + 0.5, y + 0.5, "east", ["coal"], [], 1, 0)
+    game.run("game.surfaces.nauvis.create_entity{name = 'boiler', position = {x = %s, y = %s}, direction = defines.direction.north, force = game.forces.player}" % (x + 6.5, y + 3.0))
+    fc.place_inserter(game, "fast-inserter", x + 7.5, y + 1.5, "boiler")
+    game.run("game.surfaces.nauvis.create_entity{name = 'pipe', position = {x = %s, y = %s}, force = game.forces.player}" % (x + 4.5, y + 3.5))
+    game.call("pipe_rate_setup", x + 4, y + 2, "water", 100, True)  # (an infinity pipe joins the pipe below it, as at the plant of the test above)
+    game.call("pipe_rate_setup", x + 6, y + 1, None, 0, True)
+    fc.place(game, "medium-electric-pole", x + 9.5, y + 2.5)
+    game.run("local e = game.surfaces.nauvis.create_entity{name = 'electric-energy-interface', position = {x = %s, y = %s}, force = game.forces.player} "
+             "e.electric_buffer_size = 1e10 e.power_production = 1e9 / 60 e.power_usage = 0" % (x + 12, y + 4))
+    game.wait_ticks(1800)
+    result = game.call("flow_report", x - 1, y - 1, x + 14, y + 9)
+    last = tile(result, x + 11.5, y + 0.5)
+    flow = lambda lane: last[lane]["flow"] if isinstance(last[lane]["flow"], dict) else {}
+    t.check("the model: 0.45 coal a second is burned, 0.55 reach the end", near(flow("left").get("coal"), 0.55, 0.03), f"{last} {result['notes']} {result['machines']}")
+    was = fc.MEASURE
+    fc.MEASURE = 5400
+    measured, = fc.run_and_read(game, [(x + 11.5, y + 0.5)])
+    fc.MEASURE = was
+    t.check("and the game agrees", near(measured["left"].get("coal", 0), 0.55, 0.06), str(measured))
+
+
 def plastic(game):
     # A chemical plant makes plastic: 1 coal and 20 petroleum gas a second for 2 plastic, one craft a second at most. Gas from an infinity pipe at
     # 10 a second makes 0.5 crafts: 0.5 coal a second leave the belt (2.5 of 3 reach its end) and 1 plastic a second comes out.
@@ -633,6 +662,7 @@ def main() -> int:
         furnace_without_recipe(game)
         fluid(game)
         pumpjack(game)
+        boiler(game)
         plastic(game)
         display(game)
     finally:
