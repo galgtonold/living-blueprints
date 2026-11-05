@@ -148,6 +148,8 @@ def validate(game, text, index, label, slot):
             # (more than two: items take turns on a lane, as on a sushi belt)
             left = needs[0::2]
             right = needs[1::2]
+            if os.environ.get("FV_BOTH_LANES") and len(needs) == 1:
+                right = left  # (the way Wire up supplies one item: on both lanes)
         else:
             left = [pool[(2 * number) % len(pool)]]
             right = [pool[(2 * number + 1) % len(pool)]] if len(pool) > 1 else []
@@ -182,6 +184,8 @@ def validate(game, text, index, label, slot):
     version = game.run("rcon.print(script.active_mods['base'])").strip()
     key_text = json.dumps({"bp": hashlib.sha1(text.encode()).hexdigest(), "index": index, "load": LOAD, "setup": setup, "stuck": stuck,
                            "warm": LONG_WARM if LONG else WARM, "measure": MEASURE, "quick": QUICK, "game": version}, sort_keys=True, default=str)
+    if os.environ.get("FV_BOTH_LANES"):
+        key_text += "both lanes"  # (a measurement of its own: the cached ones keep their keys)
     cache_file = TRUTH / (hashlib.sha1(key_text.encode()).hexdigest() + ".json")
     if cache_file.exists() and not REMEASURE:
         truth = json.loads(cache_file.read_text())
