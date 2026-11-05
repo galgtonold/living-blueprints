@@ -118,7 +118,7 @@ up and what arrives overflows to wherever else there is room. Only a supply tile
 ## Left out on purpose
 
 Power (assumed full: a machine without power counts as running), circuit conditions, trains, robot travel time and robot counts, belt stacking,
-inserter quality, buffer and storage chests as providers, furnaces that have not smelted yet (no recipe to read), pumpjacks and boilers (their
+inserter quality, buffer and storage chests as providers, pumpjacks and boilers (their
 fluid networks are assumed to supply what is asked), pipe throughput (a long pipe carries less than a short one), fluid mixing and temperatures,
 and what a machine's inserters pick among several ingredients on a mixed lane (taken as proportional). Machine fill times (how long a buffer takes
 to fill) are not modelled: the model gives the state that is reached for ever. Most of these that the adapter meets are named in `notes`; not
@@ -210,16 +210,28 @@ Rules found by looking at the game while tracking differences (the calibration s
 * Several inserters that put what a machine makes somewhere take it in turns: each gets the same share, one that can take less leaves the rest.
 * A machine's chances (`independent_probability`, `shared_probability`) are expected values; filters of inserters (white or black list) limit
   what an inserter takes from a belt, puts on one, or moves between machines.
+* An inserter that reaches into two lanes shares its rate over everything the machine takes in the recipe's proportions, also when some item
+  is short on its lane (the lane's cap must not change the proportions). The settle then looks, between what a machine got when offered
+  everything and what it settles at, for the highest rate at which its inserters can hold (a machine with five ingredients on two belts and one
+  inserter: Biological Samples 15% off before, 3% after).
+* A furnace that has not smelted yet has no recipe in the game (it takes one from the first ore an inserter puts in). The model solves the
+  design without it, reads what arrives on the belts around it and gives it the recipe of the most plentiful item it could smelt.
+* Validation: a design that takes more items from outside than its inputs have lanes is supplied as a sushi belt (items take turns on a lane,
+  up to three a lane); machines and inserters that no pole of the design reaches get a pole and a source, since the blueprint relies on poles it
+  does not contain (Uranium grade 1: idle in the game, now 4 of 4 running and agreeing).
 * A machine the sweeps leave above what it can take or place is brought down one at a time, which also removes states where a maker and its
   user each hold the other up on paper.
 
 Where the model does not match (each was looked into):
 
-* Unbalanced balancers: see above.
+* Unbalanced balancers (11 of 60 belt designs, found when all 60 were run): the totals agree, but which belt gets which item does not. The game
+  gives some exits pure copper and the others a fixed mix; the model gives every exit the same mix. A splitter hands out the items of a mixed
+  lane in turn, so what each output gets depends on the order of the items, not only their proportions; the model keeps proportions. Predicting
+  it needs a model of the item sequences (a simulation at the level of single items), which is not attempted.
 * Modular green circuits: all machines agree to 1%, one circuit exit is 19% off (not understood).
-* Pyanodon: the 40-machine alien sample block (belt priority between rows of machines: the model starts the first rows right but blocks two
-  machines the game runs), crushed quartz (one machine 91% off), niobium concentrate (unsteady in the game), jaw crusher with filter (the total is
-  right, how one machine's output splits over two exits is not), cellulose, basic substrate and filtration media (not looked into yet), the
+* Pyanodon (of 129 designs: 85 idle in both, 33 with machines running, 11 skipped for having no input or output; 20 of the 33 agree on every exit and machine to within 5%): the 40-machine alien sample block (belt priority between rows of machines: the model starts the first rows right but blocks two
+  machines the game runs), crushed quartz (the totals agree, the game gives the downstream machines more), niobium concentrate (unsteady in the game), jaw crusher with filter (the total is
+  right, how one machine's output splits over two exits is not), cellulose (28%), filtration media (54%: a 25-gravel, 30-sand recipe fed by five belts), basic substrate (8%), tailings dust (15%): inserter limits and timing, not yet understood, the
   early-game furnace block (ash exit 47% off). Not understood yet.
 * Inserters pick among belt lanes and machines by timing: the model shares evenly, so the individual machines of a symmetric block can
   differ from the game while their sum over the recipe agrees.
