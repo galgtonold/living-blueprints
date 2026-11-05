@@ -282,12 +282,14 @@ function flow_graph.build(surface, area, chosen)
   -- by tiles: measured, a drill on two ores gives them in the proportions of their tiles in its area) over the drill's mining speed, and makes the
   -- products of that resource, times the productivity (which includes the force's mining productivity).
   local drill_of = {}
+  local fluid_out = {} -- drill unit number -> the fluid it pumps (a pumpjack)
   for _, drill in ipairs(drill_entities) do
     local radius = drill.prototype.mining_drill_radius or 0.5
-    local counts, total = {}, 0
+    local counts, total, held = {}, 0, {}
     for _, resource in pairs(surface.find_entities_filtered({ type = "resource", area = { { drill.position.x - radius, drill.position.y - radius },
         { drill.position.x + radius, drill.position.y + radius } } })) do
       counts[resource.name] = (counts[resource.name] or 0) + 1
+      held[resource.name] = (held[resource.name] or 0) + resource.amount
       total = total + 1
     end
     local outputs, cycle, fluid = {}, 0, false
@@ -297,6 +299,15 @@ function flow_graph.build(surface, area, chosen)
       cycle = cycle + weight * (mineable.mining_time or 1)
       for _, product in pairs(mineable.products or {}) do
         if product.type == "fluid" then
+          -- (a spring gives its amount a cycle at its yield: what it holds over its normal amount, never below the minimum)
+          local prototype = prototypes.entity[name]
+          local normal = prototype.normal_resource_amount or 0
+          local yield = 1
+          if normal > 0 then
+            yield = math.max(held[name] / count, prototype.minimum_resource_amount or 0) / normal
+          end
+          outputs[product.name] = (outputs[product.name] or 0) + weight * (product.amount or 10) * yield * (1 + (drill.productivity_bonus or 0))
+          fluid_out[drill.unit_number] = product.name
           fluid = true
         else
           local chance = product.probability or 1
@@ -305,7 +316,7 @@ function flow_graph.build(surface, area, chosen)
         end
       end
     end
-    if total > 0 and not fluid and next(outputs) then
+    if total > 0 and next(outputs) then
       local ok_speed, speed_bonus = pcall(function() return drill.speed_bonus end)
       local id = "d" .. drill.unit_number
       graph:machine(id, { inputs = {}, outputs = outputs, time = cycle,
@@ -314,7 +325,9 @@ function flow_graph.build(surface, area, chosen)
         seconds = cycle / math.max((drill.prototype.mining_speed or 0.5) * (1 + (ok_speed and speed_bonus or 0)), 1e-9) }
       drill_of[drill.unit_number] = machine_of[drill.unit_number]
       local gives = {}
-      for item in pairs(outputs) do gives[#gives + 1] = item end
+      for item in pairs(outputs) do
+        if item ~= fluid_out[drill.unit_number] then gives[#gives + 1] = item end
+      end
       stores[drill.unit_number] = { { id = id, takes = {}, gives = gives } }
     elseif total > 0 then
       note("fluids of " .. drill.name .. " at " .. drill.position.x .. "," .. drill.position.y .. " are not counted")
@@ -354,14 +367,19 @@ function flow_graph.build(surface, area, chosen)
     end
     return nil
   end
-  for _, entity in ipairs(machine_entities) do
+  local fluid_machines = {}
+  for _, entity in ipairs(machine_entities) do fluid_machines[#fluid_machines + 1] = entity end
+  for _, entity in ipairs(drill_entities) do
+    if fluid_out[entity.unit_number] then fluid_machines[#fluid_machines + 1] = entity end
+  end
+  for _, entity in ipairs(fluid_machines) do
     local made = machine_of[entity.unit_number]
     local count = made and select(2, pcall(function() return entity.fluids_count end)) or 0
     for index = 1, type(count) == "number" and count or 0 do
       local ok, box = pcall(function() return entity.get_fluid_box_prototype(index) end)
       local ok_filter, filter = pcall(function() return entity.get_fluid_filter(index) end)
       local kind = ok and box and (box.production_type or (type(box) == "table" and box[1] and box[1].production_type)) or nil
-      local fluid = ok_filter and filter and filter.name or nil
+      local fluid = ok_filter and filter and filter.name or fluid_out[entity.unit_number]
       local id = segment_of(entity, index)
       if id and fluid then
         local machine = graph.machines[made.id]
@@ -406,7 +424,7 @@ function flow_graph.build(surface, area, chosen)
             info.unlimited = true
           end
         end
-      else
+      elseif not fluid_out[entity.unit_number] then
         note("fluids of " .. entity.name .. " at " .. entity.position.x .. "," .. entity.position.y .. " are not counted")
         for index = 1, select(2, pcall(function() return entity.fluids_count end)) or 0 do
           local segment = segment_of(entity, index)

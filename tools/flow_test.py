@@ -478,6 +478,40 @@ def fluid(game):
     t.check("and the game agrees", near(measured["left"].get("barrel", 0), 2.5, 0.12), str(measured))
 
 
+def pumpjack(game):
+    # A pumpjack on a full spring (300000) pumps 10 crude oil a second. An assembling machine filling crude-oil barrels takes 50 a barrel, so
+    # 0.2 barrels a second are filled: 2.8 of the 3 empty barrels a second reach the end of the belt.
+    x, y = BASE[0], BASE[1] + 520
+    game.run("game.surfaces.nauvis.request_to_generate_chunks({x=%s, y=%s}, 3) game.surfaces.nauvis.force_generate_chunk_requests()" % (x + 10, y + 7))
+    fc.clear(game, x, y, 20, 12)
+    fc.belts(game, x + 1, y + 0.5, 10)
+    fc.drain(game, x + 11.5, y + 0.5)
+    fc.supply(game, x + 0.5, y + 0.5, "east", ["barrel"], [], 3, 0)
+    game.run("local s = game.surfaces.nauvis game.forces.player.enable_all_recipes() "
+             "local m = s.create_entity{name = 'assembling-machine-2', position = {x = %s, y = %s}, force = game.forces.player} m.set_recipe('crude-oil-barrel') "
+             "s.create_entity{name = 'crude-oil', position = {x = %s, y = %s}, amount = 300000} "
+             "s.create_entity{name = 'pumpjack', position = {x = %s, y = %s}, direction = defines.direction.north, force = game.forces.player} "
+             "for dx = 3.5, 6.5 do s.create_entity{name = 'pipe', position = {x = %s + dx, y = %s}, force = game.forces.player} end"
+             % (x + 6.5, y + 3.5, x + 2.5, y + 3.5, x + 2.5, y + 3.5, x, y + 1.5))
+    fc.place_inserter(game, "fast-inserter", x + 7.5, y + 1.5, "assembling-machine-2")
+    fc.place(game, "infinity-chest", x + 6.5, y + 6.5, "north", "e.infinity_container_filters = {{name = 'crude-oil-barrel', count = 0, mode = 'exactly', index = 1}}")
+    fc.place_inserter(game, "fast-inserter", x + 6.5, y + 5.5, "infinity-chest")
+    fc.place(game, "medium-electric-pole", x + 4.5, y + 5.5)
+    fc.place(game, "medium-electric-pole", x + 9.5, y + 3.5)
+    game.run("local e = game.surfaces.nauvis.create_entity{name = 'electric-energy-interface', position = {x = %s, y = %s}, force = game.forces.player} "
+             "e.electric_buffer_size = 1e10 e.power_production = 1e9 / 60 e.power_usage = 0" % (x + 12, y + 4))
+    game.wait_ticks(1800)
+    result = game.call("flow_report", x - 1, y - 1, x + 14, y + 9)
+    last = tile(result, x + 11.5, y + 0.5)
+    flow = lambda lane: last[lane]["flow"] if isinstance(last[lane]["flow"], dict) else {}
+    t.check("the model: 0.2 barrels a second are filled, 2.8 empty ones reach the end", near(flow("left").get("barrel"), 2.8, 0.05), f"{last} {result['notes']} {result['machines']}")
+    was = fc.MEASURE
+    fc.MEASURE = 5400
+    measured, = fc.run_and_read(game, [(x + 11.5, y + 0.5)])
+    fc.MEASURE = was
+    t.check("and the game agrees", near(measured["left"].get("barrel", 0), 2.8, 0.12), str(measured))
+
+
 def plastic(game):
     # A chemical plant makes plastic: 1 coal and 20 petroleum gas a second for 2 plastic, one craft a second at most. Gas from an infinity pipe at
     # 10 a second makes 0.5 crafts: 0.5 coal a second leave the belt (2.5 of 3 reach its end) and 1 plastic a second comes out.
@@ -598,6 +632,7 @@ def main() -> int:
         drills_and_furnaces(game)
         furnace_without_recipe(game)
         fluid(game)
+        pumpjack(game)
         plastic(game)
         display(game)
     finally:
