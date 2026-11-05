@@ -393,6 +393,28 @@ return function(check)
     for _, note in ipairs(r.notes) do assert(note.kind ~= "unsettled", "settles") end
   end)
 
+  check("inserters on one side of a belt with iron on both lanes: when the near lane is used up the far lane is taken from, the last ones as well", function()
+    local g = flow.graph()
+    g:source("s1", { out = "L0", items = { iron = 2 } }):source("s2", { out = "R0", items = { iron = 2 } })
+    local cur = { L = "L0", R = "R0" }
+    for c = 1, 3 do
+      g:machine("m" .. c, { inputs = { iron = 1 }, outputs = { gear = 1 }, time = 1, speed = 3 })
+      for _, lane in ipairs({ "L", "R" }) do
+        local nxt = lane .. "t" .. c
+        g:tap("t" .. lane .. c, { from = cur[lane], to = nxt, machine = "m" .. c, rate = 2.31, group = "i" .. c, near = lane == "R" or nil })
+        cur[lane] = nxt
+      end
+      g:source("o" .. c, { out = "O" .. c, items = {} }):drop("d" .. c, { from = "O" .. c, to = "OO" .. c, machine = "m" .. c, rate = 10 }):sink("k" .. c, { from = "OO" .. c })
+    end
+    g:sink("kL", { from = cur.L, drain = false }):sink("kR", { from = cur.R, drain = false })
+    local r = flow.solve(g)
+    local sum = 0
+    for c = 1, 3 do sum = sum + r.machines["m" .. c].crafts end
+    near(sum, 4, "all four a second of the belt are used")
+    near(r.machines.m1.crafts, 2.31, "the first runs at its inserter's rate")
+    near(r.machines.m2.crafts, 1.69, "the second takes the rest, from the far lane too")
+  end)
+
   check("a maker and the machine that uses what it makes, each limited by the other, reach the highest state they can keep", function()
     local g = flow.graph()
     g:source("iron", { out = "i", items = { iron = 7.5 } }):source("cu", { out = "c", items = { copper = 7.5 } })

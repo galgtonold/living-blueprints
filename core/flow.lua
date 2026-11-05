@@ -761,6 +761,15 @@ local function forward(graph, order, crafts, accept, potential, feedback, before
   local taken, placed, notes = {}, {}, {}
   local remaining, pool, budget = {}, {}, {}
   local tap_take = {}
+  -- (inserters that take from the nearest lane first: the groups of taps with a near one)
+  local near_groups = {}
+  if potential == "entitle" then
+    for _, node in pairs(graph.nodes) do
+      if node.kind == "tap" and node.spec.near and node.spec.group then
+        near_groups[node.spec.group] = true
+      end
+    end
+  end
   for id, machine in pairs(graph.machines) do
     remaining[id], pool[id] = {}, {}
     for item, count in pairs(machine.inputs) do
@@ -877,7 +886,13 @@ local function forward(graph, order, crafts, accept, potential, feedback, before
           end
         end
       end
-      lanes[spec.to] = minus(arriving, take)
+      -- (what could reach the machines after it: the far lane of an inserter that takes from its near lane first is only taken from once that one
+      -- is empty, so for the most that could arrive further on, the inserter leaves it be)
+      if potential == "entitle" and spec.group and near_groups[spec.group] and not spec.near then
+        lanes[spec.to] = arriving
+      else
+        lanes[spec.to] = minus(arriving, take)
+      end
       tap_take[id] = take
     elseif node.kind == "drop" then
       local arriving = lanes[spec.from] or {}
@@ -1066,7 +1081,7 @@ function flow.solve(graph, options)
   end
   -- `offered` is what each machine asks for (its ingredients); `produced` what it makes (the same unless given).
   local function round(offered, produced)
-    local pot = forward(graph, order, offered, {}, true, feedback, last and last.lanes, nil, nil, produced)
+    local pot = forward(graph, order, offered, {}, "entitle", feedback, last and last.lanes, nil, nil, produced)
     -- Taps that are asked for more than they can get (several of them draw on what one machine makes, or on one lane) leave the rest to the
     -- others: the round is made again with those taps held to what they got.
     local caps
