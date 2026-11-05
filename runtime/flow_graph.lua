@@ -594,7 +594,13 @@ function flow_graph.build(surface, area, chosen)
     if best then
       fuelled[entity.unit_number] = true
       local machine = graph.machines[made.id]
-      machine.inputs[best] = (machine.inputs[best] or 0) + made.burner.power * made.seconds / (best_value * made.burner.effectivity)
+      local burnt = made.burner.power * made.seconds / (best_value * made.burner.effectivity)
+      machine.inputs[best] = (machine.inputs[best] or 0) + burnt
+      -- (a fuel that leaves something behind when it burns, such as ash: one for each item burnt, and it has to be taken out like a product)
+      local leaves = prototypes.item[best].burnt_result
+      if leaves then
+        machine.outputs[leaves.name] = (machine.outputs[leaves.name] or 0) + burnt
+      end
       entry.takes[#entry.takes + 1] = best
     end
   end
