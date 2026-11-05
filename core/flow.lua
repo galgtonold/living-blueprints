@@ -1038,7 +1038,7 @@ end
 -- there), and what it really got and could place sets where it goes next (half way, so that machines competing for the same belt settle). That
 -- goes up as well as down, so a machine that was starved only by another's early plans recovers. At the end the lanes are worked out at the
 -- crafts themselves, and every machine's balance (what it took and what it put out against its crafts) is checked.
-function flow.solve(graph, options)
+local function solve_one(graph, options)
   for id, node in pairs(graph.nodes) do
     if (node.kind == "tap" or node.kind == "drop") and not graph.machines[node.spec.machine] then
       error("node " .. id .. " refers to machine " .. tostring(node.spec.machine) .. ", which is not declared")
@@ -1453,6 +1453,111 @@ function flow.solve(graph, options)
       reason = why[id] or "speed"
     end
     result.machines[id] = { crafts = crafts[id], max = machine.max, limited_by = reason }
+  end
+  return result
+end
+
+-- Parts of a graph that share no lane and no machine do not affect each other, and a round costs as much as the graph is big: so each is solved on
+-- its own (a part of ten nodes is not gone through again for every round of a part of a thousand), and the answers are put together. The parts
+-- keep the order they were declared in, so each gives what it would give in the whole graph.
+local function components(graph)
+  local parent = {}
+  local function find(key)
+    local root = key
+    while parent[root] ~= root do
+      root = parent[root]
+    end
+    while parent[key] ~= root do
+      parent[key], key = root, parent[key]
+    end
+    return root
+  end
+  local function join(a, b)
+    parent[a] = parent[a] or a
+    parent[b] = parent[b] or b
+    local ra, rb = find(a), find(b)
+    if ra ~= rb then
+      parent[rb] = ra
+    end
+  end
+  for _, id in ipairs(graph.order) do
+    local node = graph.nodes[id]
+    local ins, outs = node_edges(node)
+    local key = "n:" .. id
+    parent[key] = parent[key] or key
+    for _, edge in ipairs(ins) do join(key, "e:" .. edge) end
+    for _, edge in ipairs(outs) do join(key, "e:" .. edge) end
+    if node.spec.machine then
+      join(key, "m:" .. node.spec.machine)
+    end
+  end
+  local parts, index = {}, {}
+  for _, id in ipairs(graph.order) do
+    local root = find("n:" .. id)
+    if not index[root] then
+      index[root] = #parts + 1
+      parts[#parts + 1] = { ids = {}, machines = {} }
+    end
+    local part = parts[index[root]]
+    part.ids[#part.ids + 1] = id
+  end
+  local machine_ids = {}
+  for id in pairs(graph.machines) do
+    machine_ids[#machine_ids + 1] = id
+  end
+  table.sort(machine_ids)
+  for _, id in ipairs(machine_ids) do
+    local key = "m:" .. id
+    local part
+    if parent[key] then
+      part = parts[index[find(key)]]
+    else
+      part = { ids = {}, machines = {} } -- (a machine nothing is joined to)
+      parts[#parts + 1] = part
+    end
+    part.machines[#part.machines + 1] = id
+  end
+  return parts
+end
+
+function flow.solve(graph, options)
+  for id, node in pairs(graph.nodes) do
+    if (node.kind == "tap" or node.kind == "drop") and not graph.machines[node.spec.machine] then
+      error("node " .. id .. " refers to machine " .. tostring(node.spec.machine) .. ", which is not declared")
+    end
+  end
+  local parts = (options and options.whole) and { false } or components(graph)
+  if #parts <= 1 then
+    return solve_one(graph, options)
+  end
+  local total_nodes = math.max(#graph.order, 1)
+  local result = { lanes = {}, machines = {}, notes = {}, lost = {}, iterations = 0 }
+  for _, part in ipairs(parts) do
+    local sub = flow.graph({ capacity = graph.default_capacity })
+    for _, id in ipairs(part.ids) do
+      sub.nodes[id] = graph.nodes[id]
+      sub.order[#sub.order + 1] = id
+      local ins, outs = node_edges(graph.nodes[id])
+      for _, list in ipairs({ ins, outs }) do
+        for _, edge in ipairs(list) do
+          sub.edges[edge] = graph.edges[edge]
+        end
+      end
+    end
+    for _, id in ipairs(part.machines) do
+      sub.machines[id] = graph.machines[id]
+    end
+    -- (each part gets its share of the budget, so that the rounds it may take are the same as in the whole graph)
+    local own = options
+    if options and options.work then
+      own = setmetatable({ work = options.work * math.max(#part.ids, 1) / total_nodes }, { __index = options })
+    end
+    local one = solve_one(sub, own)
+    for id, lane in pairs(one.lanes) do result.lanes[id] = lane end
+    for id, machine in pairs(one.machines) do result.machines[id] = machine end
+    for _, note in ipairs(one.notes) do result.notes[#result.notes + 1] = note end
+    for _, lost in ipairs(one.lost) do result.lost[#result.lost + 1] = lost end
+    result.iterations = result.iterations + one.iterations
   end
   return result
 end
