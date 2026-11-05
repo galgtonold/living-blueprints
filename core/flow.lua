@@ -856,7 +856,8 @@ local function forward(graph, order, crafts, accept, potential, feedback, before
       if group and budget[group] == nil then
         budget[group] = spec.rate or INF
       end
-      local wants = tap_wants(machine, crafts[spec.machine], group and budget[group] or spec.rate, arriving, spec.only)
+      -- (with entitlements the inserter's rate has been shared out already, in the proportions of the whole inserter: not again here by this lane's items alone)
+      local wants = tap_wants(machine, crafts[spec.machine], ent and ent[id] and INF or group and budget[group] or spec.rate, arriving, spec.only)
       if ent and ent[id] then
         for item in pairs(wants) do
           wants[item] = math.min(wants[item], ent[id][item] or 0)
@@ -1129,6 +1130,12 @@ function flow.solve(graph, options)
   local moved = 0
 
   -- Settles the crafts from the given start by going through the machines one after the other until nothing moves.
+  local grouped = {} -- machines fed by an inserter that reaches into more than one lane
+  for _, node in pairs(graph.nodes) do
+    if node.kind == "tap" and node.spec.group then
+      grouped[node.spec.machine] = true
+    end
+  end
   local potential_crafts = {}
   local function settle(start)
     for id, machine in pairs(graph.machines) do
@@ -1186,6 +1193,27 @@ function flow.solve(graph, options)
             break
           end
           offer[id] = value
+        end
+        -- An inserter's rate shared over several lanes, with some of the items short on their lane, gives less when offered all the machine can
+        -- do than the machine really gets at the lower rate it then settles at; so what is feasible is looked for between the two.
+        if grouped[id] and value < machine.max * (1 - 1e-6) and budget > 0 and tostring(first_reason):sub(1, 5) == "input" then
+          local low, high = value, machine.max
+          for _ = 1, 9 do
+            local middle = (low + high) / 2
+            iterations = iterations + 2
+            budget = budget - 2
+            offer[id], wanted[id] = middle, middle
+            round(offer)
+            local by_input = input_limit(machine, middle, taken[id] or {})
+            round(wanted, offer)
+            local by_room = output_limit(machine, middle, placed[id] or {})
+            if math.min(by_input, by_room) >= middle * (1 - 1e-6) then
+              low = middle
+            else
+              high = middle
+            end
+          end
+          value = low
         end
         moved = math.max(moved, math.abs(value - crafts[id]) / math.max(machine.max, 1e-12))
         crafts[id] = value
