@@ -40,6 +40,8 @@ def main() -> int:
         label = (graph.with_suffix(".label")).read_text() if graph.with_suffix(".label").exists() else graph.stem[:8]
         if match and match not in label:
             continue
+        if any(word in label for word in ("Alien Sample 01", "Jaw crusher with filter")):
+            continue  # (cannot be run as it is: see EXCLUDED_LABELS in flow_validation.py)
         truth = json.loads(graph.with_suffix(".json").read_text())
         model, seconds, iterations = solve(str(graph))
         predicted = {(round(m["x"], 1), round(m["y"], 1)): m for m in (model.values() if hasattr(model, "values") else model)}

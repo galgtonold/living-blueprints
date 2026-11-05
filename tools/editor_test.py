@@ -174,6 +174,24 @@ def main() -> int:
         t.check("the input provides what the machine needs", wired["items"] == ["iron-plate"], wired)
         again = game.call("wire_run")
         t.check("wiring up twice does not place a second set", again["inputs"] == 0 and again["outputs"] == 0, again)
+        # A splitter where a belt line starts takes a supply behind each of its two sides; one where it ends gets a drain on each.
+        sx, sy = ox + 40, oy - 40
+        game.run("local s = game.surfaces['linked-blueprints-lab'] local f = game.players[1].force local d = defines.direction "
+                 "s.create_entity{name='splitter', position={x=%s, y=%s}, direction=d.east, force=f} "
+                 "for i = 1, 3 do s.create_entity{name='transport-belt', position={x=%s + i, y=%s}, direction=d.east, force=f} end "
+                 "s.create_entity{name='inserter', position={x=%s, y=%s}, direction=d.north, force=f} "
+                 "local m = s.create_entity{name='assembling-machine-2', position={x=%s, y=%s}, force=f} m.set_recipe('iron-gear-wheel') "
+                 "s.create_entity{name='inserter', position={x=%s, y=%s}, direction=d.north, force=f} "
+                 "for i = 2, 3 do s.create_entity{name='transport-belt', position={x=%s + i, y=%s}, direction=d.east, force=f} end "
+                 "s.create_entity{name='splitter', position={x=%s, y=%s}, direction=d.east, force=f}"
+                 % (sx + 0.5, sy + 1, sx + 0.5, sy + 0.5, sx + 2.5, sy + 1.5, sx + 2.5, sy + 3.5, sx + 2.5, sy + 5.5,
+                    sx + 0.5, sy + 6.5, sx + 4.5, sy + 7))
+        splitters = game.call("wire_run")
+        count = game.run("rcon.print(#game.surfaces['linked-blueprints-lab'].find_entities_filtered{name='lb-supply', area={{%s, %s}, {%s, %s}}})"
+                         % (sx - 2, sy - 1, sx + 8, sy + 9)).strip()
+        where = game.run("local o = {} for _, e in pairs(game.surfaces['linked-blueprints-lab'].find_entities_filtered{name='lb-supply', area={{%s, %s}, {%s, %s}}}) do o[#o+1] = (e.position.x - %s)..','..(e.position.y - %s) end rcon.print(table.concat(o, ' '))"
+                         % (sx - 2, sy - 1, sx + 8, sy + 9, sx, sy)).strip()
+        t.check("a splitter at the start of a belt line gets two supplies, one at the end two drains", count == "4", (count, where, splitters))
         # Two items needed from one belt get a chest each, one on each side of the belt; what a machine of the design
         # makes (cable for the circuits) is not asked for.
         def circuits_row(bx, by, with_cable_maker):

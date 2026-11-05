@@ -154,6 +154,19 @@ local function lane_capacity(belt)
   return (ok and speed or 0.03125) * 60 * 4
 end
 
+-- The tiles a belt piece fills: one, or the two of a splitter (side by side, across its direction).
+local function tiles_of(belt)
+  if belt.type ~= "splitter" then
+    return { { x = belt.position.x, y = belt.position.y } }
+  end
+  local vector = VECTOR[belt.direction]
+  if not vector then
+    return {}
+  end
+  local side = { x = -vector.y * 0.5, y = vector.x * 0.5 }
+  return { { x = belt.position.x - side.x, y = belt.position.y - side.y }, { x = belt.position.x + side.x, y = belt.position.y + side.y } }
+end
+
 -- The supply of a belt line: the belt tile behind its start, set to put the item chosen for each lane on that lane
 -- (a lane with no item would take away what comes in). It adds nothing else to the design; it is a test part. `entries`
 -- says for each item its lane (1 left, 2 right, or both). Returns 1 when it was placed, else 0.
@@ -186,42 +199,54 @@ local function place_supply(surface, force, line, entries, report)
   end
   local start = line.starts[1]
   local vector = VECTOR[start.direction]
-  if start.type == "splitter" or not vector then
-    report.skipped[#report.skipped + 1] = "a belt line starts at a splitter: no supply could be placed"
+  if not vector then
+    report.skipped[#report.skipped + 1] = "a belt line starts at a curve: no supply could be placed"
     return 0
   end
-  local at = { x = start.position.x - vector.x, y = start.position.y - vector.y }
-  if not free(surface, supply.NAME, at, start.direction, force) then
-    report.skipped[#report.skipped + 1] = "no room behind the belt for a supply"
-    return 0
+  -- A splitter takes two belts: a supply goes behind each of its sides that nothing feeds.
+  local placed = 0
+  for _, tile in ipairs(tiles_of(start)) do
+    local at = { x = tile.x - vector.x, y = tile.y - vector.y }
+    if free(surface, supply.NAME, at, start.direction, force) then
+      local entity = surface.create_entity({ name = supply.NAME, position = at, direction = start.direction, force = force,
+        raise_built = false })
+      if entity then
+        supply.configure(entity, left, right)
+        placed = placed + 1
+      end
+    elseif start.type ~= "splitter" then
+      report.skipped[#report.skipped + 1] = "no room behind the belt for a supply"
+    end
   end
-  local entity = surface.create_entity({ name = supply.NAME, position = at, direction = start.direction, force = force,
-    raise_built = false })
-  if not entity then
-    return 0
+  if placed > 0 then
+    for _, item in ipairs(left) do report.items[#report.items + 1] = item end
+    for _, item in ipairs(right) do report.items[#report.items + 1] = item end
   end
-  for _, item in ipairs(left) do report.items[#report.items + 1] = item end
-  for _, item in ipairs(right) do report.items[#report.items + 1] = item end
-  supply.configure(entity, left, right)
-  return 1
+  return placed
 end
 
 -- The drain of a belt line: the same tile beyond its end, with no item chosen, so it takes away what arrives.
 local function place_drain(surface, force, belt, report)
   local vector = VECTOR[belt.direction]
-  if belt.type == "splitter" or not vector then
+  if not vector then
     return false
   end
-  local at = { x = belt.position.x + vector.x, y = belt.position.y + vector.y }
-  if not free(surface, supply.NAME, at, belt.direction, force) then
-    return false, "no room"
+  -- (a splitter has two ends: both are drained, where nothing continues)
+  local placed, reason = 0, nil
+  for _, tile in ipairs(tiles_of(belt)) do
+    local at = { x = tile.x + vector.x, y = tile.y + vector.y }
+    if free(surface, supply.NAME, at, belt.direction, force) then
+      local entity = surface.create_entity({ name = supply.NAME, position = at, direction = belt.direction, force = force,
+        raise_built = false })
+      if entity then
+        supply.configure(entity, {}, {})
+        placed = placed + 1
+      end
+    elseif belt.type ~= "splitter" then
+      reason = "no room"
+    end
   end
-  local entity = surface.create_entity({ name = supply.NAME, position = at, direction = belt.direction, force = force,
-    raise_built = false })
-  if entity then
-    supply.configure(entity, {}, {})
-  end
-  return entity ~= nil
+  return placed > 0, reason
 end
 
 -- Which lane each item of a line goes on. The heaviest items are placed first, each on the lane with less demand so
@@ -683,6 +708,12 @@ function wire.run(player)
         report.outputs = report.outputs + 1
       elseif reason then
         report.skipped[#report.skipped + 1] = "an output was not placed: " .. reason
+      end
+      -- (every other end of the line that is a splitter is an output too)
+      for index = 2, #line.ends do
+        if line.ends[index].type == "splitter" and place_drain(surface, force, line.ends[index], report) then
+          report.outputs = report.outputs + 1
+        end
       end
     end
   end

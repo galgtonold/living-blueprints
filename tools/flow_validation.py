@@ -35,8 +35,13 @@ QUICK_SET = ["-KjZ17-ZfirKJBYRQT9X", "-KoqgcmWqjJGLf6csjL4", "-Km3O-6daMY2OZru9i
 LOAD = 0.0  # 0: inputs as full as the belt takes them; otherwise this share of the belt's lane capacity on each lane
 SKIP_WORDS = ["pump", "rail", "train", "locomotive", "wagon", "roboport", "arithmetic", "decider", "selector", "radar",
               "boiler", "steam", "offshore", "centrifuge", "reactor", "rocket", "mining-drill", "power-switch",
-              "programmable", "turret", "lab", "requester", "provider", "storage-chest", "buffer-chest", "foundry", "recycler", "biochamber"]
+              "programmable", "combinator", "turret", "lab", "requester", "provider", "storage-chest", "buffer-chest", "foundry", "recycler", "biochamber"]
 DIRECTIONS = {0: "north", 4: "east", 8: "south", 12: "west"}
+
+
+# Designs that cannot be run as they are: the alien sample block shares one belt between three ingredients that arrive by side-loading from
+# two sides (one never reaches the machines) and its machines burn fuel that nothing brings. The jaw crusher design sets its inserter filters by circuit.
+EXCLUDED_LABELS = ["Alien Sample 01", "Jaw crusher with filter"]
 
 
 def usable(info):
@@ -315,6 +320,8 @@ def main() -> int:
                 taken_here += 1
                 label = f"{meta['title']} / {entry.get('label') or entry['index']}"
                 if match and match not in label:
+                    continue
+                if any(word in label for word in EXCLUDED_LABELS):
                     continue
                 try:
                     result = validate(game, text, entry["index"], label, slot)

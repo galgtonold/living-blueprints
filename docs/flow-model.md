@@ -229,6 +229,7 @@ Where the model does not match (each was looked into):
   lane in turn, so what each output gets depends on the order of the items, not only their proportions; the model keeps proportions. Predicting
   it needs a model of the item sequences (a simulation at the level of single items), which is not attempted.
 * Modular green circuits: all machines agree to 1%, one circuit exit is 19% off (not understood).
+* Not run on purpose: the alien sample block (one belt shared by three ingredients that side-load from two sides, so one never arrives, and its machines burn fuel nothing brings) and the jaw crusher with filter (its inserter filters are set by circuit). Both are skipped by the validation (`EXCLUDED_LABELS`) and the offline comparison.
 * Pyanodon (of 129 designs: 85 idle in both, 33 with machines running, 11 skipped for having no input or output; 20 of the 33 agree on every exit and machine to within 5%): the 40-machine alien sample block (belt priority between rows of machines: the model starts the first rows right but blocks two
   machines the game runs), crushed quartz (the totals agree, the game gives the downstream machines more), niobium concentrate (unsteady in the game), jaw crusher with filter (the total is
   right, how one machine's output splits over two exits is not), cellulose (28%), filtration media (54%: a 25-gravel, 30-sand recipe fed by five belts), basic substrate (8%), tailings dust (15%): inserter limits and timing, not yet understood, the
