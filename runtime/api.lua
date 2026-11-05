@@ -1285,7 +1285,8 @@ function api.object_window_set(surface_name, x, y, first, second)
   end
   if entity.name == "lb-supply" then
     if type(first) == "string" and first:sub(1, 5) == "both:" then
-      set("lb-supply-B", first:sub(6))
+      set("lb-supply-L1", first:sub(6))
+      set("lb-supply-R1", nil)
     else
       set("lb-supply-L1", first)
       set("lb-supply-R1", second)

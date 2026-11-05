@@ -6,7 +6,6 @@ local supply = require("runtime.supply")
 
 local SUPPLY_WINDOW = "lb-supply-window"
 local PIPE_WINDOW = "lb-pipe-window"
-local LANE_SLOTS = 1
 
 local function remember(player, entity)
   storage.lb.object_open = storage.lb.object_open or {}
@@ -31,7 +30,6 @@ local function entity_frame(frame, entity)
   preview.entity = entity
   preview.style.height = 96
   preview.style.horizontally_stretchable = true
-  body.add({ type = "line" })
   return body
 end
 
@@ -110,34 +108,32 @@ function gui.open_object_window(player, entity)
   local body = entity_frame(frame, entity)
   if entity.name == supply.NAME then
     local items = supply.read(entity)
-    -- One slot for the usual case, the same item on both lanes; it shows an item only while both lanes hold it alone.
-    local same = items.left[1] and #items.left == 1 and #items.right == 1 and items.right[1].name == items.left[1].name and items.left[1].name
-    local grid = section(body, 4)
-    gap(grid)
-    gap(grid)
-    grid.add({ type = "label", caption = { "lb.supply-stack" }, tooltip = { "lb.supply-stack-tip" } })
-    grid.add({ type = "label", caption = { "lb.supply-rate" }, tooltip = { "lb.supply-rate-tip" } })
-    row_label(grid, { "lb.supply-both" }, { "lb.supply-both-tip" })
-    slot(grid, { type = "choose-elem-button", name = "lb-supply-B", elem_type = "item", item = same or nil, tooltip = { "lb.supply-both-tip" } })
-    gap(grid)
-    gap(grid)
+    -- One slot puts its item on both lanes; a second slot, when filled, takes the other lane.
+    local first = items.left[1] and items.left[1].name
+    local second = items.right[1] and items.right[1].name
+    if second == first then
+      second = nil
+    end
+    local grid = section(body, 2)
+    row_label(grid, { "lb.supply-item" }, { "lb.supply-hint" })
+    local slots = grid.add({ type = "flow", direction = "horizontal" })
+    slots.style.horizontal_spacing = 8
+    slot(slots, { type = "choose-elem-button", name = "lb-supply-L1", elem_type = "item", item = first, tooltip = { "lb.supply-hint" } })
+    slot(slots, { type = "choose-elem-button", name = "lb-supply-R1", elem_type = "item", item = second, tooltip = { "lb.supply-second-tip" } })
+    row_label(grid, { "lb.supply-stack" }, { "lb.supply-stack-tip" })
     local choices = {}
     for number = 1, supply.MAX_STACK do
       choices[number] = tostring(number)
     end
-    for _, lane in ipairs({ { "L", "left", "lb.supply-left" }, { "R", "right", "lb.supply-right" } }) do
-      row_label(grid, { lane[3] }, { "lb.supply-hint" })
-      slot(grid, { type = "choose-elem-button", name = "lb-supply-" .. lane[1] .. "1", elem_type = "item",
-        item = items[lane[2]][1] and items[lane[2]][1].name, tooltip = { "lb.supply-hint" } })
-      -- How many items lie together on the belt: the stack height.
-      local dropdown = grid.add({ type = "drop-down", name = "lb-supply-" .. lane[1] .. "S", items = choices,
-        selected_index = items.stack[lane[2]], tooltip = { "lb.supply-stack-tip" } })
-      dropdown.style.width = 60
-      -- How many items a second the lane gets at most (nothing or 0: as fast as the belt takes them).
-      local field = grid.add({ type = "textfield", name = "lb-supply-" .. lane[1] .. "R", numeric = true, allow_decimal = true,
-        text = items.rate[lane[2]] > 0 and tostring(items.rate[lane[2]]) or "", tooltip = { "lb.supply-rate-tip" } })
-      field.style.width = 72
-    end
+    -- How many items lie together on the belt: the stack height.
+    local dropdown = grid.add({ type = "drop-down", name = "lb-supply-LS", items = choices, selected_index = items.stack.left,
+      tooltip = { "lb.supply-stack-tip" } })
+    dropdown.style.width = 60
+    -- How many items a second each lane gets at most (nothing or 0: as fast as the belt takes them).
+    row_label(grid, { "lb.supply-rate" }, { "lb.supply-rate-tip" })
+    local field = grid.add({ type = "textfield", name = "lb-supply-LR", numeric = true, allow_decimal = true,
+      text = items.rate.left > 0 and tostring(items.rate.left) or "", tooltip = { "lb.supply-rate-tip" } })
+    field.style.width = 72
   else
     local pump = entity.type == "offshore-pump"
     local prefix = pump and "lb-pump-" or "lb-pipe-"
@@ -213,40 +209,22 @@ function gui.object_changed(player, element)
   if not frame then
     return
   end
-  local both = shared.find_named(frame, "lb-supply-B")[1]
-  if element.name == "lb-supply-B" then
-    for _, side in ipairs({ "L", "R" }) do
-      local button = shared.find_named(frame, "lb-supply-" .. side .. "1")[1]
-      if button then
-        button.elem_value = element.elem_value
-      end
-    end
-  elseif both and (element.name == "lb-supply-L1" or element.name == "lb-supply-R1") then
-    -- the shared slot follows the lanes
-    local one = shared.find_named(frame, "lb-supply-L1")[1]
-    local two = shared.find_named(frame, "lb-supply-R1")[1]
-    if both and one and two then
-      both.elem_value = one.elem_value == two.elem_value and one.elem_value or nil
-    end
+  local function value(name)
+    local button = shared.find_named(frame, name)[1]
+    return button and button.elem_value
   end
+  local first, second = value("lb-supply-L1"), value("lb-supply-R1")
   local left, right = {}, {}
-  for _, side in ipairs({ { "L", left }, { "R", right } }) do
-    for slot = 1, LANE_SLOTS do
-      local button = shared.find_named(frame, "lb-supply-" .. side[1] .. slot)[1]
-      if button and button.elem_value then
-        side[2][#side[2] + 1] = button.elem_value
-      end
-    end
+  if first then
+    left[1] = first
   end
-  local stack = {}
-  for _, side in ipairs({ { "L", "left" }, { "R", "right" } }) do
-    local dropdown = shared.find_named(frame, "lb-supply-" .. side[1] .. "S")[1]
-    stack[side[2]] = dropdown and dropdown.selected_index or 1
+  -- (an empty second slot: the first item on this lane too)
+  if second or first then
+    right[1] = second or first
   end
-  local rate = {}
-  for _, side in ipairs({ { "L", "left" }, { "R", "right" } }) do
-    local field = shared.find_named(frame, "lb-supply-" .. side[1] .. "R")[1]
-    rate[side[2]] = field and tonumber(field.text) or 0
-  end
-  supply.configure(entity, left, right, stack, rate)
+  local dropdown = shared.find_named(frame, "lb-supply-LS")[1]
+  local field = shared.find_named(frame, "lb-supply-LR")[1]
+  local number = dropdown and dropdown.selected_index or 1
+  local per_second = field and tonumber(field.text) or 0
+  supply.configure(entity, left, right, { left = number, right = number }, { left = per_second, right = per_second })
 end
