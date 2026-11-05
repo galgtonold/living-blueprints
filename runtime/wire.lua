@@ -628,6 +628,20 @@ function wire.run(player)
       drops.producers = true
     end
   end
+  -- A belt that carries what a machine of the design makes to the machine that uses it is an intermediate belt: nothing else is put on it
+  -- (a machine's other ingredients go on its other belts, when it has any).
+  for _, feed in ipairs(feed_order) do
+    local ok_recipe, recipe = pcall(function()
+      return feed.target.get_recipe()
+    end)
+    for line in pairs(feed.lines) do
+      for _, ingredient in pairs(ok_recipe and recipe and recipe.ingredients or {}) do
+        if line.products and line.products[ingredient.name] then
+          line.intermediate = true
+        end
+      end
+    end
+  end
   local without_recipe = {}
   for _, feed in ipairs(feed_order) do
     local target = feed.target
@@ -663,7 +677,15 @@ function wire.run(player)
     end)
     local left = {}
     for line, throughput in pairs(feed.lines) do
-      left[#left + 1] = { line = line, left = throughput }
+      if not line.intermediate then
+        left[#left + 1] = { line = line, left = throughput }
+      end
+    end
+    if #left == 0 then
+      -- (only intermediate belts to bring it by)
+      for line, throughput in pairs(feed.lines) do
+        left[#left + 1] = { line = line, left = throughput }
+      end
     end
     local function carried(line)
       local count = 0
@@ -794,7 +816,8 @@ function wire.run(player)
         report.inputs = report.inputs + place_supply(surface, force, line, { { item = names[1], lanes = { 1, 2 } } }, report)
       end
     end
-    if line.producers and #line.ends > 0 then
+    -- (an intermediate belt ends where it ends: a drain there would take what the next machine is to use)
+    if line.producers and not line.intermediate and #line.ends > 0 then
       local placed, reason = place_drain(surface, force, line.ends[1], report)
       if placed then
         report.outputs = report.outputs + 1

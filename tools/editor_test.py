@@ -256,6 +256,23 @@ def main() -> int:
         t.check("each belt brings its own item and the shortfall is told",
                 north == "L:copper-cable R:copper-cable" and south == "L:iron-plate R:iron-plate"
                 and any("too slowly" in reason for reason in fed["skipped"]), (north, south, fed["skipped"]))
+        # A belt between two machines of the design (the cable maker puts cable on it, the circuit maker takes it) is an intermediate
+        # belt: nothing is put on it; the circuit maker's iron goes on its other belt.
+        mx, my = ox + 40, oy + 45
+        game.run("local s = game.surfaces['linked-blueprints-lab'] local f = game.players[1].force local d = defines.direction "
+                 "for i = 0, 2 do s.create_entity{name='transport-belt', position={x=%s + i, y=%s}, direction=d.east, force=f} "
+                 "s.create_entity{name='transport-belt', position={x=%s + i, y=%s}, direction=d.east, force=f} end "
+                 "local a = s.create_entity{name='assembling-machine-2', position={x=%s, y=%s}, force=f} a.set_recipe('copper-cable') "
+                 "s.create_entity{name='inserter', position={x=%s, y=%s}, direction=d.north, force=f} "
+                 "local b = s.create_entity{name='assembling-machine-2', position={x=%s, y=%s}, force=f} b.set_recipe('electronic-circuit') "
+                 "s.create_entity{name='inserter', position={x=%s, y=%s}, direction=d.north, force=f} "
+                 "s.create_entity{name='inserter', position={x=%s, y=%s}, direction=d.south, force=f}"
+                 % (mx + 0.5, my + 0.5, mx + 0.5, my + 6.5, mx + 1.5, my - 2.5, mx + 1.5, my - 0.5,
+                    mx + 2.5, my + 3.5, mx + 2.5, my + 1.5, mx + 2.5, my + 5.5))
+        game.call("wire_run")
+        t.check("an intermediate belt, between the machine that makes an item and the one that uses it, gets no supply",
+                supplies(mx, my) == "", supplies(mx, my))
+        t.check("the other ingredient goes on the machine's other belt", supplies(mx, my + 7) == "L:iron-plate R:iron-plate", supplies(mx, my + 7))
         # Three ingredients over two belts: every ingredient is on one of them, and a belt never repeats the item of the
         # other while an ingredient has no belt.
         dx, dy = ox - 35, oy + 45
