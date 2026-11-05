@@ -18,6 +18,25 @@ local BELT_TYPES = { ["transport-belt"] = true, ["underground-belt"] = true, spl
 local INSERTER_RATE = { inserter = 0.86, ["long-handed-inserter"] = 1.23, ["fast-inserter"] = 2.52, ["bulk-inserter"] = 2.31,
   ["burner-inserter"] = 0.6, ["stack-inserter"] = 2.31 }
 
+-- The rotation speed the rates above were measured with (the game's own inserters: a mod may change an inserter's speed, see data-final-fixes.lua).
+local BASE_ROTATION = { inserter = 0.014, ["long-handed-inserter"] = 0.02, ["fast-inserter"] = 0.04, ["bulk-inserter"] = 0.04,
+  ["burner-inserter"] = 0.013, ["stack-inserter"] = 0.04 }
+
+-- Items a second an inserter of this kind swings at one item to a swing: the measured rate, scaled by how much faster (or slower) a mod has made
+-- its rotation; an inserter the base game does not have is as fast as the basic one at its rotation speed.
+local function swing_rate(name)
+  local data = prototypes.mod_data and prototypes.mod_data["lb-inserter-speeds"]
+  local speed = data and data.data and data.data[name]
+  local rotation = speed and speed.rotation
+  if not rotation then
+    return INSERTER_RATE[name] or 0.86
+  end
+  if INSERTER_RATE[name] and BASE_ROTATION[name] then
+    return INSERTER_RATE[name] * rotation / BASE_ROTATION[name]
+  end
+  return INSERTER_RATE.inserter * rotation / BASE_ROTATION.inserter
+end
+
 -- Items a second an inserter moves in the long run: its measured rate for one item to a swing, times what its hand holds (the force's stack
 -- size bonus, or the hand it is set to).
 function flow_graph.inserter_rate(inserter)
@@ -28,7 +47,7 @@ function flow_graph.inserter_rate(inserter)
   -- (measured: a hand of 2 gives 1.9 times the rate, a hand of 3 gives 2.6 times, a swing takes as long however much it holds)
   local hand = math.max(1, bonus)
   local factor = hand <= 1 and 1 or hand == 2 and 1.92 or 2.6 + 0.6 * (hand - 3)
-  return (INSERTER_RATE[inserter.name] or 0.86) * factor
+  return swing_rate(inserter.name) * factor
 end
 
 -- Things that stand on a tile without stopping a belt from going on.

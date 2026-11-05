@@ -13,7 +13,7 @@ import zipfile
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 DIST = ROOT / "dist"
-SHIPPED = ["control.lua", "data.lua", "settings.lua", "locale", "core", "runtime"]
+SHIPPED = ["control.lua", "data.lua", "data-final-fixes.lua", "settings.lua", "locale", "core", "runtime"]
 
 
 def build(target: str) -> pathlib.Path:
