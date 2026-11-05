@@ -192,6 +192,15 @@ def main() -> int:
         where = game.run("local o = {} for _, e in pairs(game.surfaces['linked-blueprints-lab'].find_entities_filtered{name='lb-supply', area={{%s, %s}, {%s, %s}}}) do o[#o+1] = (e.position.x - %s)..','..(e.position.y - %s) end rcon.print(table.concat(o, ' '))"
                          % (sx - 2, sy - 1, sx + 8, sy + 9, sx, sy)).strip()
         t.check("a splitter at the start of a belt line gets two supplies, one at the end two drains", count == "4", (count, where, splitters))
+        # A machine that burns fuel is given fuel as well: a furnace on a belt gets coal on it.
+        fx, fy = ox + 40, oy - 20
+        game.run("local s = game.surfaces['linked-blueprints-lab'] local f = game.players[1].force local d = defines.direction "
+                 "for i = 0, 3 do s.create_entity{name='transport-belt', position={x=%s + i, y=%s}, direction=d.east, force=f} end "
+                 "s.create_entity{name='inserter', position={x=%s, y=%s}, direction=d.north, force=f} "
+                 "s.create_entity{name='stone-furnace', position={x=%s, y=%s}, force=f}"
+                 % (fx + 0.5, fy + 0.5, fx + 1.5, fy + 1.5, fx + 2, fy + 3))
+        fuelled = game.call("wire_run")
+        t.check("a furnace's belt is wired up with coal for it to burn", "coal" in fuelled.get("items", []), fuelled)
         # Two items needed from one belt get a chest each, one on each side of the belt; what a machine of the design
         # makes (cable for the circuits) is not asked for.
         def circuits_row(bx, by, with_cable_maker):

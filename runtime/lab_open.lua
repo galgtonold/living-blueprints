@@ -30,6 +30,8 @@ function lab.open(player, definition_id)
       lab.abandon(index)
     end
   end
+  -- (how long each part of opening takes goes in the game's log, for when it feels slow)
+  local timer = helpers.create_profiler()
   local lab_surface = surface()
   local origin = slot_origin(definition_id)
   if beyond_outline(definition_id) then
@@ -40,17 +42,26 @@ function lab.open(player, definition_id)
   local size = grow_area(lab_surface, origin, math.max(SLOT_SIZE, needed_size(definition_id)))
   ensure_ground(lab_surface, { x = origin.x - MARGIN, y = origin.y - MARGIN }, size + 2 * MARGIN)
   clear_area(lab_surface, origin)
+  timer.stop()
+  log({ "", "linked-blueprints: opening, the ground: ", timer })
+  timer.reset()
   -- The player is on the editor force from here until the edit ends, so what they build belongs to it.
   local original_force = player.force.name
   local editor = editor_force()
   -- (The test stand-in, which is no real player, stays on its own force.)
   if player.index > 0 then
     research_everything(editor)
+    timer.stop()
+    log({ "", "linked-blueprints: opening, researching: ", timer })
+    timer.reset()
     pcall(function() player.clear_recipe_notifications() end)
     -- Remembered outside the session too, so a player never stays on the editor force.
     storage.lb.editor_origin = storage.lb.editor_origin or {}
     storage.lb.editor_origin[player.index] = original_force
     player.force = editor
+    timer.stop()
+    log({ "", "linked-blueprints: opening, changing the force: ", timer })
+    timer.reset()
   else
     editor = player.force
   end

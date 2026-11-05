@@ -84,6 +84,35 @@ local function belt_lines(belts)
   return lines
 end
 
+-- The fuel a burner machine is given: coal when it burns that, else the first item of its fuel categories that burns (nil for a machine
+-- that does not burn fuel).
+local function fuel_of(machine)
+  local ok, burner = pcall(function()
+    return machine.prototype.burner_prototype
+  end)
+  if not (ok and burner and burner.fuel_categories) then
+    return nil
+  end
+  local best
+  for name, item in pairs(prototypes.item) do
+    if (item.fuel_value or 0) > 0 and not item.burnt_result then
+      local burns = false
+      for _, category in ipairs(type(item.fuel_categories) == "table" and item.fuel_categories or {}) do
+        burns = burns or burner.fuel_categories[category]
+      end
+      if burns then
+        if name == "coal" then
+          return name
+        end
+        if not best or name < best then
+          best = name
+        end
+      end
+    end
+  end
+  return best
+end
+
 -- The items a machine takes in that nothing in the design brings it: `supplied` is what reaches it already.
 local function wanted_items(target, supplied)
   local names = {}
@@ -107,6 +136,11 @@ local function wanted_items(target, supplied)
       names[#names + 1] = pack
     end
   end
+  -- A burner machine needs fuel as well, unless the design brings it.
+  local fuel = fuel_of(target)
+  if fuel and not supplied[fuel] then
+    names[#names + 1] = fuel
+  end
   return names
 end
 
@@ -124,6 +158,16 @@ end
 
 -- Items per second a machine takes of an ingredient.
 local function demand_of(machine, name)
+  -- (fuel: the machine's power over the energy a piece gives)
+  if name == fuel_of(machine) then
+    local ok_fuel, rate = pcall(function()
+      local burner = machine.prototype.burner_prototype
+      return machine.prototype.get_max_energy_usage(machine.quality) * 60 / (prototypes.item[name].fuel_value * (burner.effectivity or 1))
+    end)
+    if ok_fuel and rate then
+      return rate
+    end
+  end
   local ok, value = pcall(function()
     local recipe = machine.get_recipe()
     for _, ingredient in pairs(recipe.ingredients) do
@@ -564,7 +608,7 @@ function wire.run(player)
       return direct[target.unit_number] and direct[target.unit_number][name]
     end })
     local names = wanted_items(target, supplied)
-    if #names == 0 and (target.type == "assembling-machine" or target.type == "furnace") then
+    if target.type == "assembling-machine" or target.type == "furnace" then
       -- A chest, a wagon or the like needs nothing; a machine without a recipe is something to tell.
       local ok_recipe, recipe = pcall(function()
         return target.get_recipe()

@@ -66,22 +66,25 @@ local function allow_belt_stacks(editor)
 end
 
 -- The editor force has every technology, so any item can be tried in the editing area.
--- (Technologies that end the game when they are researched, which would put up a victory screen: Pyanodons' "pyrrhic". They are left
--- out of researching everything, by being disabled for the moment.)
-local ENDS_THE_GAME = { "pyrrhic" }
+-- (Technologies that end the game when they are researched, which would put up a victory screen: Pyanodons' "pyrrhic". Researching
+-- everything leaves them out.)
+local ENDS_THE_GAME = { pyrrhic = true }
 
 local function research_everything(editor)
-  local held = {}
-  for _, name in ipairs(ENDS_THE_GAME) do
-    local technology = editor.technologies[name]
-    if technology and not technology.researched then
-      held[name] = technology.enabled
-      technology.enabled = false
+  local needs_care = false
+  for name in pairs(ENDS_THE_GAME) do
+    if editor.technologies[name] then
+      needs_care = true
     end
   end
-  editor.research_all_technologies()
-  for name, was in pairs(held) do
-    editor.technologies[name].enabled = was
+  if needs_care then
+    for name, technology in pairs(editor.technologies) do
+      if not technology.researched and not ENDS_THE_GAME[name] then
+        technology.researched = true
+      end
+    end
+  else
+    editor.research_all_technologies()
   end
   allow_belt_stacks(editor)
   -- (what the player set by hand in the research window, if anything, replaces what that gave)
