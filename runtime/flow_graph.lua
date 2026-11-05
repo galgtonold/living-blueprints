@@ -76,7 +76,10 @@ local function burner_of(entity)
   return { power = per_tick * 60, effectivity = burner.effectivity or 1, categories = burner.fuel_categories or {} }
 end
 
-local function recipe_of(entity)
+local function recipe_of(entity, chosen)
+  if chosen and chosen[entity.unit_number] then
+    return prototypes.recipe[chosen[entity.unit_number]]
+  end
   local ok, recipe = pcall(function()
     return entity.get_recipe()
   end)
@@ -93,7 +96,7 @@ local function recipe_of(entity)
 end
 
 -- The graph of an area of a surface, with the bookkeeping that reads the solution back in terms of belts.
-function flow_graph.build(surface, area)
+function flow_graph.build(surface, area, chosen)
   local graph = flow.graph()
   local notes = {}
   local counter = 0
@@ -239,8 +242,12 @@ function flow_graph.build(surface, area)
   local function note(text)
     notes[#notes + 1] = text
   end
+  local pending = {} -- furnaces that have not smelted yet: no recipe to read
   for _, entity in ipairs(machine_entities) do
-    local recipe = recipe_of(entity)
+    local recipe = recipe_of(entity, chosen)
+    if not recipe and entity.type == "furnace" then
+      pending[#pending + 1] = entity
+    end
     if recipe and recipe.energy and recipe.energy > 0 then
       local inputs, outputs = {}, {}
       -- (a fluid is an ingredient or a product like any other, in units; it travels by pipe, see the fluid networks below)
@@ -1036,7 +1043,8 @@ function flow_graph.build(surface, area)
       end
     end
   end
-  return { graph = graph, list = list, by_tile = by_tile, ends = ends, open_ends = open_ends, machines = machine_of, notes = notes, out_edge = out_edge }
+  return { graph = graph, list = list, by_tile = by_tile, ends = ends, open_ends = open_ends, machines = machine_of, notes = notes, out_edge = out_edge,
+    pending = pending }
 end
 
 -- For test tools: the ingredients that machines further along take from the belts that start at each of some spots (the tile a belt there
@@ -1084,7 +1092,7 @@ end
 
 -- The graph of an area as Lua source (to replay it away from the game, for finding out why an answer is what it is).
 function flow_graph.dump(surface, area)
-  local built = flow_graph.build(surface, area)
+  local built = flow_graph.build_guessing(surface, area)
   local function literal(value)
     if type(value) == "table" then
       local parts = {}
@@ -1134,8 +1142,83 @@ end
 -- Solves the area and reads the answer back: for every belt tile what arrives on each lane (`flow`) and what could at most (`up_to`),
 -- for every machine its crafts and what holds it back, and the notes of what was not counted.
 -- Returns { tiles = { ["x,y"] = { left = { flow, up_to }, right = ... } }, ends = { { key, x, y, direction }... }, machines = {...}, notes = {...} } or { error = text }.
-function flow_graph.solve(surface, area, options)
+-- A furnace that has not smelted yet has no recipe: it takes one from the first ore an inserter puts in. So the graph is built without
+-- it, solved to see what arrives on the belts around it, and built again with the recipe of the most plentiful item there that it could smelt.
+function flow_graph.build_guessing(surface, area, options)
   local built = flow_graph.build(surface, area)
+  if #built.pending == 0 then
+    return built
+  end
+  local ok, solution = pcall(flow.solve, built.graph, options)
+  if not ok then
+    return built
+  end
+  local present = {} -- tile key -> item -> rate
+  for _, segment in ipairs(built.list) do
+    for lane, name in ipairs({ "left", "right" }) do
+      local result = solution.lanes[segment.shown and segment.shown[lane] or built.out_edge(segment, lane)]
+      if result then
+        local here = present[tile_key(segment.x, segment.y)] or {}
+        for item, rate in pairs(result.up_to or {}) do
+          here[item] = (here[item] or 0) + rate
+        end
+        present[tile_key(segment.x, segment.y)] = here
+      end
+    end
+  end
+  local chosen = {}
+  local by_ingredient = {} -- category -> item -> recipe name
+  for _, entity in ipairs(built.pending) do
+    local ok_categories, categories = pcall(function() return entity.prototype.crafting_categories end)
+    if ok_categories and categories then
+      local nearby = {}
+      for x = math.floor(entity.position.x) - 3, math.floor(entity.position.x) + 3 do
+        for y = math.floor(entity.position.y) - 3, math.floor(entity.position.y) + 3 do
+          for item, rate in pairs(present[tile_key(x + 0.5, y + 0.5)] or {}) do
+            nearby[item] = (nearby[item] or 0) + rate
+          end
+        end
+      end
+      local best, best_rate = nil, 0
+      for category in pairs(categories) do
+        if not by_ingredient[category] then
+          by_ingredient[category] = {}
+          for name, recipe in pairs(prototypes.recipe) do
+            local in_category = false
+            local ok_category, found = pcall(function() return recipe.category end)
+            if ok_category then
+              in_category = found == category
+            else
+              local ok_list, list = pcall(function() return recipe.categories end)
+              in_category = ok_list and list and (list[category] or false) ~= false or false
+              if ok_list and type(list) == "table" then
+                for _, listed in pairs(list) do
+                  in_category = in_category or listed == category
+                end
+              end
+            end
+            if in_category and #recipe.ingredients == 1 and recipe.ingredients[1].type == "item" and not by_ingredient[category][recipe.ingredients[1].name] then
+              by_ingredient[category][recipe.ingredients[1].name] = name
+            end
+          end
+        end
+        for item, rate in pairs(nearby) do
+          if by_ingredient[category][item] and rate > best_rate then
+            best, best_rate = by_ingredient[category][item], rate
+          end
+        end
+      end
+      chosen[entity.unit_number] = best
+    end
+  end
+  if next(chosen) == nil then
+    return built
+  end
+  return flow_graph.build(surface, area, chosen)
+end
+
+function flow_graph.solve(surface, area, options)
+  local built = flow_graph.build_guessing(surface, area, options)
   local nodes = 0
   for _ in pairs(built.graph.nodes) do
     nodes = nodes + 1

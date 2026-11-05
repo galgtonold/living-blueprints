@@ -135,17 +135,13 @@ def validate(game, text, index, label, slot):
                             "r[#r + 1] = e.name .. '@' .. e.position.x .. ',' .. e.position.y end rcon.print(table.concat(r, ' '))" % args[:2])
             failed.append([args[0], args[1], near[:200]])
     wanted = game.call("fv_needs", *box, inputs) if inputs else []
-    # A belt has two lanes and the supply puts one item on each. A design that takes more items from outside than its inputs have lanes
-    # (or an input whose machines want three or more) needs a sushi belt, which the harness does not build: no verdict, instead of an idle game.
-    per_input = [len([i for i in w if i in externals]) for w in wanted if isinstance(w, list)]
-    if len(externals) > 2 * len(inputs) or any(n > 2 for n in per_input):
-        return {"label": label, "skipped": f"needs sushi: {len(externals)} outside items on {len(inputs)} inputs"}
     for number, spot in enumerate(inputs):
-        # what the machines downstream of this input take (of what no machine in the design makes), at most one item to a lane
+        # what the machines downstream of this input take (of what no machine in the design makes), items beyond two share the lanes
         needs = [item for item in (wanted[number] if number < len(wanted) and isinstance(wanted[number], list) else []) if item in externals]
         if needs:
-            left = [needs[0]]
-            right = [needs[1]] if len(needs) > 1 else []
+            # (more than two: items take turns on a lane, as on a sushi belt)
+            left = needs[0::2]
+            right = needs[1::2]
         else:
             left = [pool[(2 * number) % len(pool)]]
             right = [pool[(2 * number + 1) % len(pool)]] if len(pool) > 1 else []

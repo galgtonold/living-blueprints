@@ -392,6 +392,29 @@ def fuel(game):
     t.check("and the game agrees", near(measured["left"].get("iron-ore", 0), 2.6875, 0.08) and near(measured["right"].get("coal", 0), 0.9775, 0.03), str(measured))
 
 
+def furnace_without_recipe(game):
+    # A furnace that has not smelted yet has no recipe; the model gives it the one of the ore on the belt beside it, so what it works out
+    # before the first ore arrives is what the game then does (see `fuel`: 0.3125 ore and 0.0225 coal a second, 0.3125 plates).
+    x, y = BASE[0], BASE[1] + 345
+    game.run("game.surfaces.nauvis.request_to_generate_chunks({x=%s, y=%s}, 3) game.surfaces.nauvis.force_generate_chunk_requests()" % (x + 10, y + 7))
+    fc.clear(game, x, y, 20, 12)
+    fc.belts(game, x + 1, y + 0.5, 9)
+    fc.drain(game, x + 10.5, y + 0.5)
+    fc.supply(game, x + 0.5, y + 0.5, "east", ["iron-ore"], ["coal"], 3, 1)
+    game.run("game.surfaces.nauvis.create_entity{name = 'stone-furnace', position = {x = %s, y = %s}, force = game.forces.player}" % (x + 6, y + 3))
+    fc.place_inserter(game, "fast-inserter", x + 5.5, y + 1.5, "stone-furnace")
+    fc.place(game, "infinity-chest", x + 5.5, y + 5.5, "north",
+             "e.infinity_container_filters = {{name = 'iron-plate', count = 0, mode = 'exactly', index = 1}}")
+    fc.place_inserter(game, "fast-inserter", x + 5.5, y + 4.5, "infinity-chest")
+    result = game.call("flow_report", x - 1, y - 1, x + 12, y + 8)
+    had = game.run("local f = game.surfaces.nauvis.find_entities_filtered{name = 'stone-furnace', position = {%s, %s}, radius = 1}[1] "
+                   "rcon.print(tostring(f and f.get_recipe() or 'none'))" % (x + 6, y + 3)).strip()
+    last = tile(result, x + 10.5, y + 0.5)
+    flow = lambda lane: last[lane]["flow"] if isinstance(last[lane]["flow"], dict) else {}
+    t.check("the furnace has no recipe yet, and the model still has it take 0.3125 ore a second",
+            had == "none" and near(flow("left").get("iron-ore"), 2.6875, 0.02), f"{had} {last} {result['notes']}")
+
+
 def drills_and_furnaces(game):
     # Two electric drills on one side of a belt (1 ore a second, on the near lane), coal on the other lane, and two stone furnaces taking from it
     # (0.3125 ore and 0.0225 coal a second each): what reaches the end is 1 - 0.625 = 0.375 ore and 1 - 0.045 = 0.955 coal.
@@ -573,6 +596,7 @@ def main() -> int:
         mining(game)
         fuel(game)
         drills_and_furnaces(game)
+        furnace_without_recipe(game)
         fluid(game)
         plastic(game)
         display(game)
