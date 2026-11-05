@@ -1511,6 +1511,11 @@ function api.fv_list(text)
   return json(flow_validation.list(text))
 end
 
+-- Where items come in and go out of what fv_build built (asked a moment after it, once the belts and inserters have found their neighbours).
+function api.fv_ends(x1, y1, x2, y2)
+  return json(flow_validation.ends({ { x1, y1 }, { x2, y2 } }))
+end
+
 function api.fv_build(text, index, x, y)
   local built = flow_validation.build(text, index, x, y)
   built.ends = flow_validation.ends(built.area)

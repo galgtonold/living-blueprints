@@ -198,6 +198,31 @@ local function lane_capacity(belt)
   return (ok and speed or 0.03125) * 60 * 4
 end
 
+-- Whether what is put on a belt is worth putting there: not when it only reaches belts that machines put items on (a belt that starts with
+-- nothing feeding it to make another a side-load, with nothing taking from where it leads). A belt that leads to an inserter that takes from
+-- it (`picked`: belt unit number -> true), or to nothing at all, is kept. (`dropped`: the belts inserters put items on.)
+local function useful_start(start, picked, dropped)
+  local seen, stack = {}, { start }
+  local reaches_dropped = false
+  while #stack > 0 do
+    local belt = table.remove(stack)
+    if belt.valid and not seen[belt.unit_number] then
+      seen[belt.unit_number] = true
+      if picked[belt.unit_number] then
+        return 2
+      end
+      reaches_dropped = reaches_dropped or dropped[belt.unit_number] == true
+      for _, other in ipairs(belt.belt_neighbours.outputs) do
+        stack[#stack + 1] = other
+      end
+      if belt.type == "underground-belt" and belt.belt_to_ground_type == "input" and belt.underground_belt_neighbour then
+        stack[#stack + 1] = belt.underground_belt_neighbour
+      end
+    end
+  end
+  return reaches_dropped and 0 or 1
+end
+
 -- The tiles a belt piece fills: one, or the two of a splitter (side by side, across its direction).
 local function tiles_of(belt)
   if belt.type ~= "splitter" then
@@ -564,7 +589,14 @@ function wire.run(player)
   -- What each machine takes from belts, and by which inserters. An item goes on the belt whose inserters can bring the
   -- most of it: a machine fed from two belts does not get everything from both.
   local feeds, feed_order = {}, {}
+  local picked_belts, dropped_belts = {}, {}
   for _, inserter in ipairs(inserters) do
+    if inserter.pickup_target and inserter.pickup_target.valid and inserter.pickup_target.unit_number then
+      picked_belts[inserter.pickup_target.unit_number] = true
+    end
+    if inserter.drop_target and inserter.drop_target.valid and inserter.drop_target.unit_number then
+      dropped_belts[inserter.drop_target.unit_number] = true
+    end
     local picks = line_of(inserter.pickup_target)
     if picks then
       local filters = {}
@@ -731,6 +763,22 @@ function wire.run(player)
   report.feeds = #feed_order
   report.existing = surface.count_entities_filtered({ name = supply.NAME, area = area })
   for _, line in ipairs(ordered) do
+    -- A start whose items only reach belts that machines put items on is not a place for a supply (a belt that starts with nothing
+    -- feeding it to make another a side-load, say).
+    -- (the starts that lead to an inserter that takes from a belt come first; with none of those, the ones that do not only lead to belts
+    -- that machines put items on)
+    for _, wanted in ipairs({ 2, 1 }) do
+      local kept = {}
+      for _, start in ipairs(line.starts) do
+        if useful_start(start, picked_belts, dropped_belts) >= wanted then
+          kept[#kept + 1] = start
+        end
+      end
+      if #kept > 0 then
+        line.starts = kept
+        break
+      end
+    end
     -- A belt that already has a supply or a drain next to it has a tile there that is not in the list of belts, so its
     -- end is not an end any more and nothing is placed twice.
     if line.wants and next(line.items) and #line.starts > 0 then

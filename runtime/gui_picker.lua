@@ -203,10 +203,13 @@ local function fill_picker(player, frame)
     button.enabled = counts[group.name] > 0
   end
   local rows = 0
+  -- (the slot tables lie one under the other with no gap, so the height of what is shown is its rows of 40, exactly)
+  local content = body.add({ type = "flow", direction = "vertical" })
+  content.style.vertical_spacing = 0
   for _, group in ipairs(all) do
     if group.name == chosen then
       for _, items in ipairs(matching_subgroups(group, needle)) do
-        local table_element = body.add({ type = "table", column_count = PICKER_COLUMNS, style = "filter_slot_table" })
+        local table_element = content.add({ type = "table", column_count = PICKER_COLUMNS, style = "filter_slot_table" })
         for _, name in ipairs(items) do
           picker_slot(table_element, name)
         end
@@ -217,7 +220,7 @@ local function fill_picker(player, frame)
   -- The scroll bar takes room only when the rows do not fit: ten slots wide, no gap.
   local visible = state.visible_rows or 8
   body.vertical_scroll_policy = "auto"
-  body.style.width = PICKER_COLUMNS * 40 + (rows > visible and 12 or 0)
+  body.style.width = PICKER_COLUMNS * 40 + (rows >= visible and 12 or 0)
   -- What the window shows now: with no search and the first group it is as a fresh window shows it.
   state.pristine = (state.text or "") == "" and state.group == nil
   state.parts = #parts.subgroups[1].items

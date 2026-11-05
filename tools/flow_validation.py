@@ -106,7 +106,8 @@ def validate(game, text, index, label, slot):
     game.run("game.surfaces.nauvis.request_to_generate_chunks({x=%s, y=%s}, 6) game.surfaces.nauvis.force_generate_chunk_requests()" % (x + 40, y + 40))
     built = game.call("fv_build", text, index, x, y)
     area = built["area"]
-    ends = built["ends"]
+    game.wait_ticks(2)  # (the belts and inserters find their neighbours)
+    ends = game.call("fv_ends", area[0][0], area[0][1], area[1][0], area[1][1])
     externals = built["externals"] if isinstance(built["externals"], list) else []
     def unique(spots):
         seen, kept = set(), []

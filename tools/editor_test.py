@@ -174,6 +174,11 @@ def main() -> int:
         t.check("the input provides what the machine needs", wired["items"] == ["iron-plate"], wired)
         again = game.call("wire_run")
         t.check("wiring up twice does not place a second set", again["inputs"] == 0 and again["outputs"] == 0, again)
+        # The right mouse button takes a building away at once, and what it took is in the undo queue (and not in the inventory).
+        qx, qy = ox + 60.5, oy - 60.5
+        game.run("game.surfaces['linked-blueprints-lab'].create_entity{name='wooden-chest', position={x=%s, y=%s}, force=game.players[1].force}" % (qx, qy))
+        quick = game.call("quick_mine_at", qx, qy)
+        t.check("the instant removal takes the building away, keeps nothing and can be undone", quick["gone"] and quick["undo_items"] == 1 and quick["kept"] == 0, quick)
         # A splitter where a belt line starts takes a supply behind each of its two sides; one where it ends gets a drain on each.
         sx, sy = ox + 40, oy - 40
         game.run("local s = game.surfaces['linked-blueprints-lab'] local f = game.players[1].force local d = defines.direction "

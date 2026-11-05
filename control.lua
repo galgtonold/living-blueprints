@@ -187,8 +187,8 @@ end)
 
 -- In the editing area a building under the cursor is taken away at once by the right mouse button, whatever is in the
 -- hand; what is mined is not kept, since editing has unlimited items.
-local function quick_mine(player)
-  local selected = player.selected
+local function quick_mine(player, target)
+  local selected = target or player.selected
   -- Ore and springs are not taken by the instant removal: they are laid and taken away through their drill's window.
   if not (selected and selected.valid) or selected.type == "resource" then
     return
@@ -197,10 +197,42 @@ local function quick_mine(player)
   if selected.type == "entity-ghost" or selected.type == "tile-ghost" then
     selected.destroy({ raise_destroy = true })
   elseif selected.minable then
-    -- Destroyed, not mined: mining a big building (a rocket silo) goes through the game's slow mining, and what is mined
-    -- is not kept here anyway.
-    selected.destroy({ raise_destroy = true })
+    -- Mined by script at once (the game's own mining of a big building, a rocket silo, is slow), which still puts it in the undo queue, so
+    -- Ctrl+Z builds it again. What is mined is not kept: editing has unlimited items, so whatever came into the inventory goes again.
+    local inventory = player.get_main_inventory()
+    local before = {}
+    if inventory then
+      for _, stack in pairs(inventory.get_contents()) do
+        local key = stack.name .. "/" .. (stack.quality or "normal")
+        before[key] = (before[key] or 0) + stack.count
+      end
+    end
+    local ok, mined = pcall(function()
+      return player.mine_entity(selected, true)
+    end)
+    if not (ok and mined) and selected.valid then
+      selected.destroy({ raise_destroy = true })
+    end
+    if inventory then
+      for _, stack in pairs(inventory.get_contents()) do
+        local extra = stack.count - (before[stack.name .. "/" .. (stack.quality or "normal")] or 0)
+        if extra > 0 then
+          inventory.remove({ name = stack.name, count = extra, quality = stack.quality })
+        end
+      end
+    end
   end
+end
+
+-- (for the tests: the removal of the building at a spot, as the right mouse button does it)
+function api.quick_mine_at(x, y)
+  local player = game.players[1]
+  local target = player.surface.find_entities_filtered({ position = { x, y }, radius = 0.4, limit = 1 })[1]
+  local name = target and target.name or "wooden-chest"
+  local before = player.undo_redo_stack.get_undo_item_count()
+  quick_mine(player, target)
+  return helpers.table_to_json({ gone = not (target and target.valid), undo_items = player.undo_redo_stack.get_undo_item_count() - before,
+    kept = player.get_main_inventory().get_item_count(name) })
 end
 
 script.on_event("lb-quick-mine", function(event)

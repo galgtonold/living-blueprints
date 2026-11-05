@@ -102,6 +102,31 @@ local function occupied(surface, spot)
   return #surface.find_entities_filtered({ area = { { spot.x - 0.2, spot.y - 0.2 }, { spot.x + 0.2, spot.y + 0.2 } } }) > 0
 end
 
+-- Whether what is put on a belt is worth putting there (see wire.lua): not when it only reaches belts that machines put items on (a dummy belt
+-- that makes another a side-load, with nothing taking from where it leads). A belt that leads to an inserter that takes from it, or to
+-- nothing at all, is kept.
+local function useful_start(start, picked, dropped)
+  local seen, stack = {}, { start }
+  local reaches_dropped = false
+  while #stack > 0 do
+    local belt = table.remove(stack)
+    if belt.valid and not seen[belt.unit_number] then
+      seen[belt.unit_number] = true
+      if picked[belt.unit_number] then
+        return 2
+      end
+      reaches_dropped = reaches_dropped or dropped[belt.unit_number] == true
+      for _, other in ipairs(belt.belt_neighbours.outputs) do
+        stack[#stack + 1] = other
+      end
+      if belt.type == "underground-belt" and belt.belt_to_ground_type == "input" and belt.underground_belt_neighbour then
+        stack[#stack + 1] = belt.underground_belt_neighbour
+      end
+    end
+  end
+  return reaches_dropped and 0 or 1
+end
+
 function validation.ends(area)
   local surface = game.surfaces.nauvis
   local inputs, outputs = {}, {}
@@ -118,7 +143,8 @@ function validation.ends(area)
     if #neighbours.inputs == 0 and not is_exit and not dropped[belt.unit_number] then
       local behind = { x = belt.position.x - vector[1], y = belt.position.y - vector[2] }
       if not occupied(surface, behind) then
-        inputs[#inputs + 1] = { x = behind.x, y = behind.y, direction = belt.direction, capacity = belt.prototype.belt_speed * 240 }
+        inputs[#inputs + 1] = { x = behind.x, y = behind.y, direction = belt.direction, capacity = belt.prototype.belt_speed * 240,
+          tier = useful_start(belt, picked, dropped) }
       end
     end
     if #neighbours.outputs == 0 and not is_entrance and not picked[belt.unit_number] then
@@ -136,7 +162,7 @@ function validation.ends(area)
     local first_behind = { x = splitter.position.x - sideways[1] * 0.5 - vector[1], y = splitter.position.y - sideways[2] * 0.5 - vector[2] }
     local second_behind = { x = splitter.position.x + sideways[1] * 0.5 - vector[1], y = splitter.position.y + sideways[2] * 0.5 - vector[2] }
     if not occupied(surface, first_behind) and not occupied(surface, second_behind) then
-      inputs[#inputs + 1] = { x = first_behind.x, y = first_behind.y, direction = splitter.direction, capacity = splitter.prototype.belt_speed * 240 }
+      inputs[#inputs + 1] = { x = first_behind.x, y = first_behind.y, direction = splitter.direction, capacity = splitter.prototype.belt_speed * 240, tier = 2 }
     end
     for _, offset in ipairs({ -0.5, 0.5 }) do
       local base = { x = splitter.position.x + sideways[1] * offset, y = splitter.position.y + sideways[2] * offset }
@@ -147,7 +173,20 @@ function validation.ends(area)
       end
     end
   end
-  return { inputs = inputs, outputs = outputs }
+  -- (the starts that lead to an inserter that takes from a belt are the places for supplies; with none of those, the starts that do not only
+  -- lead to belts that machines put items on; with none of those, all)
+  local candidates = inputs
+  for _, wanted in ipairs({ 2, 1 }) do
+    local kept = {}
+    for _, input in ipairs(candidates) do
+      if input.tier >= wanted then kept[#kept + 1] = input end
+    end
+    if #kept > 0 then
+      inputs = kept
+      break
+    end
+  end
+  return { inputs = inputs, outputs = outputs, candidates = candidates }
 end
 
 -- Machines that need an item from outside: recipe ingredients that no machine in the area makes.
