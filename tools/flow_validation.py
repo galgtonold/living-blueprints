@@ -155,6 +155,12 @@ def validate(game, text, index, label, slot):
     except Exception:
         pass
     game.run("game.speed = %d" % SPEED)
+    # (what no pole of the design reaches gets one: the model counts every machine as powered)
+    game.wait_ticks(120)
+    for _ in range(3):
+        if not game.call("fv_power_gaps", *box).get("added"):
+            break
+        game.wait_ticks(60)
     # (a short settle first in either mode: furnaces take their recipe from what arrives, and the model reads it)
     for _ in range(WARM // 600):
         game.call("fv_fuel", *box)

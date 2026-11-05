@@ -1483,6 +1483,10 @@ function api.fv_dump(x1, y1, x2, y2)
   return json({ written = true })
 end
 
+function api.fv_power_gaps(x1, y1, x2, y2)
+  return json({ added = flow_validation.power_gaps({ { x1, y1 }, { x2, y2 } }) })
+end
+
 function api.fv_fluids(x1, y1, x2, y2)
   return json(flow_validation.fluids({ { x1, y1 }, { x2, y2 } }))
 end

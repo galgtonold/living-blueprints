@@ -200,6 +200,36 @@ function validation.power(area)
   return count
 end
 
+-- Machines and inserters that no pole of the design reaches (the blueprint relies on poles that are not in it): a pole of their own beside each,
+-- joined to what is there, and a source on its network when it is on its own, so that what the game does is not decided by a missing pole.
+function validation.power_gaps(area)
+  local surface = game.surfaces.nauvis
+  local added = 0
+  for _, entity in pairs(surface.find_entities_filtered({ area = area, type = { "inserter", "assembling-machine", "furnace" } })) do
+    if entity.status == defines.entity_status.no_power or entity.status == defines.entity_status.low_power then
+      local spot = surface.find_non_colliding_position("medium-electric-pole", entity.position, 2.5, 0.5)
+      local pole = spot and surface.create_entity({ name = "medium-electric-pole", position = spot, force = entity.force })
+      if pole then
+        added = added + 1
+        for _, radius in ipairs({ 1.5, 2.5 }) do
+          local place = surface.find_non_colliding_position("electric-energy-interface", pole.position, radius, 0.5)
+          local source = place and surface.create_entity({ name = "electric-energy-interface", position = place, force = entity.force })
+          if source then
+            if source.electric_network_id == pole.electric_network_id then
+              source.electric_buffer_size = 1e12
+              source.power_production = 1e12 / 60
+              source.power_usage = 0
+              break
+            end
+            source.destroy()
+          end
+        end
+      end
+    end
+  end
+  return added
+end
+
 -- Fuel for burner machines (stone furnaces and the like), topped up so they never run dry.
 function validation.fuel(area)
   for _, entity in pairs(game.surfaces.nauvis.find_entities_filtered({ area = area })) do

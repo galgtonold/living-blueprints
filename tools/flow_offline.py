@@ -1,7 +1,7 @@
 """Runs the solver on the graphs that tools/flow_validation.py saved (.itest/flow_truth/*.lua) and compares each machine's crafts with what the game
 did (the .json next to it), without a game. A solver change is judged in seconds.
 
-Usage: python tools/flow_offline.py [--match TEXT] [--verbose]
+Usage: python tools/flow_offline.py [--match TEXT] [--verbose] [--latest]
 """
 import json
 import pathlib
@@ -27,7 +27,16 @@ def main() -> int:
                      "if w then out[#out + 1] = { x = w.x, y = w.y, crafts = m.crafts, max = m.max, why = tostring(m.limited_by) } end end "
                      "return out, os.clock() - t, r.iterations end")
     rows = []
-    for graph in sorted(TRUTH.glob("*.lua")):
+    graphs = sorted(TRUTH.glob("*.lua"))
+    if "--latest" in argv:
+        # (only the newest measurement of each design: older ones are of earlier set-ups of the test)
+        newest = {}
+        for graph in graphs:
+            label = graph.with_suffix(".label").read_text() if graph.with_suffix(".label").exists() else graph.stem[:8]
+            if label not in newest or graph.stat().st_mtime > newest[label].stat().st_mtime:
+                newest[label] = graph
+        graphs = sorted(newest.values())
+    for graph in graphs:
         label = (graph.with_suffix(".label")).read_text() if graph.with_suffix(".label").exists() else graph.stem[:8]
         if match and match not in label:
             continue
