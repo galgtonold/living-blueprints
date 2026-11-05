@@ -382,9 +382,17 @@ local function entitlements(graph, order, crafts, pot, caps)
   local function fill()
     for _, entry in pairs(by) do
       local left = crafts[entry.id] * entry.count
-      table.sort(entry.taps, function(x, y)
-        return x.available < y.available
-      end)
+      -- (by what each has to give, the least first; a handful of taps, so an insertion sort)
+      local taps = entry.taps
+      for i = 2, #taps do
+        local tap, value = taps[i], taps[i].available
+        local j = i - 1
+        while j >= 1 and taps[j].available > value do
+          taps[j + 1] = taps[j]
+          j = j - 1
+        end
+        taps[j + 1] = tap
+      end
       for index, tap in ipairs(entry.taps) do
         local share = left / (#entry.taps - index + 1)
         local give = math.min(tap.available, share)
@@ -575,6 +583,54 @@ local function entitlements(graph, order, crafts, pot, caps)
   return ent
 end
 
+-- The items that can ever be on each lane: what the sources put on, what the machines place (through the drops that take them), carried on by
+-- everything between. A superset is fine; the backward pass only needs limits for items that can really be there. Kept with the graph.
+local function reach_of(graph)
+  if graph.reach then
+    return graph.reach
+  end
+  local reach = {}
+  local function add(edge, item)
+    reach[edge] = reach[edge] or {}
+    if not reach[edge][item] then
+      reach[edge][item] = true
+      return true
+    end
+    return false
+  end
+  local changed = true
+  while changed do
+    changed = false
+    for _, id in ipairs(graph.order) do
+      local node = graph.nodes[id]
+      local spec = node.spec
+      if node.kind == "source" then
+        for item in pairs(spec.items) do
+          changed = add(spec.out, item) or changed
+        end
+      else
+        local ins, outs = node_edges(node)
+        for _, edge in ipairs(ins) do
+          for item in pairs(reach[edge] or {}) do
+            for _, out in ipairs(outs) do
+              changed = add(out, item) or changed
+            end
+          end
+        end
+        if node.kind == "drop" then
+          for item in pairs(graph.machines[spec.machine].outputs) do
+            if not spec.only or spec.only[item] then
+              changed = add(spec.to, item) or changed
+            end
+          end
+        end
+      end
+    end
+  end
+  graph.reach = reach
+  return reach
+end
+
 -- Backward: for every lane, the most of each item the nodes after it could take away or hold (a limit only where there is one). `before` is the
 -- last round (its lanes and what its taps took): where several things draw on one limit (the taps of one machine, the two sides of a join,
 -- the side of a merge) each gets what the others left, as that round found it.
@@ -598,16 +654,10 @@ local function accepts(graph, order, crafts, feedback, before, ent)
     local value = limits[item]
     return value == nil and INF or value
   end
-  local items = {}
-  for _, machine in pairs(graph.machines) do
-    for item in pairs(machine.inputs) do items[item] = true end
-    for item in pairs(machine.outputs) do items[item] = true end
-  end
-  for _, node in pairs(graph.nodes) do
-    if node.kind == "source" then
-      for item in pairs(node.spec.items) do items[item] = true end
-    end
-  end
+  local reach = reach_of(graph)
+  local none = {}
+  graph.tap_items = graph.tap_items or {}
+  local tap_items = graph.tap_items
   -- The taps of each machine and of each inserter, in the order the items meet them.
   local by_machine, by_group = {}, {}
   for _, id in ipairs(order) do
@@ -632,7 +682,7 @@ local function accepts(graph, order, crafts, feedback, before, ent)
     local spec = node.spec
     if node.kind == "sink" then
       local limits = limits_of(spec.from)
-      for item in pairs(items) do
+      for item in pairs(reach[spec.from] or none) do
         limits[item] = spec.drain == false and 0 or INF
       end
       totals[spec.from] = spec.drain == false and 0 or INF
@@ -641,7 +691,15 @@ local function accepts(graph, order, crafts, feedback, before, ent)
       local into = limits_of(spec.from)
       local machine = graph.machines[spec.machine]
       local allowed = 0
-      for item in pairs(items) do
+      -- (the items that can be on the lane, and those the machine wants even if they cannot be)
+      local wanted_here = tap_items[id]
+      if not wanted_here then
+        wanted_here = {}
+        for item in pairs(reach[spec.from] or none) do wanted_here[item] = true end
+        for item in pairs(machine.inputs) do wanted_here[item] = true end
+        tap_items[id] = wanted_here
+      end
+      for item in pairs(wanted_here) do
         local want = 0
         if machine.inputs[item] then
           want = ent and ent[id] and (ent[id][item] or 0) or crafts[spec.machine] * machine.inputs[item]
@@ -653,7 +711,7 @@ local function accepts(graph, order, crafts, feedback, before, ent)
     elseif node.kind == "drop" or node.kind == "pass" then
       local out = limits_of(spec.to)
       local into = limits_of(spec.from)
-      for item in pairs(items) do
+      for item in pairs(reach[spec.from] or none) do
         into[item] = unlimited(out, item)
       end
       totals[spec.from] = total_of(spec.to)
@@ -663,7 +721,7 @@ local function accepts(graph, order, crafts, feedback, before, ent)
       for number, edge in ipairs(lanes) do
         local into = limits_of(edge)
         local other = previous_lane(lanes[3 - number])
-        for item in pairs(items) do
+        for item in pairs(reach[edge] or none) do
           local limit = unlimited(out, item)
           if limit < INF then
             -- The room that is left when the other lane has taken its part (half of it at least, or all of it for a priority lane).
@@ -683,7 +741,7 @@ local function accepts(graph, order, crafts, feedback, before, ent)
     elseif node.kind == "splitter" then
       local first, second = limits_of(spec.to[1]), limits_of(spec.to[2])
       local into = limits_of(spec.from)
-      for item in pairs(items) do
+      for item in pairs(reach[spec.from] or none) do
         if spec.filter and spec.filter.item == item then
           into[item] = unlimited(spec.filter.side == 1 and first or second, item)
         elseif spec.filter then
@@ -700,7 +758,7 @@ local function accepts(graph, order, crafts, feedback, before, ent)
       local room = math.max(0, math.min(graph.edges[spec.to].capacity, total_of(spec.to)) - total(main_flow))
       for _, edge in ipairs({ spec.main, spec.side }) do
         local into = limits_of(edge)
-        for item in pairs(items) do
+        for item in pairs(reach[edge] or none) do
           into[item] = unlimited(out, item)
           if edge == spec.side then
             into[item] = math.min(into[item] - (main_flow[item] or 0) * (into[item] < INF and 1 or 0), room)
@@ -1520,6 +1578,59 @@ local function components(graph)
   return parts
 end
 
+-- A text that says what a part is made of (the same text for the same part, however its tables were built).
+local function key_of(sub, work)
+  local out = { tostring(work), tostring(sub.default_capacity) }
+  local function put(value)
+    local kind = type(value)
+    if kind == "table" then
+      local keys = {}
+      for key in pairs(value) do
+        keys[#keys + 1] = key
+      end
+      table.sort(keys, function(x, y)
+        local tx, ty = type(x), type(y)
+        if tx ~= ty then
+          return tx < ty
+        end
+        return x < y
+      end)
+      out[#out + 1] = "{"
+      for _, key in ipairs(keys) do
+        put(key)
+        out[#out + 1] = "="
+        put(value[key])
+        out[#out + 1] = ";"
+      end
+      out[#out + 1] = "}"
+    elseif kind == "number" then
+      out[#out + 1] = string.format("%.12g", value)
+    else
+      out[#out + 1] = tostring(value)
+    end
+  end
+  for _, id in ipairs(sub.order) do
+    put(sub.nodes[id])
+  end
+  local machine_ids = {}
+  for id in pairs(sub.machines) do
+    machine_ids[#machine_ids + 1] = id
+  end
+  table.sort(machine_ids)
+  for _, id in ipairs(machine_ids) do
+    put(sub.machines[id])
+  end
+  local edge_ids = {}
+  for id in pairs(sub.edges) do
+    edge_ids[#edge_ids + 1] = id
+  end
+  table.sort(edge_ids)
+  for _, id in ipairs(edge_ids) do
+    out[#out + 1] = id .. ":" .. string.format("%.12g", sub.edges[id].capacity) .. ","
+  end
+  return table.concat(out)
+end
+
 function flow.solve(graph, options)
   for id, node in pairs(graph.nodes) do
     if (node.kind == "tap" or node.kind == "drop") and not graph.machines[node.spec.machine] then
@@ -1532,6 +1643,12 @@ function flow.solve(graph, options)
   end
   local total_nodes = math.max(#graph.order, 1)
   local result = { lanes = {}, machines = {}, notes = {}, lost = {}, iterations = 0 }
+  -- (what a part gave is kept by what it is made of, for the next time: an edit changes one part and the others are not worked out again;
+  -- only the parts of this graph are kept)
+  local cache = options and options.cache
+  if cache then
+    cache.old, cache.new = cache.last or {}, {}
+  end
   for _, part in ipairs(parts) do
     local sub = flow.graph({ capacity = graph.default_capacity })
     for _, id in ipairs(part.ids) do
@@ -1550,14 +1667,26 @@ function flow.solve(graph, options)
     -- (each part gets its share of the budget, so that the rounds it may take are the same as in the whole graph)
     local own = options
     if options and options.work then
-      own = setmetatable({ work = options.work * math.max(#part.ids, 1) / total_nodes }, { __index = options })
+      own = setmetatable({ work = cache and options.work or options.work * math.max(#part.ids, 1) / total_nodes }, { __index = options })
     end
-    local one = solve_one(sub, own)
+    local one
+    local key = cache and key_of(sub, own and own.work)
+    if key and cache.old[key] then
+      one = cache.old[key]
+    else
+      one = solve_one(sub, own)
+    end
+    if key then
+      cache.new[key] = one
+    end
     for id, lane in pairs(one.lanes) do result.lanes[id] = lane end
     for id, machine in pairs(one.machines) do result.machines[id] = machine end
     for _, note in ipairs(one.notes) do result.notes[#result.notes + 1] = note end
     for _, lost in ipairs(one.lost) do result.lost[#result.lost + 1] = lost end
     result.iterations = result.iterations + one.iterations
+  end
+  if cache then
+    cache.last = cache.new
   end
   return result
 end

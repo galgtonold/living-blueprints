@@ -83,6 +83,10 @@ local function signature(surface, area)
   return table.concat(parts, ",")
 end
 
+-- What each separate part of a design gave the last time, kept by what it is made of (not saved: it only saves work, the answer is the same
+-- with or without it).
+local solve_cache = {}
+
 -- At the end of each belt in the editing area: what arrives (white), what could arrive at most if nothing else took any (grey), and when
 -- the belt is a dead end, that nothing does. Redrawn only when the figures change.
 function lab.refresh_flow(player)
@@ -106,7 +110,7 @@ function lab.refresh_flow(player)
   open.flow_count, open.flow_signature, open.flow_last = count, sign, game.tick
   -- (a budget, so that a large or awkward design cannot hold the game up: it is then shown as roughly right)
   local ok, result = pcall(flow_graph.solve, surface, { { area.left_top.x, area.left_top.y }, { area.right_bottom.x, area.right_bottom.y } },
-    { work = 80000, max_nodes = 1200 })
+    { work = 80000, max_nodes = 1200, cache = solve_cache })
   if not ok or result.error then
     local reason = tostring(ok and result.error or result)
     if reason ~= open.flow_failed then
