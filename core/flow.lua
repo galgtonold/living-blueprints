@@ -447,7 +447,9 @@ local function entitlements(graph, order, crafts, pot, caps)
         for _, value in pairs(group.ask_near) do
           sum = sum + value
         end
-        local scale = 1 -- (the inserter's rate is shared out over everything it moves, below, once the far lanes have been asked too)
+        -- (the inserter's rate is shared out over everything it moves, below, once the far lanes have been asked too; what it asks of its near
+        -- lane is held to its rate here, so that what it cannot move is left to the far lanes of the other inserters)
+        local scale = sum > group.rate and group.rate / sum or 1
         for item, value in pairs(group.ask_near) do
           local record = records[near][item]
           group.kept_near[item] = math.min(record.raw, value * scale)

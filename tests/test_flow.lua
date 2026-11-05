@@ -559,4 +559,18 @@ return function(check)
     local r = flow.solve(g)
     assert(math.abs(r.machines.m.crafts - 2.52 / 47) < 0.0005, "crafts " .. tostring(r.machines.m.crafts))
   end)
+  check("what one inserter cannot move of its near lane is taken from the far lane of the other", function()
+    local g = flow.graph()
+    for _, e in ipairs({ "a1", "oa1", "a2", "oa2", "b1", "ob1", "b2", "ob2", "i3", "o3" }) do g:edge(e, 15) end
+    g:machine("m", { inputs = { f = 8, n = 3 }, outputs = { x = 5 }, time = 2.5, speed = 1 })
+    g:source("sa1", { out = "a1", items = { n = 10000 } }):source("sa2", { out = "a2", items = { f = 10000 } })
+    g:source("sb1", { out = "b1", items = { f = 10000 } }):source("sb2", { out = "b2", items = { n = 10000 } })
+    g:tap("ta1", { from = "a1", to = "oa1", machine = "m", rate = 2.31, near = true, group = "A" })
+    g:tap("ta2", { from = "a2", to = "oa2", machine = "m", rate = 2.31, group = "A" })
+    g:tap("tb1", { from = "b1", to = "ob1", machine = "m", rate = 2.31, near = true, group = "B" })
+    g:tap("tb2", { from = "b2", to = "ob2", machine = "m", rate = 2.31, group = "B" })
+    g:source("e3", { out = "i3", items = {} }):drop("d", { from = "i3", to = "o3", machine = "m", rate = 2.52 }):sink("k3", { from = "o3", drain = true })
+    for _, e in ipairs({ "oa1", "oa2", "ob1", "ob2" }) do g:sink("k" .. e, { from = e, drain = true }) end
+    near(flow.solve(g).machines.m.crafts, 0.4, "the machine runs at its speed")
+  end)
 end
