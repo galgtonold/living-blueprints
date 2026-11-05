@@ -38,6 +38,9 @@ local flow = {}
 
 local INF = math.huge
 local EPSILON = 1e-12
+-- (how often a round is made again with the taps held to what they got: a row of inserters on one belt hands the shortfall down one machine at a time)
+local MAX_ATTEMPTS = 8
+local MAX_POLISHES = 2
 local DEFAULT_CAPACITY = 7.5 -- items a second on one lane of a yellow belt
 
 local Graph = {}
@@ -1081,16 +1084,19 @@ function flow.solve(graph, options)
   end
   -- `offered` is what each machine asks for (its ingredients); `produced` what it makes (the same unless given).
   local function round(offered, produced)
+    local last_ent
     local pot = forward(graph, order, offered, {}, "entitle", feedback, last and last.lanes, nil, nil, produced)
     -- Taps that are asked for more than they can get (several of them draw on what one machine makes, or on one lane) leave the rest to the
     -- others: the round is made again with those taps held to what they got.
     local caps
     local totals
-    for attempt = 1, 3 do
+    local polishes = 0
+    for attempt = 1, MAX_ATTEMPTS do
       local ent = entitlements(graph, order, offered, pot, caps)
+      last_ent = ent
       accept, totals = accepts(graph, order, offered, feedback, last, ent)
       lanes, taken, placed, notes, tap_take = forward(graph, order, offered, accept, false, feedback, last and last.lanes, ent, totals, produced)
-      if attempt == 3 then
+      if attempt == MAX_ATTEMPTS then
         break
       end
       local again = false
@@ -1108,7 +1114,49 @@ function flow.solve(graph, options)
         end
       end
       if not again then
-        break
+        -- A tap held to what it got once may have been held too hard (the lane it took from was drained by taps that were then held back
+        -- themselves): where its machine still wants an item and the lane still has some after the tap, it is allowed to take that (the
+        -- inserters upstream first, as the belt meets them), and the round is made again.
+        local raised = false
+        polishes = polishes + 1
+        if caps and polishes <= MAX_POLISHES then
+          -- (what is left on the lanes after every tap, not cut down to what the taps after them are asked for)
+          local open = forward(graph, order, offered, {}, false, feedback, last and last.lanes, last_ent, nil, produced)
+          -- (an inserter that moves all it can has nothing to be allowed more of)
+          local moved = {}
+          for id, took in pairs(tap_take) do
+            local group = graph.nodes[id].spec.group
+            if group then
+              for _, amount in pairs(took) do
+                moved[group] = (moved[group] or 0) + amount
+              end
+            end
+          end
+          local unmet = {}
+          for machine_id, machine in pairs(graph.machines) do
+            unmet[machine_id] = {}
+            for item, count in pairs(machine.inputs) do
+              unmet[machine_id][item] = math.max(0, offered[machine_id] * count - ((taken[machine_id] or {})[item] or 0))
+            end
+          end
+          for _, id in ipairs(order) do
+            local node = graph.nodes[id]
+            if node.kind == "tap" and caps[id] and (not node.spec.group or (moved[node.spec.group] or 0) < (node.spec.rate or INF) - 1e-6) then
+              local after = open[node.spec.to] or {}
+              for item, cap in pairs(caps[id]) do
+                local more = (after[item] or 0) > 1e-6 and (unmet[node.spec.machine][item] or 0) or 0
+                if more > 1e-6 then
+                  caps[id][item] = cap + more
+                  unmet[node.spec.machine][item] = unmet[node.spec.machine][item] - more
+                  raised = true
+                end
+              end
+            end
+          end
+        end
+        if not raised then
+          break
+        end
       end
       iterations = iterations + 1
     end

@@ -415,6 +415,28 @@ return function(check)
     near(r.machines.m2.crafts, 1.69, "the second takes the rest, from the far lane too")
   end)
 
+  check("a row of machines with several inserters each on a belt with ore on both lanes: the whole belt is used", function()
+    local g = flow.graph()
+    g:source("s1", { out = "L0", items = { ore = 7.5 } }):source("s2", { out = "R0", items = { ore = 7.5 } })
+    local cur = { L = "L0", R = "R0" }
+    for c = 1, 4 do
+      g:machine("m" .. c, { inputs = { ore = 5 }, outputs = { q = 1 }, time = 1, speed = 1 })
+      for i = 1, 4 do
+        for _, lane in ipairs({ "L", "R" }) do
+          local nxt = lane .. "t" .. c .. "_" .. i
+          g:tap("t" .. lane .. c .. "_" .. i, { from = cur[lane], to = nxt, machine = "m" .. c, rate = 2.66, group = "i" .. c .. "_" .. i, near = lane == "R" or nil })
+          cur[lane] = nxt
+        end
+      end
+      g:source("o" .. c, { out = "O" .. c, items = {} }):drop("d" .. c, { from = "O" .. c, to = "OO" .. c, machine = "m" .. c, rate = 10 }):sink("k" .. c, { from = "OO" .. c })
+    end
+    g:sink("kL", { from = cur.L, drain = false }):sink("kR", { from = cur.R, drain = false })
+    local r = flow.solve(g)
+    local sum = 0
+    for c = 1, 4 do sum = sum + r.machines["m" .. c].crafts end
+    assert(math.abs(sum - 3) < 0.02, "15 ore a second make 3 crafts, got " .. sum)
+  end)
+
   check("a maker and the machine that uses what it makes, each limited by the other, reach the highest state they can keep", function()
     local g = flow.graph()
     g:source("iron", { out = "i", items = { iron = 7.5 } }):source("cu", { out = "c", items = { copper = 7.5 } })
