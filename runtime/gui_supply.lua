@@ -34,15 +34,41 @@ local function entity_frame(frame, entity)
   return body
 end
 
--- One slot with its caption above it.
-local function labelled_slot(parent, caption, button)
-  local column = parent.add({ type = "flow", direction = "vertical" })
-  column.style.horizontal_align = "center"
-  column.add({ type = "label", caption = caption })
-  local deep = column.add({ type = "frame", style = "slot_button_deep_frame" })
+-- A settings section as in the game's side panels: a gray strip with the section's name, then the rows in a table (a caption, then
+-- the controls, in columns that line up).
+local function section(body, caption, columns)
+  local inner = body.parent
+  local header = inner.add({ type = "frame", style = "subheader_frame" })
+  header.style.horizontally_stretchable = true
+  header.add({ type = "label", style = "subheader_caption_label", caption = caption })
+  local padded = inner.add({ type = "flow", direction = "vertical" })
+  padded.style.padding = 12
+  local grid = padded.add({ type = "table", column_count = columns })
+  grid.style.horizontal_spacing = 12
+  grid.style.vertical_spacing = 8
+  grid.style.column_alignments[1] = "left"
+  return grid
+end
+
+-- A caption for the first column of a row.
+local function row_label(grid, caption, tooltip)
+  local label = grid.add({ type = "label", caption = caption, tooltip = tooltip })
+  label.style.minimal_width = 96
+  label.style.vertical_align = "center"
+  label.style.height = 40
+  return label
+end
+
+-- A slot as the game draws it: the button inside a dark recessed frame.
+local function slot(grid, button)
+  local deep = grid.add({ type = "frame", style = "slot_button_deep_frame" })
   button.style = "slot_button"
-  deep.add(button)
-  return column
+  return deep.add(button)
+end
+
+-- An empty cell, to keep the columns lined up.
+local function gap(grid)
+  grid.add({ type = "empty-widget" })
 end
 
 local DRILL_PANEL = "lb-drill-panel"
@@ -93,51 +119,46 @@ function gui.open_object_window(player, entity)
     local items = supply.read(entity)
     -- One slot for the usual case, the same item on both lanes; it shows an item only while both lanes hold it alone.
     local same = items.left[1] and #items.left == 1 and #items.right == 1 and items.right[1].name == items.left[1].name and items.left[1].name
-    labelled_slot(body, { "lb.supply-both" }, { type = "choose-elem-button", name = "lb-supply-B", elem_type = "item",
-      item = same or nil, tooltip = { "lb.supply-both-tip" } })
-    local row = body.add({ type = "flow", direction = "horizontal" })
-    row.style.horizontal_spacing = 16
-    for _, lane in ipairs({ { "L", "left", "lb.supply-left" }, { "R", "right", "lb.supply-right" } }) do
-      local column = labelled_slot(row, { lane[3] }, { type = "choose-elem-button", name = "lb-supply-" .. lane[1] .. "1",
-        elem_type = "item", item = items[lane[2]][1] and items[lane[2]][1].name, tooltip = { "lb.supply-hint" } })
-      -- How many items lie together on the belt: the stack height.
-      local stack = column.add({ type = "flow", direction = "horizontal" })
-      stack.style.vertical_align = "center"
-      stack.add({ type = "label", caption = { "lb.supply-stack" }, tooltip = { "lb.supply-stack-tip" } })
-      local choices = {}
-      local most = supply.MAX_STACK
-      for number = 1, most do
-        choices[number] = tostring(number)
-      end
-      local dropdown = stack.add({ type = "drop-down", name = "lb-supply-" .. lane[1] .. "S", items = choices,
-        selected_index = items.stack[lane[2]], tooltip = { "lb.supply-stack-tip" } })
-      dropdown.style.width = 56
-      -- How many items a second the lane gets at most (nothing or 0: as fast as the belt takes them).
-      local rate = column.add({ type = "flow", direction = "horizontal" })
-      rate.style.vertical_align = "center"
-      rate.add({ type = "label", caption = { "lb.supply-rate" }, tooltip = { "lb.supply-rate-tip" } })
-      local field = rate.add({ type = "textfield", name = "lb-supply-" .. lane[1] .. "R", numeric = true, allow_decimal = true,
-        text = items.rate[lane[2]] > 0 and tostring(items.rate[lane[2]]) or "", tooltip = { "lb.supply-rate-tip" } })
-      field.style.width = 56
+    local grid = section(body, { "lb.supply-section" }, 4)
+    gap(grid)
+    gap(grid)
+    grid.add({ type = "label", style = "bold_label", caption = { "lb.supply-stack" }, tooltip = { "lb.supply-stack-tip" } })
+    grid.add({ type = "label", style = "bold_label", caption = { "lb.supply-rate" }, tooltip = { "lb.supply-rate-tip" } })
+    row_label(grid, { "lb.supply-both" }, { "lb.supply-both-tip" })
+    slot(grid, { type = "choose-elem-button", name = "lb-supply-B", elem_type = "item", item = same or nil, tooltip = { "lb.supply-both-tip" } })
+    gap(grid)
+    gap(grid)
+    local choices = {}
+    for number = 1, supply.MAX_STACK do
+      choices[number] = tostring(number)
     end
-  elseif entity.type == "offshore-pump" then
-    labelled_slot(body, { "lb.pump-fluid" }, { type = "choose-elem-button", name = "lb-pump-fluid", elem_type = "fluid",
-      fluid = supply.pump_fluid(entity), tooltip = { "lb.pump-hint" } })
-    local rate = supply.pump_rate(entity)
-    local row = body.add({ type = "flow", direction = "horizontal" })
-    row.style.vertical_align = "center"
-    row.add({ type = "label", caption = { "lb.fluid-rate" }, tooltip = { "lb.fluid-rate-tip" } })
-    row.add({ type = "textfield", name = "lb-pump-rate", numeric = true, allow_decimal = true, text = rate > 0 and tostring(rate) or "",
-      tooltip = { "lb.fluid-rate-tip" } }).style.width = 72
+    for _, lane in ipairs({ { "L", "left", "lb.supply-left" }, { "R", "right", "lb.supply-right" } }) do
+      row_label(grid, { lane[3] }, { "lb.supply-hint" })
+      slot(grid, { type = "choose-elem-button", name = "lb-supply-" .. lane[1] .. "1", elem_type = "item",
+        item = items[lane[2]][1] and items[lane[2]][1].name, tooltip = { "lb.supply-hint" } })
+      -- How many items lie together on the belt: the stack height.
+      local dropdown = grid.add({ type = "drop-down", name = "lb-supply-" .. lane[1] .. "S", items = choices,
+        selected_index = items.stack[lane[2]], tooltip = { "lb.supply-stack-tip" } })
+      dropdown.style.width = 60
+      -- How many items a second the lane gets at most (nothing or 0: as fast as the belt takes them).
+      local field = grid.add({ type = "textfield", name = "lb-supply-" .. lane[1] .. "R", numeric = true, allow_decimal = true,
+        text = items.rate[lane[2]] > 0 and tostring(items.rate[lane[2]]) or "", tooltip = { "lb.supply-rate-tip" } })
+      field.style.width = 72
+    end
   else
-    labelled_slot(body, { "lb.pipe-fluid" }, { type = "choose-elem-button", name = "lb-pipe-fluid", elem_type = "fluid",
-      fluid = supply.pipe_fluid(entity), tooltip = { "lb.pipe-hint" } })
-    local rate = supply.pipe_rate(entity)
-    local row = body.add({ type = "flow", direction = "horizontal" })
-    row.style.vertical_align = "center"
-    row.add({ type = "label", caption = { "lb.fluid-rate" }, tooltip = { "lb.fluid-rate-tip" } })
-    row.add({ type = "textfield", name = "lb-pipe-rate", numeric = true, allow_decimal = true, text = rate > 0 and tostring(rate) or "",
-      tooltip = { "lb.fluid-rate-tip" } }).style.width = 72
+    local pump = entity.type == "offshore-pump"
+    local prefix = pump and "lb-pump-" or "lb-pipe-"
+    local fluid = pump and supply.pump_fluid(entity) or supply.pipe_fluid(entity)
+    local rate = pump and supply.pump_rate(entity) or supply.pipe_rate(entity)
+    local grid = section(body, { "lb.fluid-section" }, 2)
+    row_label(grid, { "lb.fluid-name" }, { pump and "lb.pump-hint" or "lb.pipe-hint" })
+    slot(grid, { type = "choose-elem-button", name = prefix .. "fluid", elem_type = "fluid", fluid = fluid,
+      tooltip = { pump and "lb.pump-hint" or "lb.pipe-hint" } })
+    row_label(grid, { "lb.fluid-rate" }, { "lb.fluid-rate-tip" })
+    local field = grid.add({ type = "textfield", name = prefix .. "rate", numeric = true, allow_decimal = true,
+      text = rate > 0 and tostring(rate) or "", tooltip = { "lb.fluid-rate-tip" } })
+    field.style.width = 72
+    field.style.top_margin = 6
   end
   remember(player, entity)
 end
