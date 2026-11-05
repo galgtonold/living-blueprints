@@ -483,6 +483,59 @@ return function(check)
     near(r2.machines.mb.crafts, 0.5, "3 ore a second, the inserter's 2.5 at most")
   end)
 
+  check("solved a slice at a time, the answer is the same, reached after the same number of slices every time", function()
+    local function build()
+      local g = flow.graph()
+      g:source("s1", { out = "L0", items = { ore = 7.5 } }):source("s2", { out = "R0", items = { ore = 7.5 } })
+      local cur = { L = "L0", R = "R0" }
+      for c = 1, 4 do
+        g:machine("m" .. c, { inputs = { ore = 5 }, outputs = { q = 1 }, time = 1, speed = 1 })
+        for i = 1, 4 do
+          for _, lane in ipairs({ "L", "R" }) do
+            local nxt = lane .. "t" .. c .. "_" .. i
+            g:tap("t" .. lane .. c .. "_" .. i, { from = cur[lane], to = nxt, machine = "m" .. c, rate = 2.66, group = "i" .. c .. "_" .. i, near = lane == "R" or nil })
+            cur[lane] = nxt
+          end
+        end
+        g:source("o" .. c, { out = "O" .. c, items = {} }):drop("d" .. c, { from = "O" .. c, to = "OO" .. c, machine = "m" .. c, rate = 10 }):sink("k" .. c, { from = "OO" .. c })
+      end
+      g:sink("kL", { from = cur.L, drain = false }):sink("kR", { from = cur.R, drain = false })
+      return g
+    end
+    local whole = flow.solve(build())
+    local function sliced(size)
+      local job = flow.job(build())
+      local slices = 0
+      while not job:run(size) do
+        slices = slices + 1
+      end
+      return job.result, slices
+    end
+    local a, slices_a = sliced(500)
+    local b, slices_b = sliced(500)
+    assert(slices_a > 3, "it was given back more than a few times: " .. slices_a)
+    assert(slices_a == slices_b, "the same number of slices every time")
+    for c = 1, 4 do
+      near(a.machines["m" .. c].crafts, whole.machines["m" .. c].crafts, "machine " .. c .. " as without slices")
+    end
+    assert(a.units == b.units and a.units > 0, "the units are counted")
+    -- (and the same when the answer comes from the cache: the number of slices cannot depend on what a machine happens to have kept)
+    local cache = {}
+    local function cached_slices()
+      local job = flow.job(build(), { cache = cache })
+      local slices = 0
+      while not job:run(500) do
+        slices = slices + 1
+      end
+      return slices, job.result
+    end
+    local miss_slices = cached_slices()
+    local hit_slices, hit = cached_slices()
+    assert(miss_slices == slices_a, "without a hit: " .. miss_slices .. " against " .. slices_a)
+    assert(hit_slices == miss_slices, "with a hit: " .. hit_slices .. " against " .. miss_slices)
+    near(hit.machines.m1.crafts, whole.machines.m1.crafts, "the cached answer")
+  end)
+
   check("a maker and the machine that uses what it makes, each limited by the other, reach the highest state they can keep", function()
     local g = flow.graph()
     g:source("iron", { out = "i", items = { iron = 7.5 } }):source("cu", { out = "c", items = { copper = 7.5 } })

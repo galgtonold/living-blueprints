@@ -1141,7 +1141,13 @@ local function solve_one(graph, options)
     last = { lanes = seed, tap_take = {} }
   end
   -- `offered` is what each machine asks for (its ingredients); `produced` what it makes (the same unless given).
+  -- (work is counted in units, about one node handled once; a round is three passes over the graph)
+  local meter = options and options.meter
+  local cost = 3 * math.max(#graph.order, 1)
   local function round(offered, produced)
+    if meter then
+      meter.total = meter.total + cost
+    end
     local last_ent
     local pot = forward(graph, order, offered, {}, "entitle", feedback, last and last.lanes, nil, nil, produced)
     -- Taps that are asked for more than they can get (several of them draw on what one machine makes, or on one lane) leave the rest to the
@@ -1260,93 +1266,25 @@ local function solve_one(graph, options)
     end
   end
   local potential_crafts = {}
-  local function settle(start)
-    for id, machine in pairs(graph.machines) do
-      crafts[id] = start[id] or machine.max
-    end
-    local count = 0
-    repeat
-      count = count + 1
-      sweeps = sweeps + 1
-      moved = 0
-      -- What each machine could do if everything were offered at once (a guide to what the consumers of a machine could take).
-      do
-        local all = {}
-        for id, machine in pairs(graph.machines) do
-          all[id] = machine.max
-        end
-        iterations = iterations + 1
-        budget = budget - 1
-        round(all)
-        for id, machine in pairs(graph.machines) do
-          potential_crafts[id] = math.min((input_limit(machine, machine.max, taken[id] or {})), (output_limit(machine, machine.max, placed[id] or {})))
-        end
-      end
-      -- (one sweep forward through the order, the next backward, so that what a machine downstream changes reaches the ones before it quickly)
-      for number = 1, #sequence do
-        if budget <= 0 then
-        break
-      end
-      local id = sequence[count % 2 == 1 and number or (#sequence + 1 - number)]
-        local machine = graph.machines[id]
-        local offer, wanted = {}, {}
-        for other, value in pairs(crafts) do
-          offer[other] = value
-          -- what the others could take of what this one makes: what they do, or more if they would with plentiful inputs
-          wanted[other] = math.max(value, potential_crafts[other] or 0)
-        end
-        offer[id], wanted[id] = machine.max, machine.max
-        local value, reason, first_reason
-        -- Offered all it can do, then what it got: machines that share one inserter's rate or one belt's room only claim a share of it, so
-        -- the result is offered again until it is something the machine really gets.
-        for _ = 1, 5 do
-          iterations = iterations + 2
-          budget = budget - 2
-          round(offer)
-          local by_input, input_reason = input_limit(machine, offer[id], taken[id] or {})
-          wanted[id] = offer[id]
-          round(wanted, offer)
-          local by_room, room_reason = output_limit(machine, offer[id], placed[id] or {})
-          value, reason = by_input, input_reason
-          if by_room < by_input then
-            value, reason = by_room, room_reason
-          end
-          first_reason = first_reason or reason
-          if value >= offer[id] * (1 - 1e-9) or budget <= 0 then
-            break
-          end
-          offer[id] = value
-        end
-        -- An inserter's rate shared over several lanes, with some of the items short on their lane, gives less when offered all the machine can
-        -- do than the machine really gets at the lower rate it then settles at; so what is feasible is looked for between the two.
-        if grouped[id] and value < machine.max * (1 - 1e-6) and budget > 0 and tostring(first_reason):sub(1, 5) == "input" then
-          local low, high = value, machine.max
-          for _ = 1, 9 do
-            local middle = (low + high) / 2
-            iterations = iterations + 2
-            budget = budget - 2
-            offer[id], wanted[id] = middle, middle
-            round(offer)
-            local by_input = input_limit(machine, middle, taken[id] or {})
-            round(wanted, offer)
-            local by_room = output_limit(machine, middle, placed[id] or {})
-            if math.min(by_input, by_room) >= middle * (1 - 1e-6) then
-              low = middle
-            else
-              high = middle
-            end
-          end
-          value = low
-        end
-        moved = math.max(moved, math.abs(value - crafts[id]) / math.max(machine.max, 1e-12))
-        crafts[id] = value
-        why[id] = first_reason
-      end
-      if options and options.trace then
-        options.trace(sweeps, crafts)
-      end
-    until (moved < 1e-5 and count >= 2) or count >= 60 or budget <= 0
-    return moved < 1e-5
+  -- The solving is a machine that goes one step at a time (a step is a round or two), so that a caller can do it a few milliseconds at a time:
+  -- `step()` does the next step and says whether it is the last. All it remembers is in these variables and in `phase`; there is no coroutine to
+  -- keep (the game has none), and the same steps in the same order always follow, so a machine brought to the same step number from the same
+  -- graph is in the same state.
+  local start = {}
+  local fixed = options and options.fixed
+  local phase = "begin"
+  local after_settle
+  local settled
+  local first, first_why, bad_first, sum_first, first_settled
+  -- (the settling of the crafts: which sweep, which machine, and where in the machine's turn)
+  local count, number, id, machine, offer, wanted, value, reason, first_reason, tries, low, high, bisecting
+
+  local function finish_machine()
+    moved = math.max(moved, math.abs(value - crafts[id]) / math.max(machine.max, 1e-12))
+    crafts[id] = value
+    why[id] = first_reason
+    number = number + 1
+    phase = "machine"
   end
 
   -- How well the crafts hold together (every machine takes and places what its crafts say) and how much they add up to.
@@ -1355,98 +1293,224 @@ local function solve_one(graph, options)
     round(crafts)
     local inconsistent = 0
     local sum = 0
-    for id, machine in pairs(graph.machines) do
-      local tolerance = 1e-5 * math.max(1, machine.max)
-      if input_limit(machine, crafts[id], taken[id] or {}) < crafts[id] - tolerance or output_limit(machine, crafts[id], placed[id] or {}) < crafts[id] - tolerance then
+    for machine_id, m in pairs(graph.machines) do
+      local tolerance = 1e-5 * math.max(1, m.max)
+      if input_limit(m, crafts[machine_id], taken[machine_id] or {}) < crafts[machine_id] - tolerance or output_limit(m, crafts[machine_id], placed[machine_id] or {}) < crafts[machine_id] - tolerance then
         inconsistent = inconsistent + 1
       end
-      sum = sum + crafts[id] / math.max(machine.max, 1e-12)
+      sum = sum + crafts[machine_id] / math.max(m.max, 1e-12)
     end
     return inconsistent, sum
   end
 
-  local start = {}
-  local fixed = options and options.fixed
-  if fixed then
-    -- (for checking a state somebody else found, such as one measured in the game: no settling, only the balance of each machine)
-    for id, machine in pairs(graph.machines) do crafts[id] = fixed[id] or 0 end
-  end
-  local settled = fixed and true or settle(start)
-  -- Machines that hold each other down (a maker and the one that uses what it makes, each limited by the other) have more than one steady
-  -- state; the belts reach the highest. So it is tried again from the state in which every machine is offered all it can do at once, and the
-  -- result that holds together and does more is taken.
-  local lowered = false
-  for id, machine in pairs(graph.machines) do
-    lowered = lowered or crafts[id] < machine.max * (1 - 1e-6)
-  end
-  if lowered and budget > 0 and not fixed then
-    local first, first_why = {}, {}
-    for id, value in pairs(crafts) do first[id], first_why[id] = value, why[id] end
-    local bad_first, sum_first = quality()
-    local all = {}
-    for id, machine in pairs(graph.machines) do
-      all[id] = machine.max
-    end
-    iterations = iterations + 1
-    round(all)
-    for id, machine in pairs(graph.machines) do
-      local rate = math.min((input_limit(machine, machine.max, taken[id] or {})), (output_limit(machine, machine.max, placed[id] or {})))
-      start[id] = rate
-    end
-    local settled_again = settle(start)
-    local bad_second, sum_second = quality()
-    if bad_second > bad_first or (bad_second == bad_first and sum_second <= sum_first + 1e-9) then
-      for id, value in pairs(first) do crafts[id], why[id] = value, first_why[id] end
-    else
-      settled = settled_again
-    end
-  end
   -- A machine that cannot take what its crafts say, or place what it makes, is brought down to what it can (the hopeful offers of the sweeps
   -- above can leave one there), one at a time, each seen again after the one before has been lowered, until the crafts hold together.
-  local function limit_of(id)
-    local machine = graph.machines[id]
-    local by_input, input_reason = input_limit(machine, crafts[id], taken[id] or {})
-    local by_room, room_reason = output_limit(machine, crafts[id], placed[id] or {})
+  local function limit_of(machine_id)
+    local m = graph.machines[machine_id]
+    local by_input, input_reason = input_limit(m, crafts[machine_id], taken[machine_id] or {})
+    local by_room, room_reason = output_limit(m, crafts[machine_id], placed[machine_id] or {})
     if by_room < by_input then
       return by_room, room_reason
     end
     return by_input, input_reason
   end
-  for _ = 1, (options and options.no_polish) and 0 or 40 do
-    iterations = iterations + 1
-    round(crafts)
-    local flagged = {}
-    for _, id in ipairs(sequence) do
-      local machine = graph.machines[id]
-      if limit_of(id) < crafts[id] - 1e-5 * math.max(1, machine.max) then
-        flagged[#flagged + 1] = id
+
+  local polishing, finals = 0, 0
+  local function step()
+    if phase == "begin" then
+      if fixed then
+        -- (for checking a state somebody else found, such as one measured in the game: no settling, only the balance of each machine)
+        for machine_id in pairs(graph.machines) do crafts[machine_id] = fixed[machine_id] or 0 end
+        settled = true
+        phase = "after_first"
+      else
+        after_settle = "after_first"
+        phase = "settle"
       end
-    end
-    if #flagged == 0 then
-      break
-    end
-    for index, id in ipairs(flagged) do
-      if index > 1 then
+    elseif phase == "settle" then
+      -- Settles the crafts from `start` by going through the machines one after the other until nothing moves.
+      for machine_id, m in pairs(graph.machines) do
+        crafts[machine_id] = start[machine_id] or m.max
+      end
+      count = 0
+      phase = "sweep"
+    elseif phase == "sweep" then
+      count = count + 1
+      sweeps = sweeps + 1
+      moved = 0
+      -- What each machine could do if everything were offered at once (a guide to what the consumers of a machine could take).
+      local all = {}
+      for machine_id, m in pairs(graph.machines) do
+        all[machine_id] = m.max
+      end
+      iterations = iterations + 1
+      budget = budget - 1
+      round(all)
+      for machine_id, m in pairs(graph.machines) do
+        potential_crafts[machine_id] = math.min((input_limit(m, m.max, taken[machine_id] or {})), (output_limit(m, m.max, placed[machine_id] or {})))
+      end
+      number = 1
+      phase = "machine"
+    elseif phase == "machine" then
+      -- (one sweep forward through the order, the next backward, so that what a machine downstream changes reaches the ones before it quickly)
+      if number > #sequence or budget <= 0 then
+        phase = "sweep_end"
+        return false
+      end
+      id = sequence[count % 2 == 1 and number or (#sequence + 1 - number)]
+      machine = graph.machines[id]
+      offer, wanted = {}, {}
+      for other, v in pairs(crafts) do
+        offer[other] = v
+        -- what the others could take of what this one makes: what they do, or more if they would with plentiful inputs
+        wanted[other] = math.max(v, potential_crafts[other] or 0)
+      end
+      offer[id], wanted[id] = machine.max, machine.max
+      value, reason, first_reason = nil, nil, nil
+      tries = 0
+      phase = "offer"
+    elseif phase == "offer" then
+      -- Offered all it can do, then what it got: machines that share one inserter's rate or one belt's room only claim a share of it, so
+      -- the result is offered again until it is something the machine really gets.
+      tries = tries + 1
+      iterations = iterations + 2
+      budget = budget - 2
+      round(offer)
+      local by_input, input_reason = input_limit(machine, offer[id], taken[id] or {})
+      wanted[id] = offer[id]
+      round(wanted, offer)
+      local by_room, room_reason = output_limit(machine, offer[id], placed[id] or {})
+      value, reason = by_input, input_reason
+      if by_room < by_input then
+        value, reason = by_room, room_reason
+      end
+      first_reason = first_reason or reason
+      if value >= offer[id] * (1 - 1e-9) or budget <= 0 or tries >= 5 then
+        phase = "bisect_begin"
+      else
+        offer[id] = value
+      end
+    elseif phase == "bisect_begin" then
+      -- An inserter's rate shared over several lanes, with some of the items short on their lane, gives less when offered all the machine can
+      -- do than the machine really gets at the lower rate it then settles at; so what is feasible is looked for between the two.
+      if grouped[id] and value < machine.max * (1 - 1e-6) and budget > 0 and tostring(first_reason):sub(1, 5) == "input" then
+        low, high = value, machine.max
+        bisecting = 0
+        phase = "bisect"
+      else
+        finish_machine()
+      end
+    elseif phase == "bisect" then
+      bisecting = bisecting + 1
+      local middle = (low + high) / 2
+      iterations = iterations + 2
+      budget = budget - 2
+      offer[id], wanted[id] = middle, middle
+      round(offer)
+      local by_input = input_limit(machine, middle, taken[id] or {})
+      round(wanted, offer)
+      local by_room = output_limit(machine, middle, placed[id] or {})
+      if math.min(by_input, by_room) >= middle * (1 - 1e-6) then
+        low = middle
+      else
+        high = middle
+      end
+      if bisecting >= 9 then
+        value = low
+        finish_machine()
+      end
+    elseif phase == "sweep_end" then
+      if options and options.trace then
+        options.trace(sweeps, crafts)
+      end
+      if (moved < 1e-5 and count >= 2) or count >= 60 or budget <= 0 then
+        settled = moved < 1e-5
+        phase = after_settle
+      else
+        phase = "sweep"
+      end
+    elseif phase == "after_first" then
+      -- Machines that hold each other down (a maker and the one that uses what it makes, each limited by the other) have more than one steady
+      -- state; the belts reach the highest. So it is tried again from the state in which every machine is offered all it can do at once, and the
+      -- result that holds together and does more is taken.
+      local lowered = false
+      for machine_id, m in pairs(graph.machines) do
+        lowered = lowered or crafts[machine_id] < m.max * (1 - 1e-6)
+      end
+      if lowered and budget > 0 and not fixed then
+        first, first_why, first_settled = {}, {}, settled
+        for machine_id, v in pairs(crafts) do first[machine_id], first_why[machine_id] = v, why[machine_id] end
+        bad_first, sum_first = quality()
+        local all = {}
+        for machine_id, m in pairs(graph.machines) do
+          all[machine_id] = m.max
+        end
         iterations = iterations + 1
-        round(crafts)
+        round(all)
+        for machine_id, m in pairs(graph.machines) do
+          start[machine_id] = math.min((input_limit(m, m.max, taken[machine_id] or {})), (output_limit(m, m.max, placed[machine_id] or {})))
+        end
+        after_settle = "after_second"
+        phase = "settle"
+      else
+        phase = "polish"
       end
-      local limit, reason = limit_of(id)
-      if limit < crafts[id] - 1e-5 * math.max(1, graph.machines[id].max) then
-        crafts[id], why[id] = limit, reason or why[id]
+    elseif phase == "after_second" then
+      local settled_again = settled
+      local bad_second, sum_second = quality()
+      if bad_second > bad_first or (bad_second == bad_first and sum_second <= sum_first + 1e-9) then
+        for machine_id, v in pairs(first) do crafts[machine_id], why[machine_id] = v, first_why[machine_id] end
+        settled = first_settled
+      else
+        settled = settled_again
+      end
+      phase = "polish"
+    elseif phase == "polish" then
+      polishing = polishing + 1
+      if polishing > ((options and options.no_polish) and 0 or 40) then
+        change = 0
+        phase = "final"
+        return false
+      end
+      iterations = iterations + 1
+      round(crafts)
+      local flagged = {}
+      for _, machine_id in ipairs(sequence) do
+        local m = graph.machines[machine_id]
+        if limit_of(machine_id) < crafts[machine_id] - 1e-5 * math.max(1, m.max) then
+          flagged[#flagged + 1] = machine_id
+        end
+      end
+      if #flagged == 0 then
+        change = 0
+        phase = "final"
+        return false
+      end
+      for index, machine_id in ipairs(flagged) do
+        if index > 1 then
+          iterations = iterations + 1
+          round(crafts)
+        end
+        local limit, why_not = limit_of(machine_id)
+        if limit < crafts[machine_id] - 1e-5 * math.max(1, graph.machines[machine_id].max) then
+          crafts[machine_id], why[machine_id] = limit, why_not or why[machine_id]
+        end
+      end
+    elseif phase == "final" then
+      -- The lanes at the crafts themselves.
+      finals = finals + 1
+      iterations = iterations + 1
+      budget = budget - 1
+      round(crafts)
+      if change < 1e-7 or budget < -20 or finals >= 100 then
+        settled = settled and change < 1e-7
+        return true
       end
     end
+    return false
   end
-  change = 0
-  -- The lanes at the crafts themselves.
-  for _ = 1, 100 do
-    iterations = iterations + 1
-    budget = budget - 1
-    round(crafts)
-    if change < 1e-7 or budget < -20 then
-      break
-    end
-  end
-  settled = settled and change < 1e-7
+
+  local function build_result()
   if not settled then
     notes[#notes + 1] = { kind = "unsettled" }
   end
@@ -1513,6 +1577,9 @@ local function solve_one(graph, options)
     result.machines[id] = { crafts = crafts[id], max = machine.max, limited_by = reason }
   end
   return result
+  end
+
+  return { step = step, result = build_result }
 end
 
 -- Parts of a graph that share no lane and no machine do not affect each other, and a round costs as much as the graph is big: so each is solved on
@@ -1631,25 +1698,43 @@ local function key_of(sub, work)
   return table.concat(out)
 end
 
-function flow.solve(graph, options)
+-- A solving that can be done a little at a time: `job:run(slice)` goes on for about `slice` units of work (a unit is about one node handled once)
+-- and says whether it is done, then `job.result` is the answer. It is the same solving as `flow.solve` however it is cut up, and the cuts fall at
+-- the same steps every time, so a job taken to the same number of slices from the same graph is in the same state (the game has no coroutines to
+-- keep, and a joining player must be able to catch up). `options.cache` keeps what each part gave, by what it is made of; a part found there
+-- counts the units it took when it was worked out, so the cache changes the time it takes and nothing else.
+function flow.job(graph, options)
   for id, node in pairs(graph.nodes) do
     if (node.kind == "tap" or node.kind == "drop") and not graph.machines[node.spec.machine] then
       error("node " .. id .. " refers to machine " .. tostring(node.spec.machine) .. ", which is not declared")
     end
   end
-  local parts = (options and options.whole) and { false } or components(graph)
-  if #parts <= 1 then
-    return solve_one(graph, options)
-  end
-  local total_nodes = math.max(#graph.order, 1)
-  local result = { lanes = {}, machines = {}, notes = {}, lost = {}, iterations = 0 }
-  -- (what a part gave is kept by what it is made of, for the next time: an edit changes one part and the others are not worked out again;
-  -- only the parts of this graph are kept)
-  local cache = options and options.cache
+  options = options or {}
+  local meter = { total = 0 }
+  local own = setmetatable({ meter = meter }, { __index = options })
+  local parts = options.whole and { false } or components(graph)
+  local cache = options.cache
   if cache then
     cache.old, cache.new = cache.last or {}, {}
   end
-  for _, part in ipairs(parts) do
+  local job = { index = 1, result = nil }
+  local result = { lanes = {}, machines = {}, notes = {}, lost = {}, iterations = 0, units = 0 }
+  local task, key, mark, marks, replaying
+
+  local function take(one)
+    for id, lane in pairs(one.lanes) do result.lanes[id] = lane end
+    for id, machine in pairs(one.machines) do result.machines[id] = machine end
+    for _, note in ipairs(one.notes) do result.notes[#result.notes + 1] = note end
+    for _, lost in ipairs(one.lost) do result.lost[#result.lost + 1] = lost end
+    result.iterations = result.iterations + one.iterations
+    result.units = result.units + (one.units or 0)
+  end
+
+  -- The graph of one part (the whole graph when there is only one).
+  local function sub_of(part)
+    if #parts <= 1 then
+      return graph
+    end
     local sub = flow.graph({ capacity = graph.default_capacity })
     for _, id in ipairs(part.ids) do
       sub.nodes[id] = graph.nodes[id]
@@ -1664,31 +1749,67 @@ function flow.solve(graph, options)
     for _, id in ipairs(part.machines) do
       sub.machines[id] = graph.machines[id]
     end
-    -- (each part gets its share of the budget, so that the rounds it may take are the same as in the whole graph)
-    local own = options
-    if options and options.work then
-      own = setmetatable({ work = cache and options.work or options.work * math.max(#part.ids, 1) / total_nodes }, { __index = options })
-    end
-    local one
-    local key = cache and key_of(sub, own and own.work)
-    if key and cache.old[key] then
-      one = cache.old[key]
-    else
-      one = solve_one(sub, own)
-    end
-    if key then
-      cache.new[key] = one
-    end
-    for id, lane in pairs(one.lanes) do result.lanes[id] = lane end
-    for id, machine in pairs(one.machines) do result.machines[id] = machine end
-    for _, note in ipairs(one.notes) do result.notes[#result.notes + 1] = note end
-    for _, lost in ipairs(one.lost) do result.lost[#result.lost + 1] = lost end
-    result.iterations = result.iterations + one.iterations
+    return sub
   end
-  if cache then
-    cache.last = cache.new
+
+  function job:run(slice)
+    local started = meter.total
+    while true do
+      if replaying then
+        -- (a part found in the cache goes through the same steps, at the units each took when it was worked out: the cuts fall where they would)
+        replaying.step = replaying.step + 1
+        meter.total = replaying.base + (replaying.marks[replaying.step] or replaying.units)
+        if replaying.step >= #replaying.marks then
+          take(replaying.hit)
+          replaying, job.index = nil, job.index + 1
+        end
+      elseif not task then
+        if job.index > #parts then
+          if cache then
+            cache.last = cache.new
+          end
+          job.result = result
+          return true
+        end
+        local sub = sub_of(parts[job.index])
+        key = cache and key_of(sub, options.work)
+        local hit = key and cache.old[key]
+        if hit then
+          cache.new[key] = hit
+          replaying = { hit = hit, marks = hit.marks, units = hit.units or 0, step = 0, base = meter.total }
+          if #hit.marks == 0 then
+            take(hit)
+            replaying, job.index = nil, job.index + 1
+          end
+        else
+          -- (each part has the whole budget: what a part is given must not depend on the others, or on whether it was found in the cache)
+          task, mark, marks = solve_one(sub, own), meter.total, {}
+        end
+      else
+        local done = task.step()
+        marks[#marks + 1] = meter.total - mark
+        if done then
+          local one = task.result()
+          one.units, one.marks = meter.total - mark, marks
+          if key then
+            cache.new[key] = one
+          end
+          take(one)
+          task, job.index = nil, job.index + 1
+        end
+      end
+      if meter.total - started >= slice and not (task == nil and not replaying and job.index > #parts) then
+        return false
+      end
+    end
   end
-  return result
+  return job
+end
+
+function flow.solve(graph, options)
+  local job = flow.job(graph, options)
+  job:run(math.huge)
+  return job.result
 end
 
 return flow

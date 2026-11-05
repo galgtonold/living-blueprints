@@ -1,6 +1,7 @@
 local shared = require("runtime.lab_shared")
 local lab = shared.lab
 local flow_graph = require("runtime.flow_graph")
+local flow_core = require("core.flow")
 
 local ARRIVING = { r = 1, g = 1, b = 1 }
 local UP_TO = { r = 0.62, g = 0.62, b = 0.62 }
@@ -83,44 +84,31 @@ local function signature(surface, area)
   return table.concat(parts, ",")
 end
 
--- What each separate part of a design gave the last time, kept by what it is made of (not saved: it only saves work, the answer is the same
--- with or without it).
-local solve_cache = {}
+-- What each separate part of a design gave the last time, kept by what it is made of (not saved: it only saves work, the answer and the number
+-- of slices are the same with or without it), one per player as a job spans many ticks.
+local solve_caches = {}
+-- The solving in progress for each player: the coroutine and the graph it was made from. Not saved either: after a load, or on a machine that
+-- joined later, it is made again from the graph kept in the save (open.flow_job.graph) and brought to the same point by going through the same
+-- number of slices, so that every machine finishes on the same tick.
+local running = {}
 
--- At the end of each belt in the editing area: what arrives (white), what could arrive at most if nothing else took any (grey), and when
--- the belt is a dead end, that nothing does. Redrawn only when the figures change.
-function lab.refresh_flow(player)
-  local open = open_of(player)
-  local surface, area = lab.editing_area(player)
-  if not (open and surface) then
-    return
+local function units_per_tick()
+  -- (tests set their own, as a script cannot change a setting)
+  if storage.lb and storage.lb.flow_units_override then
+    return storage.lb.flow_units_override
   end
-  -- Worked out again at once when something was built, removed or set differently, and otherwise only now and then; after a figure that took
-  -- many rounds to settle, only after a while, unless something changed (then after half a second at the earliest).
-  local count = surface.count_entities_filtered({ area = { { area.left_top.x, area.left_top.y }, { area.right_bottom.x, area.right_bottom.y } } })
-  local sign = signature(surface, area)
-  local changed = count ~= open.flow_count or sign ~= open.flow_signature
-  if changed then
-    if game.tick < (open.flow_last or 0) + 30 then
-      return
-    end
-  elseif game.tick < (open.flow_wait or 0) or game.tick < (open.flow_last or 0) + 1800 then
-    return
-  end
-  open.flow_count, open.flow_signature, open.flow_last = count, sign, game.tick
+  local setting = settings.global["lb-flow-units-per-tick"]
+  return setting and setting.value or 0
+end
+
+local function solve_options(player)
+  solve_caches[player.index] = solve_caches[player.index] or {}
   -- (a budget, so that a large or awkward design cannot hold the game up: it is then shown as roughly right)
-  local ok, result = pcall(flow_graph.solve, surface, { { area.left_top.x, area.left_top.y }, { area.right_bottom.x, area.right_bottom.y } },
-    { work = 80000, max_nodes = 1200, cache = solve_cache })
-  if not ok or result.error then
-    local reason = tostring(ok and result.error or result)
-    if reason ~= open.flow_failed then
-      log("linked-blueprints: flow failed: " .. reason)
-    end
-    open.flow_failed = reason
-    result = { tiles = {}, ends = {} }
-  end
-  -- A figure that took many rounds to settle is not worth working out every second.
-  open.flow_wait = game.tick + ((result.iterations or 0) > 60 and 3600 or 0)
+  return { work = 80000, max_nodes = 1200, cache = solve_caches[player.index] }
+end
+
+-- Draws the answer at the belt ends.
+local function show(player, open, surface, result)
   local labels = {}
   for _, tip in ipairs(result.ends) do
     local tile = result.tiles[tip.key]
@@ -167,6 +155,126 @@ function lab.refresh_flow(player)
   end
 end
 
+-- What is done with an answer (or a failure to find one).
+local function conclude(player, open, surface, ok, result)
+  if not ok or result.error then
+    local reason = tostring(ok and result.error or result)
+    if reason ~= open.flow_failed then
+      log("linked-blueprints: flow failed: " .. reason)
+    end
+    open.flow_failed = reason
+    result = { tiles = {}, ends = {} }
+  end
+  -- A figure that took many rounds to settle is not worth working out every second.
+  open.flow_wait = game.tick + ((result.iterations or 0) > 60 and 3600 or 0)
+  show(player, open, surface, result)
+end
+
+local function area_box(area)
+  return { { area.left_top.x, area.left_top.y }, { area.right_bottom.x, area.right_bottom.y } }
+end
+
+local function stop_job(player_index, open)
+  running[player_index] = nil
+  if open then
+    open.flow_job = nil
+  end
+end
+
+-- At the end of each belt in the editing area: what arrives (white), what could arrive at most if nothing else took any (grey), and when
+-- the belt is a dead end, that nothing does. Redrawn only when the figures change.
+function lab.refresh_flow(player)
+  local open = open_of(player)
+  local surface, area = lab.editing_area(player)
+  if not (open and surface) then
+    return
+  end
+  -- Worked out again at once when something was built, removed or set differently, and otherwise only now and then; after a figure that took
+  -- many rounds to settle, only after a while, unless something changed (then after half a second at the earliest).
+  local count = surface.count_entities_filtered({ area = area_box(area) })
+  local sign = signature(surface, area)
+  local changed = count ~= open.flow_count or sign ~= open.flow_signature
+  if open.flow_job then
+    -- (a job under way is dropped when the design changed, and goes on when it did not)
+    if not changed then
+      return
+    end
+    stop_job(player.index, open)
+  end
+  if changed then
+    if game.tick < (open.flow_last or 0) + 30 then
+      return
+    end
+  elseif game.tick < (open.flow_wait or 0) or game.tick < (open.flow_last or 0) + 1800 then
+    return
+  end
+  open.flow_count, open.flow_signature, open.flow_last = count, sign, game.tick
+  local slice = units_per_tick()
+  if slice <= 0 then
+    local ok, result = pcall(flow_graph.solve, surface, area_box(area), solve_options(player))
+    conclude(player, open, surface, ok, result)
+    return
+  end
+  local ok, prepared = pcall(flow_graph.prepare, surface, area_box(area), solve_options(player))
+  if not ok or prepared.early then
+    conclude(player, open, surface, ok, ok and prepared.early or prepared)
+    return
+  end
+  -- The solving is done a slice a tick (lab.flow_step), from here on.
+  open.flow_job = { graph = prepared.built.graph, slice = slice, yields = 0, count = count, signature = sign }
+  running[player.index] = { job = open.flow_job, built = prepared.built }
+end
+
+-- Makes the solving of a job (again, after a load): the same job, brought to where it was by as many slices as were done.
+local function resume_job(player, job)
+  local work = flow_core.job(job.graph, solve_options(player))
+  for _ = 1, job.yields do
+    if work:run(job.slice) then
+      break
+    end
+  end
+  return { job = job, work = work }
+end
+
+-- (for tests: as if the game had been saved and loaded, or joined late)
+function lab.flow_forget_running()
+  running = {}
+end
+
+-- One slice of every solving under way; the one that finishes shows its answer.
+function lab.flow_step()
+  for index, open in pairs(shared.state_root().open or {}) do
+    local job = open.flow_job
+    local player = job and game.get_player(index)
+    if job and player and player.valid then
+      local entry = running[index]
+      if not (entry and entry.job == job and entry.work) then
+        local built = entry and entry.job == job and entry.built or nil
+        entry = resume_job(player, job)
+        entry.built = built
+        running[index] = entry
+      end
+      if not entry.work:run(job.slice) then
+        job.yields = job.yields + 1
+      else
+        local surface, area = lab.editing_area(player)
+        stop_job(index, open)
+        -- (a design changed since the job began has an answer that no longer fits: it is left, and the next look starts a new job)
+        local unchanged = surface and area and surface.count_entities_filtered({ area = area_box(area) }) == job.count and signature(surface, area) == job.signature
+        if unchanged then
+          local built = entry.built
+          if not built then
+            built = flow_graph.prepare(surface, area_box(area), solve_options(player)).built
+          end
+          if built then
+            conclude(player, open, surface, true, flow_graph.finish(built, entry.work.result))
+          end
+        end
+      end
+    end
+  end
+end
+
 -- Takes the figures down (when the editing area closes).
 function lab.clear_flow(open)
   for _, object in ipairs(open and open.flow_marks or {}) do
@@ -175,6 +283,6 @@ function lab.clear_flow(open)
     end
   end
   if open then
-    open.flow_marks, open.flow_key = nil, nil
+    open.flow_marks, open.flow_key, open.flow_job = nil, nil, nil
   end
 end

@@ -1285,19 +1285,21 @@ function flow_graph.build_guessing(surface, area, options)
   return flow_graph.build(surface, area, chosen)
 end
 
-function flow_graph.solve(surface, area, options)
+-- The graph of an area, ready to be solved: { built = ... }, or { early = answer } when there is nothing to solve (too large).
+function flow_graph.prepare(surface, area, options)
   local built = flow_graph.build_guessing(surface, area, options)
   local nodes = 0
   for _ in pairs(built.graph.nodes) do
     nodes = nodes + 1
   end
   if options and options.max_nodes and nodes > options.max_nodes then
-    return { tiles = {}, ends = {}, machines = {}, notes = { "too large to work out here (" .. nodes .. " parts)" }, lost = {}, approximate = true, open_ends = {} }
+    return { early = { tiles = {}, ends = {}, machines = {}, notes = { "too large to work out here (" .. nodes .. " parts)" }, lost = {}, approximate = true, open_ends = {} } }
   end
-  local ok, solution = pcall(flow.solve, built.graph, options)
-  if not ok then
-    return { error = tostring(solution), notes = built.notes }
-  end
+  return { built = built }
+end
+
+-- The answer in tiles and machines, from the graph and what the solver found.
+function flow_graph.finish(built, solution)
   local tiles = {}
   for _, segment in ipairs(built.list) do
     local entry = {}
@@ -1314,9 +1316,11 @@ function flow_graph.solve(surface, area, options)
   local machines = {}
   for _, machine in pairs(built.machines) do
     local result = solution.machines[machine.id]
+    if machine.entity.valid then
     machines[#machines + 1] = { name = machine.entity.name, recipe = machine.recipe, x = machine.entity.position.x, y = machine.entity.position.y,
       crafts = result and math.floor(result.crafts * 1000 + 0.5) / 1000 or 0, max = result and math.floor(result.max * 1000 + 0.5) / 1000 or 0,
       limited_by = result and result.limited_by or nil }
+    end
   end
   local unsettled = false
   for _, note in ipairs(solution.notes or {}) do
@@ -1324,6 +1328,18 @@ function flow_graph.solve(surface, area, options)
   end
   return { tiles = tiles, ends = ends, machines = machines, notes = built.notes, lost = solution.lost, unsettled = unsettled,
     approximate = unsettled or #solution.lost > 0, iterations = solution.iterations, open_ends = built.open_ends }
+end
+
+function flow_graph.solve(surface, area, options)
+  local prepared = flow_graph.prepare(surface, area, options)
+  if prepared.early then
+    return prepared.early
+  end
+  local ok, solution = pcall(flow.solve, prepared.built.graph, options)
+  if not ok then
+    return { error = tostring(solution), notes = prepared.built.notes }
+  end
+  return flow_graph.finish(prepared.built, solution)
 end
 
 return flow_graph

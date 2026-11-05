@@ -554,6 +554,9 @@ script.on_event(defines.events.on_tick, function(event)
   if storage.lb then
     supply.tick(event.tick)
   end
+  if storage.lb then
+    lab.flow_step()
+  end
   local mining = storage.lb and storage.lb.quick_mining
   if mining and next(mining) then
     for player_index in pairs(mining) do

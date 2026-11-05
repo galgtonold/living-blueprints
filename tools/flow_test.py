@@ -638,6 +638,20 @@ def display(game):
     t.check("a changed output priority shows within 3 seconds", t.wait_until(lambda: not any("2.5/s" in m for m in game.call("flow_marks")["texts"]), 3),
             str(game.call("flow_marks")["texts"]))
 
+    # The same figures when the work is done a slice at a time, also when what is only in memory is lost half way (a save and load, a player who
+    # joins late): the job is made again from what the save holds and ends on the same tick.
+    game.call("flow_set_units", 1)
+    game.run("local s = game.surfaces['linked-blueprints-lab'] for _, e in pairs(s.find_entities_filtered{name = 'splitter'}) do e.splitter_output_priority = 'right' end")
+    t.check("a changed design starts a job that is done in slices", t.wait_until(lambda: game.call("flow_job")["active"] and game.call("flow_job")["yields"] > 3, 10),
+            str(game.call("flow_job")))
+    before = game.call("flow_job")["yields"]
+    game.call("flow_forget")
+    t.check("and it goes on after what was in memory is lost", t.wait_until(lambda: game.call("flow_job")["yields"] > before + 2 or not game.call("flow_job")["active"], 10),
+            str(game.call("flow_job")))
+    game.call("flow_set_units", 0)
+    t.check("and ends, with the same figures as before", t.wait_until(lambda: not game.call("flow_job")["active"], 20)
+            and any("2.5/s" in m for m in game.call("flow_marks")["texts"]) is False, str(game.call("flow_marks")["texts"]))
+
 
 def main() -> int:
     rcon = t.start_server()
@@ -645,26 +659,9 @@ def main() -> int:
     try:
         pt.start_client()
         pt.wait_for_player(game)
-        splitter(game)
-        priority_and_filter(game)
-        side_load(game)
-        machine(game)
-        stores(game)
-        loop(game)
-        underground_curve(game)
-        sideload_priority(game)
-        underground_sideload(game)
-        splitter_pickup(game)
-        linked_belt(game)
-        mining(game)
-        fuel(game)
-        drills_and_furnaces(game)
-        furnace_without_recipe(game)
-        fluid(game)
-        pumpjack(game)
-        boiler(game)
-        plastic(game)
-        display(game)
+        for step in [splitter, priority_and_filter, side_load, machine, stores, loop, underground_curve, sideload_priority, underground_sideload, splitter_pickup, linked_belt, mining, fuel, drills_and_furnaces, furnace_without_recipe, fluid, pumpjack, boiler, plastic, display]:
+            if not sys.argv[1:] or step.__name__ in sys.argv[1:]:
+                step(game)
     finally:
         rcon.close()
         t.stop_server()

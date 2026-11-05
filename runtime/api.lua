@@ -1506,6 +1506,23 @@ function api.flow_marks()
   return json({ texts = texts })
 end
 
+-- Test helpers for the sliced solving: whether a job is under way and how many slices it has had; the work a tick; losing what is only in memory.
+function api.flow_job()
+  local open = storage.lb.lab.open[1]
+  local job = open and open.flow_job
+  return json({ active = job ~= nil, yields = job and job.yields or 0 })
+end
+
+function api.flow_set_units(units)
+  storage.lb.flow_units_override = units > 0 and units or nil
+  return json({ ok = true })
+end
+
+function api.flow_forget()
+  lab.flow_forget_running()
+  return json({ ok = true })
+end
+
 -- Helpers of tools/flow_validation.py (see runtime/flow_validation.lua).
 function api.fv_list(text)
   return json(flow_validation.list(text))
