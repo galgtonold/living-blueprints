@@ -293,6 +293,9 @@ local function stage_close(player, ctx)
   local open = root.open[player.index]
   close_session(root, player.index)
   return_player(player, open)
+  if storage.lb.fresh_designs then
+    storage.lb.fresh_designs[ctx.definition.id] = nil -- (saved: it is kept from now on)
+  end
   local summary = sync.definition_changed(ctx.definition.id)
   summary.ignored_child_entities = ctx.ignored_child_entities
   summary.released_bindings = ctx.released
@@ -372,6 +375,9 @@ function lab.commit_tick()
     local player = ctx.async and game.get_player(index)
     if player and player.valid and not player.connected and not storage.lb.keep_editor_sessions then
       root.committing[index] = nil
+    elseif player and player.valid and not ctx.shown then
+      ctx.shown = true
+      progress.show(player, { "lb.saving-on", COMMIT_NAMES[1] }, 0)
     elseif player and player.valid then
       if lab.commit_step(player, ctx, per_step()) then
         progress.hide(player)

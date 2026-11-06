@@ -346,6 +346,13 @@ local handlers = {
   ["lb-capture"] = capture,
   ["lb-give"] = give,
   ["lb-list"] = list,
+  -- /lb-profile on|off: every handler of the mod then writes how long it took to the game's log (factorio-current.log), to find what makes
+  -- the game stutter; off by default and not saved across a game restart in any case that matters (it is a switch in the save).
+  ["lb-profile"] = function(player, parts)
+    local on = parts[1] ~= "off"
+    storage.lb.perf = on and true or nil
+    say(player, "profiling " .. (on and "on: lines 'linked-blueprints: perf ...' go to the log" or "off"))
+  end,
   ["lb-open"] = function(player, parts)
     local ok, err = lab.open(player, parts[1] or "")
     if ok then
@@ -407,7 +414,7 @@ end
 
 -- Commands that skip the interface's rules (confirmations, the save-only rule for nesting,
 -- the already-tracked check) are for administrators only. Everyone else uses the interface.
-local ADMIN_ONLY = { ["lb-track"] = true, ["lb-link"] = true, ["lb-unlink"] = true, ["lb-capture"] = true,
+local ADMIN_ONLY = { ["lb-profile"] = true, ["lb-track"] = true, ["lb-link"] = true, ["lb-unlink"] = true, ["lb-capture"] = true,
   ["lb-commit"] = true, ["lb-open"] = true }
 
 function commands.dispatch(name, player, text)

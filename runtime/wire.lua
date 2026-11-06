@@ -525,6 +525,8 @@ end
 
 -- Wires up the design the player is editing, in steps like opening or saving one (see lab_open.lua): `wire.run` does them all at once, `wire.begin`
 -- and `wire.step` a few at a time with a bar. The scan of the area is one step; the fluid connections follow, a few machines a step. Returns {inputs, outputs, fluid_inputs, fluid_outputs, items, skipped}.
+local CRAFTER_TYPES = { ["assembling-machine"] = true, furnace = true, ["rocket-silo"] = true }
+
 local function scan(player, ctx)
   local surface, area = lab.editing_area(player)
   local report = { inputs = 0, outputs = 0, fluid_inputs = 0, fluid_outputs = 0, items = {}, skipped = {}, slow = {} }
@@ -548,15 +550,18 @@ local function scan(player, ctx)
       elseif entity.type == "mining-drill" then
         drills[#drills + 1] = entity
       end
-      local ok, count = pcall(function()
-        return entity.fluids_count
-      end)
-      local ok_recipe, recipe = pcall(function()
-        return entity.get_recipe()
-      end)
-      if ok_recipe and recipe then
-        if ok and count and count > 0 then
-          machines[#machines + 1] = entity
+      -- (only crafting machines have a recipe: asking every belt and inserter took a call and a closure each, the largest part of reading a large design)
+      if CRAFTER_TYPES[entity.type] then
+        local ok, count = pcall(function()
+          return entity.fluids_count
+        end)
+        local ok_recipe, recipe = pcall(function()
+          return entity.get_recipe()
+        end)
+        if ok_recipe and recipe then
+          if ok and count and count > 0 then
+            machines[#machines + 1] = entity
+          end
         end
       end
     end
@@ -714,6 +719,40 @@ local function scan(player, ctx)
       end
       return count
     end
+    -- What the machine already gets from a belt that has a supply from an earlier wiring up stays where it is: those items are counted on that belt,
+    -- and only what is still missing is put on the other belts (a machine given fuel and an ingredient by one belt gets its second ingredient on
+    -- the belt added later, not the ingredient again).
+    do
+      local settled = {}
+      for _, slot in ipairs(left) do
+        local feeder = slot.line.feeder
+        if feeder and feeder.valid then
+          local config = supply.read(feeder)
+          for _, side in ipairs({ config.left or {}, config.right or {} }) do
+            for _, entry in ipairs(side) do
+              local name = entry.name or entry
+              for _, item in ipairs(wanted) do
+                if item.name == name and not settled[name] then
+                  local share = math.min(item.rate, math.max(slot.left, 0))
+                  slot.line.items[name] = (slot.line.items[name] or 0) + share
+                  slot.left = slot.left - share
+                  settled[name] = true
+                end
+              end
+            end
+          end
+        end
+      end
+      if next(settled) then
+        local still = {}
+        for _, item in ipairs(wanted) do
+          if not settled[item.name] then
+            still[#still + 1] = item
+          end
+        end
+        wanted = still
+      end
+    end
     local function by_room(a, b)
       if a.left ~= b.left then
         return a.left > b.left
@@ -774,7 +813,12 @@ local function scan(player, ctx)
   end
   stage("allocating")
   for _, drill in ipairs(drills) do
-    local drops = line_of(drill.drop_target)
+    -- (a drill's drop_target is not always set, so the belt at the point it drops on is looked for)
+    local target = drill.drop_target
+    if not (target and target.valid) then
+      target = surface.find_entities_filtered({ position = drill.drop_position, radius = 0.6, type = { "transport-belt", "underground-belt", "splitter", "loader", "loader-1x1", "linked-belt" } })[1]
+    end
+    local drops = line_of(target)
     if drops then
       drops.producers = true
     end
@@ -931,6 +975,10 @@ function wire.tick()
     if player and player.valid then
       if not player.connected and not storage.lb.keep_editor_sessions then
         root.wiring[index] = nil
+      elseif not ctx.shown then
+        -- (the bar is up for a tick before the first, long step, so that it is on the screen while the game works)
+        ctx.shown = true
+        progress.show(player, { "lb.wiring-on", "reading the design" }, 0)
       else
         local report = wire.step(player, ctx, storage.lb.parts_per_step or FLUIDS_PER_STEP)
         if report then

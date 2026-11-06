@@ -1,5 +1,21 @@
 data:extend({
   {
+    type = "bool-setting",
+    name = "lb-chart-for-blueprints",
+    setting_type = "runtime-per-user",
+    default_value = false,
+    order = "f",
+  },
+  {
+    type = "int-setting",
+    name = "lb-flow-max-belts",
+    setting_type = "runtime-global",
+    default_value = 500,
+    minimum_value = 0,
+    maximum_value = 5000,
+    order = "e",
+  },
+  {
     type = "int-setting",
     name = "lb-flow-units-per-tick",
     setting_type = "runtime-global",

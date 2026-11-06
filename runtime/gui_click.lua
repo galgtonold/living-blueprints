@@ -593,7 +593,11 @@ HANDLERS["lb-child-detach"] = on_child_detach
 local function on_new_design(player, element, tags, name)
   local id = library.next_id()
   library.create(id, next_design_name())
+  -- (kept only once it is saved: throwing its first editing away takes it out of the lists again)
+  storage.lb.fresh_designs = storage.lb.fresh_designs or {}
+  storage.lb.fresh_designs[id] = true
   if not open_for_editing(player, id) then
+    storage.lb.fresh_designs[id] = nil
     library.remove(id)
   end
 end

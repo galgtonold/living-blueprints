@@ -79,7 +79,9 @@ def main() -> int:
 
         state = game.call("gui_click", "lb-toggle")
         t.check("button opens the frame", state["frame"] is True, state)
+        state = game.call("gui_select_tab", 2)  # (the placements tab, which is filled when it is first shown)
         t.check("frame shows a resolve button per conflict", state["resolve_buttons"] == 2, state)
+        game.call("gui_select_tab", 1)
 
         state = game.call("gui_overlay", True)
         t.check("overlay checkbox turns the map boxes on", state["overlay"] is True, state)

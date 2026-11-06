@@ -197,6 +197,7 @@ function lab.abandon(player_index)
     return_player(leaving, open)
   end
   close_session(root, player_index)
+  lab.drop_unsaved_new(open.definition)
 end
 
 function lab.restore_force(player)

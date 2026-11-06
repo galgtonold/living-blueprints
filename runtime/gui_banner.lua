@@ -17,9 +17,10 @@ end
 
 -- The blueprint's icon as the game draws it: the blueprint itself, with the chosen icons small on top of it (one in
 -- the middle, two side by side, three or four in a grid).
-function gui.fill_icon_preview(frame, icons)
+function gui.fill_icon_preview(frame, icons, size)
   frame.clear()
-  local SIZE = 56
+  local SIZE = size or 56
+  local scale = SIZE / 56
   local list = {}
   for _, icon in ipairs(icons or {}) do
     list[#list + 1] = ((icon.type == "virtual" and "virtual-signal") or icon.type or "item") .. "/" .. icon.name
@@ -32,17 +33,17 @@ function gui.fill_icon_preview(frame, icons)
   -- The icons lie over the picture: a box of the same size pulled up over it.
   local box = stack.add({ type = "flow", name = "lb-meta-icon-box", direction = "vertical" })
   -- Wide gaps between the icons and none at the edge, as the game's own blueprint icon lays them out.
-  box.style.vertical_spacing = 4
+  box.style.vertical_spacing = math.floor(4 * scale)
   box.style.width, box.style.height = SIZE, SIZE
   box.style.top_margin = -SIZE
   box.style.vertical_align = "center"
   -- Rows of icons: [1], [1 2], [1 2 / 3], [1 2 / 3 4].
   local rows = #list <= 1 and { { 1 } } or #list == 2 and { { 1, 2 } } or #list == 3 and { { 1, 2 }, { 3 } } or { { 1, 2 }, { 3, 4 } }
-  local cell = #list <= 1 and 32 or 20
+  local cell = math.floor((#list <= 1 and 32 or 20) * scale)
   for row_index, row in ipairs(rows) do
     if list[row[1]] then
       local line = box.add({ type = "flow", name = "row" .. row_index, direction = "horizontal" })
-      line.style.horizontal_spacing = 4
+      line.style.horizontal_spacing = math.floor(4 * scale)
       line.style.horizontal_align = "center"
       line.style.width = SIZE
       for _, index in ipairs(row) do
@@ -54,6 +55,14 @@ function gui.fill_icon_preview(frame, icons)
       end
     end
   end
+end
+
+-- A design's picture wherever a design is listed: the same as the editor shows (the blueprint with its chosen icons on it), smaller.
+function shared.add_design_icon(parent, definition, size)
+  local holder = parent.add({ type = "flow", direction = "vertical" })
+  holder.style.width, holder.style.height = size or 36, size or 36
+  gui.fill_icon_preview(holder, definition and definition.icons or {}, size or 36)
+  return holder
 end
 
 -- Banner for the design open in the lab, with save and cancel. Anchored at the left, just below
@@ -277,7 +286,7 @@ function gui.build_banner(player)
       local line = contains.add({ type = "flow", direction = "horizontal" })
       line.style.vertical_align = "center"
       line.style.horizontal_spacing = 8
-      line.add({ type = "sprite", sprite = design_sprite(child) })
+      shared.add_design_icon(line, child, 28)
       line.add({ type = "label", caption = short(child and child.name or "?", 24), tooltip = child and child.name })
       muted(line.add({ type = "label", caption = { "", "×", counts[definition_id] } }))
       shared.filler(line)

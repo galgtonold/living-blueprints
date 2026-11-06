@@ -343,6 +343,53 @@ def main() -> int:
         t.check("a mining drill in the editing area starts on iron ore, which it already digs", drill.get("resource") == "iron-ore" and drill.get("held") and dug.strip() == "iron-ore", (drill, dug))
         drill_set = game.call("object_window_set", "linked-blueprints-lab", rx - 14.5, ry + 16.5, "copper-ore", None)
         t.check("the window of a drill lays another resource under it", drill_set.get("resource") == "copper-ore", drill_set)
+        # A belt a mining drill puts ore on, with nothing taking it off, ends in a drain (an output), also with no inserter anywhere.
+        game.call("ground_part_place", "linked-blueprints-lab", "electric-mining-drill", rx - 30.5, ry + 36.5, "electric-mining-drill")
+        game.run("local s = game.surfaces['linked-blueprints-lab'] for i = 0, 5 do s.create_entity{name = 'transport-belt', "
+                 "position = {x = %s + i, y = %s}, direction = defines.direction.east, force = game.players[1].force} end" % (rx - 30.5, ry + 34.5))
+        game.wait_ticks(5)
+        game.call("wire_run")
+        belt_end = game.run("local s = game.surfaces['linked-blueprints-lab'] "
+                            "rcon.print(#s.find_entities_filtered{name = 'lb-supply', area = {{%s, %s}, {%s, %s}}})" % (rx - 25, ry + 33, rx - 22, ry + 36)).strip()
+        t.check("a belt that only a mining drill puts ore on gets a drain at its end", belt_end == "1", belt_end)
+        # A belt line that starts with an underground belt gets its supply behind the entrance, as one that starts with a belt does.
+        game.run("local s = game.surfaces['linked-blueprints-lab'] local f = game.players[1].force local x, y = %s, %s "
+                 "s.create_entity{name = 'underground-belt', position = {x = x, y = y}, direction = defines.direction.east, type = 'input', force = f} "
+                 "s.create_entity{name = 'underground-belt', position = {x = x + 3, y = y}, direction = defines.direction.east, type = 'output', force = f} "
+                 "for i = 4, 7 do s.create_entity{name = 'transport-belt', position = {x = x + i, y = y}, direction = defines.direction.east, force = f} end "
+                 "s.create_entity{name = 'inserter', position = {x = x + 5, y = y + 1}, direction = defines.direction.north, force = f} "
+                 "local m = s.create_entity{name = 'assembling-machine-2', position = {x = x + 5, y = y + 3}, force = f} m.set_recipe('iron-gear-wheel')"
+                 % (rx - 30.5, ry + 44.5))
+        game.wait_ticks(5)
+        game.call("wire_run")
+        behind = game.run("local s = game.surfaces['linked-blueprints-lab'] rcon.print(#s.find_entities_filtered{name = 'lb-supply', area = {{%s, %s}, {%s, %s}}})"
+                          % (rx - 32, ry + 43, rx - 30.9, ry + 46)).strip()
+        t.check("a belt line that starts with an underground belt gets a supply behind the entrance", behind == "1", behind)
+        # A machine with three ingredients, one belt: the belt carries two of them. A second belt added later is given the third, not an ingredient
+        # the machine already gets (wiring up again takes into account what the first supply brings).
+        game.run("local s = game.surfaces['linked-blueprints-lab'] local f = game.players[1].force local x, y = %s, %s "
+                 "for i = 0, 5 do s.create_entity{name = 'transport-belt', position = {x = x + i, y = y}, direction = defines.direction.east, force = f} end "
+                 "s.create_entity{name = 'inserter', position = {x = x + 3, y = y + 1}, direction = defines.direction.north, force = f} "
+                 "local m = s.create_entity{name = 'assembling-machine-2', position = {x = x + 3, y = y + 3}, force = f} m.set_recipe('inserter')"
+                 % (rx - 30.5, ry + 52.5))
+        game.wait_ticks(5)
+        game.call("wire_run")
+        first = game.run("local s = game.surfaces['linked-blueprints-lab'] local o = {} for _, e in pairs(s.find_entities_filtered{name = 'lb-supply', area = {{%s, %s}, {%s, %s}}}) do "
+                         "o[#o+1] = e.position.x end rcon.print(#o)" % (rx - 32, ry + 51, rx - 30.9, ry + 54)).strip()
+        t.check("the first wiring puts a supply behind the belt of a machine with three ingredients", first == "1", first)
+        game.run("local s = game.surfaces['linked-blueprints-lab'] local f = game.players[1].force local x, y = %s, %s "
+                 "for i = 0, 5 do s.create_entity{name = 'transport-belt', position = {x = x + i, y = y + 6}, direction = defines.direction.east, force = f} end "
+                 "s.create_entity{name = 'inserter', position = {x = x + 3, y = y + 5}, direction = defines.direction.south, force = f} "
+                 % (rx - 30.5, ry + 52.5))
+        game.wait_ticks(5)
+        game.call("wire_run")
+        both = game.call("supply_items_near", rx - 32, ry + 51, rx - 30.9, ry + 60)
+        t.check("the belt added later is given what the machine does not get yet, not what the first belt brings", both.get("overlap") is False and both.get("count") == 2, both)
+        # The research window has a slider for each number; moving it sets the editing force and the value beside it.
+        game.call("gui_click", "lb-research-open")
+        moved = game.call("research_slider", "inserter", 3)
+        t.check("a slider of the research window sets the hand size bonus of the editing force", moved.get("found") and moved.get("bonus") == 3 and moved.get("shown") == "+3", moved)
+        game.call("research_slider", "inserter", 0)
         jack = game.call("ground_part_place", "linked-blueprints-lab", "pumpjack", rx - 14.5, ry + 20.5, "pumpjack")
         t.check("a pumpjack starts on crude oil", jack.get("resource") == "crude-oil", jack)
         # Drills placed one after the other in a row (a drag) each find ore, and setting one leaves the others digging.

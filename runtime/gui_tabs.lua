@@ -132,7 +132,7 @@ local function fill_designs(scroll, player)
     -- Icon, name and counts on one line, the actions at its right end.
     top.style.vertical_align = "center"
     top.style.horizontal_spacing = 8
-    top.add({ type = "sprite", sprite = design_sprite(definition) })
+    shared.add_design_icon(top, definition, 32)
     local name_label = top.add({ type = "label", caption = short(definition.name), style = "caption_label",
       tooltip = definition.name })
     local times = placed_count(id)
@@ -203,7 +203,7 @@ local function fill_designs(scroll, player)
       row.style.vertical_align = "center"
       row.style.horizontal_spacing = 8
       row.style.left_margin = 16
-      row.add({ type = "sprite", sprite = design_sprite(child) })
+      shared.add_design_icon(row, child, 28)
       row.add({ type = "label", caption = short(child and child.name or item.link.definition), tooltip = child and child.name })
       if item.looped and #item.members > 1 then
         muted(row.add({ type = "label", caption = { "", "×", #item.members } }))
@@ -379,7 +379,7 @@ local function placements_tab(content, player)
     local top_row = card.add({ type = "flow", direction = "horizontal" })
     top_row.style.vertical_align = "center"
     top_row.style.horizontal_spacing = 8
-    top_row.add({ type = "sprite", sprite = design_sprite(definition) })
+    shared.add_design_icon(top_row, definition, 32)
     top_row.add({ type = "label", caption = short(definition and definition.name or "?"), style = "caption_label",
       tooltip = definition and definition.name })
     muted(top_row.add({ type = "label", caption = { "lb.at-short", instance.anchor.x, instance.anchor.y } }))

@@ -160,10 +160,10 @@ local function fail(player, key, ...)
   end)
 end
 
--- Undo, as the game offers it for what a window cannot show the loss of: no question first, and a bar for half a minute says what was done and
+-- Undo, as the game offers it for what a window cannot show the loss of: no question first, and a bar for a quarter of a minute says what was done and
 -- takes it back. (A question is only for what cannot be taken back.)
 local UNDO_BAR = "lb-undo-bar"
-local UNDO_SECONDS = 30
+local UNDO_SECONDS = 15
 
 local function deep_copy(value)
   if type(value) ~= "table" then
@@ -180,15 +180,12 @@ shared.deep_copy = deep_copy
 function shared.offer_undo(player, text, kind, data)
   storage.lb.undo = storage.lb.undo or {}
   storage.lb.undo[player.index] = { kind = kind, data = data, tick = game.tick }
-  local old = player.gui.screen[UNDO_BAR]
+  -- (in the top bar of the screen, beside the buttons that are there already, not in the middle of the screen)
+  local old = player.gui.top[UNDO_BAR]
   if old then
     old.destroy()
   end
-  local frame = player.gui.screen.add({ type = "frame", name = UNDO_BAR, direction = "vertical" })
-  frame.auto_center = false
-  local width = math.floor(player.display_resolution.width / (player.display_scale or 1))
-  local height = math.floor(player.display_resolution.height / (player.display_scale or 1))
-  frame.location = { x = math.max(0, math.floor(width / 2) - 220), y = math.max(0, height - 190) }
+  local frame = player.gui.top.add({ type = "frame", name = UNDO_BAR, direction = "vertical" })
   local row = frame.add({ type = "flow", direction = "horizontal", style = "player_input_horizontal_flow" })
   row.style.vertical_align = "center"
   row.add({ type = "label", caption = text })
@@ -198,7 +195,7 @@ function shared.offer_undo(player, text, kind, data)
 end
 
 function shared.close_undo_bar(player)
-  local frame = player.gui.screen[UNDO_BAR]
+  local frame = player.gui.top[UNDO_BAR]
   if frame then
     frame.destroy()
   end
@@ -207,7 +204,7 @@ function shared.close_undo_bar(player)
   end
 end
 
--- Called often: an offer that is half a minute old is withdrawn.
+-- Called often: an offer that is a quarter of a minute old is withdrawn.
 function shared.expire_undo(tick)
   for player_index, offer in pairs(storage.lb.undo or {}) do
     if tick - offer.tick > UNDO_SECONDS * 60 then

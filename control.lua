@@ -345,7 +345,11 @@ end)
 script.on_event(defines.events.on_gui_value_changed, function(event)
   local player = game.get_player(event.player_index)
   if player and event.element and event.element.valid then
-    gui.params_slider(player, event.element)
+    if event.element.name:sub(1, 12) == "lb-research-" then
+      gui.research_changed(player, event.element)
+    else
+      gui.params_slider(player, event.element)
+    end
   end
 end)
 
@@ -668,7 +672,10 @@ script.on_event(defines.events.on_gui_closed, function(event)
   local lab_player = game.get_player(event.player_index)
   -- A game window (library, inventory) the player opened over the editing panel has closed: the panel
   -- takes Escape again.
+  -- (not when a game window is still open: closing the page of a blueprint book inside the blueprint library leaves the library open, and taking
+  -- Escape back then would close it, where the game itself goes back to the library's list)
   if lab_player and not (element and element.valid) and lab.open_for(lab_player) and lab_player.opened == nil
+      and lab_player.opened_gui_type == nil
       and storage.lb.switching ~= event.player_index and lab_player.gui.screen["lb-banner"] then
     lab_player.opened = lab_player.gui.screen["lb-banner"]
     return
@@ -745,6 +752,7 @@ script.on_event(defines.events.on_gui_selected_tab_changed, function(event)
   if event.element and event.element.valid and event.element.name == "lb-tabs" then
     storage.lb.tabs = storage.lb.tabs or {}
     storage.lb.tabs[event.player_index] = event.element.selected_tab_index
+    gui.fill_tab(game.get_player(event.player_index), event.element.selected_tab_index)
   end
 end)
 
@@ -1050,6 +1058,18 @@ script.on_nth_tick(15, function()
 end)
 
 script.on_nth_tick(60, function()
+  -- A blueprint cannot be placed on ground that is still black: with the setting on, the map around a player who holds one is charted.
+  for _, player in pairs(game.connected_players) do
+    local stack = player.cursor_stack
+    if stack and stack.valid_for_read and stack.is_blueprint and not lab.open_for(player)
+        and settings.get_player_settings(player)["lb-chart-for-blueprints"].value then
+      local position = player.position
+      pcall(function()
+        player.surface.request_to_generate_chunks(position, 5)
+        player.force.chart(player.surface, { { position.x - 160, position.y - 160 }, { position.x + 160, position.y + 160 } })
+      end)
+    end
+  end
   -- The rates in the editing panel follow what is built in the editing area.
   for _, player in pairs(game.connected_players) do
     if lab.open_for(player) then

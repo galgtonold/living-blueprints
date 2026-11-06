@@ -57,7 +57,7 @@ local function tree_rows(parent, node, depth)
   if depth > 0 then
     row.add({ type = "label", caption = "└" }).style.font_color = shared.TONE.muted
   end
-  row.add({ type = "sprite", sprite = design_sprite(definition) })
+  shared.add_design_icon(row, definition, 28)
   row.add({ type = "label", caption = short(node.name, 30), tooltip = node.name })
   if depth > 0 and node.count > 1 then
     muted(row.add({ type = "label", caption = { "", "×", node.count } }))

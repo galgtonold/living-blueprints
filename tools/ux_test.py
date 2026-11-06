@@ -531,7 +531,7 @@ def main() -> int:
         stop_hit = game.call("map_click", stop_button["x"], stop_button["y"])
         t.check("a click on Stop tracking untracks at once and offers to take it back",
                 stop_hit["action"] == "lb-detach" and stop_hit["hit"] is True
-                and game.run("rcon.print(game.players[1].gui.screen['lb-undo-bar'] and 1 or 0)").strip() == "1"
+                and game.run("rcon.print(game.players[1].gui.top['lb-undo-bar'] and 1 or 0)").strip() == "1"
                 and len(game.call("instances")) == tracked - 1, (stop_hit, tracked, len(game.call("instances"))))
         game.call("gui_click", "lb-undo-do")
         t.check("Undo brings the placement back", len(game.call("instances")) == tracked)

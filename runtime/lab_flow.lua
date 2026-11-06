@@ -104,7 +104,9 @@ end
 local function solve_options(player)
   solve_caches[player.index] = solve_caches[player.index] or {}
   -- (a budget, so that a large or awkward design cannot hold the game up: it is then shown as roughly right)
-  return { work = 80000, max_nodes = 2400, cache = solve_caches[player.index] }
+  local setting = settings.global["lb-flow-max-belts"]
+  -- (a belt tile is about six parts of the graph; reading a design of many belts takes tenths of a second, once, when building has paused)
+  return { work = 500000, max_nodes = 6 * (setting and setting.value or 500), cache = solve_caches[player.index] }
 end
 
 -- Draws the answer at the belt ends.
@@ -221,7 +223,15 @@ function lab.refresh_flow(player)
   -- Worked out again at once when something was built, removed or set differently, and otherwise only now and then; after a figure that took
   -- many rounds to settle, only after a while, unless something changed (then after half a second at the earliest).
   local count = surface.count_entities_filtered({ area = area_box(area) })
-  local sign = signature(surface, area)
+  -- The signature (what is turned, set or chosen) takes tens of milliseconds to read in a large design, and it was read four times a second: in a
+  -- large design it is read every 1.5 seconds (a change of the number of parts is seen at once).
+  local sign
+  if (open.flow_count or 0) >= 400 and open.flow_signature and count == open.flow_count and game.tick < (open.flow_sign_at or 0) + 90 then
+    sign = open.flow_signature
+  else
+    sign = signature(surface, area)
+    open.flow_sign_at = game.tick
+  end
   local changed = count ~= open.flow_count or sign ~= open.flow_signature
   -- In a large design the figures are worked out once the building has paused (reading it takes tenths of a second): they follow a change after
   -- a wait that grows with the number of parts, and not at all while the player keeps building.

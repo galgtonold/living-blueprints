@@ -239,7 +239,19 @@ function lab.discard(player)
   clear_area(surface(), open.origin)
   close_session(root, player.index)
   return_player(player, open)
+  lab.drop_unsaved_new(open.definition)
   return true
+end
+
+-- A design made by "new design" that was never saved is not kept when its editing is thrown away (it is only made when it is first saved).
+function lab.drop_unsaved_new(definition_id)
+  local fresh = storage.lb.fresh_designs
+  if fresh and fresh[definition_id] then
+    fresh[definition_id] = nil
+    if library.exists(definition_id) then
+      library.remove(definition_id)
+    end
+  end
 end
 
 -- Where a design's slot starts on the lab surface.
@@ -375,9 +387,28 @@ function lab.clear_items(player)
         entity.destroy()
         emptied = emptied + 1
       elseif entity.type ~= "character" and entity.type ~= "entity-ghost" and not lab.is_test_part(entity.name) then
+        -- The modules in a building's module slots are part of the building, not items passing through it: they stay.
+        local kept = {}
+        pcall(function()
+          local modules = entity.get_module_inventory()
+          for index = 1, modules and #modules or 0 do
+            local stack = modules[index]
+            if stack.valid_for_read then
+              kept[#kept + 1] = { index = index, name = stack.name, count = stack.count, quality = stack.quality and stack.quality.name }
+            end
+          end
+        end)
         local ok = pcall(function()
           entity.clear_items_inside()
         end)
+        if #kept > 0 then
+          pcall(function()
+            local modules = entity.get_module_inventory()
+            for _, item in ipairs(kept) do
+              modules[item.index].set_stack({ name = item.name, count = item.count, quality = item.quality })
+            end
+          end)
+        end
         pcall(function()
           entity.clear_fluid_inside()
         end)

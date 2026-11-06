@@ -1081,7 +1081,7 @@ end
 
 -- How many elements of a name a window has.
 function api.gui_count(frame_name, element_name)
-  local frame = game.players[1].gui.screen[frame_name]
+  local frame = game.players[1].gui.screen[frame_name] or game.players[1].gui.top[frame_name]
   return json({ window = frame ~= nil, count = frame and #find_named(frame, element_name) or 0 })
 end
 
@@ -1862,6 +1862,34 @@ function api.lab_committing(definition_id)
     bar = game.players[1] and game.players[1].gui.screen["lb-progress"] ~= nil })
 end
 
+-- The supplies of the editing area in a box: how many, and whether any item is on two of them (tools/editor_test.py).
+function api.supply_items_near(x1, y1, x2, y2)
+  local surface = game.surfaces["linked-blueprints-lab"]
+  local seen, overlap, count, list = {}, false, 0, {}
+  for _, entity in pairs(surface.find_entities_filtered({ name = "lb-supply", area = { { x1, y1 }, { x2, y2 } } })) do
+    count = count + 1
+    local settings = supply.read(entity)
+    local names, own = {}, {}
+    for _, side in ipairs({ settings.left or {}, settings.right or {} }) do
+      for _, item in ipairs(side) do
+        local name = item.name or item
+        if not own[name] then
+          own[name] = true
+          names[#names + 1] = name
+          if seen[name] then
+            overlap = true
+          end
+        end
+      end
+    end
+    for name in pairs(own) do
+      seen[name] = true
+    end
+    list[#list + 1] = table.concat(names, ",")
+  end
+  return json({ count = count, overlap = overlap, items = list })
+end
+
 function api.wire_async_start()
   return json({ ok = wire.start_async(game.players[1]) })
 end
@@ -2258,6 +2286,34 @@ function api.infinity_set(slot, item, sink)
 end
 
 -- Test stand-in for a click: the element is just its name and tags (no parent).
+-- Switches the main window to a tab, as a click on it does.
+-- Moves a slider of the research window to a value, as the player does (tools/editor_test.py).
+function api.research_slider(key, value)
+  local player = game.players[1]
+  local frame = player.gui.screen["lb-research"]
+  local slider = frame and find_named(frame, "lb-research-" .. key)[1]
+  if not slider then
+    return json({ window = frame ~= nil, found = false })
+  end
+  slider.slider_value = value
+  gui.research_changed(player, slider)
+  local bonus = key == "inserter" and player.force.inserter_stack_size_bonus or nil
+  return json({ window = true, found = true, bonus = bonus, shown = find_named(frame, "lb-research-value-" .. key)[1].caption })
+end
+
+function api.gui_select_tab(index)
+  local player = game.players[1]
+  local frame = player.gui.screen["lb-frame"]
+  local tabs = frame and find_named(frame, "lb-tabs")[1]
+  if tabs then
+    tabs.selected_tab_index = index
+    storage.lb.tabs = storage.lb.tabs or {}
+    storage.lb.tabs[player.index] = index
+    gui.fill_tab(player, index)
+  end
+  return api.gui_state()
+end
+
 function api.gui_click(name, tags)
   gui.click(game.players[1], { name = name, tags = tags or {} })
   return api.gui_state()

@@ -220,7 +220,8 @@ local function fill_picker(player, frame)
   -- The scroll bar takes room only when the rows do not fit: ten slots wide, no gap.
   local visible = state.visible_rows or 8
   body.vertical_scroll_policy = "auto"
-  body.style.width = PICKER_COLUMNS * 40 + (rows >= visible and 12 or 0)
+  -- (always the room of the scroll bar, shown or not: the window must not grow and shrink as a search gives more or fewer rows)
+  body.style.width = PICKER_COLUMNS * 40 + 12
   -- What the window shows now: with no search and the first group it is as a fresh window shows it.
   state.pristine = (state.text or "") == "" and state.group == nil
   state.parts = #parts.subgroups[1].items

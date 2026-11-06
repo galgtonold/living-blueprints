@@ -475,6 +475,9 @@ function lab.open_tick()
     if player and player.valid then
       if not player.connected and not storage.lb.keep_editor_sessions then
         lab.open_abort(index)
+      elseif not ctx.shown then
+        ctx.shown = true
+        progress.show(player, { "lb.working-on", STAGE_NAMES[1] }, 0)
       else
         local finished, ok, reason = lab.open_step(player, ctx, per_step())
         if finished then

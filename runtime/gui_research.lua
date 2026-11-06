@@ -7,12 +7,17 @@ local lab = shared.lab
 
 local WINDOW = "lb-research"
 
--- The rows: the key kept in the game, the property of the force, and how the number is shown (a fraction of 1 as a percent).
+-- The rows: the key kept in the game, the property of the force, the item that stands for it, and the range of its slider (a fraction of 1 is
+-- shown as a percent).
 local ROWS = {
-  { key = "inserter", property = "inserter_stack_size_bonus", caption = "lb.research-inserter", tip = "lb.research-inserter-tip" },
-  { key = "stack_inserter", property = "bulk_inserter_capacity_bonus", caption = "lb.research-stack-inserter", tip = "lb.research-stack-inserter-tip" },
-  { key = "mining", property = "mining_drill_productivity_bonus", caption = "lb.research-mining", tip = "lb.research-mining-tip", percent = true },
-  { key = "belt_stack", property = "belt_stack_size_bonus", caption = "lb.research-belt-stack", tip = "lb.research-belt-stack-tip" },
+  { key = "inserter", property = "inserter_stack_size_bonus", caption = "lb.research-inserter", tip = "lb.research-inserter-tip",
+    icon = "item/fast-inserter", group = "lb.research-group-inserters", max = 10, step = 1 },
+  { key = "stack_inserter", property = "bulk_inserter_capacity_bonus", caption = "lb.research-stack-inserter", tip = "lb.research-stack-inserter-tip",
+    icon = "item/bulk-inserter", group = "lb.research-group-inserters", max = 10, step = 1 },
+  { key = "mining", property = "mining_drill_productivity_bonus", caption = "lb.research-mining", tip = "lb.research-mining-tip", percent = true,
+    icon = "item/electric-mining-drill", group = "lb.research-group-mining", max = 300, step = 10 },
+  { key = "belt_stack", property = "belt_stack_size_bonus", caption = "lb.research-belt-stack", tip = "lb.research-belt-stack-tip",
+    icon = "item/transport-belt", group = "lb.research-group-belts", max = 4, step = 1 },
 }
 
 local function current(force, row)
@@ -33,6 +38,13 @@ function lab.apply_research_settings(force)
   end
 end
 
+local function shown(row, value)
+  if row.percent then
+    return string.format("+%d%%", math.floor(value * 100 + 0.5))
+  end
+  return "+" .. tostring(value)
+end
+
 function gui.open_research(player)
   destroy(player, WINDOW)
   if not lab.open_for(player) then
@@ -45,26 +57,43 @@ function gui.open_research(player)
   open_window(player, frame)
   local body = frame.add({ type = "frame", style = "inside_shallow_frame", direction = "vertical" })
   body.style.padding = 12
-  body.add({ type = "label", caption = { "lb.research-intro" } }).style.single_line = false
-  local grid = body.add({ type = "table", column_count = 2 })
-  grid.style.horizontal_spacing = 12
-  grid.style.vertical_spacing = 8
+  local column = shared.column(body, 8)
+  local intro = column.add({ type = "label", caption = { "lb.research-intro" } })
+  intro.style.single_line = false
+  intro.style.maximal_width = 420
+  -- A group of rows under a heading, as the game's technology windows group what belongs together: a picture, the name, a slider and its value.
+  local group_frame, last_group
   for _, row in ipairs(ROWS) do
+    if row.group ~= last_group then
+      last_group = row.group
+      column.add({ type = "label", caption = { row.group }, style = "caption_label" })
+      local box = column.add({ type = "frame", style = "inside_deep_frame", direction = "vertical" })
+      box.style.horizontally_stretchable = true
+      box.style.padding = 8
+      group_frame = shared.column(box, 6)
+    end
     local value = current(force, row)
-    grid.add({ type = "label", caption = { row.caption }, tooltip = { row.tip } })
-    local text = row.percent and tostring(math.floor(value * 1000 + 0.5) / 10) or tostring(value)
-    local field = grid.add({ type = "textfield", name = "lb-research-" .. row.key, numeric = true, allow_decimal = row.percent or false,
-      text = text, tooltip = { row.tip } })
-    field.style.width = 72
+    local line = shared.row(group_frame, 8)
+    local picture = line.add({ type = "sprite", sprite = row.icon, tooltip = { row.tip } })
+    picture.style.size = 28
+    picture.style.stretch_image_to_widget_size = true
+    local name = line.add({ type = "label", caption = { row.caption }, tooltip = { row.tip } })
+    name.style.width = 190
+    local slider = line.add({ type = "slider", name = "lb-research-" .. row.key, minimum_value = 0, maximum_value = row.max,
+      value_step = row.step, discrete_slider = true, discrete_values = true, value = row.percent and value * 100 or value, tooltip = { row.tip } })
+    slider.style.width = 180
+    local label = line.add({ type = "label", name = "lb-research-value-" .. row.key, caption = shown(row, value) })
+    label.style.width = 52
+    label.style.horizontal_align = "right"
   end
 end
 
--- A field was changed: the force follows, and the value is kept for the next edit.
+-- A slider was moved: the force follows, and the value is kept for the next edit.
 function gui.research_changed(player, element)
   local key = element.name:sub(13)
   for _, row in ipairs(ROWS) do
     if row.key == key then
-      local number = tonumber(element.text)
+      local number = element.slider_value
       if number == nil then
         return
       end
@@ -72,6 +101,10 @@ function gui.research_changed(player, element)
       storage.lb.research = storage.lb.research or {}
       storage.lb.research[key] = value
       lab.apply_research_settings(player.force)
+      local label = element.parent["lb-research-value-" .. key]
+      if label then
+        label.caption = shown(row, value)
+      end
       -- (the editing area's figures follow)
       local open = lab.open_for(player) and storage.lb.lab and storage.lb.lab.open[player.index]
       if open then

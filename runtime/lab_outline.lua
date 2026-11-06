@@ -103,7 +103,7 @@ local function child_boxes(session)
     local left, top, right, bottom = map.box_for(definitions, { definition = link.definition, anchor = anchor,
       rotation = link.rotation or 0 })
     if left then
-      local box = { name = child.name, left = left - 0.3, top = top - 0.3, right = right + 0.3, bottom = bottom + 0.3,
+      local box = { name = child.name, definition = link.definition, left = left - 0.3, top = top - 0.3, right = right + 0.3, bottom = bottom + 0.3,
         link = saved_id, pending = pending_id, members = { { link = saved_id, pending = pending_id } } }
       local loop = link.loop
       if loop and loops[loop.id] then
@@ -189,6 +189,18 @@ local function draw_children(lab_surface, player, boxes)
     list[#list + 1] = { surface_index = lab_surface.index, left = bx, top = box.top - 1 - size / 2, right = bx + size,
       bottom = box.top - 1 + size / 2, action = "lb-child-detach",
       tags = { link = box.link, pending = box.pending, members = box.looped and box.members or nil } }
+    -- Beside it a pencil opens the design for editing, so it is at hand on the box and not only in the list at the left.
+    local edit_x = bx + size + 0.2
+    objects[#objects + 1] = rendering.draw_sprite({
+      sprite = "lb-button-face-dark", target = { x = edit_x + size / 2, y = box.top - 1 },
+      x_scale = 32 / 17 * size, y_scale = 32 / 17 * size, surface = lab_surface, players = { player },
+    })
+    objects[#objects + 1] = rendering.draw_sprite({
+      sprite = "utility/rename_icon", target = { x = edit_x + size / 2, y = box.top - 1 },
+      x_scale = 0.5, y_scale = 0.5, surface = lab_surface, players = { player },
+    })
+    list[#list + 1] = { surface_index = lab_surface.index, left = edit_x, top = box.top - 1 - size / 2, right = edit_x + size,
+      bottom = box.top - 1 + size / 2, action = "lb-child-edit", tags = { definition = box.definition } }
     -- A small arrow on each side repeats the design that way: it asks for the count and the spacing.
     if box.link or box.pending then
       local middle_x, middle_y = (box.left + box.right) / 2, (box.top + box.bottom) / 2
