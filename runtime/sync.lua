@@ -8,6 +8,7 @@ local expand = require("core.expand")
 local canonical = require("core.canonical")
 local params = require("core.params")
 local library = require("runtime.library")
+local perf = require("runtime.perf")
 local instances = require("runtime.instances")
 local world = require("runtime.world")
 
@@ -65,10 +66,15 @@ local function match_locals(base, master, entries)
   end
 
   -- The entries by the square (1 x 1) they stand in, so a part is looked for only near its place.
+  -- (by a number made of both coordinates, not a text: no string is made for each of the nine squares looked at for each part)
   local cells = {}
+  local function cell_key(cx, cy)
+    return cx * 4194304 + cy
+  end
+  local EMPTY = {}
   for index, entry in ipairs(entries) do
     local p = entry.state.position
-    local key = math.floor(p.x) .. "," .. math.floor(p.y)
+    local key = cell_key(math.floor(p.x), math.floor(p.y))
     local cell = cells[key]
     if not cell then
       cell = {}
@@ -83,7 +89,7 @@ local function match_locals(base, master, entries)
     local best
     for dx = -1, 1 do
       for dy = -1, 1 do
-        for _, index in ipairs(cells[(cx + dx) .. "," .. (cy + dy)] or {}) do
+        for _, index in ipairs(cells[cell_key(cx + dx, cy + dy)] or EMPTY) do
           local entry = entries[index]
           if not used[index] and (not best or rank[index] < rank[best]) and same_part(entry.state.name, element_state.name)
               and same_point(entry.state.position, position) then
@@ -128,10 +134,19 @@ local function match_locals(base, master, entries)
   return locals, world_entities, extras
 end
 
+-- The signature of a stored state, kept by the state itself (the states of a placement's base stay the same tables from one sync to the next, so
+-- only what changed is worked out again; the cache is dropped with the tables, and not saved).
+local signatures_of = setmetatable({}, { __mode = "k" })
+
 local function base_signatures(base)
   local signatures = {}
   for element_id, element_state in pairs(base) do
-    signatures[element_id] = canonical.of(element_state)
+    local signature = signatures_of[element_state]
+    if signature == nil then
+      signature = canonical.of(element_state)
+      signatures_of[element_state] = signature
+    end
+    signatures[element_id] = signature
   end
   return signatures
 end
@@ -255,8 +270,10 @@ function sync.instance(instance_id, definitions)
     local kept = params.sanitize(definitions[instance.definition], instance.params, definitions)
     instance.params = next(kept) ~= nil and kept or nil
   end
+  local stage = perf.stages("syncing a placement")
   local transform = instances.transform(instance)
   local master = expand.instance_elements(definitions, instance.definition, transform)
+  stage("expanding the design")
   local tiles = design_tiles(definitions, instance.definition, transform, {}, {})
   sync_tiles(instance, surface, force, tiles)
   local function build(element_id, target)
@@ -275,6 +292,7 @@ function sync.instance(instance_id, definitions)
     instance.conflicts = {}
     return { actions = {}, conflicts = {}, base_updates = {}, local_changes = {} }
   end
+  stage("tiles and area")
   local entries = {}
   for _, entry in ipairs(world.capture(surface, force, area, true)) do
     entries[#entries + 1] = entry
@@ -283,7 +301,9 @@ function sync.instance(instance_id, definitions)
     entries[#entries + 1] = entry
   end
 
+  stage("reading the world")
   local locals, world_entities, extras = match_locals(instance.base, master, entries)
+  stage("matching")
 
   -- A part marked for removal by an earlier replacement, which the design now wants again exactly as it
   -- stands there, is kept: the removal is called off. Found by place, since a part swapped and swapped back
@@ -346,6 +366,7 @@ function sync.instance(instance_id, definitions)
     end
     return kept
   end
+  stage("pending")
   local plan = diff.plan({
     base = base_signatures(without_pending(instance.base)),
     locals = without_pending(locals),
@@ -353,6 +374,7 @@ function sync.instance(instance_id, definitions)
     master = without_pending(master),
   }, { overlaps = world.overlaps })
 
+  stage("planning")
   -- Name the blocking entity in conflicts, so players see what is in the way.
   for _, item in ipairs(plan.conflicts) do
     if item.code == "blocked" then
@@ -448,6 +470,7 @@ function sync.instance(instance_id, definitions)
       item.states = { base = instance.base[element_id], design = master[element_id], mine = locals[element_id] }
     end
   end
+  stage("applying")
   instance.base = new_base
   -- The design's circuit wires are connected between the parts that stand there (buildings or their ghosts).
   local ok_wires, wires = pcall(expand.local_wires, definitions, instance.definition, instance.params)
@@ -458,9 +481,10 @@ function sync.instance(instance_id, definitions)
     end
     world.connect_wires(surface, force, wires, placed_states)
   end
+  stage("wires")
   instance.conflicts = plan.conflicts
   instance.local_changes = plan.local_changes
-  instance.synced_version = library.read(instance.definition).version
+  instance.synced_version = library.peek(instance.definition).version
   return plan
 end
 

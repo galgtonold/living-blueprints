@@ -27,12 +27,18 @@ local function serialise(value, out)
       out[#out + 1] = "]"
     else
       local keys = {}
+      local all_text = true
       for key in pairs(value) do
         keys[#keys + 1] = key
+        all_text = all_text and type(key) == "string"
       end
-      table.sort(keys, function(a, b)
-        return tostring(a) < tostring(b)
-      end)
+      if all_text then
+        table.sort(keys) -- (the same order as by tostring, without the closure and a text made for each comparison)
+      else
+        table.sort(keys, function(a, b)
+          return tostring(a) < tostring(b)
+        end)
+      end
       out[#out + 1] = "{"
       for _, key in ipairs(keys) do
         out[#out + 1] = tostring(key) .. "="

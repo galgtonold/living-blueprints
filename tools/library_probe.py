@@ -1,4 +1,8 @@
 """What the blueprint library offers a script in this game version: how many records the player's and the game's libraries hold and whether they can be written."""
+import os
+
+os.environ.setdefault("LB_INSTANCE", "t")  # its own game, never the sample game
+
 import integration_test as t
 import player_test as pt
 

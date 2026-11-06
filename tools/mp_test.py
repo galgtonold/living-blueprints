@@ -13,6 +13,10 @@ import shutil
 import sys
 
 import flow_calibration as fc
+import os
+
+os.environ.setdefault("LB_INSTANCE", "t")  # its own game, never the sample game
+
 import integration_test as t
 import player_test as pt
 
