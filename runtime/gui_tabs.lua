@@ -239,7 +239,7 @@ local function design_icon_button(parent, id, definition)
     cells.style.horizontal_spacing, cells.style.vertical_spacing = 0, 0
     for index = 1, 4 do
       local slot = cells.add({ type = "inventory", name = (index == 1 and "lb-slot-" or "lb-peek-") .. id .. (index == 1 and "" or ("-" .. index)),
-        slots_per_row = 1, tags = { definition = id },
+        slots_per_row = 1, tags = { definition = id }, raise_hover_events = true,
         handle_cursor_transfer = true, handle_cursor_split = true, handle_open_item = true, handle_open_mod_item = true,
         handle_send_stack_to_trash = true, handle_send_stacks_to_trash = true })
       slot.inventory = inventory
@@ -251,6 +251,10 @@ local function design_icon_button(parent, id, definition)
       tags = { definition = id }, tooltip = design_tooltip(id, definition) })
     button.style.width, button.style.height = 80, 80
   end
+  -- (an opaque backing over the slots, so nothing of them shows through; it is pressed in while the pointer is on the icon: see control.lua)
+  local backing = holder.add({ type = "button", name = "lb-hl-" .. id, style = "blueprint_record_slot_button", ignored_by_interaction = true })
+  backing.style.width, backing.style.height = 80, 80
+  backing.style.top_margin = inventory and -80 or -80
   local picture = shared.add_design_icon(holder, definition, 68)
   picture.style.top_margin = -74
   picture.style.left_margin = 6

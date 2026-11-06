@@ -332,7 +332,12 @@ function lab.update_outlines()
         { session.origin.x + size_at(session.origin) + MARGIN, session.origin.y + size_at(session.origin) + MARGIN } } })
       stage("count")
       local box
-      if count ~= session.outline_count or game.tick >= (session.outline_tick or 0) + 3000 then
+      -- (a repeat that changed the places of the copies, with the same number of parts, is looked at again once they are built)
+      local recheck = session.outline_recheck and game.tick >= session.outline_recheck
+      if recheck then
+        session.outline_recheck = nil
+      end
+      if recheck or count ~= session.outline_count or game.tick >= (session.outline_tick or 0) + 3000 then
         session.outline_count, session.outline_tick = count, game.tick
         box = content_box(lab_surface, session.origin)
       end

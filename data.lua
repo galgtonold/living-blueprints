@@ -319,3 +319,20 @@ data:extend({
     tag = "[img=utility/blueprint]",
   },
 })
+
+-- Styles for the item picker, as the game's own chooser has them: the group tabs at 71 x 72 (a table with the empty-slot background behind them, as in
+-- `filter_tabbed_pane`, so a row that is not full shows the same background as the game's) and the tab buttons themselves.
+local styles = data.raw["gui-style"] and data.raw["gui-style"].default
+if styles then
+  if deep_slot_background_tiling then
+    styles["lb_group_table"] = {
+      type = "table_style", horizontal_spacing = 0, vertical_spacing = 0, background_graphical_set = deep_slot_background_tiling(71, 72),
+    }
+  else
+    styles["lb_group_table"] = { type = "table_style", horizontal_spacing = 0, vertical_spacing = 0 }
+  end
+  styles["lb_group_button"] = {
+    type = "button_style", parent = "filter_group_button_tab_slightly_larger", size = { 71, 72 },
+    left_padding = 3, right_padding = 4, top_padding = 4, bottom_padding = 4,
+  }
+end

@@ -221,6 +221,8 @@ function lab.set_loop(player, ref, direction, count, gap, rows, row_gap, row_dir
     end
   end
   open.dirty = true
+  -- The box around what is built is worked out again, now and when the copies are there.
+  open.outline_tick, open.outline_recheck = 0, game.tick + 60
   return added
 end
 

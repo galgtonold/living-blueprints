@@ -339,7 +339,11 @@ function gui.merge_part_apply(player, advance)
   end
   if session then
     for element_id, choice in pairs(session.choices) do
-      commands.resolve_element(session.instance, element_id, choice)
+      local result = commands.resolve_element(session.instance, element_id, choice)
+      -- (a choice that could not be carried out says why, instead of nothing happening)
+      if result and not result.ok then
+        player.print({ "", { "lb.prefix" }, " ", { "lb." .. (result.key or "msg-could-not-build"), result.detail or "" } })
+      end
     end
   end
   gui.merge_part_close(player)

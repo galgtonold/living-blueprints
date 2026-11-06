@@ -2288,6 +2288,11 @@ function api.gui_names(window, prefix)
 end
 
 -- Types into a text field of a window, as the player does (without confirming).
+-- Resolves one conflict of a placement, as the merge window does when it is applied.
+function api.resolve(instance_id, element_id, choice)
+  return json(console.resolve_element(instance_id, element_id, choice))
+end
+
 -- Enter in a text field of a window.
 function api.gui_confirm(window, field)
   local frame = game.players[1].gui.screen[window]

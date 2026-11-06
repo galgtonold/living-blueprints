@@ -195,6 +195,24 @@ script.on_event(defines.events.on_gui_inventory_action, function(event)
   gui.click_button = nil
 end)
 
+-- The pointer on a design icon of the list: the whole icon is shown as hovered, not only the one of its four slots the pointer is on.
+local function highlight_icon(event, on)
+  local element = event.element
+  if element and element.valid and element.tags and element.tags.definition and element.parent and element.parent.parent
+      and element.parent.parent.valid then
+    local backing = element.parent.parent["lb-hl-" .. element.tags.definition]
+    if backing and backing.valid then
+      backing.toggled = on
+    end
+  end
+end
+script.on_event(defines.events.on_gui_hover, function(event)
+  highlight_icon(event, true)
+end)
+script.on_event(defines.events.on_gui_leave, function(event)
+  highlight_icon(event, false)
+end)
+
 script.on_event("lb-map-click", function(event)
   local player = game.get_player(event.player_index)
   if player and player.valid then

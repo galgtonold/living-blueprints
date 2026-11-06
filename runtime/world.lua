@@ -293,7 +293,7 @@ function world.apply_settings(surface, force, definition_id, element_id, element
 end
 
 -- Builds one element as a real entity. Returns true, or false and a reason.
-function world.build_element(surface, force, definition_id, element_id, element_state, as_real)
+function world.build_element(surface, force, definition_id, element_id, element_state, as_real, mode)
   ensure_chunk(surface, element_state.position)
   local stack = scratch()
   local tags = { lb_def = definition_id, lb_el = element_id }
@@ -308,7 +308,7 @@ function world.build_element(surface, force, definition_id, element_id, element_
       surface = surface,
       force = force,
       position = element_state.position,
-      build_mode = defines.build_mode.normal,
+      build_mode = mode or defines.build_mode.normal,
       raise_built = true,
     })
   end)

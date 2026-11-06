@@ -194,13 +194,43 @@ function gui.build_repeat(player, ref, direction)
     gap.style.width = 70
     return count
   end
-  local count = line({ "lb.repeat-copies" }, { "lb.repeat-hint", { "lb.dir-" .. direction } }, primary_options, direction,
-    "lb-repeat-count", tostring(loop and loop.count or 2), "lb-repeat-dir", "lb-repeat-gap", tostring(loop and loop.gap or 0))
-  count.focus()
-  count.select_all()
-  local default_secondary = horizontal and "south" or "east"
-  line({ "lb.repeat-rows" }, { "lb.repeat-rows-hint" }, secondary_options, grid_info and grid_info.direction or default_secondary,
-    "lb-repeat-rows", tostring(grid_info and grid_info.rows or 1), "lb-repeat-rows-dir", "lb-repeat-row-gap", tostring(grid_info and grid_info.gap or 0))
+  -- What each way starts with: what the design already does (a loop going one way, rows the other), else two copies the way the arrow points and one
+  -- row the other way.
+  local function axis_of(way)
+    return (way == "east" or way == "west") and "horizontal" or "vertical"
+  end
+  local primary = { count = 2, dir = direction, gap = 0 }
+  local secondary = { count = 1, dir = horizontal and "south" or "east", gap = 0 }
+  if loop then
+    if axis_of(loop.direction) == axis_of(direction) then
+      primary = { count = loop.count or 2, dir = direction, gap = loop.gap or 0 }
+      if grid_info then
+        secondary = { count = grid_info.rows or 1, dir = grid_info.direction, gap = grid_info.gap or 0 }
+      end
+    else
+      -- (the arrow of the other way: what went one way is now the rows)
+      secondary = { count = loop.count or 1, dir = loop.direction, gap = loop.gap or 0 }
+    end
+  end
+  -- The two lines are always in the same order, left and right first, then up and down, whichever arrow was clicked.
+  local function primary_line()
+    return line({ horizontal and "lb.repeat-horizontal" or "lb.repeat-vertical" }, { "lb.repeat-hint" }, primary_options, primary.dir,
+      "lb-repeat-count", tostring(primary.count), "lb-repeat-dir", "lb-repeat-gap", tostring(primary.gap))
+  end
+  local function secondary_line()
+    return line({ horizontal and "lb.repeat-vertical" or "lb.repeat-horizontal" }, { "lb.repeat-rows-hint" }, secondary_options, secondary.dir,
+      "lb-repeat-rows", tostring(secondary.count), "lb-repeat-rows-dir", "lb-repeat-row-gap", tostring(secondary.gap))
+  end
+  local focused
+  if horizontal then
+    focused = primary_line()
+    secondary_line()
+  else
+    secondary_line()
+    focused = primary_line()
+  end
+  focused.focus()
+  focused.select_all()
   dialog_footer(frame, { name = "lb-repeat-cancel", caption = { "lb.cancel" } },
     { name = "lb-repeat-apply", caption = { "lb.repeat-apply" },
       tags = { link = ref.link, pending = ref.pending, direction = direction } })
