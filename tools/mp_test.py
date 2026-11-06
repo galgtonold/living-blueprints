@@ -161,7 +161,7 @@ def steps_main() -> int:
         game.call("set_parts_per_step", 60)
         # --- opening
         game.call("lab_open_player_async", design)
-        t.check("the opening reaches its third step", t.wait_until(lambda: game.call("lab_opening").get("stage") == 3 and (game.call("lab_opening").get("index") or 0) > 600, 30, 0.02),
+        t.check("the opening reaches its making-real step", t.wait_until(lambda: game.call("lab_opening").get("stage") == 5 and (game.call("lab_opening").get("index") or 0) > 600, 30, 0.02),
                 str(game.call("lab_opening")))
         path, saved_tick = save_game(game)
 

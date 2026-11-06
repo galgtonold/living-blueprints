@@ -36,36 +36,70 @@ end
 -- Gives a slot buildable ground so entities can be placed on it. Only the area the
 -- definition needs is tiled, and only once per slot: in multiplayer every client has
 -- to replay this work, and a full slot on every open made clients fall behind.
-local function ensure_ground(lab_surface, origin, needed)
+-- The ground of an area is laid in steps (see lab_open.lua): `ground_plan` says what is to be done (nil: nothing, the slot has ground enough), `ground_step`
+-- generates some of the chunks, the last step lays what map generation does not.
+local function ground_plan(origin, needed)
   local root = state_root()
   root.tiled = root.tiled or {}
   local key = origin.x .. ":" .. origin.y
   if root.tiled[key] and root.tiled[key] >= needed then
-    return
+    return nil
   end
   -- The radius is in chunks (32 tiles), not tiles; a tile radius would generate far too much.
   -- Every chunk the player can see is tiled, not only the editing area, so no grass shows around it.
   local reach = math.ceil(needed / 2 / 32) + 1
   local centre_x = math.floor((origin.x + needed / 2) / 32)
   local centre_y = math.floor((origin.y + needed / 2) / 32)
-  lab_surface.request_to_generate_chunks({ x = origin.x + needed / 2, y = origin.y + needed / 2 }, reach + 1)
+  local chunks = {}
+  for cx = centre_x - reach - 1, centre_x + reach + 1 do
+    for cy = centre_y - reach - 1, centre_y + reach + 1 do
+      chunks[#chunks + 1] = { cx, cy }
+    end
+  end
+  return { key = key, origin = { x = origin.x, y = origin.y }, needed = needed, reach = reach, centre_x = centre_x, centre_y = centre_y,
+    chunks = chunks, index = 1 }
+end
+
+local function ground_step(lab_surface, plan, budget)
+  local last = math.min(#plan.chunks, plan.index + budget - 1)
+  for number = plan.index, last do
+    local chunk = plan.chunks[number]
+    lab_surface.request_to_generate_chunks({ x = chunk[1] * 32 + 16, y = chunk[2] * 32 + 16 }, 0)
+  end
   lab_surface.force_generate_chunk_requests()
+  plan.index = last + 1
+  if plan.index <= #plan.chunks then
+    return false
+  end
+  local root = state_root()
+  local origin, needed, reach = plan.origin, plan.needed, plan.reach
   -- Map generation lays the editing floor by itself. A surface made before that (an older save) has
   -- grass instead, and is tiled by hand.
   local probe = lab_surface.get_tile(origin.x + math.floor(needed / 2), origin.y + math.floor(needed / 2))
   if probe.name:sub(1, 8) == "lb-floor" then
-    root.tiled[key] = needed
-    return
+    root.tiled[plan.key] = needed
+    return true
   end
   local tiles = {}
-  for x = (centre_x - reach) * 32, (centre_x + reach + 1) * 32 - 1 do
-    for y = (centre_y - reach) * 32, (centre_y + reach + 1) * 32 - 1 do
+  for x = (plan.centre_x - reach) * 32, (plan.centre_x + reach + 1) * 32 - 1 do
+    for y = (plan.centre_y - reach) * 32, (plan.centre_y + reach + 1) * 32 - 1 do
       -- The two lab tiles alternate like the checkerboard of the map editor's floor.
       tiles[#tiles + 1] = { name = (x + y) % 2 == 0 and "lab-dark-1" or "lab-dark-2", position = { x = x, y = y } }
     end
   end
   lab_surface.set_tiles(tiles)
-  root.tiled[key] = needed
+  root.tiled[plan.key] = needed
+  return true
+end
+
+-- Gives a slot buildable ground so entities can be placed on it. Only the area the
+-- definition needs is tiled, and only once per slot: in multiplayer every client has
+-- to replay this work, and a full slot on every open made clients fall behind.
+local function ensure_ground(lab_surface, origin, needed)
+  local plan = ground_plan(origin, needed)
+  if plan then
+    ground_step(lab_surface, plan, math.huge)
+  end
 end
 
 -- A part's footprint must stay on the ground, so points are kept this far inside the outline's edges.
@@ -81,14 +115,16 @@ local function size_at(origin)
 end
 
 -- Makes the area of a slot at least `wanted` wide and tall (never smaller than it was). Returns the new size.
-local function grow_area(lab_surface, origin, wanted)
+local function grow_area(lab_surface, origin, wanted, defer_ground)
   local root = state_root()
   root.sizes = root.sizes or {}
   local size = math.min(MAX_SIZE, math.max(size_at(origin), math.ceil(wanted / 40) * 40))
   if size ~= size_at(origin) then
     root.sizes[origin.x .. ":" .. origin.y] = size
     -- The ground under the larger area (only the new part is laid; see ensure_ground).
-    shared.ensure_ground(lab_surface, { x = origin.x - MARGIN, y = origin.y - MARGIN }, size + 2 * MARGIN)
+    if not defer_ground then
+      shared.ensure_ground(lab_surface, { x = origin.x - MARGIN, y = origin.y - MARGIN }, size + 2 * MARGIN)
+    end
   end
   return size
 end
@@ -102,7 +138,7 @@ end
 
 -- How large an area a design needs: its farthest part, with room around it.
 local function needed_size(definition_id, definitions)
-  local ok, elements = pcall(expand.local_elements, definitions or library.read_all(), definition_id, nil, true)
+  local ok, elements = pcall(expand.local_elements, definitions or library.peek_all(), definition_id, nil, true)
   local far = 0
   for _, element_state in pairs(ok and elements or {}) do
     far = math.max(far, element_state.position.x, element_state.position.y)
@@ -174,6 +210,8 @@ end
 
 shared.surface = surface
 shared.ensure_ground = ensure_ground
+shared.ground_plan = ground_plan
+shared.ground_step = ground_step
 shared.inside_outline = inside_outline
 shared.size_at = size_at
 shared.grow_area = grow_area

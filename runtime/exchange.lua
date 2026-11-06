@@ -3,6 +3,7 @@
 -- library ("My blueprints" is synchronised by the game between saves and over Steam) and imported again.
 -- A script cannot add to the library itself: the player drops the book there.
 local library = require("runtime.library")
+local perf = require("runtime.perf")
 local lab = require("runtime.lab")
 local world = require("runtime.world")
 local state = require("runtime.state")
@@ -402,6 +403,7 @@ end
 -- Makes designs from a blueprint string (a blueprint, or a book of them). Returns the new ids, or nil and a reason
 -- key when the text is not a blueprint string.
 function exchange.import(text)
+  local stage = perf.stages("importing")
   text = (text or ""):gsub("%s+", "")
   if text == "" then
     return nil, "msg-import-empty"
@@ -415,8 +417,10 @@ function exchange.import(text)
     inventory.destroy()
     return nil, "msg-import-invalid"
   end
+  stage("reading the string")
   local found = {}
   collect(stack, found)
+  stage("finding the blueprints")
   local created = {}
   local context = { imported = {}, links = {} }
   for _, entry in ipairs(found) do
@@ -425,6 +429,7 @@ function exchange.import(text)
       created[#created + 1] = id
     end
   end
+  stage("making the designs")
   -- The designs inside others are linked now that all of them exist: by uuid, to one imported with them or one that was
   -- here already.
   local here = {}

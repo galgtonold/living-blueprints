@@ -15,6 +15,7 @@ local progress = require("runtime.progress")
 --   3 real     the ghosts are made real buildings, a few thousand a step
 --   4 session  drills and pumps, the outline, the session, the player's view
 local REAL_PER_STEP = 1500
+local GROUND_PER_STEP = 60 -- chunks
 -- (tests make the steps small, so that an opening lasts long enough to be saved in the middle)
 local function per_step()
   return storage.lb.parts_per_step or REAL_PER_STEP
@@ -68,20 +69,41 @@ function lab.open_begin(player, definition_id)
   return ctx
 end
 
--- Stage 1: the ground, the research, the force.
-local function stage_prepare(player, ctx)
-  -- (how long each part of opening takes goes in the game's log, for when it feels slow)
-  local timer = helpers.create_profiler()
+-- Stage 1: how large the area is, and what ground it needs.
+local function stage_size(player, ctx)
   local definition_id = ctx.definition_id
   local lab_surface = surface()
   local origin = slot_origin(definition_id)
   -- The area is as large as the design needs, and never smaller than before. The whole outlined area gets ground,
   -- not only the design's part of it: the band around the design is built on too.
-  local size = grow_area(lab_surface, origin, math.max(SLOT_SIZE, needed_size(definition_id)))
-  ensure_ground(lab_surface, { x = origin.x - MARGIN, y = origin.y - MARGIN }, size + 2 * MARGIN)
-  clear_area(lab_surface, origin)
+  local size = grow_area(lab_surface, origin, math.max(SLOT_SIZE, needed_size(definition_id)), true)
+  ctx.origin, ctx.size = origin, size
+  ctx.ground = shared.ground_plan({ x = origin.x - MARGIN, y = origin.y - MARGIN }, size + 2 * MARGIN)
+  return true
+end
+
+-- Stage 2: the ground, some of its chunks a step (generating the map under a large area takes seconds).
+local function stage_ground(player, ctx, budget)
+  if not ctx.ground then
+    return true
+  end
+  local timer = helpers.create_profiler()
+  local done = shared.ground_step(surface(), ctx.ground, budget == math.huge and math.huge or GROUND_PER_STEP)
   timer.stop()
   log({ "", "linked-blueprints: opening, the ground: ", timer })
+  if done then
+    ctx.ground = nil
+  end
+  return done
+end
+
+-- Stage 3: the area is cleared, the research, the force.
+local function stage_prepare(player, ctx)
+  local timer = helpers.create_profiler()
+  local lab_surface = surface()
+  clear_area(lab_surface, ctx.origin)
+  timer.stop()
+  log({ "", "linked-blueprints: opening, clearing: ", timer })
   timer.reset()
   -- The player is on the editor force from here until the edit ends, so what they build belongs to it.
   ctx.original_force = player.force.name
@@ -101,7 +123,6 @@ local function stage_prepare(player, ctx)
     log({ "", "linked-blueprints: opening, changing the force: ", timer })
     timer.reset()
   end
-  ctx.origin, ctx.size = origin, size
   return true
 end
 
@@ -364,8 +385,9 @@ local function stage_session(player, ctx)
   return true
 end
 
-local STAGES = { stage_prepare, stage_build, stage_real, stage_session }
-local STAGE_NAMES = { "preparing the editing area", "building the design", "making the parts real", "setting up the editing session" }
+local STAGES = { stage_size, stage_ground, stage_prepare, stage_build, stage_real, stage_session }
+local STAGE_NAMES = { "measuring the editing area", "laying the ground", "preparing the editing area", "building the design", "making the parts real",
+  "setting up the editing session" }
 
 -- Does the next piece of the opening. Returns (finished, ok, reason): not finished yet; or finished and opened (true) or refused (false and why).
 -- `budget` is how many parts to make real in a step.
@@ -375,7 +397,7 @@ function lab.open_step(player, ctx, budget)
   if done == false and why ~= nil then
     return true, false, why -- (stage_build refused: fail() gave the reason as its second value)
   end
-  if stage == 3 and not done then
+  if (stage == 2 or stage == 5) and not done then
     return false
   end
   if not done then
@@ -391,8 +413,10 @@ end
 -- How far an opening is, 0 to 1, and what it is doing.
 function lab.open_progress(ctx)
   local fraction = (ctx.stage - 1) / #STAGES
-  if ctx.stage == 3 and ctx.ghosts then
+  if ctx.stage == 5 and ctx.ghosts then
     fraction = fraction + (ctx.index / math.max(#ctx.ghosts, 1)) / #STAGES
+  elseif ctx.stage == 2 and ctx.ground then
+    fraction = fraction + (ctx.ground.index / math.max(#ctx.ground.chunks, 1)) / #STAGES
   end
   return fraction, STAGE_NAMES[ctx.stage]
 end
