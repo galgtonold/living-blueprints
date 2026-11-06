@@ -205,6 +205,34 @@ local function folder_tooltip(path, count)
   return packed(lines)
 end
 
+-- The blueprint of a design in a native slot: hovering it shows the game's own blueprint tooltip, with the picture; a click gets the blueprint and a
+-- right click edits the design (see control.lua). Without a blueprint to show, the design's icon is a button that does the same.
+local function design_slot(parent, id, definition, size)
+  local inventory = library.mirror_inventory(id)
+  local slot
+  if inventory then
+    slot = parent.add({ type = "inventory", name = "lb-slot-" .. id, slots_per_row = 1, tags = { definition = id },
+      handle_cursor_transfer = true, handle_cursor_split = true, handle_open_item = true, handle_open_mod_item = true,
+      handle_send_stack_to_trash = true, handle_send_stacks_to_trash = true })
+    slot.inventory = inventory
+    slot.style.horizontally_stretchable = false
+  else
+    slot = parent.add({ type = "sprite-button", name = "lb-slot-" .. id, sprite = design_sprite(definition), style = "slot_button",
+      tags = { definition = id }, tooltip = design_tooltip(id, definition) })
+  end
+  slot.style.width = size
+  slot.style.height = size
+  return slot
+end
+
+-- A folder as a book: a click gets its designs as a blueprint book, a right click opens it.
+local function folder_slot(parent, child, size)
+  local button = parent.add({ type = "sprite-button", name = "lb-folder-go-" .. child.name, sprite = "item/blueprint-book", style = "slot_button",
+    tooltip = folder_tooltip(child.path, child.count), tags = { path = child.path } })
+  button.style.width, button.style.height = size, size
+  return button
+end
+
 -- What the strip over the list says: how many designs (and folders) are in view, not in the whole library.
 local function view_caption(player)
   local view = storage.lb.design_view and storage.lb.design_view[player.index] or {}
@@ -295,22 +323,36 @@ local function fill_designs(scroll, player)
         folder_name_row(scroll, "lb-folder-rename-name", child.path, "lb-folder-rename-apply", "lb-folder-rename-cancel", { "lb.folder-rename-apply" },
           { path = child.path })
       else
-        local card = list_row(scroll)
-        local line = card.add({ type = "flow", direction = "horizontal" })
-        line.style.vertical_align = "center"
-        line.style.horizontal_spacing = 8
-        local book = line.add({ type = "sprite", sprite = "item/blueprint-book" })
-        book.style.size = 28
-        book.style.stretch_image_to_widget_size = true
-        -- (a click on the name: the folder as a blueprint book in the hand; a right click goes into it)
-        local open = line.add({ type = "button", name = "lb-folder-go-" .. child.name, style = "list_box_item",
-          caption = { "", short(child.name, 40), "   [color=0.62,0.62,0.62]", counted(child.count, "lb.designs-one", "lb.designs-many"), "[/color]" },
-          tooltip = folder_tooltip(child.path, child.count), tags = { path = child.path } })
-        open.style.minimal_width = 0
-        open.style.horizontally_stretchable = true
-        open.style.horizontal_align = "left"
+        if view.mode ~= "grid" then
+          local card = list_row(scroll)
+          local line = card.add({ type = "flow", direction = "horizontal" })
+          line.style.vertical_align = "center"
+          line.style.horizontal_spacing = 8
+          folder_slot(line, child, 48)
+          line.add({ type = "label", caption = short(child.name, 40), style = "caption_label", tooltip = child.path })
+          muted(line.add({ type = "label", caption = counted(child.count, "lb.designs-one", "lb.designs-many") }))
+        end
       end
     end
+  end
+  if view.mode == "grid" then
+    -- The icons only, as in the game's blueprint library: folders first, then the designs, in rows that fill the width.
+    local grid = scroll.add({ type = "table", column_count = 17 })
+    grid.style.horizontal_spacing = 0
+    grid.style.vertical_spacing = 0
+    if not searching then
+      for _, child in ipairs(folders.children(folder, definitions)) do
+        if view.renaming ~= child.path then
+          folder_slot(grid, child, 40)
+        end
+      end
+    end
+    for _, entry in ipairs(list) do
+      if searching or folders.of(entry.definition) == folder then
+        design_slot(grid, entry.id, entry.definition, 40)
+      end
+    end
+    return
   end
   for _, entry in ipairs(list) do
     local id, definition = entry.id, entry.definition
@@ -323,8 +365,7 @@ local function fill_designs(scroll, player)
     -- Icon, name and counts on one line, the actions at its right end.
     top.style.vertical_align = "center"
     top.style.horizontal_spacing = 8
-    shared.add_design_icon(top, definition, 32)
-    -- (a click on the name: the blueprint in the hand; a right click opens the design for editing)
+    design_slot(top, id, definition, 48)
     local times = placed_count(id)
     local parts = 0
     for _ in pairs(definition.elements or {}) do
@@ -339,11 +380,9 @@ local function fill_designs(scroll, player)
       facts[#facts + 1] = "   ↳ " .. short(container.name, 18)
     end
     facts[#facts + 1] = "[/color]"
-    local name_button = top.add({ type = "button", name = "lb-row", caption = { "", short(definition.name, 44), facts }, style = "list_box_item",
-      tooltip = design_tooltip(id, definition), tags = { definition = id } })
-    name_button.style.minimal_width = 0
-    name_button.style.horizontally_stretchable = true
-    name_button.style.horizontal_align = "left"
+    local name_label = top.add({ type = "label", caption = { "", short(definition.name, 44), facts }, style = "caption_label",
+      tooltip = design_tooltip(id, definition) })
+    name_label.style.horizontally_stretchable = true
     if times > 0 then
       -- (the Placements tab, filtered to this design)
       local placed = top.add({ type = "button", name = "lb-show-placements", caption = { "", "×", times },
@@ -393,15 +432,12 @@ local function fill_designs(scroll, player)
       row.style.vertical_align = "center"
       row.style.horizontal_spacing = 8
       row.style.left_margin = 16
-      shared.add_design_icon(row, child, 28)
-      local child_button = row.add({ type = "button", name = "lb-row", caption = short(child and child.name or item.link.definition),
-        style = "list_box_item", tooltip = design_tooltip(item.link.definition, child), tags = { definition = item.link.definition } })
-      child_button.style.minimal_width = 0
-      child_button.style.horizontally_stretchable = true
-      child_button.style.horizontal_align = "left"
+      design_slot(row, item.link.definition, child, 40)
+      local caption = short(child and child.name or item.link.definition)
       if item.looped and #item.members > 1 then
-        child_button.caption = { "", child_button.caption, "   [color=0.62,0.62,0.62]×" .. #item.members .. "[/color]" }
+        caption = { "", caption, "   [color=0.62,0.62,0.62]×" .. #item.members .. "[/color]" }
       end
+      row.add({ type = "label", caption = caption, tooltip = design_tooltip(item.link.definition, child) })
     end
     ::next_design::
   end
@@ -421,6 +457,14 @@ local function designs_tab(content, player)
     shared.search_box(bar, "lb-design-search", view.text)
     bar.add({ type = "drop-down", name = "lb-design-sort", selected_index = view.sort == "placed" and 2 or view.sort == "size" and 3 or 1,
       items = { { "lb.sort-name" }, { "lb.sort-placed" }, { "lb.sort-size" } }, style = "dropdown" }).style.width = 120
+    -- The two looks of the list, as in the game's blueprint library: the icons alone, or a list with names and details.
+    for _, mode in ipairs({ "grid", "list" }) do
+      local chosen = (view.mode or "list") == mode
+      local button = bar.add({ type = "button", name = "lb-view-" .. mode, caption = { "lb.view-" .. mode }, style = "tool_button",
+        tags = { mode = mode }, toggled = chosen, tooltip = { "lb.view-" .. mode .. "-tip" } })
+      button.style.minimal_width = 0
+      button.style.left_padding, button.style.right_padding = 6, 6
+    end
     tool_button(bar, "lb-new-folder", "item/blueprint-book", { "lb.new-folder" })
     tool_button(bar, "lb-new-design", "utility/add", { "lb.new-design" })
     tool_button(bar, "lb-exchange", "utility/import", { "lb.exchange-tip" })
@@ -428,10 +472,6 @@ local function designs_tab(content, player)
   end)
   scroll.name = "lb-design-list"
   fill_designs(scroll, player)
-  local hint = muted(content.add({ type = "label", caption = { "lb.rows-hint" } }))
-  hint.style.single_line = false
-  hint.style.maximal_width = 720
-  hint.style.top_margin = 4
 end
 
 -- A search was typed: the list is filled again, the rest of the window stays as it is.

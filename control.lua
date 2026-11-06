@@ -159,6 +159,42 @@ script.on_event(defines.events.on_gui_click, function(event)
   end
 end)
 
+-- A click on the blueprint slot of a design in the list (a native inventory slot): the same as a click on its name. The slot only shows the
+-- blueprint; what it would do with the item (take it, split it) is switched off, and this event says what the player tried.
+script.on_event(defines.events.on_gui_inventory_action, function(event)
+  local player = game.get_player(event.player_index)
+  if not (player and event.element and event.element.valid and event.element.name:sub(1, 8) == "lb-slot-") then
+    return
+  end
+  log("linked-blueprints: slot action " .. tostring(event.action) .. " button " .. tostring(event.button))
+  local actions = defines.inventory_actions
+  local right = event.action == actions.cursor_split or event.action == actions.stack_split or event.action == actions.inventory_split
+    or event.action == actions.open_item or event.action == actions.open_mod_item
+    or event.button == defines.mouse_button_type.right
+  -- The game also did what a click on a slot does (took the blueprint into the hand, or swapped it with what the hand held): that is put right
+  -- before the click is answered. The slot belongs to the library.
+  local id = event.element.tags and event.element.tags.definition
+  local inventory = id and library.mirror_inventory(id)
+  if inventory then
+    local slot, hand = inventory[1], player.cursor_stack
+    if slot.valid_for_read and slot.name ~= "blueprint" then
+      -- (the hand's own item went into the slot: it goes back to the hand)
+      local foreign = { name = slot.name, count = slot.count, quality = slot.quality and slot.quality.name }
+      slot.clear()
+      if hand then
+        hand.clear()
+        pcall(function() hand.set_stack(foreign) end)
+      end
+    elseif not slot.valid_for_read and hand and hand.valid_for_read and hand.name == "blueprint" then
+      hand.clear() -- (the library's own blueprint, taken from the slot)
+    end
+    library.restore_mirror(id)
+  end
+  gui.click_button = right and defines.mouse_button_type.right or defines.mouse_button_type.left
+  gui.click(player, event.element)
+  gui.click_button = nil
+end)
+
 script.on_event("lb-map-click", function(event)
   local player = game.get_player(event.player_index)
   if player and player.valid then

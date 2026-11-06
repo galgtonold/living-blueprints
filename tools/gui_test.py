@@ -177,7 +177,7 @@ def main() -> int:
         game.call("design_view", "", "name")
 
         def cards():
-            return len(game.call("gui_names", "lb-frame", "lb-row")["names"])
+            return len(game.call("gui_names", "lb-frame", "lb-slot-")["names"])
 
         # Folders: a design is put in a folder through the folder window, and the list is explored like a file browser.
         game.call("gui_click", "lb-move-def", {"definition": "gcell"})

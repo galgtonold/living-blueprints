@@ -306,7 +306,7 @@ end
 -- definition and element tags, which is what placement tracking reads.
 local function give(player, parts)
   local stack = library.stack(parts[1] or "")
-  if not stack then
+  if not (stack and stack.valid_for_read) then
     return say(player, "usage: /lb-give <id>")
   end
   local entities = stack.get_blueprint_entities()

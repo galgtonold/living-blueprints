@@ -181,6 +181,13 @@ function library.duplicate(definition_id)
 end
 
 -- Blueprint item mirroring a definition's expanded elements; nil when unknown.
+-- The one-slot inventory that holds the blueprint of a design (kept up to date with it): a window can show it in a native inventory slot, whose
+-- tooltip is the game's own blueprint tooltip with the picture. Not to be changed by the window.
+function library.mirror_inventory(definition_id)
+  local inventory = mirrors()[definition_id]
+  return inventory and inventory.valid and inventory or nil
+end
+
 function library.stack(definition_id)
   local inventory = mirrors()[definition_id]
   if not inventory then
@@ -211,6 +218,10 @@ local function refresh_mirror(definition_id, editing, overrides)
     holder[definition_id] = inventory
   end
   local stack = inventory[1]
+  -- (a window shows this stack in a slot: if it was ever taken out, a blank blueprint is put back)
+  if not stack.valid_for_read or stack.name ~= "blueprint" then
+    stack.set_stack({ name = "blueprint", count = 1 })
+  end
   stack.clear_blueprint()
   stack.label = stored.name
 
@@ -380,6 +391,11 @@ function library.editing_stack(definition_id)
 end
 
 -- The blueprint of a design as it is with these values for its parameters ({ [parameter id] = value }), made now.
+-- Puts the blueprint of a design back in its mirror (after a window's slot let the game move it out).
+function library.restore_mirror(definition_id)
+  refresh_mirror(definition_id, false)
+end
+
 function library.stack_with_values(definition_id, overrides)
   refresh_mirror(definition_id, false, overrides or {})
   local inventory = value_mirrors()[definition_id]

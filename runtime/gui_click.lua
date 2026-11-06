@@ -366,6 +366,13 @@ local function list_changed(player)
   end
 end
 
+local function on_view_mode(player, element, tags, name)
+  design_view(player).mode = tags.mode
+  gui.build(player)
+end
+HANDLERS["lb-view-grid"] = on_view_mode
+HANDLERS["lb-view-list"] = on_view_mode
+
 local function on_new_folder(player, element, tags, name)
   local view = design_view(player)
   view.new_folder, view.renaming = true, nil
@@ -657,6 +664,7 @@ local function on_row(player, element, tags, name)
   end
 end
 HANDLERS["lb-row"] = on_row
+PREFIX_HANDLERS[#PREFIX_HANDLERS + 1] = { "lb-slot-", on_row }
 
 local function on_give(player, element, tags, name)
   commands.dispatch("lb-give", player, tags.definition)
@@ -1080,7 +1088,19 @@ function gui.confirmed(player, element)
     -- Enter in the search of the designs list opens the first design shown for editing.
     local frame = player.gui.screen[FRAME]
     local list = frame and find_named(frame, "lb-design-list")[1]
-    button = list and find_named(list, "lb-row")[1]
+    -- (the first design shown: the first slot of the list)
+    local function first_slot(element)
+      for _, child in ipairs(element.children) do
+        if child.name and child.name:sub(1, 8) == "lb-slot-" then
+          return child
+        end
+        local found = first_slot(child)
+        if found then
+          return found
+        end
+      end
+    end
+    button = list and first_slot(list)
   elseif element.name == "lb-repeat-count" or element.name == "lb-repeat-gap" then
     button = player.gui.screen["lb-repeat"] and find_named(player.gui.screen["lb-repeat"], "lb-repeat-apply")[1]
   end

@@ -1130,6 +1130,18 @@ function api.armed_binding()
   return json({ armed = armed ~= nil, param = armed and armed.param, tool = cursor and cursor.valid_for_read and cursor.name or false })
 end
 
+-- The design slots in a window (one for each design shown, in either look of the list).
+local function slot_count(element)
+  local count = 0
+  for _, child in pairs(element.children) do
+    if child.name and child.name:sub(1, 8) == "lb-slot-" then
+      count = count + 1
+    end
+    count = count + slot_count(child)
+  end
+  return count
+end
+
 function api.gui_state()
   local player = game.players[1]
   local frame = player.gui.screen["lb-frame"]
@@ -1138,7 +1150,7 @@ function api.gui_state()
     button = player.gui.top["lb-toggle"] ~= nil,
     frame = frame ~= nil,
     resolve_buttons = resolve,
-    open_buttons = frame and #find_named(frame, "lb-row") or 0,
+    open_buttons = frame and slot_count(frame) or 0,
     unlink_buttons = frame and #find_named(frame, "lb-unlink") or 0,
     overlay = map.enabled(game.players[1]),
   })
