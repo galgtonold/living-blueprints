@@ -34,6 +34,7 @@ function diff.plan(input, options)
   local overlaps = options.overlaps or default_overlaps
 
   local base, locals, extras, master = input.base or {}, input.locals or {}, input.extras or {}, input.master or {}
+  local master_sigs = input.master_sigs or {}
 
   local plan = {
     actions = {},
@@ -75,7 +76,11 @@ function diff.plan(input, options)
     local base_sig = base[element_id]
     local master_state = master[element_id]
     local local_state = locals[element_id]
-    local master_sig = master_state and canonical.of(master_state)
+    local master_sig = master_state and master_sigs[element_id]
+    if master_state and not master_sig then
+      master_sig = canonical.of(master_state)
+      master_sigs[element_id] = master_sig -- (kept by the caller, for the next time)
+    end
     local local_sig = local_state and canonical.of(local_state)
 
     if base_sig and master_sig and local_sig then

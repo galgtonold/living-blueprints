@@ -137,6 +137,8 @@ end
 -- The signature of a stored state, kept by the state itself (the states of a placement's base stay the same tables from one sync to the next, so
 -- only what changed is worked out again; the cache is dropped with the tables, and not saved).
 local signatures_of = setmetatable({}, { __mode = "k" })
+-- What each placement's design made of it last time (see sync.instance).
+local master_cache = {}
 
 local function base_signatures(base)
   local signatures = {}
@@ -272,7 +274,18 @@ function sync.instance(instance_id, definitions)
   end
   local stage = perf.stages("syncing a placement")
   local transform = instances.transform(instance)
-  local master = expand.instance_elements(definitions, instance.definition, transform)
+  -- What the design makes of a placement only changes with the designs, the placement's values or its place: worked out again then and not at
+  -- every sync (the sweeps look at a placement again and again), together with the signatures of its parts.
+  local master_key = canonical.of({ instance.definition, instance.params or {}, transform, library.epoch() })
+  local cached = master_cache[instance.id]
+  local master, master_sigs
+  if cached and cached.key == master_key then
+    master, master_sigs = cached.master, cached.sigs
+  else
+    master = expand.instance_elements(definitions, instance.definition, transform)
+    master_sigs = {}
+    master_cache[instance.id] = { key = master_key, master = master, sigs = master_sigs }
+  end
   stage("expanding the design")
   local tiles = design_tiles(definitions, instance.definition, transform, {}, {})
   sync_tiles(instance, surface, force, tiles)
@@ -372,6 +385,7 @@ function sync.instance(instance_id, definitions)
     locals = without_pending(locals),
     extras = extras,
     master = without_pending(master),
+    master_sigs = master_sigs,
   }, { overlaps = world.overlaps })
 
   stage("planning")

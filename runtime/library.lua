@@ -389,12 +389,18 @@ end
 -- Stores a definition and refreshes every mirror, since any of them may include it.
 function library.write(definition)
   definitions()[definition.id] = copy(definition)
+  storage.lb.library_epoch = (storage.lb.library_epoch or 0) + 1
   refresh_mirrors_holding(definition.id)
   -- Blueprints players already hold are brought up to date soon after (see library.update_blueprints).
   storage.lb.blueprints_dirty = true
 end
 
 -- Returns a copy of the stored definition, or nil.
+-- A number that changes whenever a stored design does (to know that what was worked out from the designs still holds).
+function library.epoch()
+  return storage.lb.library_epoch or 0
+end
+
 -- The stored definition itself, not a copy: for looking at (read() copies every element, which takes tens of milliseconds for a design of
 -- thousands of parts). It must not be changed or kept.
 function library.peek(definition_id)
@@ -631,6 +637,7 @@ function library.remove(definition_id)
   end
   edit_mirrors()[definition_id] = nil
   definitions()[definition_id] = nil
+  storage.lb.library_epoch = (storage.lb.library_epoch or 0) + 1
   refresh_all_mirrors()
 end
 
