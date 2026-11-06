@@ -283,21 +283,24 @@ shared.design_slot = design_slot
 -- A folder as a book: a click gets its designs as a blueprint book, a right click opens it.
 local function folder_slot(parent, child, size)
   local big = size == nil or size >= 80
-  local button = parent.add({ type = "sprite-button", name = "lb-folder-go-" .. child.name, sprite = "item/blueprint-book",
+  -- (with icons, the button and the icons over it are held together, as a design's icon is, so the same in the grid and in the list)
+  local icons = folders.meta(child.path).icons
+  local holder = parent
+  if big and #icons > 0 then
+    holder = parent.add({ type = "flow", direction = "vertical" })
+    holder.style.vertical_spacing = 0
+    holder.style.width = size
+  end
+  local button = holder.add({ type = "sprite-button", name = "lb-folder-go-" .. child.name, sprite = "item/blueprint-book",
     style = big and "blueprint_record_slot_button" or "slot_button", tooltip = folder_tooltip(child.path, child.count), tags = { path = child.path } })
   button.style.width, button.style.height = size, size
   -- The icons chosen for the folder lie over its book, small, and let every hover and click through to the button.
-  local icons = folders.meta(child.path).icons
   if big and #icons > 0 then
-    local overlay = parent.add({ type = "flow", direction = "vertical" })
+    local overlay = holder.add({ type = "flow", direction = "vertical" })
     overlay.style.width, overlay.style.height = size, size
     overlay.style.horizontal_align = "center"
     overlay.style.vertical_align = "center"
-    if parent.direction == "horizontal" then
-      overlay.style.left_margin = -size
-    else
-      overlay.style.top_margin = -size
-    end
+    overlay.style.top_margin = -size
     overlay.style.bottom_padding = 8 -- (a few pixels up, to where the book's front is)
     gui.fill_icon_preview(overlay, icons, 50, "none", 1)
     local function ignore(element)
@@ -528,16 +531,14 @@ local function designs_tab(content, player)
     muted(count)
     shared.filler(bar)
     -- Find a design by name or group, and the order of the list.
-    shared.search_box(bar, "lb-design-search", view.text)
     bar.add({ type = "drop-down", name = "lb-design-sort", selected_index = view.sort == "placed" and 2 or view.sort == "size" and 3 or 1,
       items = { { "lb.sort-name" }, { "lb.sort-placed" }, { "lb.sort-size" } }, style = "dropdown" }).style.width = 120
     -- The two looks of the list, as in the game's blueprint library: the icons alone, or a list with names and details.
     for _, mode in ipairs({ "grid", "list" }) do
       local chosen = (view.mode or "list") == mode
-      local button = bar.add({ type = "button", name = "lb-view-" .. mode, caption = { "lb.view-" .. mode }, style = "tool_button",
-        tags = { mode = mode }, toggled = chosen, tooltip = { "lb.view-" .. mode .. "-tip" } })
-      button.style.minimal_width = 0
-      button.style.left_padding, button.style.right_padding = 6, 6
+      -- (the game's own icons for the two views, as its blueprint library has them)
+      bar.add({ type = "sprite-button", name = "lb-view-" .. mode, sprite = mode == "grid" and "utility/grid_view" or "utility/list_view",
+        style = "tool_button", tags = { mode = mode }, toggled = chosen, tooltip = { "lb.view-" .. mode .. "-tip" } })
     end
     tool_button(bar, "lb-new-folder", "item/blueprint-book", { "lb.new-folder" })
     tool_button(bar, "lb-new-design", "utility/add", { "lb.new-design" })
@@ -658,7 +659,9 @@ local function placements_tab(content, player)
     end
   end
   if #all == 0 then
-    scroll.add({ type = "label", caption = { "lb.no-placements" } })
+    local empty = muted(scroll.add({ type = "label", caption = { "lb.no-placements" } }))
+    empty.style.single_line = false
+    empty.style.maximal_width = 560
   end
   local definitions = library.read_all()
   for _, instance in ipairs(all) do

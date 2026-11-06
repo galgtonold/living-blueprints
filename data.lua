@@ -335,9 +335,15 @@ if styles then
     type = "button_style", parent = "filter_group_button_tab_slightly_larger", size = { 71, 72 },
     left_padding = 3, right_padding = 4, top_padding = 4, bottom_padding = 4,
   }
-  -- The group tabs of the picker show the group's picture as rich text, which is as large as the font is: a large font makes it fill the tab.
-  data:extend({ { type = "font", name = "lb-group-font", from = "default-bold", size = 46 } })
-  styles["lb_group_tab"] = { type = "tab_style", parent = "filter_group_tab", font = "lb-group-font" }
+  -- With one row of group buttons they are drawn as the game's tabs are (the chosen one dark, merging with what is under it).
+  local tab = styles.filter_group_tab or {}
+  styles["lb_group_tab_button"] = {
+    type = "button_style", parent = "lb_group_button",
+    default_graphical_set = tab.default_graphical_set, hovered_graphical_set = tab.hovered_graphical_set,
+    clicked_graphical_set = tab.clicked_graphical_set, disabled_graphical_set = tab.disabled_graphical_set,
+    selected_graphical_set = tab.selected_graphical_set, selected_hovered_graphical_set = tab.selected_graphical_set,
+    selected_clicked_graphical_set = tab.selected_graphical_set,
+  }
   -- A frame with no border and no background of its own (the list lies straight on the window's content).
   styles["lb_plain_frame"] = { type = "frame_style", padding = 0, graphical_set = {} }
   -- The backing of a design icon: dark like a slot, and the slot's yellow hover look while it is "toggled" (set while the pointer is on the icon).

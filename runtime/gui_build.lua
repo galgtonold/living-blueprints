@@ -14,7 +14,9 @@ function gui.build(player)
   if location then
     frame.location = location
   end
-  title_bar(frame, { "lb.title" })
+  -- (the search of the designs is in the title bar, as the game's windows have theirs)
+  local view = storage.lb.design_view and storage.lb.design_view[player.index] or {}
+  title_bar(frame, { "lb.title" }, "lb-design-search", view.text)
 
   -- As the game's own tabbed windows (production, trains) are built: the tabs sit in an inside deep frame.
   local deep = frame.add({ type = "frame", style = "inside_deep_frame", direction = "vertical" })

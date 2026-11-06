@@ -1201,13 +1201,11 @@ function api.picker_open(keep, group, height)
     gui.picker_group(player, group)
   end
   if height then
-    for _, entry in ipairs(find_named(player.gui.screen["lb-picker"], "lb-picker-groups")[1].tabs) do
-      entry.content.children[1].style.height = height
-    end
+    find_named(player.gui.screen["lb-picker"], "lb-picker-body")[1].style.height = height
   end
   local frame = player.gui.screen["lb-picker"]
   local function has_chooser(element)
-    if element.name and element.name:sub(1, 15) == "lb-picker-body-" and element.object_name == "LuaGuiElement" and element.type == "scroll-pane" then
+    if element.name == "lb-picker-body" then
       return #element.children > 0
     end
     for _, child in pairs(element.children) do
@@ -1232,9 +1230,9 @@ function api.picker_reuse()
   local index = frame.index
   local bar = find_named(frame, "lb-picker-groups")[1]
   local second
-  for index, entry in ipairs(bar.tabs) do
-    if entry.tab.enabled and entry.tab.tags.group and index ~= bar.selected_tab_index then
-      second = entry.tab.tags.group
+  for _, button in pairs(bar.children) do
+    if button.enabled and button.tags.group and not button.toggled then
+      second = button.tags.group
       break
     end
   end
@@ -1245,8 +1243,8 @@ function api.picker_reuse()
   local in_the_way = map_actions.dialog_open(player)
   gui.open_picker(player)
   local again = player.gui.screen["lb-picker"]
-  local first_bar = find_named(again, "lb-picker-groups")[1]
-  local result = json({ same = again.index == index, hidden = hidden, visible = again.visible, first = first_bar.selected_tab_index == 1,
+  local first = find_named(again, "lb-picker-groups")[1].children[1]
+  local result = json({ same = again.index == index, hidden = hidden, visible = again.visible, first = first.toggled,
     text = storage.lb.picker[player.index].text, in_the_way = in_the_way })
   again.destroy()
   return result
