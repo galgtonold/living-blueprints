@@ -17,6 +17,8 @@ import sys
 import time
 import zlib
 
+import os as _os
+_os.environ.setdefault("LB_INSTANCE", "t")  # its own game, never the sample game
 import integration_test as t
 import player_test as pt
 

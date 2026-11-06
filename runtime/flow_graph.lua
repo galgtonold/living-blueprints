@@ -1291,6 +1291,14 @@ end
 
 -- The graph of an area, ready to be solved: { built = ... }, or { early = answer } when there is nothing to solve (too large).
 function flow_graph.prepare(surface, area, options)
+  -- A belt tile makes about six parts of the graph, so an area with more belts than a sixth of the limit is too large without reading it
+  -- (reading a large design takes half a second, and was done only to be thrown away).
+  if options and options.max_nodes then
+    local belts = surface.count_entities_filtered({ area = area, type = { "transport-belt", "underground-belt", "splitter", "linked-belt", "loader", "loader-1x1" } })
+    if belts * 6 > options.max_nodes then
+      return { early = { tiles = {}, ends = {}, machines = {}, notes = { "too large to work out here (" .. belts .. " belts)" }, lost = {}, approximate = true, open_ends = {} } }
+    end
+  end
   local built = flow_graph.build_guessing(surface, area, options)
   local nodes = 0
   for _ in pairs(built.graph.nodes) do

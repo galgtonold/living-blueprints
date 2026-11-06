@@ -1,3 +1,4 @@
+local perf = require("runtime.perf")
 local shared = require("runtime.lab_shared")
 local library, expand, lab, state_root = shared.library, shared.expand, shared.lab, shared.state_root
 local surface = shared.surface
@@ -115,12 +116,21 @@ end
 -- A child design whose parts are all gone from the editing area is not inside this design any more: its
 -- link is dropped. Returns true when a link was dropped.
 function lab.prune_links(player)
+  local stage = perf.stages("pruning links")
   local open = state_root().open[player.index]
   if not (open and open.origin) then
     return false
   end
+  -- Nothing to look at when the design has no designs inside it and none were added in this edit (this ran twice a second and, with every
+  -- definition copied by read_all, took tens of milliseconds on a large design).
+  local first = library.peek(open.definition)
+  if #(open.links or {}) == 0 and next(first and first.children or {}) == nil then
+    return false
+  end
+  stage("first look")
   local lab_surface = surface()
   local definitions = library.read_all()
+  stage("read_all")
   local function any_left(link, key)
     for _ in pairs(lab.child_parts_of(open, key)) do
       return true
@@ -160,7 +170,8 @@ function lab.prune_links(player)
       dropped = true
     end
   end
-  local definition = library.read(open.definition)
+  stage("pending links")
+  local definition = library.peek(open.definition)
   for link_id, link in pairs(definition and definition.children or {}) do
     if not open.removed[link_id] then
       if any_left(link, "s:" .. link_id) then

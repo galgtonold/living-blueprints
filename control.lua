@@ -890,7 +890,7 @@ end
 
 -- Groups recent placements into instances once their entities are all reported.
 script.on_nth_tick(RESOLVE_INTERVAL, function()
-  library.update_blueprints()
+  perf.measure("30: update_blueprints", library.update_blueprints)
   -- Alerts fade after a few seconds, so those that still hold are raised again.
   if game.tick % (RESOLVE_INTERVAL * 2) == 0 then
     alerts.refresh()
@@ -898,7 +898,7 @@ script.on_nth_tick(RESOLVE_INTERVAL, function()
   -- The panel lists the children waiting to be added; it is drawn again when that list changed.
   for _, player in pairs(game.connected_players) do
     if lab.open_for(player) then
-      lab.prune_links(player)
+      perf.measure("30: prune_links", lab.prune_links, player)
     end
     if lab.take_dirty(player.index) then
       gui.build_banner(player)
@@ -930,8 +930,8 @@ script.on_nth_tick(RESOLVE_INTERVAL, function()
   end
   -- The orange box around an editing area follows what is placed in it. Kept in this handler, since
   -- Factorio keeps one handler per interval.
-  lab.update_outlines()
-  local made, owners = instances.resolve_pending()
+  perf.measure("30: update_outlines", lab.update_outlines)
+  local made, owners = perf.measure("30: resolve_pending", instances.resolve_pending)
   if #made > 0 then
     map.refresh()
     -- A design with parameters asks for their values when it is placed.
@@ -942,10 +942,10 @@ script.on_nth_tick(RESOLVE_INTERVAL, function()
       end
     end
   end
-  if adopt.resolve(game.tick) > 0 then
+  if perf.measure("30: adopt", adopt.resolve, game.tick) > 0 then
     map.refresh()
   end
-  local outcomes = nesting.resolve_lab_placements()
+  local outcomes = perf.measure("30: nesting", nesting.resolve_lab_placements)
   if #outcomes > 0 then
     map.refresh()
     -- Refresh the editing banner, so its count of waiting child designs is current.

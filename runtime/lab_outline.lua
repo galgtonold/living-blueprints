@@ -1,4 +1,5 @@
 local shared = require("runtime.lab_shared")
+local perf = require("runtime.perf")
 local library, map, lab, MARGIN, state_root = shared.library, shared.map, shared.lab, shared.MARGIN, shared.state_root
 local TEST_SET, surface = shared.TEST_SET, shared.surface
 local size_at = shared.size_at
@@ -91,7 +92,7 @@ end
 -- The boxes of the child designs inside the design being edited, saved ones and those waiting for Save,
 -- with the name of each, as {name, left, top, right, bottom}.
 local function child_boxes(session)
-  local definitions = library.read_all()
+  local definitions = library.peek_all()
   local boxes, loops = {}, {}
   local function add(link, saved_id, pending_id)
     local child = definitions[link.definition]
@@ -264,6 +265,7 @@ end
 
 -- Keeps every open editing outline around what is placed in it. Called on a timer.
 function lab.update_outlines()
+  local stage = perf.stages("outlines")
   for index in pairs(storage.lb.slow_marks or {}) do
     if not state_root().open[index] then
       lab.clear_slow_marks(index)
@@ -274,9 +276,18 @@ function lab.update_outlines()
     local player = index > 0 and game.get_player(index) or nil
     if player and player.valid and session.origin then
       local lab_surface = surface()
-      local box = content_box(lab_surface, session.origin)
-      local key = box.left .. ":" .. box.top .. ":" .. box.right .. ":" .. box.bottom
-      if key ~= session.outline_key then
+      -- The box around what is built only changes when something is built or removed: the entities are counted (cheap) and the box is worked out
+      -- again when their number changed, and now and then in any case (finding every entity of a large design takes tens of milliseconds).
+      local count = lab_surface.count_entities_filtered({ area = { { session.origin.x - MARGIN, session.origin.y - MARGIN },
+        { session.origin.x + size_at(session.origin) + MARGIN, session.origin.y + size_at(session.origin) + MARGIN } } })
+      stage("count")
+      local box
+      if count ~= session.outline_count or game.tick >= (session.outline_tick or 0) + 600 then
+        session.outline_count, session.outline_tick = count, game.tick
+        box = content_box(lab_surface, session.origin)
+      end
+      local key = box and (box.left .. ":" .. box.top .. ":" .. box.right .. ":" .. box.bottom) or session.outline_key
+      if box and key ~= session.outline_key then
         for _, object in ipairs(session.edge or {}) do
           if object.valid then
             object.destroy()
@@ -284,6 +295,7 @@ function lab.update_outlines()
         end
         session.edge, session.outline_key = draw_outline(lab_surface, player, box)
       end
+      stage("box")
       -- The child designs keep a box and a name of their own, redrawn when they change.
       local boxes = child_boxes(session)
       local child_key = children_key(boxes)
@@ -291,6 +303,7 @@ function lab.update_outlines()
         clear_children(session, index)
         session.child_draw, session.child_key = draw_children(lab_surface, player, boxes), child_key
       end
+      stage("children")
     end
   end
 end

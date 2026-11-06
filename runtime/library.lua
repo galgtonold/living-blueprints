@@ -360,6 +360,17 @@ function library.write(definition)
 end
 
 -- Returns a copy of the stored definition, or nil.
+-- The stored definition itself, not a copy: for looking at (read() copies every element, which takes tens of milliseconds for a design of
+-- thousands of parts). It must not be changed or kept.
+function library.peek(definition_id)
+  return definitions()[definition_id]
+end
+
+-- All the stored definitions as they are, not copies (see peek): for looking at, not for changing.
+function library.peek_all()
+  return definitions()
+end
+
 function library.read(definition_id)
   local stored = definitions()[definition_id]
   if not stored then
