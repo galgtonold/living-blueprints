@@ -289,12 +289,12 @@ function lab.update_outlines()
     if player and player.valid and session.origin then
       local lab_surface = surface()
       -- The box around what is built only changes when something is built or removed: the entities are counted (cheap) and the box is worked out
-      -- again when their number changed, and now and then in any case (finding every entity of a large design takes tens of milliseconds).
+      -- again when their number changed, and rarely in any case (finding every entity of a large design takes tens of milliseconds).
       local count = lab_surface.count_entities_filtered({ area = { { session.origin.x - MARGIN, session.origin.y - MARGIN },
         { session.origin.x + size_at(session.origin) + MARGIN, session.origin.y + size_at(session.origin) + MARGIN } } })
       stage("count")
       local box
-      if count ~= session.outline_count or game.tick >= (session.outline_tick or 0) + 600 then
+      if count ~= session.outline_count or game.tick >= (session.outline_tick or 0) + 3000 then
         session.outline_count, session.outline_tick = count, game.tick
         box = content_box(lab_surface, session.origin)
       end
@@ -321,7 +321,7 @@ function lab.update_outlines()
           .. "," .. shared.canonical.of(link.loop or {})
       end
       local boxes, child_key
-      if stamp ~= session.child_stamp or game.tick >= (session.child_stamp_tick or 0) + 600 then
+      if stamp ~= session.child_stamp or game.tick >= (session.child_stamp_tick or 0) + 3000 then
         session.child_stamp, session.child_stamp_tick = stamp, game.tick
         boxes = child_boxes(session)
         child_key = children_key(boxes)

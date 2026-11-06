@@ -75,6 +75,8 @@ local function belt_lines(belts)
     for _, other in ipairs(neighbours.inputs) do
       if other.name == supply.NAME then
         line.feeder = line.feeder or other
+        line.feeders = line.feeders or {}
+        line.feeders[belt.unit_number] = other
       else
         fed = fed + 1
       end
@@ -251,50 +253,54 @@ local function place_supply(surface, force, line, entries, report)
       table.insert(lane == 1 and left or right, entry.item)
     end
   end
-  -- A supply already stands behind the line (from an earlier wire-up, maybe for machines that are gone): it is set to
-  -- what the line needs now, and nothing is placed beside it.
-  local feeder = line.feeder
-  if feeder and feeder.valid then
-    local current = supply.read(feeder)
-    local function names(list)
-      local out = {}
-      for _, item in ipairs(list) do
-        out[#out + 1] = item.name or item
-      end
-      return table.concat(out, ",")
+  -- A supply already standing behind a start of the line (from an earlier wire-up, maybe for machines that are gone) is set to what the line
+  -- needs now, and nothing is placed beside it. Every other start of the line gets a supply of its own: a line that has two belts side-loading
+  -- onto the belt that is used (two undergrounds, say) needs both of them fed.
+  local function names(list)
+    local out = {}
+    for _, item in ipairs(list) do
+      out[#out + 1] = item.name or item
     end
-    if names(current.left) ~= names(left) or names(current.right) ~= names(right) then
-      supply.configure(feeder, left, right)
-      report.reconfigured = (report.reconfigured or 0) + 1
-      for _, item in ipairs(left) do report.items[#report.items + 1] = item end
-      for _, item in ipairs(right) do report.items[#report.items + 1] = item end
-    end
-    return 0
+    return table.concat(out, ",")
   end
-  local start = line.starts[1]
-  local vector = VECTOR[start.direction]
-  if not vector then
-    report.skipped[#report.skipped + 1] = "a belt line starts at a curve: no supply could be placed"
-    return 0
-  end
-  -- A splitter takes two belts: a supply goes behind each of its sides that nothing feeds.
   local placed = 0
-  for _, tile in ipairs(tiles_of(start)) do
-    local at = { x = tile.x - vector.x, y = tile.y - vector.y }
-    if free(surface, supply.NAME, at, start.direction, force) then
-      local entity = surface.create_entity({ name = supply.NAME, position = at, direction = start.direction, force = force,
-        raise_built = false })
-      if entity then
-        supply.configure(entity, left, right)
-        placed = placed + 1
+  for _, start in ipairs(line.starts) do
+    local feeder = line.feeders and line.feeders[start.unit_number]
+    if feeder and feeder.valid then
+      local current = supply.read(feeder)
+      if names(current.left) ~= names(left) or names(current.right) ~= names(right) then
+        supply.configure(feeder, left, right)
+        report.reconfigured = (report.reconfigured or 0) + 1
+        for _, item in ipairs(left) do report.items[#report.items + 1] = item end
+        for _, item in ipairs(right) do report.items[#report.items + 1] = item end
       end
-    elseif start.type ~= "splitter" then
-      report.skipped[#report.skipped + 1] = "no room behind the belt for a supply"
+    else
+      local vector = VECTOR[start.direction]
+      if not vector then
+        report.skipped[#report.skipped + 1] = "a belt line starts at a curve: no supply could be placed"
+      else
+        -- A splitter takes two belts: a supply goes behind each of its sides that nothing feeds.
+        local here = 0
+        for _, tile in ipairs(tiles_of(start)) do
+          local at = { x = tile.x - vector.x, y = tile.y - vector.y }
+          if free(surface, supply.NAME, at, start.direction, force) then
+            local entity = surface.create_entity({ name = supply.NAME, position = at, direction = start.direction, force = force,
+              raise_built = false })
+            if entity then
+              supply.configure(entity, left, right)
+              here = here + 1
+            end
+          elseif start.type ~= "splitter" then
+            report.skipped[#report.skipped + 1] = "no room behind the belt for a supply"
+          end
+        end
+        placed = placed + here
+        if here > 0 then
+          for _, item in ipairs(left) do report.items[#report.items + 1] = item end
+          for _, item in ipairs(right) do report.items[#report.items + 1] = item end
+        end
+      end
     end
-  end
-  if placed > 0 then
-    for _, item in ipairs(left) do report.items[#report.items + 1] = item end
-    for _, item in ipairs(right) do report.items[#report.items + 1] = item end
   end
   return placed
 end

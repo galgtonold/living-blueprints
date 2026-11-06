@@ -1058,16 +1058,22 @@ script.on_nth_tick(15, function()
 end)
 
 script.on_nth_tick(60, function()
-  -- A blueprint cannot be placed on ground that is still black: with the setting on, the map around a player who holds one is charted.
+  -- A blueprint cannot be placed on ground that is still black: the map around a player who holds one is generated and charted, a wide area, and
+  -- again when the player (or the map view) has moved to another chunk. The generation goes on in the background.
   for _, player in pairs(game.connected_players) do
     local stack = player.cursor_stack
     if stack and stack.valid_for_read and stack.is_blueprint and not lab.open_for(player)
         and settings.get_player_settings(player)["lb-chart-for-blueprints"].value then
       local position = player.position
-      pcall(function()
-        player.surface.request_to_generate_chunks(position, 5)
-        player.force.chart(player.surface, { { position.x - 160, position.y - 160 }, { position.x + 160, position.y + 160 } })
-      end)
+      local chunk = math.floor(position.x / 32) .. "," .. math.floor(position.y / 32)
+      storage.lb.charted_at = storage.lb.charted_at or {}
+      if storage.lb.charted_at[player.index] ~= chunk then
+        storage.lb.charted_at[player.index] = chunk
+        pcall(function()
+          player.surface.request_to_generate_chunks(position, 7)
+          player.force.chart(player.surface, { { position.x - 256, position.y - 256 }, { position.x + 256, position.y + 256 } })
+        end)
+      end
     end
   end
   -- The rates in the editing panel follow what is built in the editing area.
@@ -1077,8 +1083,9 @@ script.on_nth_tick(60, function()
       -- (reading every machine of a large design takes tens of milliseconds: there it is done every three seconds, or when parts were built or
       -- removed)
       local big = (open.flow_count or 0) >= 400
-      if not big or game.tick % 180 == 0 or open.rates_seen ~= open.flow_count then
-        open.rates_seen = open.flow_count
+      local seen = tostring(open.flow_count) .. ":" .. tostring(open.flow_signature)
+      if not big or open.rates_seen ~= seen or game.tick % 1800 == 0 then
+        open.rates_seen = seen
         perf.measure("60: rates", gui.update_rates, player)
         perf.measure("60: components", gui.update_components, player)
       end

@@ -1979,6 +1979,27 @@ function api.perf_wire()
   return json({ inputs = report.inputs, outputs = report.outputs, lines = report.lines })
 end
 
+-- Copies the whole editing area as Ctrl+C does and times what the mod does for it (tools/perf_large.py).
+function api.perf_copy()
+  local player = perf_player()
+  local surface, area = lab.editing_area(player)
+  local holder = game.create_inventory(1)
+  local stack = holder[1]
+  stack.set_stack({ name = "blueprint" })
+  local mapping = stack.create_blueprint({ surface = surface, force = player.force,
+    area = { { area.left_top.x, area.left_top.y }, { area.right_bottom.x, area.right_bottom.y } } })
+  local timer = helpers.create_profiler()
+  lab.tag_copied_children(player, stack, mapping)
+  timer.stop()
+  log({ "", "linked-blueprints: copying, children tagged: ", timer })
+  timer.reset()
+  supply.tag_blueprint(stack, mapping)
+  timer.stop()
+  log({ "", "linked-blueprints: copying, supplies tagged: ", timer })
+  holder.destroy()
+  return json({ ok = true })
+end
+
 function api.perf_commit()
   local summary, err = lab.commit(perf_player())
   return json({ ok = summary ~= nil, error = err })

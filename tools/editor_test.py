@@ -390,6 +390,18 @@ def main() -> int:
         moved = game.call("research_slider", "inserter", 3)
         t.check("a slider of the research window sets the hand size bonus of the editing force", moved.get("found") and moved.get("bonus") == 3 and moved.get("shown") == "+3", moved)
         game.call("research_slider", "inserter", 0)
+        # Two belts side-loading onto the belt a machine takes from are both fed, not only the first belt of the line.
+        game.run("local s = game.surfaces['linked-blueprints-lab'] local f = game.players[1].force local x, y = %s, %s "
+                 "for i = 0, 6 do s.create_entity{name = 'transport-belt', position = {x = x + i, y = y}, direction = defines.direction.east, force = f} end "
+                 "for i = 1, 3 do s.create_entity{name = 'transport-belt', position = {x = x + 2, y = y - 4 + i}, direction = defines.direction.south, force = f} end "
+                 "for i = 1, 3 do s.create_entity{name = 'transport-belt', position = {x = x + 4, y = y + 4 - i}, direction = defines.direction.north, force = f} end "
+                 "s.create_entity{name = 'inserter', position = {x = x + 6, y = y + 1}, direction = defines.direction.north, force = f} "
+                 "local m = s.create_entity{name = 'assembling-machine-2', position = {x = x + 6, y = y + 3}, force = f} m.set_recipe('iron-gear-wheel')"
+                 % (rx - 30.5, ry + 70.5))
+        game.wait_ticks(5)
+        game.call("wire_run")
+        starts = game.call("supply_items_near", rx - 33, ry + 64, rx - 20, ry + 76)
+        t.check("belts that side-load onto the belt a machine takes from each get a supply", starts.get("count") == 3, starts)
         jack = game.call("ground_part_place", "linked-blueprints-lab", "pumpjack", rx - 14.5, ry + 20.5, "pumpjack")
         t.check("a pumpjack starts on crude oil", jack.get("resource") == "crude-oil", jack)
         # Drills placed one after the other in a row (a drag) each find ore, and setting one leaves the others digging.

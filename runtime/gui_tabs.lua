@@ -70,10 +70,12 @@ end
 
 -- The rows of the list: the folder being looked at, its sub folders and its designs. Filled again in place while a
 -- search is typed, so the search field itself is never rebuilt and no key typed in it is lost.
+local DESIGNS_PAGE = 40
+
 local function fill_designs(scroll, player)
   scroll.clear()
   local list = sorted_definitions(player)
-  local definitions = library.read_all()
+  local definitions = library.peek_all()
   local view = storage.lb.design_view and storage.lb.design_view[player.index] or {}
   if #list == 0 then
     local empty = muted(scroll.add({ type = "label", caption = { "lb.no-designs" } }))
@@ -121,9 +123,17 @@ local function fill_designs(scroll, player)
       end
     end
   end
+  local shown, hidden, limit = 0, 0, view.limit or DESIGNS_PAGE
   for _, entry in ipairs(list) do
     local id, definition = entry.id, entry.definition
     if not searching and folders.of(definition) ~= folder then
+      goto next_design
+    end
+    -- A long list is shown a page at a time: every card is a few dozen elements the game has to lay out and draw, which with hundreds of
+    -- designs made the window slow to open and to switch to (the rest is one click away).
+    shown = shown + 1
+    if shown > limit then
+      hidden = hidden + 1
       goto next_design
     end
     local card = list_row(scroll)
@@ -235,6 +245,9 @@ local function fill_designs(scroll, player)
       end
     end
     ::next_design::
+  end
+  if hidden > 0 then
+    scroll.add({ type = "button", name = "lb-designs-more", caption = { "lb.designs-more", hidden } })
   end
 end
 

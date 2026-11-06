@@ -59,6 +59,13 @@ end
 
 -- A design's picture wherever a design is listed: the same as the editor shows (the blueprint with its chosen icons on it), smaller.
 function shared.add_design_icon(parent, definition, size)
+  -- (a design with no icon chosen is the plain blueprint picture: one element, not the stack of them)
+  if not (definition and definition.icons and #definition.icons > 0) then
+    local plain = parent.add({ type = "sprite", sprite = ICON })
+    plain.style.size = size or 36
+    plain.style.stretch_image_to_widget_size = true
+    return plain
+  end
   local holder = parent.add({ type = "flow", direction = "vertical" })
   holder.style.width, holder.style.height = size or 36, size or 36
   gui.fill_icon_preview(holder, definition and definition.icons or {}, size or 36)

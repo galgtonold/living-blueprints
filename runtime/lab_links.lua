@@ -134,7 +134,7 @@ function lab.prune_links(player)
   local _, area = lab.editing_area(player)
   if area then
     local count = lab_surface.count_entities_filtered({ area = { { area.left_top.x, area.left_top.y }, { area.right_bottom.x, area.right_bottom.y } } })
-    if count == open.prune_count and game.tick < (open.prune_tick or 0) + 600 then
+    if count == open.prune_count and game.tick < (open.prune_tick or 0) + 3000 then
       return false
     end
     open.prune_count, open.prune_tick = count, game.tick
@@ -300,11 +300,18 @@ function lab.tag_copied_children(player, stack, mapping)
       taken[entry.key] = (taken[entry.key] or 0) + 1
     end
   end
+  -- (how many parts each design inside has, counted once: looking through all of them for every copied part took seconds for a large copy)
+  local totals = {}
+  for _, other in pairs(open.child_units or {}) do
+    if other.entity.valid then
+      totals[other.key] = (totals[other.key] or 0) + 1
+    end
+  end
   local tagged = 0
   for index, entity in pairs(mapping) do
     local entry = entity.valid and entity.unit_number and open.child_units and open.child_units[entity.unit_number]
     if entry then
-      local total = #lab.child_parts_of(open, entry.key)
+      local total = totals[entry.key] or 0
       stack.set_blueprint_entity_tags(index, { lb_link = entry.key, lb_unit = entity.unit_number, lb_full = taken[entry.key] == total,
         lb_x = entity.position.x - open.origin.x, lb_y = entity.position.y - open.origin.y })
       tagged = tagged + 1

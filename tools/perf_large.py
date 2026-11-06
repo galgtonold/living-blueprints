@@ -157,6 +157,12 @@ def main() -> int:
         worst_wire = report("wiring up and then idling", log_times(log_path, mark))
         mark = log_path.stat().st_size
         began = time.time()
+        game.call("perf_copy")
+        print(f"copy (Ctrl+C of everything): {time.time() - began:.1f} s")
+        time.sleep(1)
+        report("copying", log_times(log_path, mark))
+        mark = log_path.stat().st_size
+        began = time.time()
         committed = game.call("perf_commit")
         print(f"commit: {time.time() - began:.1f} s", committed)
         game.wait_ticks(60)
