@@ -101,6 +101,34 @@ return function(check, assert_equal, state, build_definitions)
     assert_equal(elements.c.name, "small-electric-pole")
   end)
 
+  check("a grid of copies follows the parameter of its rows, and the parameter of its columns", function()
+    local function grid_definitions()
+      local definitions = parametric()
+      definitions.outer.params[#definitions.outer.params + 1] = { id = "p6", name = "rows", type = "number", default = 2, min = 1, max = 5, integer = true }
+      local function child(position_x, position_y, column, row)
+        return { definition = "inner", position = { x = position_x, y = position_y }, rotation = 0,
+          loop = { id = "r" .. row, index = column, count = 2, count_param = "p2", step = { x = 3, y = 0 },
+            grid = { id = "g1", rows = 2, row = row, gap = 0, direction = "south", step = { x = 0, y = 3 }, rows_param = "p6" } } }
+      end
+      definitions.outer.children = { k1 = child(10, 0, 1, 0), k2 = child(13, 0, 2, 0), k3 = child(10, 3, 1, 1), k4 = child(13, 3, 2, 1) }
+      return definitions
+    end
+    local base = count_of(expand.local_elements(grid_definitions(), "outer", { p2 = 2, p6 = 2 }))
+    assert_equal(base, 2 + 4, "two parts of its own, four copies in two rows")
+    assert_equal(count_of(expand.local_elements(grid_definitions(), "outer", { p2 = 2, p6 = 3 })), 2 + 6, "a third row is laid on")
+    assert_equal(count_of(expand.local_elements(grid_definitions(), "outer", { p2 = 2, p6 = 1 })), 2 + 2, "one row")
+    assert_equal(count_of(expand.local_elements(grid_definitions(), "outer", { p2 = 4, p6 = 2 })), 2 + 8, "four columns, two rows")
+    assert_equal(count_of(expand.local_elements(grid_definitions(), "outer", { p2 = 4, p6 = 3 })), 2 + 12, "four columns, three rows")
+    local third = expand.local_elements(grid_definitions(), "outer", { p2 = 2, p6 = 3 })
+    local found = false
+    for _, element in pairs(third) do
+      if element.position.y == 6.5 and element.position.x == 10.5 then
+        found = true
+      end
+    end
+    assert_equal(found, true, "the third row is a row further on")
+  end)
+
   check("a child gets the parent's value, and a loop follows its count", function()
     local definitions = parametric()
     local default = expand.local_elements(definitions, "outer")

@@ -313,7 +313,9 @@ end
 
 -- Applies a change to a link, and to every copy of its loop.
 local function each_in_loop(player, fields, change)
-  local members = fields.loop and lab.loop_members_of(player, fields.loop.id) or {}
+  -- (all the rows of a grid of copies change together)
+  local members = fields.loop and (fields.loop.grid and lab.grid_members_of(player, fields.loop.grid.id)
+    or lab.loop_members_of(player, fields.loop.id)) or {}
   if #members == 0 then
     change(fields)
     return
@@ -332,9 +334,11 @@ local function link_entries(player)
   for _, fields in ipairs(lab.link_fields_all(player)) do
     local loop = fields.loop
     if loop then
-      if not seen[loop.id] then
-        seen[loop.id] = true
-        entries[#entries + 1] = { fields = fields, count = #lab.loop_members_of(player, loop.id) }
+      -- (the rows of a grid of copies are one entry)
+      local key = loop.grid and ("g" .. loop.grid.id) or loop.id
+      if not seen[key] then
+        seen[key] = true
+        entries[#entries + 1] = { fields = fields, count = #(loop.grid and lab.grid_members_of(player, loop.grid.id) or lab.loop_members_of(player, loop.id)) }
       end
     else
       entries[#entries + 1] = { fields = fields, count = 1 }
@@ -345,13 +349,14 @@ end
 
 -- The tags that name a link (or a loop) again after the window is drawn anew.
 local function link_tags(fields)
-  return { link = fields.ref.link, pending = fields.ref.pending, loop = fields.loop and fields.loop.id }
+  return { link = fields.ref.link, pending = fields.ref.pending,
+    loop = fields.loop and (fields.loop.grid and ("g" .. fields.loop.grid.id) or fields.loop.id) }
 end
 
 local function entry_matches(entry, detail)
   local fields = entry.fields
   if detail.loop then
-    return fields.loop ~= nil and fields.loop.id == detail.loop
+    return fields.loop ~= nil and (fields.loop.grid and ("g" .. fields.loop.grid.id) or fields.loop.id) == detail.loop
   end
   return not fields.loop and ((detail.link and fields.ref.link == detail.link) or (detail.pending and fields.ref.pending == detail.pending))
 end
@@ -644,7 +649,12 @@ local function link_detail(scroll, player, entry, list)
   local row = row_in(cell, 8)
   local loop = fields.loop
   if loop then
-    row.add({ type = "label", caption = { "lb.pm-repeat-now", entry.count, { "lb.dir-" .. loop.direction }, loop.gap or 0 } })
+    if loop.grid then
+      row.add({ type = "label", caption = { "lb.pm-repeat-now-grid", loop.count or 1, loop.grid.rows, { "lb.dir-" .. loop.direction }, loop.gap or 0,
+        { "lb.dir-" .. loop.grid.direction }, loop.grid.gap or 0 } })
+    else
+      row.add({ type = "label", caption = { "lb.pm-repeat-now", entry.count, { "lb.dir-" .. loop.direction }, loop.gap or 0 } })
+    end
     row.add({ type = "button", name = "lb-pm-repeat", caption = { "lb.pm-repeat-change" },
       tags = { link = tags.link, pending = tags.pending, direction = loop.direction } })
     row.add({ type = "button", name = "lb-pm-unrepeat", caption = { "lb.pm-repeat-stop" }, tooltip = { "lb.pm-repeat-stop-tip" },
@@ -657,7 +667,21 @@ local function link_detail(scroll, player, entry, list)
       selected_index = index_of(ids, count_param_of(fields) or false) or 1, tags = { link = tags.link, pending = tags.pending, ids = ids } })
     dropdown.style.width = 160
     count_row.add({ type = "button", name = "lb-pm-count-new", caption = { "lb.pm-count-new" }, tooltip = { "lb.pm-count-new-tip" },
-      tags = { link = tags.link, pending = tags.pending, count = entry.count } })
+      tags = { link = tags.link, pending = tags.pending, count = loop.count or entry.count } })
+    -- The number of rows of a grid of copies: as laid out, or from a number parameter.
+    if loop.grid then
+      local rows_param = loop.grid.rows_param
+      if not fields.ref.pending then
+        rows_param = fields.data.rows_param
+      end
+      local rows_row = row_in(cell, 8)
+      rows_row.add({ type = "label", caption = { "lb.pm-link-rows" } })
+      local rows_dropdown = rows_row.add({ type = "drop-down", name = "lb-pm-link-rows", items = labels,
+        selected_index = index_of(ids, rows_param or false) or 1, tags = { link = tags.link, pending = tags.pending, ids = ids } })
+      rows_dropdown.style.width = 160
+      rows_row.add({ type = "button", name = "lb-pm-rows-new", caption = { "lb.pm-count-new" }, tooltip = { "lb.pm-count-new-tip" },
+        tags = { link = tags.link, pending = tags.pending, count = loop.grid.rows } })
+    end
   else
     local state = ui_state(player)
     local labels = {}
@@ -1393,6 +1417,17 @@ function gui.params_selected(player, element)
         member.data.count_param = chosen
       end
     end)
+  elseif name == "lb-pm-link-rows" then
+    local chosen = tags.ids[index] or nil
+    each_in_loop(player, fields, function(member)
+      if member.ref.pending then
+        if member.loop and member.loop.grid then
+          member.loop.grid.rows_param = chosen
+        end
+      else
+        member.data.rows_param = chosen
+      end
+    end)
   elseif name == "lb-pm-link-design" then
     local chosen = tags.ids[index] or nil
     each_in_loop(player, fields, function(member)
@@ -1489,6 +1524,22 @@ function gui.params_click(player, element)
       end)
     end
     gui.refresh_params_editor(player)
+  elseif name == "lb-pm-rows-new" then
+    local fields = lab.link_fields(player, { link = tags.link, pending = tags.pending })
+    local param = fields and lab.add_param(player, "number", "rows")
+    if param then
+      param.default = tags.count or 1
+      each_in_loop(player, fields, function(member)
+        if member.ref.pending then
+          if member.loop and member.loop.grid then
+            member.loop.grid.rows_param = param.id
+          end
+        else
+          member.data.rows_param = param.id
+        end
+      end)
+    end
+    gui.refresh_params_editor(player)
   elseif name == "lb-pm-unrepeat" then
     local fields = lab.link_fields(player, { link = tags.link, pending = tags.pending })
     if fields then
@@ -1496,9 +1547,13 @@ function gui.params_click(player, element)
         if member.ref.pending then
           if member.loop then
             member.loop.count_param = nil
+            if member.loop.grid then
+              member.loop.grid.rows_param = nil
+            end
           end
         else
           member.data.count_param = nil
+          member.data.rows_param = nil
         end
       end)
       lab.set_loop(player, { link = tags.link, pending = tags.pending }, tags.direction or "east", 1, tags.gap or 0)

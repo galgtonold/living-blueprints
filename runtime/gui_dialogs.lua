@@ -157,21 +157,50 @@ function gui.build_repeat(player, ref, direction)
   title_bar(frame, { "lb.repeat-title", short(child.name, 24) })
   open_window(player, frame)
   local inner = dialog_content(frame)
-  local grid = inner.add({ type = "table", column_count = 2 })
+  -- Two lines, one for each way: how many, which way (a switch), and the room between. The arrow that was clicked decides which way the copies
+  -- go and the other line is the rows across it; both can be turned round.
+  local horizontal = direction == "east" or direction == "west"
+  local options_of = { horizontal = { "west", "east" }, vertical = { "north", "south" } }
+  local primary_options = horizontal and options_of.horizontal or options_of.vertical
+  local secondary_options = horizontal and options_of.vertical or options_of.horizontal
+  local grid_info = loop and loop.grid
+  local grid = inner.add({ type = "table", column_count = 4 })
   grid.style.horizontal_spacing = 12
   grid.style.vertical_spacing = 8
-  local count_caption = grid.add({ type = "flow", direction = "horizontal" })
-  count_caption.style.vertical_align = "center"
-  count_caption.style.horizontal_spacing = 4
-  count_caption.add({ type = "label", caption = { "lb.repeat-count" } })
-  shared.info_icon(count_caption, { "lb.repeat-hint", { "lb.dir-" .. direction } })
-  local count = grid.add({ type = "textfield", name = "lb-repeat-count", text = tostring(loop and loop.count or 2), numeric = true })
-  count.style.width = 70
+  grid.style.column_alignments[3] = "center"
+  local function heading(caption)
+    local label = grid.add({ type = "label", caption = caption, style = "caption_label" })
+    return label
+  end
+  grid.add({ type = "empty-widget" })
+  heading({ "lb.repeat-number" })
+  heading({ "lb.repeat-way" })
+  heading({ "lb.repeat-gap" })
+  local function line(caption, hint, options, chosen, count_name, count_text, switch_name, gap_name, gap_text)
+    local name_cell = grid.add({ type = "flow", direction = "horizontal" })
+    name_cell.style.vertical_align = "center"
+    name_cell.style.horizontal_spacing = 4
+    name_cell.add({ type = "label", caption = caption })
+    shared.info_icon(name_cell, hint)
+    local count = grid.add({ type = "textfield", name = count_name, text = count_text, numeric = true })
+    count.style.width = 70
+    local labels = {
+      options[1] == "west" and { "lb.dir-west" } or { "lb.dir-north" },
+      options[2] == "east" and { "lb.dir-east" } or { "lb.dir-south" },
+    }
+    grid.add({ type = "switch", name = switch_name, switch_state = chosen == options[2] and "right" or "left",
+      left_label_caption = labels[1], right_label_caption = labels[2], tags = { options = options } })
+    local gap = grid.add({ type = "textfield", name = gap_name, text = gap_text, numeric = true })
+    gap.style.width = 70
+    return count
+  end
+  local count = line({ "lb.repeat-copies" }, { "lb.repeat-hint", { "lb.dir-" .. direction } }, primary_options, direction,
+    "lb-repeat-count", tostring(loop and loop.count or 2), "lb-repeat-dir", "lb-repeat-gap", tostring(loop and loop.gap or 0))
   count.focus()
   count.select_all()
-  grid.add({ type = "label", caption = { "lb.repeat-gap" } })
-  local gap = grid.add({ type = "textfield", name = "lb-repeat-gap", text = tostring(loop and loop.gap or 0), numeric = true })
-  gap.style.width = 70
+  local default_secondary = horizontal and "south" or "east"
+  line({ "lb.repeat-rows" }, { "lb.repeat-rows-hint" }, secondary_options, grid_info and grid_info.direction or default_secondary,
+    "lb-repeat-rows", tostring(grid_info and grid_info.rows or 1), "lb-repeat-rows-dir", "lb-repeat-row-gap", tostring(grid_info and grid_info.gap or 0))
   dialog_footer(frame, { name = "lb-repeat-cancel", caption = { "lb.cancel" } },
     { name = "lb-repeat-apply", caption = { "lb.repeat-apply" },
       tags = { link = ref.link, pending = ref.pending, direction = direction } })

@@ -148,6 +148,8 @@ function lab.param_link_uses(player, id)
     local data = link.data
     local used = data.design_param == id or (link.ref.pending and link.loop and link.loop.count_param == id)
       or (not link.ref.pending and data.count_param == id)
+      or (link.ref.pending and link.loop and link.loop.grid and link.loop.grid.rows_param == id)
+      or (not link.ref.pending and data.rows_param == id)
     for _, condition in ipairs(data.when or {}) do
       used = used or condition.param == id
     end
@@ -452,6 +454,12 @@ function lab.clear_param_links(player, id)
     -- (A waiting link keeps its count parameter in its loop.)
     if link.loop and link.loop.count_param == id then
       link.loop.count_param = nil
+    end
+    if data.rows_param == id then
+      data.rows_param = nil
+    end
+    if link.loop and link.loop.grid and link.loop.grid.rows_param == id then
+      link.loop.grid.rows_param = nil
     end
   end
 end
@@ -806,7 +814,8 @@ function lab.params_key(open)
   for link_id, edit in pairs(open.link_edits or {}) do
     local link = definition and definition.children[link_id]
     local saved = { params = link and link.params or {}, when = link and link.when or {}, design_param = link and link.design_param,
-      count_param = link and link.loop and link.loop.count_param }
+      count_param = link and link.loop and link.loop.count_param,
+      rows_param = link and link.loop and link.loop.grid and link.loop.grid.rows_param }
     if canonical.of(edit) ~= canonical.of(saved) then
       edited[link_id] = edit
     end
@@ -882,7 +891,7 @@ function lab.link_fields(player, ref)
   local edit = open.link_edits[ref.link]
   if not edit then
     edit = { params = copy(link.params or {}), when = copy(link.when or {}), design_param = link.design_param,
-      count_param = link.loop and link.loop.count_param }
+      count_param = link.loop and link.loop.count_param, rows_param = link.loop and link.loop.grid and link.loop.grid.rows_param }
     open.link_edits[ref.link] = edit
   end
   return { data = edit, loop = link.loop, definition = link.definition, ref = ref, key = "s:" .. ref.link,
@@ -983,6 +992,9 @@ function lab.apply_link_edits(open, definition)
       if link.loop then
         link.loop = copy(link.loop)
         link.loop.count_param = edit.count_param
+        if link.loop.grid then
+          link.loop.grid.rows_param = edit.rows_param
+        end
       end
     end
   end

@@ -438,6 +438,19 @@ def main() -> int:
         game.call("gui_click", "lb-discard")
         game.call("gui_click", "lb-do-discard")
 
+        # ---- a sub-design repeated in both directions: copies in a row, and rows
+        t.check("the player opens the parent to repeat a sub-design in a grid", game.call("lab_open_player", parent).get("ok") is True)
+        base = [link for link in game.call("links", parent)["links"] if link["definition"] == child][0]
+        game.call("gui_click", "lb-loop-set", {"link": base["id"], "direction": "east"})
+        for field, value in (("lb-repeat-count", "3"), ("lb-repeat-rows", "2")):
+            game.run("local function find(e) if e.name == '%s' then return e end for _, c in pairs(e.children) do "
+                     "local f = find(c) if f then return f end end end "
+                     "local f = find(game.players[1].gui.screen['lb-repeat']) f.text = '%s'" % (field, value))
+        game.call("gui_click", "lb-repeat-apply", {"link": base["id"], "direction": "east"})
+        t.check("three copies in two rows lay six copies", game.call("lab_pending_now")["pending"] == 6, game.call("lab_pending_now"))
+        game.call("gui_click", "lb-discard")
+        game.call("gui_click", "lb-do-discard")
+
         # ---- a sub-design repeated along a direction
         t.check("the player opens the parent to repeat a sub-design", game.call("lab_open_player", parent).get("ok") is True)
         base = [link for link in game.call("links", parent)["links"] if link["definition"] == child][0]

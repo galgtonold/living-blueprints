@@ -84,7 +84,7 @@ local function loop_links(members, count, loop_id)
         end
         extra.position = { x = last.position.x + (index - stored) * step.x, y = last.position.y + (index - stored) * step.y }
         extra.loop = { id = loop_id, index = index, count = count, direction = last.loop.direction, gap = last.loop.gap, step = step,
-          count_param = last.loop.count_param }
+          count_param = last.loop.count_param, grid = last.loop.grid }
         list[#list + 1] = { id = "loop_" .. tostring(loop_id) .. "_" .. index, link = extra }
       end
     end
@@ -117,7 +117,66 @@ local function active_links(definition, values, edit)
       list[#list + 1] = member
     end
   end
-  return list
+  if edit then
+    return list
+  end
+  -- A grid of copies whose number of rows is a parameter: the rows stored up to the number, and more laid on along the rows' step when it is larger.
+  local grids, kept = {}, {}
+  for _, member in ipairs(list) do
+    local grid = member.link.loop and member.link.loop.grid
+    if grid and grid.rows_param and values[grid.rows_param] ~= nil then
+      local entry = grids[grid.id]
+      if not entry then
+        entry = { param = grid.rows_param, rows = {}, order = {} }
+        grids[grid.id] = entry
+      end
+      if not entry.rows[grid.row] then
+        entry.rows[grid.row] = {}
+        entry.order[#entry.order + 1] = grid.row
+      end
+      table.insert(entry.rows[grid.row], member)
+    else
+      kept[#kept + 1] = member
+    end
+  end
+  for grid_id, entry in pairs(grids) do
+    table.sort(entry.order)
+    local wanted = math.max(0, math.floor(tonumber(values[entry.param]) or 0))
+    for rank, row in ipairs(entry.order) do
+      if rank <= wanted then
+        for _, member in ipairs(entry.rows[row]) do
+          kept[#kept + 1] = member
+        end
+      end
+    end
+    local stored = #entry.order
+    local last = stored >= 1 and entry.rows[entry.order[stored]] or nil
+    local step = last and last[1] and last[1].link.loop.grid.step
+    if step and wanted > stored then
+      for index = stored + 1, wanted do
+        for _, member in ipairs(last) do
+          local extra = {}
+          for key, value in pairs(member.link) do
+            extra[key] = value
+          end
+          extra.position = { x = member.link.position.x + (index - stored) * step.x, y = member.link.position.y + (index - stored) * step.y }
+          local grid = {}
+          for key, value in pairs(member.link.loop.grid) do
+            grid[key] = value
+          end
+          grid.row, grid.rows = index - 1, wanted
+          extra.loop = {}
+          for key, value in pairs(member.link.loop) do
+            extra.loop[key] = value
+          end
+          extra.loop.grid = grid
+          extra.loop.id = tostring(member.link.loop.id) .. "_r" .. index
+          kept[#kept + 1] = { id = "grid_" .. tostring(grid_id) .. "_" .. index .. "_" .. tostring(member.id), link = extra }
+        end
+      end
+    end
+  end
+  return kept
 end
 
 local function child_overrides(link, values)

@@ -163,7 +163,7 @@ end)
 -- blueprint; what it would do with the item (take it, split it) is switched off, and this event says what the player tried.
 script.on_event(defines.events.on_gui_inventory_action, function(event)
   local player = game.get_player(event.player_index)
-  if not (player and event.element and event.element.valid and event.element.name:sub(1, 8) == "lb-slot-") then
+  if not (player and event.element and event.element.valid and (event.element.name:sub(1, 8) == "lb-peek-" or event.element.name:sub(1, 8) == "lb-slot-")) then
     return
   end
   log("linked-blueprints: slot action " .. tostring(event.action) .. " button " .. tostring(event.button))

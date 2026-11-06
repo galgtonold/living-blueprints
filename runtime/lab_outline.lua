@@ -106,20 +106,27 @@ local function child_boxes(session)
       local box = { name = child.name, definition = link.definition, left = left - 0.3, top = top - 0.3, right = right + 0.3, bottom = bottom + 0.3,
         link = saved_id, pending = pending_id, members = { { link = saved_id, pending = pending_id } } }
       local loop = link.loop
-      if loop and loops[loop.id] then
+      -- (the rows of a grid of copies are one object too)
+      local key = loop and (loop.grid and ("g" .. loop.grid.id) or loop.id)
+      local order = loop and ((loop.grid and loop.grid.row or 0) * 100000 + loop.index)
+      if loop and loops[key] then
         -- The copies of one loop are one object: a box around all of them, one header.
-        local group = loops[loop.id]
+        local group = loops[key]
         group.left, group.top = math.min(group.left, box.left), math.min(group.top, box.top)
         group.right, group.bottom = math.max(group.right, box.right), math.max(group.bottom, box.bottom)
         group.members[#group.members + 1] = { link = saved_id, pending = pending_id }
-        if loop.index < group.first_index then
-          group.first_index, group.link, group.pending = loop.index, saved_id, pending_id
+        group.parts[#group.parts + 1] = { left = box.left, top = box.top, right = box.right, bottom = box.bottom }
+        group.columns = math.max(group.columns, loop.count or 1)
+        if order < group.first_index then
+          group.first_index, group.link, group.pending = order, saved_id, pending_id
         end
         return
       end
       if loop then
-        box.first_index, box.looped = loop.index, true
-        loops[loop.id] = box
+        box.first_index, box.looped = order, true
+        box.parts = { { left = box.left, top = box.top, right = box.right, bottom = box.bottom } }
+        box.columns, box.rows = loop.count or 1, loop.grid and loop.grid.rows or 1
+        loops[key] = box
       end
       boxes[#boxes + 1] = box
     end
@@ -135,7 +142,8 @@ local function child_boxes(session)
   end
   for _, box in ipairs(boxes) do
     if box.looped and #box.members > 1 then
-      box.label = box.name .. " ×" .. #box.members
+      -- (five copies in a row, three rows: "Name 5×3")
+      box.label = box.rows > 1 and (box.name .. " " .. box.columns .. "×" .. box.rows) or (box.name .. " ×" .. #box.members)
     end
   end
   return boxes
@@ -145,7 +153,7 @@ end
 local function children_key(boxes)
   local key = {}
   for _, box in ipairs(boxes) do
-    key[#key + 1] = (box.label or box.name) .. tostring(box.link) .. tostring(box.pending) .. box.left .. ":" .. box.top .. ":" .. box.right .. ":" .. box.bottom
+    key[#key + 1] = (box.label or box.name) .. tostring(box.link) .. tostring(box.pending) .. box.left .. ":" .. box.top .. ":" .. box.right .. ":" .. box.bottom .. ":" .. #(box.parts or {})
   end
   return table.concat(key, "|")
 end
@@ -158,6 +166,36 @@ local function draw_children(lab_surface, player, boxes)
       left_top = { x = box.left, y = box.top }, right_bottom = { x = box.right, y = box.bottom },
       surface = lab_surface, players = { player },
     })
+    -- Thin dashed lines between the copies of a repeated design, where one ends and the next begins (each line once, across the whole box).
+    if box.parts and #box.parts > 1 then
+      local function between(from, to, low, high)
+        local seen, lines = {}, {}
+        for _, part in ipairs(box.parts) do
+          for _, value in ipairs({ part[from] + 0.3, part[to] - 0.3 }) do
+            local key = math.floor(value * 10 + 0.5)
+            if value > low + 0.05 and value < high - 0.05 and not seen[key] then
+              seen[key] = true
+              lines[#lines + 1] = value
+            end
+          end
+        end
+        return lines
+      end
+      local dash = { color = { r = 0.35, g = 0.8, b = 1, a = 0.55 }, width = 1, dash_length = 0.3, gap_length = 0.25,
+        surface = lab_surface, players = { player } }
+      local function line(from, to)
+        local spec = {}
+        for key, value in pairs(dash) do spec[key] = value end
+        spec.from, spec.to = from, to
+        objects[#objects + 1] = rendering.draw_line(spec)
+      end
+      for _, x in ipairs(between("left", "right", box.left + 0.3, box.right - 0.3)) do
+        line({ x = x, y = box.top + 0.3 }, { x = x, y = box.bottom - 0.3 })
+      end
+      for _, y in ipairs(between("top", "bottom", box.top + 0.3, box.bottom - 0.3)) do
+        line({ x = box.left + 0.3, y = y }, { x = box.right - 0.3, y = y })
+      end
+    end
     local title = box.label or box.name
     local shown = #title > 28 and (title:sub(1, 27) .. "…") or title
     local width = math.max(3, #shown * 0.19 + 1)

@@ -55,6 +55,14 @@ def main() -> int:
         shots.mark(game, "main-14-placements")
         game.call("gui_select_tab", 3)
         shots.mark(game, "main-15-production")
+        game.call("gui_click", "lb-toggle")
+        designs = {d["name"]: d for d in game.call("designs_overview")}
+        parent = designs["Design 1"]["id"]
+        game.call("lab_open_player", parent)
+        time.sleep(3)
+        link = game.call("links", parent)["links"][0]
+        game.call("gui_click", "lb-loop-set", {"link": link["id"], "direction": "east"})
+        shots.mark(game, "main-20-repeat")
         print(shots.pick_pictures())
     finally:
         rcon.close()

@@ -211,13 +211,13 @@ local function design_slot(parent, id, definition, size)
   local inventory = library.mirror_inventory(id)
   local slot
   if inventory then
-    slot = parent.add({ type = "inventory", name = "lb-slot-" .. id, slots_per_row = 1, tags = { definition = id },
+    slot = parent.add({ type = "inventory", name = "lb-peek-" .. id, slots_per_row = 1, tags = { definition = id },
       handle_cursor_transfer = true, handle_cursor_split = true, handle_open_item = true, handle_open_mod_item = true,
       handle_send_stack_to_trash = true, handle_send_stacks_to_trash = true })
     slot.inventory = inventory
     slot.style.horizontally_stretchable = false
   else
-    slot = parent.add({ type = "sprite-button", name = "lb-slot-" .. id, sprite = design_sprite(definition), style = "slot_button",
+    slot = parent.add({ type = "sprite-button", name = "lb-peek-" .. id, sprite = design_sprite(definition), style = "slot_button",
       tags = { definition = id }, tooltip = design_tooltip(id, definition) })
   end
   slot.style.width = size
@@ -225,12 +225,63 @@ local function design_slot(parent, id, definition, size)
   return slot
 end
 
+-- The big icon of a design, the size of a slot of the game's blueprint library: the picture the editor shows (the blueprint with its chosen icons on
+-- it) on a button. A click gets the blueprint, a right click edits the design.
+local function design_icon_button(parent, id, definition)
+  local inventory = library.mirror_inventory(id)
+  local holder = parent.add({ type = "flow", direction = "vertical" })
+  holder.style.vertical_spacing = 0
+  holder.style.width, holder.style.height = 80, 80
+  if inventory then
+    -- Four native slots of the blueprint side by side, with the big picture lying over them (and letting every hover and click through): wherever
+    -- the pointer is on the icon it is on a native slot, with the game's own blueprint tooltip, and a click or a right click reaches it.
+    local cells = holder.add({ type = "table", column_count = 2 })
+    cells.style.horizontal_spacing, cells.style.vertical_spacing = 0, 0
+    for index = 1, 4 do
+      local slot = cells.add({ type = "inventory", name = (index == 1 and "lb-slot-" or "lb-peek-") .. id .. (index == 1 and "" or ("-" .. index)),
+        slots_per_row = 1, tags = { definition = id },
+        handle_cursor_transfer = true, handle_cursor_split = true, handle_open_item = true, handle_open_mod_item = true,
+        handle_send_stack_to_trash = true, handle_send_stacks_to_trash = true })
+      slot.inventory = inventory
+      slot.style.width, slot.style.height = 40, 40
+      slot.style.horizontally_stretchable = false
+    end
+  else
+    local button = holder.add({ type = "sprite-button", name = "lb-slot-" .. id, sprite = design_sprite(definition), style = "slot_button",
+      tags = { definition = id }, tooltip = design_tooltip(id, definition) })
+    button.style.width, button.style.height = 80, 80
+  end
+  local picture = shared.add_design_icon(holder, definition, 68)
+  picture.style.top_margin = -74
+  picture.style.left_margin = 6
+  picture.ignored_by_interaction = true
+  for _, child in pairs(picture.children) do
+    child.ignored_by_interaction = true
+  end
+  return holder
+end
+
 -- A folder as a book: a click gets its designs as a blueprint book, a right click opens it.
 local function folder_slot(parent, child, size)
-  local button = parent.add({ type = "sprite-button", name = "lb-folder-go-" .. child.name, sprite = "item/blueprint-book", style = "slot_button",
-    tooltip = folder_tooltip(child.path, child.count), tags = { path = child.path } })
+  local big = size == nil or size >= 80
+  local button = parent.add({ type = "sprite-button", name = "lb-folder-go-" .. child.name, sprite = "item/blueprint-book",
+    style = big and "blueprint_record_slot_button" or "slot_button", tooltip = folder_tooltip(child.path, child.count), tags = { path = child.path } })
   button.style.width, button.style.height = size, size
   return button
+end
+
+-- A design (or folder) in the icon view: the slot with its title under it, as in the game's own blueprint library.
+local function icon_cell(grid, make_slot, title)
+  local cell = grid.add({ type = "flow", direction = "vertical" })
+  cell.style.vertical_spacing = 0
+  cell.style.width = 90
+  cell.style.horizontal_align = "center"
+  make_slot(cell)
+  local label = cell.add({ type = "label", caption = title, style = "label_under_widget" })
+  label.style.width = 90
+  label.style.horizontal_align = "center"
+  label.style.single_line = false
+  return cell
 end
 
 -- What the strip over the list says: how many designs (and folders) are in view, not in the whole library.
@@ -328,28 +379,30 @@ local function fill_designs(scroll, player)
           local line = card.add({ type = "flow", direction = "horizontal" })
           line.style.vertical_align = "center"
           line.style.horizontal_spacing = 8
-          folder_slot(line, child, 48)
-          line.add({ type = "label", caption = short(child.name, 40), style = "caption_label", tooltip = child.path })
-          muted(line.add({ type = "label", caption = counted(child.count, "lb.designs-one", "lb.designs-many") }))
+          folder_slot(line, child, 80)
+          local text = line.add({ type = "flow", direction = "vertical" })
+          text.style.vertical_spacing = 5
+          text.add({ type = "label", caption = short(child.name, 60), style = "bold_label", tooltip = child.path })
+          muted(text.add({ type = "label", caption = counted(child.count, "lb.designs-one", "lb.designs-many") }))
         end
       end
     end
   end
   if view.mode == "grid" then
     -- The icons only, as in the game's blueprint library: folders first, then the designs, in rows that fill the width.
-    local grid = scroll.add({ type = "table", column_count = 17 })
-    grid.style.horizontal_spacing = 0
-    grid.style.vertical_spacing = 0
+    local grid = scroll.add({ type = "table", column_count = 8 })
+    grid.style.horizontal_spacing = 5
+    grid.style.vertical_spacing = 5
     if not searching then
       for _, child in ipairs(folders.children(folder, definitions)) do
         if view.renaming ~= child.path then
-          folder_slot(grid, child, 40)
+          icon_cell(grid, function(cell) folder_slot(cell, child, 80) end, short(child.name, 40))
         end
       end
     end
     for _, entry in ipairs(list) do
       if searching or folders.of(entry.definition) == folder then
-        design_slot(grid, entry.id, entry.definition, 40)
+        icon_cell(grid, function(cell) design_icon_button(cell, entry.id, entry.definition) end, short(entry.definition.name, 40))
       end
     end
     return
@@ -365,7 +418,10 @@ local function fill_designs(scroll, player)
     -- Icon, name and counts on one line, the actions at its right end.
     top.style.vertical_align = "center"
     top.style.horizontal_spacing = 8
-    design_slot(top, id, definition, 48)
+    design_icon_button(top, id, definition)
+    local text = top.add({ type = "flow", direction = "vertical" })
+    text.style.vertical_spacing = 5
+    text.style.horizontally_stretchable = true
     local times = placed_count(id)
     local parts = 0
     for _ in pairs(definition.elements or {}) do
@@ -380,7 +436,7 @@ local function fill_designs(scroll, player)
       facts[#facts + 1] = "   ↳ " .. short(container.name, 18)
     end
     facts[#facts + 1] = "[/color]"
-    local name_label = top.add({ type = "label", caption = { "", short(definition.name, 44), facts }, style = "caption_label",
+    local name_label = text.add({ type = "label", caption = { "", short(definition.name, 60), facts }, style = "bold_label",
       tooltip = design_tooltip(id, definition) })
     name_label.style.horizontally_stretchable = true
     if times > 0 then
@@ -396,7 +452,7 @@ local function fill_designs(scroll, player)
       amount.style.font_color = shared.TONE.warn
     end
     if definition.description and definition.description ~= "" then
-      local note = muted(card.add({ type = "label", caption = short(definition.description, 160), tooltip = definition.description }))
+      local note = text.add({ type = "label", caption = short(definition.description, 220), tooltip = definition.description })
       note.style.single_line = false
       note.style.maximal_width = 560
     end
@@ -412,8 +468,10 @@ local function fill_designs(scroll, player)
     local rows, loops = {}, {}
     for _, item in ipairs(links) do
       local loop = item.link.loop
-      if loop and loops[loop.id] then
-        local row = loops[loop.id]
+      -- (the rows of a grid of copies are one entry: the design once, with how many copies in all)
+      local loop_key = loop and (loop.grid and ("g" .. loop.grid.id) or loop.id)
+      if loop and loops[loop_key] then
+        local row = loops[loop_key]
         row.members[#row.members + 1] = item.id
         if loop.index < row.first_index then
           row.id, row.link, row.first_index = item.id, item.link, loop.index
@@ -422,7 +480,7 @@ local function fill_designs(scroll, player)
         local row = { id = item.id, link = item.link, members = { item.id }, first_index = loop and loop.index or 0, looped = loop ~= nil }
         rows[#rows + 1] = row
         if loop then
-          loops[loop.id] = row
+          loops[loop_key] = row
         end
       end
     end
@@ -435,7 +493,9 @@ local function fill_designs(scroll, player)
       design_slot(row, item.link.definition, child, 40)
       local caption = short(child and child.name or item.link.definition)
       if item.looped and #item.members > 1 then
-        caption = { "", caption, "   [color=0.62,0.62,0.62]×" .. #item.members .. "[/color]" }
+        local grid = item.link.loop and item.link.loop.grid
+        local times = grid and grid.rows > 1 and ((item.link.loop.count or 1) .. "×" .. grid.rows) or ("×" .. #item.members)
+        caption = { "", caption, "   [color=0.62,0.62,0.62]" .. times .. "[/color]" }
       end
       row.add({ type = "label", caption = caption, tooltip = design_tooltip(item.link.definition, child) })
     end

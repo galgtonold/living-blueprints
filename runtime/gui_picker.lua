@@ -131,7 +131,8 @@ local PICKER_GROUPS_PER_ROW = 6
 -- Ten slots of 40 with the same room on both sides; the scroll bar takes 12 more only when there are more rows than fit. The tabs above are six to a
 -- row and share exactly the width of what is below them.
 local PICKER_SCROLL_BAR = 12
-local PICKER_BODY_WIDTH = 411
+local PICKER_BODY_WIDTH = 400 -- (ten slots of 40: the width of the flow the slots lie in, fixed, as in the game's own chooser)
+local PICKER_TABS_EXTRA = 16 -- (what the pane around the flow adds)
 local SETUPS_GROUP = "lb-setups"
 
 local function picker_slot(parent, name)
@@ -203,7 +204,7 @@ local function fill_picker(player, frame)
     end
   end
   local needs_bar = total_rows > (state.visible_rows or 8)
-  local total_width = PICKER_BODY_WIDTH + 10 + (needs_bar and PICKER_SCROLL_BAR or 0)
+  local total_width = PICKER_BODY_WIDTH + PICKER_TABS_EXTRA + (needs_bar and PICKER_SCROLL_BAR or 0)
   local tab_width = total_width / PICKER_GROUPS_PER_ROW
   bar.style.width = total_width
   for _, group in ipairs(all) do
@@ -221,10 +222,20 @@ local function fill_picker(player, frame)
     end
     button.enabled = counts[group.name] > 0
   end
+  -- The rest of the last row of tabs is filled with empty tabs, so that it has the background the game's own chooser gives it.
+  local missing = (PICKER_GROUPS_PER_ROW - #all % PICKER_GROUPS_PER_ROW) % PICKER_GROUPS_PER_ROW
+  for index = 1, missing do
+    local empty = bar.add({ type = "sprite-button", name = "lb-picker-empty-" .. index, style = "filter_group_button_tab_slightly_larger" })
+    empty.style.width = tab_width
+    empty.style.padding = 4
+    empty.enabled = false
+    empty.ignored_by_interaction = true
+  end
   local rows = 0
   -- (the slot tables lie one under the other with no gap, so the height of what is shown is its rows of 40, exactly)
   local content = body.add({ type = "flow", direction = "vertical" })
   content.style.vertical_spacing = 0
+  content.style.width = PICKER_BODY_WIDTH
   for _, group in ipairs(all) do
     if group.name == chosen then
       for _, items in ipairs(matching_subgroups(group, needle)) do
@@ -239,10 +250,6 @@ local function fill_picker(player, frame)
   -- The scroll bar takes room only when the rows do not fit: ten slots wide, no gap.
   local visible = state.visible_rows or 8
   body.vertical_scroll_policy = needs_bar and "always" or "never"
-  body.style.width = PICKER_BODY_WIDTH
-  body.style.padding = 0
-  body.style.left_padding = 2
-  body.style.right_padding = 2
   -- What the window shows now: with no search and the first group it is as a fresh window shows it.
   state.pristine = (state.text or "") == "" and state.group == nil
   state.parts = #parts.subgroups[1].items

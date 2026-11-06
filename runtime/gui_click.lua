@@ -618,10 +618,19 @@ local function on_repeat_apply(player, element, tags, name)
   local frame = player.gui.screen[REPEAT]
   local count = tonumber(text_in(frame, "lb-repeat-count")) or 1
   local gap = tonumber(text_in(frame, "lb-repeat-gap")) or 0
+  local rows = math.max(1, tonumber(text_in(frame, "lb-repeat-rows")) or 1)
+  local row_gap = tonumber(text_in(frame, "lb-repeat-row-gap")) or 0
+  local function way(switch_name)
+    local switch = find_named(frame, switch_name)[1]
+    local options = switch and switch.tags.options
+    return options and options[switch.switch_state == "right" and 2 or 1] or nil
+  end
+  local direction = way("lb-repeat-dir") or tags.direction
+  local row_direction = way("lb-repeat-rows-dir")
   destroy(player, REPEAT)
-  local made = lab.set_loop(player, { link = tags.link, pending = tags.pending }, tags.direction, count, gap)
-  if made < math.max(1, count) then
-    say(player, "msg-repeat-some", made, count)
+  local made = lab.set_loop(player, { link = tags.link, pending = tags.pending }, direction, count, gap, rows, row_gap, row_direction)
+  if made < math.max(1, count) * rows then
+    say(player, "msg-repeat-some", made, count * rows)
   else
     say(player, "msg-repeat-done", made)
   end
@@ -665,6 +674,7 @@ local function on_row(player, element, tags, name)
 end
 HANDLERS["lb-row"] = on_row
 PREFIX_HANDLERS[#PREFIX_HANDLERS + 1] = { "lb-slot-", on_row }
+PREFIX_HANDLERS[#PREFIX_HANDLERS + 1] = { "lb-peek-", on_row }
 
 local function on_give(player, element, tags, name)
   commands.dispatch("lb-give", player, tags.definition)
@@ -1101,7 +1111,7 @@ function gui.confirmed(player, element)
       end
     end
     button = list and first_slot(list)
-  elseif element.name == "lb-repeat-count" or element.name == "lb-repeat-gap" then
+  elseif element.name == "lb-repeat-count" or element.name == "lb-repeat-gap" or element.name == "lb-repeat-rows" or element.name == "lb-repeat-row-gap" then
     button = player.gui.screen["lb-repeat"] and find_named(player.gui.screen["lb-repeat"], "lb-repeat-apply")[1]
   end
   if button then

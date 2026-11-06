@@ -6,6 +6,7 @@ local DIRECTIONS = {
   east = { x = 1, y = 0 }, south = { x = 0, y = 1 }, west = { x = -1, y = 0 }, north = { x = 0, y = -1 },
 }
 lab.REPEAT_DIRECTIONS = { "east", "south", "west", "north" }
+local ROW_DIRECTION = { east = "south", south = "west", west = "north", north = "east" }
 
 -- The link a reference names: a saved child of the open design ({ link = id }) or one waiting to be saved
 -- ({ pending = id }). Returns it with the part of the design it is in.
@@ -45,6 +46,33 @@ local function loop_members(open, loop_id)
   end)
   return members
 end
+-- The links of a grid of copies (rows of a loop, one under the other): all the rows, in order.
+local function grid_members(open, grid_id)
+  local members = {}
+  local definition = library.read(open.definition)
+  for link_id, link in pairs(definition and definition.children or {}) do
+    if link.loop and link.loop.grid and link.loop.grid.id == grid_id and not (open.removed and open.removed[link_id]) then
+      members[#members + 1] = { ref = { link = link_id }, link = link }
+    end
+  end
+  for _, link in ipairs(open.links or {}) do
+    if link.loop and link.loop.grid and link.loop.grid.id == grid_id then
+      members[#members + 1] = { ref = { pending = link.id }, link = link }
+    end
+  end
+  table.sort(members, function(a, b)
+    if a.link.loop.grid.row ~= b.link.loop.grid.row then
+      return a.link.loop.grid.row < b.link.loop.grid.row
+    end
+    return a.link.loop.index < b.link.loop.index
+  end)
+  return members
+end
+
+lab.grid_members_of = function(player, grid_id)
+  local open = state_root().open[player.index]
+  return open and grid_members(open, grid_id) or {}
+end
 lab.loop_members_of = function(player, loop_id)
   local open = state_root().open[player.index]
   return open and loop_members(open, loop_id) or {}
@@ -60,7 +88,7 @@ end
 -- Makes a child design a loop: `count` copies of it in a row, each one further along `direction`, with `gap`
 -- tiles between them. The link the reference names is the first copy; the loop it was already part of is laid
 -- again. The editing area grows with the row. Returns the number of copies, or 0 when nothing could be done.
-function lab.set_loop(player, ref, direction, count, gap)
+function lab.set_loop(player, ref, direction, count, gap, rows, row_gap, row_direction)
   local open = state_root().open[player.index]
   local step_direction = DIRECTIONS[direction]
   local base = open and step_direction and find_link(open, ref)
@@ -73,10 +101,16 @@ function lab.set_loop(player, ref, direction, count, gap)
     return 0
   end
   local loop_id = base.loop and base.loop.id
+  local old_grid = base.loop and base.loop.grid and base.loop.grid.id
+  -- (a grid is laid again whole: every row of it goes, and is made again from the first copy of the first row)
+  local old_members = old_grid and grid_members(open, old_grid) or (loop_id and loop_members(open, loop_id)) or nil
+  if old_grid and old_members[1] then
+    loop_id = old_members[1].link.loop.id
+  end
   local first = base
   if loop_id then
     -- The first copy of the loop is the one the row starts from, whichever copy was named.
-    first = loop_members(open, loop_id)[1].link
+    first = (old_members or loop_members(open, loop_id))[1].link
   end
   local start = { x = first.position.x, y = first.position.y }
   -- A loop laid again keeps what the parameters say about it: its count, its conditions and what its copies take from them
@@ -92,14 +126,14 @@ function lab.set_loop(player, ref, direction, count, gap)
     return result
   end
   local carry
-  local carried = lab.link_fields(player, loop_id and loop_members(open, loop_id)[1].ref or ref)
+  local carried = lab.link_fields(player, old_members and old_members[1].ref or ref)
   if carried then
     carry = { params = deep(carried.data.params), when = deep(carried.data.when), design_param = carried.data.design_param,
       count_param = carried.ref.pending and carried.loop and carried.loop.count_param or carried.data.count_param }
   end
   local loop_count_param = carry and carry.count_param
   -- The existing copies go; the row is laid again from the first one's place.
-  local members = loop_id and loop_members(open, loop_id) or { { ref = ref, link = base } }
+  local members = old_members or { { ref = ref, link = base } }
   for _, member in ipairs(members) do
     if member.ref.pending then
       lab.remove_pending_link(player, member.ref.pending)
@@ -112,6 +146,7 @@ function lab.set_loop(player, ref, direction, count, gap)
     loop_id = "loop" .. storage.lb.loop_counter
   end
   count = math.max(1, math.min(count, 500))
+  rows = math.max(1, math.min(rows or 1, 100))
   -- The copies are spaced by the extent of the design along the direction, turned like the first copy.
   local corners = {
     expand.rotate_position({ x = left, y = top }, rotation), expand.rotate_position({ x = right, y = bottom }, rotation),
@@ -119,39 +154,70 @@ function lab.set_loop(player, ref, direction, count, gap)
   local min_x, max_x = math.min(corners[1].x, corners[2].x), math.max(corners[1].x, corners[2].x)
   local min_y, max_y = math.min(corners[1].y, corners[2].y), math.max(corners[1].y, corners[2].y)
   local pitch = math.ceil(step_direction.x ~= 0 and (max_x - min_x) or (max_y - min_y)) + math.max(0, gap or 0)
-  local added = 0
-  for copy = 0, count - 1 do
-    local position = { x = start.x + step_direction.x * pitch * copy, y = start.y + step_direction.y * pitch * copy }
-    -- The editing area grows to the right and down as far as the copies need; to the left and up it reaches as far
-    -- as the band around the area (see inside_outline).
-    local reach = math.max(position.x + max_x, position.y + max_y)
-    local lab_surface = game.surfaces[SURFACE_NAME]
-    if reach + 40 > size_at(open.origin) then
-      grow_area(lab_surface, open.origin, reach + 40)
+  -- The rows follow one another a quarter turn on from the direction of the copies (east: rows go south).
+  -- (the one chosen, when it is across the direction of the copies; else the quarter turn on)
+  local across = (direction == "east" or direction == "west") and { south = true, north = true } or { east = true, west = true }
+  row_direction = (row_direction and across[row_direction]) and row_direction or ROW_DIRECTION[direction]
+  local row_vector = DIRECTIONS[row_direction]
+  local row_pitch = math.ceil(row_vector.x ~= 0 and (max_x - min_x) or (max_y - min_y)) + math.max(0, row_gap or 0)
+  local grid_id
+  if rows > 1 then
+    grid_id = old_grid
+    if not grid_id then
+      storage.lb.loop_counter = (storage.lb.loop_counter or 0) + 1
+      grid_id = "grid" .. storage.lb.loop_counter
     end
-    if not inside_outline({ x = position.x + min_x, y = position.y + min_y }, size_at(open.origin))
-        or not inside_outline({ x = position.x + max_x, y = position.y + max_y }, size_at(open.origin)) then
-      break
+  end
+  local added, added_in_row, row_loops = 0, {}, {}
+  local lab_surface = game.surfaces[SURFACE_NAME]
+  for row = 0, rows - 1 do
+    local this_loop = loop_id
+    if row > 0 then
+      storage.lb.loop_counter = (storage.lb.loop_counter or 0) + 1
+      this_loop = "loop" .. storage.lb.loop_counter
     end
-    if lab.add_pending_link(player, child_id, position.x, position.y, rotation) then
-      local link = open.links[#open.links]
-      if carry then
-        link.params, link.when, link.design_param = deep(carry.params), deep(carry.when), carry.design_param
+    row_loops[row] = this_loop
+    added_in_row[row] = 0
+    local row_start = { x = start.x + row_vector.x * row_pitch * row, y = start.y + row_vector.y * row_pitch * row }
+    for copy = 0, count - 1 do
+      local position = { x = row_start.x + step_direction.x * pitch * copy, y = row_start.y + step_direction.y * pitch * copy }
+      -- The editing area grows to the right and down as far as the copies need; to the left and up it reaches as far
+      -- as the band around the area (see inside_outline).
+      local reach = math.max(position.x + max_x, position.y + max_y)
+      if reach + 40 > size_at(open.origin) then
+        grow_area(lab_surface, open.origin, reach + 40)
       end
-      link.loop = { id = loop_id, index = copy, count = count, direction = direction, gap = gap or 0,
-        step = { x = step_direction.x * pitch, y = step_direction.y * pitch }, count_param = loop_count_param }
-      lab.draw_child_plan(player, child_id, { x = open.origin.x + position.x, y = open.origin.y + position.y }, rotation,
-        "p:" .. link.id)
-      added = added + 1
+      if not inside_outline({ x = position.x + min_x, y = position.y + min_y }, size_at(open.origin))
+          or not inside_outline({ x = position.x + max_x, y = position.y + max_y }, size_at(open.origin)) then
+        break
+      end
+      if lab.add_pending_link(player, child_id, position.x, position.y, rotation) then
+        local link = open.links[#open.links]
+        if carry then
+          link.params, link.when, link.design_param = deep(carry.params), deep(carry.when), carry.design_param
+        end
+        link.loop = { id = this_loop, index = copy, count = count, direction = direction, gap = gap or 0,
+          step = { x = step_direction.x * pitch, y = step_direction.y * pitch }, count_param = loop_count_param }
+        if grid_id then
+          link.loop.grid = { id = grid_id, rows = rows, row = row, gap = row_gap or 0, direction = row_direction,
+            step = { x = row_vector.x * row_pitch, y = row_vector.y * row_pitch } }
+        end
+        lab.draw_child_plan(player, child_id, { x = open.origin.x + position.x, y = open.origin.y + position.y }, rotation,
+          "p:" .. link.id)
+        added = added + 1
+        added_in_row[row] = added_in_row[row] + 1
+      end
     end
   end
   -- A row that stopped short is one the loop's count does not describe: it says what was laid.
   -- A single copy is no loop: it is an ordinary sub-design again, with no "×1" anywhere.
-  for _, member in ipairs(loop_members(open, loop_id)) do
-    if added <= 1 and not loop_count_param then
-      member.link.loop = nil
-    else
-      member.link.loop.count = added
+  for row = 0, rows - 1 do
+    for _, member in ipairs(loop_members(open, row_loops[row])) do
+      if added <= 1 and rows == 1 and not loop_count_param then
+        member.link.loop = nil
+      else
+        member.link.loop.count = added_in_row[row]
+      end
     end
   end
   open.dirty = true
