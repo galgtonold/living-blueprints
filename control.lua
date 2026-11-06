@@ -198,6 +198,8 @@ end)
 -- The pointer on a design icon of the list: the whole icon is shown as hovered, not only the one of its four slots the pointer is on.
 local function highlight_icon(event, on)
   local element = event.element
+  storage.lb.hover_seen = (storage.lb.hover_seen or 0) + 1
+  storage.lb.hover_last = (element and element.valid and element.name or "?") .. (on and " in" or " out")
   if element and element.valid and element.tags and element.tags.definition and element.parent and element.parent.parent
       and element.parent.parent.valid then
     local backing = element.parent.parent["lb-hl-" .. element.tags.definition]
@@ -566,7 +568,7 @@ end)
 local CLOSABLE = { ["lb-frame"] = true, ["lb-capture"] = true, ["lb-panel"] = true,
   ["lb-confirm"] = true, ["lb-merge"] = true, ["lb-merge-part"] = true, ["lb-supply-window"] = true, ["lb-pipe-window"] = true,
   ["lb-picker"] = true, ["lb-repeat"] = true, ["lb-exchange-window"] = true, ["lb-tree-window"] = true,
-  ["lb-params"] = true, ["lb-pp"] = true, ["lb-research"] = true }
+  ["lb-folder-edit"] = true, ["lb-params"] = true, ["lb-pp"] = true, ["lb-research"] = true }
 -- Which game control was pressed this tick. Opening the blueprint library (B) or the inventory (E) closes
 -- the editing panel as far as the game is concerned, exactly as Escape does; the key tells them apart.
 for key, control in pairs({ library = "toggle-blueprint-library", inventory = "open-character-gui", escape = "toggle-menu" }) do
@@ -805,7 +807,14 @@ script.on_event(defines.events.on_gui_selection_state_changed, function(event)
 end)
 
 script.on_event(defines.events.on_gui_selected_tab_changed, function(event)
-  if event.element and event.element.valid and event.element.name == "lb-tabs" then
+  if event.element and event.element.valid and event.element.name == "lb-picker-groups" then
+    -- (a group tab of the item picker)
+    local player = game.get_player(event.player_index)
+    local entry = event.element.tabs[event.element.selected_tab_index]
+    if player and entry then
+      gui.picker_group(player, entry.tab.tags.group)
+    end
+  elseif event.element and event.element.valid and event.element.name == "lb-tabs" then
     storage.lb.tabs = storage.lb.tabs or {}
     storage.lb.tabs[event.player_index] = event.element.selected_tab_index
   end

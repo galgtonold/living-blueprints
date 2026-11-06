@@ -17,7 +17,7 @@ end
 
 -- The blueprint's icon as the game draws it: the blueprint itself, with the chosen icons small on top of it (one in
 -- the middle, two side by side, three or four in a grid).
-function gui.fill_icon_preview(frame, icons, size)
+function gui.fill_icon_preview(frame, icons, size, picture, cell_scale)
   frame.clear()
   local SIZE = size or 56
   local scale = SIZE / 56
@@ -27,19 +27,24 @@ function gui.fill_icon_preview(frame, icons, size)
   end
   local stack = frame.add({ type = "flow", name = "lb-meta-icon-stack", direction = "vertical" })
   stack.style.vertical_spacing = 0
-  local background = stack.add({ type = "sprite", name = "background", sprite = ICON })
-  background.style.size = SIZE
-  background.style.stretch_image_to_widget_size = true
+  -- (picture "none": only the icons, for lying over a picture that is there already)
+  if picture ~= "none" then
+    local background = stack.add({ type = "sprite", name = "background", sprite = picture or ICON })
+    background.style.size = SIZE
+    background.style.stretch_image_to_widget_size = true
+  else
+    stack.style.height = 0
+  end
   -- The icons lie over the picture: a box of the same size pulled up over it.
   local box = stack.add({ type = "flow", name = "lb-meta-icon-box", direction = "vertical" })
   -- Wide gaps between the icons and none at the edge, as the game's own blueprint icon lays them out.
   box.style.vertical_spacing = math.floor(4 * scale)
   box.style.width, box.style.height = SIZE, SIZE
-  box.style.top_margin = -SIZE
+  box.style.top_margin = picture == "none" and 0 or -SIZE
   box.style.vertical_align = "center"
   -- Rows of icons: [1], [1 2], [1 2 / 3], [1 2 / 3 4].
   local rows = #list <= 1 and { { 1 } } or #list == 2 and { { 1, 2 } } or #list == 3 and { { 1, 2 }, { 3 } } or { { 1, 2 }, { 3, 4 } }
-  local cell = math.floor((#list <= 1 and 32 or 20) * scale)
+  local cell = math.floor((#list <= 1 and 32 or 20) * scale * (cell_scale or 1))
   for row_index, row in ipairs(rows) do
     if list[row[1]] then
       local line = box.add({ type = "flow", name = "row" .. row_index, direction = "horizontal" })
@@ -137,10 +142,15 @@ function gui.build_banner(player)
       local push = name_row.add({ type = "empty-widget", name = "lb-actions-filler" })
       push.style.horizontally_stretchable = true
       -- Parameters: what a placement of the design can choose; they are made and bound in their own window.
-      tool_button(name_row, "lb-params-open", "item/parameter-0", { "", { "lb.pm-edit-tip" }, "\n", gui.params_summary(player) })
+      -- (green, as the game's own confirming tool buttons are)
+      name_row.add({ type = "sprite-button", name = "lb-params-open", sprite = "item/parameter-0", style = "tool_button_green",
+        tooltip = { "", { "lb.pm-edit-tip" }, "\n", gui.params_summary(player) } })
       tool_button(name_row, "lb-tree", "item/blueprint-book", { "lb.tree-tip" }, { definition = open_id })
       tool_button(name_row, "lb-duplicate", "utility/copy", { "lb.duplicate" }, { definition = open_id })
       tool_button(name_row, "lb-export", "utility/export", { "lb.export-one" }, { definition = open_id })
+      -- Taking the design out of the library: the red trash can, as the game has it for a blueprint.
+      name_row.add({ type = "sprite-button", name = "lb-delete-editing", sprite = "utility/trash", style = "tool_button_red",
+        tooltip = { "lb.delete-design-tip" } })
     end
   end
 
@@ -293,11 +303,10 @@ function gui.build_banner(player)
       local line = contains.add({ type = "flow", direction = "horizontal" })
       line.style.vertical_align = "center"
       line.style.horizontal_spacing = 8
-      shared.add_design_icon(line, child, 28)
+      -- (a design here is what it is in the list: hovering shows its blueprint, a click gets it, a right click edits it)
+      shared.design_slot(line, definition_id, child, 40)
       line.add({ type = "label", caption = short(child and child.name or "?", 24), tooltip = child and child.name })
       muted(line.add({ type = "label", caption = { "", "×", counts[definition_id] } }))
-      shared.filler(line)
-      tool_button(line, "lb-child-edit", "utility/rename_icon", { "lb.edit-design" }, { definition = definition_id })
     end
   end
 
@@ -319,12 +328,6 @@ function gui.build_banner(player)
   storage.lb.rates_key = storage.lb.rates_key or {}
   storage.lb.rates_key[player.index] = nil
   gui.update_rates(player)
-
-  -- Taking the design out of the library: here, where it is open, rather than as a button on every row of the list.
-  local delete_section = section(scroll)
-  local delete_button = delete_section.add({ type = "button", name = "lb-delete-editing", caption = { "lb.delete-design" },
-    tooltip = { "lb.delete-design-tip" }, style = "red_button" })
-  delete_button.style.horizontally_stretchable = false
 
   dialog_footer(banner, { name = "lb-discard", caption = { "lb.discard-edits" } },
     { name = "lb-commit", caption = { "lb.save-changes" } }, true)

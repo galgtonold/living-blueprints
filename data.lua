@@ -335,4 +335,15 @@ if styles then
     type = "button_style", parent = "filter_group_button_tab_slightly_larger", size = { 71, 72 },
     left_padding = 3, right_padding = 4, top_padding = 4, bottom_padding = 4,
   }
+  -- The group tabs of the picker show the group's picture as rich text, which is as large as the font is: a large font makes it fill the tab.
+  data:extend({ { type = "font", name = "lb-group-font", from = "default-bold", size = 46 } })
+  styles["lb_group_tab"] = { type = "tab_style", parent = "filter_group_tab", font = "lb-group-font" }
+  -- A frame with no border and no background of its own (the list lies straight on the window's content).
+  styles["lb_plain_frame"] = { type = "frame_style", padding = 0, graphical_set = {} }
+  -- The backing of a design icon: dark like a slot, and the slot's yellow hover look while it is "toggled" (set while the pointer is on the icon).
+  local yellow = { base = { border = 4, position = { 80, 424 }, size = 80 } }
+  styles["lb_icon_backing"] = {
+    type = "button_style", parent = "blueprint_record_slot_button",
+    selected_graphical_set = yellow, selected_hovered_graphical_set = yellow, selected_clicked_graphical_set = yellow,
+  }
 end

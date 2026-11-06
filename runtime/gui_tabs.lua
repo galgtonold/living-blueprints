@@ -19,7 +19,7 @@ end
 -- A list inside a shallow frame under a toolbar strip, as the native lists of a window are built.
 local function list_frame(content, toolbar_builder)
   -- The list sits in a frame of the lighter shade the game's own lists have, not the near black of a deep frame.
-  local shallow = content.add({ type = "frame", style = "inside_shallow_frame", direction = "vertical" })
+  local shallow = content.add({ type = "frame", style = "lb_plain_frame", direction = "vertical" })
   shallow.style.horizontally_stretchable = true
   shallow.style.padding = 0
   if toolbar_builder then
@@ -186,6 +186,17 @@ end
 -- The tooltip of a folder: how many designs, and the first few of them.
 local function folder_tooltip(path, count)
   local lines = { "", "[font=default-bold]", plain_text(path), "[/font]", "\n", counted(count, "lb.designs-one", "lb.designs-many") }
+  local meta = folders.meta(path)
+  if #meta.icons > 0 then
+    local rich = {}
+    for _, icon in ipairs(meta.icons) do
+      rich[#rich + 1] = "[" .. (icon.type == "virtual" and "virtual-signal" or icon.type or "item") .. "=" .. icon.name .. "]"
+    end
+    lines[#lines + 1] = "\n" .. table.concat(rich)
+  end
+  if (meta.description or "") ~= "" then
+    lines[#lines + 1] = "\n" .. plain_text(meta.description)
+  end
   local names = {}
   for _, definition in pairs(library.peek_all()) do
     if folders.of(definition) == path then
@@ -253,13 +264,13 @@ local function design_icon_button(parent, id, definition)
   end
   -- (an opaque backing over the slots, a little larger than they are so that nothing of them shows at its edges; it is pressed in while the pointer is on
   -- the icon, which shows the whole icon as hovered: see control.lua)
-  local backing = holder.add({ type = "button", name = "lb-hl-" .. id, style = "blueprint_record_slot_button", ignored_by_interaction = true })
+  local backing = holder.add({ type = "button", name = "lb-hl-" .. id, style = "lb_icon_backing", ignored_by_interaction = true })
   backing.style.width, backing.style.height = 84, 84
   backing.style.left_margin = -2
   backing.style.top_margin = -82
-  local picture = shared.add_design_icon(holder, definition, 62)
-  picture.style.top_margin = -73
-  picture.style.left_margin = 9
+  local picture = shared.add_design_icon(holder, definition, 58)
+  picture.style.top_margin = -71
+  picture.style.left_margin = 11
   picture.ignored_by_interaction = true
   for _, child in pairs(picture.children) do
     child.ignored_by_interaction = true
@@ -267,12 +278,36 @@ local function design_icon_button(parent, id, definition)
   return holder
 end
 
+shared.design_slot = design_slot
+
 -- A folder as a book: a click gets its designs as a blueprint book, a right click opens it.
 local function folder_slot(parent, child, size)
   local big = size == nil or size >= 80
   local button = parent.add({ type = "sprite-button", name = "lb-folder-go-" .. child.name, sprite = "item/blueprint-book",
     style = big and "blueprint_record_slot_button" or "slot_button", tooltip = folder_tooltip(child.path, child.count), tags = { path = child.path } })
   button.style.width, button.style.height = size, size
+  -- The icons chosen for the folder lie over its book, small, and let every hover and click through to the button.
+  local icons = folders.meta(child.path).icons
+  if big and #icons > 0 then
+    local overlay = parent.add({ type = "flow", direction = "vertical" })
+    overlay.style.width, overlay.style.height = size, size
+    overlay.style.horizontal_align = "center"
+    overlay.style.vertical_align = "center"
+    if parent.direction == "horizontal" then
+      overlay.style.left_margin = -size
+    else
+      overlay.style.top_margin = -size
+    end
+    overlay.style.bottom_padding = 8 -- (a few pixels up, to where the book's front is)
+    gui.fill_icon_preview(overlay, icons, 50, "none", 1)
+    local function ignore(element)
+      element.ignored_by_interaction = true
+      for _, sub in pairs(element.children) do
+        ignore(sub)
+      end
+    end
+    ignore(overlay)
+  end
   return button
 end
 
@@ -309,24 +344,6 @@ local function view_caption(player)
     return counted(here, "lb.designs-one", "lb.designs-many")
   end
   return { "", counted(subfolders, "lb.folders-one", "lb.folders-many"), "  ·  ", counted(here, "lb.designs-one", "lb.designs-many") }
-end
-
--- A row to type a folder name in (a new folder, or the new name of one): Enter or the button applies it.
-local function folder_name_row(scroll, field_name, text, apply_name, cancel_name, apply_caption, tags)
-  local card = list_row(scroll)
-  local line = card.add({ type = "flow", direction = "horizontal" })
-  line.style.vertical_align = "center"
-  line.style.horizontal_spacing = 8
-  local book = line.add({ type = "sprite", sprite = "item/blueprint-book" })
-  book.style.size = 24
-  book.style.stretch_image_to_widget_size = true
-  local field = line.add({ type = "textfield", name = field_name, text = text or "", tags = tags })
-  field.style.horizontally_stretchable = true
-  field.style.maximal_width = 380
-  line.add({ type = "button", name = apply_name, caption = apply_caption, style = "confirm_button", tags = tags })
-  tool_button(line, cancel_name, "utility/close", { "lb.folder-cancel" }, tags)
-  field.focus()
-  field.select_all()
 end
 
 -- The rows of the list: the folder being looked at, its sub folders and its designs. Filled again in place while a
@@ -371,15 +388,8 @@ local function fill_designs(scroll, player)
       tool_button(trail, "lb-folder-rename", "utility/rename_icon", { "lb.folder-rename" }, { path = folder })
       tool_button(trail, "lb-folder-delete", "utility/trash", { "lb.folder-delete" }, { path = folder })
     end
-    if view.new_folder then
-      folder_name_row(scroll, "lb-folder-new-name", "", "lb-folder-new-apply", "lb-folder-new-cancel", { "lb.folder-create" }, { parent = folder })
-    end
     for _, child in ipairs(folders.children(folder, definitions)) do
-      if view.renaming == child.path then
-        -- (the whole path is shown: changing the part before the last slash moves the folder)
-        folder_name_row(scroll, "lb-folder-rename-name", child.path, "lb-folder-rename-apply", "lb-folder-rename-cancel", { "lb.folder-rename-apply" },
-          { path = child.path })
-      else
+      do
         if view.mode ~= "grid" then
           local card = list_row(scroll)
           local line = card.add({ type = "flow", direction = "horizontal" })
@@ -401,9 +411,7 @@ local function fill_designs(scroll, player)
     grid.style.vertical_spacing = 5
     if not searching then
       for _, child in ipairs(folders.children(folder, definitions)) do
-        if view.renaming ~= child.path then
-          icon_cell(grid, function(cell) folder_slot(cell, child, 80) end, short(child.name, 40))
-        end
+        icon_cell(grid, function(cell) folder_slot(cell, child, 80) end, short(child.name, 40))
       end
     end
     for _, entry in ipairs(list) do

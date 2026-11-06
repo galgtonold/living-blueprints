@@ -4,6 +4,7 @@ local sync, wire, exchange, gui, counted, flash = shared.sync, shared.wire, shar
 local delete_blocker, name_taken, PICKER, MERGE, TOGGLE, FRAME = shared.delete_blocker, shared.name_taken, shared.PICKER, shared.MERGE, shared.TOGGLE, shared.FRAME
 local BANNER, CAPTURE, PANEL, CONFIRM, RETURN = shared.BANNER, shared.CAPTURE, shared.PANEL, shared.CONFIRM, shared.RETURN
 local entity_caption, say, destroy, find_named, plain, ask = shared.entity_caption, shared.say, shared.destroy, shared.find_named, shared.plain, shared.ask
+local FOLDER_EDIT = shared.FOLDER_EDIT
 local EXCHANGE, REPEAT, ghost_in_hand, look_at, text_in = shared.EXCHANGE, shared.REPEAT, shared.ghost_in_hand, shared.look_at, shared.text_in
 local resume_parent, commit_edit, commit_edit_waiting, edit_child, resolve_all, say_resolved, stop_tracking = shared.resume_parent, shared.commit_edit, shared.commit_edit_waiting, shared.edit_child, shared.resolve_all, shared.say_resolved, shared.stop_tracking
 local open_for_editing, next_design_name = shared.open_for_editing, shared.next_design_name
@@ -375,78 +376,74 @@ HANDLERS["lb-view-list"] = on_view_mode
 
 local function on_new_folder(player, element, tags, name)
   local view = design_view(player)
-  view.new_folder, view.renaming = true, nil
-  if (view.text or "") ~= "" then
-    -- (a search shows no folders: it ends, so that the new folder can be seen)
-    view.text = ""
-    gui.build(player)
-  else
-    list_changed(player)
-  end
+  -- (a new folder goes in the folder being looked at; a search shows no folders, so it is made at the top)
+  gui.build_folder_edit(player, { parent = (view.text or "") ~= "" and "" or folders.clean(view.folder) })
 end
 HANDLERS["lb-new-folder"] = on_new_folder
 
-local function name_typed(player, field_name)
-  local frame = player.gui.screen[FRAME]
-  local field = frame and find_named(frame, field_name)[1]
-  return field and folders.clean(field.text) or ""
-end
-
-local function on_folder_new_apply(player, element, tags, name)
-  local typed = name_typed(player, "lb-folder-new-name")
-  local view = design_view(player)
-  if typed ~= "" then
-    folders.add((tags.parent or "") .. "/" .. typed)
-  end
-  view.new_folder = nil
-  list_changed(player)
-end
-HANDLERS["lb-folder-new-apply"] = on_folder_new_apply
-
-local function on_folder_new_cancel(player)
-  design_view(player).new_folder = nil
-  list_changed(player)
-end
-HANDLERS["lb-folder-new-cancel"] = on_folder_new_cancel
-
 local function on_folder_rename(player, element, tags)
-  local view = design_view(player)
-  view.renaming, view.new_folder = tags.path, nil
-  list_changed(player)
+  gui.build_folder_edit(player, { path = folders.clean(tags.path) })
 end
 HANDLERS["lb-folder-rename"] = on_folder_rename
 
-local function on_folder_rename_apply(player, element, tags)
-  local to = name_typed(player, "lb-folder-rename-name")
-  local from = folders.clean(tags.path)
-  local view = design_view(player)
-  if to == "" or to == from then
-    view.renaming = nil
-  elseif (to .. "/"):sub(1, #from + 1) == from .. "/" then
-    return say(player, "msg-text", "A folder cannot be moved into itself.")
-  else
-    for id, definition in pairs(library.read_all()) do
-      local moved = folders.moved(folders.of(definition), from, to)
-      if moved then
-        library.set_meta(id, { group = moved })
-      end
-    end
-    folders.rename_remembered(from, to)
-    view.renaming = nil
-    -- (a folder moved out of the one being looked at: the view goes with the part of the path that is left)
-    if view.folder and folders.moved(view.folder, from, to) then
-      view.folder = folders.moved(view.folder, from, to)
+-- The folder dialog's icons, as { type, name } in slot order.
+local function folder_icons(frame)
+  local icons = {}
+  for slot = 1, 4 do
+    local button = find_named(frame, "lb-fe-icon-" .. slot)[1]
+    local value = button and button.elem_value
+    if value then
+      icons[#icons + 1] = { type = value.type or "item", name = value.name }
     end
   end
+  return icons
+end
+
+local function on_fe_apply(player, element, tags)
+  local frame = player.gui.screen[FOLDER_EDIT]
+  if not frame then
+    return
+  end
+  local typed = folders.clean(text_in(frame, "lb-fe-name"))
+  local description = text_in(frame, "lb-fe-description") or ""
+  local icons = folder_icons(frame)
+  local view = design_view(player)
+  local path
+  if tags.path == nil then
+    if typed == "" then
+      return close_window(player, FOLDER_EDIT)
+    end
+    path = folders.add((tags.parent or "") .. "/" .. typed)
+  else
+    local from = folders.clean(tags.path)
+    path = typed == "" and from or typed
+    if (path .. "/"):sub(1, #from + 1) == from .. "/" and path ~= from then
+      return say(player, "msg-text", "A folder cannot be moved into itself.")
+    elseif path ~= from then
+      for id, definition in pairs(library.read_all()) do
+        local moved = folders.moved(folders.of(definition), from, path)
+        if moved then
+          library.set_meta(id, { group = moved })
+        end
+      end
+      folders.rename_remembered(from, path)
+      folders.rename_meta(from, path)
+      -- (a folder moved out of the one being looked at: the view goes with the part of the path that is left)
+      if view.folder and folders.moved(view.folder, from, path) then
+        view.folder = folders.moved(view.folder, from, path)
+      end
+    end
+  end
+  folders.set_meta(path, description, icons)
+  destroy(player, FOLDER_EDIT)
   gui.build(player)
 end
-HANDLERS["lb-folder-rename-apply"] = on_folder_rename_apply
+HANDLERS["lb-fe-apply"] = on_fe_apply
 
-local function on_folder_rename_cancel(player)
-  design_view(player).renaming = nil
-  list_changed(player)
+local function on_fe_cancel(player)
+  close_window(player, FOLDER_EDIT)
 end
-HANDLERS["lb-folder-rename-cancel"] = on_folder_rename_cancel
+HANDLERS["lb-fe-cancel"] = on_fe_cancel
 
 -- The designs in a folder and below it.
 local function designs_in(path)
@@ -1092,8 +1089,8 @@ function gui.confirmed(player, element)
     button = player.gui.screen[CAPTURE] and find_named(player.gui.screen[CAPTURE], "lb-create")[1]
   elseif element.name == "lb-fp-name" then
     button = player.gui.screen[FOLDER] and find_named(player.gui.screen[FOLDER], "lb-fp-new")[1]
-  elseif element.name == "lb-folder-new-name" or element.name == "lb-folder-rename-name" then
-    button = element.parent and find_named(element.parent, element.name == "lb-folder-new-name" and "lb-folder-new-apply" or "lb-folder-rename-apply")[1]
+  elseif element.name == "lb-fe-name" then
+    button = player.gui.screen[FOLDER_EDIT] and find_named(player.gui.screen[FOLDER_EDIT], "lb-fe-apply")[1]
   elseif element.name == "lb-design-search" then
     -- Enter in the search of the designs list opens the first design shown for editing.
     local frame = player.gui.screen[FRAME]

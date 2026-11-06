@@ -256,7 +256,8 @@ function gui.build_folder_picker(player, target, path)
   local trail = inner.add({ type = "flow", direction = "horizontal" })
   trail.style.vertical_align = "center"
   trail.style.horizontal_spacing = 4
-  trail.style.minimal_height = 28
+  trail.style.minimal_height = 32
+  trail.style.bottom_margin = 6
   local up = trail.add({ type = "sprite-button", name = "lb-fp-up", sprite = "utility/left_arrow", style = "tool_button",
     tooltip = { "lb.folder-up" }, tags = { path = folders.join(steps, #steps - 1) } })
   up.enabled = #steps > 0
@@ -272,6 +273,7 @@ function gui.build_folder_picker(player, target, path)
     crumb.enabled = index < #steps
   end
   local list = inner.add({ type = "frame", style = "deep_frame_in_shallow_frame", direction = "vertical" })
+  list.style.horizontally_stretchable = true
   local scroll = list.add({ type = "scroll-pane", style = "naked_scroll_pane", horizontal_scroll_policy = "never" })
   scroll.style.minimal_height = 240
   scroll.style.maximal_height = 240
@@ -295,14 +297,69 @@ function gui.build_folder_picker(player, target, path)
   local create = inner.add({ type = "flow", direction = "horizontal" })
   create.style.vertical_align = "center"
   create.style.top_margin = 8
+  create.style.horizontally_stretchable = true
   local name = create.add({ type = "textfield", name = "lb-fp-name", tooltip = { "lb.folder-new-hint" } })
   name.style.horizontally_stretchable = true
+  name.style.maximal_width = 0
   name.style.height = 28
   create.add({ type = "button", name = "lb-fp-new", caption = { "lb.folder-new" } }).style.height = 28
   dialog_footer(frame, { name = "lb-fp-cancel", caption = { "lb.cancel" } },
     { name = "lb-fp-apply", caption = { "lb.folder-move-here" } })
 end
 
+local FOLDER_EDIT = "lb-folder-edit"
+
+-- Making a folder or editing one, laid out as the game's own blueprint book dialog: name, description, and the icon (a preview and four slots).
+-- `target` is { parent = path } for a new folder in it, or { path = path } for the folder being edited (its whole path is the name, so changing the
+-- part before the last slash moves it).
+function gui.build_folder_edit(player, target)
+  destroy(player, FOLDER_EDIT)
+  local editing = target.path ~= nil
+  local meta = editing and folders.meta(target.path) or { description = "", icons = {} }
+  local frame = player.gui.screen.add({ type = "frame", name = FOLDER_EDIT, direction = "vertical" })
+  frame.auto_center = true
+  title_bar(frame, { editing and "lb.folder-edit-title" or "lb.folder-new-title" })
+  open_window(player, frame)
+  local inner = dialog_content(frame)
+  inner.style.minimal_width = 440
+  local name = editing and target.path or ""
+  inner.add({ type = "label", caption = { "lb.folder-name" }, style = "caption_label" })
+  local field = inner.add({ type = "textfield", name = "lb-fe-name", text = name, tooltip = editing and { "lb.folder-rename-hint" } or nil })
+  field.style.horizontally_stretchable = true
+  field.style.maximal_width = 0
+  field.style.bottom_margin = 8
+  inner.add({ type = "label", caption = { "lb.folder-description" }, style = "caption_label" })
+  local description = inner.add({ type = "text-box", name = "lb-fe-description", text = meta.description or "", style = "edit_blueprint_description_textbox" })
+  description.word_wrap = true
+  description.style.bottom_margin = 8
+  local icon_title = inner.add({ type = "flow", direction = "horizontal" })
+  icon_title.style.vertical_align = "center"
+  icon_title.style.horizontal_spacing = 4
+  icon_title.add({ type = "label", caption = { "lb.meta-icons" }, style = "caption_label" })
+  shared.info_icon(icon_title, { "lb.folder-icons-hint" })
+  local icon_row = inner.add({ type = "flow", direction = "horizontal" })
+  icon_row.style.vertical_align = "center"
+  icon_row.style.horizontal_spacing = 8
+  local preview = icon_row.add({ type = "flow", name = "lb-fe-preview", direction = "vertical" })
+  preview.style.size = 64
+  gui.fill_icon_preview(preview, meta.icons, 64, "item/blueprint-book", 0.7)
+  local container = icon_row.add({ type = "frame", style = "slot_button_deep_frame" })
+  local slots = container.add({ type = "flow", direction = "horizontal" })
+  slots.style.horizontal_spacing = 0
+  for slot = 1, 4 do
+    local button = slots.add({ type = "choose-elem-button", name = "lb-fe-icon-" .. slot, elem_type = "signal", style = "slot_button" })
+    local icon = meta.icons and meta.icons[slot]
+    if icon then
+      button.elem_value = { type = icon.type, name = icon.name }
+    end
+  end
+  field.focus()
+  field.select_all()
+  dialog_footer(frame, { name = "lb-fe-cancel", caption = { "lb.cancel" } },
+    { name = "lb-fe-apply", caption = { "lb.confirm" }, tags = { path = target.path, parent = target.parent } })
+end
+
+shared.FOLDER_EDIT = FOLDER_EDIT
 shared.FOLDER = FOLDER
 shared.EXCHANGE = EXCHANGE
 shared.REPEAT = REPEAT

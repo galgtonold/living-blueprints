@@ -210,14 +210,19 @@ def main() -> int:
 
         # Folders made and renamed in the list itself.
         game.call("gui_click", "lb-new-folder")
-        game.call("gui_type", "lb-frame", "lb-folder-new-name", "Mall")
-        game.call("gui_confirm", "lb-frame", "lb-folder-new-name")
+        t.check("a new folder opens the folder dialog",
+                game.run("rcon.print(game.players[1].gui.screen['lb-folder-edit'] and 1 or 0)").strip() == "1")
+        game.call("gui_type", "lb-folder-edit", "lb-fe-name", "Mall")
+        game.call("gui_type", "lb-folder-edit", "lb-fe-description", "Shops and such")
+        game.call("gui_confirm", "lb-folder-edit", "lb-fe-name")
         t.check("a folder is made in the list with a name and Enter",
                 "lb-folder-go-Mall" in game.call("gui_names", "lb-frame", "lb-folder-go-")["names"],
                 game.call("gui_names", "lb-frame", "lb-folder-go-"))
         game.call("gui_click", "lb-folder-rename", {"path": "Mall"})
-        game.call("gui_type", "lb-frame", "lb-folder-rename-name", "Factory/Mall")
-        game.call("gui_confirm", "lb-frame", "lb-folder-rename-name")
+        game.call("gui_type", "lb-folder-edit", "lb-fe-name", "Factory/Mall")
+        game.call("gui_confirm", "lb-folder-edit", "lb-fe-name")
+        t.check("the description moves with the folder",
+                game.call("folder_meta", "Factory/Mall")["description"] == "Shops and such")
         t.check("a folder renamed with a path is moved into the other folder",
                 ("lb-folder-go-Factory" in game.call("gui_names", "lb-frame", "lb-folder-go-")["names"]
                  and "lb-folder-go-Mall" not in game.call("gui_names", "lb-frame", "lb-folder-go-")["names"]),

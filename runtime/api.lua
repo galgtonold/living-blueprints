@@ -2,6 +2,7 @@
 -- and available to other mods. Functions return JSON strings so they can be
 -- printed over RCON.
 local library = require("runtime.library")
+local folders = require("runtime.folders")
 local instances = require("runtime.instances")
 local sync = require("runtime.sync")
 local lab = require("runtime.lab")
@@ -1179,6 +1180,20 @@ function api.lab_components()
 end
 
 -- Opens the item picker as E does, and says whether it holds the game's own item chooser.
+-- What a folder carries: its description and icons.
+function api.folder_meta(path)
+  return json(folders.meta(path))
+end
+
+function api.hover_seen()
+  return json({ count = storage.lb.hover_seen or 0, last = storage.lb.hover_last })
+end
+
+function api.folder_set_meta(path, description, icons)
+  folders.set_meta(path, description, icons)
+  return json({ ok = true })
+end
+
 function api.picker_open(keep, group, height)
   local player = game.players[1]
   gui.open_picker(player)
@@ -1186,11 +1201,13 @@ function api.picker_open(keep, group, height)
     gui.picker_group(player, group)
   end
   if height then
-    find_named(player.gui.screen["lb-picker"], "lb-picker-body")[1].style.height = height
+    for _, entry in ipairs(find_named(player.gui.screen["lb-picker"], "lb-picker-groups")[1].tabs) do
+      entry.content.children[1].style.height = height
+    end
   end
   local frame = player.gui.screen["lb-picker"]
   local function has_chooser(element)
-    if element.name == "lb-picker-body" then
+    if element.name and element.name:sub(1, 15) == "lb-picker-body-" and element.object_name == "LuaGuiElement" and element.type == "scroll-pane" then
       return #element.children > 0
     end
     for _, child in pairs(element.children) do
@@ -1215,9 +1232,9 @@ function api.picker_reuse()
   local index = frame.index
   local bar = find_named(frame, "lb-picker-groups")[1]
   local second
-  for _, button in pairs(bar.children) do
-    if button.enabled and button.tags.group and not button.toggled then
-      second = button.tags.group
+  for index, entry in ipairs(bar.tabs) do
+    if entry.tab.enabled and entry.tab.tags.group and index ~= bar.selected_tab_index then
+      second = entry.tab.tags.group
       break
     end
   end
@@ -1228,8 +1245,8 @@ function api.picker_reuse()
   local in_the_way = map_actions.dialog_open(player)
   gui.open_picker(player)
   local again = player.gui.screen["lb-picker"]
-  local first = find_named(again, "lb-picker-groups")[1].children[1]
-  local result = json({ same = again.index == index, hidden = hidden, visible = again.visible, first = first.toggled,
+  local first_bar = find_named(again, "lb-picker-groups")[1]
+  local result = json({ same = again.index == index, hidden = hidden, visible = again.visible, first = first_bar.selected_tab_index == 1,
     text = storage.lb.picker[player.index].text, in_the_way = in_the_way })
   again.destroy()
   return result

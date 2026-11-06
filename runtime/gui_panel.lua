@@ -125,6 +125,23 @@ function gui.meta_state_changed(player, element)
 end
 
 function gui.meta_icon_changed(player, element)
+  if element.name:sub(1, 11) == "lb-fe-icon-" then
+    -- (an icon of the folder dialog: its preview follows)
+    local frame = player.gui.screen["lb-folder-edit"]
+    local preview = frame and find_named(frame, "lb-fe-preview")[1]
+    if preview then
+      local icons = {}
+      for slot = 1, 4 do
+        local button = find_named(frame, "lb-fe-icon-" .. slot)[1]
+        local value = button and button.elem_value
+        if value then
+          icons[#icons + 1] = { type = value.type or "item", name = value.name }
+        end
+      end
+      gui.fill_icon_preview(preview, icons, 64, "item/blueprint-book", 0.7)
+    end
+    return
+  end
   local meta = lab.meta(player)
   if not (meta and element.name:sub(1, 13) == "lb-meta-icon-") then
     return

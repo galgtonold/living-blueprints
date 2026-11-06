@@ -175,10 +175,7 @@ local function fill_picker(player, frame)
     all[#all + 1] = group
   end
   all[#all + 1] = parts
-  local bar = find_named(frame, "lb-picker-groups")[1]
-  local body = find_named(frame, "lb-picker-body")[1]
-  bar.clear()
-  body.clear()
+  local pane = find_named(frame, "lb-picker-groups")[1]
   local needle = (state.text or ""):lower()
   local counts = {}
   for _, group in ipairs(all) do
@@ -194,26 +191,42 @@ local function fill_picker(player, frame)
       end
     end
   end
-  for _, group in ipairs(all) do
-    local is_parts = group.name == SETUPS_GROUP
-    local button = bar.add({ type = "sprite-button", name = "lb-picker-group-" .. group.name, style = "lb_group_button",
-      sprite = is_parts and "item/infinity-chest" or ("item-group/" .. group.name),
-      tags = { group = group.name }, toggled = group.name == chosen })
-    -- (the tabs of a row share the whole width of the chooser, as the game's tabs do)
-    button.style.horizontally_stretchable = true
-    if is_parts then
-      button.tooltip = { "lb.picker-setups" }
-    else
-      button.elem_tooltip = { type = "item-group", name = group.name }
+  -- The game's own chooser: a tabbed pane, a tab for each group (greyed when nothing in it matches) and the group's items in the pane of its tab.
+  if #pane.tabs == 0 then
+    for _, group in ipairs(all) do
+      local is_parts = group.name == SETUPS_GROUP
+      local tab = pane.add({ type = "tab", name = "lb-picker-group-" .. group.name, style = "lb_group_tab",
+        caption = "[img=" .. (is_parts and "item/infinity-chest" or ("item-group/" .. group.name)) .. "]", tags = { group = group.name } })
+      if is_parts then
+        tab.tooltip = { "lb.picker-setups" }
+      else
+        tab.elem_tooltip = { type = "item-group", name = group.name }
+      end
+      -- (the items lie inside a deep frame, as the game's chooser has them, not on top of the pane)
+      local deep = pane.add({ type = "frame", style = "inside_deep_frame", direction = "vertical" })
+      local scroll = deep.add({ type = "scroll-pane", name = "lb-picker-body-" .. group.name, horizontal_scroll_policy = "never",
+        style = "deep_slots_scroll_pane" })
+      scroll.vertical_scroll_policy = "auto"
+      scroll.style.height = (state.visible_rows or 8) * 40
+      pane.add_tab(tab, deep)
     end
-    button.enabled = counts[group.name] > 0
+  end
+  local body
+  for index, group in ipairs(all) do
+    local tab = pane.tabs[index].tab
+    tab.enabled = counts[group.name] > 0
+    local scroll = pane.tabs[index].content.children[1]
+    scroll.clear()
+    if group.name == chosen then
+      body = scroll
+      if pane.selected_tab_index ~= index then
+        pane.selected_tab_index = index
+      end
+    end
   end
   local rows = 0
   -- (the slot tables lie one under the other with no gap, so the height of what is shown is its rows of 40, exactly)
-  local content = body.add({ type = "flow", direction = "vertical" })
-  content.style.vertical_spacing = 0
-  content.style.width = PICKER_BODY_WIDTH
-  content.style.padding = 4
+  local content = body or frame
   for _, group in ipairs(all) do
     if group.name == chosen then
       for _, items in ipairs(matching_subgroups(group, needle)) do
@@ -226,8 +239,6 @@ local function fill_picker(player, frame)
     end
   end
   -- The scroll bar takes room only when the rows do not fit: ten slots wide, no gap.
-  local visible = state.visible_rows or 8
-  body.vertical_scroll_policy = "auto"
   -- What the window shows now: with no search and the first group it is as a fresh window shows it.
   state.pristine = (state.text or "") == "" and state.group == nil
   state.parts = #parts.subgroups[1].items
@@ -273,22 +284,11 @@ function gui.open_picker(player)
   title_bar(frame, { "lb.picker-title" }, "lb-picker-search")
   -- As the game's own chooser: the groups in rows of five large buttons (more make a second row), the items under
   -- them in exactly ten columns.
-  local inner = frame.add({ type = "flow", direction = "vertical" })
-  inner.style.vertical_spacing = 0
-  local bar = inner.add({ type = "table", name = "lb-picker-groups", column_count = PICKER_GROUPS_PER_ROW, style = "lb_group_table" })
-  bar.style.horizontally_stretchable = true
-  local pane = inner.add({ type = "frame", style = "filter_frame", direction = "vertical" })
-  -- The items lie on the game's dark repeated slot backdrop, in a deep frame.
-  -- (as the game's chooser is built: the tab content frame, a flow with 5 around the scroll pane, and in it the flow of slots with 5 around it)
-  local around = pane.add({ type = "flow", direction = "horizontal" })
-  around.style.padding = 4
-  local scroll = around.add({ type = "scroll-pane", name = "lb-picker-body", horizontal_scroll_policy = "never",
-    style = "deep_slots_scroll_pane" })
-  -- A whole number of rows of slots, so the backdrop ends where a row does; the scroll bar always has its room, so
-  -- the width is exactly ten slots and the bar.
+  local tabbed = frame.add({ type = "tabbed-pane", name = "lb-picker-groups", style = "filter_tabbed_pane" })
+  -- (a fixed width, so that the tabs wrap after six in a row instead of all lying in one long row)
+  tabbed.style.width = PICKER_BODY_WIDTH + 40
+  -- A whole number of rows of slots, so the backdrop ends where a row does.
   local rows = math.max(8, math.floor((player.display_resolution.height / (player.display_scale or 1) * 0.5) / 40))
-  scroll.style.height = rows * 40
-  scroll.vertical_scroll_policy = "auto"
   storage.lb.picker = storage.lb.picker or {}
   storage.lb.picker[player.index] = storage.lb.picker[player.index] or {}
   storage.lb.picker[player.index].text = ""
@@ -307,7 +307,7 @@ end
 
 function gui.picker_group(player, group)
   local frame = player.gui.screen[PICKER]
-  if frame then
+  if frame and group then
     -- The search stays: an item looked for may be in several groups, and each shows its matches.
     storage.lb.picker[player.index].group = group
     fill_picker(player, frame)
