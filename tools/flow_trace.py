@@ -21,8 +21,9 @@ def main() -> int:
     rcon = t.start_server()
     game = t.Game(rcon)
     try:
-        pt.start_client()
-        pt.wait_for_player(game)
+        if os.environ.get("LB_INSTANCE") != "p":  # (the Pyanodon instance has no client)
+            pt.start_client()
+            pt.wait_for_player(game)
         listed = game.call("fv_list", text)
         index = [e["index"] for e in listed if want in (e.get("label") or "")][0]
         x, y = 700.0, 1400.0
@@ -42,7 +43,7 @@ def main() -> int:
             except Exception:
                 pass
         game.run("game.speed = 8")
-        for _ in range(fv.WARM // 600):
+        for _ in range(int(os.environ.get("FLOW_WARM", fv.WARM)) // 600):
             game.call("fv_fuel", *box)
             game.wait_ticks(600)
         model = game.call("flow_report", *box)
@@ -98,7 +99,8 @@ def main() -> int:
     finally:
         rcon.close()
         t.stop_server()
-        fv.subprocess.run(["taskkill", "/PID", pt.CLIENT_PID.read_text().strip(), "/F"], capture_output=True)
+        if os.environ.get("LB_INSTANCE") != "p":
+            fv.subprocess.run(["taskkill", "/PID", pt.CLIENT_PID.read_text().strip(), "/F"], capture_output=True)
     return 0
 
 

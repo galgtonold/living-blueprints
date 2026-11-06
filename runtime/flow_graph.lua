@@ -669,10 +669,14 @@ function flow_graph.build(surface, area, chosen)
 
   -- Inserters: between belts, machines and chests. From a belt it taps; onto a belt it drops, on the lane far from it; between two stores
   -- it moves what the one makes and the other takes over a lane of its own that has room for just that.
-  local function lane_far_from(inserter, segment)
+  -- (an inserter in line with the belt, behind it or in front of it, puts what it drops on the right lane: measured, both ways)
+  local function lane_far_from(inserter, segment, dropping)
     local forward = vector(segment.direction)
     local left = { forward[2], -forward[1] }
     local on_left = (inserter.position.x - segment.x) * left[1] + (inserter.position.y - segment.y) * left[2]
+    if dropping and math.abs(on_left) <= 0.01 then
+      return 2
+    end
     return on_left > 0.01 and 2 or 1
   end
   -- The items an inserter's filter lets through, out of `candidates` (nil: it moves anything), as a set.
@@ -742,7 +746,7 @@ function flow_graph.build(surface, area, chosen)
           -- (what an inserter puts on a splitter joins the lane going through it, before the split)
           for _, entry in ipairs(from_store) do
             if #entry.gives > 0 then
-              segment.drops[#segment.drops + 1] = { machine = entry.id, rate = rate, lane = lane_far_from(inserter, segment), group = group,
+              segment.drops[#segment.drops + 1] = { machine = entry.id, rate = rate, lane = lane_far_from(inserter, segment, true), group = group,
                 only = filtered(inserter, entry.gives) }
             end
           end
@@ -751,7 +755,7 @@ function flow_graph.build(surface, area, chosen)
         elseif segment then
           for _, entry in ipairs(from_store) do
             if #entry.gives > 0 then
-              segment.drops[#segment.drops + 1] = { machine = entry.id, rate = rate, lane = lane_far_from(inserter, segment), group = group,
+              segment.drops[#segment.drops + 1] = { machine = entry.id, rate = rate, lane = lane_far_from(inserter, segment, true), group = group,
                 only = filtered(inserter, entry.gives) }
             end
           end

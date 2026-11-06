@@ -653,13 +653,37 @@ def display(game):
             and any("2.5/s" in m for m in game.call("flow_marks")["texts"]) is False, str(game.call("flow_marks")["texts"]))
 
 
+def in_line(game):
+    # An inserter behind a belt, in line with it, drops on its right lane (measured: also for a belt that faces the inserter).
+    x, y = BASE[0], BASE[1] + 360
+    game.run("game.surfaces.nauvis.request_to_generate_chunks({x=%s, y=%s}, 3) game.surfaces.nauvis.force_generate_chunk_requests()" % (x + 10, y + 7))
+    fc.clear(game, x, y, 20, 12)
+    fc.place(game, "infinity-chest", x + 5.5, y + 0.5, "north",
+             "e.infinity_container_filters = {{name = 'iron-plate', count = 100, mode = 'at-least', index = 1}}")
+    fc.place(game, "inserter", x + 5.5, y + 1.5, "north")
+    fc.belts(game, x + 5.5, y + 2.5, 5, "south")
+    fc.drain(game, x + 5.5, y + 7.5)
+    fc.place(game, "small-electric-pole", x + 6.5, y + 1.5)
+    game.run("local e = game.surfaces.nauvis.create_entity{name = 'electric-energy-interface', position = {x = %s, y = %s}, force = game.forces.player} "
+             "e.electric_buffer_size = 1e10 e.power_production = 1e9 / 60 e.power_usage = 0" % (x + 9, y + 3))
+    game.wait_ticks(600)
+    result = game.call("flow_report", x - 1, y - 1, x + 12, y + 9)
+    last = tile(result, x + 5.5, y + 7.5)
+    t.check("the model puts the inserter's items on the right lane of a belt in line with it", total(last["right"]["flow"]) > 0.5 and total(last["left"]["flow"]) < 0.01, str(last))
+    was = fc.MEASURE
+    fc.MEASURE = 3600
+    measured, = fc.run_and_read(game, [(x + 5.5, y + 7.5)])
+    fc.MEASURE = was
+    t.check("and the game agrees", sum(measured["right"].values()) > 0.5 and sum(measured["left"].values()) < 0.05, str(measured))
+
+
 def main() -> int:
     rcon = t.start_server()
     game = t.Game(rcon)
     try:
         pt.start_client()
         pt.wait_for_player(game)
-        for step in [splitter, priority_and_filter, side_load, machine, stores, loop, underground_curve, sideload_priority, underground_sideload, splitter_pickup, linked_belt, mining, fuel, drills_and_furnaces, furnace_without_recipe, fluid, pumpjack, boiler, plastic, display]:
+        for step in [splitter, priority_and_filter, side_load, machine, stores, loop, underground_curve, sideload_priority, underground_sideload, splitter_pickup, linked_belt, mining, fuel, drills_and_furnaces, furnace_without_recipe, fluid, pumpjack, boiler, plastic, in_line, display]:
             if not sys.argv[1:] or step.__name__ in sys.argv[1:]:
                 step(game)
     finally:
