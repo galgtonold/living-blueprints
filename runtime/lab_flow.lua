@@ -104,7 +104,7 @@ end
 local function solve_options(player)
   solve_caches[player.index] = solve_caches[player.index] or {}
   -- (a budget, so that a large or awkward design cannot hold the game up: it is then shown as roughly right)
-  return { work = 80000, max_nodes = 1200, cache = solve_caches[player.index] }
+  return { work = 80000, max_nodes = 2400, cache = solve_caches[player.index] }
 end
 
 -- Draws the answer at the belt ends.
