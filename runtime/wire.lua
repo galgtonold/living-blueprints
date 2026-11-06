@@ -11,6 +11,7 @@ local lab = require("runtime.lab")
 local flow_graph = require("runtime.flow_graph")
 local supply = require("runtime.supply")
 
+local perf = require("runtime.perf")
 local wire = {}
 
 local BELT_TYPES = { ["transport-belt"] = true, ["underground-belt"] = true, splitter = true }
@@ -522,8 +523,10 @@ function wire.run(player)
     return report
   end
   local force = player.force
+  local stage = perf.stages("wiring up")
   -- Poles that nothing powers get a source, here and only here.
   lab.ensure_power(player)
+  stage("powering poles")
 
   local belts, inserters, drills, machines = {}, {}, {}, {}
   for _, entity in pairs(surface.find_entities_filtered({ area = area })) do
@@ -549,14 +552,19 @@ function wire.run(player)
     end
   end
 
+  stage("reading the area")
   local lines = belt_lines(belts)
+  stage("finding the belt lines")
+  -- (which line each belt part is on, found once: looking through all the lines for every inserter made wiring up slow on large designs)
+  local owner = {}
+  for _, line in pairs(lines) do
+    for unit in pairs(line.set) do
+      owner[unit] = owner[unit] or line
+    end
+  end
   local function line_of(target)
     if target and target.valid and BELT_TYPES[target.type] then
-      for _, line in pairs(lines) do
-        if line.set[target.unit_number] then
-          return line
-        end
-      end
+      return owner[target.unit_number]
     end
   end
   -- What a machine of the design makes reaches the next one by an inserter, or by a belt: both count as supplied.
@@ -586,6 +594,7 @@ function wire.run(player)
       end
     end
   end
+  stage("products")
   -- What each machine takes from belts, and by which inserters. An item goes on the belt whose inserters can bring the
   -- most of it: a machine fed from two belts does not get everything from both.
   local feeds, feed_order = {}, {}
@@ -628,6 +637,7 @@ function wire.run(player)
       drops.producers = true
     end
   end
+  stage("feeds")
   -- A belt that carries what a machine of the design makes to the machine that uses it is an intermediate belt: nothing else is put on it
   -- (a machine's other ingredients go on its other belts, when it has any).
   for _, feed in ipairs(feed_order) do
@@ -752,6 +762,7 @@ function wire.run(player)
       end
     end
   end
+  stage("allocating")
   for _, drill in ipairs(drills) do
     local drops = line_of(drill.drop_target)
     if drops then
@@ -771,6 +782,7 @@ function wire.run(player)
     report.skipped[#report.skipped + 1] = string.format("%d %s take from belts but have no recipe yet, so what they need is not known", count, name)
   end
   report.lines = #ordered
+  stage("ordering")
   for _, line in ipairs(ordered) do
     if line.wants then
       report.wanting = (report.wanting or 0) + 1
@@ -832,7 +844,9 @@ function wire.run(player)
       end
     end
   end
+  stage("placing supplies and drains")
   wire_fluids(surface, force, machines, report)
+  stage("fluids")
   report.items = sorted_unique(report.items)
   return report
 end
