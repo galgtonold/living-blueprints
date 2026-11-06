@@ -6,6 +6,7 @@
 -- modules and beacons), chests (also infinity chests), requester chests fed by robots, loops. What it leaves out, and says so in `notes`:
 -- fluids, power, circuit conditions, trains, mining, a side-load onto an underground belt, an inserter at a splitter.
 local flow = require("core.flow")
+local perf = require("runtime.perf")
 local supply = require("runtime.supply")
 
 local flow_graph = {}
@@ -116,6 +117,7 @@ end
 
 -- The graph of an area of a surface, with the bookkeeping that reads the solution back in terms of belts.
 function flow_graph.build(surface, area, chosen)
+  local stage = perf.stages("building the flow graph")
   local graph = flow.graph()
   local notes = {}
   local counter = 0
@@ -256,6 +258,7 @@ function flow_graph.build(surface, area, chosen)
     return "o" .. segment.id .. "_" .. lane
   end
 
+  stage("belts")
   -- Machines, and chests: a chest is one pass-through "machine" per item (what comes in goes out, as fast as the inserters move it); an
   -- infinity chest with a filter is also a source of that item, or a drain for it.
   local machine_of = {}
@@ -369,6 +372,7 @@ function flow_graph.build(surface, area, chosen)
     end
   end
 
+  stage("machines and drills")
   -- Fluid networks: the pipes that are joined are one network (the game numbers them), and in one a machine that takes a fluid draws on what the
   -- machines that make it, the pumps and the infinity pipes put in; what nobody takes backs up, so producers are held to what is used. In the
   -- graph a network of one fluid is a lane of its own: the sources first, then what is made, then what is taken, and a dead end.
@@ -487,6 +491,7 @@ function flow_graph.build(surface, area, chosen)
     note("fluids of " .. entity.name .. " at " .. entity.position.x .. "," .. entity.position.y .. " are not counted")
   end
 
+  stage("fluids")
   -- Every item that can be on a belt or in a chest here.
   local item_names = {}
   for _, entry in pairs(machine_of) do
@@ -667,6 +672,7 @@ function flow_graph.build(surface, area, chosen)
     stores[chest.unit_number] = entries
   end
 
+  stage("chests and fuel")
   -- Inserters: between belts, machines and chests. From a belt it taps; onto a belt it drops, on the lane far from it; between two stores
   -- it moves what the one makes and the other takes over a lane of its own that has room for just that.
   -- (an inserter in line with the belt, behind it or in front of it, puts what it drops on the right lane: measured, both ways)
@@ -795,6 +801,7 @@ function flow_graph.build(surface, area, chosen)
     end
   end
 
+  stage("inserters")
   -- A drill puts what it mines where it drops: on a belt, on the lane its drop point is on (the right one when it is in the middle: measured),
   -- or straight into a machine or a chest.
   for _, drill in ipairs(drill_entities) do
@@ -868,6 +875,7 @@ function flow_graph.build(surface, area, chosen)
     end
   end
 
+  stage("drills")
   -- Robots: a requester (or buffer) chest gets the items it asks for from the provider chests, at no limit (as many robots as it takes).
   local providers, requesters = {}, {}
   for _, chest in ipairs(chests) do
@@ -912,6 +920,7 @@ function flow_graph.build(surface, area, chosen)
     end
   end
 
+  stage("robots")
   -- What a segment's lane gets from behind it: the lane of the belt straight behind, the side-loads on top of that.
   local function incoming(segment, lane)
     local result = edge("i" .. segment.id .. "_" .. lane, segment.capacity)
@@ -1091,6 +1100,7 @@ function flow_graph.build(surface, area, chosen)
     end
   end
 
+  stage("lane nodes")
   -- Output lanes that nobody reads are the ends of belts: a dead end.
   local ends, open_ends = {}, {}
   for _, segment in ipairs(list) do
