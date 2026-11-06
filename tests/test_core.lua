@@ -294,6 +294,7 @@ end)
 
 require("tests.test_params")(check, assert_equal, state, build_definitions)
 require("tests.test_flow")(check, assert_equal)
+require("tests.test_blueprint_book")(check, assert_equal)
 
 print(string.format("core tests: %d passed, %d failed", passed, failed))
 if failed > 0 then

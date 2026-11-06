@@ -1872,6 +1872,29 @@ function api.wire_async_state()
     bar = game.players[1] and game.players[1].gui.screen["lb-progress"] ~= nil })
 end
 
+-- What the blueprint library offers a script (a probe for tools/library_probe.py).
+function api.library_probe()
+  local player = game.players[1]
+  local out = {}
+  local ok, count = pcall(function() return #player.blueprints end)
+  out.player_records = ok and count or tostring(count)
+  local ok2, count2 = pcall(function() return #game.blueprints end)
+  out.game_records = ok2 and count2 or tostring(count2)
+  local info = {}
+  for _, record in ipairs(player.blueprints) do
+    local ok3, text = pcall(function() return record.type .. ":" .. tostring(record.label) .. ":write=" .. tostring(record.valid_for_write) end)
+    info[#info + 1] = ok3 and text or tostring(text)
+  end
+  out.player = info
+  local ginfo = {}
+  for _, record in ipairs(game.blueprints) do
+    local ok4, text = pcall(function() return record.type .. ":" .. tostring(record.label) .. ":write=" .. tostring(record.valid_for_write) end)
+    ginfo[#ginfo + 1] = ok4 and text or tostring(text)
+  end
+  out.game = ginfo
+  return json(out)
+end
+
 function api.lab_opening()
   local root = storage.lb.lab
   return json({ opening = root.opening ~= nil and root.opening[1] ~= nil, open = root.open[1] ~= nil,
