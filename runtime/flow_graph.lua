@@ -15,8 +15,8 @@ local CRAFTERS = { ["assembling-machine"] = true, furnace = true }
 local CHESTS = { container = true, ["logistic-container"] = true, ["infinity-container"] = true }
 local BELT_TYPES = { ["transport-belt"] = true, ["underground-belt"] = true, splitter = true, ["linked-belt"] = true }
 -- Items a second an inserter moves from a belt into a machine and back, one item to a swing (a stack bonus multiplies it).
-local INSERTER_RATE = { inserter = 0.86, ["long-handed-inserter"] = 1.23, ["fast-inserter"] = 2.52, ["bulk-inserter"] = 2.31,
-  ["burner-inserter"] = 0.6, ["stack-inserter"] = 2.31 }
+local INSERTER_RATE = { inserter = 0.86, ["long-handed-inserter"] = 1.23, ["fast-inserter"] = 2.52, ["bulk-inserter"] = 2.52,
+  ["burner-inserter"] = 0.6, ["stack-inserter"] = 2.52 }  -- (bulk and stack inserters swing as fast as the fast one; measured chest to belt, bulk: 2.5)
 
 -- The rotation speed the rates above were measured with (the game's own inserters: a mod may change an inserter's speed, see data-final-fixes.lua).
 local BASE_ROTATION = { inserter = 0.014, ["long-handed-inserter"] = 0.02, ["fast-inserter"] = 0.04, ["bulk-inserter"] = 0.04,
