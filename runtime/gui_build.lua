@@ -27,28 +27,11 @@ function gui.build(player)
   tabs.add_tab(tabs.add({ type = "tab", caption = { "lb.tab-placements" } }), placements_content)
   tabs.add_tab(tabs.add({ type = "tab", caption = { "lb.tab-production" } }), production_content)
   tabs.selected_tab_index = (storage.lb.tabs and storage.lb.tabs[player.index]) or 1
-  -- Only the tab that is showing is filled (the window is built again after every change, and building all three each time was most of the
-  -- cost in a big modpack); another tab is filled when it is first switched to (gui.fill_tab).
-  local builders = { designs_tab, placements_tab, production_tab }
-  local contents = { designs_content, placements_content, production_content }
-  for index, content in ipairs(contents) do
-    if index == tabs.selected_tab_index or storage.lb.all_tabs then
-      builders[index](content, player)
-    end
-  end
+  designs_tab(designs_content, player)
+  placements_tab(placements_content, player)
+  production_tab(production_content, player)
 
   open_window(player, frame)
   shortcut_state(player, true)
 end
 
--- Fills the tab the player has just switched to, if it was left empty when the window was built.
-function gui.fill_tab(player, index)
-  local frame = player.gui.screen[FRAME]
-  local tabs = frame and frame.valid and shared.find_named(frame, "lb-tabs")[1]
-  local entry = tabs and tabs.tabs[index]
-  local content = entry and entry.content
-  if content and content.valid and #content.children == 0 then
-    local builders = { designs_tab, placements_tab, production_tab }
-    builders[index](content, player)
-  end
-end

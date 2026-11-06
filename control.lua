@@ -752,7 +752,6 @@ script.on_event(defines.events.on_gui_selected_tab_changed, function(event)
   if event.element and event.element.valid and event.element.name == "lb-tabs" then
     storage.lb.tabs = storage.lb.tabs or {}
     storage.lb.tabs[event.player_index] = event.element.selected_tab_index
-    gui.fill_tab(game.get_player(event.player_index), event.element.selected_tab_index)
   end
 end)
 

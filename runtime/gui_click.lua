@@ -603,15 +603,6 @@ local function on_new_design(player, element, tags, name)
 end
 HANDLERS["lb-new-design"] = on_new_design
 
--- The rest of a long list of designs: another page.
-HANDLERS["lb-designs-more"] = function(player)
-  storage.lb.design_view = storage.lb.design_view or {}
-  local view = storage.lb.design_view[player.index] or {}
-  storage.lb.design_view[player.index] = view
-  view.limit = (view.limit or 40) + 40
-  gui.refresh_design_list(player)
-end
-
 local function on_child_unlink(player, element, tags, name)
   lab.remove_saved_link(player, tags.link)
   gui.build_banner(player)

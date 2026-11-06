@@ -2330,7 +2330,6 @@ function api.gui_select_tab(index)
     tabs.selected_tab_index = index
     storage.lb.tabs = storage.lb.tabs or {}
     storage.lb.tabs[player.index] = index
-    gui.fill_tab(player, index)
   end
   return api.gui_state()
 end
