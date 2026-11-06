@@ -55,6 +55,13 @@ def main() -> int:
         instances_now = [i for i in game.call("instances") if i["definition"] == "gcell"]
         t.check("example cell is tracked", len(instances_now) == 1, instances_now)
 
+        everything = game.call("book_check", True)
+        t.check("a book of every design for the blueprint library comes with empty blueprints for designs made later",
+                everything["given"] == everything["designs"] and everything["filled"] == everything["designs"] and everything["empty"] == 10
+                and everything["label"] == "Linked Blueprints", everything)
+        plain = game.call("book_check", False)
+        t.check("and the book for a string export has none", plain["empty"] == 0 and plain["filled"] == plain["designs"], plain)
+
         state = game.call("gui_state")
         t.check("the window is closed at the start and nothing sits in the top bar (it opens from the shortcut bar)",
                 state["button"] is False and state["frame"] is False, state)

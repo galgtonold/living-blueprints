@@ -13,6 +13,7 @@ local state = require("runtime.state")
 local model = require("core.model")
 local expand = require("core.expand")
 local params = require("core.params")
+local blueprint_book = require("runtime.blueprint_book")
 
 local library = {}
 
@@ -461,6 +462,16 @@ function library.update_blueprints()
   for _, record in ipairs(game.blueprints) do
     pcall(update_record, record)
   end
+  -- Designs made since a book of every design was put in the library go in its empty blueprints.
+  local function stack_of(id)
+    return library.stack(id)
+  end
+  for _, player in pairs(game.players) do
+    if player.valid then
+      pcall(blueprint_book.sync, player.blueprints, definitions(), stack_of)
+    end
+  end
+  pcall(blueprint_book.sync, game.blueprints, definitions(), stack_of)
 end
 
 -- A player changed a blueprint with Factorio's own dialog (name, description, icons, grid): when it is the

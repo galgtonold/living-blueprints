@@ -131,7 +131,9 @@ end
 
 -- Puts the designs into a book, one book inside it for each group (a group "Smelting/Iron" is a book "Iron" inside a
 -- book "Smelting"). Returns how many blueprints went in.
-local function fill_book(book, ids, label)
+-- With `spares`, a few empty blueprints are left at the end: a book of every design put in the blueprint library gets the designs made later in them
+-- (see blueprint_book.sync; a script can change the records of the library but not add new ones).
+local function fill_book(book, ids, label, spares)
   book.set_stack({ name = "blueprint-book", count = 1 })
   book.label = label
   local tree = { designs = {}, groups = {}, order = {} }
@@ -183,6 +185,12 @@ local function fill_book(book, ids, label)
     end
   end
   fill(book, tree)
+  if spares then
+    local inside = book.get_inventory(defines.inventory.item_main)
+    for _ = 1, 10 do
+      inside.insert({ name = "blueprint", count = 1 })
+    end
+  end
   return count
 end
 
@@ -207,7 +215,7 @@ function exchange.export_string(ids)
 end
 
 -- Puts a book of the designs in the player's hand, to be dropped in the blueprint library.
-function exchange.give_book(player, ids)
+function exchange.give_book(player, ids, spares)
   local list = with_children(ids)
   if #list == 0 then
     return 0
@@ -216,7 +224,7 @@ function exchange.give_book(player, ids)
   if not player.cursor_stack or player.cursor_stack.valid_for_read then
     return 0
   end
-  return fill_book(player.cursor_stack, list, "Linked Blueprints")
+  return fill_book(player.cursor_stack, list, "Linked Blueprints", spares)
 end
 
 -- The blueprints inside an item, going through books; each with the labels of the books it lies in.

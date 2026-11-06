@@ -285,7 +285,7 @@ local function on_give_book(player, element, tags, name)
       ids[#ids + 1] = id
     end
   end
-  local count = exchange.give_book(player, ids)
+  local count = exchange.give_book(player, ids, not tags.single)
   if count > 0 then
     say(player, "msg-book-given", count)
   else

@@ -1845,6 +1845,39 @@ function api.lab_opening()
     bar = game.players[1] and game.players[1].gui.screen["lb-progress"] ~= nil })
 end
 
+-- The book of every design for the blueprint library: what is in it (tools/gui_test.py).
+function api.book_check(spares)
+  local player = game.players[1]
+  local ids = {}
+  for id in pairs(library.read_all()) do
+    ids[#ids + 1] = id
+  end
+  local given = exchange.give_book(player, ids, spares)
+  local book = player.cursor_stack
+  local filled, empty = 0, 0
+  local inside = book.valid_for_read and book.is_blueprint_book and book.get_inventory(defines.inventory.item_main)
+  local function count(inventory)
+    for slot = 1, #inventory do
+      local item = inventory[slot]
+      if item.valid_for_read then
+        if item.is_blueprint_book then
+          count(item.get_inventory(defines.inventory.item_main))
+        elseif item.is_blueprint_setup() then
+          filled = filled + 1
+        else
+          empty = empty + 1
+        end
+      end
+    end
+  end
+  if inside then
+    count(inside)
+  end
+  local label = book.valid_for_read and book.label or nil
+  player.clear_cursor()
+  return json({ given = given, filled = filled, empty = empty, label = label, designs = #ids })
+end
+
 function api.perf_open(id)
   local opened, why = lab.open(perf_player(), id)
   return json({ ok = opened, why = type(why) == "table" and tostring(why[1]) or why })
