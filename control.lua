@@ -1072,9 +1072,16 @@ script.on_nth_tick(60, function()
   end
   -- The rates in the editing panel follow what is built in the editing area.
   for _, player in pairs(game.connected_players) do
-    if lab.open_for(player) then
-      gui.update_rates(player)
-      gui.update_components(player)
+    local open = lab.open_for(player) and storage.lb.lab.open[player.index]
+    if open then
+      -- (reading every machine of a large design takes tens of milliseconds: there it is done every three seconds, or when parts were built or
+      -- removed)
+      local big = (open.flow_count or 0) >= 400
+      if not big or game.tick % 180 == 0 or open.rates_seen ~= open.flow_count then
+        open.rates_seen = open.flow_count
+        perf.measure("60: rates", gui.update_rates, player)
+        perf.measure("60: components", gui.update_components, player)
+      end
     end
   end
   local definitions = nil

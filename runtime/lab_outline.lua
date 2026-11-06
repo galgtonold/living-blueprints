@@ -309,9 +309,24 @@ function lab.update_outlines()
       end
       stage("box")
       -- The child designs keep a box and a name of their own, redrawn when they change.
-      local boxes = child_boxes(session)
-      local child_key = children_key(boxes)
-      if child_key ~= session.child_key then
+      -- The boxes of the designs inside depend on the designs and on the links of this edit: they are worked out again when those changed, and
+      -- now and then (working them out expands every design inside, which took over a hundred milliseconds, twice a second).
+      local removed = 0
+      for _ in pairs(session.removed or {}) do
+        removed = removed + 1
+      end
+      local stamp = tostring(library.epoch()) .. "|" .. removed
+      for _, link in ipairs(session.links or {}) do
+        stamp = stamp .. "|" .. tostring(link.id) .. "," .. link.position.x .. "," .. link.position.y .. "," .. tostring(link.rotation)
+          .. "," .. shared.canonical.of(link.loop or {})
+      end
+      local boxes, child_key
+      if stamp ~= session.child_stamp or game.tick >= (session.child_stamp_tick or 0) + 600 then
+        session.child_stamp, session.child_stamp_tick = stamp, game.tick
+        boxes = child_boxes(session)
+        child_key = children_key(boxes)
+      end
+      if child_key and child_key ~= session.child_key then
         clear_children(session, index)
         session.child_draw, session.child_key = draw_children(lab_surface, player, boxes), child_key
       end

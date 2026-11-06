@@ -129,7 +129,17 @@ function lab.prune_links(player)
   end
   stage("first look")
   local lab_surface = surface()
-  local definitions = library.read_all()
+  -- Looked at again when the number of parts changed (a part of a design inside was removed, say) and now and then; not twice a second (with
+  -- designs inside it took tens of milliseconds each time).
+  local _, area = lab.editing_area(player)
+  if area then
+    local count = lab_surface.count_entities_filtered({ area = { { area.left_top.x, area.left_top.y }, { area.right_bottom.x, area.right_bottom.y } } })
+    if count == open.prune_count and game.tick < (open.prune_tick or 0) + 600 then
+      return false
+    end
+    open.prune_count, open.prune_tick = count, game.tick
+  end
+  local definitions = library.peek_all()
   stage("read_all")
   local function any_left(link, key)
     for _ in pairs(lab.child_parts_of(open, key)) do

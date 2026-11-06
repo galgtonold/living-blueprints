@@ -414,7 +414,7 @@ end
 
 -- Commands that skip the interface's rules (confirmations, the save-only rule for nesting,
 -- the already-tracked check) are for administrators only. Everyone else uses the interface.
-local ADMIN_ONLY = { ["lb-profile"] = true, ["lb-track"] = true, ["lb-link"] = true, ["lb-unlink"] = true, ["lb-capture"] = true,
+local ADMIN_ONLY = { ["lb-track"] = true, ["lb-link"] = true, ["lb-unlink"] = true, ["lb-capture"] = true,
   ["lb-commit"] = true, ["lb-open"] = true }
 
 function commands.dispatch(name, player, text)
