@@ -223,6 +223,18 @@ function lab.refresh_flow(player)
   local count = surface.count_entities_filtered({ area = area_box(area) })
   local sign = signature(surface, area)
   local changed = count ~= open.flow_count or sign ~= open.flow_signature
+  -- In a large design the figures are worked out once the building has paused (reading it takes tenths of a second): they follow a change after
+  -- a wait that grows with the number of parts, and not at all while the player keeps building.
+  if changed and count >= 400 and not open.flow_job then
+    local state = count .. ":" .. sign
+    if open.flow_seen ~= state then
+      open.flow_seen, open.flow_seen_at = state, game.tick
+      return
+    end
+    if game.tick < open.flow_seen_at + math.floor(count / 8) then
+      return
+    end
+  end
   if open.flow_job then
     -- (a job under way is dropped when the design changed, and goes on when it did not)
     if not changed then
