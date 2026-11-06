@@ -645,7 +645,7 @@ local function ask(player, text, action, tags, confirm_key, cancel_key, title_ke
   question.style.single_line = false
   question.style.maximal_width = 420
   -- Destructive actions get the red style, so the choice reads as a warning.
-  local destructive = action == "discard" or action == "editchild" or action == "detach" or action == "unlink" or action == "delete"
+  local destructive = action == "discard" or action == "editchild" or action == "detach" or action == "unlink" or action == "delete" or action == "delfolder" or action == "deleditor"
   dialog_footer(frame, { name = "lb-confirm-no", caption = { cancel_key or "lb.cancel" } }, {
     name = "lb-do-" .. action,
     caption = { confirm_key or "lb.confirm" },

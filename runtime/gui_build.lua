@@ -10,7 +10,7 @@ function gui.build(player)
   local frame = player.gui.screen.add({ type = "frame", name = FRAME, direction = "vertical" })
   frame.auto_center = location == nil
   -- A fixed width, so a conflict row or a long name cannot widen the window and move Close.
-  frame.style.width = 700
+  frame.style.width = 840
   if location then
     frame.location = location
   end

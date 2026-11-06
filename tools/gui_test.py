@@ -177,7 +177,7 @@ def main() -> int:
         game.call("design_view", "", "name")
 
         def cards():
-            return len(game.call("gui_names", "lb-frame", "lb-move-def")["names"])
+            return len(game.call("gui_names", "lb-frame", "lb-row")["names"])
 
         # Folders: a design is put in a folder through the folder window, and the list is explored like a file browser.
         game.call("gui_click", "lb-move-def", {"definition": "gcell"})
@@ -192,8 +192,8 @@ def main() -> int:
         t.check("the list shows the folder, not the design, at the top",
                 cards() == 0 and game.call("gui_names", "lb-frame", "lb-folder-go-")["names"] == ["lb-folder-go-Smelting"],
                 game.call("gui_names", "lb-frame", "lb-folder-go-"))
-        game.call("gui_click", "lb-folder-go-Smelting", {"path": "Smelting"})
-        game.call("gui_click", "lb-folder-go-Iron", {"path": "Smelting/Iron"})
+        game.call("gui_click", "lb-folder-go-Smelting", {"path": "Smelting"}, True)
+        game.call("gui_click", "lb-folder-go-Iron", {"path": "Smelting/Iron"}, True)
         t.check("inside the folders the design is listed, with the trail above it",
                 cards() == 1 and len(game.call("gui_names", "lb-frame", "lb-folder-crumb-")["names"]) == 3)
         game.call("gui_click", "lb-folder-go", {"path": "Smelting"})
@@ -222,16 +222,25 @@ def main() -> int:
                 ("lb-folder-go-Factory" in game.call("gui_names", "lb-frame", "lb-folder-go-")["names"]
                  and "lb-folder-go-Mall" not in game.call("gui_names", "lb-frame", "lb-folder-go-")["names"]),
                 game.call("gui_names", "lb-frame", "lb-folder-go-"))
-        game.call("gui_click", "lb-folder-go-Factory", {"path": "Factory"})
+        game.call("gui_click", "lb-folder-go-Factory", {"path": "Factory"}, True)
         t.check("the moved folder is inside", game.call("gui_names", "lb-frame", "lb-folder-go-")["names"] == ["lb-folder-go-Mall"])
         game.call("gui_click", "lb-new-design")
         game.call("gui_click", "lb-discard")
         game.call("gui_click", "lb-folder-go", {"path": ""})
-        game.call("gui_click", "lb-folder-go-Factory", {"path": "Factory"})
-        game.call("gui_click", "lb-folder-go-Mall", {"path": "Factory/Mall"})
+        game.call("gui_click", "lb-folder-go-Factory", {"path": "Factory"}, True)
+        game.call("gui_click", "lb-folder-go-Mall", {"path": "Factory/Mall"}, True)
         game.call("gui_click", "lb-folder-go", {"path": ""})
-        game.call("gui_click", "lb-folder-remove", {"path": "Factory/Mall"})
-        game.call("gui_click", "lb-folder-remove", {"path": "Factory"})
+        # A folder with a design in it is deleted with the design, after a question; a click on it gives a book.
+        game.call("create_definition", "gone_one")
+        game.call("design_meta", "gone_one", "Factory/Mall", "")
+        game.call("gui_click", "lb-folder-delete", {"path": "Factory"})
+        t.check("deleting a folder with designs in it asks first",
+                game.run("rcon.print(game.players[1].gui.screen['lb-confirm'] and 1 or 0)").strip() == "1")
+        game.call("gui_click", "lb-do-delfolder", {"path": "Factory"})
+        t.check("the folder and its design are gone",
+                "gone_one" not in [d["id"] for d in game.call("designs_overview")]
+                and "lb-folder-go-Factory" not in game.call("gui_names", "lb-frame", "lb-folder-go-")["names"],
+                game.call("gui_names", "lb-frame", "lb-folder-go-"))
 
         # The limit of the flow figures can be set by anyone, from the chat.
         game.call("command", "lb-flow-limit", "777")

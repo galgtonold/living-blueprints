@@ -1138,7 +1138,7 @@ function api.gui_state()
     button = player.gui.top["lb-toggle"] ~= nil,
     frame = frame ~= nil,
     resolve_buttons = resolve,
-    open_buttons = frame and #find_named(frame, "lb-open-def") or 0,
+    open_buttons = frame and #find_named(frame, "lb-row") or 0,
     unlink_buttons = frame and #find_named(frame, "lb-unlink") or 0,
     overlay = map.enabled(game.players[1]),
   })
@@ -2366,8 +2366,10 @@ function api.gui_select_tab(index)
   return api.gui_state()
 end
 
-function api.gui_click(name, tags)
+function api.gui_click(name, tags, right)
+  gui.click_button = right and defines.mouse_button_type.right or nil
   gui.click(game.players[1], { name = name, tags = tags or {} })
+  gui.click_button = nil
   return api.gui_state()
 end
 

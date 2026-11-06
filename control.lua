@@ -153,7 +153,9 @@ script.on_event(defines.events.on_gui_click, function(event)
   local player = game.get_player(event.player_index)
   if player and event.element and event.element.valid then
     map_actions.note_gui_click(event.player_index, event.tick)
+    gui.click_button = event.button
     gui.click(player, event.element)
+    gui.click_button = nil
   end
 end)
 

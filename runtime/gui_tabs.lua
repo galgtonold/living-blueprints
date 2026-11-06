@@ -18,9 +18,10 @@ end
 
 -- A list inside a shallow frame under a toolbar strip, as the native lists of a window are built.
 local function list_frame(content, toolbar_builder)
-  -- The list sits in its own deep frame inside the tab, as the game's tabbed windows have it.
-  local shallow = content.add({ type = "frame", style = "deep_frame_in_tabbed_pane", direction = "vertical" })
+  -- The list sits in a frame of the lighter shade the game's own lists have, not the near black of a deep frame.
+  local shallow = content.add({ type = "frame", style = "inside_shallow_frame", direction = "vertical" })
   shallow.style.horizontally_stretchable = true
+  shallow.style.padding = 0
   if toolbar_builder then
     local bar = shallow.add({ type = "frame", style = "subheader_frame" })
     bar.style.horizontally_stretchable = true
@@ -28,10 +29,15 @@ local function list_frame(content, toolbar_builder)
   end
   local scroll = shallow.add({ type = "scroll-pane", style = "naked_scroll_pane", horizontal_scroll_policy = "never",
     vertical_scroll_policy = "auto" })
-  scroll.style.maximal_height = 460
-  scroll.style.minimal_width = 640
-  -- Both tabs show a list of the same height, so the window does not change size when the tab does.
-  scroll.style.minimal_height = 360
+  -- The window takes most of the height of the screen: a large library needs little scrolling. All tabs have a list of the same height, so
+  -- the window does not change size when the tab does.
+  local player = game.get_player(content.player_index)
+  local height = player and math.floor(player.display_resolution.height / (player.display_scale or 1)) or 1080
+  local room = math.max(360, math.floor(height * 0.78) - 170)
+  scroll.style.minimal_height = room
+  scroll.style.maximal_height = room
+  scroll.style.minimal_width = 0
+  shallow.style.minimal_width = 0
   scroll.style.padding = 8
   return scroll
 end
@@ -143,6 +149,11 @@ local function fill_designs(scroll, player)
         crumb.style.horizontally_stretchable = false
         crumb.enabled = index < #steps
       end
+      shared.filler(trail)
+      -- What can be done with this folder, in it: its designs as a book in the hand, renaming or moving it, deleting it.
+      tool_button(trail, "lb-folder-book", "item/blueprint-book", { "lb.folder-book" }, { path = folder })
+      tool_button(trail, "lb-folder-rename", "utility/rename_icon", { "lb.folder-rename" }, { path = folder })
+      tool_button(trail, "lb-folder-delete", "utility/trash", { "lb.folder-delete" }, { path = folder })
     end
     if view.new_folder then
       folder_name_row(scroll, "lb-folder-new-name", "", "lb-folder-new-apply", "lb-folder-new-cancel", { "lb.folder-create" }, { parent = folder })
@@ -160,15 +171,13 @@ local function fill_designs(scroll, player)
         local book = line.add({ type = "sprite", sprite = "item/blueprint-book" })
         book.style.size = 28
         book.style.stretch_image_to_widget_size = true
-        line.add({ type = "label", caption = short(child.name, 40), style = "caption_label", tooltip = child.path })
-        muted(line.add({ type = "label", caption = counted(child.count, "lb.designs-one", "lb.designs-many") }))
-        shared.filler(line)
-        line.add({ type = "button", name = "lb-folder-go-" .. child.name, caption = { "lb.folder-open" }, tooltip = child.path,
-          tags = { path = child.path } }).style.minimal_width = 52
-        tool_button(line, "lb-folder-rename", "utility/rename_icon", { "lb.folder-rename" }, { path = child.path })
-        if child.empty then
-          tool_button(line, "lb-folder-remove", "utility/trash", { "lb.folder-remove" }, { path = child.path })
-        end
+        -- (a click on the name: the folder as a blueprint book in the hand; a right click goes into it)
+        local open = line.add({ type = "button", name = "lb-folder-go-" .. child.name, style = "list_box_item",
+          caption = { "", short(child.name, 40), "   [color=0.62,0.62,0.62]", counted(child.count, "lb.designs-one", "lb.designs-many"), "[/color]" },
+          tooltip = { "lb.folder-row-tip", child.path }, tags = { path = child.path } })
+        open.style.minimal_width = 0
+        open.style.horizontally_stretchable = true
+        open.style.horizontal_align = "left"
       end
     end
   end
@@ -184,45 +193,38 @@ local function fill_designs(scroll, player)
     top.style.vertical_align = "center"
     top.style.horizontal_spacing = 8
     shared.add_design_icon(top, definition, 32)
-    local name_label = top.add({ type = "label", caption = short(definition.name, 44), style = "caption_label",
-      tooltip = definition.name })
+    -- (a click on the name: the blueprint in the hand; a right click opens the design for editing)
     local times = placed_count(id)
-    if searching and folders.of(definition) ~= "" then
-      muted(top.add({ type = "label", caption = { "", "(", folders.of(definition), ")" } }))
-    end
-    local container = not (times > 0) and placed_inside(id) or nil
-    if times > 0 then
-      muted(top.add({ type = "label", caption = { "", "×", times }, tooltip = counted(times, "lb.placements-one", "lb.placements-many") }))
-    elseif container then
-      muted(top.add({ type = "label", caption = { "", "↳ ", short(container.name, 18) }, tooltip = { "lb.placed-inside", container.name } }))
-    end
     local parts = 0
     for _ in pairs(definition.elements or {}) do
       parts = parts + 1
     end
-    muted(top.add({ type = "label", caption = counted(parts, "lb.parts-one", "lb.parts-many") }))
+    local container = not (times > 0) and placed_inside(id) or nil
+    local facts = { "", "   [color=0.62,0.62,0.62]", counted(parts, "lb.parts-one", "lb.parts-many") }
+    if searching and folders.of(definition) ~= "" then
+      facts[#facts + 1] = "   (" .. folders.of(definition) .. ")"
+    end
+    if container then
+      facts[#facts + 1] = "   ↳ " .. short(container.name, 18)
+    end
+    facts[#facts + 1] = "[/color]"
+    local name_button = top.add({ type = "button", name = "lb-row", caption = { "", short(definition.name, 44), facts }, style = "list_box_item",
+      tooltip = { "lb.row-tip", definition.name }, tags = { definition = id } })
+    name_button.style.minimal_width = 0
+    name_button.style.horizontally_stretchable = true
+    name_button.style.horizontal_align = "left"
+    if times > 0 then
+      -- (the Placements tab, filtered to this design)
+      local placed = top.add({ type = "button", name = "lb-show-placements", caption = { "", "×", times },
+        tooltip = counted(times, "lb.show-placement-one", "lb.show-placement-many"), tags = { definition = id } })
+      placed.style.minimal_width = 40
+    end
     local conflicts = conflict_count(id)
     if conflicts > 0 then
       small_icon(top, "utility/warning_icon", counted(conflicts, "lb.conflict-one", "lb.conflict-many"))
       local amount = top.add({ type = "label", caption = tostring(conflicts) })
       amount.style.font_color = shared.TONE.warn
     end
-    shared.filler(top)
-    top.add({ type = "button", name = "lb-open-def", caption = { "lb.edit-short" },
-      tooltip = { "lb.edit-design-tip" }, tags = { definition = id } }).style.minimal_width = 52
-    tool_button(top, "lb-give", "item/blueprint", { "lb.get-blueprint" }, { definition = id })
-    local move = tool_button(top, "lb-move-def", "utility/enter", { "lb.move-to-folder" }, { definition = id })
-    move.enabled = not lab.is_open(id)
-    -- Opens the Placements tab filtered to this design; a design with no placements has nothing to show.
-    if times > 0 then
-      tool_button(top, "lb-show-placements", "utility/map",
-        counted(times, "lb.show-placement-one", "lb.show-placement-many"), { definition = id })
-    end
-    -- Disabled while it is in use, with the reason on hover, rather than clickable and then refused.
-    local blocked_key, blocked_arg = delete_blocker(id, definitions)
-    local delete = tool_button(top, "lb-delete", "utility/trash",
-      blocked_key and { "lb." .. blocked_key, blocked_arg } or { "lb.delete" }, { definition = id })
-    delete.enabled = blocked_key == nil
     if definition.description and definition.description ~= "" then
       local note = muted(card.add({ type = "label", caption = short(definition.description, 160), tooltip = definition.description }))
       note.style.single_line = false
@@ -261,34 +263,13 @@ local function fill_designs(scroll, player)
       row.style.horizontal_spacing = 8
       row.style.left_margin = 16
       shared.add_design_icon(row, child, 28)
-      row.add({ type = "label", caption = short(child and child.name or item.link.definition), tooltip = child and child.name })
+      local child_button = row.add({ type = "button", name = "lb-row", caption = short(child and child.name or item.link.definition),
+        style = "list_box_item", tooltip = { "lb.row-tip", child and child.name or "" }, tags = { definition = item.link.definition } })
+      child_button.style.minimal_width = 0
+      child_button.style.horizontally_stretchable = true
+      child_button.style.horizontal_align = "left"
       if item.looped and #item.members > 1 then
-        muted(row.add({ type = "label", caption = { "", "×", #item.members } }))
-      end
-      shared.filler(row)
-      -- A parent that is being edited cannot lose a child until the edit is saved or cancelled.
-      local remove = tool_button(row, "lb-unlink", "utility/close",
-        (lab.is_open(id) and { "lb.reason-being-edited" })
-          or (lab.container_open(id) and { "lb.reason-container-open" }) or { "lb.unlink" },
-        { parent = id, link = item.id, members = item.looped and item.members or nil })
-      remove.enabled = not (lab.is_open(id) or lab.container_open(id))
-      -- The question opens in place under this link, so the window stays readable and nothing covers it.
-      local pending = storage.lb.unlinking and storage.lb.unlinking[scroll.player_index]
-      if pending and pending.parent == id and pending.link == item.id then
-        -- While the question is open, its own Unlink button is off, so a second click cannot ask again.
-        remove.enabled = false
-        local question = card.add({ type = "flow", direction = "horizontal" })
-        question.style.vertical_align = "center"
-        question.style.top_margin = 8
-        local text = question.add({ type = "label", caption = { "lb.remove-question",
-          short(child and child.name or "", 24), short(definition.name, 24) } })
-        text.style.single_line = false
-        text.style.maximal_width = 560
-        local buttons = card.add({ type = "flow", direction = "horizontal" })
-        buttons.add({ type = "button", name = "lb-cancel-unlink", caption = { "lb.keep-link" }, style = "back_button" })
-        shared.filler(buttons)
-        buttons.add({ type = "button", name = "lb-do-unlink", caption = { "lb.unlink" }, style = "red_confirm_button",
-          tags = { parent = id, link = item.id, members = item.looped and item.members or nil } })
+        child_button.caption = { "", child_button.caption, "   [color=0.62,0.62,0.62]×" .. #item.members .. "[/color]" }
       end
     end
     ::next_design::
@@ -316,6 +297,10 @@ local function designs_tab(content, player)
   end)
   scroll.name = "lb-design-list"
   fill_designs(scroll, player)
+  local hint = muted(content.add({ type = "label", caption = { "lb.rows-hint" } }))
+  hint.style.single_line = false
+  hint.style.maximal_width = 720
+  hint.style.top_margin = 4
 end
 
 -- A search was typed: the list is filled again, the rest of the window stays as it is.

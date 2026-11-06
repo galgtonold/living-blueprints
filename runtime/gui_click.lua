@@ -343,7 +343,14 @@ local function on_folder_go(player, element, tags, name)
   gui.build(player)
 end
 HANDLERS["lb-folder-go"] = on_folder_go
-PREFIX_HANDLERS[#PREFIX_HANDLERS + 1] = { "lb-folder-go-", on_folder_go }
+-- A folder of the list: a click puts its designs in the hand as a blueprint book, a right click goes into it.
+local function on_folder_row(player, element, tags, name)
+  if gui.click_button == defines.mouse_button_type.right then
+    return on_folder_go(player, element, tags, name)
+  end
+  HANDLERS["lb-folder-book"](player, element, tags, name)
+end
+PREFIX_HANDLERS[#PREFIX_HANDLERS + 1] = { "lb-folder-go-", on_folder_row }
 PREFIX_HANDLERS[#PREFIX_HANDLERS + 1] = { "lb-folder-crumb-", on_folder_go }
 
 -- A new folder in the folder being looked at, and the renaming (or moving) of one: a row to type the name in, in place in the list.
@@ -433,6 +440,90 @@ local function on_folder_rename_cancel(player)
   list_changed(player)
 end
 HANDLERS["lb-folder-rename-cancel"] = on_folder_rename_cancel
+
+-- The designs in a folder and below it.
+local function designs_in(path)
+  path = folders.clean(path)
+  local ids = {}
+  for id, definition in pairs(library.read_all()) do
+    if folders.moved(folders.of(definition), path, path) then
+      ids[#ids + 1] = id
+    end
+  end
+  table.sort(ids)
+  return ids
+end
+
+local function on_folder_book(player, element, tags, name)
+  local ids = designs_in(tags.path)
+  if #ids == 0 then
+    return say(player, "msg-text", "That folder has no designs yet.")
+  end
+  if exchange.give_book(player, ids, true) > 0 then
+    say(player, "msg-book-given", #ids)
+  else
+    say(player, "msg-hand-full")
+  end
+end
+HANDLERS["lb-folder-book"] = on_folder_book
+
+-- What stops the designs of a folder from being deleted together: one that is placed, being edited, or used by a design outside the folder.
+local function folder_blocker(ids)
+  local outside = library.read_all()
+  for _, id in ipairs(ids) do
+    outside[id] = nil
+  end
+  for _, id in ipairs(ids) do
+    local key, arg = delete_blocker(id, outside)
+    if key then
+      return id, key, arg
+    end
+  end
+end
+
+-- Deleting a folder takes its designs with it (asked first when it has designs), unless one of them is placed or used outside the folder.
+local function on_folder_delete(player, element, tags, name)
+  local path = folders.clean(tags.path)
+  local ids = designs_in(path)
+  local blocked_id, key, arg = folder_blocker(ids)
+  if blocked_id then
+    local design = library.read(blocked_id)
+    return say(player, "msg-text", { "lb.folder-delete-blocked", design and design.name or "?", { "lb." .. key, arg } })
+  end
+  local steps = folders.split(path)
+  if #ids == 0 then
+    folders.remove_empty(path, library.read_all())
+    local view = design_view(player)
+    if view.folder and folders.moved(view.folder, path, path) then
+      view.folder = folders.join(steps, #steps - 1)
+    end
+    return gui.build(player)
+  end
+  ask(player, { "lb.folder-delete-question", steps[#steps] or path, #ids }, "delfolder", { path = path },
+    "lb.folder-delete-confirm", "lb.cancel", "lb.folder-delete-title")
+end
+HANDLERS["lb-folder-delete"] = on_folder_delete
+
+local function on_do_delfolder(player, element, tags, name)
+  local path = folders.clean(tags.path)
+  local ids = designs_in(path)
+  -- (checked again: something may have been placed since the question was asked)
+  if folder_blocker(ids) then
+    return
+  end
+  for _, id in ipairs(ids) do
+    library.remove(id)
+  end
+  folders.remove_empty(path, library.read_all())
+  local steps = folders.split(path)
+  local view = design_view(player)
+  if view.folder and folders.moved(view.folder, path, path) then
+    view.folder = folders.join(steps, #steps - 1)
+  end
+  map.refresh()
+  gui.build(player)
+end
+HANDLERS["lb-do-delfolder"] = on_do_delfolder
 
 local function on_folder_remove(player, element, tags, name)
   folders.remove_empty(tags.path, library.read_all())
@@ -552,6 +643,20 @@ local function on_open_def(player, element, tags, name)
   open_for_editing(player, tags.definition, true)
 end
 HANDLERS["lb-open-def"] = on_open_def
+
+-- A row of the designs list: a click gets the blueprint, a right click opens the design for editing.
+local function is_right_click()
+  return gui.click_button == defines.mouse_button_type.right
+end
+
+local function on_row(player, element, tags, name)
+  if is_right_click() then
+    on_open_def(player, element, tags, name)
+  else
+    commands.dispatch("lb-give", player, tags.definition)
+  end
+end
+HANDLERS["lb-row"] = on_row
 
 local function on_give(player, element, tags, name)
   commands.dispatch("lb-give", player, tags.definition)
@@ -785,6 +890,57 @@ local function on_do_commitforce(player, element, tags, name)
 end
 HANDLERS["lb-do-commitforce"] = on_do_commitforce
 
+-- Deleting the design that is open: asked first (what was changed is lost too); then the editing ends and the design goes, unless it is placed
+-- or part of another design.
+local function on_delete_editing(player, element, tags, name)
+  local id = lab.open_for(player)
+  local design = id and library.read(id)
+  if not design then
+    return
+  end
+  local outside = library.read_all()
+  outside[id] = nil
+  local key, arg = nil, nil
+  if #instances.of_definition(id) > 0 then
+    key, arg = "msg-delete-placed", #instances.of_definition(id)
+  else
+    for _, other in pairs(outside) do
+      for _, link in pairs(other.children or {}) do
+        if link.definition == id then
+          key = "msg-delete-used"
+        end
+      end
+    end
+  end
+  if key then
+    return say(player, key, arg)
+  end
+  ask(player, { "lb.delete-design-question", design.name }, "deleditor", { definition = id }, "lb.delete", "lb.keep-editing", "lb.delete-design-title")
+end
+HANDLERS["lb-delete-editing"] = on_delete_editing
+
+local function on_do_deleditor(player, element, tags, name)
+  if lab.open_for(player) ~= tags.definition then
+    return
+  end
+  local design = library.read(tags.definition)
+  local ok, err = lab.discard(player)
+  if not ok then
+    return say(player, "msg-text", err)
+  end
+  destroy(player, BANNER)
+  resume_parent(player)
+  if design and library.read(tags.definition) and not delete_blocker(tags.definition, library.read_all()) then
+    library.remove(tags.definition)
+    map.refresh()
+    if player.gui.screen[FRAME] then
+      gui.build(player)
+    end
+    shared.offer_undo(player, { "lb.undo-deleted", design.name }, "definition", design)
+  end
+end
+HANDLERS["lb-do-deleditor"] = on_do_deleditor
+
 local function on_discard(player, element, tags, name)
   if not lab.has_changes(player) then
     -- Nothing was changed, so there is nothing to lose: the editing ends without asking.
@@ -919,12 +1075,15 @@ function gui.confirmed(player, element)
     -- Enter in the search of the designs list opens the first design shown for editing.
     local frame = player.gui.screen[FRAME]
     local list = frame and find_named(frame, "lb-design-list")[1]
-    button = list and find_named(list, "lb-open-def")[1]
+    button = list and find_named(list, "lb-row")[1]
   elseif element.name == "lb-repeat-count" or element.name == "lb-repeat-gap" then
     button = player.gui.screen["lb-repeat"] and find_named(player.gui.screen["lb-repeat"], "lb-repeat-apply")[1]
   end
   if button then
+    -- (Enter in the search of the designs edits the design, as a right click on its row does)
+    gui.click_button = element.name == "lb-design-search" and defines.mouse_button_type.right or nil
     gui.click(player, button)
+    gui.click_button = nil
   end
 end
 

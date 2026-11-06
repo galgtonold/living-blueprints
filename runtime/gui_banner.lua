@@ -320,6 +320,12 @@ function gui.build_banner(player)
   storage.lb.rates_key[player.index] = nil
   gui.update_rates(player)
 
+  -- Taking the design out of the library: here, where it is open, rather than as a button on every row of the list.
+  local delete_section = section(scroll)
+  local delete_button = delete_section.add({ type = "button", name = "lb-delete-editing", caption = { "lb.delete-design" },
+    tooltip = { "lb.delete-design-tip" }, style = "red_button" })
+  delete_button.style.horizontally_stretchable = false
+
   dialog_footer(banner, { name = "lb-discard", caption = { "lb.discard-edits" } },
     { name = "lb-commit", caption = { "lb.save-changes" } }, true)
   -- Escape leaves the editing area as the Discard button does (asking first when there is something to lose).

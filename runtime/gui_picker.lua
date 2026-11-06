@@ -128,9 +128,10 @@ end
 
 local PICKER_COLUMNS = 10
 local PICKER_GROUPS_PER_ROW = 6
--- Ten slots of 40 and the room around them; the scroll bar is always there, so that the window keeps its size. The tabs above are six to a
--- row and share the whole width of the window between them.
-local PICKER_BODY_WIDTH = 404
+-- Ten slots of 40 with the same room on both sides; the scroll bar takes 12 more only when there are more rows than fit. The tabs above are six to a
+-- row and share exactly the width of what is below them.
+local PICKER_SCROLL_BAR = 12
+local PICKER_BODY_WIDTH = 411
 local SETUPS_GROUP = "lb-setups"
 
 local function picker_slot(parent, name)
@@ -192,14 +193,27 @@ local function fill_picker(player, frame)
       end
     end
   end
+  -- (whether the rows of the chosen group fit decides whether the scroll bar, and with it the width of everything, has its 12 more)
+  local total_rows = 0
+  for _, group in ipairs(all) do
+    if group.name == chosen then
+      for _, items in ipairs(matching_subgroups(group, needle)) do
+        total_rows = total_rows + math.ceil(#items / PICKER_COLUMNS)
+      end
+    end
+  end
+  local needs_bar = total_rows > (state.visible_rows or 8)
+  local total_width = PICKER_BODY_WIDTH + 10 + (needs_bar and PICKER_SCROLL_BAR or 0)
+  local tab_width = total_width / PICKER_GROUPS_PER_ROW
+  bar.style.width = total_width
   for _, group in ipairs(all) do
     local is_parts = group.name == SETUPS_GROUP
     local button = bar.add({ type = "sprite-button", name = "lb-picker-group-" .. group.name,
       style = "filter_group_button_tab_slightly_larger",
       sprite = is_parts and "item/infinity-chest" or ("item-group/" .. group.name),
       tags = { group = group.name }, toggled = group.name == chosen })
-    button.style.horizontally_stretchable = true
-    button.style.minimal_width = 60
+    button.style.width = tab_width
+    button.style.padding = 4
     if is_parts then
       button.tooltip = { "lb.picker-setups" }
     else
@@ -224,9 +238,11 @@ local function fill_picker(player, frame)
   end
   -- The scroll bar takes room only when the rows do not fit: ten slots wide, no gap.
   local visible = state.visible_rows or 8
-  -- (the scroll bar is always there: the window must not grow and shrink as a search gives more or fewer rows)
-  body.vertical_scroll_policy = "always"
+  body.vertical_scroll_policy = needs_bar and "always" or "never"
   body.style.width = PICKER_BODY_WIDTH
+  body.style.padding = 0
+  body.style.left_padding = 2
+  body.style.right_padding = 2
   -- What the window shows now: with no search and the first group it is as a fresh window shows it.
   state.pristine = (state.text or "") == "" and state.group == nil
   state.parts = #parts.subgroups[1].items
@@ -277,7 +293,6 @@ function gui.open_picker(player)
   local bar = inner.add({ type = "table", name = "lb-picker-groups", column_count = PICKER_GROUPS_PER_ROW })
   bar.style.horizontal_spacing = 0
   bar.style.vertical_spacing = 0
-  bar.style.horizontally_stretchable = true
   local pane = inner.add({ type = "frame", style = "filter_frame", direction = "vertical" })
   -- The items lie on the game's dark repeated slot backdrop, in a deep frame.
   local scroll = pane.add({ type = "scroll-pane", name = "lb-picker-body", horizontal_scroll_policy = "never",
@@ -286,7 +301,7 @@ function gui.open_picker(player)
   -- the width is exactly ten slots and the bar.
   local rows = math.max(8, math.floor((player.display_resolution.height / (player.display_scale or 1) * 0.5) / 40))
   scroll.style.height = rows * 40
-  scroll.vertical_scroll_policy = "always"
+  scroll.vertical_scroll_policy = "auto"
   storage.lb.picker = storage.lb.picker or {}
   storage.lb.picker[player.index] = storage.lb.picker[player.index] or {}
   storage.lb.picker[player.index].text = ""
