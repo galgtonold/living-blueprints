@@ -428,7 +428,7 @@ function exchange.import(text)
   -- The designs inside others are linked now that all of them exist: by uuid, to one imported with them or one that was
   -- here already.
   local here = {}
-  for id, definition in pairs(library.read_all()) do
+  for id, definition in pairs(library.peek_all()) do
     if definition.uuid then
       here[definition.uuid] = id
     end

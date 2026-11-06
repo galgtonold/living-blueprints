@@ -305,6 +305,41 @@ local function refresh_all_mirrors()
   end
 end
 
+-- Whether the mirror of a design holds the other one (it links it, directly or through others), or may hold it by a choice made by a value.
+local function mirror_holds(definition_id, target, seen)
+  if definition_id == target then
+    return true
+  end
+  if seen[definition_id] then
+    return false
+  end
+  seen[definition_id] = true
+  local stored = definitions()[definition_id]
+  if not stored then
+    return false
+  end
+  for _, link in pairs(stored.children or {}) do
+    if link.design_param or mirror_holds(link.definition, target, seen) then
+      return true
+    end
+  end
+  for _, param in ipairs(stored.params or {}) do
+    if param.type == "design" then
+      return true
+    end
+  end
+  return false
+end
+
+-- Only the mirrors a change can reach are made again (all of them, for every save, was a cost that grew with the whole library).
+local function refresh_mirrors_holding(definition_id)
+  for other in pairs(definitions()) do
+    if mirror_holds(other, definition_id, {}) then
+      refresh_mirror(other)
+    end
+  end
+end
+
 -- Whether what a design is made of depends on the values of its parameters beyond what a bound value says: a part or a
 -- design that is only there under a condition, or a loop whose count is a parameter.
 local function has_conditions(definition, seen)
@@ -354,7 +389,7 @@ end
 -- Stores a definition and refreshes every mirror, since any of them may include it.
 function library.write(definition)
   definitions()[definition.id] = copy(definition)
-  refresh_all_mirrors()
+  refresh_mirrors_holding(definition.id)
   -- Blueprints players already hold are brought up to date soon after (see library.update_blueprints).
   storage.lb.blueprints_dirty = true
 end
