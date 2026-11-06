@@ -10,9 +10,9 @@ data:extend({
     type = "int-setting",
     name = "lb-flow-max-belts",
     setting_type = "runtime-global",
-    default_value = 1500,
+    default_value = 20000,
     minimum_value = 0,
-    maximum_value = 5000,
+    maximum_value = 100000,
     order = "e",
   },
   {

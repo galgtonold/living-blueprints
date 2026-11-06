@@ -1536,6 +1536,11 @@ function api.flow_keep_sessions(on)
   return json({ ok = true })
 end
 
+function api.flow_set_max_belts(belts)
+  storage.lb.flow_max_belts_override = belts > 0 and belts or nil
+  return json({ ok = true })
+end
+
 function api.flow_set_units(units)
   storage.lb.flow_units_override = units > 0 and units or nil
   return json({ ok = true })

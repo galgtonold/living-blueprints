@@ -134,6 +134,7 @@ def main() -> int:
         if WITH_CLIENT:
             game.call("ensure_character")
         game.call("perf_enable", True)
+        game.call("flow_set_max_belts", 20000)
         mark = log_path.stat().st_size
         began = time.time()
         for start in range(0, len(text), PIECE):
@@ -149,6 +150,7 @@ def main() -> int:
         print(f"open: {time.time() - began:.1f} s", opened)
         game.wait_ticks(wait)
         worst_open = report("opening and then idling", log_times(log_path, mark))
+        print("flow state:", game.call("flow_debug"))
         mark = log_path.stat().st_size
         began = time.time()
         wired = game.call("perf_wire")

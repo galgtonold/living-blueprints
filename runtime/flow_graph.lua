@@ -127,8 +127,9 @@ function flow_graph.builder(surface, area, chosen)
   local pending, steam_out, drill_of, fluid_out, networks, network, segment_of, fluid_machines
   local voids, item_names, has_exit, outputs_of, put_on, items_upstream, fuelled, assign_fuel
   local chest_items, changed, rounds, lane_far_from, filtered, providers, requesters, incoming
-  local with_inserters, splitter_halves, items_of, ends, open_ends
+  local with_inserters, splitter_halves, items_of, ends, open_ends, found
   local phases, result = {}, nil
+  local cursor = 1 -- (where the phase that goes through a long list is in it; each such phase puts it back to 1 when done)
   phases[#phases + 1] = function(budget)
     stage = perf.stages("building the flow graph")
     graph = flow.graph()
@@ -156,7 +157,15 @@ function flow_graph.builder(surface, area, chosen)
       list[#list + 1] = segment
       return segment
     end
-    for _, entity in pairs(surface.find_entities_filtered({ area = area })) do
+    found = surface.find_entities_filtered({ area = area })
+    return true
+  end
+  phases[#phases + 1] = function(budget)
+    local spent = 0
+    while cursor <= #found do
+      local entity = found[cursor]
+      cursor = cursor + 1
+      spent = spent + 1
       if entity.type == "splitter" then
         local forward = vector(entity.direction)
         local sideways = { -forward[2], forward[1] }
@@ -188,7 +197,15 @@ function flow_graph.builder(surface, area, chosen)
           unknown_fluid[#unknown_fluid + 1] = entity -- (a boiler, a turret ...: not modelled)
         end
       end
+      if spent >= budget then
+        return false
+      end
     end
+    cursor = 1
+    found = nil
+    return true
+  end
+  phases[#phases + 1] = function(budget)
 
     -- Where a segment's items go: the exit of an underground belt for its entrance, anything else the tile ahead.
     target_of = function(segment)
@@ -222,7 +239,14 @@ function flow_graph.builder(surface, area, chosen)
     end
 
     read = {} -- segment id -> true, when a later segment reads the output lanes
-    for _, segment in ipairs(list) do
+    return true
+  end
+  phases[#phases + 1] = function(budget)
+    local spent = 0
+    while cursor <= #list do
+      local segment = list[cursor]
+      cursor = cursor + 1
+      spent = spent + 1
       local target = target_of(segment)
       if target and target ~= segment then
         local turned = (target.direction - segment.direction) % 16
@@ -254,8 +278,19 @@ function flow_graph.builder(surface, area, chosen)
           read[segment.id] = true
         end
       end
+      if spent >= budget then
+        return false
+      end
     end
-    for _, segment in ipairs(list) do
+    cursor = 1
+    return true
+  end
+  phases[#phases + 1] = function(budget)
+    local spent = 0
+    while cursor <= #list do
+      local segment = list[cursor]
+      cursor = cursor + 1
+      spent = spent + 1
       local across = segment.perpendicular
       if #across == 1 and #segment.feeders == 0 and segment.entity.type ~= "underground-belt" then
         segment.feeders[1] = across[1].segment -- a curve: the lanes go on as they are
@@ -265,7 +300,11 @@ function flow_graph.builder(surface, area, chosen)
           segment.sides[#segment.sides + 1] = { segment = side.segment, lane = side.turned == 12 and 1 or 2 }
         end
       end
+      if spent >= budget then
+        return false
+      end
     end
+    cursor = 1
 
     out_edge = function(segment, lane)
       return "o" .. segment.id .. "_" .. lane
@@ -738,7 +777,14 @@ function flow_graph.builder(surface, area, chosen)
       end
       return allowed
     end
-    for _, inserter in ipairs(inserters) do
+    return true
+  end
+  phases[#phases + 1] = function(budget)
+    local spent = 0
+    while cursor <= #inserters do
+      local inserter = inserters[cursor]
+      cursor = cursor + 1
+      spent = spent + 1
       local pickup, drop = inserter.pickup_target, inserter.drop_target
       if pickup and drop then
         local rate = flow_graph.inserter_rate(inserter)
@@ -824,8 +870,11 @@ function flow_graph.builder(surface, area, chosen)
             .. " is not counted")
         end
       end
+      if spent >= budget then
+        return false
+      end
     end
-
+    cursor = 1
     stage("inserters")
     return true
   end
@@ -1037,7 +1086,13 @@ function flow_graph.builder(surface, area, chosen)
       return settings[side], settings.stack[side], settings.rate[side]
     end
 
-    for _, segment in ipairs(list) do
+    return true
+  end
+  phases[#phases + 1] = function(budget)
+    local spent = 0
+    while cursor <= #list do
+      local segment = list[cursor]
+      cursor = cursor + 1
       if not splitter_halves[segment.id] then
         local entity = segment.entity
         for lane = 1, 2 do
@@ -1072,9 +1127,20 @@ function flow_graph.builder(surface, area, chosen)
           end
         end
       end
+      spent = spent + 1
+      if spent >= budget then
+        return false
+      end
     end
-
-    for _, pair in ipairs(splitters) do
+    cursor = 1
+    return true
+  end
+  phases[#phases + 1] = function(budget)
+    local spent = 0
+    while cursor <= #splitters do
+      local pair = splitters[cursor]
+      cursor = cursor + 1
+      spent = spent + 1
       local entity = pair.entity
       local ok_priority, priority = pcall(function()
         return entity.splitter_output_priority
@@ -1132,15 +1198,24 @@ function flow_graph.builder(surface, area, chosen)
         end
         graph:splitter(new_id("splitter"), spec)
       end
+      if spent >= budget then
+        return false
+      end
     end
-
+    cursor = 1
     stage("lane nodes")
     return true
   end
   phases[#phases + 1] = function(budget)
     -- Output lanes that nobody reads are the ends of belts: a dead end.
-    ends, open_ends = {}, {}
-    for _, segment in ipairs(list) do
+    if cursor == 1 then
+      ends, open_ends = {}, {}
+    end
+    local spent = 0
+    while cursor <= #list do
+      local segment = list[cursor]
+      cursor = cursor + 1
+      spent = spent + 1
       -- A supply that puts something on every lane is a start, not an end.
       if not read[segment.id] and (segment.entity.name ~= SUPPLY or segment.shown) then
         ends[#ends + 1] = segment
@@ -1161,7 +1236,11 @@ function flow_graph.builder(surface, area, chosen)
           graph:sink(new_id("end"), { from = out_edge(segment, lane), drain = false })
         end
       end
+      if spent >= budget then
+        return false
+      end
     end
+    cursor = 1
     return true
   end
   phases[#phases + 1] = function(budget)
@@ -1289,14 +1368,13 @@ end
 -- Returns { tiles = { ["x,y"] = { left = { flow, up_to }, right = ... } }, ends = { { key, x, y, direction }... }, machines = {...}, notes = {...} } or { error = text }.
 -- A furnace that has not smelted yet has no recipe: it takes one from the first ore an inserter puts in. So the graph is built without
 -- it, solved to see what arrives on the belts around it, and built again with the recipe of the most plentiful item there that it could smelt.
-function flow_graph.build_guessing(surface, area, options)
-  local built = flow_graph.build(surface, area)
+function flow_graph.guess_recipes(built, options)
   if #built.pending == 0 then
-    return built
+    return nil
   end
   local ok, solution = pcall(flow.solve, built.graph, options)
   if not ok then
-    return built
+    return nil
   end
   local present = {} -- tile key -> item -> rate
   for _, segment in ipairs(built.list) do
@@ -1357,30 +1435,73 @@ function flow_graph.build_guessing(surface, area, options)
     end
   end
   if next(chosen) == nil then
+    return nil
+  end
+  return chosen
+end
+
+function flow_graph.build_guessing(surface, area, options)
+  local built = flow_graph.build(surface, area)
+  local chosen = flow_graph.guess_recipes(built, options)
+  if not chosen then
     return built
   end
   return flow_graph.build(surface, area, chosen)
 end
 
--- The graph of an area, ready to be solved: { built = ... }, or { early = answer } when there is nothing to solve (too large).
-function flow_graph.prepare(surface, area, options)
-  -- A belt tile makes about six parts of the graph, so an area with more belts than a sixth of the limit is too large without reading it
-  -- (reading a large design takes half a second, and was done only to be thrown away).
+-- The reading of an area for solving, in steps (`reader.step(budget)` until it says true, then `reader.built`, or `reader.early` when there is
+-- nothing to solve because the design is too large). The same as `prepare`, which is this in one go. A furnace that has not smelted yet is
+-- guessed from a solving of the first graph, which is one stretch of work (it happens only for furnaces without a recipe).
+function flow_graph.reader(surface, area, options)
+  local reader = { steps = 0 }
+  local function too_large(text)
+    return { tiles = {}, ends = {}, machines = {}, notes = { "too large to work out here (" .. text .. ")" }, lost = {}, approximate = true, open_ends = {} }
+  end
   if options and options.max_nodes then
     local belts = surface.count_entities_filtered({ area = area, type = { "transport-belt", "underground-belt", "splitter", "linked-belt", "loader", "loader-1x1" } })
     if belts * 6 > options.max_nodes then
-      return { early = { tiles = {}, ends = {}, machines = {}, notes = { "too large to work out here (" .. belts .. " belts)" }, lost = {}, approximate = true, open_ends = {} } }
+      reader.early = too_large(belts .. " belts")
+      return reader
     end
   end
-  local built = flow_graph.build_guessing(surface, area, options)
-  local nodes = 0
-  for _ in pairs(built.graph.nodes) do
-    nodes = nodes + 1
+  local builder, guessed = flow_graph.builder(surface, area), false
+  function reader.step(budget)
+    reader.steps = reader.steps + 1
+    if not builder.step(budget) then
+      return false
+    end
+    local built = builder.result
+    if not guessed then
+      guessed = true
+      local chosen = flow_graph.guess_recipes(built, options)
+      if chosen then
+        builder = flow_graph.builder(surface, area, chosen)
+        return false
+      end
+    end
+    local nodes = 0
+    for _ in pairs(built.graph.nodes) do
+      nodes = nodes + 1
+    end
+    if options and options.max_nodes and nodes > options.max_nodes then
+      reader.early = too_large(nodes .. " parts")
+    else
+      reader.built = built
+    end
+    return true
   end
-  if options and options.max_nodes and nodes > options.max_nodes then
-    return { early = { tiles = {}, ends = {}, machines = {}, notes = { "too large to work out here (" .. nodes .. " parts)" }, lost = {}, approximate = true, open_ends = {} } }
+  return reader
+end
+
+-- The graph of an area, ready to be solved: { built = ... }, or { early = answer } when there is nothing to solve (too large).
+function flow_graph.prepare(surface, area, options)
+  local reader = flow_graph.reader(surface, area, options)
+  while not reader.early and not reader.step(math.huge) do
   end
-  return { built = built }
+  if reader.early then
+    return { early = reader.early }
+  end
+  return { built = reader.built }
 end
 
 -- The answer in tiles and machines, from the graph and what the solver found.

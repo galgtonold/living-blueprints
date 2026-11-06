@@ -2,6 +2,7 @@ local shared = require("runtime.lab_shared")
 local lab = shared.lab
 local flow_graph = require("runtime.flow_graph")
 local flow_core = require("core.flow")
+local perf = require("runtime.perf")
 
 local ARRIVING = { r = 1, g = 1, b = 1 }
 local UP_TO = { r = 0.62, g = 0.62, b = 0.62 }
@@ -106,7 +107,8 @@ local function solve_options(player)
   -- (a budget, so that a large or awkward design cannot hold the game up: it is then shown as roughly right)
   local setting = settings.global["lb-flow-max-belts"]
   -- (a belt tile is about six parts of the graph; reading a design of many belts takes tenths of a second, once, when building has paused)
-  return { work = 500000, max_nodes = 6 * (setting and setting.value or 500), cache = solve_caches[player.index] }
+  local belts = (storage.lb and storage.lb.flow_max_belts_override) or (setting and setting.value) or 500
+  return { work = 500000, max_nodes = 6 * belts, cache = solve_caches[player.index] }
 end
 
 -- Draws the answer at the belt ends.
@@ -266,19 +268,27 @@ function lab.refresh_flow(player)
     conclude(player, open, surface, ok, result)
     return
   end
-  local ok, prepared = pcall(flow_graph.prepare, surface, area_box(area), solve_options(player))
-  if not ok or prepared.early then
-    conclude(player, open, surface, ok, ok and prepared.early or prepared)
-    return
+  -- The reading of the world and then the solving are done a slice a tick (lab.flow_step), from here on.
+  open.flow_job = { slice = slice, yields = 0, reads = 0, count = count, signature = sign }
+  running[player.index] = { job = open.flow_job }
+end
+
+-- Makes the reading of a job again (after a load): the same steps as were done, so that it gets to the same graph on every machine.
+local function resume_reader(player, job, surface, area)
+  local reader = flow_graph.reader(surface, area_box(area), solve_options(player))
+  for _ = 1, job.reads do
+    if reader.early or reader.step(job.slice) then
+      break
+    end
   end
-  -- The solving is done a slice a tick (lab.flow_step), from here on.
-  open.flow_job = { graph = prepared.built.graph, slice = slice, yields = 0, count = count, signature = sign }
-  running[player.index] = { job = open.flow_job, built = prepared.built }
+  return reader
 end
 
 -- Makes the solving of a job (again, after a load): the same job, brought to where it was by as many slices as were done.
 local function resume_job(player, job)
+  local stage = perf.stages("starting the solving")
   local work = flow_core.job(job.graph, solve_options(player))
+  stage("job")
   for _ = 1, job.yields do
     if work:run(job.slice) then
       break
@@ -306,7 +316,53 @@ function lab.flow_step()
   for index, open in pairs(shared.state_root().open or {}) do
     local job = open.flow_job
     local player = job and game.get_player(index)
-    if job and player and player.valid then
+    if job and player and player.valid and not job.graph then
+      -- Reading the world into the graph, a piece a tick.
+      local surface, area = lab.editing_area(player)
+      local entry = running[index]
+      if not (surface and area) then
+        stop_job(index, open)
+      else
+        if not (entry and entry.job == job and entry.reader) then
+          local made, reader = pcall(resume_reader, player, job, surface, area)
+          entry = made and { job = job, reader = reader } or nil
+          running[index] = entry
+        end
+        local reader = entry and entry.reader
+        if not reader then
+          stop_job(index, open) -- (the world changed under the replay)
+        else
+        local stepped, finished = true, reader.early ~= nil
+        if not finished then
+          stepped, finished = pcall(reader.step, job.slice)
+          job.reads = job.reads + 1
+        end
+        if not stepped then
+          -- (a part removed while the world was being read: the design changed, so the job is dropped and the next look starts again; anything
+          -- else is a failure to report)
+          local changed = surface.count_entities_filtered({ area = area_box(area) }) ~= job.count or signature(surface, area) ~= job.signature
+          stop_job(index, open)
+          if not changed then
+            conclude(player, open, surface, false, finished)
+          end
+        elseif finished then
+          -- (a design changed while it was read has a graph that does not fit: it is left, and the next look starts a new job)
+          local unchanged = surface.count_entities_filtered({ area = area_box(area) }) == job.count and signature(surface, area) == job.signature
+          stop_job(index, open)
+          if unchanged then
+            if reader.early then
+              conclude(player, open, surface, true, reader.early)
+            else
+              open.flow_job = { graph = reader.built.graph, slice = job.slice, yields = 0, reads = job.reads, count = job.count, signature = job.signature }
+              running[index] = { job = open.flow_job, built = reader.built }
+            end
+          end
+        elseif job.reads % 10 == 0 then
+          show_progress(player, { yields = job.reads }, job.reads, nil)
+        end
+        end
+      end
+    elseif job and player and player.valid then
       local entry = running[index]
       if not (entry and entry.job == job and entry.work) then
         local built = entry and entry.job == job and entry.built or nil
@@ -314,7 +370,12 @@ function lab.flow_step()
         entry.built = built
         running[index] = entry
       end
-      if not entry.work:run(job.slice) then
+      local first = job.yields == 0 and perf.stages("first solving slice")
+      local done_now = entry.work:run(job.slice)
+      if first then
+        first("slice")
+      end
+      if not done_now then
         job.yields = job.yields + 1
         if job.yields % 10 == 0 then
           show_progress(player, job, entry.work:units(), open.flow_last_units)
