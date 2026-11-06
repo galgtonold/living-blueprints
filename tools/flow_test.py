@@ -683,8 +683,11 @@ def main() -> int:
     try:
         pt.start_client()
         pt.wait_for_player(game)
-        for step in [splitter, priority_and_filter, side_load, machine, stores, loop, underground_curve, sideload_priority, underground_sideload, splitter_pickup, linked_belt, mining, fuel, drills_and_furnaces, furnace_without_recipe, fluid, pumpjack, boiler, plastic, in_line, display]:
-            if not sys.argv[1:] or step.__name__ in sys.argv[1:]:
+        STEPS = [splitter, priority_and_filter, side_load, machine, stores, loop, underground_curve, sideload_priority, underground_sideload, splitter_pickup, linked_belt, mining, fuel, drills_and_furnaces, furnace_without_recipe, fluid, pumpjack, boiler, plastic, in_line, display]
+        names = {step.__name__ for step in STEPS}
+        wanted = [a for a in sys.argv[1:] if a in names]
+        for step in STEPS:
+            if not wanted or step.__name__ in wanted:
                 step(game)
     finally:
         rcon.close()
