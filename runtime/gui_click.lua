@@ -346,6 +346,94 @@ HANDLERS["lb-folder-go"] = on_folder_go
 PREFIX_HANDLERS[#PREFIX_HANDLERS + 1] = { "lb-folder-go-", on_folder_go }
 PREFIX_HANDLERS[#PREFIX_HANDLERS + 1] = { "lb-folder-crumb-", on_folder_go }
 
+-- A new folder in the folder being looked at, and the renaming (or moving) of one: a row to type the name in, in place in the list.
+local function design_view(player)
+  storage.lb.design_view = storage.lb.design_view or {}
+  storage.lb.design_view[player.index] = storage.lb.design_view[player.index] or {}
+  return storage.lb.design_view[player.index]
+end
+
+local function list_changed(player)
+  if gui.refresh_design_list then
+    gui.refresh_design_list(player)
+  end
+end
+
+local function on_new_folder(player, element, tags, name)
+  local view = design_view(player)
+  view.new_folder, view.renaming = true, nil
+  if (view.text or "") ~= "" then
+    -- (a search shows no folders: it ends, so that the new folder can be seen)
+    view.text = ""
+    gui.build(player)
+  else
+    list_changed(player)
+  end
+end
+HANDLERS["lb-new-folder"] = on_new_folder
+
+local function name_typed(player, field_name)
+  local frame = player.gui.screen[FRAME]
+  local field = frame and find_named(frame, field_name)[1]
+  return field and folders.clean(field.text) or ""
+end
+
+local function on_folder_new_apply(player, element, tags, name)
+  local typed = name_typed(player, "lb-folder-new-name")
+  local view = design_view(player)
+  if typed ~= "" then
+    folders.add((tags.parent or "") .. "/" .. typed)
+  end
+  view.new_folder = nil
+  list_changed(player)
+end
+HANDLERS["lb-folder-new-apply"] = on_folder_new_apply
+
+local function on_folder_new_cancel(player)
+  design_view(player).new_folder = nil
+  list_changed(player)
+end
+HANDLERS["lb-folder-new-cancel"] = on_folder_new_cancel
+
+local function on_folder_rename(player, element, tags)
+  local view = design_view(player)
+  view.renaming, view.new_folder = tags.path, nil
+  list_changed(player)
+end
+HANDLERS["lb-folder-rename"] = on_folder_rename
+
+local function on_folder_rename_apply(player, element, tags)
+  local to = name_typed(player, "lb-folder-rename-name")
+  local from = folders.clean(tags.path)
+  local view = design_view(player)
+  if to == "" or to == from then
+    view.renaming = nil
+  elseif (to .. "/"):sub(1, #from + 1) == from .. "/" then
+    return say(player, "msg-text", "A folder cannot be moved into itself.")
+  else
+    for id, definition in pairs(library.read_all()) do
+      local moved = folders.moved(folders.of(definition), from, to)
+      if moved then
+        library.set_meta(id, { group = moved })
+      end
+    end
+    folders.rename_remembered(from, to)
+    view.renaming = nil
+    -- (a folder moved out of the one being looked at: the view goes with the part of the path that is left)
+    if view.folder and folders.moved(view.folder, from, to) then
+      view.folder = folders.moved(view.folder, from, to)
+    end
+  end
+  gui.build(player)
+end
+HANDLERS["lb-folder-rename-apply"] = on_folder_rename_apply
+
+local function on_folder_rename_cancel(player)
+  design_view(player).renaming = nil
+  list_changed(player)
+end
+HANDLERS["lb-folder-rename-cancel"] = on_folder_rename_cancel
+
 local function on_folder_remove(player, element, tags, name)
   folders.remove_empty(tags.path, library.read_all())
   gui.build(player)
@@ -593,6 +681,11 @@ HANDLERS["lb-child-detach"] = on_child_detach
 local function on_new_design(player, element, tags, name)
   local id = library.next_id()
   library.create(id, next_design_name())
+  -- (a design made while looking into a folder is made in it)
+  local view = storage.lb.design_view and storage.lb.design_view[player.index]
+  if view and (view.text or "") == "" and folders.clean(view.folder) ~= "" then
+    library.set_meta(id, { group = folders.clean(view.folder) })
+  end
   -- (kept only once it is saved: throwing its first editing away takes it out of the lists again)
   storage.lb.fresh_designs = storage.lb.fresh_designs or {}
   storage.lb.fresh_designs[id] = true
@@ -705,6 +798,8 @@ local function on_discard(player, element, tags, name)
   else
     local open_id = lab.open_for(player)
     local design = open_id and library.read(open_id)
+    local _, why = lab.has_changes(player)
+    log("linked-blueprints: discard asked because of: " .. tostring(why))
     -- The child-design sentence is only true when some were added in this edit.
     local key = #lab.pending_links(player) > 0 and "lb.discard-question" or "lb.discard-question-plain"
     ask(player, { key, design and design.name or { "lb.this-design" } }, "discard", {},
@@ -818,6 +913,13 @@ function gui.confirmed(player, element)
     button = player.gui.screen[CAPTURE] and find_named(player.gui.screen[CAPTURE], "lb-create")[1]
   elseif element.name == "lb-fp-name" then
     button = player.gui.screen[FOLDER] and find_named(player.gui.screen[FOLDER], "lb-fp-new")[1]
+  elseif element.name == "lb-folder-new-name" or element.name == "lb-folder-rename-name" then
+    button = element.parent and find_named(element.parent, element.name == "lb-folder-new-name" and "lb-folder-new-apply" or "lb-folder-rename-apply")[1]
+  elseif element.name == "lb-design-search" then
+    -- Enter in the search of the designs list opens the first design shown for editing.
+    local frame = player.gui.screen[FRAME]
+    local list = frame and find_named(frame, "lb-design-list")[1]
+    button = list and find_named(list, "lb-open-def")[1]
   elseif element.name == "lb-repeat-count" or element.name == "lb-repeat-gap" then
     button = player.gui.screen["lb-repeat"] and find_named(player.gui.screen["lb-repeat"], "lb-repeat-apply")[1]
   end

@@ -37,7 +37,7 @@ end
 
 -- Accepts plain text or a localised string.
 local function say(player, text)
-  player.print({ "", { "lb.prefix" }, " ", text })
+  (player or game).print({ "", { "lb.prefix" }, " ", text })
 end
 
 -- Plain text for a count: "1 conflict" or "3 conflicts", using the one and many keys.
@@ -352,6 +352,23 @@ local handlers = {
     local on = parts[1] ~= "off"
     storage.lb.perf = on and true or nil
     say(player, "profiling " .. (on and "on: lines 'linked-blueprints: perf ...' go to the log" or "off"))
+  end,
+  -- /lb-flow-limit [belts]: the largest design (in belts) that the flow figures are worked out for. Anyone may set it (it is kept in the save, so
+  -- every player sees the same figures); with no number it says what it is; "default" goes back to the mod setting.
+  ["lb-flow-limit"] = function(player, parts)
+    local given = parts[1]
+    if given == "default" then
+      storage.lb.flow_max_belts_override = nil
+    elseif given then
+      local belts = tonumber(given)
+      if not belts or belts < 0 then
+        return say(player, "usage: /lb-flow-limit <belts>|default (0 turns the figures off)")
+      end
+      storage.lb.flow_max_belts_override = math.floor(belts)
+    end
+    local setting = settings.global["lb-flow-max-belts"]
+    say(player, "flow figures are worked out for designs of up to " .. (storage.lb.flow_max_belts_override or (setting and setting.value) or 500)
+      .. " belts" .. (storage.lb.flow_max_belts_override and " (set with this command)" or " (the mod setting)"))
   end,
   ["lb-open"] = function(player, parts)
     local ok, err = lab.open(player, parts[1] or "")

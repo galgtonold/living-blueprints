@@ -31,7 +31,7 @@ local function list_frame(content, toolbar_builder)
   scroll.style.maximal_height = 460
   scroll.style.minimal_width = 640
   -- Both tabs show a list of the same height, so the window does not change size when the tab does.
-  scroll.style.minimal_height = 240
+  scroll.style.minimal_height = 360
   scroll.style.padding = 8
   return scroll
 end
@@ -68,6 +68,45 @@ local function muted(label)
   return label
 end
 
+-- What the strip over the list says: how many designs (and folders) are in view, not in the whole library.
+local function view_caption(player)
+  local view = storage.lb.design_view and storage.lb.design_view[player.index] or {}
+  local list = sorted_definitions(player)
+  if (view.text or "") ~= "" then
+    return counted(#list, "lb.designs-one", "lb.designs-many")
+  end
+  local folder = folders.clean(view.folder)
+  local here, definitions = 0, library.peek_all()
+  for _, entry in ipairs(list) do
+    if folders.of(entry.definition) == folder then
+      here = here + 1
+    end
+  end
+  local subfolders = #folders.children(folder, definitions)
+  if subfolders == 0 then
+    return counted(here, "lb.designs-one", "lb.designs-many")
+  end
+  return { "", counted(subfolders, "lb.folders-one", "lb.folders-many"), "  ·  ", counted(here, "lb.designs-one", "lb.designs-many") }
+end
+
+-- A row to type a folder name in (a new folder, or the new name of one): Enter or the button applies it.
+local function folder_name_row(scroll, field_name, text, apply_name, cancel_name, apply_caption, tags)
+  local card = list_row(scroll)
+  local line = card.add({ type = "flow", direction = "horizontal" })
+  line.style.vertical_align = "center"
+  line.style.horizontal_spacing = 8
+  local book = line.add({ type = "sprite", sprite = "item/blueprint-book" })
+  book.style.size = 24
+  book.style.stretch_image_to_widget_size = true
+  local field = line.add({ type = "textfield", name = field_name, text = text or "", tags = tags })
+  field.style.horizontally_stretchable = true
+  field.style.maximal_width = 380
+  line.add({ type = "button", name = apply_name, caption = apply_caption, style = "confirm_button", tags = tags })
+  tool_button(line, cancel_name, "utility/close", { "lb.folder-cancel" }, tags)
+  field.focus()
+  field.select_all()
+end
+
 -- The rows of the list: the folder being looked at, its sub folders and its designs. Filled again in place while a
 -- search is typed, so the search field itself is never rebuilt and no key typed in it is lost.
 local function fill_designs(scroll, player)
@@ -86,38 +125,50 @@ local function fill_designs(scroll, player)
   local folder = searching and "" or folders.clean(view.folder)
   local steps = folders.split(folder)
   if not searching then
-    local trail = scroll.add({ type = "flow", name = "lb-folder-trail", direction = "horizontal" })
-    trail.style.vertical_align = "center"
-    trail.style.horizontal_spacing = 4
-    trail.style.minimal_height = 28
-    local up = trail.add({ type = "sprite-button", name = "lb-folder-go", sprite = "utility/left_arrow",
-      style = "tool_button", tooltip = { "lb.folder-up" }, tags = { path = folders.join(steps, #steps - 1) } })
-    up.enabled = #steps > 0
-    for index = 0, #steps do
-      if index > 0 then
-        muted(trail.add({ type = "label", caption = "›" }))
+    -- (the way back is shown inside a folder; at the top there is nothing to go back to)
+    if #steps > 0 then
+      local trail = scroll.add({ type = "flow", name = "lb-folder-trail", direction = "horizontal" })
+      trail.style.vertical_align = "center"
+      trail.style.horizontal_spacing = 4
+      trail.style.minimal_height = 28
+      tool_button(trail, "lb-folder-go", "utility/left_arrow", { "lb.folder-up" }, { path = folders.join(steps, #steps - 1) })
+      for index = 0, #steps do
+        if index > 0 then
+          muted(trail.add({ type = "label", caption = "›" }))
+        end
+        local crumb = trail.add({ type = "button", name = "lb-folder-crumb-" .. index, caption = index == 0 and { "lb.folder-root" } or steps[index],
+          tags = { path = folders.join(steps, index) }, style = "list_box_item" })
+        crumb.style.minimal_width = 0
+        crumb.style.height = 28
+        crumb.style.horizontally_stretchable = false
+        crumb.enabled = index < #steps
       end
-      local crumb = trail.add({ type = "button", name = "lb-folder-crumb-" .. index, caption = index == 0 and { "lb.folder-root" } or steps[index],
-        tags = { path = folders.join(steps, index) }, style = "list_box_item" })
-      crumb.style.minimal_width = 0
-      crumb.style.height = 28
-      crumb.style.horizontally_stretchable = false
-      crumb.enabled = index < #steps
+    end
+    if view.new_folder then
+      folder_name_row(scroll, "lb-folder-new-name", "", "lb-folder-new-apply", "lb-folder-new-cancel", { "lb.folder-create" }, { parent = folder })
     end
     for _, child in ipairs(folders.children(folder, definitions)) do
-      local card = list_row(scroll)
-      local line = card.add({ type = "flow", direction = "horizontal" })
-      line.style.vertical_align = "center"
-      line.style.horizontal_spacing = 8
-      local book = line.add({ type = "sprite", sprite = "item/blueprint-book" })
-      book.style.size = 24
-      book.style.stretch_image_to_widget_size = true
-      local open = line.add({ type = "button", name = "lb-folder-go-" .. child.name, caption = short(child.name),
-        tooltip = child.path, tags = { path = child.path }, style = "list_box_item" })
-      open.style.horizontally_stretchable = true
-      muted(line.add({ type = "label", caption = counted(child.count, "lb.designs-one", "lb.designs-many") }))
-      if child.empty then
-        tool_button(line, "lb-folder-remove", "utility/close", { "lb.folder-remove" }, { path = child.path })
+      if view.renaming == child.path then
+        -- (the whole path is shown: changing the part before the last slash moves the folder)
+        folder_name_row(scroll, "lb-folder-rename-name", child.path, "lb-folder-rename-apply", "lb-folder-rename-cancel", { "lb.folder-rename-apply" },
+          { path = child.path })
+      else
+        local card = list_row(scroll)
+        local line = card.add({ type = "flow", direction = "horizontal" })
+        line.style.vertical_align = "center"
+        line.style.horizontal_spacing = 8
+        local book = line.add({ type = "sprite", sprite = "item/blueprint-book" })
+        book.style.size = 28
+        book.style.stretch_image_to_widget_size = true
+        line.add({ type = "label", caption = short(child.name, 40), style = "caption_label", tooltip = child.path })
+        muted(line.add({ type = "label", caption = counted(child.count, "lb.designs-one", "lb.designs-many") }))
+        shared.filler(line)
+        line.add({ type = "button", name = "lb-folder-go-" .. child.name, caption = { "lb.folder-open" }, tooltip = child.path,
+          tags = { path = child.path } }).style.minimal_width = 52
+        tool_button(line, "lb-folder-rename", "utility/rename_icon", { "lb.folder-rename" }, { path = child.path })
+        if child.empty then
+          tool_button(line, "lb-folder-remove", "utility/trash", { "lb.folder-remove" }, { path = child.path })
+        end
       end
     end
   end
@@ -133,7 +184,7 @@ local function fill_designs(scroll, player)
     top.style.vertical_align = "center"
     top.style.horizontal_spacing = 8
     shared.add_design_icon(top, definition, 32)
-    local name_label = top.add({ type = "label", caption = short(definition.name), style = "caption_label",
+    local name_label = top.add({ type = "label", caption = short(definition.name, 44), style = "caption_label",
       tooltip = definition.name })
     local times = placed_count(id)
     if searching and folders.of(definition) ~= "" then
@@ -145,6 +196,11 @@ local function fill_designs(scroll, player)
     elseif container then
       muted(top.add({ type = "label", caption = { "", "↳ ", short(container.name, 18) }, tooltip = { "lb.placed-inside", container.name } }))
     end
+    local parts = 0
+    for _ in pairs(definition.elements or {}) do
+      parts = parts + 1
+    end
+    muted(top.add({ type = "label", caption = counted(parts, "lb.parts-one", "lb.parts-many") }))
     local conflicts = conflict_count(id)
     if conflicts > 0 then
       small_icon(top, "utility/warning_icon", counted(conflicts, "lb.conflict-one", "lb.conflict-many"))
@@ -168,7 +224,8 @@ local function fill_designs(scroll, player)
       blocked_key and { "lb." .. blocked_key, blocked_arg } or { "lb.delete" }, { definition = id })
     delete.enabled = blocked_key == nil
     if definition.description and definition.description ~= "" then
-      local note = muted(card.add({ type = "label", caption = short(definition.description, 70), tooltip = definition.description }))
+      local note = muted(card.add({ type = "label", caption = short(definition.description, 160), tooltip = definition.description }))
+      note.style.single_line = false
       note.style.maximal_width = 560
     end
 
@@ -245,13 +302,14 @@ local function designs_tab(content, player)
     bar.style.vertical_align = "center"
     -- The hint for the tool is on its button; the strip only says how many designs there are.
     local count = bar.add({ type = "label", name = "lb-design-count", style = "subheader_caption_label",
-      caption = counted(#list, "lb.designs-one", "lb.designs-many") })
+      caption = view_caption(player) })
     muted(count)
     shared.filler(bar)
     -- Find a design by name or group, and the order of the list.
     shared.search_box(bar, "lb-design-search", view.text)
     bar.add({ type = "drop-down", name = "lb-design-sort", selected_index = view.sort == "placed" and 2 or view.sort == "size" and 3 or 1,
       items = { { "lb.sort-name" }, { "lb.sort-placed" }, { "lb.sort-size" } }, style = "dropdown" }).style.width = 120
+    tool_button(bar, "lb-new-folder", "item/blueprint-book", { "lb.new-folder" })
     tool_button(bar, "lb-new-design", "utility/add", { "lb.new-design" })
     tool_button(bar, "lb-exchange", "utility/import", { "lb.exchange-tip" })
     tool_button(bar, "lb-get-tool", "item/lb-selection-tool", { "", { "lb.get-tool" }, "\n", { "lb.tool-hint" } })
@@ -270,7 +328,7 @@ function gui.refresh_design_list(player)
   fill_designs(scroll, player)
   local count = shared.find_named(frame, "lb-design-count")[1]
   if count then
-    count.caption = counted(#sorted_definitions(player), "lb.designs-one", "lb.designs-many")
+    count.caption = view_caption(player)
   end
 end
 
@@ -450,7 +508,9 @@ local function production_tab(content, player)
   end
 
   if totals.placements == 0 then
-    local empty = muted(content.add({ type = "label", caption = { "lb.production-empty" } }))
+    -- (in the same frame as the lists of the other tabs, so the window keeps its size)
+    local scroll = list_frame(content)
+    local empty = muted(scroll.add({ type = "label", caption = { "lb.production-empty" } }))
     empty.style.single_line = false
     empty.style.maximal_width = 560
     return

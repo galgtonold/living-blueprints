@@ -1454,12 +1454,15 @@ end
 -- guessed from a solving of the first graph, which is one stretch of work (it happens only for furnaces without a recipe).
 function flow_graph.reader(surface, area, options)
   local reader = { steps = 0 }
+  local belts_found = 0
   local function too_large(text)
-    return { tiles = {}, ends = {}, machines = {}, notes = { "too large to work out here (" .. text .. ")" }, lost = {}, approximate = true, open_ends = {} }
+    return { tiles = {}, ends = {}, machines = {}, notes = { "too large to work out here (" .. text .. ")" }, lost = {}, approximate = true, open_ends = {},
+      too_large = { belts = belts_found, limit = options and options.max_nodes and math.floor(options.max_nodes / 6) or 0 } }
   end
   if options and options.max_nodes then
     local belts = surface.count_entities_filtered({ area = area, type = { "transport-belt", "underground-belt", "splitter", "linked-belt", "loader", "loader-1x1" } })
     if belts * 6 > options.max_nodes then
+      belts_found = belts
       reader.early = too_large(belts .. " belts")
       return reader
     end
@@ -1484,6 +1487,7 @@ function flow_graph.reader(surface, area, options)
       nodes = nodes + 1
     end
     if options and options.max_nodes and nodes > options.max_nodes then
+      belts_found = #built.list
       reader.early = too_large(nodes .. " parts")
     else
       reader.built = built

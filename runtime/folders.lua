@@ -95,4 +95,31 @@ function folders.remove_empty(path, definitions)
   return true
 end
 
+-- The folder path a path becomes when the folder `from` is renamed to `to` (a path inside it keeps its tail); nil when the path is not in it.
+function folders.moved(path, from, to)
+  path, from = folders.clean(path), folders.clean(from)
+  local prefix = from .. "/"
+  if path == from then
+    return folders.clean(to)
+  elseif path:sub(1, #prefix) == prefix then
+    return folders.clean(to .. "/" .. path:sub(#prefix + 1))
+  end
+  return nil
+end
+
+-- Renames (or moves) a folder among the remembered empty folders. The designs in it are the caller's to move.
+function folders.rename_remembered(from, to)
+  local changes = {}
+  for full in pairs(remembered()) do
+    local moved = folders.moved(full, from, to)
+    if moved then
+      changes[full] = moved
+    end
+  end
+  for full, moved in pairs(changes) do
+    remembered()[full] = nil
+    remembered()[moved] = true
+  end
+end
+
 return folders

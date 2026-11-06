@@ -132,6 +132,10 @@ local function show(player, open, surface, result)
   for _, label in ipairs(labels) do
     parts[#parts + 1] = label.x .. "," .. label.y .. "," .. label.arriving .. "," .. label.up_to
   end
+  local too_large = result.too_large
+  if too_large then
+    parts[#parts + 1] = "large:" .. too_large.belts .. "/" .. too_large.limit
+  end
   local key = table.concat(parts, ";")
   if open.flow_key == key then
     return
@@ -143,6 +147,17 @@ local function show(player, open, surface, result)
     end
   end
   open.flow_marks = {}
+  if too_large then
+    -- (the figures are off for a design over the limit: said on the area itself, with the way to change it)
+    local _, area = lab.editing_area(player)
+    if area then
+      open.flow_marks[1] = rendering.draw_text({
+        text = { "lb.flow-too-large", too_large.belts, too_large.limit }, surface = surface,
+        target = { x = (area.left_top.x + area.right_bottom.x) / 2, y = area.left_top.y - 1.2 }, color = DEAD_END, scale = 1.2,
+        alignment = "center", players = { player }, use_rich_text = true,
+      })
+    end
+  end
   for _, label in ipairs(labels) do
     local dead = label.arriving == ""
     local same = label.up_to == label.arriving

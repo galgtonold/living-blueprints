@@ -158,6 +158,67 @@ end
 -- changed, or child designs waiting to be linked. Used to skip the "discard changes?" question when
 -- there is nothing to lose.
 -- (A second value names what differs, for tests.)
+
+-- What a machine holds that comes and goes by itself (fuel an inserter put in, burnt results, items in its crafting slots) is not part of a design's
+-- settings for this comparison: a design that is only open, with its inserters and machines running, would otherwise count as changed. What stays is
+-- what the player sets: modules.
+local MODULE_INVENTORIES
+local function without_runtime_items(element_state)
+  local settings_here = element_state.settings
+  -- (a furnace takes its recipe from what it is given, and has none until it has smelted: the recipe of a stored furnace is not found again in
+  -- the world, so it is no sign of an edit either)
+  local prototype = prototypes.entity[element_state.name]
+  if settings_here and prototype and prototype.type == "furnace" and (settings_here.recipe or settings_here.recipe_quality) then
+    local settings = {}
+    for key, value in pairs(settings_here) do
+      if key ~= "recipe" and key ~= "recipe_quality" then
+        settings[key] = value
+      end
+    end
+    local result = {}
+    for key, value in pairs(element_state) do result[key] = value end
+    result.settings = settings
+    element_state = result
+  end
+  local items = element_state.settings and element_state.settings.items
+  if type(items) ~= "table" or #items == 0 then
+    return element_state
+  end
+  if not MODULE_INVENTORIES then
+    MODULE_INVENTORIES = {}
+    for key, value in pairs(defines.inventory) do
+      if string.find(key, "module", 1, true) then
+        MODULE_INVENTORIES[value] = true
+      end
+    end
+  end
+  local kept = {}
+  for _, plan in ipairs(items) do
+    local stacks = plan.items and plan.items.in_inventory
+    local modules = {}
+    for _, stack in ipairs(stacks or {}) do
+      if MODULE_INVENTORIES[stack.inventory] then
+        modules[#modules + 1] = stack
+      end
+    end
+    if #modules > 0 or (plan.items and plan.items.grid_count) then
+      local copy = {}
+      for key, value in pairs(plan) do copy[key] = value end
+      copy.items = {}
+      for key, value in pairs(plan.items) do copy.items[key] = value end
+      copy.items.in_inventory = #modules > 0 and modules or nil
+      kept[#kept + 1] = copy
+    end
+  end
+  local settings = {}
+  for key, value in pairs(element_state.settings) do settings[key] = value end
+  settings.items = #kept > 0 and kept or nil
+  local result = {}
+  for key, value in pairs(element_state) do result[key] = value end
+  result.settings = settings
+  return result
+end
+
 function lab.has_changes(player)
   local open = state_root().open[player.index]
   local definition = open and library.read(open.definition)
@@ -192,7 +253,7 @@ function lab.has_changes(player)
     if not from_child then
       local local_state = entry.state
       local_state.position = { x = local_state.position.x - open.origin.x, y = local_state.position.y - open.origin.y }
-      local signature = canonical.of(local_state)
+      local signature = canonical.of(without_runtime_items(local_state))
       now[signature] = (now[signature] or 0) + 1
       names_of[signature] = local_state.name
     end
@@ -200,7 +261,7 @@ function lab.has_changes(player)
   local stored = {}
   for _, element_state in pairs(definition.elements) do
     if not TEST_SET[element_state.name] then
-      local signature = canonical.of(element_state)
+      local signature = canonical.of(without_runtime_items(element_state))
       stored[signature] = (stored[signature] or 0) + 1
       names_of[signature] = element_state.name
     end

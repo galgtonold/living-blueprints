@@ -467,7 +467,8 @@ end
 
 -- Whether the open design differs from the stored one.
 function api.lab_changes()
-  return json({ changes = lab.has_changes(game.players[1]) })
+  local changes, why, detail = lab.has_changes(game.players[1])
+  return json({ changes = changes, why = why, detail = detail })
 end
 
 -- Test stand-in for typing in the grid fields and ticking the box.
@@ -615,6 +616,12 @@ end
 
 function api.lab_state()
   return json({ open = lab.open_for(game.players[1]) or false })
+end
+
+-- For tests and pictures: the folder and the note of a design.
+function api.design_meta(definition_id, group, description)
+  library.set_meta(definition_id, { group = group, description = description })
+  return json({ ok = true })
 end
 
 function api.rename(definition_id, name)
@@ -1160,9 +1167,15 @@ function api.lab_components()
 end
 
 -- Opens the item picker as E does, and says whether it holds the game's own item chooser.
-function api.picker_open(keep)
+function api.picker_open(keep, group, height)
   local player = game.players[1]
   gui.open_picker(player)
+  if group then
+    gui.picker_group(player, group)
+  end
+  if height then
+    find_named(player.gui.screen["lb-picker"], "lb-picker-body")[1].style.height = height
+  end
   local frame = player.gui.screen["lb-picker"]
   local function has_chooser(element)
     if element.name == "lb-picker-body" then
@@ -1534,6 +1547,10 @@ end
 function api.flow_keep_sessions(on)
   storage.lb.keep_editor_sessions = on and true or nil
   return json({ ok = true })
+end
+
+function api.flow_max_belts_now()
+  return json({ belts = storage.lb.flow_max_belts_override })
 end
 
 function api.flow_set_max_belts(belts)
@@ -2259,6 +2276,16 @@ function api.gui_names(window, prefix)
 end
 
 -- Types into a text field of a window, as the player does (without confirming).
+-- Enter in a text field of a window.
+function api.gui_confirm(window, field)
+  local frame = game.players[1].gui.screen[window]
+  local box = frame and shared_find(frame, field)
+  if box then
+    gui.confirmed(game.players[1], box)
+  end
+  return json({ confirmed = box ~= nil })
+end
+
 function api.gui_type(window, field, text)
   local frame = game.players[1].gui.screen[window]
   local box = frame and shared_find(frame, field)

@@ -127,7 +127,10 @@ local function picker_catalogue()
 end
 
 local PICKER_COLUMNS = 10
-local PICKER_GROUPS_PER_ROW = 5
+local PICKER_GROUPS_PER_ROW = 6
+-- Ten slots of 40 and the room around them; the scroll bar is always there, so that the window keeps its size. The tabs above are six to a
+-- row and share the whole width of the window between them.
+local PICKER_BODY_WIDTH = 404
 local SETUPS_GROUP = "lb-setups"
 
 local function picker_slot(parent, name)
@@ -195,6 +198,8 @@ local function fill_picker(player, frame)
       style = "filter_group_button_tab_slightly_larger",
       sprite = is_parts and "item/infinity-chest" or ("item-group/" .. group.name),
       tags = { group = group.name }, toggled = group.name == chosen })
+    button.style.horizontally_stretchable = true
+    button.style.minimal_width = 60
     if is_parts then
       button.tooltip = { "lb.picker-setups" }
     else
@@ -219,9 +224,9 @@ local function fill_picker(player, frame)
   end
   -- The scroll bar takes room only when the rows do not fit: ten slots wide, no gap.
   local visible = state.visible_rows or 8
-  body.vertical_scroll_policy = "auto"
-  -- (always the room of the scroll bar, shown or not: the window must not grow and shrink as a search gives more or fewer rows)
-  body.style.width = PICKER_COLUMNS * 40 + 12
+  -- (the scroll bar is always there: the window must not grow and shrink as a search gives more or fewer rows)
+  body.vertical_scroll_policy = "always"
+  body.style.width = PICKER_BODY_WIDTH
   -- What the window shows now: with no search and the first group it is as a fresh window shows it.
   state.pristine = (state.text or "") == "" and state.group == nil
   state.parts = #parts.subgroups[1].items
@@ -272,6 +277,7 @@ function gui.open_picker(player)
   local bar = inner.add({ type = "table", name = "lb-picker-groups", column_count = PICKER_GROUPS_PER_ROW })
   bar.style.horizontal_spacing = 0
   bar.style.vertical_spacing = 0
+  bar.style.horizontally_stretchable = true
   local pane = inner.add({ type = "frame", style = "filter_frame", direction = "vertical" })
   -- The items lie on the game's dark repeated slot backdrop, in a deep frame.
   local scroll = pane.add({ type = "scroll-pane", name = "lb-picker-body", horizontal_scroll_policy = "never",
@@ -280,7 +286,7 @@ function gui.open_picker(player)
   -- the width is exactly ten slots and the bar.
   local rows = math.max(8, math.floor((player.display_resolution.height / (player.display_scale or 1) * 0.5) / 40))
   scroll.style.height = rows * 40
-  scroll.vertical_scroll_policy = "auto"
+  scroll.vertical_scroll_policy = "always"
   storage.lb.picker = storage.lb.picker or {}
   storage.lb.picker[player.index] = storage.lb.picker[player.index] or {}
   storage.lb.picker[player.index].text = ""

@@ -1188,7 +1188,7 @@ remote.add_interface("linked-blueprints", interface)
 
 for _, name in ipairs(console.names()) do
   commands.add_command(name, "linked-blueprints command", function(command)
-    local player = game.get_player(command.player_index)
+    local player = command.player_index and game.get_player(command.player_index)
     if player then
       console.dispatch(name, player, command.parameter)
     end

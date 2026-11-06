@@ -208,6 +208,48 @@ def main() -> int:
         game.call("design_view", "", "name")
         t.check("and it is back in the top list", cards() == 1)
 
+        # Folders made and renamed in the list itself.
+        game.call("gui_click", "lb-new-folder")
+        game.call("gui_type", "lb-frame", "lb-folder-new-name", "Mall")
+        game.call("gui_confirm", "lb-frame", "lb-folder-new-name")
+        t.check("a folder is made in the list with a name and Enter",
+                "lb-folder-go-Mall" in game.call("gui_names", "lb-frame", "lb-folder-go-")["names"],
+                game.call("gui_names", "lb-frame", "lb-folder-go-"))
+        game.call("gui_click", "lb-folder-rename", {"path": "Mall"})
+        game.call("gui_type", "lb-frame", "lb-folder-rename-name", "Factory/Mall")
+        game.call("gui_confirm", "lb-frame", "lb-folder-rename-name")
+        t.check("a folder renamed with a path is moved into the other folder",
+                ("lb-folder-go-Factory" in game.call("gui_names", "lb-frame", "lb-folder-go-")["names"]
+                 and "lb-folder-go-Mall" not in game.call("gui_names", "lb-frame", "lb-folder-go-")["names"]),
+                game.call("gui_names", "lb-frame", "lb-folder-go-"))
+        game.call("gui_click", "lb-folder-go-Factory", {"path": "Factory"})
+        t.check("the moved folder is inside", game.call("gui_names", "lb-frame", "lb-folder-go-")["names"] == ["lb-folder-go-Mall"])
+        game.call("gui_click", "lb-new-design")
+        game.call("gui_click", "lb-discard")
+        game.call("gui_click", "lb-folder-go", {"path": ""})
+        game.call("gui_click", "lb-folder-go-Factory", {"path": "Factory"})
+        game.call("gui_click", "lb-folder-go-Mall", {"path": "Factory/Mall"})
+        game.call("gui_click", "lb-folder-go", {"path": ""})
+        game.call("gui_click", "lb-folder-remove", {"path": "Factory/Mall"})
+        game.call("gui_click", "lb-folder-remove", {"path": "Factory"})
+
+        # The limit of the flow figures can be set by anyone, from the chat.
+        game.call("command", "lb-flow-limit", "777")
+        t.check("/lb-flow-limit sets the largest design the figures are worked out for",
+                game.call("flow_max_belts_now") == {"belts": 777}, game.call("flow_max_belts_now"))
+        game.call("command", "lb-flow-limit", "default")
+        t.check("and 'default' goes back to the mod setting",
+                not game.call("flow_max_belts_now"))
+
+        # Enter in the search opens the first design shown for editing.
+        game.call("design_view", "gcell", "name")
+        game.call("gui_confirm", "lb-frame", "lb-design-search")
+        game.wait_ticks(60)
+        t.check("Enter in the search of the designs opens the first design in the editor (the list window is gone)",
+                game.call("gui_state")["frame"] is False, game.call("gui_state"))
+        game.call("gui_click", "lb-discard")
+        game.call("design_view", "", "name")
+
         # A click on the map is dropped when a click on a window was made in the same tick.
         raced = game.call("map_click_race", True)
         t.check("a map click made together with a window click does nothing", raced["pressed"] == 0, raced)

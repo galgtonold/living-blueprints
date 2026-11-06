@@ -649,6 +649,14 @@ def main() -> int:
         game.call("create_definition", "dep_plates")
         game.call("edit_definition", "dep_plates", {"op": "add", "element_id": "f", "name": "stone-furnace",
                                                     "x": 1, "y": 1, "direction": 0, "settings": {"recipe": "iron-plate"}})
+        # Fuel that gets into a machine by itself while the design is open is not an edit.
+        game.call("lab_open_player", "dep_plates")
+        t.check("(before the coal) the furnace design is unchanged", game.call("lab_changes")["changes"] is False, game.call("lab_changes"))
+        game.run("local p = game.players[1] local f = p.surface.find_entities_filtered{name='stone-furnace', position=p.position, radius=200}[1] "
+                 "if f and not rawget(_G, 'nocoal') then f.fuel_inventory.insert{name='coal', count=3} end")
+        game.wait_ticks(10)
+        t.check("a design is not changed by coal that arrived in its furnace", game.call("lab_changes")["changes"] is False, game.call("lab_changes"))
+        game.call("gui_click", "lb-discard")
         game.call("create_definition", "dep_user")
         game.call("edit_definition", "dep_user", {"op": "add", "element_id": "m", "name": "assembling-machine-2",
                                                   "x": 1.5, "y": 1.5, "direction": 0, "settings": {"recipe": "iron-gear-wheel"}})
