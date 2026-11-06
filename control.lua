@@ -491,6 +491,10 @@ end)
 
 -- Before the player leaves, so their character and items are still there to be returned.
 script.on_event(defines.events.on_pre_player_left_game, function(event)
+  -- (tools/mp_test.py keeps the editing area of a player whose game is loaded, which is what a joining player's game is like for the editor)
+  if storage.lb and storage.lb.keep_editor_sessions then
+    return
+  end
   lab.abandon(event.player_index)
 end)
 

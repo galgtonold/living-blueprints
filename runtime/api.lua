@@ -1510,7 +1510,25 @@ end
 function api.flow_job()
   local open = storage.lb.lab.open[1]
   local job = open and open.flow_job
-  return json({ active = job ~= nil, yields = job and job.yields or 0 })
+  local done = open and open.flow_done
+  return json({ active = job ~= nil, yields = job and job.yields or 0, done_tick = done and done.tick, done_yields = done and done.yields })
+end
+
+function api.flow_debug()
+  local open = storage.lb.lab.open[1]
+  local keys = {}
+  for key in pairs(open or {}) do
+    keys[#keys + 1] = key
+  end
+  table.sort(keys)
+  return json({ open = open ~= nil, keys = keys, tick = game.tick, players = #game.connected_players,
+    job = open and open.flow_job and { yields = open.flow_job.yields, slice = open.flow_job.slice } or nil,
+    override = storage.lb.flow_units_override })
+end
+
+function api.flow_keep_sessions(on)
+  storage.lb.keep_editor_sessions = on and true or nil
+  return json({ ok = true })
 end
 
 function api.flow_set_units(units)

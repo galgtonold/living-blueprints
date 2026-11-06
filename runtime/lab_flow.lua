@@ -155,6 +155,34 @@ local function show(player, open, surface, result)
   end
 end
 
+-- A small bar at the top of the screen while the figures take a while: it appears after about a second, and says how far along they are by how much
+-- work the last figures took (it stays just short of full until they are done).
+local PROGRESS = "lb-flow-progress"
+local SHOW_AFTER = 60 -- ticks
+
+local function hide_progress(player)
+  local frame = player and player.valid and player.gui.screen[PROGRESS]
+  if frame then
+    frame.destroy()
+  end
+end
+
+local function show_progress(player, job, units, expected)
+  if job.yields < SHOW_AFTER then
+    return
+  end
+  local frame = player.gui.screen[PROGRESS]
+  if not frame then
+    frame = player.gui.screen.add({ type = "frame", name = PROGRESS, direction = "vertical", caption = { "lb.flow-working" } })
+    local width = player.display_resolution.width / (player.display_scale or 1)
+    frame.location = { x = math.max(0, width / 2 - 150), y = 70 }
+    local bar = frame.add({ type = "progressbar", name = "bar", value = 0 })
+    bar.style.horizontally_stretchable = true
+    bar.style.minimal_width = 280
+  end
+  frame.bar.value = expected and expected > 0 and math.min(0.97, units / expected) or math.min(0.97, job.yields / 600)
+end
+
 -- What is done with an answer (or a failure to find one).
 local function conclude(player, open, surface, ok, result)
   if not ok or result.error then
@@ -179,6 +207,7 @@ local function stop_job(player_index, open)
   if open then
     open.flow_job = nil
   end
+  hide_progress(game.get_player(player_index))
 end
 
 -- At the end of each belt in the editing area: what arrives (white), what could arrive at most if nothing else took any (grey), and when
@@ -243,6 +272,15 @@ end
 
 -- One slice of every solving under way; the one that finishes shows its answer.
 function lab.flow_step()
+  -- (a bar left behind by an editing area that was closed, or a job that was dropped)
+  if game.tick % 30 == 0 then
+    for _, player in pairs(game.connected_players) do
+      local open = shared.state_root().open[player.index]
+      if player.gui.screen[PROGRESS] and not (open and open.flow_job) then
+        hide_progress(player)
+      end
+    end
+  end
   for index, open in pairs(shared.state_root().open or {}) do
     local job = open.flow_job
     local player = job and game.get_player(index)
@@ -256,7 +294,12 @@ function lab.flow_step()
       end
       if not entry.work:run(job.slice) then
         job.yields = job.yields + 1
+        if job.yields % 10 == 0 then
+          show_progress(player, job, entry.work:units(), open.flow_last_units)
+        end
       else
+        open.flow_last_units = entry.work:units()
+        open.flow_done = { tick = game.tick, yields = job.yields }
         local surface, area = lab.editing_area(player)
         stop_job(index, open)
         -- (a design changed since the job began has an answer that no longer fits: it is left, and the next look starts a new job)

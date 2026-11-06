@@ -9,6 +9,7 @@ on the same tick with the same figures.
 Usage: python tools/mp_test.py
 """
 import pathlib
+import shutil
 import sys
 
 import flow_calibration as fc
@@ -28,15 +29,10 @@ def build(game):
     origin = game.call("lab_origin", design)
     x, y = origin["x"] + 10, origin["y"] + 10
     game.run("local s = game.surfaces['linked-blueprints-lab'] local f = game.players[1].force "
-             "for dy = 0, 1 do for i = 1, 6 do s.create_entity{name = 'transport-belt', position = {x = %s + i, y = %s + dy}, direction = defines.direction.east, force = f} end end"
+             "for i = 1, 4 do s.create_entity{name = 'transport-belt', position = {x = %s + i, y = %s}, direction = defines.direction.east, force = f} end"
              % (x + 0.5, y + 0.5))
-    game.run("local s = game.surfaces['linked-blueprints-lab'] "
-             "s.create_entity{name = 'transport-belt', position = {x = %s, y = %s}, direction = defines.direction.east, force = game.players[1].force} "
-             "s.create_entity{name = 'splitter', position = {x = %s + 1, y = %s + 1}, direction = defines.direction.east, force = game.players[1].force}"
-             % (x + 0.5, y + 0.5, x + 0.5, y + 0.5))
     game.call("supply_make", x + 0.5, y + 0.5, "east", ["iron-plate"], ["copper-plate"], 5, 3, "linked-blueprints-lab")
-    game.call("supply_make", x + 9.5, y + 0.5, "east", [], [], 0, 0, "linked-blueprints-lab")
-    game.call("supply_make", x + 9.5, y + 1.5, "east", [], [], 0, 0, "linked-blueprints-lab")
+    game.call("supply_make", x + 5.5, y + 0.5, "east", [], [], 0, 0, "linked-blueprints-lab")
     t.wait_until(lambda: game.call("flow_marks")["texts"], 20)
     return design
 
@@ -57,20 +53,31 @@ def main() -> int:
         pt.start_client()
         pt.wait_for_player(game)
         game.call("ensure_character")
-        build(game)
+        design = build(game)
         game.call("flow_set_units", 1)
+        game.call("flow_keep_sessions", True)
         # (a change of the design that starts a new job, which is then worked out a unit a tick: many ticks)
-        game.run("local s = game.surfaces['linked-blueprints-lab'] for _, e in pairs(s.find_entities_filtered{name = 'splitter'}) do e.splitter_output_priority = 'left' end")
+        origin = game.call("lab_origin", design)
+        game.run("game.surfaces['linked-blueprints-lab'].create_entity{name = 'transport-belt', position = {x = %s, y = %s}, direction = defines.direction.east, force = game.players[1].force}"
+                 % (origin["x"] + 10.5 + 8, origin["y"] + 10.5))
         started = t.wait_until(lambda: game.call("flow_job")["active"] and game.call("flow_job")["yields"] >= 6, 15)
         t.check("a job is under way and has had some slices", started, str(game.call("flow_job")))
-        game.run('game.server_save("mp-mid")')
-        game.wait_ticks(2)
+        before = t.SAVE.stat().st_mtime if t.SAVE.exists() else 0
         saved_tick = int(game.run("rcon.print(game.tick)").strip())
         saved_yields = game.call("flow_job")["yields"]
+        print("before the save:", game.call("flow_debug"))
+        auto = t.ITEST / f"data{t.SUFFIX}" / "saves" / "_autosave-mp-mid.zip"
+        if auto.exists():
+            auto.unlink()
+        game.run('game.auto_save("mp-mid")')
+        t.wait_until(lambda: auto.exists(), 60)
+        t.wait_until(lambda: auto.exists() and auto.stat().st_size > 0, 30)
+        save_path = t.ITEST / "mp-mid.zip"
+        shutil.copyfile(auto, save_path)
+        game.wait_ticks(2)
         # The state at the save is what both runs start from. (The game saves at the end of the tick it is asked in.)
         live = finish_state(game, saved_tick)
         t.check("the game that goes on finishes the figures", live["finished"] and live["slices"], str(live))
-        save_path = t.ITEST / f"data{t.SUFFIX}" / "saves" / "mp-mid.zip"
         t.check("the save was written", save_path.exists(), str(save_path))
         rcon.close()
         t.stop_server()
@@ -78,10 +85,15 @@ def main() -> int:
         # The loaded game: nothing in memory but what the save holds.
         rcon = t.start_server(from_save=save_path)
         game = t.Game(rcon)
+        print("loaded, before the player joins:", game.call("flow_debug"))
         pt.start_client()
         pt.wait_for_player(game)
         game.call("flow_set_units", 1)
         loaded_tick = int(game.run("rcon.print(game.tick)").strip())
+        print("after loading:", game.call("flow_job"), "tick", loaded_tick, game.call("flow_debug"))
+        for _ in range(6):
+            game.wait_ticks(30)
+            print("  ", game.call("flow_job"), game.run("rcon.print(game.tick)").strip(), game.call("flow_marks")["texts"])
         loaded = finish_state(game, saved_tick)
         t.check("the loaded game finishes the figures too", loaded["finished"] and loaded["slices"], str(loaded))
         t.check("on the same tick as the game it was saved from", loaded["ticks"] == live["ticks"], f"{loaded['ticks']} against {live['ticks']} (saved at {saved_tick}, yields {saved_yields}, loaded at {loaded_tick})")

@@ -62,6 +62,7 @@ AFFECTS = {
     "runtime/rates.lua": ["editor_test"],
     "runtime/flow_graph.lua": ["flow_test"],
     "core/flow.lua": ["flow_test"],
+    "runtime/lab_flow.lua": ["flow_test"],
     "locale/en/locale.cfg": ["gui_test", "ux_test"],
     "runtime/map.lua": ["ux_test", "gui_test", "player_test"],
     "runtime/map_actions.lua": ["ux_test", "gui_test"],

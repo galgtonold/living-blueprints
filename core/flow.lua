@@ -1752,6 +1752,11 @@ function flow.job(graph, options)
     return sub
   end
 
+  -- The units of work done so far (to show how far along it is).
+  function job:units()
+    return meter.total
+  end
+
   function job:run(slice)
     local started = meter.total
     while true do

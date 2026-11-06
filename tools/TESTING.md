@@ -157,3 +157,15 @@ the probe mod saves pictures with the interface shown (`screenshots/params-*.png
 interfere with what you are doing; prefer it to the sandbox whenever only the look of a window is in question. The sandbox is for
 real input only (see above): its window on your desktop receives your own keys and mouse while it has focus, and the game inside
 reacts to them, so leave it alone while a sandbox run is going.
+
+## Performance on very large designs, and multiplayer
+
+`LB_INSTANCE=p FLOW_SOURCE=py_blueprints python tools/perf_large.py --parts 25000` tiles a Pyanodon blueprint into a design of about that many
+parts, imports it, opens it in the editing area, wires it up, saves it and places it in the world, with every handler of the mod timed
+(`runtime/perf.lua`; it is off in play). It prints the worst times; a single time of more than a few milliseconds in a tick handler, or seconds
+for a one-off call, is a finding. (Instance p has no client: the editing player is a stand-in, so the flow figures, which need a player, are not
+exercised there; use the default instance for that.)
+
+`python tools/mp_test.py` saves the game while the flow figures are being worked out and lets them finish twice from that save: in the game that
+goes on and in a game loaded from it, which has lost what lives only in memory, as the game of a player who joins late has. They must end on the
+same tick, after the same number of slices, with the same figures. It starts its own servers, so it does not run inside `run_all.py`.
