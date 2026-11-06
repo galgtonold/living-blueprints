@@ -251,13 +251,15 @@ local function design_icon_button(parent, id, definition)
       tags = { definition = id }, tooltip = design_tooltip(id, definition) })
     button.style.width, button.style.height = 80, 80
   end
-  -- (an opaque backing over the slots, so nothing of them shows through; it is pressed in while the pointer is on the icon: see control.lua)
+  -- (an opaque backing over the slots, a little larger than they are so that nothing of them shows at its edges; it is pressed in while the pointer is on
+  -- the icon, which shows the whole icon as hovered: see control.lua)
   local backing = holder.add({ type = "button", name = "lb-hl-" .. id, style = "blueprint_record_slot_button", ignored_by_interaction = true })
-  backing.style.width, backing.style.height = 80, 80
-  backing.style.top_margin = inventory and -80 or -80
-  local picture = shared.add_design_icon(holder, definition, 68)
-  picture.style.top_margin = -74
-  picture.style.left_margin = 6
+  backing.style.width, backing.style.height = 84, 84
+  backing.style.left_margin = -2
+  backing.style.top_margin = -82
+  local picture = shared.add_design_icon(holder, definition, 62)
+  picture.style.top_margin = -73
+  picture.style.left_margin = 9
   picture.ignored_by_interaction = true
   for _, child in pairs(picture.children) do
     child.ignored_by_interaction = true

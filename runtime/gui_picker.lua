@@ -131,7 +131,7 @@ local PICKER_GROUPS_PER_ROW = 6
 -- Ten slots of 40 with the same room on both sides; the scroll bar takes 12 more only when there are more rows than fit. The tabs above are six to a
 -- row and share exactly the width of what is below them.
 local PICKER_SCROLL_BAR = 12
-local PICKER_BODY_WIDTH = 400 -- (ten slots of 40: the width of the flow the slots lie in, fixed, as in the game's own chooser)
+local PICKER_BODY_WIDTH = 408 -- (ten slots of 40 and 4 around them: the width of the flow the slots lie in, fixed, as in the game's own chooser)
 local PICKER_TABS_EXTRA = 16 -- (what the pane around the flow adds)
 local SETUPS_GROUP = "lb-setups"
 
@@ -199,6 +199,8 @@ local function fill_picker(player, frame)
     local button = bar.add({ type = "sprite-button", name = "lb-picker-group-" .. group.name, style = "lb_group_button",
       sprite = is_parts and "item/infinity-chest" or ("item-group/" .. group.name),
       tags = { group = group.name }, toggled = group.name == chosen })
+    -- (the tabs of a row share the whole width of the chooser, as the game's tabs do)
+    button.style.horizontally_stretchable = true
     if is_parts then
       button.tooltip = { "lb.picker-setups" }
     else
@@ -211,6 +213,7 @@ local function fill_picker(player, frame)
   local content = body.add({ type = "flow", direction = "vertical" })
   content.style.vertical_spacing = 0
   content.style.width = PICKER_BODY_WIDTH
+  content.style.padding = 4
   for _, group in ipairs(all) do
     if group.name == chosen then
       for _, items in ipairs(matching_subgroups(group, needle)) do
@@ -273,9 +276,13 @@ function gui.open_picker(player)
   local inner = frame.add({ type = "flow", direction = "vertical" })
   inner.style.vertical_spacing = 0
   local bar = inner.add({ type = "table", name = "lb-picker-groups", column_count = PICKER_GROUPS_PER_ROW, style = "lb_group_table" })
+  bar.style.horizontally_stretchable = true
   local pane = inner.add({ type = "frame", style = "filter_frame", direction = "vertical" })
   -- The items lie on the game's dark repeated slot backdrop, in a deep frame.
-  local scroll = pane.add({ type = "scroll-pane", name = "lb-picker-body", horizontal_scroll_policy = "never",
+  -- (as the game's chooser is built: the tab content frame, a flow with 5 around the scroll pane, and in it the flow of slots with 5 around it)
+  local around = pane.add({ type = "flow", direction = "horizontal" })
+  around.style.padding = 4
+  local scroll = around.add({ type = "scroll-pane", name = "lb-picker-body", horizontal_scroll_policy = "never",
     style = "deep_slots_scroll_pane" })
   -- A whole number of rows of slots, so the backdrop ends where a row does; the scroll bar always has its room, so
   -- the width is exactly ten slots and the bar.
