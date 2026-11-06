@@ -4,39 +4,73 @@ local editor_force, research_everything, make_test_part, surface, ensure_ground,
 local slot_origin, clear_area, OUTLINE_ZOOM, FRAME_PAD, MAX_FRAME_ZOOM, content_box = shared.slot_origin, shared.clear_area, shared.OUTLINE_ZOOM, shared.FRAME_PAD, shared.MAX_FRAME_ZOOM, shared.content_box
 local draw_outline = shared.draw_outline
 local grow_area, needed_size = shared.grow_area, shared.needed_size
+local progress = require("runtime.progress")
 
--- Opens a definition in the lab for the player.
-function lab.open(player, definition_id)
+-- Opening an editing area is done in steps, so that a very large design does not stop the game for seconds: `lab.open` does all of them at once
+-- (what every caller that needs the area at once, and every test, uses); `lab.open_begin` and `lab.open_step` do a few at a time, with a bar
+-- showing how far it is (see runtime/lab_job.lua). What is kept between the steps is in `ctx`, which is in the save: plain values and entities,
+-- so that every machine of a multiplayer game takes the same steps, and a player who joins in the middle finds the job where it is.
+--   1 prepare  the ground, the research, the player's force
+--   2 build    the design's blueprint is built (as ghosts)
+--   3 real     the ghosts are made real buildings, a few thousand a step
+--   4 session  drills and pumps, the outline, the session, the player's view
+local REAL_PER_STEP = 1500
+
+local function fail(player, ctx, reason)
+  if player.valid and ctx.original_force and player.index > 0 then
+    player.force = ctx.original_force
+  end
+  state_root().opening = state_root().opening or {}
+  state_root().opening[player.index] = nil
+  return false, reason
+end
+
+-- Checks that the design can be opened and takes the player's place for it: nil and the reason, or the job to go on with.
+function lab.open_begin(player, definition_id)
   if not library.exists(definition_id) then
-    return false, { "lb.reason-gone" }
+    return nil, { "lb.reason-gone" }
   end
   -- Without a character, or inside a vehicle, the player cannot be moved to the editing area and
   -- back again. (The test interface's stand-in player is not a game object, so it is not checked.)
   if player.valid and (not player.character or player.driving) then
-    return false, { "lb.reason-cannot-edit-here" }
+    return nil, { "lb.reason-cannot-edit-here" }
   end
   local root = state_root()
-  if root.open[player.index] then
-    return false, { "lb.reason-save-first" }
+  root.opening = root.opening or {}
+  if root.open[player.index] or root.opening[player.index] then
+    return nil, { "lb.reason-save-first" }
   end
   -- One editor per design: two players in the same slot would overwrite each other.
   for index, open in pairs(root.open) do
     if index ~= player.index and open.definition == definition_id then
       local editor = game.get_player(index)
       if editor and editor.connected then
-        return false, { "lb.reason-someone-else" }
+        return nil, { "lb.reason-someone-else" }
       end
       -- The editor has left the game: their buildings and character are put back first.
       lab.abandon(index)
     end
   end
+  for index, other in pairs(root.opening) do
+    if other.definition_id == definition_id then
+      return nil, { "lb.reason-someone-else" }
+    end
+  end
+  if beyond_outline(definition_id) then
+    return nil, { "lb.reason-too-big" }
+  end
+  local ctx = { definition_id = definition_id, stage = 1, index = 1, started = game.tick }
+  root.opening[player.index] = ctx
+  return ctx
+end
+
+-- Stage 1: the ground, the research, the force.
+local function stage_prepare(player, ctx)
   -- (how long each part of opening takes goes in the game's log, for when it feels slow)
   local timer = helpers.create_profiler()
+  local definition_id = ctx.definition_id
   local lab_surface = surface()
   local origin = slot_origin(definition_id)
-  if beyond_outline(definition_id) then
-    return false, { "lb.reason-too-big" }
-  end
   -- The area is as large as the design needs, and never smaller than before. The whole outlined area gets ground,
   -- not only the design's part of it: the band around the design is built on too.
   local size = grow_area(lab_surface, origin, math.max(SLOT_SIZE, needed_size(definition_id)))
@@ -46,7 +80,7 @@ function lab.open(player, definition_id)
   log({ "", "linked-blueprints: opening, the ground: ", timer })
   timer.reset()
   -- The player is on the editor force from here until the edit ends, so what they build belongs to it.
-  local original_force = player.force.name
+  ctx.original_force = player.force.name
   local editor = editor_force()
   -- (The test stand-in, which is no real player, stays on its own force.)
   if player.index > 0 then
@@ -57,15 +91,22 @@ function lab.open(player, definition_id)
     pcall(function() player.clear_recipe_notifications() end)
     -- Remembered outside the session too, so a player never stays on the editor force.
     storage.lb.editor_origin = storage.lb.editor_origin or {}
-    storage.lb.editor_origin[player.index] = original_force
+    storage.lb.editor_origin[player.index] = ctx.original_force
     player.force = editor
     timer.stop()
     log({ "", "linked-blueprints: opening, changing the force: ", timer })
     timer.reset()
-  else
-    editor = player.force
   end
+  ctx.origin, ctx.size = origin, size
+  return true
+end
 
+-- Stage 2: the design's blueprint is built, as ghosts.
+local function stage_build(player, ctx)
+  local timer = helpers.create_profiler()
+  local definition_id, origin, size = ctx.definition_id, ctx.origin, ctx.size
+  local lab_surface = surface()
+  local editor = player.index > 0 and editor_force() or player.force
   local stack = library.editing_stack(definition_id)
   local definition = library.read(definition_id)
   local expected = 0
@@ -77,9 +118,16 @@ function lab.open(player, definition_id)
   -- slot origin plus that centre puts every element exactly where the design defines it.
   local left, top, right, bottom = math.huge, math.huge, -math.huge, -math.huge
   local ok_contents, contents = pcall(expand.local_elements, library.read_all(), definition_id, nil, true)
+  -- (the drills and pumps among them, which the game builds only with ore or water under them, are put back by hand in the last step)
+  local drills = {}
   for _, element_state in pairs(ok_contents and contents or {}) do
     left, top = math.min(left, element_state.position.x), math.min(top, element_state.position.y)
     right, bottom = math.max(right, element_state.position.x), math.max(bottom, element_state.position.y)
+    local prototype = prototypes.entity[element_state.name]
+    if prototype and (prototype.type == "mining-drill" or prototype.type == "offshore-pump") then
+      drills[#drills + 1] = { name = element_state.name, position = { x = element_state.position.x, y = element_state.position.y },
+        direction = element_state.direction }
+    end
   end
   -- Tiles count for the blueprint's size as well.
   for _, tile in ipairs(definition.tiles or {}) do
@@ -110,12 +158,10 @@ function lab.open(player, definition_id)
   end
   if not ok then
     log("linked-blueprints: could not build the design in the editing area: " .. tostring(built))
-    player.force = original_force
-    return false, { "lb.reason-slot" }
+    return fail(player, ctx, { "lb.reason-slot" })
   end
   if expected > 0 and (not built or #built == 0) then
-    player.force = original_force
-    return false, { "lb.reason-slot" }
+    return fail(player, ctx, { "lb.reason-slot" })
   end
   timer.stop()
   log({ "", "linked-blueprints: opening, building the design: ", timer })
@@ -127,11 +173,11 @@ function lab.open(player, definition_id)
   -- So do the design's trains, on the rails the design has (a train that cannot stand there is left out).
   if definition.trains and #definition.trains > 0 then
     local holder = game.create_inventory(1)
-    local stack = holder[1]
-    stack.set_stack({ name = "blueprint", count = 1 })
+    local train_stack = holder[1]
+    train_stack.set_stack({ name = "blueprint", count = 1 })
     pcall(function()
-      stack.set_blueprint_entities(definition.trains)
-      for _, ghost in pairs(stack.build_blueprint({ surface = lab_surface, force = editor,
+      train_stack.set_blueprint_entities(definition.trains)
+      for _, ghost in pairs(train_stack.build_blueprint({ surface = lab_surface, force = editor,
           position = { x = origin.x, y = origin.y }, build_mode = defines.build_mode.forced, raise_built = false }) or {}) do
         if ghost.valid and ghost.type == "entity-ghost" then
           pcall(function() ghost.revive({ raise_revive = false }) end)
@@ -140,12 +186,32 @@ function lab.open(player, definition_id)
     end)
     holder.destroy()
   end
-  -- The design's own parts stand there as real buildings, as they will be in the world. A linked
-  -- child's parts stay plans: they belong to the child design and are only shown here.
-  local child_parts = {}
-  -- The parts that stand for the design's own elements, to bind them to their parameters again.
-  local restored = {}
+  local ghosts = {}
   for _, ghost in pairs(built or {}) do
+    ghosts[#ghosts + 1] = ghost
+  end
+  ctx.ghosts, ctx.drills = ghosts, drills
+  ctx.empty = left == math.huge
+  if not ctx.empty then
+    ctx.left, ctx.top, ctx.right, ctx.bottom = left, top, right, bottom
+  end
+  ctx.centre = centre
+  -- The parts that stand for the design's own elements (to bind them to their parameters again) and those of linked children.
+  ctx.restored, ctx.child_parts = {}, {}
+  timer.stop()
+  log({ "", "linked-blueprints: opening, the plan of the design: ", timer })
+  return true
+end
+
+-- Stage 3: the design's own parts stand there as real buildings, as they will be in the world. A linked child's parts stay plans: they belong to
+-- the child design and are only shown here. Returns whether it is done.
+local function stage_real(player, ctx, budget)
+  local timer = helpers.create_profiler()
+  local definition_id = ctx.definition_id
+  local ghosts, restored, child_parts = ctx.ghosts, ctx.restored, ctx.child_parts
+  local last = math.min(#ghosts, ctx.index + budget - 1)
+  for number = ctx.index, last do
+    local ghost = ghosts[number]
     if ghost.valid and ghost.type == "tile-ghost" then
       -- The design's own tiles stand as real tiles, like its buildings.
       pcall(function() ghost.revive() end)
@@ -168,21 +234,32 @@ function lab.open(player, definition_id)
       end
     end
   end
-
+  ctx.index = last + 1
   timer.stop()
-  log({ "", "linked-blueprints: opening, making the parts real: ", timer })
-  timer.reset()
+  log({ "", "linked-blueprints: opening, making parts real: ", timer })
+  if ctx.index > #ghosts then
+    ctx.ghosts = nil
+    return true
+  end
+  return false
+end
+
+-- Stage 4: drills and pumps, the outline, the session, the player's view.
+local function stage_session(player, ctx)
+  local timer = helpers.create_profiler()
+  local root = state_root()
+  local definition_id, origin, original_force = ctx.definition_id, ctx.origin, ctx.original_force
+  local lab_surface = surface()
+  local definition = library.read(definition_id)
+  local restored, child_parts, centre = ctx.restored, ctx.child_parts, ctx.centre
   -- Drills and pumps of the design that the game did not build (it builds none without ore or water under it) stand
   -- there as well, started like those placed by hand.
-  for _, element_state in pairs(ok_contents and contents or {}) do
-    local prototype = prototypes.entity[element_state.name]
-    if prototype and (prototype.type == "mining-drill" or prototype.type == "offshore-pump") then
-      local position = { x = origin.x + element_state.position.x, y = origin.y + element_state.position.y }
-      if #lab_surface.find_entities_filtered({ name = element_state.name, position = position, radius = 0.6 }) == 0 then
-        local made = lab_surface.create_entity({ name = element_state.name, position = position,
-          direction = element_state.direction or 0, force = player.force, raise_built = false })
-        shared.supply.register(made)
-      end
+  for _, drill in ipairs(ctx.drills) do
+    local position = { x = origin.x + drill.position.x, y = origin.y + drill.position.y }
+    if #lab_surface.find_entities_filtered({ name = drill.name, position = position, radius = 0.6 }) == 0 then
+      local made = lab_surface.create_entity({ name = drill.name, position = position,
+        direction = drill.direction or 0, force = player.force, raise_built = false })
+      shared.supply.register(made)
     end
   end
 
@@ -221,10 +298,11 @@ function lab.open(player, definition_id)
     -- The whole outline must be on screen; the player's own zoom comes back when the edit ends.
     zoom = player.zoom,
   }
+  root.open[player.index] = session
+  root.opening[player.index] = nil
   timer.stop()
   log({ "", "linked-blueprints: opening, drills and outline: ", timer })
   timer.reset()
-  root.open[player.index] = session
   for _, part in ipairs(child_parts) do
     lab.track_child(session, part.entity, part.key)
   end
@@ -270,8 +348,8 @@ function lab.open(player, definition_id)
   if player.valid then
     -- An empty design starts with a view about as wide as a small build.
     local tiles_x, tiles_y = 30, 30
-    if left < math.huge then
-      tiles_x, tiles_y = (right - left) + 1 + 2 * FRAME_PAD, (bottom - top) + 1 + 2 * FRAME_PAD
+    if not ctx.empty then
+      tiles_x, tiles_y = (ctx.right - ctx.left) + 1 + 2 * FRAME_PAD, (ctx.bottom - ctx.top) + 1 + 2 * FRAME_PAD
     end
     local resolution = player.display_resolution
     local scale = player.display_scale or 1
@@ -279,4 +357,107 @@ function lab.open(player, definition_id)
     player.zoom = math.max(OUTLINE_ZOOM, math.min(fit, MAX_FRAME_ZOOM))
   end
   return true
+end
+
+local STAGES = { stage_prepare, stage_build, stage_real, stage_session }
+local STAGE_NAMES = { "preparing the editing area", "building the design", "making the parts real", "setting up the editing session" }
+
+-- Does the next piece of the opening. Returns (finished, ok, reason): not finished yet; or finished and opened (true) or refused (false and why).
+-- `budget` is how many parts to make real in a step.
+function lab.open_step(player, ctx, budget)
+  local stage = ctx.stage
+  local done, why = STAGES[stage](player, ctx, budget or REAL_PER_STEP)
+  if done == false and why ~= nil then
+    return true, false, why -- (stage_build refused: fail() gave the reason as its second value)
+  end
+  if stage == 3 and not done then
+    return false
+  end
+  if not done then
+    return true, false, why
+  end
+  if stage == #STAGES then
+    return true, true
+  end
+  ctx.stage, ctx.index = stage + 1, 1
+  return false
+end
+
+-- How far an opening is, 0 to 1, and what it is doing.
+function lab.open_progress(ctx)
+  local fraction = (ctx.stage - 1) / #STAGES
+  if ctx.stage == 3 and ctx.ghosts then
+    fraction = fraction + (ctx.index / math.max(#ctx.ghosts, 1)) / #STAGES
+  end
+  return fraction, STAGE_NAMES[ctx.stage]
+end
+
+-- Opens a definition in the lab for the player, all at once.
+function lab.open(player, definition_id)
+  local ctx, why = lab.open_begin(player, definition_id)
+  if not ctx then
+    return false, why
+  end
+  while true do
+    local finished, ok, reason = lab.open_step(player, ctx, math.huge)
+    if finished then
+      return ok, reason
+    end
+  end
+end
+
+-- Drops an opening that is under way (the player left, or the game was asked to): what was built is cleared and the player is as before.
+function lab.open_abort(player_index)
+  local root = state_root()
+  local ctx = root.opening and root.opening[player_index]
+  if not ctx then
+    return
+  end
+  root.opening[player_index] = nil
+  if ctx.origin then
+    clear_area(surface(), ctx.origin)
+  end
+  local player = game.get_player(player_index)
+  if player and player.valid and ctx.original_force and player.index > 0 then
+    player.force = game.forces[ctx.original_force] or game.forces.player
+  end
+  progress.hide(player)
+end
+
+-- Starts opening a design a few steps at a time (see lab.open_tick); returns false and the reason when it cannot be opened.
+function lab.open_async(player, definition_id)
+  local ctx, why = lab.open_begin(player, definition_id)
+  if not ctx then
+    return false, why
+  end
+  ctx.async = true
+  return true
+end
+
+-- Every tick: a step of each opening under way. Returns the ones that ended, { player =, ok =, reason = }, for whoever asked to open them.
+function lab.open_tick()
+  local root = state_root()
+  if not root.opening or next(root.opening) == nil then
+    return nil
+  end
+  local ended
+  for index, ctx in pairs(root.opening) do
+    local player = ctx.async and game.get_player(index)
+    if player and player.valid then
+      if not player.connected then
+        lab.open_abort(index)
+      else
+        local finished, ok, reason = lab.open_step(player, ctx, REAL_PER_STEP)
+        if finished then
+          progress.hide(player)
+          ended = ended or {}
+          ended[#ended + 1] = { player = player, ok = ok, reason = reason }
+        else
+          local fraction, what = lab.open_progress(ctx)
+          progress.show(player, { "lb.working-on", what }, fraction)
+        end
+      end
+    end
+  end
+  return ended
 end

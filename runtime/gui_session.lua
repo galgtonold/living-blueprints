@@ -42,6 +42,11 @@ function gui.restore_under(player)
   end
 end
 
+-- An editing area that was being opened a few steps at a time is open, or could not be (see open_for_editing).
+function gui.opened(player, ok, reason)
+  return shared.opened(player, ok, reason)
+end
+
 function gui.on_join(player)
   -- Rebuilt only when an edit is still open (a session can survive a host restart).
   gui.build_banner(player)

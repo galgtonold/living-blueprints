@@ -1832,6 +1832,19 @@ function api.perf_enable(on)
   return json({ perf = storage.lb.perf == true })
 end
 
+-- Test helpers for the opening of an editing area a few steps at a time.
+function api.lab_open_player_async(definition_id)
+  local ok, err = lab.open_async(game.players[1], definition_id)
+  return json({ ok = ok, error = err })
+end
+
+function api.lab_opening()
+  local root = storage.lb.lab
+  return json({ opening = root.opening ~= nil and root.opening[1] ~= nil, open = root.open[1] ~= nil,
+    stage = root.opening and root.opening[1] and root.opening[1].stage or nil,
+    bar = game.players[1] and game.players[1].gui.screen["lb-progress"] ~= nil })
+end
+
 function api.perf_open(id)
   local opened, why = lab.open(perf_player(), id)
   return json({ ok = opened, why = type(why) == "table" and tostring(why[1]) or why })

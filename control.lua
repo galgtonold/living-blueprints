@@ -495,6 +495,7 @@ script.on_event(defines.events.on_pre_player_left_game, function(event)
   if storage.lb and storage.lb.keep_editor_sessions then
     return
   end
+  lab.open_abort(event.player_index)
   lab.abandon(event.player_index)
 end)
 
@@ -565,6 +566,10 @@ script.on_event(defines.events.on_tick, function(event)
   end
   if storage.lb then
     perf.measure("lab.flow_step", lab.flow_step)
+    local ended = perf.measure("lab.open_tick", lab.open_tick)
+    for _, result in ipairs(ended or {}) do
+      gui.opened(result.player, result.ok, result.reason)
+    end
     perf.measure("lab.background_research", lab.background_research)
   end
   local mining = storage.lb and storage.lb.quick_mining

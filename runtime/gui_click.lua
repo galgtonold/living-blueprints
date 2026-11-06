@@ -448,7 +448,7 @@ local function on_open_def(player, element, tags, name)
   -- A design opened by itself starts a new line of editing; no parent waits for it.
   storage.lb.edit_stack = storage.lb.edit_stack or {}
   storage.lb.edit_stack[player.index] = nil
-  open_for_editing(player, tags.definition)
+  open_for_editing(player, tags.definition, true)
 end
 HANDLERS["lb-open-def"] = on_open_def
 

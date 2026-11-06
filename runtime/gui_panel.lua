@@ -184,7 +184,7 @@ function gui.build_capture(player, area)
   local origin = { x = math.floor(area.left_top.x), y = math.floor(area.left_top.y) }
   instances.register(library.read_all(), id, player.surface, player.force.name, origin, 0)
   map.refresh()
-  open_for_editing(player, id)
+  open_for_editing(player, id, true)
 end
 
 -- Panel for placements inside a selected area: status, decisions, and actions.

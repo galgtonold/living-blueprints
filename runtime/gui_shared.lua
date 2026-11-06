@@ -747,9 +747,8 @@ local function next_design_name()
   return "Design " .. number
 end
 
--- Opens a design in the editing area and shows its panel.
-local function open_for_editing(player, id)
-  local ok, err = lab.open(player, id)
+-- What follows an editing area that has been opened: its panel replaces the windows, or the reason it could not open is said.
+local function opened(player, ok, err)
   if ok then
     destroy(player, FRAME)
     destroy(player, PANEL)
@@ -760,6 +759,31 @@ local function open_for_editing(player, id)
   return ok
 end
 
+-- A design of this many parts or more is opened a few steps at a time, with a bar (see lab.open_step), not all in one tick.
+local ASYNC_PARTS = 1500
+
+-- Opens a design in the editing area and shows its panel. With `may_wait`, a very large design opens over a few seconds, the panel following
+-- when it is open (gui.opened); the answer is then whether the opening was started.
+local function open_for_editing(player, id, may_wait)
+  if may_wait then
+    local definition = library.read(id)
+    local parts = 0
+    for _ in pairs(definition and definition.elements or {}) do
+      parts = parts + 1
+    end
+    if parts >= ASYNC_PARTS then
+      local started, err = lab.open_async(player, id)
+      if not started then
+        say(player, "msg-text", err)
+      end
+      return started
+    end
+  end
+  local ok, err = lab.open(player, id)
+  return opened(player, ok, err)
+end
+
+shared.opened = opened
 shared.open_for_editing = open_for_editing
 shared.next_design_name = next_design_name
 

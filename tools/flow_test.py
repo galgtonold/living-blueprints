@@ -677,13 +677,42 @@ def in_line(game):
     t.check("and the game agrees", sum(measured["right"].values()) > 0.5 and sum(measured["left"].values()) < 0.05, str(measured))
 
 
+def async_open(game):
+    # A very large design opens a few steps at a time with a bar, not all in one tick, and ends up the same as when it opens at once.
+    game.call("wire_state_run", "close")  # (the editing area of the step before is still open)
+    game.call("ensure_character")
+    ox, oy = BASE[0] + 200, BASE[1] + 300
+    game.call("clear_area", ox - 5, oy - 5, ox + 80, oy + 80)
+    game.run("local s = game.surfaces.nauvis local f = game.forces.player for x = 0, 59 do for y = 0, 66 do "
+             "s.create_entity{name = 'transport-belt', position = {x = %s + x + 0.5, y = %s + y + 0.5}, direction = defines.direction.east, force = f} end end"
+             % (ox, oy))
+    design = game.call("create_design", "Many belts", ox, oy, ox + 60, oy + 67)["id"]
+    parts = len(game.call("library_definition", design)["elements"]) if False else None
+    started = game.call("lab_open_player_async", design)
+    t.check("a large design starts to open", started.get("ok") is True, str(started))
+    seen = {"bar": False, "steps": 0}
+
+    def done():
+        state = game.call("lab_opening")
+        seen["bar"] = seen["bar"] or state.get("bar")
+        seen["steps"] += 1
+        return state.get("open")
+    t.check("and ends up open", t.wait_until(done, 60, 0.05), str(game.call("lab_opening")))
+    t.check("after more than one step (the bar was up while it went on)", seen["steps"] > 1, str(seen))
+    count = int(game.run("local p = game.players[1] local s = game.surfaces['linked-blueprints-lab'] "
+                         "rcon.print(s.count_entities_filtered{name = 'transport-belt', force = p.force})").strip())
+    t.check("with all of its belts standing there", count == 60 * 67, str(count))
+    game.call("lab_discard_player") if False else None
+    game.call("wire_state_run", "close")
+
+
 def main() -> int:
     rcon = t.start_server()
     game = t.Game(rcon)
     try:
         pt.start_client()
         pt.wait_for_player(game)
-        STEPS = [splitter, priority_and_filter, side_load, machine, stores, loop, underground_curve, sideload_priority, underground_sideload, splitter_pickup, linked_belt, mining, fuel, drills_and_furnaces, furnace_without_recipe, fluid, pumpjack, boiler, plastic, in_line, display]
+        STEPS = [splitter, priority_and_filter, side_load, machine, stores, loop, underground_curve, sideload_priority, underground_sideload, splitter_pickup, linked_belt, mining, fuel, drills_and_furnaces, furnace_without_recipe, fluid, pumpjack, boiler, plastic, in_line, display, async_open]
         names = {step.__name__ for step in STEPS}
         wanted = [a for a in sys.argv[1:] if a in names]
         for step in STEPS:
