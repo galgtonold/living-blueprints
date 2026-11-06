@@ -74,6 +74,137 @@ local function muted(label)
   return label
 end
 
+-- The tooltip of a design: its name, what it says about itself, how big it is, what it is made of (as the game's own icons), what is inside it
+-- and where it is used. (A tooltip cannot hold a picture of the design: the text is what there is room for.)
+local function plain_text(text)
+  return (tostring(text or ""):gsub("%[", "("))
+end
+
+-- A localised string holds at most 20 parts: a long one is packed into groups.
+local function packed(parts)
+  local result, group = { "" }, { "" }
+  for index = 2, #parts do
+    group[#group + 1] = parts[index]
+    if #group >= 18 then
+      result[#result + 1] = group
+      group = { "" }
+    end
+  end
+  result[#result + 1] = group
+  return result
+end
+
+local function design_tooltip(id, definition)
+  if not definition then
+    return nil
+  end
+  local lines = { "", "[font=default-bold]", plain_text(definition.name), "[/font]" }
+  local function add(...)
+    lines[#lines + 1] = "\n"
+    for _, part in ipairs({ ... }) do
+      lines[#lines + 1] = part
+    end
+  end
+  if definition.description and definition.description ~= "" then
+    add("[color=0.78,0.78,0.78]", plain_text(definition.description:sub(1, 400)), "[/color]")
+  end
+  local folder = folders.of(definition)
+  if folder ~= "" then
+    add("[color=0.62,0.62,0.62]", { "lb.tt-folder" }, "[/color] ", plain_text(folder))
+  end
+  -- Size, and the parts by kind.
+  local counts, total, left, top, right, bottom = {}, 0, math.huge, math.huge, -math.huge, -math.huge
+  for _, element in pairs(definition.elements or {}) do
+    total = total + 1
+    counts[element.name] = (counts[element.name] or 0) + 1
+    local position = element.position
+    if position then
+      left, top = math.min(left, position.x), math.min(top, position.y)
+      right, bottom = math.max(right, position.x), math.max(bottom, position.y)
+    end
+  end
+  if total > 0 and left ~= math.huge then
+    add("[color=0.62,0.62,0.62]", { "lb.tt-size" }, "[/color] ", math.floor(right - left + 1.5), " × ", math.floor(bottom - top + 1.5), " ", { "lb.tt-tiles" },
+      "   [color=0.62,0.62,0.62]", { "lb.tt-parts" }, "[/color] ", total)
+  end
+  local kinds = {}
+  for name, count in pairs(counts) do
+    if prototypes.entity[name] then
+      kinds[#kinds + 1] = { name = name, count = count }
+    end
+  end
+  table.sort(kinds, function(a, b)
+    if a.count ~= b.count then
+      return a.count > b.count
+    end
+    return a.name < b.name
+  end)
+  if #kinds > 0 then
+    local row = { "" }
+    for index = 1, math.min(#kinds, 8) do
+      row[#row + 1] = "[entity=" .. kinds[index].name .. "]" .. kinds[index].count .. "  "
+    end
+    if #kinds > 8 then
+      row[#row + 1] = "…"
+    end
+    add(table.unpack(row))
+  end
+  -- The designs inside it, each once with how many times.
+  local inside, order = {}, {}
+  for _, link in pairs(definition.children or {}) do
+    if not inside[link.definition] then
+      inside[link.definition] = 0
+      order[#order + 1] = link.definition
+    end
+    inside[link.definition] = inside[link.definition] + 1
+  end
+  table.sort(order)
+  if #order > 0 then
+    local row = { "", "[color=0.62,0.62,0.62]", { "lb.tt-contains" }, "[/color] " }
+    for index = 1, math.min(#order, 5) do
+      local child = library.peek_all()[order[index]]
+      row[#row + 1] = plain_text(child and child.name or "?") .. " ×" .. inside[order[index]] .. (index < math.min(#order, 5) and ", " or "")
+    end
+    if #order > 5 then
+      row[#row + 1] = " …"
+    end
+    add(table.unpack(row))
+  end
+  local times = placed_count(id)
+  if times > 0 then
+    add("[color=0.62,0.62,0.62]", { "lb.tt-placed" }, "[/color] ", times)
+  else
+    local container = placed_inside(id)
+    if container then
+      add("[color=0.62,0.62,0.62]", { "lb.tt-used-in" }, "[/color] ", plain_text(container.name))
+    end
+  end
+  add("[color=0.5,0.5,0.5]", { "lb.tt-hint" }, "[/color]")
+  return packed(lines)
+end
+
+-- The tooltip of a folder: how many designs, and the first few of them.
+local function folder_tooltip(path, count)
+  local lines = { "", "[font=default-bold]", plain_text(path), "[/font]", "\n", counted(count, "lb.designs-one", "lb.designs-many") }
+  local names = {}
+  for _, definition in pairs(library.peek_all()) do
+    if folders.of(definition) == path then
+      names[#names + 1] = plain_text(definition.name)
+    end
+  end
+  table.sort(names)
+  for index = 1, math.min(#names, 8) do
+    lines[#lines + 1] = "\n  • " .. names[index]
+  end
+  if #names > 8 then
+    lines[#lines + 1] = "\n  …"
+  end
+  lines[#lines + 1] = "\n[color=0.5,0.5,0.5]"
+  lines[#lines + 1] = { "lb.tt-folder-hint" }
+  lines[#lines + 1] = "[/color]"
+  return packed(lines)
+end
+
 -- What the strip over the list says: how many designs (and folders) are in view, not in the whole library.
 local function view_caption(player)
   local view = storage.lb.design_view and storage.lb.design_view[player.index] or {}
@@ -174,7 +305,7 @@ local function fill_designs(scroll, player)
         -- (a click on the name: the folder as a blueprint book in the hand; a right click goes into it)
         local open = line.add({ type = "button", name = "lb-folder-go-" .. child.name, style = "list_box_item",
           caption = { "", short(child.name, 40), "   [color=0.62,0.62,0.62]", counted(child.count, "lb.designs-one", "lb.designs-many"), "[/color]" },
-          tooltip = { "lb.folder-row-tip", child.path }, tags = { path = child.path } })
+          tooltip = folder_tooltip(child.path, child.count), tags = { path = child.path } })
         open.style.minimal_width = 0
         open.style.horizontally_stretchable = true
         open.style.horizontal_align = "left"
@@ -209,7 +340,7 @@ local function fill_designs(scroll, player)
     end
     facts[#facts + 1] = "[/color]"
     local name_button = top.add({ type = "button", name = "lb-row", caption = { "", short(definition.name, 44), facts }, style = "list_box_item",
-      tooltip = { "lb.row-tip", definition.name }, tags = { definition = id } })
+      tooltip = design_tooltip(id, definition), tags = { definition = id } })
     name_button.style.minimal_width = 0
     name_button.style.horizontally_stretchable = true
     name_button.style.horizontal_align = "left"
@@ -264,7 +395,7 @@ local function fill_designs(scroll, player)
       row.style.left_margin = 16
       shared.add_design_icon(row, child, 28)
       local child_button = row.add({ type = "button", name = "lb-row", caption = short(child and child.name or item.link.definition),
-        style = "list_box_item", tooltip = { "lb.row-tip", child and child.name or "" }, tags = { definition = item.link.definition } })
+        style = "list_box_item", tooltip = design_tooltip(item.link.definition, child), tags = { definition = item.link.definition } })
       child_button.style.minimal_width = 0
       child_button.style.horizontally_stretchable = true
       child_button.style.horizontal_align = "left"

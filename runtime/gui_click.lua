@@ -980,7 +980,12 @@ local function on_show(player, element, tags, name)
   local instance = instances.get(tags.instance)
   if instance then
     -- A conflict's own part when it has a position, otherwise the placement's anchor.
-    local position = tags.x and tags.y and { x = tags.x, y = tags.y } or instance.anchor
+    local position = tags.x and tags.y and { x = tags.x, y = tags.y } or nil
+    if not position then
+      -- (the middle of the placement's box: the anchor is only where its corner of origin is, which can be far from what is built)
+      local left, top, right, bottom = map.box_for(library.read_all(), instance)
+      position = left and { x = (left + right) / 2, y = (top + bottom) / 2 } or instance.anchor
+    end
     look_at(player, position, game.surfaces[instance.surface_index])
   end
 end
