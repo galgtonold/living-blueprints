@@ -16,6 +16,9 @@ local infinity = require("runtime.infinity")
 local supply = require("runtime.supply")
 local nesting = require("runtime.nesting")
 local expand = require("core.expand")
+local perf = require("runtime.perf")
+-- (every handler registered below is timed when profiling is on, see runtime/perf.lua)
+local script = perf.timed(script)
 
 -- Parts that cannot turn keep their direction in rotated placements (see core/expand.lua).
 expand.is_rotatable = function(name)
@@ -126,6 +129,8 @@ end)
 script.on_configuration_changed(function()
   ensure_storage()
   ensure_buttons()
+  -- (new technologies may have come with a mod change: the research of everything is looked at again)
+  storage.lb.research_done, storage.lb.research_queue, storage.lb.research_left = nil, nil, nil
 end)
 
 script.on_event(defines.events.on_player_created, function(event)
@@ -552,10 +557,11 @@ end
 script.on_event(defines.events.on_tick, function(event)
   -- Every tick: a belt moves its items on in a tick or two, and a supply served less often leaves gaps on the fastest ones.
   if storage.lb then
-    supply.tick(event.tick)
+    perf.measure("supply.tick", supply.tick, event.tick)
   end
   if storage.lb then
-    lab.flow_step()
+    perf.measure("lab.flow_step", lab.flow_step)
+    perf.measure("lab.background_research", lab.background_research)
   end
   local mining = storage.lb and storage.lb.quick_mining
   if mining and next(mining) then

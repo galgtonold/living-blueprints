@@ -70,26 +70,77 @@ end
 -- everything leaves them out.)
 local ENDS_THE_GAME = { pyrrhic = true }
 
-local function research_everything(editor)
-  local needs_care = false
-  for name in pairs(ENDS_THE_GAME) do
-    if editor.technologies[name] then
-      needs_care = true
+-- (technologies not researched yet, not counting those that must stay so)
+local function technologies_left(editor)
+  local left = {}
+  for name, technology in pairs(editor.technologies) do
+    if not technology.researched and not ENDS_THE_GAME[name] then
+      left[#left + 1] = name
     end
   end
-  if needs_care then
-    for name, technology in pairs(editor.technologies) do
-      if not technology.researched and not ENDS_THE_GAME[name] then
-        technology.researched = true
+  table.sort(left)
+  return left
+end
+
+local function research_everything(editor)
+  -- Researching all of a big modpack's technologies takes most of a second, so it is done once: the work is spread over the first ticks of the game
+  -- (lab.background_research) and, when an edit is opened before that is done, finished here. What stays unresearched after it (infinite
+  -- technologies) is counted, so that a game with nothing new in it skips this.
+  local left = technologies_left(editor)
+  if #left > 0 and #left ~= (storage.lb.research_left or -1) then
+    local needs_care = false
+    for name in pairs(ENDS_THE_GAME) do
+      if editor.technologies[name] then
+        needs_care = true
       end
     end
-  else
-    editor.research_all_technologies()
+    if needs_care then
+      for _, name in ipairs(left) do
+        editor.technologies[name].researched = true
+      end
+    else
+      editor.research_all_technologies()
+    end
+    storage.lb.research_left = #technologies_left(editor)
   end
   allow_belt_stacks(editor)
   -- (what the player set by hand in the research window, if anything, replaces what that gave)
   if lab.apply_research_settings then
     lab.apply_research_settings(editor)
+  end
+end
+
+-- The same work a few technologies at a time (a tick each of the first ticks after a game starts, or a mod changes), so that opening an edit
+-- never has to do it all at once. Only plain data goes in storage, so every machine of a multiplayer game does the same steps.
+local RESEARCH_PER_TICK = 3
+function lab.background_research()
+  local root = storage.lb
+  if not root or root.research_done == true or game.tick < 120 then
+    return
+  end
+  if not root.research_queue then
+    local editor = editor_force()
+    root.research_queue = technologies_left(editor)
+    root.research_next = 1
+    if #root.research_queue == 0 then
+      root.research_left = 0
+      root.research_done, root.research_queue = true, nil
+      return
+    end
+  end
+  local editor = game.forces[EDITOR_FORCE]
+  local queue = root.research_queue
+  local last = math.min(#queue, root.research_next + RESEARCH_PER_TICK - 1)
+  for index = root.research_next, last do
+    local technology = editor.technologies[queue[index]]
+    if technology then
+      technology.researched = true
+    end
+  end
+  root.research_next = last + 1
+  if last >= #queue then
+    root.research_left = #technologies_left(editor)
+    root.research_done, root.research_queue = true, nil
   end
 end
 

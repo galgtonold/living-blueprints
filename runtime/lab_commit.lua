@@ -2,8 +2,9 @@ local shared = require("runtime.lab_shared")
 local library, world, sync, model, expand, lab = shared.library, shared.world, shared.sync, shared.model, shared.expand, shared.lab
 local MARGIN, state_root, surface, inside_outline, beyond_outline = shared.MARGIN, shared.state_root, shared.surface, shared.inside_outline, shared.beyond_outline
 local clear_area, live_links, close_session, return_player, capture_parts, tiles_in = shared.clear_area, shared.live_links, shared.close_session, shared.return_player, shared.capture_parts, shared.tiles_in
-local test_parts_in, next_element_id, reuse_id = shared.test_parts_in, shared.next_element_id, shared.reuse_id
+local test_parts_in, next_element_id, reuse_finder = shared.test_parts_in, shared.next_element_id, shared.reuse_finder
 local size_at = shared.size_at
+local perf = require("runtime.perf")
 
 -- How many pairs of parts overlap in a design with everything it contains.
 local function overlap_count(definitions, definition_id)
@@ -39,6 +40,7 @@ function lab.commit(player, force_overlaps)
   if lab.container_open(open.definition) then
     return nil, { "lb.reason-container-open" }
   end
+  local stage = perf.stages("committing")
   lab.prune_links(player)
   local definition = library.read(open.definition)
   if not definition then
@@ -95,9 +97,12 @@ function lab.commit(player, force_overlaps)
     end
   end
 
+  stage("preparing")
   local elements = {}
   local ignored_child_entities = 0
   local parts, kept_ids = capture_parts(lab_surface, player.force, area), {}
+  local reuse_id = reuse_finder(definition.elements)
+  stage("capturing the parts")
   for _, entry in ipairs(parts) do
     local local_state = entry.state
     local_state.position = { x = local_state.position.x - open.origin.x, y = local_state.position.y - open.origin.y }
@@ -125,14 +130,16 @@ function lab.commit(player, force_overlaps)
     elseif from_child then
       ignored_child_entities = ignored_child_entities + 1
     else
-      local element_id = reuse_id(definition.elements, local_state) or next_element_id()
+      local element_id = reuse_id(local_state) or next_element_id()
       elements[element_id] = local_state
       kept_ids[entry] = element_id
     end
   end
+  stage("matching the parts")
   definition.wires = world.wires_between(parts, function(entry)
     return kept_ids[entry]
   end)
+  stage("wires")
   -- A linked child's parts must lie inside the outline too, or the design could not be opened again.
   for _, child_state in ipairs(child_states) do
     if not inside_outline(child_state.position, size_at(open.origin)) then
@@ -147,6 +154,7 @@ function lab.commit(player, force_overlaps)
   definition.bindings = next(bindings) ~= nil and bindings or nil
   definition.params = #edited_params > 0 and edited_params or nil
   definition.param_counter = open.meta and open.meta.param_counter or definition.param_counter
+  stage("bindings")
   definition.ask_params = open.meta and open.meta.ask_params
   lab.apply_link_edits(open, definition)
   definition.version = definition.version + 1
@@ -165,6 +173,7 @@ function lab.commit(player, force_overlaps)
   definition.tiles = tiles_in(lab_surface, area, open.origin)
   definition.trains = world.capture_trains(lab_surface, player.force, area, open.origin)
 
+  stage("tests, tiles, trains")
   -- Validate before anything is written: an invalid design is refused, and the lab stays
   -- open so the player can fix it.
   local candidate = library.read_all()
@@ -174,6 +183,7 @@ function lab.commit(player, force_overlaps)
     return { problems = problems }
   end
 
+  stage("validating")
   -- A change must not make parts of the designs that contain this one lie on top of each other unnoticed: they
   -- would be rebuilt there blindly. The player is told, and may save anyway.
   if not force_overlaps then
@@ -203,12 +213,16 @@ function lab.commit(player, force_overlaps)
     end
   end
 
+  stage("checking containers")
   library.write(definition)
+  stage("writing the design")
   clear_area(lab_surface, open.origin)
   close_session(root, player.index)
   return_player(player, open)
 
+  stage("closing the session")
   local summary = sync.definition_changed(definition.id)
+  stage("syncing the placements")
   summary.ignored_child_entities = ignored_child_entities
   summary.released_bindings = released
   return summary

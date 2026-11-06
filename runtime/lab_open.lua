@@ -117,6 +117,9 @@ function lab.open(player, definition_id)
     player.force = original_force
     return false, { "lb.reason-slot" }
   end
+  timer.stop()
+  log({ "", "linked-blueprints: opening, building the design: ", timer })
+  timer.reset()
   -- The test parts from the last time stand there again.
   for _, part in ipairs(definition.tests or {}) do
     make_test_part(lab_surface, editor, origin, part)
@@ -166,6 +169,9 @@ function lab.open(player, definition_id)
     end
   end
 
+  timer.stop()
+  log({ "", "linked-blueprints: opening, making the parts real: ", timer })
+  timer.reset()
   -- Drills and pumps of the design that the game did not build (it builds none without ore or water under it) stand
   -- there as well, started like those placed by hand.
   for _, element_state in pairs(ok_contents and contents or {}) do
@@ -215,6 +221,9 @@ function lab.open(player, definition_id)
     -- The whole outline must be on screen; the player's own zoom comes back when the edit ends.
     zoom = player.zoom,
   }
+  timer.stop()
+  log({ "", "linked-blueprints: opening, drills and outline: ", timer })
+  timer.reset()
   root.open[player.index] = session
   for _, part in ipairs(child_parts) do
     lab.track_child(session, part.entity, part.key)
@@ -251,6 +260,9 @@ function lab.open(player, definition_id)
       end
     end
   end
+  timer.stop()
+  log({ "", "linked-blueprints: opening, bindings and markers: ", timer })
+  timer.reset()
   -- Stand over the design's own contents, not the empty middle of the tiled area.
   player.teleport({ x = origin.x + centre.x, y = origin.y + centre.y }, lab_surface)
   -- Set after the teleport, which can reset the view. The camera frames the design with room to build

@@ -1755,7 +1755,7 @@ function api.corpus_begin()
   storage.lb.corpus_text = nil
   local player = game.players[1]
   -- The long run must not be cut short by something killing the player's character.
-  if player.character then
+  if player and player.character then
     player.character.destructible = false
   end
   local created, reason = exchange.import(text)
@@ -1796,6 +1796,54 @@ function api.corpus_open(id, parts)
     pcall(lab.discard, player)
   end
   return json(entry)
+end
+
+-- Performance tool (tools/perf_large.py): open, wire up and close a design of any size. The player is the joined one, or on a server with
+-- nobody a stand-in that is on the editor force the way a real editor is (so the research of everything is done too).
+local function perf_player()
+  local real = game.players[1]
+  if real then
+    return real
+  end
+  storage.lb.perf_player = storage.lb.perf_player or nil
+  return { index = 1000, force = game.forces.player, teleport = function() end }
+end
+
+function api.perf_enable(on)
+  storage.lb.perf = on and true or nil
+  return json({ perf = storage.lb.perf == true })
+end
+
+function api.perf_open(id)
+  local opened, why = lab.open(perf_player(), id)
+  return json({ ok = opened, why = type(why) == "table" and tostring(why[1]) or why })
+end
+
+function api.perf_wire()
+  local ok, report = pcall(wire.run, perf_player())
+  if not ok then
+    return json({ error = tostring(report) })
+  end
+  return json({ inputs = report.inputs, outputs = report.outputs, lines = report.lines })
+end
+
+function api.perf_commit()
+  local summary, err = lab.commit(perf_player())
+  return json({ ok = summary ~= nil, error = err })
+end
+
+-- Places the design in the world at (x, y) and synchronises it once (what the placing of a design costs), then again (nothing to do).
+function api.perf_place(id, x, y)
+  local definitions = library.read_all()
+  local instance = instances.register(definitions, id, game.surfaces.nauvis, "player", { x = x, y = y }, 0)
+  local plan = sync.instance(instance.id, definitions)
+  local again = sync.instance(instance.id, definitions)
+  return json({ instance = instance.id, actions = plan and #plan.actions or 0, again = again and #again.actions or 0 })
+end
+
+function api.perf_close()
+  pcall(lab.discard, perf_player())
+  return json({ ok = true })
 end
 
 -- Wire-up state test: "wire" wires the open design up and reports; "clear" removes everything except the machines with a

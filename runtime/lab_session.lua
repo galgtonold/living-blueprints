@@ -162,6 +162,25 @@ local function reuse_id(previous, element_state)
   return nil
 end
 
+-- The same as reuse_id for many parts of one design: the previous elements are indexed once by name and place (a design of tens of
+-- thousands of parts took minutes to save when each part looked through all of them).
+local function reuse_finder(previous)
+  local index = {}
+  local function key(name, x, y)
+    return name .. "|" .. math.floor(x * 100 + 0.5) .. "|" .. math.floor(y * 100 + 0.5)
+  end
+  for element_id, old in pairs(previous) do
+    local k = key(old.name, old.position.x, old.position.y)
+    -- (the smallest id of those at one place, so that the choice does not depend on the order of a table)
+    if index[k] == nil or element_id < index[k] then
+      index[k] = element_id
+    end
+  end
+  return function(element_state)
+    return index[key(element_state.name, element_state.position.x, element_state.position.y)]
+  end
+end
+
 -- Ends an editing session whose player has left the game: the slot is emptied and the
 -- session dropped, so the design is not left locked.
 function lab.abandon(player_index)
@@ -200,3 +219,4 @@ shared.tiles_key = tiles_key
 shared.test_parts_in = test_parts_in
 shared.next_element_id = next_element_id
 shared.reuse_id = reuse_id
+shared.reuse_finder = reuse_finder
