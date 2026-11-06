@@ -111,5 +111,99 @@ def main() -> int:
     return 1 if failed else 0
 
 
+def make_big_design(game):
+    """A design of 4020 belts, made in the world and not opened."""
+    ox, oy = BASE[0] + 200, BASE[1] + 300
+    game.call("clear_area", ox - 5, oy - 5, ox + 80, oy + 80)
+    game.run("local s = game.surfaces.nauvis local f = game.forces.player for x = 0, 59 do for y = 0, 66 do "
+             "s.create_entity{name = 'transport-belt', position = {x = %s + x + 0.5, y = %s + y + 0.5}, direction = defines.direction.east, force = f} end end"
+             % (ox, oy))
+    return game.call("create_design", "Many belts", ox, oy, ox + 60, oy + 67)["id"]
+
+
+def save_game(game):
+    """The game as it is now, in a file of its own."""
+    auto = t.ITEST / f"data{t.SUFFIX}" / "saves" / "_autosave-mp-steps.zip"
+    if auto.exists():
+        auto.unlink()
+    saved_tick = int(game.run("rcon.print(game.tick)").strip())
+    game.run('game.auto_save("mp-steps")')
+    t.wait_until(lambda: auto.exists() and auto.stat().st_size > 0, 60)
+    path = t.ITEST / "mp-steps.zip"
+    shutil.copyfile(auto, path)
+    return path, saved_tick
+
+
+def restart_from(path):
+    t.stop_server()
+    pt.stop_old_clients()
+    rcon = t.start_server(from_save=path)
+    game = t.Game(rcon)
+    pt.start_client()
+    pt.wait_for_player(game)
+    return rcon, game
+
+
+def steps_main() -> int:
+    """An editing area being opened, then one being saved, are saved in the middle and finished in a loaded game."""
+    rcon = t.start_server()
+    game = t.Game(rcon)
+    try:
+        pt.start_client()
+        pt.wait_for_player(game)
+        game.call("ensure_character")
+        design = make_big_design(game)
+        game.call("flow_keep_sessions", True)
+        game.call("set_parts_per_step", 60)
+        # --- opening
+        game.call("lab_open_player_async", design)
+        t.check("the opening reaches its third step", t.wait_until(lambda: game.call("lab_opening").get("stage") == 3 and (game.call("lab_opening").get("index") or 0) > 600, 30, 0.02),
+                str(game.call("lab_opening")))
+        path, saved_tick = save_game(game)
+
+        def finished_open(g):
+            return t.wait_until(lambda: g.call("lab_opening").get("open") and g.call("lab_opening"), 90, 0.1)
+        live = finished_open(game)
+        t.check("the game that goes on finishes opening", bool(live), str(live))
+        rcon.close()
+        rcon, game = restart_from(path)
+        loaded = finished_open(game)
+        t.check("a game loaded from the middle finishes opening too", bool(loaded), str(loaded))
+        if live and loaded:
+            t.check("on the same tick", loaded["opened_tick"] == live["opened_tick"], f"{loaded['opened_tick']} against {live['opened_tick']} (saved at {saved_tick})")
+            t.check("with the same belts standing", loaded["belts"] == live["belts"] == 60 * 67, f"{loaded['belts']} against {live['belts']}")
+        # --- saving (from the loaded game, where the editing area is open)
+        game.call("flow_keep_sessions", True)
+        game.call("set_parts_per_step", 60)
+        game.call("lab_commit_player_async")
+        t.check("the save reaches its clearing step", t.wait_until(lambda: game.call("lab_committing", design).get("stage") == 7, 60, 0.02),
+                str(game.call("lab_committing", design)))
+        path, saved_tick = save_game(game)
+
+        def finished_save(g):
+            return t.wait_until(lambda: not g.call("lab_committing", design).get("committing") and g.call("lab_committing", design), 90, 0.1)
+        live = finished_save(game)
+        t.check("the game that goes on finishes saving", bool(live) and not live["open"], str(live))
+        rcon.close()
+        rcon, game = restart_from(path)
+        loaded = finished_save(game)
+        t.check("a game loaded from the middle finishes saving too", bool(loaded) and not loaded["open"], str(loaded))
+        if live and loaded:
+            t.check("on the same tick", loaded["done_tick"] == live["done_tick"], f"{loaded['done_tick']} against {live['done_tick']} (saved at {saved_tick})")
+            t.check("with the same design stored", loaded["elements"] == live["elements"] == 60 * 67, f"{loaded['elements']} against {live['elements']}")
+    finally:
+        try:
+            rcon.close()
+        except Exception:
+            pass
+        t.stop_server()
+        pt.stop_old_clients()
+    failed = [name for name, ok, _ in t.RESULTS if not ok]
+    print(f"{len(t.RESULTS) - len(failed)} passed, {len(failed)} failed")
+    return 1 if failed else 0
+
+
 if __name__ == "__main__":
-    sys.exit(main())
+    code = main()
+    t.RESULTS.clear()
+    sys.exit(code or steps_main())

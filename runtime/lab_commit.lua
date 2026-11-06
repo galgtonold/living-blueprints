@@ -51,6 +51,9 @@ end
 --   7 clear     the editing area is emptied, a few thousand parts a step
 --   8 close     the session ends, the placements follow
 local CLEAR_PER_STEP = 4000
+local function per_step()
+  return storage.lb.parts_per_step or CLEAR_PER_STEP
+end
 
 -- A step that ends the whole commit sets ctx.result: a summary (problems, overlaps, saved), or nil and a reason.
 local function finish(ctx, summary, reason)
@@ -324,6 +327,7 @@ function lab.commit_step(player, ctx, budget)
   local done = COMMIT_STAGES[ctx.stage](player, ctx, budget or CLEAR_PER_STEP)
   if ctx.result then
     state_root().committing[player.index] = nil
+    state_root().last_commit_tick = game.tick
     return true
   end
   if done then
@@ -366,10 +370,10 @@ function lab.commit_tick()
   local ended
   for index, ctx in pairs(root.committing) do
     local player = ctx.async and game.get_player(index)
-    if player and player.valid and not player.connected then
+    if player and player.valid and not player.connected and not storage.lb.keep_editor_sessions then
       root.committing[index] = nil
     elseif player and player.valid then
-      if lab.commit_step(player, ctx, CLEAR_PER_STEP) then
+      if lab.commit_step(player, ctx, per_step()) then
         progress.hide(player)
         ended = ended or {}
         ended[#ended + 1] = { player = player, summary = ctx.result.summary, reason = ctx.result.reason }

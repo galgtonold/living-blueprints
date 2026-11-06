@@ -1526,6 +1526,11 @@ function api.flow_debug()
     override = storage.lb.flow_units_override })
 end
 
+function api.set_parts_per_step(n)
+  storage.lb.parts_per_step = n and n > 0 and n or nil
+  return json({ ok = true })
+end
+
 function api.flow_keep_sessions(on)
   storage.lb.keep_editor_sessions = on and true or nil
   return json({ ok = true })
@@ -1852,6 +1857,8 @@ function api.lab_committing(definition_id)
     count = count + 1
   end
   return json({ committing = root.committing ~= nil and root.committing[1] ~= nil, open = root.open[1] ~= nil, elements = count,
+    stage = root.committing and root.committing[1] and root.committing[1].stage or nil, done_tick = root.last_commit_tick,
+    tick = game.tick,
     bar = game.players[1] and game.players[1].gui.screen["lb-progress"] ~= nil })
 end
 
@@ -1869,6 +1876,9 @@ function api.lab_opening()
   local root = storage.lb.lab
   return json({ opening = root.opening ~= nil and root.opening[1] ~= nil, open = root.open[1] ~= nil,
     stage = root.opening and root.opening[1] and root.opening[1].stage or nil,
+    index = root.opening and root.opening[1] and root.opening[1].index or nil,
+    opened_tick = root.open[1] and root.open[1].opened_tick or nil,
+    belts = game.surfaces["linked-blueprints-lab"] and game.surfaces["linked-blueprints-lab"].count_entities_filtered({ name = "transport-belt" }) or 0,
     bar = game.players[1] and game.players[1].gui.screen["lb-progress"] ~= nil })
 end
 

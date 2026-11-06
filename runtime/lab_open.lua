@@ -15,6 +15,10 @@ local progress = require("runtime.progress")
 --   3 real     the ghosts are made real buildings, a few thousand a step
 --   4 session  drills and pumps, the outline, the session, the player's view
 local REAL_PER_STEP = 1500
+-- (tests make the steps small, so that an opening lasts long enough to be saved in the middle)
+local function per_step()
+  return storage.lb.parts_per_step or REAL_PER_STEP
+end
 
 local function fail(player, ctx, reason)
   if player.valid and ctx.original_force and player.index > 0 then
@@ -298,6 +302,7 @@ local function stage_session(player, ctx)
     -- The whole outline must be on screen; the player's own zoom comes back when the edit ends.
     zoom = player.zoom,
   }
+  session.opened_tick = game.tick
   root.open[player.index] = session
   root.opening[player.index] = nil
   timer.stop()
@@ -444,10 +449,10 @@ function lab.open_tick()
   for index, ctx in pairs(root.opening) do
     local player = ctx.async and game.get_player(index)
     if player and player.valid then
-      if not player.connected then
+      if not player.connected and not storage.lb.keep_editor_sessions then
         lab.open_abort(index)
       else
-        local finished, ok, reason = lab.open_step(player, ctx, REAL_PER_STEP)
+        local finished, ok, reason = lab.open_step(player, ctx, per_step())
         if finished then
           progress.hide(player)
           ended = ended or {}

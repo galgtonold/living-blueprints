@@ -929,10 +929,10 @@ function wire.tick()
   for index, ctx in pairs(root.wiring) do
     local player = ctx.async and game.get_player(index)
     if player and player.valid then
-      if not player.connected then
+      if not player.connected and not storage.lb.keep_editor_sessions then
         root.wiring[index] = nil
       else
-        local report = wire.step(player, ctx, FLUIDS_PER_STEP)
+        local report = wire.step(player, ctx, storage.lb.parts_per_step or FLUIDS_PER_STEP)
         if report then
           progress.hide(player)
           ended = ended or {}
