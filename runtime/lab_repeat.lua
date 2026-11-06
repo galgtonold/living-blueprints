@@ -203,7 +203,7 @@ end
 -- True when another open edit is for a design that contains this one. Changing this design
 -- under that edit would copy its parts into the container when it is saved.
 function lab.container_open(definition_id)
-  local definitions = library.read_all()
+  local definitions = library.peek_all()
   for _, open in pairs(state_root().open) do
     if open.definition ~= definition_id then
       if sync.depends_on(definitions, open.definition, definition_id) then

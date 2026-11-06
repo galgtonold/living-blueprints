@@ -1838,6 +1838,33 @@ function api.lab_open_player_async(definition_id)
   return json({ ok = ok, error = err })
 end
 
+function api.lab_commit_player_async()
+  local ok, err = lab.commit_async(game.players[1], false)
+  return json({ ok = ok, error = err })
+end
+
+-- The elements the design has now, and whether a save is under way.
+function api.lab_committing(definition_id)
+  local root = storage.lb.lab
+  local stored = library.peek(definition_id)
+  local count = 0
+  for _ in pairs(stored and stored.elements or {}) do
+    count = count + 1
+  end
+  return json({ committing = root.committing ~= nil and root.committing[1] ~= nil, open = root.open[1] ~= nil, elements = count,
+    bar = game.players[1] and game.players[1].gui.screen["lb-progress"] ~= nil })
+end
+
+function api.wire_async_start()
+  return json({ ok = wire.start_async(game.players[1]) })
+end
+
+function api.wire_async_state()
+  local root = storage.lb.lab
+  return json({ wiring = root.wiring ~= nil and root.wiring[1] ~= nil,
+    bar = game.players[1] and game.players[1].gui.screen["lb-progress"] ~= nil })
+end
+
 function api.lab_opening()
   local root = storage.lb.lab
   return json({ opening = root.opening ~= nil and root.opening[1] ~= nil, open = root.open[1] ~= nil,
@@ -1898,10 +1925,20 @@ end
 
 -- Places the design in the world at (x, y) and synchronises it once (what the placing of a design costs), then again (nothing to do).
 function api.perf_place(id, x, y)
+  local timer = helpers.create_profiler()
+  local function mark(name)
+    timer.stop()
+    log({ "", "linked-blueprints: placing, ", name, ": ", timer })
+    timer.reset()
+  end
   local definitions = library.read_all()
+  mark("reading the library")
   local instance = instances.register(definitions, id, game.surfaces.nauvis, "player", { x = x, y = y }, 0)
+  mark("registering the placement")
   local plan = sync.instance(instance.id, definitions)
+  mark("the first sync")
   local again = sync.instance(instance.id, definitions)
+  mark("the second sync")
   return json({ instance = instance.id, actions = plan and #plan.actions or 0, again = again and #again.actions or 0 })
 end
 

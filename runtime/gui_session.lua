@@ -47,6 +47,18 @@ function gui.opened(player, ok, reason)
   return shared.opened(player, ok, reason)
 end
 
+-- A design that was being saved a few steps at a time has been saved, or could not be (see commit_edit_waiting): the rest of the Save button.
+function gui.committed(player, summary, reason)
+  if shared.after_commit(player, summary, reason) then
+    shared.resume_parent(player)
+  end
+end
+
+-- A wiring up that was done in steps has ended.
+function gui.wired(player, report)
+  shared.after_wire(player, report)
+end
+
 function gui.on_join(player)
   -- Rebuilt only when an edit is still open (a session can survive a host restart).
   gui.build_banner(player)

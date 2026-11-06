@@ -17,6 +17,7 @@ local supply = require("runtime.supply")
 local nesting = require("runtime.nesting")
 local expand = require("core.expand")
 local perf = require("runtime.perf")
+local wire = require("runtime.wire")
 -- (every handler registered below is timed when profiling is on, see runtime/perf.lua)
 local script = perf.timed(script)
 
@@ -496,6 +497,8 @@ script.on_event(defines.events.on_pre_player_left_game, function(event)
     return
   end
   lab.open_abort(event.player_index)
+  lab.commit_abort(event.player_index)
+  wire.abort(event.player_index)
   lab.abandon(event.player_index)
 end)
 
@@ -569,6 +572,12 @@ script.on_event(defines.events.on_tick, function(event)
     local ended = perf.measure("lab.open_tick", lab.open_tick)
     for _, result in ipairs(ended or {}) do
       gui.opened(result.player, result.ok, result.reason)
+    end
+    for _, result in ipairs(perf.measure("lab.commit_tick", lab.commit_tick) or {}) do
+      gui.committed(result.player, result.summary, result.reason)
+    end
+    for _, result in ipairs(perf.measure("wire.tick", wire.tick) or {}) do
+      gui.wired(result.player, result.report)
     end
     perf.measure("lab.background_research", lab.background_research)
   end

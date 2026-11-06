@@ -32,8 +32,7 @@ local function resume_parent(player)
 end
 
 -- Saves the design being edited the way the Save button does. Returns true when it was saved.
-local function commit_edit(player, force_overlaps)
-  local summary, err = lab.commit(player, force_overlaps)
+local function after_commit(player, summary, err)
   if not summary then
     say(player, "msg-text", err)
     return false
@@ -60,6 +59,27 @@ local function commit_edit(player, force_overlaps)
   destroy(player, BANNER)
   gui.refresh_open()
   return true
+end
+
+local function commit_edit(player, force_overlaps)
+  local summary, err = lab.commit(player, force_overlaps)
+  return after_commit(player, summary, err)
+end
+
+-- A very large design is saved over a few seconds, with a bar (see lab.commit_step); the rest follows in gui.committed. Returns true when the design
+-- was saved at once, false when it was not, and "waiting" when the save has been started.
+local ASYNC_PARTS = 2500
+local function commit_edit_waiting(player, force_overlaps)
+  local surface, area = lab.editing_area(player)
+  if surface and surface.count_entities_filtered({ area = { { area.left_top.x, area.left_top.y }, { area.right_bottom.x, area.right_bottom.y } } }) >= ASYNC_PARTS then
+    local started, err = lab.commit_async(player, force_overlaps)
+    if not started then
+      say(player, "msg-text", err)
+      return false
+    end
+    return "waiting"
+  end
+  return commit_edit(player, force_overlaps)
 end
 
 -- Edits a sub-design from inside its parent: the parent's edit ends (saved or discarded before this) and is
@@ -212,6 +232,8 @@ end
 shared.text_in = text_in
 shared.resume_parent = resume_parent
 shared.commit_edit = commit_edit
+shared.commit_edit_waiting = commit_edit_waiting
+shared.after_commit = after_commit
 shared.edit_child = edit_child
 shared.resolve_all = resolve_all
 shared.say_resolved = say_resolved

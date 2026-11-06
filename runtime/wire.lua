@@ -12,6 +12,10 @@ local flow_graph = require("runtime.flow_graph")
 local supply = require("runtime.supply")
 
 local perf = require("runtime.perf")
+local progress = require("runtime.progress")
+local function shared_root()
+  return storage.lb.lab
+end
 local wire = {}
 
 local BELT_TYPES = { ["transport-belt"] = true, ["underground-belt"] = true, splitter = true }
@@ -455,10 +459,12 @@ end
 -- An infinity pipe for each fluid a machine takes in or puts out: on its open connection, or, where pipes already
 -- lead away from it, at an open end of those pipes (normal or underground), so a line of pipes is fed or drained at
 -- its far end.
-local function wire_fluids(surface, force, machines, report)
-  local done = {}
-  for _, machine in ipairs(machines) do
-    for index = 1, machine.fluids_count do
+local function wire_fluids(surface, force, machines, report, ctx, budget)
+  local done = ctx.done
+  local last = math.min(#machines, ctx.index + budget - 1)
+  for number = ctx.index, last do
+    local machine = machines[number]
+    for index = 1, machine.valid and machine.fluids_count or 0 do
       local ok, connections = pcall(machine.get_fluid_box_pipe_connections, index)
       local ok_filter, filter = pcall(machine.get_fluid_filter, index)
       local fluid = ok_filter and filter and (filter.name or filter)
@@ -513,12 +519,16 @@ local function wire_fluids(surface, force, machines, report)
       end
     end
   end
+  ctx.index = last + 1
+  return ctx.index > #machines
 end
 
--- Wires up the design the player is editing. Returns {inputs, outputs, fluid_inputs, fluid_outputs, items, skipped}.
-function wire.run(player)
+-- Wires up the design the player is editing, in steps like opening or saving one (see lab_open.lua): `wire.run` does them all at once, `wire.begin`
+-- and `wire.step` a few at a time with a bar. The scan of the area is one step; the fluid connections follow, a few machines a step. Returns {inputs, outputs, fluid_inputs, fluid_outputs, items, skipped}.
+local function scan(player, ctx)
   local surface, area = lab.editing_area(player)
   local report = { inputs = 0, outputs = 0, fluid_inputs = 0, fluid_outputs = 0, items = {}, skipped = {}, slow = {} }
+  ctx.report, ctx.machines = report, {}
   if not surface then
     return report
   end
@@ -845,10 +855,104 @@ function wire.run(player)
     end
   end
   stage("placing supplies and drains")
-  wire_fluids(surface, force, machines, report)
-  stage("fluids")
-  report.items = sorted_unique(report.items)
+  ctx.machines = machines
   return report
+end
+
+local FLUIDS_PER_STEP = 60
+
+function wire.begin(player)
+  local root = shared_root()
+  root.wiring = root.wiring or {}
+  if root.wiring[player.index] then
+    return nil
+  end
+  local ctx = { stage = 1, index = 1, done = {} }
+  root.wiring[player.index] = ctx
+  return ctx
+end
+
+-- The next piece; returns the report when the wiring has ended.
+function wire.step(player, ctx, budget)
+  if ctx.stage == 1 then
+    scan(player, ctx)
+    ctx.stage = 2
+    return nil
+  end
+  local surface = lab.editing_area(player)
+  if surface and wire_fluids(surface, player.force, ctx.machines, ctx.report, ctx, budget or FLUIDS_PER_STEP) or not surface then
+    local report = ctx.report
+    report.items = sorted_unique(report.items)
+    shared_root().wiring[player.index] = nil
+    return report
+  end
+  return nil
+end
+
+function wire.progress(ctx)
+  if ctx.stage == 1 then
+    return 0.1, "reading the design"
+  end
+  return 0.1 + 0.9 * (ctx.index / math.max(#ctx.machines, 1)), "joining the fluid connections"
+end
+
+-- Wires up the design the player is editing. Returns {inputs, outputs, fluid_inputs, fluid_outputs, items, skipped}.
+function wire.run(player)
+  local ctx = wire.begin(player)
+  if not ctx then
+    return { inputs = 0, outputs = 0, fluid_inputs = 0, fluid_outputs = 0, items = {}, skipped = {}, slow = {} }
+  end
+  while true do
+    local report = wire.step(player, ctx, math.huge)
+    if report then
+      return report
+    end
+  end
+end
+
+-- Starts wiring a few steps at a time (see wire.tick).
+function wire.start_async(player)
+  local ctx = wire.begin(player)
+  if ctx then
+    ctx.async = true
+  end
+  return ctx ~= nil
+end
+
+-- Every tick: a step of each wiring under way. Returns the ones that ended, { player =, report = }.
+function wire.tick()
+  local root = shared_root()
+  if not root.wiring or next(root.wiring) == nil then
+    return nil
+  end
+  local ended
+  for index, ctx in pairs(root.wiring) do
+    local player = ctx.async and game.get_player(index)
+    if player and player.valid then
+      if not player.connected then
+        root.wiring[index] = nil
+      else
+        local report = wire.step(player, ctx, FLUIDS_PER_STEP)
+        if report then
+          progress.hide(player)
+          ended = ended or {}
+          ended[#ended + 1] = { player = player, report = report }
+        else
+          local fraction, what = wire.progress(ctx)
+          progress.show(player, { "lb.wiring-on", what }, fraction)
+        end
+      end
+    end
+  end
+  return ended
+end
+
+-- Drops a wiring that is under way (the player left).
+function wire.abort(player_index)
+  local root = shared_root()
+  if root.wiring then
+    root.wiring[player_index] = nil
+  end
 end
 
 return wire

@@ -702,8 +702,37 @@ def async_open(game):
     count = int(game.run("local p = game.players[1] local s = game.surfaces['linked-blueprints-lab'] "
                          "rcon.print(s.count_entities_filtered{name = 'transport-belt', force = p.force})").strip())
     t.check("with all of its belts standing there", count == 60 * 67, str(count))
-    game.call("lab_discard_player") if False else None
-    game.call("wire_state_run", "close")
+    # Wiring up goes in steps too, and puts the supply a machine needs on its belt.
+    game.run("local s = game.surfaces['linked-blueprints-lab'] local p = game.players[1] local o = storage_origin_unused "
+             if False else "local s = game.surfaces['linked-blueprints-lab'] local f = game.players[1].force "
+             "local c = game.players[1].position "
+             "for i = 0, 5 do s.create_entity{name = 'transport-belt', position = {x = c.x + i + 0.5, y = c.y + 100.5}, direction = defines.direction.east, force = f} end "
+             "s.create_entity{name = 'inserter', position = {x = c.x + 3.5, y = c.y + 101.5}, direction = defines.direction.north, force = f} "
+             "local m = s.create_entity{name = 'assembling-machine-2', position = {x = c.x + 3.5, y = c.y + 103.5}, force = f} m.set_recipe('iron-gear-wheel')")
+    game.wait_ticks(10)
+    before = int(game.run("rcon.print(game.surfaces['linked-blueprints-lab'].count_entities_filtered{name = 'lb-supply'})").strip())
+    t.check("wiring up in steps starts", game.call("wire_async_start").get("ok") is True)
+    seen_bar = {"v": False}
+
+    def wired():
+        state = game.call("wire_async_state")
+        seen_bar["v"] = seen_bar["v"] or state.get("bar")
+        return not state.get("wiring")
+    t.check("and ends", t.wait_until(wired, 60, 0.05))
+    after = int(game.run("rcon.print(game.surfaces['linked-blueprints-lab'].count_entities_filtered{name = 'lb-supply'})").strip())
+    t.check("with a supply on the belt of the machine", after > before, f"{before} -> {after}")
+    # ... and saves the same way, in steps, with the same result as saving at once.
+    started = game.call("lab_commit_player_async")
+    t.check("saving a large design starts", started.get("ok") is True, str(started))
+    steps = {"n": 0}
+
+    def saved():
+        state = game.call("lab_committing", design)
+        steps["n"] += 1
+        return not state.get("committing") and not state.get("open") and state
+    final = t.wait_until(saved, 90, 0.05)
+    t.check("and ends with the editing area closed and all of the belts in the design", final and final.get("elements") >= 60 * 67 + 8
+            and steps["n"] > 1, f"{final} after {steps['n']} looks")
 
 
 def main() -> int:

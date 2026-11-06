@@ -4,7 +4,17 @@ local MARGIN, state_root, surface, inside_outline, beyond_outline = shared.MARGI
 local clear_area, live_links, close_session, return_player, capture_parts, tiles_in = shared.clear_area, shared.live_links, shared.close_session, shared.return_player, shared.capture_parts, shared.tiles_in
 local test_parts_in, next_element_id, reuse_finder = shared.test_parts_in, shared.next_element_id, shared.reuse_finder
 local size_at = shared.size_at
-local perf = require("runtime.perf")
+local progress = require("runtime.progress")
+
+-- The definitions as they are stored, in a table of their own (the one design that is being saved can be put in its place): looked at, not
+-- changed. library.read_all() copies every part of every design, which took seconds for large ones, three times in one save.
+local function looked_at()
+  local all = {}
+  for id, definition in pairs(library.peek_all()) do
+    all[id] = definition
+  end
+  return all
+end
 
 -- How many pairs of parts overlap in a design with everything it contains.
 local function overlap_count(definitions, definition_id)
@@ -30,29 +40,38 @@ local function overlap_count(definitions, definition_id)
   return count
 end
 
--- Commits the player's open lab definition and syncs its dependents.
-function lab.commit(player, force_overlaps)
+-- Saving an editing area is done in steps (like opening one, see lab_open.lua): `lab.commit` does all of them at once, `lab.commit_begin` and
+-- `lab.commit_step` a few at a time with a bar. What is kept between the steps is in `ctx`, which is in the save (plain values and entities).
+--   1 prepare   links, the design as it is stored, what belongs to linked children
+--   2 capture   the parts standing in the area are read
+--   3 match     they are matched with the design's elements, wires and bindings
+--   4 extras    test parts, tiles, trains
+--   5 check     the design is validated, containers and overlaps looked at
+--   6 write     the design is stored and the blueprints made again
+--   7 clear     the editing area is emptied, a few thousand parts a step
+--   8 close     the session ends, the placements follow
+local CLEAR_PER_STEP = 4000
+
+-- A step that ends the whole commit sets ctx.result: a summary (problems, overlaps, saved), or nil and a reason.
+local function finish(ctx, summary, reason)
+  ctx.result = { summary = summary, reason = reason }
+  return true
+end
+
+local function stage_prepare(player, ctx)
   local root = state_root()
   local open = root.open[player.index]
-  if not open then
-    return nil, { "lb.reason-none-open" }
-  end
-  if lab.container_open(open.definition) then
-    return nil, { "lb.reason-container-open" }
-  end
-  local stage = perf.stages("committing")
   lab.prune_links(player)
   local definition = library.read(open.definition)
   if not definition then
     -- The design no longer exists; end the session rather than fail.
     return_player(player, open)
     close_session(root, player.index)
-    return nil, { "lb.reason-gone" }
+    return finish(ctx, nil, { "lb.reason-gone" })
   end
-  local lab_surface = surface()
   -- A band around the slot, the same as the one that is cleared: parts placed just outside
   -- the slot are kept rather than lost.
-  local area = {
+  ctx.area = {
     left_top = { x = open.origin.x - MARGIN, y = open.origin.y - MARGIN },
     right_bottom = { x = open.origin.x + size_at(open.origin) + MARGIN, y = open.origin.y + size_at(open.origin) + MARGIN },
   }
@@ -84,25 +103,35 @@ function lab.commit(player, force_overlaps)
 
   -- Child elements are shown in the lab but belong to their own definitions; edits to
   -- them are not taken into this definition.
-  local candidate_definitions = library.read_all()
+  local candidate_definitions = looked_at()
   candidate_definitions[definition.id] = definition
   local child_states = {}
   local expanded_ok, expanded = pcall(expand.local_elements, candidate_definitions, definition.id, nil, true)
   if not expanded_ok then
-    return { problems = { tostring(expanded) } }
+    return finish(ctx, { problems = { tostring(expanded) } })
   end
   for element_id, element_state in pairs(expanded) do
     if string.find(element_id, "/", 1, true) then
       child_states[#child_states + 1] = element_state
     end
   end
+  ctx.definition, ctx.child_states = definition, child_states
+  return true
+end
 
-  stage("preparing")
+local function stage_capture(player, ctx)
+  local open = state_root().open[player.index]
+  ctx.parts = capture_parts(surface(), player.force, ctx.area)
+  return true
+end
+
+local function stage_match(player, ctx)
+  local open = state_root().open[player.index]
+  local definition, child_states, parts = ctx.definition, ctx.child_states, ctx.parts
   local elements = {}
   local ignored_child_entities = 0
-  local parts, kept_ids = capture_parts(lab_surface, player.force, area), {}
+  local kept_ids = {}
   local reuse_id = reuse_finder(definition.elements)
-  stage("capturing the parts")
   for _, entry in ipairs(parts) do
     local local_state = entry.state
     local_state.position = { x = local_state.position.x - open.origin.x, y = local_state.position.y - open.origin.y }
@@ -135,15 +164,13 @@ function lab.commit(player, force_overlaps)
       kept_ids[entry] = element_id
     end
   end
-  stage("matching the parts")
   definition.wires = world.wires_between(parts, function(entry)
     return kept_ids[entry]
   end)
-  stage("wires")
   -- A linked child's parts must lie inside the outline too, or the design could not be opened again.
   for _, child_state in ipairs(child_states) do
     if not inside_outline(child_state.position, size_at(open.origin)) then
-      return nil, { "lb.reason-child-outside" }
+      return finish(ctx, nil, { "lb.reason-child-outside" })
     end
   end
   definition.elements = elements
@@ -154,7 +181,6 @@ function lab.commit(player, force_overlaps)
   definition.bindings = next(bindings) ~= nil and bindings or nil
   definition.params = #edited_params > 0 and edited_params or nil
   definition.param_counter = open.meta and open.meta.param_counter or definition.param_counter
-  stage("bindings")
   definition.ask_params = open.meta and open.meta.ask_params
   lab.apply_link_edits(open, definition)
   definition.version = definition.version + 1
@@ -168,26 +194,37 @@ function lab.commit(player, force_overlaps)
     definition.icons = open.meta.icons or {}
     definition.snap = open.meta.snap
   end
+  ctx.ignored_child_entities, ctx.released = ignored_child_entities, released
+  ctx.parts, ctx.child_states = nil, nil
+  return true
+end
+
+local function stage_extras(player, ctx)
+  local open = state_root().open[player.index]
+  local lab_surface = surface()
+  local definition = ctx.definition
   -- The test parts are kept with the design, apart from its parts.
   definition.tests = test_parts_in(lab_surface, open.origin)
-  definition.tiles = tiles_in(lab_surface, area, open.origin)
-  definition.trains = world.capture_trains(lab_surface, player.force, area, open.origin)
+  definition.tiles = tiles_in(lab_surface, ctx.area, open.origin)
+  definition.trains = world.capture_trains(lab_surface, player.force, ctx.area, open.origin)
+  return true
+end
 
-  stage("tests, tiles, trains")
+local function stage_check(player, ctx)
+  local definition = ctx.definition
   -- Validate before anything is written: an invalid design is refused, and the lab stays
   -- open so the player can fix it.
-  local candidate = library.read_all()
+  local candidate = looked_at()
   candidate[definition.id] = definition
   local problems = model.validate(candidate, definition.id)
   if #problems > 0 then
-    return { problems = problems }
+    return finish(ctx, { problems = problems })
   end
 
-  stage("validating")
   -- A change must not make parts of the designs that contain this one lie on top of each other unnoticed: they
   -- would be rebuilt there blindly. The player is told, and may save anyway.
-  if not force_overlaps then
-    local current = library.read_all()
+  if not ctx.force_overlaps then
+    local current = looked_at()
     local hits = {}
     for container_id in pairs(candidate) do
       if container_id ~= definition.id and sync.depends_on(candidate, container_id, definition.id) then
@@ -201,7 +238,7 @@ function lab.commit(player, force_overlaps)
       table.sort(hits, function(a, b)
         return a.name < b.name
       end)
-      return { overlaps = hits }
+      return finish(ctx, { overlaps = hits })
     end
   end
 
@@ -209,23 +246,140 @@ function lab.commit(player, force_overlaps)
   for container_id in pairs(candidate) do
     if container_id ~= definition.id and sync.depends_on(candidate, container_id, definition.id)
       and beyond_outline(container_id, candidate) then
-      return { problems = { "container would not fit" } }
+      return finish(ctx, { problems = { "container would not fit" } })
     end
   end
+  return true
+end
 
-  stage("checking containers")
-  library.write(definition)
-  stage("writing the design")
-  clear_area(lab_surface, open.origin)
+local function stage_write(player, ctx)
+  library.write(ctx.definition)
+  return true
+end
+
+-- Empties the editing area, a few thousand parts a step (what clear_area does at once).
+local function stage_clear(player, ctx, budget)
+  local open = state_root().open[player.index]
+  local lab_surface = surface()
+  if not ctx.doomed then
+    ctx.doomed = {}
+    for _, entity in pairs(lab_surface.find_entities(ctx.area)) do
+      ctx.doomed[#ctx.doomed + 1] = entity
+    end
+    ctx.index = 1
+  end
+  local last = math.min(#ctx.doomed, ctx.index + budget - 1)
+  for number = ctx.index, last do
+    local entity = ctx.doomed[number]
+    if entity.valid and entity.type ~= "character" then
+      entity.destroy()
+    end
+  end
+  ctx.index = last + 1
+  if ctx.index > #ctx.doomed then
+    ctx.doomed = nil
+    -- (what is left: the tiles laid there, and anything built meanwhile)
+    clear_area(lab_surface, open.origin)
+    return true
+  end
+  return false
+end
+
+local function stage_close(player, ctx)
+  local root = state_root()
+  local open = root.open[player.index]
   close_session(root, player.index)
   return_player(player, open)
+  local summary = sync.definition_changed(ctx.definition.id)
+  summary.ignored_child_entities = ctx.ignored_child_entities
+  summary.released_bindings = ctx.released
+  return finish(ctx, summary)
+end
 
-  stage("closing the session")
-  local summary = sync.definition_changed(definition.id)
-  stage("syncing the placements")
-  summary.ignored_child_entities = ignored_child_entities
-  summary.released_bindings = released
-  return summary
+local COMMIT_STAGES = { stage_prepare, stage_capture, stage_match, stage_extras, stage_check, stage_write, stage_clear, stage_close }
+local COMMIT_NAMES = { "reading the design", "reading the parts", "matching the parts", "reading tiles and test parts", "checking the design",
+  "storing the design", "clearing the editing area", "updating the placements" }
+
+-- Checks that the open design can be saved; nil and the reason, or the job to go on with.
+function lab.commit_begin(player, force_overlaps)
+  local root = state_root()
+  local open = root.open[player.index]
+  if not open then
+    return nil, { "lb.reason-none-open" }
+  end
+  if lab.container_open(open.definition) then
+    return nil, { "lb.reason-container-open" }
+  end
+  root.committing = root.committing or {}
+  if root.committing[player.index] then
+    return nil, { "lb.reason-save-first" }
+  end
+  local ctx = { stage = 1, index = 1, force_overlaps = force_overlaps or false }
+  root.committing[player.index] = ctx
+  return ctx
+end
+
+-- Does the next piece. Returns whether the commit has ended; then ctx.result is { summary, reason }.
+function lab.commit_step(player, ctx, budget)
+  local done = COMMIT_STAGES[ctx.stage](player, ctx, budget or CLEAR_PER_STEP)
+  if ctx.result then
+    state_root().committing[player.index] = nil
+    return true
+  end
+  if done then
+    ctx.stage, ctx.index = ctx.stage + 1, 1
+  end
+  return false
+end
+
+function lab.commit_progress(ctx)
+  return (ctx.stage - 1) / #COMMIT_STAGES, COMMIT_NAMES[ctx.stage]
+end
+
+-- Commits the player's open lab definition and syncs its dependents, all at once.
+function lab.commit(player, force_overlaps)
+  local ctx, reason = lab.commit_begin(player, force_overlaps)
+  if not ctx then
+    return nil, reason
+  end
+  while not lab.commit_step(player, ctx, math.huge) do
+  end
+  return ctx.result.summary, ctx.result.reason
+end
+
+-- Starts saving a few steps at a time (see lab.commit_tick).
+function lab.commit_async(player, force_overlaps)
+  local ctx, reason = lab.commit_begin(player, force_overlaps)
+  if not ctx then
+    return false, reason
+  end
+  ctx.async = true
+  return true
+end
+
+-- Every tick: a step of each save under way. Returns the ones that ended, { player =, summary =, reason = }.
+function lab.commit_tick()
+  local root = state_root()
+  if not root.committing or next(root.committing) == nil then
+    return nil
+  end
+  local ended
+  for index, ctx in pairs(root.committing) do
+    local player = ctx.async and game.get_player(index)
+    if player and player.valid and not player.connected then
+      root.committing[index] = nil
+    elseif player and player.valid then
+      if lab.commit_step(player, ctx, CLEAR_PER_STEP) then
+        progress.hide(player)
+        ended = ended or {}
+        ended[#ended + 1] = { player = player, summary = ctx.result.summary, reason = ctx.result.reason }
+      else
+        local fraction, what = lab.commit_progress(ctx)
+        progress.show(player, { "lb.saving-on", what }, fraction)
+      end
+    end
+  end
+  return ended
 end
 
 -- A fresh element id (for designs made from outside the editing area, such as an import).
@@ -259,4 +413,12 @@ function lab.capture(surface_ref, force, definition_id, name, area, keep)
   definition.trains = world.capture_trains(surface_ref, force, area, origin)
   library.write(definition)
   return definition
+end
+
+-- Drops a save that is under way (the player left).
+function lab.commit_abort(player_index)
+  local root = state_root()
+  if root.committing then
+    root.committing[player_index] = nil
+  end
 end

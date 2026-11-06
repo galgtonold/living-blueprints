@@ -5,7 +5,7 @@ local delete_blocker, name_taken, PICKER, MERGE, TOGGLE, FRAME = shared.delete_b
 local BANNER, CAPTURE, PANEL, CONFIRM, RETURN = shared.BANNER, shared.CAPTURE, shared.PANEL, shared.CONFIRM, shared.RETURN
 local entity_caption, say, destroy, find_named, plain, ask = shared.entity_caption, shared.say, shared.destroy, shared.find_named, shared.plain, shared.ask
 local EXCHANGE, REPEAT, ghost_in_hand, look_at, text_in = shared.EXCHANGE, shared.REPEAT, shared.ghost_in_hand, shared.look_at, shared.text_in
-local resume_parent, commit_edit, edit_child, resolve_all, say_resolved, stop_tracking = shared.resume_parent, shared.commit_edit, shared.edit_child, shared.resolve_all, shared.say_resolved, shared.stop_tracking
+local resume_parent, commit_edit, commit_edit_waiting, edit_child, resolve_all, say_resolved, stop_tracking = shared.resume_parent, shared.commit_edit, shared.commit_edit_waiting, shared.edit_child, shared.resolve_all, shared.say_resolved, shared.stop_tracking
 local open_for_editing, next_design_name = shared.open_for_editing, shared.next_design_name
 local folders, FOLDER = require("runtime.folders"), shared.FOLDER
 
@@ -231,8 +231,8 @@ local function on_open_picker(player, element, tags, name)
 end
 HANDLERS["lb-open-picker"] = on_open_picker
 
-local function on_wire(player, element, tags, name)
-  local report = wire.run(player)
+-- What is said and marked after wiring up (at once, or when a wiring done in steps has ended: gui.wired).
+local function after_wire(player, report)
   if report.inputs + report.outputs + report.fluid_inputs + report.fluid_outputs == 0 and #report.skipped == 0
       and not report.reconfigured then
     say(player, (report.existing or 0) > 0 and "msg-wired-already" or "msg-wired-nothing", (report.existing or 0) > 0 and report.existing or (report.lines or 0), report.feeds or 0)
@@ -249,6 +249,19 @@ local function on_wire(player, element, tags, name)
   end
   -- The inserters that are too slow are ringed in red where they stand.
   lab.mark_slow(player, report.slow or {})
+end
+shared.after_wire = after_wire
+
+-- A design of this many parts or more is wired up over a few seconds, with a bar.
+local WIRE_ASYNC_PARTS = 2500
+
+local function on_wire(player, element, tags, name)
+  local surface, area = lab.editing_area(player)
+  if surface and surface.count_entities_filtered({ area = { { area.left_top.x, area.left_top.y }, { area.right_bottom.x, area.right_bottom.y } } }) >= WIRE_ASYNC_PARTS then
+    wire.start_async(player)
+    return
+  end
+  after_wire(player, wire.run(player))
 end
 HANDLERS["lb-wire"] = on_wire
 
@@ -662,14 +675,14 @@ end
 HANDLERS["lb-commit"] = on_commit
 
 local function on_do_commit(player, element, tags, name)
-  if commit_edit(player) then
+  if commit_edit_waiting(player) == true then
     resume_parent(player)
   end
 end
 HANDLERS["lb-do-commit"] = on_do_commit
 
 local function on_do_commitforce(player, element, tags, name)
-  if commit_edit(player, true) then
+  if commit_edit_waiting(player, true) == true then
     resume_parent(player)
   end
 end
