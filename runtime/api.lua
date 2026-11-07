@@ -581,6 +581,15 @@ end
 
 -- A blueprint pasted as in the real game: the pre-build event (which builds the drills at once), then the blueprint's ghosts with their build events.
 -- The machine and fluid figures of the last flow solving in the open editing area.
+-- (for measuring the flow progress bar) starts the log of its steps, or returns it.
+function api.progress_log(start)
+  if start then
+    storage.lb.progress_log = {}
+    return json({ started = true })
+  end
+  return json(storage.lb.progress_log or {})
+end
+
 function api.flow_last_report()
   local lab_state = storage.lb.lab
   local state = lab_state and lab_state.open and lab_state.open[1]

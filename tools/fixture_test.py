@@ -41,6 +41,8 @@ def main() -> int:
         pt.start_client()
         pt.wait_for_player(game)
         game.call("ensure_character")
+        # (the figures depend on the research of the editing area: the state the other suites leave is not the one these designs were seen in)
+        game.run("local f = game.players[1].force f.inserter_stack_size_bonus = 0 f.bulk_inserter_capacity_bonus = 0 f.belt_stack_size_bonus = 0")
         load(game, "circuit_belt_loop.txt")
         machines = report(game).get("machines", [])
         held = [m for m in machines if m["max"] > 0 and m["crafts"] < m["max"] * 0.95]

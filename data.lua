@@ -170,6 +170,17 @@ data:extend({
     invert_colors = true,
   },
   {
+    -- (the game's technology icon, drawn black as the shortcut bar's icons are)
+    type = "sprite",
+    name = "lb-technology-black",
+    filename = "__core__/graphics/icons/mip/technology-white.png",
+    priority = "high",
+    size = 64,
+    mipmap_count = 2,
+    flags = { "gui-icon" },
+    invert_colors = true,
+  },
+  {
     type = "sprite",
     name = "lb-button-face-dark",
     filename = "__core__/graphics/gui-new.png",

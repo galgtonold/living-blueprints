@@ -28,7 +28,7 @@ end
 
 -- An item (or fluid) by its picture, with its name in the tooltip.
 local function item_button(parent, name, tooltip)
-  local button = parent.add({ type = "sprite-button", sprite = (prototypes.fluid[name] and "fluid/" or "item/") .. name, style = "slot_button", tooltip = tooltip })
+  local button = parent.add({ type = "sprite-button", sprite = (prototypes.fluid[name] and "fluid/" or "item/") .. name, style = "slot_button_in_shallow_frame", tooltip = tooltip })
   button.style.size = 36
   return button
 end
@@ -37,7 +37,8 @@ end
 local function ratio_bar(parent, fraction, width)
   local bar = parent.add({ type = "progressbar", value = math.max(0, math.min(1, fraction)) })
   bar.style.width = width
-  bar.style.height = 14
+  bar.style.height = 12
+  bar.style.bar_width = 12
   bar.style.color = fraction >= 0.95 and { r = 0.4, g = 0.8, b = 0.4 } or fraction >= 0.5 and { r = 0.9, g = 0.75, b = 0.25 } or { r = 0.9, g = 0.45, b = 0.35 }
   return bar
 end
@@ -146,12 +147,12 @@ local function percent_label(parent, fraction)
   return label
 end
 
-local function flows_text(flows)
+local function flows_text(flows, separator)
   local parts = {}
   for _, name in ipairs(names_sorted(flows)) do
     parts[#parts + 1] = item_icon(name) .. " " .. rate_text(flows[name].actual) .. " / " .. rate_text(flows[name].max)
   end
-  return table.concat(parts, "  ")
+  return table.concat(parts, separator or "  ")
 end
 
 -- What the design takes in and gives out, a second: of each item the machines use more than they make, and make more than they use (the rest is
@@ -219,8 +220,13 @@ local function summary_tab(column, result)
   local columns = column.add({ type = "table", column_count = 2 })
   columns.style.horizontal_spacing = 40
   columns.style.vertical_spacing = 6
-  columns.add({ type = "label", caption = { "lb.dash-in" }, style = "caption_label" })
-  columns.add({ type = "label", caption = { "lb.dash-out" }, style = "caption_label" })
+  local function head(caption)
+    local row = shared.row(columns, 4)
+    row.add({ type = "label", caption = caption, style = "caption_label" })
+    shared.info_icon(row, { "lb.dash-rates-tip" })
+  end
+  head({ "lb.dash-in" })
+  head({ "lb.dash-out" })
   flow_lines(shared.column(columns, 2), into)
   flow_lines(shared.column(columns, 2), out)
   heading(column, { "lb.dash-kinds" })
@@ -233,7 +239,7 @@ local function summary_tab(column, result)
   end)
   for _, kind in ipairs(kinds) do
     local line = shared.row(column, 6)
-    local button = line.add({ type = "sprite-button", sprite = "entity/" .. kind.name, style = "slot_button", tooltip = { "entity-name." .. kind.name } })
+    local button = line.add({ type = "sprite-button", sprite = "entity/" .. kind.name, style = "slot_button_in_shallow_frame", tooltip = { "entity-name." .. kind.name } })
     button.style.size = 36
     ratio_bar(line, kind.sum / kind.count, 150)
     local label = line.add({ type = "label", caption = kind.count .. "x  " .. math.floor(kind.sum / kind.count * 100 + 0.5) .. "%" })
@@ -269,21 +275,25 @@ end
 
 -- Every machine, the one losing most first: how much of its work it does, what it makes and takes a second (at the rate it works / at the most).
 local function machines_tab(column, result)
-  local grid = column.add({ type = "table", column_count = 4, style = "table" })
-  grid.style.horizontal_spacing = 10
-  grid.style.vertical_spacing = 4
+  local grid = column.add({ type = "table", column_count = 5, style = "table" })
+  grid.style.horizontal_spacing = 14
+  grid.style.vertical_spacing = 6
+  grid.add({ type = "empty-widget" })
+  grid.add({ type = "empty-widget" })
+  grid.add({ type = "label", caption = { "lb.dash-makes" }, style = "caption_label" })
+  grid.add({ type = "label", caption = { "lb.dash-uses" }, style = "caption_label" })
+  grid.add({ type = "empty-widget" })
   for _, entry in ipairs(result.machines) do
     local machine = entry.machine
     local picture = grid.add({ type = "sprite", sprite = "entity/" .. machine.name, tooltip = { "", "[recipe=" .. machine.recipe .. "] ", machine.x .. ", " .. machine.y } })
     picture.style.size = 28
     picture.style.stretch_image_to_widget_size = true
     percent_label(grid, entry.fraction)
-    local flows = grid.add({ type = "label", caption = flows_text(entry.made) .. "   <-   " .. flows_text(entry.used) })
-    flows.style.single_line = false
-    flows.style.maximal_width = 330
+    grid.add({ type = "label", caption = flows_text(entry.made, "\n") })
+    grid.add({ type = "label", caption = flows_text(entry.used, "\n") })
     local why = grid.add({ type = "label", caption = entry.reason })
     why.style.single_line = false
-    why.style.maximal_width = 170
+    why.style.maximal_width = 200
     why.style.font_color = { r = 0.8, g = 0.8, b = 0.8 }
   end
 end
@@ -325,11 +335,15 @@ local function fill(player, frame)
     shallow.style.horizontally_stretchable = true
     shallow.style.padding = 0
     local scroll = shallow.add({ type = "scroll-pane", style = "naked_scroll_pane", horizontal_scroll_policy = "never", vertical_scroll_policy = "auto" })
-    scroll.style.maximal_height = height
-    scroll.style.minimal_height = math.floor(height * 0.6)
+    -- (the same height for every tab, so the window does not change size with the tab)
+    scroll.style.maximal_height = math.floor(height * 0.8)
+    scroll.style.minimal_height = math.floor(height * 0.8)
     scroll.style.minimal_width = WIDTH
     scroll.style.padding = 12
-    return shared.column(scroll, 6)
+    -- (as the game's tab contents: an invisible frame, and in it a flow with the spacing of two modules)
+    local invisible = scroll.add({ type = "frame", style = "invisible_frame", direction = "vertical" })
+    invisible.style.padding = 12
+    return invisible.add({ type = "flow", direction = "vertical", style = "two_module_spacing_vertical_flow" })
   end
   if not report or #(report.machines or {}) == 0 then
     scroll_in(deep).add({ type = "label", caption = { "lb.dash-empty" } })
@@ -362,6 +376,7 @@ function gui.open_dashboard(player)
   local progress = frame.add({ type = "progressbar", name = "lb-dash-bar", value = 1 })
   progress.style.horizontally_stretchable = true
   progress.style.height = 5
+  progress.style.bar_width = 5
   open_window(player, frame)
   fill(player, frame)
 end

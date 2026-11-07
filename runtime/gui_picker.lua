@@ -12,35 +12,36 @@ function gui.build_toolbar(player)
   if not lab.open_for(player) then
     return
   end
-  local frame = player.gui.screen.add({ type = "frame", name = "lb-toolbar", direction = "vertical" })
-  frame.style.width = TOOLBAR_WIDTH
-  local bar = frame.add({ type = "flow", direction = "horizontal" })
-  bar.style.vertical_align = "center"
-  bar.style.horizontal_spacing = 8
-  -- Icon buttons as big as the game's shortcut bar ones (E opens the item picker, so it has no button).
+  -- As the game's shortcut bar: its window frame, the inner panel with the slot background, a row of shortcut buttons; at the top edge of the screen,
+  -- with the thin bar of the flow figures' progress hanging under it.
+  local frame = player.gui.screen.add({ type = "frame", name = "lb-toolbar", direction = "vertical", style = "shortcut_bar_window_frame" })
+  frame.style.top_padding = 0
+  frame.style.right_padding = 4
+  local panel = frame.add({ type = "frame", style = "shortcut_bar_inner_panel", direction = "horizontal" })
+  local bar = panel.add({ type = "flow", direction = "horizontal" })
+  bar.style.horizontal_spacing = 0
   local function icon_button(name, sprite, tooltip, toggled)
     local button = bar.add({ type = "sprite-button", name = name, sprite = sprite, tooltip = tooltip, style = "shortcut_bar_button", toggled = toggled })
-    button.style.size = 36
+    button.style.size = 40
     return button
   end
-  shared.filler(bar)
-  icon_button("lb-wire", "utility/logistic_network_panel_white", { "lb.wire-tip" })
-  icon_button("lb-research-open", "utility/technology_white", { "lb.research-tip" })
+  icon_button("lb-wire", "utility/logistic_network_panel_black", { "lb.wire-tip" })
+  icon_button("lb-research-open", "lb-technology-black", { "lb.research-tip" })
   local efficiency_on = storage.lb.efficiency_view and storage.lb.efficiency_view[player.index] or false
-  icon_button("lb-efficiency", "utility/select_icon_white", { "lb.efficiency-tip" }, efficiency_on)
+  icon_button("lb-efficiency", "utility/select_icon_black", { "lb.efficiency-tip" }, efficiency_on)
   icon_button("lb-dashboard-open", "utility/sort_by_name", { "lb.dash-tip" })
-  icon_button("lb-clear-items", "utility/trash_white", { "lb.clear-items-tip" })
-  shared.filler(bar)
+  icon_button("lb-clear-items", "utility/trash", { "lb.clear-items-tip" })
   -- (the flow figures' progress, thin: full while they are current, see lab_flow.lua)
   local progress = frame.add({ type = "progressbar", name = "lb-flow-bar", value = 1 })
   progress.style.horizontally_stretchable = true
-  progress.style.height = 5
+  progress.style.height = 4
+  progress.style.bar_width = 4
   progress.style.top_margin = 2
   progress.tooltip = { "lb.flow-bar-tip" }
   local resolution = player.display_resolution
   local scale = player.display_scale or 1
   frame.auto_center = false
-  frame.location = { x = math.max(0, (resolution.width - TOOLBAR_WIDTH * scale) / 2), y = 4 * scale }
+  frame.location = { x = math.max(0, (resolution.width - TOOLBAR_WIDTH * scale) / 2), y = 0 }
 end
 
 -- Puts an item in the hand as a ghost: it is placed without having it, and the editing area builds it at once.

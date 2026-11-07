@@ -143,14 +143,13 @@ end
 
 -- What a machine does of what it could, as a short text and its colour: "62%  waits for [item=iron-plate]", "0%  [item=gear] cannot leave". The
 -- reasons come from the solver (`limited_by`: the speed, an ingredient that does not arrive, a product that has nowhere to go).
-function lab.machine_efficiency_text(machine)
+function lab.machine_efficiency_lines(machine)
   if not machine.recipe or (machine.max or 0) <= 0 then
     return nil
   end
   local percent = math.floor((machine.crafts or 0) / machine.max * 100 + 0.5)
   local kind, name = tostring(machine.limited_by or "speed"):match("^(%a+):(.+)$")
   local icon = name and ((prototypes.fluid[name] and "[fluid=" or "[item=") .. name .. "]") or ""
-  local reason = ""
   local function icons(list)
     local text = {}
     for _, name in ipairs(list or {}) do
@@ -158,29 +157,53 @@ function lab.machine_efficiency_text(machine)
     end
     return table.concat(text)
   end
+  -- (short lines: the machines stand close, and a line is not wider than a machine)
+  local lines = { percent .. "%" }
+  local function add(...)
+    for _, line in ipairs({ ... }) do
+      lines[#lines + 1] = line
+    end
+  end
   local diagnosis = machine.diagnosis
   if percent < 100 and diagnosis and diagnosis.kind == "stuck" then
     -- (the root of it: the item is put where it cannot go on)
-    reason = icons(diagnosis.items) .. "\nhas nowhere to go"
+    add(icons(diagnosis.items), "has nowhere", "to go")
   elseif percent < 100 and diagnosis and diagnosis.kind == "lane_full" then
-    reason = "output lane full\nof " .. icons(diagnosis.root)
+    add("output lane", "full of", icons(diagnosis.root))
   elseif percent < 100 and diagnosis and diagnosis.kind == "output_dead_end" then
-    reason = "backed up\nby " .. icons(diagnosis.root or diagnosis.items)
+    add("backed up by", icons(diagnosis.root or diagnosis.items))
   elseif percent < 100 and diagnosis and diagnosis.kind == "consumer_blocked" then
-    reason = icon .. " cannot leave:\nheld up by " .. icons(diagnosis.root)
+    add(icon .. " cannot", "leave: held", "up by " .. icons(diagnosis.root))
   elseif percent < 100 and diagnosis and diagnosis.kind == "surplus" then
-    reason = "makes more " .. icon .. "\nthan is taken"
+    add("makes more", icon, "than taken")
   elseif percent < 100 and diagnosis and diagnosis.kind == "no_taker" then
-    reason = "nothing takes\n" .. icon
+    add("nothing takes", icon)
   elseif percent < 100 and diagnosis and diagnosis.kind == "supplier_blocked" then
-    reason = "waits for " .. icon .. (diagnosis.root and ("\nheld up by\n" .. icons(diagnosis.root)) or "\nmakers blocked")
+    if diagnosis.root then
+      add("waits for " .. icon, "held up by", icons(diagnosis.root))
+    else
+      add("waits for " .. icon, "makers blocked")
+    end
   elseif percent < 100 and kind == "input" then
-    reason = "waits for " .. icon
+    add("waits for", icon)
   elseif percent < 100 and kind == "output" then
-    reason = icon .. " cannot\nleave"
+    add(icon .. " cannot", "leave")
   end
   local color = percent >= 95 and { r = 0.55, g = 1, b = 0.55 } or percent >= 50 and { r = 1, g = 0.9, b = 0.4 } or { r = 1, g = 0.55, b = 0.45 }
-  return { "", percent .. "%" .. (reason ~= "" and "\n" or ""), reason }, color
+  return lines, color, percent
+end
+
+-- The same as one text: { "", "62%", "reason" } (the reason in several lines separated by line breaks), and its colour.
+function lab.machine_efficiency_text(machine)
+  local lines, color = lab.machine_efficiency_lines(machine)
+  if not lines then
+    return nil
+  end
+  local reason = {}
+  for index = 2, #lines do
+    reason[#reason + 1] = lines[index]
+  end
+  return { "", lines[1], table.concat(reason, "\n") }, color
 end
 
 -- Draws the answer at the belt ends.
@@ -214,9 +237,9 @@ local function show(player, open, surface, result)
   local machine_labels = {}
   if storage.lb.efficiency_view and storage.lb.efficiency_view[player.index] then
     for _, machine in ipairs(result.machines or {}) do
-      local text, color = lab.machine_efficiency_text(machine)
-      if text then
-        machine_labels[#machine_labels + 1] = { x = machine.x, y = machine.y - (machine.height or 3) / 2 - 0.4, text = text, color = color }
+      local lines, color = lab.machine_efficiency_lines(machine)
+      if lines then
+        machine_labels[#machine_labels + 1] = { x = machine.x, y = machine.y - (machine.height or 3) / 2 - 0.3 - 0.32 * #lines, lines = lines, color = color }
       end
     end
   end
@@ -225,7 +248,7 @@ local function show(player, open, surface, result)
     parts[#parts + 1] = label.x .. "," .. label.y .. "," .. label.arriving .. "," .. label.up_to
   end
   for _, label in ipairs(machine_labels) do
-    parts[#parts + 1] = "m:" .. label.x .. "," .. label.y .. "," .. label.text[2] .. label.text[3]
+    parts[#parts + 1] = "m:" .. label.x .. "," .. label.y .. "," .. table.concat(label.lines, "|")
   end
   local too_large = result.too_large
   if too_large then
@@ -258,11 +281,14 @@ local function show(player, open, surface, result)
     end
   end
   for _, label in ipairs(machine_labels) do
-    open.flow_marks[#open.flow_marks + 1] = rendering.draw_text({
-      text = label.text, surface = surface, target = { x = label.x, y = label.y }, color = label.color, scale = 0.85, alignment = "center",
-      players = { player }, use_rich_text = true,
-    })
-    open.flow_mark_colors[#open.flow_marks] = label.color
+    -- (a line each: a line break in one text is not drawn)
+    for index, line in ipairs(label.lines) do
+      open.flow_marks[#open.flow_marks + 1] = rendering.draw_text({
+        text = line, surface = surface, target = { x = label.x, y = label.y + (index - 1) * 0.32 }, color = label.color, scale = 0.75, alignment = "center",
+        players = { player }, use_rich_text = true,
+      })
+      open.flow_mark_colors[#open.flow_marks] = label.color
+    end
   end
   for _, label in ipairs(labels) do
     local dead = label.arriving == ""
@@ -286,6 +312,11 @@ end
 -- along the new ones are (by how much work the last figures took; it stays just short of full until they are done). The regular check that the
 -- figures are still right does not touch it.
 local function set_progress(player, value)
+  if storage.lb and storage.lb.progress_log then
+    -- (for measuring how the bar goes: the tick and the value of every step)
+    local log = storage.lb.progress_log
+    log[#log + 1] = { game.tick, math.floor(value * 1000) / 1000 }
+  end
   local toolbar = player and player.valid and player.gui.screen["lb-toolbar"]
   local bar = toolbar and toolbar["lb-flow-bar"]
   if bar and bar.valid then
@@ -497,7 +528,8 @@ function lab.flow_step()
             if reader.early then
               conclude(player, open, surface, true, reader.early)
             else
-              open.flow_job = { graph = reader.built.graph, slice = job.slice, yields = 0, reads = job.reads, count = job.count, signature = job.signature }
+              open.flow_job = { graph = reader.built.graph, slice = job.slice, yields = 0, reads = job.reads, count = job.count, signature = job.signature,
+                changed = job.changed }
               running[index] = { job = open.flow_job, built = reader.built }
             end
           end
