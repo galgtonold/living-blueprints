@@ -379,6 +379,18 @@ def main() -> int:
         counts = around()
         t.check("a pasted blueprint of drills, belts and poles is all there", counts.get("electric-mining-drill", 0) >= 5
                 and counts.get("medium-electric-pole", 0) >= 2 and counts.get("transport-belt", 0) >= 4, counts)
+        # The blueprint of a design from another game (its tags name parts this game does not have) is a plain blueprint: its parts are built, not left
+        # as ghosts waiting for a design that is not there.
+        rcon.command('/c local p = game.players[1] p.clear_cursor() p.cursor_stack.set_stack{name="blueprint"} '
+                     'p.cursor_stack.set_blueprint_entities{'
+                     '{entity_number=1,name="transport-belt",position={x=0.5,y=0.5},tags={lb_def="gone",lb_el="e1",lb_total=3}},'
+                     '{entity_number=2,name="transport-belt",position={x=1.5,y=0.5},tags={lb_def="gone",lb_el="e2",lb_total=3}},'
+                     '{entity_number=3,name="inserter",position={x=2.5,y=0.5},tags={lb_def="gone",lb_el="e3",lb_total=3}}}')
+        game.call("paste_held", bx + 40, by + 40)
+        t.wait_until(lambda: any(e["name"] == "inserter" and not e["ghost"] and e["x"] > 90 for e in game.call("lab_entities", parent)), 6)
+        t.check("a pasted blueprint with tags of a design this game does not have is built, not left as ghosts",
+                any(e["name"] == "inserter" and not e["ghost"] and e["x"] > 90 for e in game.call("lab_entities", parent)),
+                [e for e in game.call("lab_entities", parent) if e["x"] > 90])
         # A design of drills (three tiles wide) and belts and poles (one) is opened with every part where the design has it: the game centres a blueprint on
         # the boxes of its parts, which is not the middle of their positions.
         game.call("gui_click", "lb-discard")

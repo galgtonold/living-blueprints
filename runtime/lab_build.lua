@@ -1,5 +1,6 @@
 local shared = require("runtime.lab_shared")
 local lab, state_root, surface, insert_plans = shared.lab, shared.state_root, shared.surface, shared.insert_plans
+local library = shared.library
 
 -- Modules (and fuel) a ghost asks for are put into the building at once: nobody would deliver them here.
 local function deliver_requests(entity, requests)
@@ -54,6 +55,20 @@ function lab.make_real(ghost)
   return ghost
 end
 
+-- Whether tags a blueprint's part carries name a part of a design that this game has. A blueprint from another game (or of a design that was
+-- changed since, or deleted) names parts that are not here: it is a plain blueprint then.
+function lab.tags_known(tags)
+  local definition = tags and tags.lb_def and library.read(tags.lb_def)
+  if not definition then
+    return false
+  end
+  local element = tags.lb_el
+  if element == nil then
+    return false
+  end
+  return string.find(element, "/", 1, true) ~= nil or (definition.elements and definition.elements[element] ~= nil) or false
+end
+
 -- The editing area holds real buildings, not plans: a ghost placed there (from a blueprint, or by
 -- hand) is built at once. A child design's ghosts are left as ghosts: they stand for the link, not
 -- for buildings of this design.
@@ -67,7 +82,7 @@ function lab.realise(player_index, ghost)
     return ghost
   end
   local tags = ghost.tags
-  if tags and tags.lb_def and tags.lb_def ~= session.definition then
+  if tags and tags.lb_def and tags.lb_def ~= session.definition and lab.tags_known(tags) then
     return ghost
   end
   local real = lab.make_real(ghost)

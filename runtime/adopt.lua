@@ -56,7 +56,7 @@ function adopt.begin(event)
   end
   -- A blueprint with any of our own tags is already a design, or a part of one.
   for _, entity in pairs(entities) do
-    if entity.tags and entity.tags.lb_def then
+    if entity.tags and entity.tags.lb_def and lab.tags_known(entity.tags) then
       return
     end
   end

@@ -12,7 +12,7 @@ function gui.build_toolbar(player)
   if not lab.open_for(player) then
     return
   end
-  local frame = player.gui.screen.add({ type = "frame", name = "lb-toolbar", direction = "horizontal" })
+  local frame = player.gui.screen.add({ type = "frame", name = "lb-toolbar", direction = "vertical" })
   frame.style.width = TOOLBAR_WIDTH
   local bar = frame.add({ type = "flow", direction = "horizontal" })
   bar.style.vertical_align = "center"
@@ -44,6 +44,12 @@ function gui.build_toolbar(player)
     tooltip = { "lb.clear-items-tip" }, style = "tool_button" })
   clear_button.style.minimal_width = 56
   clear_button.style.horizontal_align = "center"
+  -- (the flow figures' progress, thin: full while they are current, see lab_flow.lua)
+  local progress = frame.add({ type = "progressbar", name = "lb-flow-bar", value = 1 })
+  progress.style.horizontally_stretchable = true
+  progress.style.height = 5
+  progress.style.top_margin = 2
+  progress.tooltip = { "lb.flow-bar-tip" }
   local resolution = player.display_resolution
   local scale = player.display_scale or 1
   frame.auto_center = false

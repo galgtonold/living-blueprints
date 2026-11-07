@@ -51,9 +51,12 @@ local SIGNATURE_TYPES = {
 local function signature(surface, area)
   local box = { { area.left_top.x, area.left_top.y }, { area.right_bottom.x, area.right_bottom.y } }
   local found = surface.find_entities_filtered({ area = box, type = SIGNATURE_TYPES })
+  -- (the hand sizes of the editing area's research count too: the inserters move more or less with them)
+  local force = shared.editor_force()
+  local hands = force and (tostring(force.inserter_stack_size_bonus) .. "," .. tostring(force.bulk_inserter_capacity_bonus)) or ""
   local supplies = surface.find_entities_filtered({ area = box, name = "lb-supply" })
   if #found + #supplies > 4000 then
-    return tostring(#found + #supplies)
+    return tostring(#found + #supplies) .. "|" .. hands
   end
   local parts = {}
   for _, entity in ipairs(found) do
@@ -82,7 +85,7 @@ local function signature(surface, area)
     end
     parts[#parts + 1] = text
   end
-  return table.concat(parts, ",")
+  return table.concat(parts, ",") .. "|" .. hands
 end
 
 -- What each separate part of a design gave the last time, kept by what it is made of (not saved: it only saves work, the answer and the number
@@ -244,33 +247,22 @@ local function show(player, open, surface, result)
   end
 end
 
--- A small bar at the top of the screen while the figures of a large design take a while after a change: it says how far along they are by how much
--- work the last figures took (it stays just short of full until they are done).
-local PROGRESS = "lb-flow-progress"
-local BAR_FROM = 400 -- parts: a smaller design is worked out in a moment, and its figures are only dimmed meanwhile
-
-local function hide_progress(player)
-  local frame = player and player.valid and player.gui.screen[PROGRESS]
-  if frame then
-    frame.destroy()
+-- A thin bar in the top panel of the editing area, always there: full when the figures are current, and while they follow a change it says how far
+-- along the new ones are (by how much work the last figures took; it stays just short of full until they are done). The regular check that the
+-- figures are still right does not touch it.
+local function set_progress(player, value)
+  local toolbar = player and player.valid and player.gui.screen["lb-toolbar"]
+  local bar = toolbar and toolbar["lb-flow-bar"]
+  if bar and bar.valid then
+    bar.value = value
   end
 end
 
 local function show_progress(player, job, units, expected)
-  -- (only for figures that follow a change in a large design, not for the regular check that they are still right)
-  if not job.changed or (job.count or 0) < BAR_FROM then
+  if not job.changed then
     return
   end
-  local frame = player.gui.screen[PROGRESS]
-  if not frame then
-    frame = player.gui.screen.add({ type = "frame", name = PROGRESS, direction = "vertical", caption = { "lb.flow-working" } })
-    local width = player.display_resolution.width / (player.display_scale or 1)
-    frame.location = { x = math.max(0, width / 2 - 150), y = 70 }
-    local bar = frame.add({ type = "progressbar", name = "bar", value = 0 })
-    bar.style.horizontally_stretchable = true
-    bar.style.minimal_width = 280
-  end
-  frame.bar.value = expected and expected > 0 and math.min(0.97, units / expected) or math.min(0.97, job.yields / 600)
+  set_progress(player, expected and expected > 0 and math.min(0.97, units / expected) or math.min(0.97, job.yields / 600))
 end
 
 -- What is done with an answer (or a failure to find one).
@@ -286,6 +278,7 @@ local function conclude(player, open, surface, ok, result)
   -- A figure that took many rounds to settle is not worth working out every second.
   open.flow_wait = game.tick + ((result.iterations or 0) > 60 and 3600 or 0)
   show(player, open, surface, result)
+  set_progress(player, 1)
 end
 
 local function area_box(area)
@@ -297,7 +290,6 @@ local function stop_job(player_index, open)
   if open then
     open.flow_job = nil
   end
-  hide_progress(game.get_player(player_index))
 end
 
 -- At the end of each belt in the editing area: what arrives (white), what could arrive at most if nothing else took any (grey), and when
@@ -317,6 +309,7 @@ function lab.refresh_flow(player)
   if (open.flow_count or 0) >= 400 and open.flow_signature and count == open.flow_count and game.tick < (open.flow_sign_at or 0) + 90 then
     sign = open.flow_signature
   else
+    -- (the hand sizes of the research count too: the inserters move more or less with them)
     sign = signature(surface, area)
     open.flow_sign_at = game.tick
   end
@@ -324,6 +317,9 @@ function lab.refresh_flow(player)
   if changed then
     -- (at once: the figures drawn are out of date from now until the new ones are worked out)
     set_stale(open, true)
+    if not open.flow_job then
+      set_progress(player, 0.03)
+    end
   end
   -- In a large design the figures are worked out once the building has paused (reading it takes tenths of a second): they follow a change after
   -- a wait that grows with the number of parts, and not at all while the player keeps building.
@@ -402,15 +398,6 @@ end
 
 -- One slice of every solving under way; the one that finishes shows its answer.
 function lab.flow_step()
-  -- (a bar left behind by an editing area that was closed, or a job that was dropped)
-  if game.tick % 30 == 0 then
-    for _, player in pairs(game.connected_players) do
-      local open = shared.state_root().open[player.index]
-      if player.gui.screen[PROGRESS] and not (open and open.flow_job) then
-        hide_progress(player)
-      end
-    end
-  end
   for index, open in pairs(shared.state_root().open or {}) do
     local job = open.flow_job
     local player = job and game.get_player(index)

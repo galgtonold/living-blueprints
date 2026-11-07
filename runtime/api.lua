@@ -584,11 +584,27 @@ end
 function api.flow_last_report()
   local lab_state = storage.lb.lab
   local state = lab_state and lab_state.open and lab_state.open[1]
-  return json(state and state.flow_report or {})
+  local report = state and state.flow_report or {}
+  if state and state.flow_failed then
+    report.failed = state.flow_failed
+  end
+  if state then
+    report.debug = { job = state.flow_job ~= nil, last = state.flow_last, count = state.flow_count, wait = state.flow_wait, tick = game.tick, stale = state.flow_stale }
+  end
+  return json(report)
 end
 
 function api.finish_debug()
   return json(storage.lb.finish_debug or {})
+end
+
+function api.lab_pending_count()
+  return json({ count = #(storage.lb.lab_pending or {}) })
+end
+
+function api.flow_refresh_now()
+  local ok, err = pcall(lab.refresh_flow, game.players[1])
+  return json({ ok = ok, error = not ok and tostring(err) or nil })
 end
 
 function api.slot_last()
@@ -616,6 +632,10 @@ function api.paste_held(x, y)
   for _, ghost in ipairs(built or {}) do
     if ghost.valid then
       adopt.note({ player_index = 1, entity = ghost, tick = game.tick })
+      local ghost_tags = ghost.tags
+      if ghost_tags and ghost_tags.lb_def then
+        nesting.note_lab_placement(1, ghost_tags, ghost, game.tick)
+      end
       lab.note_paste_ghost(ghost, game.tick)
       lab.realise(1, ghost)
     end
