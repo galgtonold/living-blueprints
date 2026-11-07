@@ -592,8 +592,10 @@ for key, control in pairs({ library = "toggle-blueprint-library", inventory = "o
       end
       -- Only when nothing else is open: E closing a machine's window or a chest must not open the picker as well.
       local opened = player and player.opened
-      local free = opened == nil
-        or (opened.object_name == "LuaGuiElement" and (opened.name == "lb-banner" or opened.name == "lb-picker"))
+      -- (some windows of the game, the blueprint library for one, are no `opened` object but still have a type: E closes those too)
+      local window_type = player and player.opened_gui_type
+      local free = (opened == nil and window_type == nil)
+        or (opened ~= nil and opened.object_name == "LuaGuiElement" and (opened.name == "lb-banner" or opened.name == "lb-picker"))
       if player and free and lab.open_for(player) then
         storage.lb.pick_request = storage.lb.pick_request or {}
         storage.lb.pick_request[event.player_index] = event.tick
