@@ -285,8 +285,7 @@ function gui.open_picker(player)
   -- As the game's own chooser: the groups in rows of five large buttons (more make a second row), the items under
   -- them in exactly ten columns.
   -- The group buttons and, under them, the content frame of a tabbed pane (the game's filter frame) with the scroll pane of slots in it.
-  local inner = frame.add({ type = "flow", direction = "vertical" })
-  inner.style.vertical_spacing = 0
+  local inner = frame.add({ type = "frame", style = "inside_deep_frame", direction = "vertical" })
   local bar = inner.add({ type = "table", name = "lb-picker-groups", column_count = PICKER_GROUPS_PER_ROW, style = "lb_group_table" })
   bar.style.horizontally_stretchable = true
   local pane = inner.add({ type = "frame", style = "filter_frame", direction = "vertical" })

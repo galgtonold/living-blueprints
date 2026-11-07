@@ -854,11 +854,20 @@ script.on_event(defines.events.on_gui_opened, function(event)
       storage.lb.last_key[event.player_index] = { key = "inventory", tick = event.tick }
       -- E in the editing area: the picker takes the place of the character's window in the same tick, so that one is
       -- never seen. (Where the key closed an open picker, nothing opens here and the next tick sorts it out.)
+      -- (also when the request is a tick older, or there is none, as in a quick double press: the character's window is never left standing here)
       local requests = storage.lb.pick_request
-      if requests and requests[event.player_index] == event.tick then
+      local asked = requests and requests[event.player_index]
+      if requests then
         requests[event.player_index] = nil
+      end
+      local picker = player.gui.screen["lb-picker"]
+      if not (picker and picker.valid and picker.visible and not (asked and event.tick - asked <= 1)) then
         storage.lb.switching = event.player_index
         gui.open_picker(player)
+        storage.lb.switching = nil
+      elseif player.gui.screen["lb-banner"] then
+        storage.lb.switching = event.player_index
+        player.opened = picker
         storage.lb.switching = nil
       end
     elseif not (event.element and event.element.valid and event.element.name:sub(1, 3) == "lb-") then

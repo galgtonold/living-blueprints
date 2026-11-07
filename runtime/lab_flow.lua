@@ -149,20 +149,22 @@ function lab.machine_efficiency_text(machine)
     return table.concat(text)
   end
   local diagnosis = machine.diagnosis
-  if percent < 100 and diagnosis and diagnosis.kind == "output_dead_end" then
-    -- (the belt the item is put on ends where nothing takes anything, and what piles up there fills it: the trouble is the belt)
-    reason = "belt clogged with " .. icons(diagnosis.items)
+  if percent < 100 and diagnosis and diagnosis.kind == "stuck" then
+    -- (the root of it: the item is put on a belt that ends where nothing takes it)
+    reason = icons(diagnosis.items) .. "\nhas no way out\n(belt ends)"
+  elseif percent < 100 and diagnosis and diagnosis.kind == "output_dead_end" then
+    reason = "belt clogged\nby " .. icons(diagnosis.root or diagnosis.items)
   elseif percent < 100 and diagnosis and diagnosis.kind == "no_taker" then
-    reason = "nothing takes " .. icon .. " from its belt"
+    reason = "nothing takes\n" .. icon
   elseif percent < 100 and diagnosis and diagnosis.kind == "supplier_blocked" then
-    reason = "waits for " .. icon .. ", whose makers are blocked"
+    reason = "waits for " .. icon .. (diagnosis.root and ("\nheld up by\n" .. icons(diagnosis.root)) or "\nmakers blocked")
   elseif percent < 100 and kind == "input" then
     reason = "waits for " .. icon
   elseif percent < 100 and kind == "output" then
-    reason = icon .. " cannot leave"
+    reason = icon .. " cannot\nleave"
   end
   local color = percent >= 95 and { r = 0.55, g = 1, b = 0.55 } or percent >= 50 and { r = 1, g = 0.9, b = 0.4 } or { r = 1, g = 0.55, b = 0.45 }
-  return { "", percent .. "%  ", reason }, color
+  return { "", percent .. "%" .. (reason ~= "" and "\n" or ""), reason }, color
 end
 
 -- Draws the answer at the belt ends.

@@ -38,27 +38,57 @@ local function swing_rate(name)
   return INSERTER_RATE.inserter * rotation / BASE_ROTATION.inserter
 end
 
--- Items a second an inserter moves in the long run: its measured rate for one item to a swing, times what its hand holds (the force's stack
--- size bonus, or the hand it is set to).
+-- Items a second an inserter moves in the long run, from what was measured in the game (tools/inserter_matrix.py, runtime/inserter_rates.lua): by kind,
+-- by the hand it has (the force's stack size bonus, the bulk capacity bonus for bulk and stack inserters, or the hand it is set to) and by what is at
+-- its ends (chest or machine on both sides, a belt to drop on, a belt to take from). Between the measured hand sizes the rate is interpolated, beyond
+-- them it goes on with the last slope.
+local MEASURED = require("runtime.inserter_rates")
+
+local function measured(kind, scenario, hand)
+  local row = MEASURED[kind] and MEASURED[kind][scenario]
+  if not row then
+    return nil
+  end
+  local last = 0
+  for index in pairs(row) do
+    last = math.max(last, index)
+  end
+  if hand >= last then
+    local slope = last > 2 and (row[last] - row[last - 2]) / 2 or 0
+    return row[last] + slope * (hand - last)
+  end
+  local low = math.max(1, math.floor(hand))
+  local fraction = hand - low
+  return row[low] + (row[low + 1] - row[low]) * fraction
+end
+
 function flow_graph.inserter_rate(inserter)
   local override = inserter.inserter_stack_size_override
   local big = inserter.name == "bulk-inserter" or inserter.name == "stack-inserter"
-  local bonus = (override and override > 0) and override
-    or (1 + ((big and inserter.force.bulk_inserter_capacity_bonus or inserter.force.inserter_stack_size_bonus) or 0))
-  -- (measured: a swing takes as long however much it holds. Between a chest or a machine and another the rate grows with the hand: a hand of 4 moves
-  -- 4 times as much, 3.46 a second for a basic inserter. Where a belt is one end of it, the hand fills or empties more slowly: a hand of 2 gives 1.9 times
-  -- the rate, a hand of 3 gives 2.6 times, a hand of 4 about 3.2 times.)
-  local hand = math.max(1, bonus)
+  local hand = math.max(1, (override and override > 0) and override
+    or (1 + ((big and inserter.force.bulk_inserter_capacity_bonus or inserter.force.inserter_stack_size_bonus) or 0)))
   local function belt_end(target)
     return target and target.valid and (BELT_TYPES[target.type] ~= nil or target.name == SUPPLY)
   end
-  local factor
-  if not (belt_end(inserter.pickup_target) or belt_end(inserter.drop_target)) then
-    factor = hand
-  else
-    factor = hand <= 1 and 1 or hand == 2 and 1.92 or 2.6 + 0.6 * (hand - 3)
+  local takes_belt, drops_belt = belt_end(inserter.pickup_target), belt_end(inserter.drop_target)
+  local scenario = (takes_belt and drops_belt) and "both" or drops_belt and "to_belt" or takes_belt and "from_belt" or "direct"
+  -- (a mod's own inserter, or one whose rotation a mod changed: the basic one's table, scaled by how much faster it swings)
+  local kind = MEASURED[inserter.name] and inserter.name or "inserter"
+  local scale = 1
+  local data = prototypes.mod_data and prototypes.mod_data["lb-inserter-speeds"]
+  local speed = data and data.data and data.data[inserter.name]
+  if speed and speed.rotation and BASE_ROTATION[kind] then
+    scale = speed.rotation / BASE_ROTATION[kind]
+  elseif inserter.name == "burner-inserter" then
+    scale = 0.6 / 0.86
   end
-  return swing_rate(inserter.name) * factor
+  local rate
+  if scenario == "both" then
+    rate = math.min(measured(kind, "to_belt", hand), measured(kind, "from_belt", hand))
+  else
+    rate = measured(kind, scenario, hand)
+  end
+  return rate * scale
 end
 
 -- Things that stand on a tile without stopping a belt from going on.
@@ -1579,59 +1609,103 @@ local function diagnose(built, solution)
     return result and machine and result.limited_by == "output:" .. item and result.crafts < machine.max * 0.95
   end
   local diagnosis = {}
-  for id, result in pairs(solution.machines) do
-    local machine = graph.machines[id]
-    if machine and result.crafts < machine.max * 0.95 then
-      local kind, item = tostring(result.limited_by or ""):match("^(%a+):(.+)$")
-      if kind == "output" then
-        -- Follow the lanes the item is put on to where they end.
-        local seen, stack, takes, dead, piled = {}, {}, false, false, {}
-        for _, node in pairs(graph.nodes) do
-          if node.kind == "drop" and node.spec.machine == id then
-            stack[#stack + 1] = node.spec.to
+  local function under(id)
+    local result, machine = solution.machines[id], graph.machines[id]
+    return result and machine and result.crafts < machine.max * 0.95
+  end
+  -- Follows the lanes an item is put on by a machine to where they end: is there a dead end, does a machine take the item on the way, and what piles up.
+  local function trace(id, item)
+    local seen, stack, takes, dead, piled = {}, {}, false, false, {}
+    for _, node in pairs(graph.nodes) do
+      if node.kind == "drop" and node.spec.machine == id and (not node.spec.only or node.spec.only[item]) then
+        stack[#stack + 1] = node.spec.to
+      end
+    end
+    while #stack > 0 do
+      local edge = table.remove(stack)
+      if edge and not seen[edge] then
+        seen[edge] = true
+        for _, node in ipairs(readers[edge] or {}) do
+          if node.kind == "tap" and node.spec.machine ~= id and graph.machines[node.spec.machine] and graph.machines[node.spec.machine].inputs[item] then
+            takes = true
           end
-        end
-        while #stack > 0 do
-          local edge = table.remove(stack)
-          if edge and not seen[edge] then
-            seen[edge] = true
-            for _, node in ipairs(readers[edge] or {}) do
-              if node.kind == "tap" and node.spec.machine ~= id and graph.machines[node.spec.machine]
-                  and graph.machines[node.spec.machine].inputs[item] then
-                takes = true
-              end
-              if node.kind == "sink" and node.spec.drain == false then
-                dead = true
-                for other in pairs(solution.lanes[edge] and solution.lanes[edge].up_to or {}) do
-                  piled[other] = true
-                end
-              end
-              for _, out in ipairs(outputs_of(node)) do
-                stack[#stack + 1] = out
-              end
+          if node.kind == "sink" and node.spec.drain == false then
+            dead = true
+            for other in pairs(solution.lanes[edge] and solution.lanes[edge].up_to or {}) do
+              piled[other] = true
             end
           end
-        end
-        if dead then
-          local items = {}
-          for other in pairs(piled) do
-            items[#items + 1] = other
+          for _, out in ipairs(outputs_of(node)) do
+            stack[#stack + 1] = out
           end
-          table.sort(items)
-          diagnosis[id] = { kind = takes and "output_dead_end" or "no_taker", item = item, items = items }
         end
-      elseif kind == "input" then
-        local blocked_makers, makers = 0, 0
+      end
+    end
+    return dead, takes, piled
+  end
+  local function sorted(set)
+    local list = {}
+    for name in pairs(set) do
+      list[#list + 1] = name
+    end
+    table.sort(list)
+    return list
+  end
+  -- Pass 1, the root causes: an item that is put on a belt that ends in a dead end and that nothing takes (it can only pile up and fill the belt, however
+  -- little the machine could do otherwise), and a machine whose output is limited by a belt that ends in a dead end.
+  local stuck_items = {}
+  for id, result in pairs(solution.machines) do
+    local machine = graph.machines[id]
+    if machine and under(id) then
+      local mine = {}
+      for item in pairs(machine.outputs) do
+        local dead, takes = trace(id, item)
+        if dead and not takes then
+          mine[item] = true
+          stuck_items[item] = true
+        end
+      end
+      if next(mine) then
+        diagnosis[id] = { kind = "stuck", items = sorted(mine), item = sorted(mine)[1], root = sorted(mine) }
+      end
+    end
+  end
+  for id, result in pairs(solution.machines) do
+    local machine = graph.machines[id]
+    local kind, item = tostring(result.limited_by or ""):match("^(%a+):(.+)$")
+    if machine and under(id) and not diagnosis[id] and kind == "output" then
+      local dead, _, piled = trace(id, item)
+      if dead then
+        local culprits = {}
+        for other in pairs(piled) do
+          if stuck_items[other] then
+            culprits[other] = true
+          end
+        end
+        local all = next(culprits) and culprits or next(piled) and piled or stuck_items
+        diagnosis[id] = { kind = "output_dead_end", item = item, items = sorted(piled), root = sorted(all) }
+      end
+    end
+  end
+  -- Pass 2, what depends on them: a machine that waits for an item whose makers are all held up themselves (several rounds: a chain of such makers).
+  for _ = 1, 4 do
+    for id, result in pairs(solution.machines) do
+      local kind, item = tostring(result.limited_by or ""):match("^(%a+):(.+)$")
+      if graph.machines[id] and under(id) and not diagnosis[id] and kind == "input" then
+        local makers, held, root = 0, 0, nil
         for maker in pairs(producers_of[item] or {}) do
           if maker ~= id then
             makers = makers + 1
-            if blocked(maker, item) then
-              blocked_makers = blocked_makers + 1
+            if diagnosis[maker] then
+              held = held + 1
+              root = root or diagnosis[maker].root
+            elseif blocked(maker, item) then
+              held = held + 1
             end
           end
         end
-        if makers > 0 and blocked_makers == makers then
-          diagnosis[id] = { kind = "supplier_blocked", item = item, producers = blocked_makers }
+        if makers > 0 and held == makers then
+          diagnosis[id] = { kind = "supplier_blocked", item = item, producers = held, root = root }
         end
       end
     end

@@ -85,10 +85,11 @@ def main() -> int:
         t.wait_until(lambda: [m for m in report().get("machines", []) if m["recipe"] == "copper-cable" and m.get("diagnosis")], 30)
         cables = [m for m in report().get("machines", []) if m["recipe"] == "copper-cable"]
         circuits = [m for m in report().get("machines", []) if m["recipe"] == "electronic-circuit"]
-        t.check("the cable machine is told to have a belt that is clogged, not only that its cables cannot leave",
-                cables and (cables[0].get("diagnosis") or {}).get("kind") in ("output_dead_end", "no_taker"), cables)
-        t.check("and the circuit machine that waits for the cables is told that their makers are blocked",
-                circuits and (circuits[0].get("diagnosis") or {}).get("kind") == "supplier_blocked", circuits)
+        t.check("the circuit machine is named the root: its circuits have nowhere to go (the belt ends)",
+                circuits and (circuits[0].get("diagnosis") or {}).get("kind") == "stuck", circuits)
+        cdiag = (cables[0].get("diagnosis") if cables else None) or {}
+        t.check("the cable machine is told its belt is clogged by the circuits, not by its own cables",
+                cdiag.get("kind") == "output_dead_end" and cdiag.get("root") == ["electronic-circuit"], cables)
         # An inserter swapped for another kind is a change the figures follow at once (they are dimmed, and worked out again), not after the regular check.
         before = report().get("debug", {}).get("last", 0)
         game.run("local s=game.surfaces['linked-blueprints-lab'] for _, e in pairs(s.find_entities_filtered{name='inserter', position={x=%s,y=%s}, radius=0.4}) do e.destroy() end "

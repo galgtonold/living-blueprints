@@ -99,13 +99,13 @@ def machine(game):
         game.run("game.surfaces.nauvis.find_entities_filtered{name = 'inserter', position = {%s, %s}, radius = 0.4}[1].destroy()" % (x + 5.5, y + 3.5))
     result = report(game, x, y, 14, 8)
     gear = [m for m in result["machines"] if m["recipe"] == "iron-gear-wheel"]
-    t.check("the assembler is found, held back by its inserter", len(gear) == 1 and near(gear[0]["crafts"], 0.43, 0.01), str(result["machines"]))
+    t.check("the assembler is found, held back by its inserter", len(gear) == 1 and near(gear[0]["crafts"], 0.467, 0.01), str(result["machines"]))
     out = tile(result, x + 9.5, y + 3.5)
-    t.check("its gears reach the end of the output belt on one lane", out and near(total(out["left"]["flow"]) + total(out["right"]["flow"]), 0.43, 0.02),
+    t.check("its gears reach the end of the output belt on one lane", out and near(total(out["left"]["flow"]) + total(out["right"]["flow"]), 0.467, 0.02),
             str(out))
     end_of_iron = tile(result, x + 6.5, y + 0.5)
-    t.check("the belt of iron is a dead end: nothing arrives at its end, but 4.17 a second could", total(end_of_iron["left"]["flow"]) == 0
-            and near(end_of_iron["left"]["up_to"].get("iron-plate"), 4.17, 0.05), str(end_of_iron))
+    t.check("the belt of iron is a dead end: nothing arrives at its end, but 4.07 a second could", total(end_of_iron["left"]["flow"]) == 0
+            and near(end_of_iron["left"]["up_to"].get("iron-plate"), 4.07, 0.05), str(end_of_iron))
 
 
 def inserter_toward(game, name, x, y, tx, ty):
