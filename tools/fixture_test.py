@@ -1,0 +1,75 @@
+"""Real designs that went wrong (tools/fixtures/), opened, wired up and read back.
+
+circuit_belt_loop: the circuit machines at the end of the line cannot put their circuits on a lane that is full, so the cable machines that feed them
+directly cannot get rid of their cables. The cause is the full lane of circuits, for every machine that is held back, not "waits for copper cables".
+circuit_splitter_output: the same with a splitter; what could arrive at the end of the output belt is never more than all the machines make.
+
+Usage: python tools/fixture_test.py
+"""
+import sys
+import time
+from pathlib import Path
+
+import integration_test as t
+import player_test as pt
+
+FIXTURES = Path(__file__).with_name("fixtures")
+
+
+def load(game, name):
+    game.call("import_text", (FIXTURES / name).read_text().strip())
+    designs = game.call("designs_overview")
+    design = designs[-1]["id"]
+    game.call("lab_open_player", design)
+    time.sleep(5)
+    game.call("wire_run")
+    time.sleep(10)
+    game.call("flow_refresh_now")
+    time.sleep(5)
+    return design
+
+
+def report(game):
+    r = game.call("flow_last_report")
+    return r if isinstance(r, dict) else {}
+
+
+def main() -> int:
+    rcon = t.start_server()
+    game = t.Game(rcon)
+    try:
+        pt.start_client()
+        pt.wait_for_player(game)
+        game.call("ensure_character")
+        load(game, "circuit_belt_loop.txt")
+        machines = report(game).get("machines", [])
+        held = [m for m in machines if m["max"] > 0 and m["crafts"] < m["max"] * 0.95]
+        t.check("some machines are held back in the faulty design", len(held) >= 3, len(held))
+        circuits = [m for m in held if m["recipe"] == "electronic-circuit"]
+        t.check("every circuit machine that is held back is told its output lane is full of circuits",
+                circuits and all((m.get("diagnosis") or {}).get("kind") == "lane_full" and m["diagnosis"]["root"] == ["electronic-circuit"] for m in circuits), circuits)
+        cables = [m for m in held if m["recipe"] == "copper-cable" and m["crafts"] < m["max"] * 0.5]
+        t.check("the cable machines that cannot deliver are held up by the circuits, not by their own cables",
+                cables and all((m.get("diagnosis") or {}).get("kind") == "consumer_blocked" and m["diagnosis"]["root"] == ["electronic-circuit"] for m in cables), cables)
+        t.check("no machine of it is blamed on waiting for cables alone",
+                not any((m.get("diagnosis") or {}).get("kind") is None and (m.get("limited_by") or "").startswith("input:copper-cable") for m in held), held)
+        game.call("gui_click", "lb-discard")
+        game.call("gui_click", "lb-do-discard")
+
+        load(game, "circuit_splitter_output.txt")
+        ends = report(game).get("ends", [])
+        circuit_ends = [e for e in ends if "electronic-circuit" in e.get("arriving", "") or "electronic-circuit" in e.get("up_to", "")]
+        t.check("the end of the output belt shows what is made, and no more than the machines make at most",
+                circuit_ends and "10/s" in circuit_ends[0]["up_to"] and "10/s" in circuit_ends[0]["arriving"], circuit_ends)
+    finally:
+        rcon.close()
+        t.stop_server()
+        pt.subprocess.run(["taskkill", "/PID", pt.CLIENT_PID.read_text().strip(), "/F"], capture_output=True)
+
+    failed = [name for name, ok, _ in t.RESULTS if not ok]
+    print(f"\n{len(t.RESULTS) - len(failed)} passed, {len(failed)} failed")
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

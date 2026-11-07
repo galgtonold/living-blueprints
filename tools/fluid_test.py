@@ -99,7 +99,7 @@ def main() -> int:
                 ldiag.get("kind") in ("supplier_blocked", "stuck") and ldiag.get("root") and ldiag["root"][0] == "electronic-circuit", late)
         cdiag = (cables[0].get("diagnosis") if cables else None) or {}
         t.check("the cable machine is told its belt is clogged by the circuits, not by its own cables",
-                cdiag.get("kind") == "output_dead_end" and cdiag.get("root") == ["electronic-circuit"], cables)
+                cdiag.get("kind") in ("output_dead_end", "consumer_blocked") and cdiag.get("root") == ["electronic-circuit"], cables)
         # The analysis window: opens, lists the problems with the root cause first, and has a line for every machine.
         game.call("gui_click", "lb-dashboard-open")
         game.wait_ticks(10)
@@ -107,7 +107,7 @@ def main() -> int:
                         "local function walk(e) if e.type=='label' then out[#out+1]=tostring(type(e.caption)=='table' and e.caption[1]..'|'..tostring(e.caption[2]) or e.caption) end "
                         "for _, c in pairs(e.children) do walk(c) end end walk(f) rcon.print(table.concat(out, ' ## '))")
         t.check("the analysis window opens", text.strip() != "none", text)
-        t.check("it lists a group for the circuit machine that has nowhere to put its circuits", "no way out" in text, text)
+        t.check("it lists a group for the circuit machine that has nowhere to put its circuits", "nowhere to go" in text, text)
         game.run("local f=game.players[1].gui.screen['lb-dashboard'] if f then f.destroy() end")
         # An inserter swapped for another kind is a change the figures follow at once (they are dimmed, and worked out again), not after the regular check.
         before = report().get("debug", {}).get("last", 0)

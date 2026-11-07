@@ -442,12 +442,23 @@ def main() -> int:
         t.check("the player opens the parent to repeat a sub-design in a grid", game.call("lab_open_player", parent).get("ok") is True)
         base = [link for link in game.call("links", parent)["links"] if link["definition"] == child][0]
         game.call("gui_click", "lb-loop-set", {"link": base["id"], "direction": "east"})
-        for field, value in (("lb-repeat-count", "3"), ("lb-repeat-rows", "2")):
+        for field, value in (("lb-repeat-count", "3"), ("lb-repeat-rows", "4")):
             game.run("local function find(e) if e.name == '%s' then return e end for _, c in pairs(e.children) do "
                      "local f = find(c) if f then return f end end end "
                      "local f = find(game.players[1].gui.screen['lb-repeat']) f.text = '%s'" % (field, value))
         game.call("gui_click", "lb-repeat-apply", {"link": base["id"], "direction": "east"})
-        t.check("three copies in two rows lay six copies", game.call("lab_pending_now")["pending"] == 6, game.call("lab_pending_now"))
+        t.check("three copies in four rows lay twelve copies", game.call("lab_pending_now")["pending"] == 12, game.call("lab_pending_now"))
+        def field_text(field):
+            return game.run("local function find(e) if e.name == '%s' then return e end for _, c in pairs(e.children) do "
+                            "local f = find(c) if f then return f end end end "
+                            "local f = find(game.players[1].gui.screen['lb-repeat']) rcon.print(f and f.text or 'none')" % field).strip()
+        for ref_name, direction in (("east", "east"), ("south", "south")):
+            game.call("gui_click", "lb-repeat-cancel")
+            game.call("gui_click", "lb-loop-set", {"pending": game.call("pending_link_ids")[1], "direction": direction})
+            t.check("the dialog of a grid (3 by 4) opened from the %s arrow shows its own numbers, not the default" % ref_name,
+                    [field_text("lb-repeat-count"), field_text("lb-repeat-rows")] == (["3", "4"] if direction == "east" else ["4", "3"]),
+                    (field_text("lb-repeat-count"), field_text("lb-repeat-rows")))
+        game.call("gui_click", "lb-repeat-cancel")
         game.call("gui_click", "lb-discard")
         game.call("gui_click", "lb-do-discard")
 

@@ -208,8 +208,11 @@ function gui.build_repeat(player, ref, direction)
         secondary = { count = grid_info.rows or 1, dir = grid_info.direction, gap = grid_info.gap or 0 }
       end
     else
-      -- (the arrow of the other way: what went one way is now the rows)
+      -- (the arrow of the other way: what went one way is now the rows, and the rows of a grid are now the copies in a row)
       secondary = { count = loop.count or 1, dir = loop.direction, gap = loop.gap or 0 }
+      if grid_info then
+        primary = { count = grid_info.rows or 2, dir = direction, gap = grid_info.gap or 0 }
+      end
     end
   end
   -- The two lines are always in the same order, left and right first, then up and down, whichever arrow was clicked.

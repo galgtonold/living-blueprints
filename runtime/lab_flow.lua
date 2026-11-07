@@ -160,10 +160,16 @@ function lab.machine_efficiency_text(machine)
   end
   local diagnosis = machine.diagnosis
   if percent < 100 and diagnosis and diagnosis.kind == "stuck" then
-    -- (the root of it: the item is put on a belt that ends where nothing takes it)
-    reason = icons(diagnosis.items) .. "\nhas no way out\n(" .. (diagnosis.fluid and "pipe" or "belt") .. " ends)"
+    -- (the root of it: the item is put where it cannot go on)
+    reason = icons(diagnosis.items) .. "\nhas nowhere to go"
+  elseif percent < 100 and diagnosis and diagnosis.kind == "lane_full" then
+    reason = "output lane full\nof " .. icons(diagnosis.root)
   elseif percent < 100 and diagnosis and diagnosis.kind == "output_dead_end" then
-    reason = (diagnosis.fluid and "pipe full of" or "belt clogged\nby") .. " " .. icons(diagnosis.root or diagnosis.items)
+    reason = "backed up\nby " .. icons(diagnosis.root or diagnosis.items)
+  elseif percent < 100 and diagnosis and diagnosis.kind == "consumer_blocked" then
+    reason = icon .. " cannot leave:\nheld up by " .. icons(diagnosis.root)
+  elseif percent < 100 and diagnosis and diagnosis.kind == "surplus" then
+    reason = "makes more " .. icon .. "\nthan is taken"
   elseif percent < 100 and diagnosis and diagnosis.kind == "no_taker" then
     reason = "nothing takes\n" .. icon
   elseif percent < 100 and diagnosis and diagnosis.kind == "supplier_blocked" then
@@ -181,9 +187,6 @@ end
 local function show(player, open, surface, result)
   -- (kept for the tests, which read the figures instead of the drawn text)
   open.flow_report = { fluid_ends = result.fluid_ends or {}, machines = result.machines or {} }
-  if lab.flow_listener then
-    lab.flow_listener(player, open.flow_report)
-  end
   local labels = {}
   for _, tip in ipairs(result.ends) do
     local tile = result.tiles[tip.key]
@@ -207,6 +210,7 @@ local function show(player, open, surface, result)
     labels[#labels + 1] = { x = drain.x, y = drain.y - 1.0, arriving = amount(drain.flow), up_to = amount(drain.up_to) }
   end
   -- What each machine does of what it could, and what holds it back (shown when the player asks for it).
+  open.flow_report.ends = labels
   local machine_labels = {}
   if storage.lb.efficiency_view and storage.lb.efficiency_view[player.index] then
     for _, machine in ipairs(result.machines or {}) do
@@ -287,6 +291,11 @@ local function set_progress(player, value)
   if bar and bar.valid then
     bar.value = value
   end
+  local dashboard = player and player.valid and player.gui.screen["lb-dashboard"]
+  local dash_bar = dashboard and dashboard["lb-dash-bar"]
+  if dash_bar and dash_bar.valid then
+    dash_bar.value = value
+  end
 end
 
 -- The stretch of the bar each stage of the work has: the wait before it starts (0 to 0.1), the reading of the design (to 0.4), and the solving.
@@ -321,6 +330,9 @@ local function conclude(player, open, surface, ok, result)
   open.flow_wait = game.tick + ((result.iterations or 0) > 60 and 3600 or 0)
   show(player, open, surface, result)
   set_progress(player, 1)
+  if lab.flow_listener and open.flow_report then
+    lab.flow_listener(player, open.flow_report)
+  end
 end
 
 local function area_box(area)

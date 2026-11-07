@@ -24,12 +24,12 @@ function gui.build_toolbar(player)
     return button
   end
   shared.filler(bar)
-  icon_button("lb-wire", "item/transport-belt", { "lb.wire-tip" })
-  icon_button("lb-research-open", "item/lab", { "lb.research-tip" })
+  icon_button("lb-wire", "utility/logistic_network_panel_white", { "lb.wire-tip" })
+  icon_button("lb-research-open", "utility/technology_white", { "lb.research-tip" })
   local efficiency_on = storage.lb.efficiency_view and storage.lb.efficiency_view[player.index] or false
-  icon_button("lb-efficiency", "utility/status_working", { "lb.efficiency-tip" }, efficiency_on)
-  icon_button("lb-dashboard-open", "item/radar", { "lb.dash-tip" })
-  icon_button("lb-clear-items", "utility/trash", { "lb.clear-items-tip" })
+  icon_button("lb-efficiency", "utility/select_icon_white", { "lb.efficiency-tip" }, efficiency_on)
+  icon_button("lb-dashboard-open", "utility/sort_by_name", { "lb.dash-tip" })
+  icon_button("lb-clear-items", "utility/trash_white", { "lb.clear-items-tip" })
   shared.filler(bar)
   -- (the flow figures' progress, thin: full while they are current, see lab_flow.lua)
   local progress = frame.add({ type = "progressbar", name = "lb-flow-bar", value = 1 })

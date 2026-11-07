@@ -58,19 +58,19 @@ function gui.open_research(player)
   local body = frame.add({ type = "frame", style = "inside_shallow_frame", direction = "vertical" })
   body.style.padding = 12
   local column = shared.column(body, 8)
-  local intro = column.add({ type = "label", caption = { "lb.research-intro" } })
-  intro.style.single_line = false
-  intro.style.maximal_width = 420
   -- A group of rows under a heading, as the game's technology windows group what belongs together: a picture, the name, a slider and its value.
-  local group_frame, last_group
+  local group_frame, last_group, info_done
   for _, row in ipairs(ROWS) do
     if row.group ~= last_group then
       last_group = row.group
-      column.add({ type = "label", caption = { row.group }, style = "caption_label" })
-      local box = column.add({ type = "frame", style = "inside_deep_frame", direction = "vertical" })
-      box.style.horizontally_stretchable = true
-      box.style.padding = 8
-      group_frame = shared.column(box, 6)
+      local heading = shared.row(column, 4)
+      heading.add({ type = "label", caption = { row.group }, style = "caption_label" })
+      if not info_done then
+        info_done = true
+        shared.info_icon(heading, { "lb.research-intro" })
+      end
+      group_frame = shared.column(column, 6)
+      group_frame.style.bottom_margin = 6
     end
     local value = current(force, row)
     local line = shared.row(group_frame, 8)

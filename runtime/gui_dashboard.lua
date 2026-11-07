@@ -22,6 +22,26 @@ local function rate_text(value)
   return string.format("%.2f", value)
 end
 
+local function item_label(name)
+  return { (prototypes.fluid[name] and "fluid-name." or "item-name.") .. name }
+end
+
+-- An item (or fluid) by its picture, with its name in the tooltip.
+local function item_button(parent, name, tooltip)
+  local button = parent.add({ type = "sprite-button", sprite = (prototypes.fluid[name] and "fluid/" or "item/") .. name, style = "slot_button", tooltip = tooltip })
+  button.style.size = 36
+  return button
+end
+
+-- A bar for how much of what is possible is done.
+local function ratio_bar(parent, fraction, width)
+  local bar = parent.add({ type = "progressbar", value = math.max(0, math.min(1, fraction)) })
+  bar.style.width = width
+  bar.style.height = 14
+  bar.style.color = fraction >= 0.95 and { r = 0.4, g = 0.8, b = 0.4 } or fraction >= 0.5 and { r = 0.9, g = 0.75, b = 0.25 } or { r = 0.9, g = 0.45, b = 0.35 }
+  return bar
+end
+
 -- One line of text for the reason a machine is held back (the overlay's own text, on one line).
 local function reason_of(machine)
   local text = lab.machine_efficiency_text(machine)
@@ -162,21 +182,28 @@ local function flow_lines(parent, flows)
   for _, name in ipairs(names) do
     local flow = flows[name]
     local line = shared.row(parent, 6)
-    line.add({ type = "label", caption = item_icon(name) .. " " .. name })
-    local amount = line.add({ type = "label", caption = rate_text(flow.actual) .. " / " .. rate_text(flow.max) .. " /s" })
+    item_button(line, name, { "", item_label(name), ": ", rate_text(flow.actual), " / ", rate_text(flow.max), " /s" })
+    ratio_bar(line, flow.max > 0 and flow.actual / flow.max or 0, 150)
+    local amount = line.add({ type = "label", caption = rate_text(flow.actual) .. " / " .. rate_text(flow.max) })
     amount.style.font_color = { r = 0.85, g = 0.85, b = 0.85 }
   end
 end
 
--- The summary: how good the design is in a few numbers, what goes in and out, and the biggest problems.
-local function summary_tab(column, result, stale)
+-- The summary: how good the design is in a few numbers, what goes in and out, how each kind of machine does, and the biggest problems. Items and
+-- machines are shown by their pictures (the name is in the tooltip), with a bar for how much of the possible they do.
+local function summary_tab(column, result)
   local machines = result.machines
   local sum, full = 0, 0
+  local by_kind = {}
   for _, entry in ipairs(machines) do
     sum = sum + entry.fraction
     if entry.fraction >= 0.95 then
       full = full + 1
     end
+    local kind = by_kind[entry.machine.name] or { name = entry.machine.name, count = 0, sum = 0 }
+    kind.count = kind.count + 1
+    kind.sum = kind.sum + entry.fraction
+    by_kind[entry.machine.name] = kind
   end
   local average = #machines > 0 and sum / #machines or 0
   local percent = math.floor(average * 100 + 0.5)
@@ -188,19 +215,30 @@ local function summary_tab(column, result, stale)
   local words = top.add({ type = "label", caption = { "lb.dash-score", full, #machines } })
   words.style.single_line = false
   words.style.maximal_width = 420
-  if stale then
-    column.add({ type = "label", caption = { "lb.dash-stale" } }).style.font_color = { r = 0.8, g = 0.8, b = 0.5 }
-  end
   local into, out = net_flows(result)
   local columns = column.add({ type = "table", column_count = 2 })
   columns.style.horizontal_spacing = 40
   columns.style.vertical_spacing = 6
   columns.add({ type = "label", caption = { "lb.dash-in" }, style = "caption_label" })
   columns.add({ type = "label", caption = { "lb.dash-out" }, style = "caption_label" })
-  local left = shared.column(columns, 2)
-  flow_lines(left, into)
-  local right = shared.column(columns, 2)
-  flow_lines(right, out)
+  flow_lines(shared.column(columns, 2), into)
+  flow_lines(shared.column(columns, 2), out)
+  heading(column, { "lb.dash-kinds" })
+  local kinds = {}
+  for _, kind in pairs(by_kind) do
+    kinds[#kinds + 1] = kind
+  end
+  table.sort(kinds, function(a, b)
+    return a.name < b.name
+  end)
+  for _, kind in ipairs(kinds) do
+    local line = shared.row(column, 6)
+    local button = line.add({ type = "sprite-button", sprite = "entity/" .. kind.name, style = "slot_button", tooltip = { "entity-name." .. kind.name } })
+    button.style.size = 36
+    ratio_bar(line, kind.sum / kind.count, 150)
+    local label = line.add({ type = "label", caption = kind.count .. "x  " .. math.floor(kind.sum / kind.count * 100 + 0.5) .. "%" })
+    label.style.font_color = { r = 0.85, g = 0.85, b = 0.85 }
+  end
   heading(column, { "lb.dash-problems" })
   if #result.groups == 0 then
     column.add({ type = "label", caption = { "lb.dash-none" } })
@@ -250,21 +288,22 @@ local function machines_tab(column, result)
   end
 end
 
--- What the design makes and uses of each item, in all: what it does and what it could do.
+-- What the design makes and uses of each item, in all: what it does and what it could do (the items by their pictures).
 local function items_tab(column, result)
   local items = column.add({ type = "table", column_count = 3, style = "table" })
   items.style.horizontal_spacing = 12
+  items.style.vertical_spacing = 4
   local all = {}
   for name in pairs(result.made) do all[name] = true end
   for name in pairs(result.used) do all[name] = true end
-  items.add({ type = "label", caption = "" })
+  items.add({ type = "empty-widget" })
   items.add({ type = "label", caption = { "lb.dash-makes" }, style = "caption_label" })
   items.add({ type = "label", caption = { "lb.dash-uses" }, style = "caption_label" })
   local function cell(flow)
     return flow and (rate_text(flow.actual) .. " / " .. rate_text(flow.max)) or ""
   end
   for _, name in ipairs(names_sorted(all)) do
-    items.add({ type = "label", caption = item_icon(name) .. " " .. name })
+    item_button(items, name, item_label(name))
     items.add({ type = "label", caption = cell(result.made[name]) })
     items.add({ type = "label", caption = cell(result.used[name]) })
   end
@@ -277,28 +316,35 @@ local function fill(player, frame)
   end
   local open = storage.lb.lab and storage.lb.lab.open and storage.lb.lab.open[player.index]
   local report = open and open.flow_report
-  body = frame.add({ type = "frame", name = "lb-dashboard-body", style = "inside_shallow_frame", direction = "vertical" })
+  body = frame.add({ type = "flow", name = "lb-dashboard-body", direction = "vertical" })
   local height = math.floor(player.display_resolution.height / (player.display_scale or 1) * 0.7)
+  -- As the main window's tabs: in an inside deep frame, the lists in shallow frames.
+  local deep = body.add({ type = "frame", style = "inside_deep_frame", direction = "vertical" })
   local function scroll_in(parent)
-    local scroll = parent.add({ type = "scroll-pane", horizontal_scroll_policy = "never", direction = "vertical" })
+    local shallow = parent.add({ type = "frame", style = "inside_shallow_frame", direction = "vertical" })
+    shallow.style.horizontally_stretchable = true
+    shallow.style.padding = 0
+    local scroll = shallow.add({ type = "scroll-pane", style = "naked_scroll_pane", horizontal_scroll_policy = "never", vertical_scroll_policy = "auto" })
     scroll.style.maximal_height = height
+    scroll.style.minimal_height = math.floor(height * 0.6)
     scroll.style.minimal_width = WIDTH
     scroll.style.padding = 12
     return shared.column(scroll, 6)
   end
   if not report or #(report.machines or {}) == 0 then
-    scroll_in(body).add({ type = "label", caption = { "lb.dash-empty" } })
+    scroll_in(deep).add({ type = "label", caption = { "lb.dash-empty" } })
     return
   end
   local result = analyse(report)
-  local tabs = body.add({ type = "tabbed-pane", name = "lb-dash-tabs" })
+  local tabs = deep.add({ type = "tabbed-pane", name = "lb-dash-tabs" })
+  tabs.style.horizontally_stretchable = true
   local builders = { summary_tab, machines_tab, items_tab }
   local captions = { { "lb.dash-tab-summary" }, { "lb.dash-tab-machines" }, { "lb.dash-tab-items" } }
   for index, build in ipairs(builders) do
     local tab = tabs.add({ type = "tab", caption = captions[index] })
     local content = tabs.add({ type = "flow", direction = "vertical" })
     tabs.add_tab(tab, content)
-    build(scroll_in(content), result, open.flow_stale)
+    build(scroll_in(content), result)
   end
   local chosen = storage.lb.dash_tab and storage.lb.dash_tab[player.index] or 1
   tabs.selected_tab_index = math.min(chosen, #builders)
@@ -312,6 +358,10 @@ function gui.open_dashboard(player)
   local frame = player.gui.screen.add({ type = "frame", name = WINDOW, direction = "vertical" })
   frame.auto_center = true
   title_bar(frame, { "lb.dash-title" })
+  -- (the same thin bar as in the toolbar: full while the figures are current, filling while they are worked out again)
+  local progress = frame.add({ type = "progressbar", name = "lb-dash-bar", value = 1 })
+  progress.style.horizontally_stretchable = true
+  progress.style.height = 5
   open_window(player, frame)
   fill(player, frame)
 end
