@@ -1,0 +1,254 @@
+-- The efficiency dashboard of the editing area: what the machines of the design could make at most, what they make, and what holds them back, from
+-- the last figures of the flow solver (open.flow_report). An analysis window of its own, apart from the design's editing: it shows the biggest
+-- problems first (machines grouped by what holds them back, with how much of a machine each loses), then the machines, then what the design makes and
+-- uses of each item.
+local shared = require("runtime.gui_shared")
+local gui, open_window, destroy, title_bar = shared.gui, shared.open_window, shared.destroy, shared.title_bar
+local lab = shared.lab
+
+local WINDOW = "lb-dashboard"
+local WIDTH = 640
+
+local function item_icon(name)
+  return (prototypes.fluid[name] and "[fluid=" or "[item=") .. name .. "]"
+end
+
+local function rate_text(value)
+  if value >= 100 then
+    return string.format("%d", math.floor(value + 0.5))
+  elseif value >= 10 then
+    return string.format("%.1f", value)
+  end
+  return string.format("%.2f", value)
+end
+
+-- One line of text for the reason a machine is held back (the overlay's own text, on one line).
+local function reason_of(machine)
+  local text = lab.machine_efficiency_text(machine)
+  if not text then
+    return ""
+  end
+  return (tostring(text[3]):gsub("\n", " "))
+end
+
+-- What a machine makes and takes, a second, at the rate it works and at the most it could: { item = { actual, max } } for each side.
+local function flows_of(machine)
+  local recipe = machine.recipe and prototypes.recipe[machine.recipe]
+  local made, used = {}, {}
+  if not recipe then
+    return made, used
+  end
+  local function amount(entry)
+    return (entry.amount or ((entry.amount_min or 0) + (entry.amount_max or 0)) / 2) * (entry.probability or 1)
+  end
+  for _, product in ipairs(recipe.products or {}) do
+    local per = amount(product)
+    made[product.name] = { actual = per * (machine.crafts or 0), max = per * (machine.max or 0) }
+  end
+  for _, ingredient in ipairs(recipe.ingredients or {}) do
+    used[ingredient.name] = { actual = ingredient.amount * (machine.crafts or 0), max = ingredient.amount * (machine.max or 0) }
+  end
+  return made, used
+end
+
+-- The analysis of a report: the machines with what they lose, the groups of machines held back by the same thing, and the totals by item.
+local function analyse(report)
+  local machines, groups, made_total, used_total = {}, {}, {}, {}
+  local working = 0
+  for _, machine in ipairs(report.machines or {}) do
+    if machine.recipe and (machine.max or 0) > 0 then
+      local fraction = math.min(1, (machine.crafts or 0) / machine.max)
+      local made, used = flows_of(machine)
+      local entry = { machine = machine, fraction = fraction, lost = 1 - fraction, made = made, used = used, reason = reason_of(machine) }
+      machines[#machines + 1] = entry
+      if fraction >= 0.95 then
+        working = working + 1
+      else
+        -- (held back by the same thing: the same words)
+        local group = groups[entry.reason] or { reason = entry.reason, lost = 0, count = 0, machines = {} }
+        group.lost = group.lost + entry.lost
+        group.count = group.count + 1
+        group.machines[#group.machines + 1] = entry
+        groups[entry.reason] = group
+      end
+      for name, flow in pairs(made) do
+        made_total[name] = made_total[name] or { actual = 0, max = 0 }
+        made_total[name].actual = made_total[name].actual + flow.actual
+        made_total[name].max = made_total[name].max + flow.max
+      end
+      for name, flow in pairs(used) do
+        used_total[name] = used_total[name] or { actual = 0, max = 0 }
+        used_total[name].actual = used_total[name].actual + flow.actual
+        used_total[name].max = used_total[name].max + flow.max
+      end
+    end
+  end
+  table.sort(machines, function(a, b)
+    if a.lost ~= b.lost then
+      return a.lost > b.lost
+    end
+    return a.machine.x < b.machine.x
+  end)
+  local list = {}
+  for _, group in pairs(groups) do
+    list[#list + 1] = group
+  end
+  table.sort(list, function(a, b)
+    if a.lost ~= b.lost then
+      return a.lost > b.lost
+    end
+    return a.reason < b.reason
+  end)
+  return { machines = machines, groups = list, working = working, made = made_total, used = used_total }
+end
+
+local function names_sorted(set)
+  local names = {}
+  for name in pairs(set) do
+    names[#names + 1] = name
+  end
+  table.sort(names)
+  return names
+end
+
+local function heading(parent, caption)
+  local label = parent.add({ type = "label", caption = caption, style = "caption_label" })
+  label.style.top_margin = 6
+  return label
+end
+
+local function percent_label(parent, fraction)
+  local percent = math.floor(fraction * 100 + 0.5)
+  local label = parent.add({ type = "label", caption = percent .. "%" })
+  label.style.width = 44
+  label.style.horizontal_align = "right"
+  label.style.font_color = percent >= 95 and { r = 0.55, g = 1, b = 0.55 } or percent >= 50 and { r = 1, g = 0.9, b = 0.4 } or { r = 1, g = 0.55, b = 0.45 }
+  return label
+end
+
+local function flows_text(flows)
+  local parts = {}
+  for _, name in ipairs(names_sorted(flows)) do
+    parts[#parts + 1] = item_icon(name) .. " " .. rate_text(flows[name].actual) .. " / " .. rate_text(flows[name].max)
+  end
+  return table.concat(parts, "  ")
+end
+
+local function fill(player, frame)
+  local body = frame["lb-dashboard-body"]
+  if body then
+    body.destroy()
+  end
+  local open = storage.lb.lab and storage.lb.lab.open and storage.lb.lab.open[player.index]
+  local report = open and open.flow_report
+  body = frame.add({ type = "frame", name = "lb-dashboard-body", style = "inside_shallow_frame", direction = "vertical" })
+  local height = math.floor(player.display_resolution.height / (player.display_scale or 1) * 0.7)
+  local scroll = body.add({ type = "scroll-pane", name = "lb-dashboard-scroll", horizontal_scroll_policy = "never", direction = "vertical" })
+  scroll.style.maximal_height = height
+  scroll.style.minimal_width = WIDTH
+  scroll.style.padding = 12
+  local column = shared.column(scroll, 6)
+  if not report or #(report.machines or {}) == 0 then
+    column.add({ type = "label", caption = { "lb.dash-empty" } })
+    return
+  end
+  local result = analyse(report)
+  local total = #result.machines
+  local summary = column.add({ type = "label", caption = { "lb.dash-summary", result.working, total } })
+  summary.style.single_line = false
+  summary.style.font = "default-bold"
+  if open.flow_stale then
+    column.add({ type = "label", caption = { "lb.dash-stale" } }).style.font_color = { r = 0.8, g = 0.8, b = 0.5 }
+  end
+  -- The biggest problems: machines held back by the same thing, the one that loses most first. "Lost" is how many machines' worth of work is missing.
+  heading(column, { "lb.dash-problems" })
+  if #result.groups == 0 then
+    column.add({ type = "label", caption = { "lb.dash-none" } })
+  end
+  for _, group in ipairs(result.groups) do
+    local line = shared.row(column, 8)
+    local lost = line.add({ type = "label", caption = string.format("-%.1f", group.lost), tooltip = { "lb.dash-lost-tip" } })
+    lost.style.width = 44
+    lost.style.horizontal_align = "right"
+    lost.style.font_color = { r = 1, g = 0.55, b = 0.45 }
+    local icons = {}
+    for _, entry in ipairs(group.machines) do
+      icons[entry.machine.recipe] = true
+    end
+    local recipes = {}
+    for _, name in ipairs(names_sorted(icons)) do
+      recipes[#recipes + 1] = "[recipe=" .. name .. "]"
+    end
+    local text = line.add({ type = "label", caption = { "", group.count, "x ", table.concat(recipes), "  ", group.reason } })
+    text.style.single_line = false
+    text.style.maximal_width = WIDTH - 90
+  end
+  -- Every machine, the one losing most first: how much of its work it does, what it makes and takes a second (at the rate it works / at the most).
+  heading(column, { "lb.dash-machines" })
+  local grid = column.add({ type = "table", column_count = 4, style = "table" })
+  grid.style.horizontal_spacing = 10
+  grid.style.vertical_spacing = 4
+  for _, entry in ipairs(result.machines) do
+    local machine = entry.machine
+    local picture = grid.add({ type = "sprite", sprite = "entity/" .. machine.name, tooltip = { "", "[recipe=" .. machine.recipe .. "] ", machine.x .. ", " .. machine.y } })
+    picture.style.size = 28
+    picture.style.stretch_image_to_widget_size = true
+    percent_label(grid, entry.fraction)
+    local flows = grid.add({ type = "label", caption = flows_text(entry.made) .. "   <-   " .. flows_text(entry.used) })
+    flows.style.single_line = false
+    flows.style.maximal_width = 330
+    local why = grid.add({ type = "label", caption = entry.reason })
+    why.style.single_line = false
+    why.style.maximal_width = 170
+    why.style.font_color = { r = 0.8, g = 0.8, b = 0.8 }
+  end
+  -- What the design makes and uses of each item, in all: what it does and what it could do.
+  heading(column, { "lb.dash-items" })
+  local items = column.add({ type = "table", column_count = 3, style = "table" })
+  items.style.horizontal_spacing = 12
+  local all = {}
+  for name in pairs(result.made) do all[name] = true end
+  for name in pairs(result.used) do all[name] = true end
+  items.add({ type = "label", caption = "" })
+  items.add({ type = "label", caption = { "lb.dash-makes" }, style = "caption_label" })
+  items.add({ type = "label", caption = { "lb.dash-uses" }, style = "caption_label" })
+  local function cell(flow)
+    return flow and (rate_text(flow.actual) .. " / " .. rate_text(flow.max)) or ""
+  end
+  for _, name in ipairs(names_sorted(all)) do
+    items.add({ type = "label", caption = item_icon(name) .. " " .. name })
+    items.add({ type = "label", caption = cell(result.made[name]) })
+    items.add({ type = "label", caption = cell(result.used[name]) })
+  end
+end
+
+function gui.open_dashboard(player)
+  destroy(player, WINDOW)
+  if not lab.open_for(player) then
+    return
+  end
+  local frame = player.gui.screen.add({ type = "frame", name = WINDOW, direction = "vertical" })
+  frame.auto_center = true
+  title_bar(frame, { "lb.dash-title" })
+  open_window(player, frame)
+  fill(player, frame)
+end
+
+-- The figures changed: an open dashboard follows (only when what it shows is different).
+lab.flow_listener = function(player, report)
+  local frame = player.gui.screen[WINDOW]
+  if not (frame and frame.valid) then
+    return
+  end
+  local parts = {}
+  for _, machine in ipairs(report.machines or {}) do
+    parts[#parts + 1] = (machine.recipe or "") .. machine.x .. "," .. machine.y .. ":" .. tostring(machine.crafts) .. tostring(machine.limited_by)
+  end
+  local key = table.concat(parts, ";")
+  if storage.lb.dashboard_key and storage.lb.dashboard_key[player.index] == key then
+    return
+  end
+  storage.lb.dashboard_key = storage.lb.dashboard_key or {}
+  storage.lb.dashboard_key[player.index] = key
+  fill(player, frame)
+end

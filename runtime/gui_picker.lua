@@ -39,6 +39,10 @@ function gui.build_toolbar(player)
     style = "tool_button", toggled = efficiency_on })
   efficiency_button.style.minimal_width = 72
   efficiency_button.style.horizontal_align = "center"
+  -- The analysis window: what the machines make against what they could, and what holds them back.
+  local dashboard_button = bar.add({ type = "button", name = "lb-dashboard-open", caption = { "lb.dash-button" }, tooltip = { "lb.dash-tip" }, style = "tool_button" })
+  dashboard_button.style.minimal_width = 72
+  dashboard_button.style.horizontal_align = "center"
   -- Everything loose out of the area: items on belts and in machines, fluids, things on the ground.
   local clear_button = bar.add({ type = "button", name = "lb-clear-items", caption = { "lb.clear-items" },
     tooltip = { "lb.clear-items-tip" }, style = "tool_button" })

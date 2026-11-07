@@ -181,6 +181,9 @@ end
 local function show(player, open, surface, result)
   -- (kept for the tests, which read the figures instead of the drawn text)
   open.flow_report = { fluid_ends = result.fluid_ends or {}, machines = result.machines or {} }
+  if lab.flow_listener then
+    lab.flow_listener(player, open.flow_report)
+  end
   local labels = {}
   for _, tip in ipairs(result.ends) do
     local tile = result.tiles[tip.key]
