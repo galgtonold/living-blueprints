@@ -30,8 +30,8 @@ function gui.build_toolbar(player)
   icon_button("lb-research-open", "lb-technology-black", { "lb.research-tip" })
   local efficiency_on = storage.lb.efficiency_view and storage.lb.efficiency_view[player.index] or false
   icon_button("lb-efficiency", "lb-production-black", { "lb.efficiency-tip" }, efficiency_on).style.padding = 0
-  icon_button("lb-dashboard-open", "utility/sort_by_name", { "lb.dash-tip" })
-  icon_button("lb-clear-items", "utility/trash", { "lb.clear-items-tip" })
+  icon_button("lb-dashboard-open", "utility/sort_by_name", { "lb.dash-tip" }).style.padding = 8
+  icon_button("lb-clear-items", "utility/trash", { "lb.clear-items-tip" }).style.padding = 8
   -- (the flow figures' progress, thin: full while they are current, see lab_flow.lua)
   local progress = frame.add({ type = "progressbar", name = "lb-flow-bar", value = 1 })
   progress.style.horizontally_stretchable = true

@@ -5,6 +5,7 @@
 local shared = require("runtime.gui_shared")
 local gui, open_window, destroy, title_bar = shared.gui, shared.open_window, shared.destroy, shared.title_bar
 local lab = shared.lab
+local root_cause = require("runtime.root_cause")
 
 local WINDOW = "lb-dashboard"
 local WIDTH = 640
@@ -74,7 +75,7 @@ end
 
 -- The analysis of a report: the machines with what they lose, the groups of machines held back by the same thing, and the totals by item.
 local function analyse(report)
-  local machines, groups, made_total, used_total = {}, {}, {}, {}
+  local machines, made_total, used_total = {}, {}, {}
   local working = 0
   for _, machine in ipairs(report.machines or {}) do
     if machine.recipe and (machine.max or 0) > 0 then
@@ -84,13 +85,6 @@ local function analyse(report)
       machines[#machines + 1] = entry
       if fraction >= 0.95 then
         working = working + 1
-      else
-        -- (held back by the same thing: the same words)
-        local group = groups[entry.reason] or { reason = entry.reason, lost = 0, count = 0, machines = {} }
-        group.lost = group.lost + entry.lost
-        group.count = group.count + 1
-        group.machines[#group.machines + 1] = entry
-        groups[entry.reason] = group
       end
       for name, flow in pairs(made) do
         made_total[name] = made_total[name] or { actual = 0, max = 0 }
@@ -110,16 +104,8 @@ local function analyse(report)
     end
     return a.machine.x < b.machine.x
   end)
-  local list = {}
-  for _, group in pairs(groups) do
-    list[#list + 1] = group
-  end
-  table.sort(list, function(a, b)
-    if a.lost ~= b.lost then
-      return a.lost > b.lost
-    end
-    return a.reason < b.reason
-  end)
+  -- The problems at the bottom of it all, the one whose fixing brings most first (the loss counts every machine that waits on it, however far down).
+  local list = root_cause.resolve(report.machines)
   return { machines = machines, groups = list, working = working, made = made_total, used = used_total }
 end
 
@@ -261,15 +247,21 @@ local function summary_tab(column, result)
     lost.style.font_color = { r = 1, g = 0.55, b = 0.45 }
     local icons = {}
     for _, entry in ipairs(group.machines) do
-      icons[entry.machine.recipe] = true
+      icons[entry.machine.recipe] = (icons[entry.machine.recipe] or 0) + 1
     end
     local recipes = {}
     for _, name in ipairs(names_sorted(icons)) do
-      recipes[#recipes + 1] = "[recipe=" .. name .. "]"
+      recipes[#recipes + 1] = icons[name] .. "x [recipe=" .. name .. "]"
     end
-    local text = line.add({ type = "label", caption = { "", group.count, "x ", table.concat(recipes), "  ", group.reason } })
-    text.style.single_line = false
-    text.style.maximal_width = WIDTH - 90
+    local texts = line.add({ type = "flow", direction = "vertical" })
+    texts.style.vertical_spacing = 0
+    local cause = texts.add({ type = "label", caption = { "lb.dash-cause-" .. group.kind, item_icon(group.item) } })
+    cause.style.single_line = false
+    cause.style.maximal_width = WIDTH - 90
+    local affected = texts.add({ type = "label", caption = { "", { "lb.dash-holds-back" }, " ", table.concat(recipes, "  ") } })
+    affected.style.single_line = false
+    affected.style.maximal_width = WIDTH - 90
+    affected.style.font_color = { r = 0.75, g = 0.75, b = 0.75 }
   end
 end
 
@@ -298,24 +290,95 @@ local function machines_tab(column, result)
   end
 end
 
--- What the design makes and uses of each item, in all: what it does and what it could do (the items by their pictures).
+-- What the design makes and uses of each item, in all: from what comes in (nothing in the design makes it), through the intermediate products in the
+-- order they are made, to what goes out (nothing in the design uses it). Each with a bar for how much of what is possible is done, for making and for using.
 local function items_tab(column, result)
-  local items = column.add({ type = "table", column_count = 3, style = "table" })
-  items.style.horizontal_spacing = 12
-  items.style.vertical_spacing = 4
+  local ingredients_of = {}
+  for _, entry in ipairs(result.machines) do
+    local recipe = prototypes.recipe[entry.machine.recipe]
+    for _, product in ipairs(recipe and recipe.products or {}) do
+      local list = ingredients_of[product.name] or {}
+      ingredients_of[product.name] = list
+      for _, ingredient in ipairs(recipe.ingredients or {}) do
+        list[#list + 1] = ingredient.name
+      end
+    end
+  end
+  -- (how many steps from the inputs: an item is one step after the latest of what it is made of)
+  local depths = {}
+  local function depth(name, seen)
+    if depths[name] then
+      return depths[name]
+    end
+    if not ingredients_of[name] or seen[name] then
+      return 0
+    end
+    seen[name] = true
+    local deepest = 0
+    for _, ingredient in ipairs(ingredients_of[name]) do
+      deepest = math.max(deepest, depth(ingredient, seen))
+    end
+    seen[name] = nil
+    depths[name] = deepest + 1
+    return depths[name]
+  end
   local all = {}
   for name in pairs(result.made) do all[name] = true end
   for name in pairs(result.used) do all[name] = true end
-  items.add({ type = "empty-widget" })
-  items.add({ type = "label", caption = { "lb.dash-makes" }, style = "caption_label" })
-  items.add({ type = "label", caption = { "lb.dash-uses" }, style = "caption_label" })
-  local function cell(flow)
-    return flow and (rate_text(flow.actual) .. " / " .. rate_text(flow.max)) or ""
+  local sections = { inputs = {}, middle = {}, outputs = {} }
+  for name in pairs(all) do
+    local made, used = result.made[name], result.used[name]
+    local section = (not made or made.max <= 0) and "inputs" or (not used or used.max <= 0) and "outputs" or "middle"
+    table.insert(sections[section], name)
   end
-  for _, name in ipairs(names_sorted(all)) do
-    item_button(items, name, item_label(name))
-    items.add({ type = "label", caption = cell(result.made[name]) })
-    items.add({ type = "label", caption = cell(result.used[name]) })
+  for _, list in pairs(sections) do
+    table.sort(list, function(a, b)
+      local da, db = depth(a, {}), depth(b, {})
+      if da ~= db then
+        return da < db
+      end
+      return a < b
+    end)
+  end
+  local function cell(parent, flow)
+    local row = shared.row(parent, 6)
+    if not flow then
+      row.add({ type = "empty-widget" }).style.width = 150
+      return
+    end
+    ratio_bar(row, flow.max > 0 and flow.actual / flow.max or 0, 110)
+    local label = row.add({ type = "label", caption = rate_text(flow.actual) .. " / " .. rate_text(flow.max) })
+    label.style.minimal_width = 70
+    label.style.font_color = { r = 0.85, g = 0.85, b = 0.85 }
+  end
+  for _, key in ipairs({ "inputs", "middle", "outputs" }) do
+    local list = sections[key]
+    if #list > 0 then
+      local head = shared.row(column, 4)
+      head.add({ type = "label", caption = { "lb.dash-items-" .. key }, style = "caption_label" })
+      shared.info_icon(head, { "lb.dash-items-" .. key .. "-tip" })
+      -- (what comes in is only used, what goes out only made)
+      local makes, uses = key ~= "inputs", key ~= "outputs"
+      local grid = column.add({ type = "table", column_count = 1 + (makes and 1 or 0) + (uses and 1 or 0) })
+      grid.style.horizontal_spacing = 16
+      grid.style.vertical_spacing = 4
+      grid.add({ type = "empty-widget" })
+      if makes then
+        grid.add({ type = "label", caption = { "lb.dash-makes" }, style = "caption_label" })
+      end
+      if uses then
+        grid.add({ type = "label", caption = { "lb.dash-uses" }, style = "caption_label" })
+      end
+      for _, name in ipairs(list) do
+        item_button(grid, name, item_label(name))
+        if makes then
+          cell(grid, result.made[name])
+        end
+        if uses then
+          cell(grid, result.used[name])
+        end
+      end
+    end
   end
 end
 

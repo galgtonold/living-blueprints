@@ -3,6 +3,7 @@ local lab = shared.lab
 local flow_graph = require("runtime.flow_graph")
 local flow_core = require("core.flow")
 local perf = require("runtime.perf")
+local root_cause = require("runtime.root_cause")
 
 local ARRIVING = { r = 1, g = 1, b = 1 }
 local UP_TO = { r = 0.62, g = 0.62, b = 0.62 }
@@ -189,6 +190,11 @@ function lab.machine_efficiency_lines(machine)
   elseif percent < 100 and kind == "output" then
     add(icon .. " cannot", "leave")
   end
+  -- (what is at the bottom of it, for a machine that is held back by others that are held back themselves)
+  if percent < 100 and machine.cause_item and not machine.cause_direct then
+    local words = ({ supply = "too little", short = "too slow", lane = "lane full", blocked = "no outlet" })[machine.cause_kind] or ""
+    add("root cause:", (prototypes.fluid[machine.cause_item] and "[fluid=" or "[item=") .. machine.cause_item .. "] " .. words)
+  end
   local color = percent >= 95 and { r = 0.55, g = 1, b = 0.55 } or percent >= 50 and { r = 1, g = 0.9, b = 0.4 } or { r = 1, g = 0.55, b = 0.45 }
   return lines, color, percent
 end
@@ -210,6 +216,7 @@ end
 local function show(player, open, surface, result)
   -- (kept for the tests, which read the figures instead of the drawn text)
   open.flow_report = { fluid_ends = result.fluid_ends or {}, machines = result.machines or {} }
+  root_cause.resolve(result.machines)
   local labels = {}
   for _, tip in ipairs(result.ends) do
     local tile = result.tiles[tip.key]
@@ -360,6 +367,13 @@ local function conclude(player, open, surface, ok, result)
   -- A figure that took many rounds to settle is not worth working out every second.
   open.flow_wait = game.tick + ((result.iterations or 0) > 60 and 3600 or 0)
   show(player, open, surface, result)
+  -- What is drawn from, kept (without the tiles that are no belt end) so that what is drawn over the figures can change without working them out again.
+  local tiles = {}
+  for _, tip in ipairs(result.ends or {}) do
+    tiles[tip.key] = result.tiles and result.tiles[tip.key]
+  end
+  open.flow_result = { ends = result.ends, tiles = tiles, machines = result.machines, fluid_ends = result.fluid_ends,
+    approximate = result.approximate, too_large = result.too_large }
   set_progress(player, 1)
   if lab.flow_listener and open.flow_report then
     lab.flow_listener(player, open.flow_report)
@@ -477,6 +491,21 @@ function lab.flow_reset(player)
   local open = open_of(player)
   if open then
     open.flow_count, open.flow_key, open.flow_last = nil, nil, 0
+  end
+end
+
+-- What is drawn over the figures changed (the machine status was turned on or off): drawn again from the figures at hand, and worked out again only
+-- when there are none that are current.
+function lab.flow_redraw(player)
+  local open = open_of(player)
+  local surface = lab.editing_area(player)
+  if open and surface and open.flow_result and not open.flow_stale and not open.flow_job then
+    show(player, open, surface, open.flow_result)
+    if lab.flow_listener and open.flow_report then
+      lab.flow_listener(player, open.flow_report)
+    end
+  else
+    lab.flow_reset(player)
   end
 end
 

@@ -11,6 +11,7 @@ local rates = require("runtime.rates")
 local production = require("runtime.production")
 local dependencies = require("runtime.dependencies")
 local wire = require("runtime.wire")
+local root_cause = require("runtime.root_cause")
 local supply = require("runtime.supply")
 local flow_graph = require("runtime.flow_graph")
 local flow_validation = require("runtime.flow_validation")
@@ -588,6 +589,16 @@ function api.progress_log(start)
     return json({ started = true })
   end
   return json(storage.lb.progress_log or {})
+end
+
+-- (for tests) the problems at the bottom of the given machines' shortfalls: { { kind, item, lost, count } }, the biggest first.
+function api.root_causes(machines)
+  local causes = root_cause.resolve(machines)
+  local list = {}
+  for _, cause in ipairs(causes) do
+    list[#list + 1] = { kind = cause.kind, item = cause.item, lost = cause.lost, count = cause.count }
+  end
+  return json(list)
 end
 
 function api.flow_last_report()

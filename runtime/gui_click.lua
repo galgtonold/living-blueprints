@@ -628,7 +628,7 @@ HANDLERS["lb-fp-apply"] = on_fp_apply
 local function on_efficiency(player)
   storage.lb.efficiency_view = storage.lb.efficiency_view or {}
   storage.lb.efficiency_view[player.index] = not storage.lb.efficiency_view[player.index]
-  lab.flow_reset(player)
+  lab.flow_redraw(player)
   gui.build_toolbar(player)
 end
 HANDLERS["lb-efficiency"] = on_efficiency
