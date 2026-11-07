@@ -435,6 +435,8 @@ local function on_fe_apply(player, element, tags)
     end
   end
   folders.set_meta(path, description, icons)
+  -- (a search still typed would hide the folder just made or changed: it ends)
+  view.text = ""
   destroy(player, FOLDER_EDIT)
   gui.build(player)
 end

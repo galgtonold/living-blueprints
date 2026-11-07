@@ -42,6 +42,10 @@ function gui.fill_icon_preview(frame, icons, size, picture, cell_scale)
   box.style.width, box.style.height = SIZE, SIZE
   box.style.top_margin = picture == "none" and 0 or -SIZE
   box.style.vertical_align = "center"
+  if picture == "item/blueprint-book" then
+    -- (a book's front is its upper part: the icons sit there)
+    box.style.bottom_padding = math.floor(12 * scale)
+  end
   -- Rows of icons: [1], [1 2], [1 2 / 3], [1 2 / 3 4].
   local rows = #list <= 1 and { { 1 } } or #list == 2 and { { 1, 2 } } or #list == 3 and { { 1, 2 }, { 3 } } or { { 1, 2 }, { 3, 4 } }
   local cell = math.floor((#list <= 1 and 32 or 20) * scale * (cell_scale or 1))

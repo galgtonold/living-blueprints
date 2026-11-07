@@ -301,7 +301,7 @@ local function folder_slot(parent, child, size)
     overlay.style.horizontal_align = "center"
     overlay.style.vertical_align = "center"
     overlay.style.top_margin = -size
-    overlay.style.bottom_padding = 8 -- (a few pixels up, to where the book's front is)
+    overlay.style.bottom_padding = 14 -- (a few pixels up, to where the book's front is)
     gui.fill_icon_preview(overlay, icons, 50, "none", 1)
     local function ignore(element)
       element.ignored_by_interaction = true
