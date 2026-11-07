@@ -232,6 +232,11 @@ end
 -- Moves the camera to a placement without moving the character. The windows stay open; the map key or Escape
 -- in the remote view brings the camera back to the character.
 local function look_at(player, position, surface)
+  -- (a design is open: the map would leave the editing area half way, with its windows still open)
+  if lab.open_for(player) then
+    player.print({ "", { "lb.prefix" }, " ", { "lb.away-no-look" } })
+    return
+  end
   local had_frame, had_panel = player.gui.screen[FRAME] ~= nil, player.gui.screen[PANEL] ~= nil
   -- The editor's force has not charted the world: without that the remote view of it shows nothing and falls back. (Its
   -- surface may be hidden for it as well.)

@@ -170,6 +170,18 @@ data:extend({
     invert_colors = true,
   },
   {
+    -- (the game's production statistics icon, drawn black as the shortcut bar's icons are)
+    type = "sprite",
+    name = "lb-production-black",
+    filename = "__core__/graphics/side-menu-buttons.png",
+    priority = "high",
+    size = 64,
+    y = 64,
+    mipmap_count = 2,
+    flags = { "gui-icon" },
+    invert_colors = true,
+  },
+  {
     -- (the game's technology icon, drawn black as the shortcut bar's icons are)
     type = "sprite",
     name = "lb-technology-black",
@@ -363,4 +375,13 @@ if styles then
     type = "button_style", parent = "blueprint_record_slot_button",
     selected_graphical_set = yellow, selected_hovered_graphical_set = yellow, selected_clicked_graphical_set = yellow,
   }
+end
+
+-- Hotkeys of the editing area's top bar, one for each button (the player can set their own in the controls menu). Ctrl+Shift with a letter: none of
+-- the game's own keys.
+for _, key in ipairs({
+  { "wire", "CONTROL + SHIFT + W" }, { "research", "CONTROL + SHIFT + R" }, { "status", "CONTROL + SHIFT + S" },
+  { "report", "CONTROL + SHIFT + P" }, { "clear", "CONTROL + SHIFT + X" },
+}) do
+  data:extend({ { type = "custom-input", name = "lb-hotkey-" .. key[1], key_sequence = key[2], consuming = "none", action = "lua" } })
 end

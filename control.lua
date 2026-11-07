@@ -375,6 +375,30 @@ script.on_event("lb-rotate-pipe", function(event)
   supply.turn_pipe(selected)
 end)
 
+-- The hotkeys of the top bar's buttons, each as a click on its button (only at the editing area).
+for hotkey, button in pairs({ wire = "lb-wire", research = "lb-research-open", status = "lb-efficiency", report = "lb-dashboard-open", clear = "lb-clear-items" }) do
+  script.on_event("lb-hotkey-" .. hotkey, function(event)
+    local player = game.get_player(event.player_index)
+    if player and player.valid and lab.player_in_area(player) then
+      gui.click(player, { name = button, tags = {}, valid = true })
+    end
+  end)
+end
+
+-- Looking at the map or another surface while a design is open: its windows give way to a button that returns to it.
+script.on_event(defines.events.on_player_controller_changed, function(event)
+  local player = game.get_player(event.player_index)
+  if player and player.valid then
+    gui.sync_away(player)
+  end
+end)
+script.on_event(defines.events.on_player_changed_surface, function(event)
+  local player = game.get_player(event.player_index)
+  if player and player.valid then
+    gui.sync_away(player)
+  end
+end)
+
 script.on_event("lb-focus-search", function(event)
   local player = game.get_player(event.player_index)
   if player then
@@ -596,7 +620,7 @@ for key, control in pairs({ library = "toggle-blueprint-library", inventory = "o
       local window_type = player and player.opened_gui_type
       local free = (opened == nil and (window_type == nil or window_type == defines.gui_type.custom))
         or (opened ~= nil and opened.object_name == "LuaGuiElement" and (opened.name == "lb-banner" or opened.name == "lb-picker"))
-      if player and free and lab.open_for(player) then
+      if player and free and lab.player_in_area(player) then
         storage.lb.pick_request = storage.lb.pick_request or {}
         storage.lb.pick_request[event.player_index] = event.tick
       end
@@ -610,7 +634,7 @@ for number = 1, 10 do
   for _, suffix in ipairs({ "", "-secondary" }) do
     script.on_event("lb-bar-" .. number .. suffix, function(event)
       local player = game.get_player(event.player_index)
-      if player and lab.open_for(player) then
+      if player and lab.player_in_area(player) then
         storage.lb.bar_request = storage.lb.bar_request or {}
         storage.lb.bar_request[event.player_index] = { tick = event.tick, slot = number }
       end
@@ -889,6 +913,14 @@ script.on_event(defines.events.on_pre_build, function(event)
 end)
 
 script.on_event(defines.events.on_built_entity, function(event)
+  -- A design is open and the player builds somewhere else than its editing area (the editing area's picker gives any item as a ghost): that is
+  -- not allowed, the ghost is taken away again.
+  local builder_away = game.get_player(event.player_index)
+  if builder_away and builder_away.valid and event.entity and event.entity.valid and event.entity.surface.name ~= lab.surface_name()
+      and lab.open_for(builder_away) and (event.entity.type == "entity-ghost" or event.entity.type == "tile-ghost") then
+    event.entity.destroy()
+    return
+  end
   supply.register(event.entity)
   -- (a supply or infinity part pasted from a blueprint is set as the one copied was)
   local pasted = event.tags or (event.entity and event.entity.valid and event.entity.type ~= "entity-ghost" and tags_of(event.entity))

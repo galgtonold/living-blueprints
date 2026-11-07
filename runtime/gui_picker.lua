@@ -22,13 +22,14 @@ function gui.build_toolbar(player)
   bar.style.horizontal_spacing = 0
   local function icon_button(name, sprite, tooltip, toggled)
     local button = bar.add({ type = "sprite-button", name = name, sprite = sprite, tooltip = tooltip, style = "shortcut_bar_button", toggled = toggled })
-    button.style.size = 40
+    button.style.size = 36
+    button.style.padding = 5
     return button
   end
   icon_button("lb-wire", "utility/logistic_network_panel_black", { "lb.wire-tip" })
   icon_button("lb-research-open", "lb-technology-black", { "lb.research-tip" })
   local efficiency_on = storage.lb.efficiency_view and storage.lb.efficiency_view[player.index] or false
-  icon_button("lb-efficiency", "utility/select_icon_black", { "lb.efficiency-tip" }, efficiency_on)
+  icon_button("lb-efficiency", "lb-production-black", { "lb.efficiency-tip" }, efficiency_on).style.padding = 0
   icon_button("lb-dashboard-open", "utility/sort_by_name", { "lb.dash-tip" })
   icon_button("lb-clear-items", "utility/trash", { "lb.clear-items-tip" })
   -- (the flow figures' progress, thin: full while they are current, see lab_flow.lua)
@@ -245,6 +246,9 @@ function gui.close_picker(player)
 end
 
 function gui.open_picker(player)
+  if not lab.player_in_area(player) then
+    return
+  end
   storage.lb.picker = storage.lb.picker or {}
   local state = storage.lb.picker[player.index]
   local frame = player.gui.screen[PICKER]
@@ -311,6 +315,9 @@ end
 -- A quick bar button in the editing area. If the game found nothing to take (the hand is still empty), the item of
 -- the slot is put in the hand as a ghost.
 function gui.hotbar_pressed(player, slot)
+  if not lab.player_in_area(player) then
+    return
+  end
   if player.cursor_stack and player.cursor_stack.valid_for_read or player.cursor_ghost or player.cursor_record then
     return
   end
@@ -327,3 +334,43 @@ function gui.hotbar_pressed(player, slot)
 end
 
 shared.ghost_in_hand = ghost_in_hand
+
+-- Away from the editing area (looking at the map, say) while a design is open: the design's windows are hidden, and a button at the top of the screen
+-- brings the player back to it. Nothing of the editing area works there (the item picker and the quick bar would put things in the real world).
+function gui.sync_away(player)
+  local away_frame = player.gui.screen["lb-away"]
+  if not lab.open_for(player) then
+    if away_frame then
+      away_frame.destroy()
+    end
+    return
+  end
+  local away = player.surface.name ~= lab.surface_name()
+  for _, name in ipairs({ "lb-banner", "lb-toolbar", PICKER }) do
+    local frame = player.gui.screen[name]
+    if frame and frame.valid and frame.visible == away then
+      frame.visible = not away
+    end
+  end
+  if away then
+    player.clear_cursor()
+    if not away_frame then
+      away_frame = player.gui.screen.add({ type = "frame", name = "lb-away", style = "shortcut_bar_window_frame", direction = "vertical" })
+      away_frame.style.top_padding = 0
+      local button = away_frame.add({ type = "button", name = "lb-away-return", caption = { "lb.away-return" }, tooltip = { "lb.away-return-tip" },
+        style = "confirm_button" })
+      button.style.minimal_width = 220
+      button.style.height = 40
+      away_frame.auto_center = false
+      away_frame.location = { x = math.max(0, (player.display_resolution.width - 232 * (player.display_scale or 1)) / 2), y = 0 }
+    end
+  else
+    if away_frame then
+      away_frame.destroy()
+    end
+    local banner = player.gui.screen["lb-banner"]
+    if banner and banner.valid and player.opened == nil then
+      player.opened = banner
+    end
+  end
+end

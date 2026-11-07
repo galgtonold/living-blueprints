@@ -61,6 +61,15 @@ def main() -> int:
         game.call("gui_click", "lb-efficiency")
         game.wait_ticks(30)
         t.check("the efficiency view can be turned on", game.call("lab_state").get("open") == "fluidlab", game.call("lab_state"))
+        # Away from the editing area (the map view of the real world) while the design is open: its windows give way to one button that returns.
+        game.run("local p=game.players[1] p.set_controller{type=defines.controllers.remote, position={x=0,y=0}, surface=game.surfaces.nauvis}")
+        game.wait_ticks(10)
+        state = game.run("local p=game.players[1] local t=p.gui.screen['lb-toolbar'] rcon.print(tostring(p.surface.name)..'|'..tostring(t and t.visible)..'|'..tostring(p.gui.screen['lb-away'] ~= nil))").strip()
+        t.check("looking at another surface hides the top bar and shows the return button", state.endswith("false|true") and not state.startswith("linked-blueprints-lab"), state)
+        game.call("gui_click", "lb-away-return")
+        game.wait_ticks(10)
+        state = game.run("local p=game.players[1] local t=p.gui.screen['lb-toolbar'] rcon.print(tostring(p.surface.name)..'|'..tostring(t and t.visible)..'|'..tostring(p.gui.screen['lb-away'] ~= nil))").strip()
+        t.check("the return button brings the player and the top bar back", state == "linked-blueprints-lab|true|false", state)
         # A mistake in a design: the circuit machine puts its circuits on the belt its cables come on, a belt that ends in a dead end. The cable machine
         # cannot get rid of its cables, and the circuit machine waits for them; the diagnosis says where the trouble is (the belt, clogged), not
         # that one waits and the other cannot leave.

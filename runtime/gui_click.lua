@@ -274,6 +274,24 @@ HANDLERS["lb-dashboard-open"] = function(player)
   gui.open_dashboard(player)
 end
 
+-- Back to the editing area from the map or another surface.
+HANDLERS["lb-away-return"] = function(player)
+  local ok = pcall(function()
+    player.exit_remote_view()
+  end)
+  if not ok and player.character and player.character.valid then
+    player.set_controller({ type = defines.controllers.character, character = player.character })
+  end
+  -- (the character may stand elsewhere than the editing area: it is taken there)
+  local surface, area = lab.editing_area(player)
+  if surface and area and player.surface.name ~= surface.name then
+    pcall(function()
+      player.teleport({ x = (area.left_top.x + area.right_bottom.x) / 2, y = (area.left_top.y + area.right_bottom.y) / 2 }, surface)
+    end)
+  end
+  gui.sync_away(player)
+end
+
 local function on_clear_items(player, element, tags, name)
   say(player, "msg-cleared-items", lab.clear_items(player))
 end

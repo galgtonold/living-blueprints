@@ -324,6 +324,12 @@ function lab.surface_name()
   return SURFACE_NAME
 end
 
+-- A design is open for the player and the player is at its editing area (not looking at the map or another surface): what the editing area offers,
+-- the item picker, the quick bar and building at once, is for there only.
+function lab.player_in_area(player)
+  return lab.open_for(player) ~= nil and player.surface.name == SURFACE_NAME
+end
+
 -- The outer edges of a design's parts, in its own coordinates: left, top, right, bottom; nil for an empty design.
 function lab.extent(definition_id)
   local ok, contents = pcall(expand.local_elements, library.read_all(), definition_id, nil, true)
