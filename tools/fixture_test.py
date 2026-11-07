@@ -37,12 +37,16 @@ def report(game):
 def main() -> int:
     rcon = t.start_server()
     game = t.Game(rcon)
+    snapshot = None
     try:
         pt.start_client()
         pt.wait_for_player(game)
         game.call("ensure_character")
         # (the figures depend on the research of the editing area: the state the other suites leave is not the one these designs were seen in)
-        game.run("local f = game.players[1].force f.inserter_stack_size_bonus = 0 f.bulk_inserter_capacity_bonus = 0 f.belt_stack_size_bonus = 0")
+        # (the research of a game that has everything: how the designs were seen. Kept in the game, so that it holds when the designs are opened;
+        # the figures change a lot with it, a design that is held back with a hand of 3 works with one of 0 and the other way round)
+        snapshot = game.call("research_snapshot")
+        game.call("research_set", {"inserter": 3, "stack_inserter": 11, "belt_stack": 3})
         load(game, "circuit_belt_loop.txt")
         machines = report(game).get("machines", [])
         held = [m for m in machines if m["max"] > 0 and m["crafts"] < m["max"] * 0.95]
@@ -64,6 +68,8 @@ def main() -> int:
         t.check("the end of the output belt shows what is made, and no more than the machines make at most",
                 circuit_ends and "10/s" in circuit_ends[0]["up_to"] and "10/s" in circuit_ends[0]["arriving"], circuit_ends)
     finally:
+        if snapshot:
+            game.call("research_restore", snapshot)
         rcon.close()
         t.stop_server()
         pt.subprocess.run(["taskkill", "/PID", pt.CLIENT_PID.read_text().strip(), "/F"], capture_output=True)

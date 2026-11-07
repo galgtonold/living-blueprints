@@ -545,6 +545,11 @@ end
 -- Player-path tests: give the joined player the blueprint, then place it from the cursor.
 function api.ensure_character()
   local player = game.players[1]
+  -- (a design is open: the player is the editor, and the character is put away until it is closed. Making another one here left a stray character
+  -- in the world for each suite that started with a design still open.)
+  if not player.character and lab.open_for(player) then
+    return json({ character = true, stored = true })
+  end
   if not player.character then
     if player.controller_type ~= defines.controllers.god then
       player.set_controller({ type = defines.controllers.god })
@@ -2456,6 +2461,34 @@ end
 
 -- Test stand-in for a click: the element is just its name and tags (no parent).
 -- Switches the main window to a tab, as a click on it does.
+-- (for tests) the research of the editing area as it is: what the player set (kept in the game, applied whenever an edit opens) and what the editing
+-- force has. A test that sets it hands it back with research_restore, so what it sets does not stay for the suites after it.
+local RESEARCH_PROPERTIES = { "inserter_stack_size_bonus", "bulk_inserter_capacity_bonus", "belt_stack_size_bonus", "mining_drill_productivity_bonus" }
+function api.research_snapshot()
+  local force = game.forces["lb-editor"]
+  local values = {}
+  for _, property in ipairs(RESEARCH_PROPERTIES) do
+    values[property] = force and force[property] or 0
+  end
+  return json({ settings = storage.lb.research, values = values })
+end
+
+-- Sets the values (a table of research keys -> number, as the research window keeps them) the way the player does: kept, and put on the force.
+function api.research_set(settings)
+  storage.lb.research = settings
+  lab.apply_research_settings(game.forces["lb-editor"])
+  return json({ ok = true })
+end
+
+function api.research_restore(snapshot)
+  storage.lb.research = snapshot.settings
+  local force = game.forces["lb-editor"]
+  for property, value in pairs(snapshot.values) do
+    force[property] = value
+  end
+  return json({ ok = true })
+end
+
 -- Moves a slider of the research window to a value, as the player does (tools/editor_test.py).
 function api.research_slider(key, value)
   local player = game.players[1]

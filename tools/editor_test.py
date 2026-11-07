@@ -386,10 +386,12 @@ def main() -> int:
         both = game.call("supply_items_near", rx - 32, ry + 51, rx - 30.9, ry + 60)
         t.check("the belt added later is given what the machine does not get yet, not what the first belt brings", both.get("overlap") is False and both.get("count") == 2, both)
         # The research window has a slider for each number; moving it sets the editing force and the value beside it.
+        research_before = game.call("research_snapshot")
         game.call("gui_click", "lb-research-open")
         moved = game.call("research_slider", "inserter", 3)
         t.check("a slider of the research window sets the hand size bonus of the editing force", moved.get("found") and moved.get("bonus") == 3 and moved.get("shown") == "+3", moved)
-        game.call("research_slider", "inserter", 0)
+        # (what the slider sets is kept in the game: handed back, so it does not change the figures of the suites after this one)
+        game.call("research_restore", research_before)
         # Two belts side-loading onto the belt a machine takes from are both fed, not only the first belt of the line.
         game.run("local s = game.surfaces['linked-blueprints-lab'] local f = game.players[1].force local x, y = %s, %s "
                  "for i = 0, 6 do s.create_entity{name = 'transport-belt', position = {x = x + i, y = y}, direction = defines.direction.east, force = f} end "
