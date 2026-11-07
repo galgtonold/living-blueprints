@@ -42,6 +42,27 @@ def main() -> int:
         time.sleep(2)
         state = game.call("lab_entities", "host")
         print("after dropping the link", collections.Counter((e["name"], e["ghost"]) for e in state))
+        import base64, zlib, json
+        bp = json.loads(zlib.decompress(base64.b64decode(text[1:])))["blueprint"]["entities"]
+        for d in game.call("designs_overview"):
+            if d["name"].startswith("Blueprint"):
+                els = game.call("definition", d["id"])["elements"]
+                want = collections.Counter((e["name"], e["position"]["x"], e["position"]["y"]) for e in bp)
+                for dx in range(-3, 60):
+                    for dy in range(-3, 60):
+                        pass
+                # (the shift that matches most parts)
+                best = None
+                got = [(e["name"], e["x"], e["y"]) for e in els]
+                cand = collections.Counter()
+                for n, x, y in got:
+                    for (bn, bx, by) in want:
+                        if bn == n:
+                            cand[(round(x - bx, 2), round(y - by, 2))] += 1
+                shift, hits = cand.most_common(1)[0]
+                print("best shift", shift, "matches", hits, "of", len(got))
+                off = [(n, x, y) for n, x, y in got if (n, round(x - shift[0], 2), round(y - shift[1], 2)) not in want]
+                print("off", collections.Counter(n for n, _, _ in off), off[:6])
         for d in game.call("designs_overview"):
             full = game.call("definition", d["id"])
             print(d["name"], collections.Counter(e["name"] for e in full["elements"]))

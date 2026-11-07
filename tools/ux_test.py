@@ -373,6 +373,20 @@ def main() -> int:
         counts = around()
         t.check("a pasted blueprint of drills, belts and poles is all there", counts.get("electric-mining-drill", 0) >= 5
                 and counts.get("medium-electric-pole", 0) >= 2 and counts.get("transport-belt", 0) >= 4, counts)
+        # A design of drills (three tiles wide) and belts and poles (one) is opened with every part where the design has it: the game centres a blueprint on
+        # the boxes of its parts, which is not the middle of their positions.
+        game.call("gui_click", "lb-discard")
+        game.call("gui_click", "lb-do-discard") if game.call("lab_state")["open"] else None
+        game.call("create_definition", "asym")
+        for number, (name, x, y) in enumerate([("electric-mining-drill", 1.5, 1.5), ("electric-mining-drill", 4.5, 1.5),
+                                               ("transport-belt", 0.5, 3.5), ("transport-belt", 1.5, 3.5), ("medium-electric-pole", 5.5, 7.5)]):
+            game.call("edit_definition", "asym", {"op": "add", "element_id": "p%d" % number, "name": name, "x": x, "y": y, "direction": 0, "settings": {}})
+        opened_asym = game.call("lab_open_player", "asym")
+        t.wait_until(lambda: len(game.call("lab_entities", "asym")) >= 5, 8)
+        origin_asym = game.call("lab_origin", "asym")
+        standing = {(e["name"], round(e["x"], 1), round(e["y"], 1)) for e in game.call("lab_entities", "asym") if e["name"] != "iron-ore"}
+        wanted = {(e["name"], round(e["x"], 1), round(e["y"], 1)) for e in game.call("definition", "asym")["elements"]}
+        t.check("a design of drills, belts and poles opens with every part where the design has it", standing == wanted, [opened_asym, sorted(standing), sorted(wanted)])
         game.call("gui_click", "lb-discard")
         game.call("gui_click", "lb-do-discard")
 

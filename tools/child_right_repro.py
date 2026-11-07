@@ -23,9 +23,12 @@ def main() -> int:
         game.call("place", "inserter", ORIGIN + 4.5, ORIGIN + 4.5, 0)
         parent = game.call("create_design", "Inserter cell", ORIGIN + 4, ORIGIN + 4, ORIGIN + 8, ORIGIN + 8)["id"]
         game.call("link", parent, child, 6, 0, 0)
+        game.call("link", parent, child, 10, 0, 0)
+        game.call("link", parent, child, 14, 0, 0)
         print("open parent", game.call("lab_open_player", parent))
         game.call("rebuild_banner")
         time.sleep(2)
+        print("components", game.call("lab_components"))
         print("names", game.call("gui_names", "lb-banner", "lb-peek-"))
         print("click", game.call("gui_click", "lb-peek-" + child, {"definition": child}, True))
         time.sleep(3)

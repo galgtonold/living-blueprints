@@ -176,6 +176,28 @@ local function stage_build(player, ctx)
       raise_built = false,
     })
   end)
+  -- (built where the game centres it, which may not be where the parts are meant to stand: if so, it is built again shifted back)
+  if ok and ok_contents then
+    local shift = lab.build_shift(built, contents, function(element)
+      return { x = origin.x + element.position.x, y = origin.y + element.position.y }
+    end)
+    if shift then
+      for _, ghost in pairs(built or {}) do
+        if ghost.valid then
+          ghost.destroy()
+        end
+      end
+      ok, built = pcall(function()
+        return stack.build_blueprint({
+          surface = lab_surface,
+          force = player.force,
+          position = { x = build_at.x - shift.x, y = build_at.y - shift.y },
+          build_mode = defines.build_mode.forced,
+          raise_built = false,
+        })
+      end)
+    end
+  end
   storage.lb.suppress_tracking = false
   if grid then
     stack.blueprint_snap_to_grid = grid

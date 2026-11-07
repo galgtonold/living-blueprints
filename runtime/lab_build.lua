@@ -299,6 +299,38 @@ function lab.pre_build(event, remember_only)
   return made
 end
 
+-- Where the game really put a blueprint built from a design, against where the design has its parts: the shift { x, y } most of the ghosts agree on,
+-- or nil when it is none. The game centres a blueprint on the bounding box of its parts' collision boxes, which is not the middle of their positions
+-- (a drill is three tiles wide and a belt one), so a design built at the middle of its positions stands a little to one side. `expected` gives where
+-- an element of the design should stand, `contents` is the design's elements by id (the ids the ghosts carry as the tag lb_el).
+function lab.build_shift(ghosts, contents, expected)
+  local votes, best, best_count, seen = {}, nil, 0, 0
+  for _, ghost in pairs(ghosts or {}) do
+    if ghost.valid and ghost.type == "entity-ghost" then
+      local tags = ghost.tags
+      local element = tags and tags.lb_el and contents[tags.lb_el]
+      if element then
+        local want = expected(element)
+        local shift = { x = ghost.position.x - want.x, y = ghost.position.y - want.y }
+        local key = string.format("%.2f:%.2f", shift.x, shift.y)
+        votes[key] = votes[key] or { shift = shift, count = 0 }
+        votes[key].count = votes[key].count + 1
+        if votes[key].count > best_count then
+          best, best_count = votes[key].shift, votes[key].count
+        end
+        seen = seen + 1
+        if seen >= 60 then
+          break
+        end
+      end
+    end
+  end
+  if best and (math.abs(best.x) > 0.01 or math.abs(best.y) > 0.01) then
+    return best
+  end
+  return nil
+end
+
 -- A ghost the game placed for the blueprint pasted just now (see pre_build): where it stands tells where the game put the blueprint.
 function lab.note_paste_ghost(entity, tick)
   local paste = storage.lb.paste

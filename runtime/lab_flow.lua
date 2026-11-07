@@ -111,6 +111,22 @@ local function solve_options(player)
   return { work = 500000, max_nodes = 6 * belts, cache = solve_caches[player.index] }
 end
 
+-- The figures drawn are shown dimmed while they are out of date (the design was changed and the new ones are not worked out yet), and in their own
+-- colours again when they are current.
+local DIM_ALPHA = 0.3
+local function set_stale(open, stale)
+  if (open.flow_stale or false) == stale then
+    return
+  end
+  open.flow_stale = stale
+  for index, object in ipairs(open.flow_marks or {}) do
+    local color = open.flow_mark_colors and open.flow_mark_colors[index]
+    if object.valid and color then
+      object.color = stale and { r = color.r, g = color.g, b = color.b, a = DIM_ALPHA } or color
+    end
+  end
+end
+
 -- Draws the answer at the belt ends.
 local function show(player, open, surface, result)
   local labels = {}
@@ -138,9 +154,12 @@ local function show(player, open, surface, result)
   end
   local key = table.concat(parts, ";")
   if open.flow_key == key then
+    set_stale(open, false)
     return
   end
   open.flow_key = key
+  open.flow_stale = false
+  open.flow_mark_colors = {}
   for _, object in ipairs(open.flow_marks or {}) do
     if object.valid then
       object.destroy()
@@ -156,6 +175,7 @@ local function show(player, open, surface, result)
         target = { x = (area.left_top.x + area.right_bottom.x) / 2, y = area.left_top.y - 1.2 }, color = DEAD_END, scale = 1.2,
         alignment = "center", players = { player }, use_rich_text = true,
       })
+      open.flow_mark_colors[1] = DEAD_END
     end
   end
   for _, label in ipairs(labels) do
@@ -165,19 +185,21 @@ local function show(player, open, surface, result)
       text = dead and { "lb.flow-dead-end" } or label.arriving, surface = surface, target = { x = label.x, y = label.y - 0.35 },
       color = dead and DEAD_END or ARRIVING, scale = 0.9, alignment = "center", players = { player }, use_rich_text = true,
     })
+    open.flow_mark_colors[#open.flow_marks] = dead and DEAD_END or ARRIVING
     if not same and label.up_to ~= "" then
       open.flow_marks[#open.flow_marks + 1] = rendering.draw_text({
         text = { "lb.flow-up-to", label.up_to }, surface = surface, target = { x = label.x, y = label.y + 0.2 },
         color = UP_TO, scale = 0.75, alignment = "center", players = { player }, use_rich_text = true,
       })
+      open.flow_mark_colors[#open.flow_marks] = UP_TO
     end
   end
 end
 
--- A small bar at the top of the screen while the figures take a while: it appears after about a second, and says how far along they are by how much
+-- A small bar at the top of the screen while the figures of a large design take a while after a change: it says how far along they are by how much
 -- work the last figures took (it stays just short of full until they are done).
 local PROGRESS = "lb-flow-progress"
-local SHOW_AFTER = 60 -- ticks
+local BAR_FROM = 400 -- parts: a smaller design is worked out in a moment, and its figures are only dimmed meanwhile
 
 local function hide_progress(player)
   local frame = player and player.valid and player.gui.screen[PROGRESS]
@@ -187,7 +209,8 @@ local function hide_progress(player)
 end
 
 local function show_progress(player, job, units, expected)
-  if job.yields < SHOW_AFTER then
+  -- (only for figures that follow a change in a large design, not for the regular check that they are still right)
+  if not job.changed or (job.count or 0) < BAR_FROM then
     return
   end
   local frame = player.gui.screen[PROGRESS]
@@ -250,6 +273,10 @@ function lab.refresh_flow(player)
     open.flow_sign_at = game.tick
   end
   local changed = count ~= open.flow_count or sign ~= open.flow_signature
+  if changed then
+    -- (at once: the figures drawn are out of date from now until the new ones are worked out)
+    set_stale(open, true)
+  end
   -- In a large design the figures are worked out once the building has paused (reading it takes tenths of a second): they follow a change after
   -- a wait that grows with the number of parts, and not at all while the player keeps building.
   if changed and count >= 400 and not open.flow_job then
@@ -284,7 +311,7 @@ function lab.refresh_flow(player)
     return
   end
   -- The reading of the world and then the solving are done a slice a tick (lab.flow_step), from here on.
-  open.flow_job = { slice = slice, yields = 0, reads = 0, count = count, signature = sign }
+  open.flow_job = { slice = slice, yields = 0, reads = 0, count = count, signature = sign, changed = changed }
   running[player.index] = { job = open.flow_job }
 end
 
@@ -373,7 +400,7 @@ function lab.flow_step()
             end
           end
         elseif job.reads % 10 == 0 then
-          show_progress(player, { yields = job.reads }, job.reads, nil)
+          show_progress(player, { yields = job.reads, changed = job.changed, count = job.count }, job.reads, nil)
         end
         end
       end
