@@ -1095,7 +1095,10 @@ function gui.confirmed(player, element)
     return
   end
   local button
-  if element.name == "lb-capture-name" then
+  if element.name == "lb-meta-name" then
+    -- Enter in the name of the design being edited takes it, as the check mark does.
+    button = player.gui.screen[BANNER] and find_named(player.gui.screen[BANNER], "lb-meta-name-ok")[1]
+  elseif element.name == "lb-capture-name" then
     button = player.gui.screen[CAPTURE] and find_named(player.gui.screen[CAPTURE], "lb-create")[1]
   elseif element.name == "lb-fp-name" then
     button = player.gui.screen[FOLDER] and find_named(player.gui.screen[FOLDER], "lb-fp-new")[1]

@@ -150,6 +150,21 @@ end
 -- created directly when the player builds them in the editing area, from the hand or from a blueprint.
 local NEEDS_GROUND = { ["mining-drill"] = true, ["offshore-pump"] = true }
 
+-- Parts the game would refuse to build in the editing area are made directly (see direct_build): those that need ground (ore, water) and those that
+-- may only be built where the surface has the right conditions (what can be built only on a space platform, say). The editing area builds anything
+-- anywhere.
+local function direct_part(prototype)
+  if not prototype then
+    return false
+  end
+  if NEEDS_GROUND[prototype.type] then
+    return true
+  end
+  local ok, conditions = pcall(function() return prototype.surface_conditions end)
+  return ok and conditions ~= nil and #conditions > 0
+end
+lab.is_direct_part = direct_part
+
 local function snap(position, prototype)
   local function one(value, size)
     if size % 2 == 1 then
@@ -164,7 +179,7 @@ end
 
 local function direct_build(player, name, position, direction)
   local prototype = prototypes.entity[name]
-  if not (prototype and NEEDS_GROUND[prototype.type]) then
+  if not direct_part(prototype) then
     return
   end
   local spot = snap(position, prototype)
@@ -198,7 +213,7 @@ function lab.holds_ground_part(player)
     item = type(named) == "string" and prototypes.item[named] or named
   end
   local place = item and item.place_result
-  return place ~= nil and NEEDS_GROUND[place.type] == true
+  return place ~= nil and direct_part(place) == true
 end
 
 -- Returns the buildings made directly here (those that need ore or water), so a blueprint placed in the
@@ -229,7 +244,7 @@ function lab.pre_build(event, remember_only)
     local others = 0
     for _, entity in pairs(entities) do
       local prototype = prototypes.entity[entity.name]
-      if not (prototype and NEEDS_GROUND[prototype.type]) then
+      if not direct_part(prototype) then
         others = others + 1
       end
     end
@@ -254,7 +269,7 @@ function lab.pre_build(event, remember_only)
         local entries = storage.lb.paste.entries
         entries[#entries + 1] = { x = position.x, y = position.y, name = entity.name, blueprint = entity }
       end
-      if prototype and NEEDS_GROUND[prototype.type] and not remember_only then
+      if direct_part(prototype) and not remember_only then
         if later then
           local drills = storage.lb.paste.later.drills
           drills[#drills + 1] = { name = entity.name, x = entity.position.x, y = entity.position.y, direction = entity.direction or 0 }

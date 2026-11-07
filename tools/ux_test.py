@@ -349,6 +349,12 @@ def main() -> int:
         t.check("an offshore pump from the hand is built without water",
                 any(e["name"] == "offshore-pump" and not e["ghost"] for e in game.call("lab_entities", parent)),
                 game.call("lab_entities", parent))
+        # What the game only lets be built on a space platform is built in the editing area as well, wherever the player puts it.
+        rcon.command('/c local p = game.players[1] p.clear_cursor() p.cursor_stack.set_stack{name="thruster",count=1}')
+        game.call("pre_build", bx + 10, by + 40, 0)
+        t.wait_until(lambda: any(e["name"] == "thruster" and not e["ghost"] for e in game.call("lab_entities", parent)), 4)
+        t.check("a thruster, which the game builds only on a space platform, is built in the editing area",
+                any(e["name"] == "thruster" and not e["ghost"] for e in game.call("lab_entities", parent)), game.call("lab_entities", parent))
         # A blueprint of drills with belts and poles between them: the drills are put where the game centred the blueprint, so they do not stand in
         # the way of the belts and poles (all of them are there, and all of them in the design made of it).
         rcon.command('/c local p = game.players[1] p.clear_cursor() p.cursor_stack.set_stack{name="blueprint"} '

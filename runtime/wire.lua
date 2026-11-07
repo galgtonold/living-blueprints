@@ -22,7 +22,8 @@ local BELT_TYPES = { ["transport-belt"] = true, ["underground-belt"] = true, spl
 local VECTOR = {
   [defines.direction.north] = { x = 0, y = -1 }, [defines.direction.east] = { x = 1, y = 0 },
   [defines.direction.south] = { x = 0, y = 1 }, [defines.direction.west] = { x = -1, y = 0 },
-}
+}local BELT_KINDS = { ["transport-belt"] = true, ["underground-belt"] = true }
+
 
 local function free(surface, name, position, direction, force)
   local ok, can = pcall(surface.can_place_entity, { name = name, position = position, direction = direction, force = force })
@@ -329,6 +330,48 @@ local function place_drain(surface, force, belt, report)
   return placed > 0, reason
 end
 
+-- The lane (1 left, 2 right, looking along the belt) an inserter puts its items on: the one on the far side of the belt from the inserter.
+local function drop_lane(inserter)
+  local target = inserter.drop_target
+  if not (target and target.valid and BELT_KINDS[target.type]) then
+    return nil
+  end
+  local vector = VECTOR[target.direction]
+  if not vector or target.type == "splitter" then
+    return nil
+  end
+  local drop = inserter.drop_position
+  local across = (drop.x - target.position.x) * vector.y + (drop.y - target.position.y) * -vector.x
+  return across > 0 and 1 or 2
+end
+
+-- The one item an inserter puts on a belt, when it is known: what a machine it takes from makes, or its filter. nil when there is no telling.
+local function item_dropped(inserter)
+  local source = inserter.pickup_target
+  if not (source and source.valid) then
+    return nil
+  end
+  local filter = inserter.filter_slot_count > 0 and inserter.get_filter(1)
+  if filter then
+    return filter.name or filter
+  end
+  local ok, recipe = pcall(function()
+    return source.get_recipe and source.get_recipe()
+  end)
+  if ok and recipe then
+    local made = {}
+    for _, product in ipairs(recipe.products) do
+      if product.type == "item" then
+        made[#made + 1] = product.name
+      end
+    end
+    if #made == 1 then
+      return made[1]
+    end
+  end
+  return nil
+end
+
 -- Which lane each item of a line goes on. The heaviest items are placed first, each on the lane with less demand so
 -- far; an item one lane cannot carry goes on both. Warns where a lane still cannot carry what is wanted.
 local function plan_lanes(line, report)
@@ -345,15 +388,35 @@ local function plan_lanes(line, report)
   local capacity = lane_capacity(line.starts[1])
   local load = { 0, 0 }
   local entries = {}
+  -- A lane an inserter already puts its items on is fixed: the supply puts nothing else there, and what the line needs of that item is made by the
+  -- machine. The items that are left go on the lanes that are free.
+  local free_lanes = {}
+  for lane = 1, 2 do
+    if not (line.fixed and line.fixed[lane]) then
+      free_lanes[#free_lanes + 1] = lane
+    end
+  end
+  local rest = {}
+  for _, item in ipairs(items) do
+    local fixed_here = line.fixed and (line.fixed[1] == item.item or line.fixed[2] == item.item)
+    if not fixed_here then
+      rest[#rest + 1] = item
+    end
+  end
+  items = rest
   -- At most one item on each side of a belt: items mixed on a lane would not reach the machines in the right ratio. A
   -- third item has no place on this belt; the heaviest two are kept and the others are told.
   for position, item in ipairs(items) do
-    if position > 2 then
-      report.skipped[#report.skipped + 1] = "the belt would need " .. item.item .. " as well, but a belt carries only "
-        .. "two items, one on each side: it needs another belt for it"
+    local lane = free_lanes[position]
+    if not lane then
+      local taken = line.fixed and (line.fixed[1] or line.fixed[2]) or nil
+      report.skipped[#report.skipped + 1] = taken
+        and ("the belt would need " .. item.item .. " as well, but a lane of it carries " .. taken .. " from an inserter: it needs another belt for it")
+        or ("the belt would need " .. item.item .. " as well, but a belt carries only "
+          .. "two items, one on each side: it needs another belt for it")
     else
-      local entry = { item = item.item, lanes = { position }, share = 1 }
-      load[position] = item.rate
+      local entry = { item = item.item, lanes = { lane }, share = 1 }
+      load[lane] = item.rate
       entries[#entries + 1] = entry
     end
   end
@@ -656,6 +719,12 @@ local function scan(player, ctx)
     local drops = line_of(inserter.drop_target)
     if drops then
       drops.producers = true
+      -- What an inserter puts on a lane of the belt is fixed there: no supply is to put another item on that lane (see plan_lanes).
+      local lane, item = drop_lane(inserter), item_dropped(inserter)
+      if lane and item then
+        drops.fixed = drops.fixed or {}
+        drops.fixed[lane] = drops.fixed[lane] or item
+      end
     end
   end
   stage("feeds")

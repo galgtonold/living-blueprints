@@ -49,6 +49,7 @@ SUITES = [
     "params_test",
     "flow_test",
     "fluid_test",
+    "wire_lane_test",
 ]
 
 

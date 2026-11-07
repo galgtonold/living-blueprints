@@ -594,7 +594,7 @@ for key, control in pairs({ library = "toggle-blueprint-library", inventory = "o
       local opened = player and player.opened
       -- (some windows of the game, the blueprint library for one, are no `opened` object but still have a type: E closes those too)
       local window_type = player and player.opened_gui_type
-      local free = (opened == nil and window_type == nil)
+      local free = (opened == nil and (window_type == nil or window_type == defines.gui_type.custom))
         or (opened ~= nil and opened.object_name == "LuaGuiElement" and (opened.name == "lb-banner" or opened.name == "lb-picker"))
       if player and free and lab.open_for(player) then
         storage.lb.pick_request = storage.lb.pick_request or {}

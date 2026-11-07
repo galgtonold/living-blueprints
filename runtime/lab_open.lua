@@ -149,7 +149,7 @@ local function stage_build(player, ctx)
     left, top = math.min(left, element_state.position.x), math.min(top, element_state.position.y)
     right, bottom = math.max(right, element_state.position.x), math.max(bottom, element_state.position.y)
     local prototype = prototypes.entity[element_state.name]
-    if prototype and (prototype.type == "mining-drill" or prototype.type == "offshore-pump") then
+    if lab.is_direct_part(prototype) then
       drills[#drills + 1] = { name = element_state.name, position = { x = element_state.position.x, y = element_state.position.y },
         direction = element_state.direction }
     end

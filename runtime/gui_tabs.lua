@@ -19,7 +19,7 @@ end
 -- A list inside a shallow frame under a toolbar strip, as the native lists of a window are built.
 local function list_frame(content, toolbar_builder)
   -- The list sits in a frame of the lighter shade the game's own lists have, not the near black of a deep frame.
-  local shallow = content.add({ type = "frame", style = "lb_plain_frame", direction = "vertical" })
+  local shallow = content.add({ type = "frame", style = "inside_shallow_frame", direction = "vertical" })
   shallow.style.horizontally_stretchable = true
   shallow.style.padding = 0
   if toolbar_builder then
