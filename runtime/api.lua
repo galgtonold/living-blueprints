@@ -580,6 +580,10 @@ function api.place_from_cursor(x, y, direction)
 end
 
 -- A blueprint pasted as in the real game: the pre-build event (which builds the drills at once), then the blueprint's ghosts with their build events.
+function api.finish_debug()
+  return json(storage.lb.finish_debug or {})
+end
+
 function api.slot_last()
   return json(storage.lb.slot_last or {})
 end
@@ -600,11 +604,12 @@ function api.paste_held(x, y)
     adopt.note({ player_index = 1, entity = entity, tick = game.tick })
   end
   local built = player.cursor_stack.build_blueprint({ surface = player.surface, force = player.force, position = { x = x, y = y },
-    direction = defines.direction.north, build_mode = defines.build_mode.forced, player_index = 1 })
+    direction = defines.direction.north, build_mode = defines.build_mode.normal, player_index = 1 })
   -- (a script's build raises another event than the player's: what the player's does for each ghost is done here)
   for _, ghost in ipairs(built or {}) do
     if ghost.valid then
       adopt.note({ player_index = 1, entity = ghost, tick = game.tick })
+      lab.note_paste_ghost(ghost, game.tick)
       lab.realise(1, ghost)
     end
   end

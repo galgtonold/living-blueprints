@@ -34,6 +34,7 @@ def main() -> int:
         links = game.call("lab_state")
         print(str(links)[:600])
         links = game.call("lab_pending_links") if False else None
+        print("finish debug", game.call("finish_debug"))
         ids = game.call("pending_link_ids")
         print("pending links", ids)
         for link in ids:

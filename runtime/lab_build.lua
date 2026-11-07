@@ -223,6 +223,21 @@ function lab.pre_build(event, remember_only)
     local centre = { x = (left + right) / 2, y = (top + bottom) / 2 }
     local turns = (event.direction or 0) / 4
     storage.lb.paste = { tick = event.tick, entries = {} }
+    -- A blueprint with other parts besides drills and pumps: the game puts those where it centres the blueprint, which is not exactly where the
+    -- middle of the parts' positions is, so the drills built there would stand in the way of the belts and poles. They are made once the game has
+    -- placed the others (see lab.finish_paste), at the place those have. (With nothing else in it, they are made here.)
+    local others = 0
+    for _, entity in pairs(entities) do
+      local prototype = prototypes.entity[entity.name]
+      if not (prototype and NEEDS_GROUND[prototype.type]) then
+        others = others + 1
+      end
+    end
+    local later = others > 0 and not remember_only
+    if later then
+      storage.lb.paste.later = { player_index = event.player_index, drills = {}, others = {}, ghosts = {}, direction = event.direction or 0,
+        flip_horizontal = event.flip_horizontal, flip_vertical = event.flip_vertical, centre = centre, position = event.position }
+    end
     for _, entity in pairs(entities) do
       local prototype = prototypes.entity[entity.name]
       local dx, dy = entity.position.x - centre.x, entity.position.y - centre.y
@@ -240,7 +255,15 @@ function lab.pre_build(event, remember_only)
         entries[#entries + 1] = { x = position.x, y = position.y, name = entity.name, blueprint = entity }
       end
       if prototype and NEEDS_GROUND[prototype.type] and not remember_only then
-        made[#made + 1] = direct_build(player, entity.name, position, ((entity.direction or 0) + (event.direction or 0)) % 16)
+        if later then
+          local drills = storage.lb.paste.later.drills
+          drills[#drills + 1] = { name = entity.name, x = entity.position.x, y = entity.position.y, direction = entity.direction or 0 }
+        else
+          made[#made + 1] = direct_build(player, entity.name, position, ((entity.direction or 0) + (event.direction or 0)) % 16)
+        end
+      elseif later then
+        local others_list = storage.lb.paste.later.others
+        others_list[#others_list + 1] = { name = entity.name, x = entity.position.x, y = entity.position.y }
       end
     end
   else
@@ -274,6 +297,68 @@ function lab.pre_build(event, remember_only)
     end
   end
   return made
+end
+
+-- A ghost the game placed for the blueprint pasted just now (see pre_build): where it stands tells where the game put the blueprint.
+function lab.note_paste_ghost(entity, tick)
+  local paste = storage.lb.paste
+  local later = paste and paste.later
+  if later and tick == paste.tick and entity and entity.valid and entity.type == "entity-ghost" then
+    later.ghosts[#later.ghosts + 1] = { name = entity.ghost_name, x = entity.position.x, y = entity.position.y }
+  end
+end
+
+-- The drills and pumps of a pasted blueprint, made after the game has placed the rest of it. Returns what was made.
+function lab.finish_paste(tick)
+  local paste = storage.lb.paste
+  local later = paste and paste.later
+  if not (later and tick > paste.tick) then
+    return {}, nil
+  end
+  paste.later = nil
+  local player = game.get_player(later.player_index)
+  local made = {}
+  if not (player and player.valid and state_root().open[later.player_index] and player.surface.name == lab.surface_name()) then
+    return made, later.player_index
+  end
+  local turns = (later.direction or 0) / 4
+  local function turned(x, y)
+    if later.flip_horizontal then x = -x end
+    if later.flip_vertical then y = -y end
+    for _ = 1, turns do
+      x, y = -y, x
+    end
+    return x, y
+  end
+  -- The way the game turned the blueprint: each ghost it placed says where a part of that name could have been, and the shift that most of them
+  -- agree on is the one. With no ghosts to go by, the middle of the parts is put at the click.
+  local votes, best, best_votes = {}, nil, 0
+  for index, ghost in ipairs(later.ghosts) do
+    if index > 20 then
+      break
+    end
+    for _, other in ipairs(later.others) do
+      if other.name == ghost.name then
+        local ox, oy = turned(other.x, other.y)
+        local shift = { x = ghost.x - ox, y = ghost.y - oy }
+        local key = string.format("%.2f:%.2f", shift.x, shift.y)
+        votes[key] = votes[key] or { shift = shift, count = 0 }
+        votes[key].count = votes[key].count + 1
+        if votes[key].count > best_votes then
+          best, best_votes = votes[key].shift, votes[key].count
+        end
+      end
+    end
+  end
+  if not best then
+    local cx, cy = turned(later.centre.x, later.centre.y)
+    best = { x = later.position.x - cx, y = later.position.y - cy }
+  end
+  for _, drill in ipairs(later.drills) do
+    local x, y = turned(drill.x, drill.y)
+    made[#made + 1] = direct_build(player, drill.name, { x = x + best.x, y = y + best.y }, (drill.direction + (later.direction or 0)) % 16)
+  end
+  return made, later.player_index
 end
 
 -- Applies what the pasted blueprint said about a part that was just built (see pre_build).

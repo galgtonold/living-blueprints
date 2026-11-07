@@ -893,6 +893,7 @@ script.on_event(defines.events.on_built_entity, function(event)
     if builder and not (pasted_tags and pasted_tags.lb_link) then
       lab.forget_removed_links(builder)
     end
+    lab.note_paste_ghost(event.entity, event.tick)
     if event.entity.type == "entity-ghost" or event.entity.type == "tile-ghost" then
       -- Made real at once; what the pasted blueprint said about the part is applied to the building.
       built = lab.realise(event.player_index, event.entity)
@@ -1016,6 +1017,16 @@ script.on_nth_tick(RESOLVE_INTERVAL, function()
         gui.params_placed(owner, instance)
       end
     end
+  end
+  -- (the drills of a pasted blueprint, once the game has placed the rest of it)
+  local pasted_drills, pasting_index = lab.finish_paste(game.tick)
+  if #pasted_drills > 0 then
+    local group = storage.lb.adopt and storage.lb.adopt[pasting_index]
+    storage.lb.finish_debug = { made = #pasted_drills, tick = game.tick, index = pasting_index, group_tick = group and group.tick, parts = group and #group.parts }
+  end
+  for _, entity in ipairs(pasted_drills) do
+    adopt.join(pasting_index, entity)
+    mark_changed(entity)
   end
   if perf.measure("30: adopt", adopt.resolve, game.tick) > 0 then
     map.refresh()

@@ -84,6 +84,17 @@ function adopt.note(event)
   group.parts[#group.parts + 1] = { entity = entity, name = name, position = { x = entity.position.x, y = entity.position.y } }
 end
 
+-- A part that belongs to the group being gathered although it was made a little later than the rest (the drills of a pasted blueprint, which are
+-- made once the game has placed the other parts). The group is still waiting for the next sweep.
+function adopt.join(player_index, entity)
+  local group = player_index and pending()[player_index]
+  if not (group and entity and entity.valid) then
+    return
+  end
+  local name = entity.type == "entity-ghost" and entity.ghost_name or entity.name
+  group.parts[#group.parts + 1] = { entity = entity, name = name, position = { x = entity.position.x, y = entity.position.y } }
+end
+
 local function box_of(parts)
   local left, top, right, bottom = math.huge, math.huge, -math.huge, -math.huge
   local kept = {}

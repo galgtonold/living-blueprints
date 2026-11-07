@@ -338,6 +338,8 @@ def main() -> int:
         t.check("a pasted blueprint's machine is built for real, not left as a ghost",
                 "assembling-machine-1" in placed and any(not e["ghost"] and e["name"] == "assembling-machine-1" and e["x"] > 50
                                                           for e in game.call("lab_entities", parent)), placed)
+        # (the drills of a blueprint are made after the game has placed its other parts, a few ticks later)
+        t.wait_until(lambda: any(e["name"] == "electric-mining-drill" and not e["ghost"] for e in game.call("lab_entities", parent)), 6)
         t.check("a mining drill from a blueprint is built without ore under it",
                 any(e["name"] == "electric-mining-drill" and not e["ghost"] for e in game.call("lab_entities", parent)),
                 game.call("lab_entities", parent))
@@ -347,6 +349,30 @@ def main() -> int:
         t.check("an offshore pump from the hand is built without water",
                 any(e["name"] == "offshore-pump" and not e["ghost"] for e in game.call("lab_entities", parent)),
                 game.call("lab_entities", parent))
+        # A blueprint of drills with belts and poles between them: the drills are put where the game centred the blueprint, so they do not stand in
+        # the way of the belts and poles (all of them are there, and all of them in the design made of it).
+        rcon.command('/c local p = game.players[1] p.clear_cursor() p.cursor_stack.set_stack{name="blueprint"} '
+                     'p.cursor_stack.set_blueprint_entities{'
+                     '{entity_number=1,name="electric-mining-drill",position={x=1.5,y=1.5}},'
+                     '{entity_number=2,name="electric-mining-drill",position={x=4.5,y=1.5}},'
+                     '{entity_number=3,name="electric-mining-drill",position={x=1.5,y=5.5}},'
+                     '{entity_number=4,name="electric-mining-drill",position={x=4.5,y=5.5}},'
+                     '{entity_number=5,name="transport-belt",position={x=0.5,y=3.5}},'
+                     '{entity_number=6,name="transport-belt",position={x=1.5,y=3.5}},'
+                     '{entity_number=7,name="transport-belt",position={x=2.5,y=3.5}},'
+                     '{entity_number=8,name="transport-belt",position={x=3.5,y=3.5}},'
+                     '{entity_number=9,name="medium-electric-pole",position={x=0.5,y=7.5}},'
+                     '{entity_number=10,name="medium-electric-pole",position={x=5.5,y=7.5}}}')
+        game.call("paste_held", bx, by + 25)
+        def around():
+            counts = {}
+            for e in game.call("lab_entities", parent):
+                counts[e["name"]] = counts.get(e["name"], 0) + 1
+            return counts
+        t.wait_until(lambda: around().get("electric-mining-drill", 0) >= 5, 8)
+        counts = around()
+        t.check("a pasted blueprint of drills, belts and poles is all there", counts.get("electric-mining-drill", 0) >= 5
+                and counts.get("medium-electric-pole", 0) >= 2 and counts.get("transport-belt", 0) >= 4, counts)
         game.call("gui_click", "lb-discard")
         game.call("gui_click", "lb-do-discard")
 

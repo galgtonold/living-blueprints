@@ -85,8 +85,8 @@ function lab.meta(player)
   return open and open.meta
 end
 
--- What stands in the editing area now, as the components list shows it: { name, count } for each kind of the design's own
--- parts (not the test parts, nor a linked child's), the most first. Follows what the player builds and removes.
+-- What stands in the editing area now, as the components list shows it: { name, count } for each kind of part, the design's own and those of
+-- the designs inside it (not the test parts), the most first. Follows what the player builds and removes.
 function lab.live_components(player)
   local open = state_root().open[player.index]
   local surface, area = lab.editing_area(player)
@@ -101,7 +101,7 @@ function lab.live_components(player)
   local counts, order = {}, {}
   for _, entity in pairs(surface.find_entities_filtered({ area = { area.left_top, area.right_bottom }, force = player.force })) do
     if entity.valid and entity.type ~= "character" and entity.type ~= "entity-ghost" and entity.type ~= "resource"
-        and not tests[entity.name] and not lab.is_child_part(open, entity) then
+        and not tests[entity.name] then
       if not counts[entity.name] then
         counts[entity.name] = 0
         order[#order + 1] = entity.name
