@@ -127,8 +127,29 @@ local function set_stale(open, stale)
   end
 end
 
+-- What a machine does of what it could, as a short text and its colour: "62%  waits for [item=iron-plate]", "0%  [item=gear] cannot leave". The
+-- reasons come from the solver (`limited_by`: the speed, an ingredient that does not arrive, a product that has nowhere to go).
+function lab.machine_efficiency_text(machine)
+  if not machine.recipe or (machine.max or 0) <= 0 then
+    return nil
+  end
+  local percent = math.floor((machine.crafts or 0) / machine.max * 100 + 0.5)
+  local kind, name = tostring(machine.limited_by or "speed"):match("^(%a+):(.+)$")
+  local icon = name and ((prototypes.fluid[name] and "[fluid=" or "[item=") .. name .. "]") or ""
+  local reason = ""
+  if percent < 100 and kind == "input" then
+    reason = "waits for " .. icon
+  elseif percent < 100 and kind == "output" then
+    reason = icon .. " cannot leave"
+  end
+  local color = percent >= 95 and { r = 0.55, g = 1, b = 0.55 } or percent >= 50 and { r = 1, g = 0.9, b = 0.4 } or { r = 1, g = 0.55, b = 0.45 }
+  return { "", percent .. "%  ", reason }, color
+end
+
 -- Draws the answer at the belt ends.
 local function show(player, open, surface, result)
+  -- (kept for the tests, which read the figures instead of the drawn text)
+  open.flow_report = { fluid_ends = result.fluid_ends or {}, machines = result.machines or {} }
   local labels = {}
   for _, tip in ipairs(result.ends) do
     local tile = result.tiles[tip.key]
@@ -144,9 +165,29 @@ local function show(player, open, surface, result)
       end
     end
   end
+  -- At the drains of fluids (an infinity pipe with no fluid chosen): what arrives, as at the end of a belt.
+  for _, drain in ipairs(result.fluid_ends or {}) do
+    local function amount(rate)
+      return rate > 0 and ("[fluid=" .. drain.fluid .. "] " .. number(rate) .. "/s") or ""
+    end
+    labels[#labels + 1] = { x = drain.x, y = drain.y - 1.0, arriving = amount(drain.flow), up_to = amount(drain.up_to) }
+  end
+  -- What each machine does of what it could, and what holds it back (shown when the player asks for it).
+  local machine_labels = {}
+  if storage.lb.efficiency_view and storage.lb.efficiency_view[player.index] then
+    for _, machine in ipairs(result.machines or {}) do
+      local text, color = lab.machine_efficiency_text(machine)
+      if text then
+        machine_labels[#machine_labels + 1] = { x = machine.x, y = machine.y - (machine.height or 3) / 2 - 0.4, text = text, color = color }
+      end
+    end
+  end
   local parts = {}
   for _, label in ipairs(labels) do
     parts[#parts + 1] = label.x .. "," .. label.y .. "," .. label.arriving .. "," .. label.up_to
+  end
+  for _, label in ipairs(machine_labels) do
+    parts[#parts + 1] = "m:" .. label.x .. "," .. label.y .. "," .. label.text[2] .. label.text[3]
   end
   local too_large = result.too_large
   if too_large then
@@ -177,6 +218,13 @@ local function show(player, open, surface, result)
       })
       open.flow_mark_colors[1] = DEAD_END
     end
+  end
+  for _, label in ipairs(machine_labels) do
+    open.flow_marks[#open.flow_marks + 1] = rendering.draw_text({
+      text = label.text, surface = surface, target = { x = label.x, y = label.y }, color = label.color, scale = 0.85, alignment = "center",
+      players = { player }, use_rich_text = true,
+    })
+    open.flow_mark_colors[#open.flow_marks] = label.color
   end
   for _, label in ipairs(labels) do
     local dead = label.arriving == ""
@@ -337,6 +385,14 @@ local function resume_job(player, job)
     end
   end
   return { job = job, work = work }
+end
+
+-- The figures are worked out again at once (what is drawn over them changed, not the design).
+function lab.flow_reset(player)
+  local open = open_of(player)
+  if open then
+    open.flow_count, open.flow_key, open.flow_last = nil, nil, 0
+  end
 end
 
 -- (for tests: as if the game had been saved and loaded, or joined late)

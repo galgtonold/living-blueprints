@@ -33,6 +33,12 @@ function gui.build_toolbar(player)
     style = "tool_button" })
   research_button.style.minimal_width = 72
   research_button.style.horizontal_align = "center"
+  -- What each machine does, and what holds it back, written over the machines.
+  local efficiency_on = storage.lb.efficiency_view and storage.lb.efficiency_view[player.index] or false
+  local efficiency_button = bar.add({ type = "button", name = "lb-efficiency", caption = { "lb.efficiency" }, tooltip = { "lb.efficiency-tip" },
+    style = "tool_button", toggled = efficiency_on })
+  efficiency_button.style.minimal_width = 72
+  efficiency_button.style.horizontal_align = "center"
   -- Everything loose out of the area: items on belts and in machines, fluids, things on the ground.
   local clear_button = bar.add({ type = "button", name = "lb-clear-items", caption = { "lb.clear-items" },
     tooltip = { "lb.clear-items-tip" }, style = "tool_button" })
