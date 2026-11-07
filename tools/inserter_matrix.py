@@ -12,7 +12,7 @@ from pathlib import Path
 import integration_test as t
 import player_test as pt
 
-KINDS = ["inserter", "long-handed-inserter", "fast-inserter", "bulk-inserter", "stack-inserter"]
+KINDS = ["inserter", "long-handed-inserter", "fast-inserter", "bulk-inserter", "stack-inserter", "burner-inserter"]
 HANDS = list(range(1, 13))
 PITCH = 12
 COLUMNS = {"direct": 30, "to_belt": 56, "from_belt": 82}
@@ -42,6 +42,8 @@ def main() -> int:
             code = f"local e=s.create_entity{{name='{name}', position={{x={ox + x},y={oy + y}}}, force=f, direction={direction}}} "
             if item:
                 code += f"e.set_infinity_container_filter(1, {{name='{item}', count=100, mode='at-least'}}) "
+            if name == 'burner-inserter':
+                code += "e.burner.inventory.insert{name='coal', count=50} "
             if hand:
                 code += f"e.inserter_stack_size_override={hand} "
             lua(code)
@@ -95,23 +97,28 @@ def main() -> int:
             power(x + 8, y + 7)
             watch[(kind, "from_belt")] = [(x + 10.5, y + 2 - 2 * d)]
         time.sleep(4)
+        print('belt stack bonus', game.run("rcon.print(tostring(game.players[1].force.belt_stack_size_bonus)..' '..tostring(game.players[1].force.stack_inserter_capacity_bonus))"))
         game.run("game.speed = 10")
         for hand in HANDS:
             game.run(f"local f=game.players[1].force f.inserter_stack_size_bonus={hand - 1} f.bulk_inserter_capacity_bonus={hand - 1}")
-            time.sleep(1)
-            # (the chests at the ends fill up in time, and a full chest stops the inserter: emptied before every step)
-            lua("for _, e in pairs(s.find_entities_filtered{name='iron-chest', area={{%s,%s},{%s,%s}}}) do e.clear_items_inside() end"
-                % (ox + 20, oy + 5, ox + 110, oy + PITCH * len(kinds) + 30))
-            time.sleep(1)
-            start = {k: sum(count(*p) for p in v) for k, v in watch.items()}
-            tick0 = int(game.run("rcon.print(game.tick)").strip())
-            time.sleep(6)
-            tick1 = int(game.run("rcon.print(game.tick)").strip())
-            seconds = (tick1 - tick0) / 60
-            for (kind, scenario), points in watch.items():
-                rate = round((sum(count(*p) for p in points) - start[(kind, scenario)]) / seconds, 3)
-                results.setdefault(kind, {"direct": {}, "to_belt": {}, "from_belt": {}})[scenario][str(hand)] = rate
-            print("hand", hand, {k[0][:6] + k[1][:2]: round((sum(count(*p) for p in v) - start[k]) / seconds, 2) for k, v in watch.items()})
+            # Four windows per hand size, the chests at the ends emptied before each (a full chest stops an inserter, and the fast ones fill 32 slots in
+            # a minute); the rate is the mean of the four.
+            sums = {key: 0.0 for key in watch}
+            rounds = 4
+            for _ in range(rounds):
+                lua("for _, e in pairs(s.find_entities_filtered{name='iron-chest', area={{%s,%s},{%s,%s}}}) do e.clear_items_inside() end"
+                    % (ox + 20, oy + 5, ox + 110, oy + PITCH * len(kinds) + 30))
+                time.sleep(1)
+                start = {k: sum(count(*p) for p in v) for k, v in watch.items()}
+                tick0 = int(game.run("rcon.print(game.tick)").strip())
+                time.sleep(5)
+                tick1 = int(game.run("rcon.print(game.tick)").strip())
+                seconds = (tick1 - tick0) / 60
+                for key, points in watch.items():
+                    sums[key] += (sum(count(*p) for p in points) - start[key]) / seconds / rounds
+            for (kind, scenario), rate in sums.items():
+                results.setdefault(kind, {"direct": {}, "to_belt": {}, "from_belt": {}})[scenario][str(hand)] = round(rate, 3)
+            print("hand", hand, {k[0][:6] + k[1][:2]: round(v, 2) for k, v in sums.items()})
             result_path.write_text(json.dumps(results, indent=1))
         game.run("game.speed = 1")
     finally:
