@@ -47,6 +47,7 @@ end
 -- count of them is used.
 local SIGNATURE_TYPES = {
   "transport-belt", "underground-belt", "splitter", "loader", "loader-1x1", "linked-belt", "inserter", "assembling-machine", "furnace",
+  "infinity-pipe", "infinity-container",
 }
 local function signature(surface, area)
   local box = { { area.left_top.x, area.left_top.y }, { area.right_bottom.x, area.right_bottom.y } }
@@ -70,6 +71,15 @@ local function signature(surface, area)
     elseif type == "assembling-machine" or type == "furnace" then
       local recipe = entity.get_recipe and entity.get_recipe()
       text = text .. (recipe and recipe.name or "")
+    elseif type == "infinity-pipe" then
+      -- (the fluid of an infinity pipe, how full and how hot it is kept, or none: a drain)
+      local ok, filter = pcall(function() return entity.get_infinity_pipe_filter() end)
+      text = text .. (ok and filter and (filter.name .. tostring(filter.percentage) .. tostring(filter.temperature) .. tostring(filter.mode)) or "")
+    elseif type == "infinity-container" then
+      local ok, filters = pcall(function() return entity.infinity_container_filters end)
+      for _, filter in ipairs(ok and filters or {}) do
+        text = text .. filter.name .. tostring(filter.count) .. tostring(filter.mode)
+      end
     elseif type == "inserter" then
       text = text .. tostring(entity.inserter_filter_mode) .. tostring(entity.inserter_stack_size_override)
     end
@@ -151,9 +161,9 @@ function lab.machine_efficiency_text(machine)
   local diagnosis = machine.diagnosis
   if percent < 100 and diagnosis and diagnosis.kind == "stuck" then
     -- (the root of it: the item is put on a belt that ends where nothing takes it)
-    reason = icons(diagnosis.items) .. "\nhas no way out\n(belt ends)"
+    reason = icons(diagnosis.items) .. "\nhas no way out\n(" .. (diagnosis.fluid and "pipe" or "belt") .. " ends)"
   elseif percent < 100 and diagnosis and diagnosis.kind == "output_dead_end" then
-    reason = "belt clogged\nby " .. icons(diagnosis.root or diagnosis.items)
+    reason = (diagnosis.fluid and "pipe full of" or "belt clogged\nby") .. " " .. icons(diagnosis.root or diagnosis.items)
   elseif percent < 100 and diagnosis and diagnosis.kind == "no_taker" then
     reason = "nothing takes\n" .. icon
   elseif percent < 100 and diagnosis and diagnosis.kind == "supplier_blocked" then
@@ -277,9 +287,12 @@ local function set_progress(player, value)
 end
 
 -- The stretch of the bar each stage of the work has: the wait before it starts (0 to 0.1), the reading of the design (to 0.4), and the solving.
-local function show_reading(player, job, reader)
+local function show_reading(player, job, reader, open)
   if job.changed then
-    set_progress(player, 0.1 + 0.3 * reader.progress())
+    -- (by the steps the last reading took, when there is one: the phases of the reading are of very different lengths)
+    local expected = open and open.flow_last_reads
+    local done = expected and expected > 0 and math.min(0.98, job.reads / expected) or reader.progress()
+    set_progress(player, 0.1 + 0.3 * done)
   end
 end
 
@@ -463,6 +476,7 @@ function lab.flow_step()
         elseif finished then
           -- (a design changed while it was read has a graph that does not fit: it is left, and the next look starts a new job)
           local unchanged = surface.count_entities_filtered({ area = area_box(area) }) == job.count and signature(surface, area) == job.signature
+          open.flow_last_reads = job.reads
           stop_job(index, open)
           if unchanged then
             if reader.early then
@@ -473,7 +487,7 @@ function lab.flow_step()
             end
           end
         else
-          show_reading(player, job, reader)
+          show_reading(player, job, reader, open)
         end
         end
       end

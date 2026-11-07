@@ -992,7 +992,7 @@ function flow_graph.builder(surface, area, chosen)
             graph:tap(new_id("ftap"), { from = current, to = after, machine = id, only = { [fluid] = true } })
             current = after
           end
-          graph:sink(new_id("fend"), { from = current, drain = info.void or voids[segment_id] or false })
+          graph:sink(new_id("fend"), { from = current, drain = info.void or voids[segment_id] or false, fluid = true })
           if voids[segment_id] and void_pipes[segment_id] then
             fluid_ends[#fluid_ends + 1] = { edge = current, fluid = fluid, pipes = void_pipes[segment_id] }
           end
@@ -1615,7 +1615,7 @@ local function diagnose(built, solution)
   end
   -- Follows the lanes an item is put on by a machine to where they end: is there a dead end, does a machine take the item on the way, and what piles up.
   local function trace(id, item)
-    local seen, stack, takes, dead, piled = {}, {}, false, false, {}
+    local seen, stack, takes, dead, piled, fluid_end = {}, {}, false, false, {}, false
     for _, node in pairs(graph.nodes) do
       if node.kind == "drop" and node.spec.machine == id and (not node.spec.only or node.spec.only[item]) then
         stack[#stack + 1] = node.spec.to
@@ -1631,6 +1631,7 @@ local function diagnose(built, solution)
           end
           if node.kind == "sink" and node.spec.drain == false then
             dead = true
+            fluid_end = fluid_end or node.spec.fluid == true
             for other in pairs(solution.lanes[edge] and solution.lanes[edge].up_to or {}) do
               piled[other] = true
             end
@@ -1641,7 +1642,7 @@ local function diagnose(built, solution)
         end
       end
     end
-    return dead, takes, piled
+    return dead, takes, piled, fluid_end
   end
   local function sorted(set)
     local list = {}
@@ -1657,16 +1658,17 @@ local function diagnose(built, solution)
   for id, result in pairs(solution.machines) do
     local machine = graph.machines[id]
     if machine and under(id) then
-      local mine = {}
+      local mine, fluid_stuck = {}, false
       for item in pairs(machine.outputs) do
-        local dead, takes = trace(id, item)
+        local dead, takes, _, is_fluid = trace(id, item)
         if dead and not takes then
           mine[item] = true
+          fluid_stuck = fluid_stuck or is_fluid
           stuck_items[item] = true
         end
       end
       if next(mine) then
-        diagnosis[id] = { kind = "stuck", items = sorted(mine), item = sorted(mine)[1], root = sorted(mine) }
+        diagnosis[id] = { kind = "stuck", items = sorted(mine), item = sorted(mine)[1], root = sorted(mine), fluid = fluid_stuck }
       end
     end
   end
@@ -1674,7 +1676,7 @@ local function diagnose(built, solution)
     local machine = graph.machines[id]
     local kind, item = tostring(result.limited_by or ""):match("^(%a+):(.+)$")
     if machine and under(id) and not diagnosis[id] and kind == "output" then
-      local dead, _, piled = trace(id, item)
+      local dead, _, piled, is_fluid = trace(id, item)
       if dead then
         local culprits = {}
         for other in pairs(piled) do
@@ -1682,8 +1684,8 @@ local function diagnose(built, solution)
             culprits[other] = true
           end
         end
-        local all = next(culprits) and culprits or next(piled) and piled or stuck_items
-        diagnosis[id] = { kind = "output_dead_end", item = item, items = sorted(piled), root = sorted(all) }
+        local all = next(culprits) and culprits or next(piled) and piled or next(stuck_items) and stuck_items or { [item] = true }
+        diagnosis[id] = { kind = "output_dead_end", item = item, items = sorted(piled), root = sorted(all), fluid = is_fluid }
       end
     end
   end
