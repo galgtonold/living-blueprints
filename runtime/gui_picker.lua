@@ -17,37 +17,20 @@ function gui.build_toolbar(player)
   local bar = frame.add({ type = "flow", direction = "horizontal" })
   bar.style.vertical_align = "center"
   bar.style.horizontal_spacing = 8
-  -- Any item as a ghost in the hand: nothing to craft first. A ghost placed here is built at once.
-  local picker = bar.add({ type = "button", name = "lb-open-picker", caption = { "lb.items" }, tooltip = { "lb.items-pick" },
-    style = "tool_button" })
-  picker.style.minimal_width = 60
-  picker.style.horizontal_align = "center"
+  -- Icon buttons as big as the game's shortcut bar ones (E opens the item picker, so it has no button).
+  local function icon_button(name, sprite, tooltip, toggled)
+    local button = bar.add({ type = "sprite-button", name = name, sprite = sprite, tooltip = tooltip, style = "shortcut_bar_button", toggled = toggled })
+    button.style.size = 36
+    return button
+  end
   shared.filler(bar)
-  -- Inputs and outputs where the design is open to the outside, found and placed for the player.
-  local wire_button = bar.add({ type = "button", name = "lb-wire", caption = { "lb.wire" }, tooltip = { "lb.wire-tip" },
-    style = "tool_button" })
-  wire_button.style.minimal_width = 72
-  wire_button.style.horizontal_align = "center"
-  -- The research the editing area has: hand sizes of inserters, mining productivity.
-  local research_button = bar.add({ type = "button", name = "lb-research-open", caption = { "lb.research" }, tooltip = { "lb.research-tip" },
-    style = "tool_button" })
-  research_button.style.minimal_width = 72
-  research_button.style.horizontal_align = "center"
-  -- What each machine does, and what holds it back, written over the machines.
+  icon_button("lb-wire", "item/transport-belt", { "lb.wire-tip" })
+  icon_button("lb-research-open", "item/lab", { "lb.research-tip" })
   local efficiency_on = storage.lb.efficiency_view and storage.lb.efficiency_view[player.index] or false
-  local efficiency_button = bar.add({ type = "button", name = "lb-efficiency", caption = { "lb.efficiency" }, tooltip = { "lb.efficiency-tip" },
-    style = "tool_button", toggled = efficiency_on })
-  efficiency_button.style.minimal_width = 72
-  efficiency_button.style.horizontal_align = "center"
-  -- The analysis window: what the machines make against what they could, and what holds them back.
-  local dashboard_button = bar.add({ type = "button", name = "lb-dashboard-open", caption = { "lb.dash-button" }, tooltip = { "lb.dash-tip" }, style = "tool_button" })
-  dashboard_button.style.minimal_width = 72
-  dashboard_button.style.horizontal_align = "center"
-  -- Everything loose out of the area: items on belts and in machines, fluids, things on the ground.
-  local clear_button = bar.add({ type = "button", name = "lb-clear-items", caption = { "lb.clear-items" },
-    tooltip = { "lb.clear-items-tip" }, style = "tool_button" })
-  clear_button.style.minimal_width = 56
-  clear_button.style.horizontal_align = "center"
+  icon_button("lb-efficiency", "utility/status_working", { "lb.efficiency-tip" }, efficiency_on)
+  icon_button("lb-dashboard-open", "item/radar", { "lb.dash-tip" })
+  icon_button("lb-clear-items", "utility/trash", { "lb.clear-items-tip" })
+  shared.filler(bar)
   -- (the flow figures' progress, thin: full while they are current, see lab_flow.lua)
   local progress = frame.add({ type = "progressbar", name = "lb-flow-bar", value = 1 })
   progress.style.horizontally_stretchable = true

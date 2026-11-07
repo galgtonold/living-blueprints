@@ -810,6 +810,10 @@ script.on_event(defines.events.on_gui_selection_state_changed, function(event)
 end)
 
 script.on_event(defines.events.on_gui_selected_tab_changed, function(event)
+  if event.element and event.element.valid and event.element.name == "lb-dash-tabs" then
+    storage.lb.dash_tab = storage.lb.dash_tab or {}
+    storage.lb.dash_tab[event.player_index] = event.element.selected_tab_index
+  end
   if event.element and event.element.valid and event.element.name == "lb-tabs" then
     storage.lb.tabs = storage.lb.tabs or {}
     storage.lb.tabs[event.player_index] = event.element.selected_tab_index

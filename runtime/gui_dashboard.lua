@@ -134,38 +134,82 @@ local function flows_text(flows)
   return table.concat(parts, "  ")
 end
 
-local function fill(player, frame)
-  local body = frame["lb-dashboard-body"]
-  if body then
-    body.destroy()
+-- What the design takes in and gives out, a second: of each item the machines use more than they make, and make more than they use (the rest is
+-- passed on inside the design). Each as { actual, max }.
+local function net_flows(result)
+  local into, out = {}, {}
+  local all = {}
+  for name in pairs(result.made) do all[name] = true end
+  for name in pairs(result.used) do all[name] = true end
+  for name in pairs(all) do
+    local made, used = result.made[name] or { actual = 0, max = 0 }, result.used[name] or { actual = 0, max = 0 }
+    if used.actual > made.actual + 1e-6 or used.max > made.max + 1e-6 then
+      into[name] = { actual = math.max(0, used.actual - made.actual), max = math.max(0, used.max - made.max) }
+    end
+    if made.actual > used.actual + 1e-6 or made.max > used.max + 1e-6 then
+      out[name] = { actual = math.max(0, made.actual - used.actual), max = math.max(0, made.max - used.max) }
+    end
   end
-  local open = storage.lb.lab and storage.lb.lab.open and storage.lb.lab.open[player.index]
-  local report = open and open.flow_report
-  body = frame.add({ type = "frame", name = "lb-dashboard-body", style = "inside_shallow_frame", direction = "vertical" })
-  local height = math.floor(player.display_resolution.height / (player.display_scale or 1) * 0.7)
-  local scroll = body.add({ type = "scroll-pane", name = "lb-dashboard-scroll", horizontal_scroll_policy = "never", direction = "vertical" })
-  scroll.style.maximal_height = height
-  scroll.style.minimal_width = WIDTH
-  scroll.style.padding = 12
-  local column = shared.column(scroll, 6)
-  if not report or #(report.machines or {}) == 0 then
-    column.add({ type = "label", caption = { "lb.dash-empty" } })
+  return into, out
+end
+
+local function flow_lines(parent, flows)
+  local names = names_sorted(flows)
+  if #names == 0 then
+    parent.add({ type = "label", caption = { "lb.dash-nothing" } }).style.font_color = { r = 0.7, g = 0.7, b = 0.7 }
     return
   end
-  local result = analyse(report)
-  local total = #result.machines
-  local summary = column.add({ type = "label", caption = { "lb.dash-summary", result.working, total } })
-  summary.style.single_line = false
-  summary.style.font = "default-bold"
-  if open.flow_stale then
+  for _, name in ipairs(names) do
+    local flow = flows[name]
+    local line = shared.row(parent, 6)
+    line.add({ type = "label", caption = item_icon(name) .. " " .. name })
+    local amount = line.add({ type = "label", caption = rate_text(flow.actual) .. " / " .. rate_text(flow.max) .. " /s" })
+    amount.style.font_color = { r = 0.85, g = 0.85, b = 0.85 }
+  end
+end
+
+-- The summary: how good the design is in a few numbers, what goes in and out, and the biggest problems.
+local function summary_tab(column, result, stale)
+  local machines = result.machines
+  local sum, full = 0, 0
+  for _, entry in ipairs(machines) do
+    sum = sum + entry.fraction
+    if entry.fraction >= 0.95 then
+      full = full + 1
+    end
+  end
+  local average = #machines > 0 and sum / #machines or 0
+  local percent = math.floor(average * 100 + 0.5)
+  local color = percent >= 90 and { r = 0.55, g = 1, b = 0.55 } or percent >= 60 and { r = 1, g = 0.9, b = 0.4 } or { r = 1, g = 0.55, b = 0.45 }
+  local top = shared.row(column, 14)
+  local big = top.add({ type = "label", caption = percent .. "%", style = "heading_2_label" })
+  big.style.font = "heading-1"
+  big.style.font_color = color
+  local words = top.add({ type = "label", caption = { "lb.dash-score", full, #machines } })
+  words.style.single_line = false
+  words.style.maximal_width = 420
+  if stale then
     column.add({ type = "label", caption = { "lb.dash-stale" } }).style.font_color = { r = 0.8, g = 0.8, b = 0.5 }
   end
-  -- The biggest problems: machines held back by the same thing, the one that loses most first. "Lost" is how many machines' worth of work is missing.
+  local into, out = net_flows(result)
+  local columns = column.add({ type = "table", column_count = 2 })
+  columns.style.horizontal_spacing = 40
+  columns.style.vertical_spacing = 6
+  columns.add({ type = "label", caption = { "lb.dash-in" }, style = "caption_label" })
+  columns.add({ type = "label", caption = { "lb.dash-out" }, style = "caption_label" })
+  local left = shared.column(columns, 2)
+  flow_lines(left, into)
+  local right = shared.column(columns, 2)
+  flow_lines(right, out)
   heading(column, { "lb.dash-problems" })
   if #result.groups == 0 then
     column.add({ type = "label", caption = { "lb.dash-none" } })
   end
-  for _, group in ipairs(result.groups) do
+  -- The biggest problems: machines held back by the same thing, the one that loses most first. "-n" is how many machines' worth of work is missing.
+  for index, group in ipairs(result.groups) do
+    if index > 5 then
+      break
+    end
     local line = shared.row(column, 8)
     local lost = line.add({ type = "label", caption = string.format("-%.1f", group.lost), tooltip = { "lb.dash-lost-tip" } })
     lost.style.width = 44
@@ -183,8 +227,10 @@ local function fill(player, frame)
     text.style.single_line = false
     text.style.maximal_width = WIDTH - 90
   end
-  -- Every machine, the one losing most first: how much of its work it does, what it makes and takes a second (at the rate it works / at the most).
-  heading(column, { "lb.dash-machines" })
+end
+
+-- Every machine, the one losing most first: how much of its work it does, what it makes and takes a second (at the rate it works / at the most).
+local function machines_tab(column, result)
   local grid = column.add({ type = "table", column_count = 4, style = "table" })
   grid.style.horizontal_spacing = 10
   grid.style.vertical_spacing = 4
@@ -202,8 +248,10 @@ local function fill(player, frame)
     why.style.maximal_width = 170
     why.style.font_color = { r = 0.8, g = 0.8, b = 0.8 }
   end
-  -- What the design makes and uses of each item, in all: what it does and what it could do.
-  heading(column, { "lb.dash-items" })
+end
+
+-- What the design makes and uses of each item, in all: what it does and what it could do.
+local function items_tab(column, result)
   local items = column.add({ type = "table", column_count = 3, style = "table" })
   items.style.horizontal_spacing = 12
   local all = {}
@@ -220,6 +268,40 @@ local function fill(player, frame)
     items.add({ type = "label", caption = cell(result.made[name]) })
     items.add({ type = "label", caption = cell(result.used[name]) })
   end
+end
+
+local function fill(player, frame)
+  local body = frame["lb-dashboard-body"]
+  if body then
+    body.destroy()
+  end
+  local open = storage.lb.lab and storage.lb.lab.open and storage.lb.lab.open[player.index]
+  local report = open and open.flow_report
+  body = frame.add({ type = "frame", name = "lb-dashboard-body", style = "inside_shallow_frame", direction = "vertical" })
+  local height = math.floor(player.display_resolution.height / (player.display_scale or 1) * 0.7)
+  local function scroll_in(parent)
+    local scroll = parent.add({ type = "scroll-pane", horizontal_scroll_policy = "never", direction = "vertical" })
+    scroll.style.maximal_height = height
+    scroll.style.minimal_width = WIDTH
+    scroll.style.padding = 12
+    return shared.column(scroll, 6)
+  end
+  if not report or #(report.machines or {}) == 0 then
+    scroll_in(body).add({ type = "label", caption = { "lb.dash-empty" } })
+    return
+  end
+  local result = analyse(report)
+  local tabs = body.add({ type = "tabbed-pane", name = "lb-dash-tabs" })
+  local builders = { summary_tab, machines_tab, items_tab }
+  local captions = { { "lb.dash-tab-summary" }, { "lb.dash-tab-machines" }, { "lb.dash-tab-items" } }
+  for index, build in ipairs(builders) do
+    local tab = tabs.add({ type = "tab", caption = captions[index] })
+    local content = tabs.add({ type = "flow", direction = "vertical" })
+    tabs.add_tab(tab, content)
+    build(scroll_in(content), result, open.flow_stale)
+  end
+  local chosen = storage.lb.dash_tab and storage.lb.dash_tab[player.index] or 1
+  tabs.selected_tab_index = math.min(chosen, #builders)
 end
 
 function gui.open_dashboard(player)

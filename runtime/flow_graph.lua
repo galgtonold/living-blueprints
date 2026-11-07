@@ -1642,7 +1642,7 @@ local function diagnose(built, solution)
         end
       end
     end
-    return dead, takes, piled, fluid_end
+    return dead, takes, piled, fluid_end, seen
   end
   local function sorted(set)
     local list = {}
@@ -1655,14 +1655,19 @@ local function diagnose(built, solution)
   -- Pass 1, the root causes: an item that is put on a belt that ends in a dead end and that nothing takes (it can only pile up and fill the belt, however
   -- little the machine could do otherwise), and a machine whose output is limited by a belt that ends in a dead end.
   local stuck_items = {}
+  local clogged = {} -- edge -> the stuck items whose lanes run through it (the lane is full of what cannot leave)
   for id, result in pairs(solution.machines) do
     local machine = graph.machines[id]
     if machine and under(id) then
       local mine, fluid_stuck = {}, false
       for item in pairs(machine.outputs) do
-        local dead, takes, _, is_fluid = trace(id, item)
+        local dead, takes, _, is_fluid, region = trace(id, item)
         if dead and not takes then
           mine[item] = true
+          for edge in pairs(region) do
+            clogged[edge] = clogged[edge] or {}
+            clogged[edge][item] = true
+          end
           fluid_stuck = fluid_stuck or is_fluid
           stuck_items[item] = true
         end
@@ -1694,6 +1699,24 @@ local function diagnose(built, solution)
     for id, result in pairs(solution.machines) do
       local kind, item = tostring(result.limited_by or ""):match("^(%a+):(.+)$")
       if graph.machines[id] and under(id) and not diagnosis[id] and kind == "input" then
+        -- The lane the machine takes the item from runs through a region filled with what cannot leave: that is what holds it up (the item is
+        -- missing because the lane is full of something else, not because nothing makes it).
+        local clog_root
+        for _, node in pairs(graph.nodes) do
+          if node.kind == "tap" and node.spec.machine == id and node.spec.from and clogged[node.spec.from] then
+            local list = {}
+            for stuck in pairs(clogged[node.spec.from]) do
+              if stuck ~= item then
+                list[#list + 1] = stuck
+              end
+            end
+            if #list > 0 then
+              table.sort(list)
+              clog_root = list
+              break
+            end
+          end
+        end
         local makers, held, root = 0, 0, nil
         for maker in pairs(producers_of[item] or {}) do
           if maker ~= id then
@@ -1706,7 +1729,9 @@ local function diagnose(built, solution)
             end
           end
         end
-        if makers > 0 and held == makers then
+        if clog_root then
+          diagnosis[id] = { kind = "supplier_blocked", item = item, producers = held, root = clog_root }
+        elseif makers > 0 and held == makers then
           diagnosis[id] = { kind = "supplier_blocked", item = item, producers = held, root = root }
         end
       end

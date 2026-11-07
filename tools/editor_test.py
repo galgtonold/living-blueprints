@@ -461,6 +461,14 @@ def main() -> int:
         game.call("gui_click", "lb-repeat-apply", {"link": base["id"], "direction": "east"})
         t.check("repeating a sub-design lays the copies as one loop waiting to be saved",
                 game.call("lab_pending_now")["pending"] == 4, game.call("lab_pending_now"))
+        # Reopened (before saving), the dialog shows what the loop has: four, not the default of two.
+        def shown_count():
+            return game.run("local function find(e) if e.name == 'lb-repeat-count' then return e end for _, c in pairs(e.children) do "
+                            "local f = find(c) if f then return f end end end "
+                            "local f = find(game.players[1].gui.screen['lb-repeat']) rcon.print(f and f.text or 'none')").strip()
+        game.call("gui_click", "lb-loop-set", {"pending": game.call("pending_link_ids")[1], "direction": "east"})
+        t.check("the dialog of a loop still waiting to be saved shows its count", shown_count() == "4", shown_count())
+        game.call("gui_click", "lb-repeat-cancel")
         game.call("lab_commit_player")
         looped = sorted((link for link in game.call("links", parent)["links"] if link.get("loop")), key=lambda l: l["loop"]["index"])
         steps = {round(b["position"]["x"] - a["position"]["x"], 3) for a, b in zip(looped, looped[1:])}
@@ -469,6 +477,14 @@ def main() -> int:
         # The loop is changed later: ten copies in all, from the same first copy.
         game.call("lab_open_player", parent)
         first = looped[0]
+        game.call("gui_click", "lb-loop-set", {"link": first["id"], "direction": "east"})
+        t.check("the dialog of a saved loop shows its count of four, not two", shown_count() == "4", shown_count())
+        for other in looped[1:]:
+            game.call("gui_click", "lb-repeat-cancel")
+            game.call("gui_click", "lb-loop-set", {"link": other["id"], "direction": "east"})
+            t.check("and so does the dialog opened by another copy of it", shown_count() == "4", (other["loop"], shown_count()))
+            break
+        game.call("gui_click", "lb-repeat-cancel")
         game.call("gui_click", "lb-loop-set", {"link": first["id"], "direction": "east"})
         game.run("local function find(e) if e.name == 'lb-repeat-count' then return e end for _, c in pairs(e.children) do "
                  "local f = find(c) if f then return f end end end "

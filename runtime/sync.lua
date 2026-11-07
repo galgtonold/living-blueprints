@@ -476,6 +476,30 @@ function sync.instance(instance_id, definitions)
     end
   end
 
+  -- A conflict whose two sides agree is none: the design and the world have the same part (a ghost of it, or the built one), so whichever the player
+  -- chose would change nothing. It is dropped, and the part counts as in step with the design.
+  do
+    local function plain(state_value)
+      local copy = {}
+      for key, value in pairs(state_value) do
+        if key ~= "ghost" then
+          copy[key] = value
+        end
+      end
+      return canonical.of(copy)
+    end
+    local kept = {}
+    for _, item in ipairs(plan.conflicts) do
+      local element_id = item.element_id
+      local design, mine = element_id and master[element_id], element_id and locals[element_id]
+      if design and mine and plain(design) == plain(mine) then
+        new_base[element_id] = design
+      else
+        kept[#kept + 1] = item
+      end
+    end
+    plan.conflicts = kept
+  end
   -- Every conflict keeps its three sides, so they can be shown side by side: what was built from the design
   -- before, what the design says now, and what stands in the world.
   for _, item in ipairs(plan.conflicts) do

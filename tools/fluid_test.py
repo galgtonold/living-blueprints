@@ -82,11 +82,21 @@ def main() -> int:
         put("inserter", 45.5, 101.5, direction=south)  # puts circuits on the same belt (the mistake)
         chest(41.5, 103.5, "iron-plate")
         put("inserter", 42.5, 103.5, direction=west)
+        # A second circuit machine further along the same belt: it has iron and takes cables from the belt, but the belt is full of circuits that
+        # cannot leave. It is held up by those circuits, not "waiting for cables".
+        put("assembling-machine-2", 49.5, 103.5, recipe="electronic-circuit")
+        put("inserter", 48.5, 101.5, direction=north)
+        chest(53.5, 103.5, "iron-plate")
+        put("inserter", 52.5, 103.5, direction=east)
         t.wait_until(lambda: [m for m in report().get("machines", []) if m["recipe"] == "copper-cable" and m.get("diagnosis")], 30)
         cables = [m for m in report().get("machines", []) if m["recipe"] == "copper-cable"]
         circuits = [m for m in report().get("machines", []) if m["recipe"] == "electronic-circuit"]
         t.check("the circuit machine is named the root: its circuits have nowhere to go (the belt ends)",
                 circuits and (circuits[0].get("diagnosis") or {}).get("kind") == "stuck", circuits)
+        late = [m for m in report().get("machines", []) if m["recipe"] == "electronic-circuit" and m["x"] > 48]
+        ldiag = (late[0].get("diagnosis") if late else None) or {}
+        t.check("a circuit machine further along, that has iron and cables passing, is held up by the circuits on its belt",
+                ldiag.get("kind") in ("supplier_blocked", "stuck") and ldiag.get("root") and ldiag["root"][0] == "electronic-circuit", late)
         cdiag = (cables[0].get("diagnosis") if cables else None) or {}
         t.check("the cable machine is told its belt is clogged by the circuits, not by its own cables",
                 cdiag.get("kind") == "output_dead_end" and cdiag.get("root") == ["electronic-circuit"], cables)
