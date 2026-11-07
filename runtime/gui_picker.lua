@@ -272,12 +272,12 @@ function gui.open_picker(player)
   title_bar(frame, { "lb.picker-title" }, "lb-picker-search")
   -- As the game's own chooser: the groups in rows of five large buttons (more make a second row), the items under
   -- them in exactly ten columns.
-  -- One deep frame holds all of it, the group buttons and the items (the very dark backdrop is the frame's), as the whole chooser is inset.
-  local inner = frame.add({ type = "frame", style = "inside_deep_frame", direction = "vertical" })
+  -- The group buttons and, under them, the content frame of a tabbed pane (the game's filter frame) with the scroll pane of slots in it.
+  local inner = frame.add({ type = "flow", direction = "vertical" })
+  inner.style.vertical_spacing = 0
   local bar = inner.add({ type = "table", name = "lb-picker-groups", column_count = PICKER_GROUPS_PER_ROW, style = "lb_group_table" })
   bar.style.horizontally_stretchable = true
-  local pane = inner.add({ type = "frame", style = "lb_plain_frame", direction = "vertical" })
-  pane.style.padding = 8
+  local pane = inner.add({ type = "frame", style = "filter_frame", direction = "vertical" })
   local scroll = pane.add({ type = "scroll-pane", name = "lb-picker-body", horizontal_scroll_policy = "never", style = "deep_slots_scroll_pane" })
   -- A whole number of rows of slots, so the backdrop ends where a row does; a bar when there are more rows than that.
   local rows = math.max(8, math.floor((player.display_resolution.height / (player.display_scale or 1) * 0.5) / 40))

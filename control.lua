@@ -167,6 +167,7 @@ script.on_event(defines.events.on_gui_inventory_action, function(event)
     return
   end
   log("linked-blueprints: slot action " .. tostring(event.action) .. " button " .. tostring(event.button))
+  storage.lb.slot_last = { name = event.element.name, action = event.action, button = event.button, tick = event.tick }
   local actions = defines.inventory_actions
   local right = event.action == actions.cursor_split or event.action == actions.stack_split or event.action == actions.inventory_split
     or event.action == actions.open_item or event.action == actions.open_mod_item

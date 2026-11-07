@@ -321,6 +321,16 @@ function supply.drill_removed(entity)
       end
     end
   end
+  -- The ore under the drill goes with it too, whoever laid it (a drill made from a pasted blueprint found it there already), except what lies
+  -- under another drill.
+  -- (the editing area has no ore of its own, so what lies where the drill digs, under no other drill, was laid for drills)
+  if entity.prototype.mining_drill_radius and entity.surface.name == LAB_SURFACE then
+    for _, old in pairs(entity.surface.find_entities_filtered({ type = "resource", area = dig_area(entity) })) do
+      if old.valid and not under_other_drill(entity.surface, old.position, entity) then
+        old.destroy()
+      end
+    end
+  end
   supply.wake_drills(entity.surface, dig_area(entity))
 end
 

@@ -19,6 +19,8 @@ local function remove_child_parts(open, key)
   for unit, entry in pairs(open.child_units or {}) do
     if entry.key == key then
       if entry.entity.valid then
+        -- (a drill takes the ore that was laid for it with it)
+        shared.supply.drill_removed(entry.entity)
         entry.entity.destroy()
       end
       open.child_units[unit] = nil

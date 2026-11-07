@@ -579,6 +579,38 @@ function api.place_from_cursor(x, y, direction)
   return json({ built = built })
 end
 
+-- A blueprint pasted as in the real game: the pre-build event (which builds the drills at once), then the blueprint's ghosts with their build events.
+function api.slot_last()
+  return json(storage.lb.slot_last or {})
+end
+
+function api.pending_link_ids()
+  local ids = {}
+  for _, link in ipairs(lab.pending_links(game.players[1])) do
+    ids[#ids + 1] = link.id
+  end
+  return json(ids)
+end
+
+function api.paste_held(x, y)
+  local player = game.players[1]
+  local event = { player_index = 1, position = { x = x, y = y }, direction = 0, tick = game.tick }
+  adopt.begin(event)
+  for _, entity in ipairs(lab.pre_build(event)) do
+    adopt.note({ player_index = 1, entity = entity, tick = game.tick })
+  end
+  local built = player.cursor_stack.build_blueprint({ surface = player.surface, force = player.force, position = { x = x, y = y },
+    direction = defines.direction.north, build_mode = defines.build_mode.forced, player_index = 1 })
+  -- (a script's build raises another event than the player's: what the player's does for each ghost is done here)
+  for _, ghost in ipairs(built or {}) do
+    if ghost.valid then
+      adopt.note({ player_index = 1, entity = ghost, tick = game.tick })
+      lab.realise(1, ghost)
+    end
+  end
+  return json({ ghosts = built and #built or 0 })
+end
+
 -- UX tests: links, lab state, naming, creating from an area, and the selection tool.
 function api.links(definition_id)
   local definition = library.read(definition_id)
