@@ -45,9 +45,19 @@ function flow_graph.inserter_rate(inserter)
   local big = inserter.name == "bulk-inserter" or inserter.name == "stack-inserter"
   local bonus = (override and override > 0) and override
     or (1 + ((big and inserter.force.bulk_inserter_capacity_bonus or inserter.force.inserter_stack_size_bonus) or 0))
-  -- (measured: a hand of 2 gives 1.9 times the rate, a hand of 3 gives 2.6 times, a swing takes as long however much it holds)
+  -- (measured: a swing takes as long however much it holds. Between a chest or a machine and another the rate grows with the hand: a hand of 4 moves
+  -- 4 times as much, 3.46 a second for a basic inserter. Where a belt is one end of it, the hand fills or empties more slowly: a hand of 2 gives 1.9 times
+  -- the rate, a hand of 3 gives 2.6 times, a hand of 4 about 3.2 times.)
   local hand = math.max(1, bonus)
-  local factor = hand <= 1 and 1 or hand == 2 and 1.92 or 2.6 + 0.6 * (hand - 3)
+  local function belt_end(target)
+    return target and target.valid and (BELT_TYPES[target.type] ~= nil or target.name == SUPPLY)
+  end
+  local factor
+  if not (belt_end(inserter.pickup_target) or belt_end(inserter.drop_target)) then
+    factor = hand
+  else
+    factor = hand <= 1 and 1 or hand == 2 and 1.92 or 2.6 + 0.6 * (hand - 3)
+  end
   return swing_rate(inserter.name) * factor
 end
 
@@ -1476,6 +1486,11 @@ function flow_graph.reader(surface, area, options)
     end
   end
   local builder, guessed = flow_graph.builder(surface, area), false
+  -- How far the reading is, 0 to 1 (the phases of the builder; a second pass comes when recipes were guessed).
+  function reader.progress()
+    local part = builder.count > 0 and math.min(1, (builder.phase - 1) / builder.count) or 0
+    return guessed and (0.5 + 0.5 * part) or (0.5 * part)
+  end
   function reader.step(budget)
     reader.steps = reader.steps + 1
     if not builder.step(budget) then
@@ -1516,6 +1531,114 @@ function flow_graph.prepare(surface, area, options)
   return { built = reader.built }
 end
 
+-- Why a machine does less than it could, said by where the trouble is, not by what the steady state looks like (a machine that waits for an item whose
+-- makers cannot get rid of it is not short of that item: the lane it goes on is clogged). Returns machine id -> { kind, item, items, producers }.
+--   output_dead_end  the item has nowhere to go: the belt it is put on ends where nothing takes anything; `items` are what could pile up there
+--   no_taker         the item is put on a belt that nothing takes it from
+--   supplier_blocked the item the machine waits for is made by machines that are blocked themselves (`producers` of them), see their reasons
+local function diagnose(built, solution)
+  local graph = built.graph
+  local function inputs_of(node)
+    local spec = node.spec
+    if node.kind == "sink" or node.kind == "tap" or node.kind == "drop" or node.kind == "pass" or node.kind == "splitter" then
+      return { spec.from }
+    elseif node.kind == "merge" then
+      return { spec.main, spec.side }
+    elseif node.kind == "join" then
+      return { spec.a, spec.b }
+    end
+    return {}
+  end
+  local function outputs_of(node)
+    local spec = node.spec
+    if node.kind == "source" then
+      return { spec.out }
+    elseif node.kind == "splitter" then
+      return { spec.to[1], spec.to[2] }
+    elseif node.kind == "tap" or node.kind == "drop" or node.kind == "pass" or node.kind == "merge" or node.kind == "join" then
+      return { spec.to }
+    end
+    return {}
+  end
+  local readers, producers_of = {}, {}
+  for id, node in pairs(graph.nodes) do
+    for _, edge in ipairs(inputs_of(node)) do
+      readers[edge] = readers[edge] or {}
+      readers[edge][#readers[edge] + 1] = node
+    end
+    if node.kind == "drop" and node.spec.machine and graph.machines[node.spec.machine] then
+      for item in pairs(graph.machines[node.spec.machine].outputs) do
+        producers_of[item] = producers_of[item] or {}
+        producers_of[item][node.spec.machine] = true
+      end
+    end
+  end
+  local function blocked(machine_id, item)
+    local result = solution.machines[machine_id]
+    local machine = graph.machines[machine_id]
+    return result and machine and result.limited_by == "output:" .. item and result.crafts < machine.max * 0.95
+  end
+  local diagnosis = {}
+  for id, result in pairs(solution.machines) do
+    local machine = graph.machines[id]
+    if machine and result.crafts < machine.max * 0.95 then
+      local kind, item = tostring(result.limited_by or ""):match("^(%a+):(.+)$")
+      if kind == "output" then
+        -- Follow the lanes the item is put on to where they end.
+        local seen, stack, takes, dead, piled = {}, {}, false, false, {}
+        for _, node in pairs(graph.nodes) do
+          if node.kind == "drop" and node.spec.machine == id then
+            stack[#stack + 1] = node.spec.to
+          end
+        end
+        while #stack > 0 do
+          local edge = table.remove(stack)
+          if edge and not seen[edge] then
+            seen[edge] = true
+            for _, node in ipairs(readers[edge] or {}) do
+              if node.kind == "tap" and node.spec.machine ~= id and graph.machines[node.spec.machine]
+                  and graph.machines[node.spec.machine].inputs[item] then
+                takes = true
+              end
+              if node.kind == "sink" and node.spec.drain == false then
+                dead = true
+                for other in pairs(solution.lanes[edge] and solution.lanes[edge].up_to or {}) do
+                  piled[other] = true
+                end
+              end
+              for _, out in ipairs(outputs_of(node)) do
+                stack[#stack + 1] = out
+              end
+            end
+          end
+        end
+        if dead then
+          local items = {}
+          for other in pairs(piled) do
+            items[#items + 1] = other
+          end
+          table.sort(items)
+          diagnosis[id] = { kind = takes and "output_dead_end" or "no_taker", item = item, items = items }
+        end
+      elseif kind == "input" then
+        local blocked_makers, makers = 0, 0
+        for maker in pairs(producers_of[item] or {}) do
+          if maker ~= id then
+            makers = makers + 1
+            if blocked(maker, item) then
+              blocked_makers = blocked_makers + 1
+            end
+          end
+        end
+        if makers > 0 and blocked_makers == makers then
+          diagnosis[id] = { kind = "supplier_blocked", item = item, producers = blocked_makers }
+        end
+      end
+    end
+  end
+  return diagnosis
+end
+
 -- The answer in tiles and machines, from the graph and what the solver found.
 function flow_graph.finish(built, solution)
   local tiles = {}
@@ -1532,12 +1655,15 @@ function flow_graph.finish(built, solution)
     ends[#ends + 1] = { key = tile_key(segment.x, segment.y), x = segment.x, y = segment.y, direction = segment.direction }
   end
   local machines = {}
+  local ok_diagnosis, diagnosis = pcall(diagnose, built, solution)
+  diagnosis = ok_diagnosis and diagnosis or {}
   for _, machine in pairs(built.machines) do
     local result = solution.machines[machine.id]
     if machine.entity.valid then
     machines[#machines + 1] = { name = machine.entity.name, recipe = machine.recipe, x = machine.entity.position.x, y = machine.entity.position.y,
       crafts = result and math.floor(result.crafts * 1000 + 0.5) / 1000 or 0, max = result and math.floor(result.max * 1000 + 0.5) / 1000 or 0,
-      limited_by = result and result.limited_by or nil, height = machine.entity.prototype.tile_height or 1 }
+      limited_by = result and result.limited_by or nil, height = machine.entity.prototype.tile_height or 1,
+      diagnosis = diagnosis[machine.id] }
     end
   end
   -- The fluid that arrives at each drain (an infinity pipe with no fluid chosen), as the figure at the end of a belt: what really arrives and what could

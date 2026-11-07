@@ -61,7 +61,8 @@ local function signature(surface, area)
   local parts = {}
   for _, entity in ipairs(found) do
     local type = entity.type
-    local text = entity.direction
+    -- (the name too: an inserter swapped for a faster one, a belt for another speed, changes the figures)
+    local text = entity.name .. entity.direction
     if type == "splitter" then
       local ok, priority = pcall(function() return entity.splitter_output_priority .. entity.splitter_input_priority end)
       local filter = entity.splitter_filter
@@ -70,7 +71,7 @@ local function signature(surface, area)
       local recipe = entity.get_recipe and entity.get_recipe()
       text = text .. (recipe and recipe.name or "")
     elseif type == "inserter" then
-      text = text .. tostring(entity.inserter_filter_mode)
+      text = text .. tostring(entity.inserter_filter_mode) .. tostring(entity.inserter_stack_size_override)
     end
     parts[#parts + 1] = text
   end
@@ -140,7 +141,22 @@ function lab.machine_efficiency_text(machine)
   local kind, name = tostring(machine.limited_by or "speed"):match("^(%a+):(.+)$")
   local icon = name and ((prototypes.fluid[name] and "[fluid=" or "[item=") .. name .. "]") or ""
   local reason = ""
-  if percent < 100 and kind == "input" then
+  local function icons(list)
+    local text = {}
+    for _, name in ipairs(list or {}) do
+      text[#text + 1] = (prototypes.fluid[name] and "[fluid=" or "[item=") .. name .. "]"
+    end
+    return table.concat(text)
+  end
+  local diagnosis = machine.diagnosis
+  if percent < 100 and diagnosis and diagnosis.kind == "output_dead_end" then
+    -- (the belt the item is put on ends where nothing takes anything, and what piles up there fills it: the trouble is the belt)
+    reason = "belt clogged with " .. icons(diagnosis.items)
+  elseif percent < 100 and diagnosis and diagnosis.kind == "no_taker" then
+    reason = "nothing takes " .. icon .. " from its belt"
+  elseif percent < 100 and diagnosis and diagnosis.kind == "supplier_blocked" then
+    reason = "waits for " .. icon .. ", whose makers are blocked"
+  elseif percent < 100 and kind == "input" then
     reason = "waits for " .. icon
   elseif percent < 100 and kind == "output" then
     reason = icon .. " cannot leave"
@@ -258,11 +274,19 @@ local function set_progress(player, value)
   end
 end
 
+-- The stretch of the bar each stage of the work has: the wait before it starts (0 to 0.1), the reading of the design (to 0.4), and the solving.
+local function show_reading(player, job, reader)
+  if job.changed then
+    set_progress(player, 0.1 + 0.3 * reader.progress())
+  end
+end
+
 local function show_progress(player, job, units, expected)
   if not job.changed then
     return
   end
-  set_progress(player, expected and expected > 0 and math.min(0.97, units / expected) or math.min(0.97, job.yields / 600))
+  local done = expected and expected > 0 and math.min(1, units / expected) or (1 - 1 / (1 + job.yields / 100))
+  set_progress(player, 0.4 + 0.57 * done)
 end
 
 -- What is done with an answer (or a failure to find one).
@@ -318,7 +342,10 @@ function lab.refresh_flow(player)
     -- (at once: the figures drawn are out of date from now until the new ones are worked out)
     set_stale(open, true)
     if not open.flow_job then
-      set_progress(player, 0.03)
+      -- (waiting for the building to pause: the first tenth of the bar, by how long the wait is)
+      open.flow_changed_at = open.flow_changed_at or game.tick
+      local wait = math.max(30, count >= 400 and math.floor(count / 8) or 30)
+      set_progress(player, 0.02 + 0.08 * math.min(1, (game.tick - open.flow_changed_at) / wait))
     end
   end
   -- In a large design the figures are worked out once the building has paused (reading it takes tenths of a second): they follow a change after
@@ -356,6 +383,7 @@ function lab.refresh_flow(player)
   end
   -- The reading of the world and then the solving are done a slice a tick (lab.flow_step), from here on.
   open.flow_job = { slice = slice, yields = 0, reads = 0, count = count, signature = sign, changed = changed }
+  open.flow_changed_at = nil
   running[player.index] = { job = open.flow_job }
 end
 
@@ -442,8 +470,8 @@ function lab.flow_step()
               running[index] = { job = open.flow_job, built = reader.built }
             end
           end
-        elseif job.reads % 10 == 0 then
-          show_progress(player, { yields = job.reads, changed = job.changed, count = job.count }, job.reads, nil)
+        else
+          show_reading(player, job, reader)
         end
         end
       end
@@ -462,7 +490,7 @@ function lab.flow_step()
       end
       if not done_now then
         job.yields = job.yields + 1
-        if job.yields % 10 == 0 then
+        if job.yields % 5 == 0 then
           show_progress(player, job, entry.work:units(), open.flow_last_units)
         end
       else

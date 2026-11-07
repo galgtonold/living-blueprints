@@ -34,10 +34,23 @@ def main() -> int:
         time.sleep(10)
         print("refresh", game.call("flow_refresh_now"))
         show("after wiring")
-        game.run(f"game.players[1].force.inserter_stack_size_bonus = {bonus + 10}")
-        time.sleep(10)
-        print("RAW", report())
-        show("after raising the bonus by 10")
+        # the real thing: let the lab run for a while at a high game speed and count what the machines finished
+        game.run("game.speed = 10")
+        lua_read = ("local s=game.surfaces['linked-blueprints-lab'] local out={} for _,e in pairs(s.find_entities_filtered{type='assembling-machine'}) do "
+                    "out[#out+1]=e.get_recipe().name..':'..e.products_finished end rcon.print(table.concat(out,','))")
+        before = game.run(lua_read).strip()
+        tick0 = int(game.run("rcon.print(game.tick)").strip())
+        time.sleep(25)
+        after = game.run(lua_read).strip()
+        tick1 = int(game.run("rcon.print(game.tick)").strip())
+        seconds = (tick1 - tick0) / 60
+        b0 = dict()
+        for item in before.split(","):
+            pass
+        pairs0 = [x.split(":") for x in before.split(",")]
+        pairs1 = [x.split(":") for x in after.split(",")]
+        print("game seconds", round(seconds), "real crafts a second:", [(a[0], round((int(b[1]) - int(a[1])) / seconds, 3)) for a, b in zip(pairs0, pairs1)])
+        game.run("game.speed = 1")
     finally:
         rcon.close()
         t.stop_server()

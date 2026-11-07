@@ -26,9 +26,9 @@ def main() -> int:
         origin = game.call("lab_origin", "fluidlab")
         ox, oy = origin["x"], origin["y"]
 
-        def put(name, x, y, fluid=None, recipe=None):
+        def put(name, x, y, fluid=None, recipe=None, direction=0):
             lua = ("local s=game.surfaces['linked-blueprints-lab'] local f=game.players[1].force "
-                   f"local e=s.create_entity{{name='{name}', position={{x={ox + x},y={oy + y}}}, force=f}} ")
+                   f"local e=s.create_entity{{name='{name}', position={{x={ox + x},y={oy + y}}}, force=f, direction={direction}}} ")
             if fluid:
                 lua += f"e.set_infinity_pipe_filter({{name='{fluid}', percentage=1, mode='at-least'}}) "
             if recipe:
@@ -61,6 +61,40 @@ def main() -> int:
         game.call("gui_click", "lb-efficiency")
         game.wait_ticks(30)
         t.check("the efficiency view can be turned on", game.call("lab_state").get("open") == "fluidlab", game.call("lab_state"))
+        # A mistake in a design: the circuit machine puts its circuits on the belt its cables come on, a belt that ends in a dead end. The cable machine
+        # cannot get rid of its cables, and the circuit machine waits for them; the diagnosis says where the trouble is (the belt, clogged), not
+        # that one waits and the other cannot leave.
+        def chest(x, y, item):
+            game.run("local s=game.surfaces['linked-blueprints-lab'] local f=game.players[1].force "
+                     f"local e=s.create_entity{{name='infinity-chest', position={{x={ox + x},y={oy + y}}}, force=f}} "
+                     f"e.set_infinity_container_filter(1, {{name='{item}', count=100, mode='at-least'}})")
+
+        north, west, south = 0, 12, 8
+        east = 4
+        for x in range(30, 53):
+            put("transport-belt", x + 0.5, 100.5, direction=east)
+        put("assembling-machine-2", 35.5, 97.5, recipe="copper-cable")
+        put("inserter", 35.5, 99.5, direction=north)  # takes from the machine, drops on the belt
+        chest(32.5, 97.5, "copper-plate")
+        put("inserter", 33.5, 97.5, direction=west)  # takes from the chest, drops into the machine
+        put("assembling-machine-2", 44.5, 103.5, recipe="electronic-circuit")
+        put("inserter", 43.5, 101.5, direction=north)  # takes cables from the belt
+        put("inserter", 45.5, 101.5, direction=south)  # puts circuits on the same belt (the mistake)
+        chest(41.5, 103.5, "iron-plate")
+        put("inserter", 42.5, 103.5, direction=west)
+        t.wait_until(lambda: [m for m in report().get("machines", []) if m["recipe"] == "copper-cable" and m.get("diagnosis")], 30)
+        cables = [m for m in report().get("machines", []) if m["recipe"] == "copper-cable"]
+        circuits = [m for m in report().get("machines", []) if m["recipe"] == "electronic-circuit"]
+        t.check("the cable machine is told to have a belt that is clogged, not only that its cables cannot leave",
+                cables and (cables[0].get("diagnosis") or {}).get("kind") in ("output_dead_end", "no_taker"), cables)
+        t.check("and the circuit machine that waits for the cables is told that their makers are blocked",
+                circuits and (circuits[0].get("diagnosis") or {}).get("kind") == "supplier_blocked", circuits)
+        # An inserter swapped for another kind is a change the figures follow at once (they are dimmed, and worked out again), not after the regular check.
+        before = report().get("debug", {}).get("last", 0)
+        game.run("local s=game.surfaces['linked-blueprints-lab'] for _, e in pairs(s.find_entities_filtered{name='inserter', position={x=%s,y=%s}, radius=0.4}) do e.destroy() end "
+                 "s.create_entity{name='fast-inserter', position={x=%s,y=%s}, force=game.players[1].force, direction=0}" % (ox + 35.5, oy + 99.5, ox + 35.5, oy + 99.5))
+        t.wait_until(lambda: report().get("debug", {}).get("last", 0) > before, 6)
+        t.check("swapping an inserter for a faster one starts new figures at once", report().get("debug", {}).get("last", 0) > before, report().get("debug"))
     finally:
         rcon.close()
         t.stop_server()
