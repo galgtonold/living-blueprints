@@ -169,6 +169,11 @@ exercised there; use the default instance for that.)
 `python tools/exchange_test.py` (part of `run_all.py`) imports designs again: up to date, new, and the three decisions of a conflict, with a
 placement of the design that is replaced; `tests/test_fingerprint.lua` (in `python tests/run_core_tests.py`) checks the content comparison itself.
 
+`python tools/real_click_test.py` (not part of `run_all.py`) moves the mouse and clicks, with the operating system's input, on the Import button of the
+exchange window of the test client (found by its process id, so another Factorio window is never touched) and checks that the click went through the
+game's own click event to the import. Windows Sandbox cannot run Factorio on this machine ("Failed to enumerate adapter output": no graphics), so the
+sandbox route in this guide is not available here; the test client window (1024 x 768) is the real-input target.
+
 `python tools/mp_share_test.py` (not part of `run_all.py`: two windowed games) joins two players, with names of their own, to one server and
 drives both over rcon (the `mp_*` functions of the test interface take the player's index): private and shared designs, sharing with the designs
 inside, placements that are the force's, the edit lock, a player who leaves while editing, a player who comes back, importing from a book in
