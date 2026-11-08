@@ -3001,6 +3001,52 @@ function api.mp_lab_state(index)
   return json({ editing = true, definition = open.definition, count = count, participants = lab.participants(open.definition) })
 end
 
+-- The windows of the mod on a player's screen.
+function api.mp_screen(index)
+  local names = {}
+  for _, child in pairs(mp_player(index).gui.screen.children) do
+    names[#names + 1] = child.name
+  end
+  table.sort(names)
+  return json({ screen = names, top = storage.lb.top and storage.lb.top[index] or false })
+end
+
+-- Whether the player follows someone, and whether a question of the mod is on their screen.
+function api.mp_follow_state(index)
+  local state = storage.lb.following and storage.lb.following[index]
+  return json({ confirm = mp_player(index).gui.screen["lb-confirm"] ~= nil, leader = state and state.leader or false,
+    put = state and state.put or false, asked = state and state.asked or false })
+end
+
+-- The name the panel of a player shows for the design in their edit (the caption of the name label).
+function api.mp_meta_name(index)
+  local panel = mp_player(index).gui.screen["lb-banner"]
+  local found = ""
+  local labels = {}
+  local function look(element)
+    if element.type == "label" then
+      labels[#labels + 1] = tostring(element.caption) .. "|" .. tostring(element.style and element.style.name)
+    end
+    if element.type == "label" and element.style and element.style.name == "subheader_caption_label" then
+      found = element.caption
+    end
+    for _, child in pairs(element.children) do
+      look(child)
+    end
+  end
+  if panel then
+    look(panel)
+  end
+  return json({ name = found, banner = panel ~= nil, editing = lab.open_for(mp_player(index)), labels = labels })
+end
+
+function api.mp_set_meta_name(index, name)
+  local meta = lab.meta(mp_player(index))
+  meta.name = name
+  storage.lb.gui_actor = { index = index, tick = game.tick }
+  return json({ ok = true })
+end
+
 function api.mp_commit(index)
   local summary, err = lab.commit(mp_player(index))
   if not summary then

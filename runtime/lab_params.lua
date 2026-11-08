@@ -1083,6 +1083,26 @@ function lab.refresh_children(player)
   return drawn
 end
 
+-- A design was saved: in the edits of the designs that contain it, its parts are drawn again as they are now (saved links and those waiting to be
+-- saved alike). Edits of the design itself are not touched.
+function lab.refresh_containers(definition_id)
+  local definitions = shared.library.peek_all()
+  local done = {}
+  for index, open in pairs(state_root().open or {}) do
+    local player = game.get_player(index)
+    if not done[open] and open.definition ~= definition_id and player and player.valid then
+      done[open] = true
+      for _, fields in ipairs(lab.link_fields_all(player)) do
+        if fields.position and (fields.definition == definition_id or shared.sync.depends_on(definitions, fields.definition, definition_id)) then
+          lab.remove_child_parts(open, fields.key)
+          lab.draw_child_plan(player, fields.definition, { x = open.origin.x + fields.position.x, y = open.origin.y + fields.position.y },
+            fields.rotation or 0, fields.key, lab.link_overrides(player, fields.data))
+        end
+      end
+    end
+  end
+end
+
 -- Writes what the session holds about saved links into the design (called by the commit).
 function lab.apply_link_edits(open, definition)
   for link_id, edit in pairs(open.link_edits or {}) do

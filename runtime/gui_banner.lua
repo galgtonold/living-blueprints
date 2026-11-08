@@ -105,13 +105,11 @@ function gui.build_banner(player)
   filler.style.horizontally_stretchable = true
   filler.style.height = 24
   -- Others in the same edit (they see and build in the same area; saving ends it for all, leaving only for the one who leaves).
-  local others = gui.co_editor_names(player, definition_id)
+  local others = gui.co_editors(player, definition_id)
   if #others > 0 then
-    local together = banner.add({ type = "label", name = "lb-coeditors", caption = { "lb.coediting", table.concat(others, ", ") } })
-    together.style.font_color = shared.TONE.ok
-    together.style.single_line = false
-    together.style.maximal_width = 380
-    together.tooltip = { "lb.coediting-tip" }
+    local together = banner.add({ type = "flow", name = "lb-coeditors", direction = "horizontal" })
+    together.style.vertical_align = "center"
+    gui.fill_coeditors(together, player, others)
   end
 
   -- The window's content is a recessed frame, as in the blueprint dialog: a dark strip with the name on top,
@@ -137,6 +135,9 @@ function gui.build_banner(player)
       local arrow = trail.add({ type = "label", caption = "›" })
       arrow.style.font_color = shared.TONE.muted
     end
+    -- Out of all of them at once.
+    local exit_all = crumbs.add({ type = "button", name = "lb-exit-all", style = "mini_button", caption = "✕", tooltip = { "lb.exit-all-tip" } })
+    exit_all.style.left_margin = 6
   end
   local strip = inset.add({ type = "frame", style = "subheader_frame" })
   strip.style.horizontally_stretchable = true
@@ -362,8 +363,7 @@ function gui.build_banner(player)
   storage.lb.rates_key[player.index] = nil
   gui.update_rates(player)
 
-  dialog_footer(banner, { name = "lb-discard", caption = { #others > 0 and "lb.leave-edit" or "lb.discard-edits" },
-    tooltip = #others > 0 and { "lb.leave-edit-tip" } or nil },
+  dialog_footer(banner, { name = "lb-discard", caption = { "lb.close-edit" }, tooltip = { "lb.close-edit-tip" } },
     { name = "lb-commit", caption = { "lb.save-changes" } }, true)
   -- Escape leaves the editing area as the Discard button does (asking first when there is something to lose).
   gui.refresh_name_validity(player)
@@ -371,16 +371,43 @@ function gui.build_banner(player)
   gui.build_toolbar(player)
 end
 
--- The names of the other players in the edit of a design.
-function gui.co_editor_names(player, definition_id)
-  local names = {}
+-- The panels of some players (by index) are built again: what they show changed under them.
+function gui.rebuild_banners(indices)
+  for _, index in ipairs(indices or {}) do
+    local other = game.get_player(index)
+    if other and other.valid and other.gui.screen[BANNER] then
+      gui.build_banner(other)
+    end
+  end
+end
+
+-- The other players in the edit of a design, { index, name }.
+function gui.co_editors(player, definition_id)
+  local list = {}
   for _, index in ipairs(lab.participants(definition_id)) do
     local other = index ~= player.index and game.get_player(index)
     if other and other.valid then
-      names[#names + 1] = other.name
+      list[#list + 1] = { index = index, name = other.name }
     end
   end
-  return names
+  return list
+end
+
+-- Their names, each a button that makes the player follow that one through the designs (and stops following when clicked again).
+function gui.fill_coeditors(flow, player, others)
+  flow.clear()
+  local lead = flow.add({ type = "label", caption = { "lb.coediting" } })
+  lead.style.font_color = shared.TONE.ok
+  lead.tooltip = { "lb.coediting-tip" }
+  local follows = storage.lb.following and storage.lb.following[player.index]
+  for _, other in ipairs(others) do
+    local on = follows ~= nil and follows.leader == other.index
+    local button = flow.add({ type = "button", name = "lb-follow-" .. other.index, caption = other.name, toggled = on, tags = { leader = other.index },
+      tooltip = on and { "lb.follow-stop-tip", other.name } or { "lb.follow-tip", other.name } })
+    button.style.minimal_width = 0
+    button.style.height = 24
+    button.style.horizontally_stretchable = false
+  end
 end
 
 -- The panels of the players in the edit of a design show who else is in it: called when someone joins or leaves. Only the line with the names
@@ -390,13 +417,23 @@ function gui.refresh_editors(definition_id)
     local other = game.get_player(index)
     local panel = other and other.valid and other.gui.screen[BANNER]
     if panel then
-      local names = gui.co_editor_names(other, definition_id)
-      local label = find_named(panel, "lb-coeditors")[1]
-      if (#names > 0) ~= (label ~= nil) then
+      local others = gui.co_editors(other, definition_id)
+      local flow = find_named(panel, "lb-coeditors")[1]
+      if (#others > 0) ~= (flow ~= nil) then
         gui.build_banner(other)
-      elseif label then
-        label.caption = { "lb.coediting", table.concat(names, ", ") }
+      elseif flow then
+        gui.fill_coeditors(flow, other, others)
       end
+    end
+  end
+end
+
+-- The panels of some players (by index) are built again: what they show changed under them.
+function gui.rebuild_banners(indices)
+  for _, index in ipairs(indices or {}) do
+    local other = game.get_player(index)
+    if other and other.valid and other.gui.screen[BANNER] then
+      gui.build_banner(other)
     end
   end
 end

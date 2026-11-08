@@ -32,7 +32,7 @@ local function resume_parent(player)
 end
 
 -- Saves the design being edited the way the Save button does. Returns true when it was saved.
-local function after_commit(player, summary, err, moving)
+local function after_commit(player, summary, err)
   if not summary then
     say(player, "msg-text", err)
     return false
@@ -57,10 +57,10 @@ local function after_commit(player, summary, err, moving)
   -- The main window is not opened by a save: it opens only from its own button. Open windows
   -- for every player are refreshed, since the saved design changes their counts.
   destroy(player, BANNER)
-  -- Players who were editing it together with this one are out of it too (what they had built is in the saved design).
-  if not moving then
-    gui.edit_ended_for(summary.also_closed, player.name)
-  end
+  -- The others who were editing it stay in it (their working copy is the saved design now); their panels show the saved state. Where it could
+  -- not be built again for them, they are out of the edit.
+  gui.rebuild_banners(summary.stayed)
+  gui.edit_ended_for(summary.dropped, player.name)
   gui.refresh_open()
   return true, summary
 end
@@ -78,9 +78,9 @@ function gui.edit_ended_for(indices, saver_name)
   end
 end
 
-local function commit_edit(player, force_overlaps, moving)
+local function commit_edit(player, force_overlaps)
   local summary, err = lab.commit(player, force_overlaps)
-  return after_commit(player, summary, err, moving)
+  return after_commit(player, summary, err)
 end
 
 -- A very large design is saved over a few seconds, with a bar (see lab.commit_step); the rest follows in gui.committed. Returns true when the design
@@ -102,64 +102,141 @@ end
 
 -- Edits a sub-design from inside its parent: the parent's edit ends (saved or discarded before this) and is
 -- picked up again when the sub-design's edit ends.
--- `others` are the players (by index) who were in the parent's edit with this one: the edit goes on for all of them in the sub-design, and when
--- it ends they all return to the parent.
-local function edit_child(player, parent_id, child_id, others)
-  local members = { player }
-  for _, index in ipairs(others or {}) do
-    local other = game.get_player(index)
-    if other and other.valid and other.connected and index ~= player.index then
-      members[#members + 1] = other
-    end
-  end
-  for _, member in ipairs(members) do
-    local stack = edit_stack(member)
-    stack[#stack + 1] = parent_id
-    destroy(member, BANNER)
-  end
+local function edit_child(player, parent_id, child_id)
+  local stack = edit_stack(player)
+  stack[#stack + 1] = parent_id
+  destroy(player, BANNER)
   if not open_for_editing(player, child_id) then
-    for _, member in ipairs(members) do
-      table.remove(edit_stack(member))
-      open_for_editing(member, parent_id)
-    end
-    return
-  end
-  -- (the others join the edit the first one opened)
-  for number = 2, #members do
-    if not open_for_editing(members[number], child_id) then
-      table.remove(edit_stack(members[number]))
-      open_for_editing(members[number], parent_id)
-    end
+    table.remove(stack)
+    open_for_editing(player, parent_id)
   end
 end
 
 -- Goes straight to a design that waits in the player's trail (the breadcrumb at the top of the panel): the edit here has been saved or thrown
--- away before this. Everything above it in the trail is dropped. `others` are the players who were in this edit with the player: they go too.
-local function go_to_crumb(player, depth, others)
+-- away before this. Everything above it in the trail is dropped.
+local function go_to_crumb(player, depth)
   local stack = edit_stack(player)
   local target = stack[depth]
   if not (target and library.read(target)) then
     return false
   end
-  local members = { player }
-  for _, index in ipairs(others or {}) do
-    local other = game.get_player(index)
-    if other and other.valid and other.connected and index ~= player.index then
-      members[#members + 1] = other
-    end
+  for number = #stack, depth, -1 do
+    table.remove(stack, number)
   end
-  for _, member in ipairs(members) do
-    local member_stack = edit_stack(member)
-    for number = #member_stack, depth, -1 do
-      table.remove(member_stack, number)
-    end
-    destroy(member, BANNER)
-  end
-  for _, member in ipairs(members) do
-    open_for_editing(member, target)
-  end
+  destroy(player, BANNER)
+  open_for_editing(player, target)
   return true
 end
+
+-- Leaves every design of the trail: nothing is opened again.
+local function leave_all(player)
+  if storage.lb.edit_stack then
+    storage.lb.edit_stack[player.index] = nil
+  end
+  destroy(player, BANNER)
+end
+
+-- ---------------------------------------------------------------------------------------------------------------------
+-- Following another player through the designs
+
+local function followers()
+  storage.lb.following = storage.lb.following or {}
+  return storage.lb.following
+end
+
+local function stop_following(index, message_key, ...)
+  followers()[index] = nil
+  local player = game.get_player(index)
+  if player and player.valid then
+    if message_key then
+      say(player, message_key, ...)
+    end
+    if player.gui.screen[BANNER] then
+      gui.build_banner(player)
+    end
+  end
+end
+
+local function start_following(player, leader_index)
+  local leader = game.get_player(leader_index)
+  if not (leader and leader.valid and leader.connected) or leader_index == player.index then
+    return
+  end
+  followers()[player.index] = { leader = leader_index, put = lab.open_for(player) or false }
+  say(player, "msg-follow-started", leader.name)
+  if player.gui.screen[BANNER] then
+    gui.build_banner(player)
+  end
+end
+
+-- The player goes where the leader is (their own edit has ended before this): the leader's trail becomes theirs.
+local function complete_follow(player, state, leader)
+  state.asked = nil
+  local target = lab.open_for(leader)
+  if not target then
+    -- The leader has closed the editor: so does the one who follows.
+    leave_all(player)
+    return stop_following(player.index, "msg-follow-left", leader.name)
+  end
+  storage.lb.edit_stack = storage.lb.edit_stack or {}
+  local trail = {}
+  for _, id in ipairs(storage.lb.edit_stack[leader.index] or {}) do
+    trail[#trail + 1] = id
+  end
+  storage.lb.edit_stack[player.index] = trail
+  destroy(player, BANNER)
+  if open_for_editing(player, target) then
+    state.put = target
+  else
+    stop_following(player.index)
+  end
+end
+
+local function follow_to(player, state, leader)
+  local mine = lab.open_for(player)
+  if mine then
+    if not lab.others_present(player) and lab.has_changes(player) then
+      -- Their own changes that nobody else keeps: asked, as for any way out of the edit.
+      if not state.asked then
+        state.asked = true
+        ask(player, { "lb.follow-question", leader.name }, "followsave", {}, "lb.save-and-follow", "lb.stay-here", "lb.follow-title",
+          { name = "lb-do-follow", caption = "lb.discard-and-follow", style = "red_confirm_button", tags = {} })
+      end
+      return
+    end
+    lab.discard(player)
+    gui.refresh_editors(mine)
+  end
+  complete_follow(player, state, leader)
+end
+
+-- Called often: whoever follows a player is where that player is.
+function gui.follow_step()
+  for index, state in pairs(followers()) do
+    local player = game.get_player(index)
+    local leader = game.get_player(state.leader)
+    if not (player and player.valid and player.connected) then
+      followers()[index] = nil
+    elseif not (leader and leader.valid and leader.connected) then
+      stop_following(index, "msg-follow-gone")
+    elseif state.asked then
+      -- (the question was put away without an answer: they stay where they are)
+      if not player.gui.screen[shared.CONFIRM] then
+        stop_following(index, "msg-follow-stopped")
+      end
+    elseif (lab.open_for(player) or false) ~= state.put then
+      -- (the player went somewhere by themselves)
+      stop_following(index, "msg-follow-stopped")
+    elseif (lab.open_for(leader) or false) ~= state.put then
+      follow_to(player, state, leader)
+    end
+  end
+end
+
+shared.start_following = start_following
+shared.stop_following = stop_following
+shared.complete_follow = complete_follow
+shared.followers = followers
 
 -- One side of a conflict as a short text: the part, its recipe, and where it stands.
 local function describe_side(state, missing_key)
@@ -303,6 +380,7 @@ shared.commit_edit_waiting = commit_edit_waiting
 shared.after_commit = after_commit
 shared.edit_child = edit_child
 shared.go_to_crumb = go_to_crumb
+shared.leave_all = leave_all
 shared.resolve_all = resolve_all
 shared.say_resolved = say_resolved
 shared.stop_tracking = stop_tracking

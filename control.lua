@@ -158,6 +158,7 @@ script.on_event(defines.events.on_player_joined_game, function(event)
 end)
 
 script.on_event(defines.events.on_gui_click, function(event)
+  storage.lb.gui_actor = { index = event.player_index, tick = game.tick }
   local player = game.get_player(event.player_index)
   if player and event.element and event.element.valid then
     map_actions.note_gui_click(event.player_index, event.tick)
@@ -432,6 +433,7 @@ script.on_event(defines.events.on_player_configured_blueprint, function(event)
 end)
 
 script.on_event(defines.events.on_gui_text_changed, function(event)
+  storage.lb.gui_actor = { index = event.player_index, tick = game.tick }
   local player = game.get_player(event.player_index)
   if player and event.element and event.element.valid and not infinity.changed(player, event.element)
       and not gui.params_text(player, event.element) then
@@ -440,6 +442,7 @@ script.on_event(defines.events.on_gui_text_changed, function(event)
 end)
 
 script.on_event(defines.events.on_gui_value_changed, function(event)
+  storage.lb.gui_actor = { index = event.player_index, tick = game.tick }
   local player = game.get_player(event.player_index)
   if player and event.element and event.element.valid then
     if event.element.name:sub(1, 12) == "lb-research-" then
@@ -451,6 +454,7 @@ script.on_event(defines.events.on_gui_value_changed, function(event)
 end)
 
 script.on_event(defines.events.on_gui_switch_state_changed, function(event)
+  storage.lb.gui_actor = { index = event.player_index, tick = game.tick }
   local player = game.get_player(event.player_index)
   if not (player and event.element and event.element.valid) then
     return
@@ -512,6 +516,7 @@ script.on_event(defines.events.on_marked_for_upgrade, function(event)
 end)
 
 script.on_event(defines.events.on_gui_elem_changed, function(event)
+  storage.lb.gui_actor = { index = event.player_index, tick = game.tick }
   local player = game.get_player(event.player_index)
   if player and event.element and event.element.valid and not infinity.changed(player, event.element) then
     local name = event.element.name
@@ -527,6 +532,7 @@ script.on_event(defines.events.on_gui_elem_changed, function(event)
 end)
 
 script.on_event(defines.events.on_gui_confirmed, function(event)
+  storage.lb.gui_actor = { index = event.player_index, tick = game.tick }
   local player = game.get_player(event.player_index)
   if player and event.element and event.element.valid then
     gui.confirmed(player, event.element)
@@ -598,14 +604,9 @@ script.on_event(defines.events.on_pre_player_left_game, function(event)
     return
   end
   lab.open_abort(event.player_index)
-  local left_with_save = lab.commit_abort(event.player_index)
+  local finished_save = lab.commit_abort(event.player_index)
   wire.abort(event.player_index)
   local leaving = game.get_player(event.player_index)
-  if left_with_save then
-    gui.edit_ended_for(left_with_save, leaving and leaving.name or "?")
-    map.refresh()
-    gui.refresh_open()
-  end
   -- (the designs that waited for the edit the player was in are not picked up when they come back)
   if storage.lb.edit_stack then
     storage.lb.edit_stack[event.player_index] = nil
@@ -614,6 +615,12 @@ script.on_event(defines.events.on_pre_player_left_game, function(event)
   lab.abandon(event.player_index)
   -- (the others in that edit no longer see the name)
   if edited then
+    if finished_save then
+      -- (the save of the player who left was finished: the others' working copy is the saved design)
+      map.refresh()
+      gui.refresh_open()
+      gui.rebuild_banners(lab.participants(edited))
+    end
     gui.refresh_editors(edited)
   end
 end)
@@ -849,6 +856,7 @@ script.on_event(defines.events.on_gui_location_changed, function(event)
 end)
 
 script.on_event(defines.events.on_gui_selection_state_changed, function(event)
+  storage.lb.gui_actor = { index = event.player_index, tick = game.tick }
   local player = game.get_player(event.player_index)
   if player and event.element and event.element.valid and event.element.name:sub(1, 10) == "lb-supply-" then
     gui.object_changed(player, event.element)
@@ -874,6 +882,7 @@ script.on_event(defines.events.on_gui_selected_tab_changed, function(event)
 end)
 
 script.on_event(defines.events.on_gui_checked_state_changed, function(event)
+  storage.lb.gui_actor = { index = event.player_index, tick = game.tick }
   local element = event.element
   if not (element and element.valid) then
     return
@@ -1241,6 +1250,30 @@ script.on_nth_tick(60, function()
           player.surface.request_to_generate_chunks(position, 7)
           player.force.chart(player.surface, { { position.x - 256, position.y - 256 }, { position.x + 256, position.y + 256 } })
         end)
+      end
+    end
+  end
+  -- Players who follow another go where that player is.
+  gui.follow_step()
+  -- Players in one edit share its name, description, icons and parameters: a change made by one is shown in the panels of the others.
+  local meta_seen = {}
+  for _, player in pairs(game.connected_players) do
+    local open = lab.open_for(player) and storage.lb.lab.open[player.index]
+    if open and open.meta and not meta_seen[open] then
+      meta_seen[open] = true
+      local key = helpers.table_to_json(open.meta)
+      if open.meta_key ~= key then
+        local first = open.meta_key == nil
+        open.meta_key = key
+        if not first then
+          local actor = storage.lb.gui_actor
+          local author = actor and game.tick - actor.tick <= 90 and actor.index or nil
+          for _, index in ipairs(lab.participants(open.definition)) do
+            if index ~= author then
+              gui.rebuild_banners({ index })
+            end
+          end
+        end
       end
     end
   end

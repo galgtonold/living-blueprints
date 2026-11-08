@@ -121,9 +121,14 @@ local function stage_prepare(player, ctx)
   timer.stop()
   log({ "", "linked-blueprints: opening, clearing: ", timer })
   timer.reset()
-  -- The player is on the editor force from here until the edit ends, so what they build belongs to it.
-  ctx.original_force = player.force.name
+  -- The player is on the editor force from here until the edit ends, so what they build belongs to it. (Building the session again for
+  -- players who are in it already, see lab.rebuild_session: they are on it, and their way back is kept.)
+  ctx.original_force = ctx.reopen and ctx.reopen.original_force or player.force.name
   local editor = editor_force()
+  if ctx.reopen then
+    timer.stop()
+    return true
+  end
   -- (The test stand-in, which is no real player, stays on its own force.)
   if player.index > 0 then
     research_everything(editor)
@@ -334,9 +339,10 @@ local function stage_session(player, ctx)
   if player.valid then
     cheat = player.cheat_mode
   end
-  if player.valid then
+  if player.valid and not ctx.reopen then
     player.cheat_mode = true
   end
+  local reopen = ctx.reopen
   local session = {
     -- What the metadata panel edits; it is applied to the design when the edit is saved.
     meta = { name = definition.name, description = definition.description or "", group = definition.group,
@@ -347,21 +353,26 @@ local function stage_session(player, ctx)
     removed = {},
     original_force = original_force,
     fill = fill,
-    cheat = cheat,
-    character = player.valid and player.character or nil,
+    cheat = reopen and reopen.cheat or cheat,
+    character = reopen and reopen.character or (player.valid and player.character or nil),
     definition = definition_id,
     origin = origin,
     -- The character's place, not the camera's: the camera may be looking elsewhere.
-    return_to = player.character and {
+    return_to = reopen and reopen.return_to or (player.character and {
       surface_index = player.character.surface.index,
       position = { x = player.character.position.x, y = player.character.position.y },
-    } or nil,
+    } or nil),
     edge = outline_edge,
     outline_key = outline_key,
     -- The whole outline must be on screen; the player's own zoom comes back when the edit ends.
-    zoom = player.zoom,
+    zoom = reopen and reopen.zoom or player.zoom,
+    -- (whose way back and view are the session's own fields; the others', in members)
+    host_index = player.index,
+    held = reopen and reopen.held or nil,
   }
   session.opened_tick = game.tick
+  -- (what the panels last showed of the metadata, to tell when another player changed it; see control.lua)
+  session.meta_key = helpers.table_to_json(session.meta)
   root.open[player.index] = session
   root.opening[player.index] = nil
   timer.stop()
@@ -379,7 +390,7 @@ local function stage_session(player, ctx)
   lab.remember_child_values(player)
   -- The player builds from the god controller: the character stays where it is, and the editing
   -- area has no visible character on it. Building is not limited by reach there.
-  if player.valid and player.controller_type ~= defines.controllers.god then
+  if player.valid and not ctx.reopen and player.controller_type ~= defines.controllers.god then
     -- The hand is emptied by the switch, so the held item is put back in it afterwards.
     local held = player.cursor_stack
     local held_string, held_count
@@ -405,6 +416,10 @@ local function stage_session(player, ctx)
   timer.stop()
   log({ "", "linked-blueprints: opening, bindings and markers: ", timer })
   timer.reset()
+  if ctx.reopen then
+    -- (a session built again: the players stand where they were, with the view they had)
+    return true
+  end
   -- Stand over the design's own contents, not the empty middle of the tiled area.
   player.teleport({ x = origin.x + centre.x, y = origin.y + centre.y }, lab_surface)
   -- Set after the teleport, which can reset the view. The camera frames the design with room to build
@@ -555,6 +570,60 @@ function lab.open(player, definition_id)
       return ok, reason
     end
   end
+end
+
+-- The edit of a design is built again from the design as it is stored, for the players who stay in it (one of them left after saving): their
+-- working copy is then the stored design, with nothing of the saved edit left over (links added in it, parts of designs inside, what was bound
+-- to parameters). They stand where they were. `old` is the session as it was; `indices` the players who stay. Returns whether it worked; if
+-- not, they are all out of the edit.
+function lab.rebuild_session(old, indices)
+  local root = state_root()
+  local records = {}
+  for _, index in ipairs(indices) do
+    records[index] = (old.members and old.members[index] and index ~= old.host_index) and old.members[index]
+      or { original_force = old.original_force, cheat = old.cheat, character = old.character, return_to = old.return_to, zoom = old.zoom,
+        held = old.held }
+    root.open[index] = nil
+  end
+  shared.release_drawings(old, indices[1])
+  local host = game.get_player(indices[1])
+  local ok, why = false, nil
+  if host and host.valid then
+    local ctx = { definition_id = old.definition, stage = 1, index = 1, started = game.tick, reopen = records[indices[1]] }
+    root.opening = root.opening or {}
+    root.opening[host.index] = ctx
+    while true do
+      local finished, opened, reason = lab.open_step(host, ctx, math.huge)
+      if finished then
+        ok, why = opened, reason
+        break
+      end
+    end
+    root.opening[host.index] = nil
+  end
+  local session = ok and root.open[indices[1]] or nil
+  if not session then
+    log("linked-blueprints: could not build the edit again after a save: " .. tostring(why and why[1] or why))
+    for _, index in ipairs(indices) do
+      local player = game.get_player(index)
+      root.open[index] = nil
+      if player and player.valid then
+        shared.return_player(player, { original_force = records[index].original_force, character = records[index].character,
+          return_to = records[index].return_to, zoom = records[index].zoom, cheat = records[index].cheat, held = records[index].held })
+      end
+    end
+    clear_area(surface(), slot_origin(old.definition))
+    return false
+  end
+  session.members = session.members or {}
+  for number = 2, #indices do
+    local index = indices[number]
+    session.members[index] = records[index]
+    root.open[index] = session
+    storage.lb.lab_buttons = storage.lb.lab_buttons or {}
+    storage.lb.lab_buttons[index] = storage.lb.lab_buttons[indices[1]]
+  end
+  return true
 end
 
 -- Drops an opening that is under way (the player left, or the game was asked to): what was built is cleared and the player is as before.

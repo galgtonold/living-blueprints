@@ -8,7 +8,8 @@ local entity_caption, say, destroy, find_named, plain, ask = shared.entity_capti
 local FOLDER_EDIT = shared.FOLDER_EDIT
 local EXCHANGE, REPEAT, ghost_in_hand, look_at, text_in = shared.EXCHANGE, shared.REPEAT, shared.ghost_in_hand, shared.look_at, shared.text_in
 local resume_parent, commit_edit, commit_edit_waiting, edit_child, resolve_all, say_resolved, stop_tracking = shared.resume_parent, shared.commit_edit, shared.commit_edit_waiting, shared.edit_child, shared.resolve_all, shared.say_resolved, shared.stop_tracking
-local go_to_crumb = shared.go_to_crumb
+local go_to_crumb, leave_all = shared.go_to_crumb, shared.leave_all
+local start_following, stop_following, complete_follow, followers = shared.start_following, shared.stop_following, shared.complete_follow, shared.followers
 local open_for_editing, next_design_name = shared.open_for_editing, shared.next_design_name
 local folders, FOLDER = require("runtime.folders"), shared.FOLDER
 
@@ -975,38 +976,36 @@ local function on_child_unlink(player, element, tags, name)
 end
 HANDLERS["lb-child-unlink"] = on_child_unlink
 
+-- Ends the player's own part in the edit they are in so that they can go elsewhere. With others in the design the working copy stays for them;
+-- alone, the player only gets here when nothing was changed (or after the changes were answered for).
+local function end_my_edit(player)
+  local id = lab.open_for(player)
+  lab.discard(player)
+  gui.refresh_editors(id)
+end
+
 local function on_child_edit(player, element, tags, name)
   local changed, why = lab.has_changes(player)
-  if changed then
+  if changed and not lab.others_present(player) then
     -- Say what differs, so an unexpected question can be traced.
     player.print({ "", { "lb.prefix" }, " ", { "lb.unsaved-because", why or "?" } })
-    -- Save and edit is the main choice; the changes can also be thrown away, or the edit carried on. (With others in the edit the changes are
-    -- theirs as well: they are not thrown away from here, and the edit goes on in the sub-design for all of them.)
+    -- Save and edit is the main choice; the changes can also be thrown away, or the edit carried on.
     ask(player, { "lb.edit-child-question" }, "editchildsave", { definition = tags.definition },
       "lb.save-and-open", "lb.keep-editing", "lb.edit-child-title",
-      not lab.others_present(player) and { name = "lb-do-editchild", caption = "lb.discard-and-open", style = "red_confirm_button", tags = { definition = tags.definition } } or nil)
+      { name = "lb-do-editchild", caption = "lb.discard-and-open", style = "red_confirm_button", tags = { definition = tags.definition } })
   else
+    -- (nothing was changed, or others are in the design and keep the working copy: this player only leaves it)
     local parent_id = lab.open_for(player)
-    -- Everyone in the edit goes to the sub-design with the player; nothing is lost by it, nothing was changed.
-    local others = {}
-    for _, index in ipairs(lab.participants(parent_id)) do
-      local other = index ~= player.index and game.get_player(index)
-      if other and other.valid then
-        others[#others + 1] = index
-        lab.discard(other)
-      end
-    end
-    lab.discard(player)
-    edit_child(player, parent_id, tags.definition, others)
+    end_my_edit(player)
+    edit_child(player, parent_id, tags.definition)
   end
 end
 HANDLERS["lb-child-edit"] = on_child_edit
 
 local function on_do_editchildsave(player, element, tags, name)
   local parent_id = lab.open_for(player)
-  local saved, summary = commit_edit(player, nil, true)
-  if saved then
-    edit_child(player, parent_id, tags.definition, summary and summary.also_closed)
+  if commit_edit(player) then
+    edit_child(player, parent_id, tags.definition)
   end
 end
 HANDLERS["lb-do-editchildsave"] = on_do_editchildsave
@@ -1027,26 +1026,13 @@ local function on_crumb(player, element, tags, name)
   if not design then
     return
   end
-  local together = {}
-  for _, index in ipairs(lab.participants(lab.open_for(player))) do
-    if index ~= player.index then
-      together[#together + 1] = index
-    end
-  end
-  if lab.has_changes(player) then
-    -- (with others in the edit the changes are theirs too: they are not thrown away from here)
+  if lab.has_changes(player) and not lab.others_present(player) then
     ask(player, { "lb.crumb-question", design.name }, "crumbsave", { depth = tags.depth },
       "lb.save-and-go", "lb.keep-editing", "lb.crumb-title",
-      #together == 0 and { name = "lb-do-crumb", caption = "lb.discard-and-go", style = "red_confirm_button", tags = { depth = tags.depth } } or nil)
+      { name = "lb-do-crumb", caption = "lb.discard-and-go", style = "red_confirm_button", tags = { depth = tags.depth } })
   else
-    for _, index in ipairs(together) do
-      local other = game.get_player(index)
-      if other and other.valid then
-        lab.discard(other)
-      end
-    end
-    lab.discard(player)
-    go_to_crumb(player, tags.depth, together)
+    end_my_edit(player)
+    go_to_crumb(player, tags.depth)
   end
 end
 for depth = 1, 12 do
@@ -1054,15 +1040,8 @@ for depth = 1, 12 do
 end
 
 local function on_do_crumbsave(player, element, tags, name)
-  local together = {}
-  for _, index in ipairs(lab.participants(lab.open_for(player))) do
-    if index ~= player.index then
-      together[#together + 1] = index
-    end
-  end
-  local saved, summary = commit_edit(player, nil, true)
-  if saved then
-    go_to_crumb(player, tags.depth, summary and summary.also_closed or together)
+  if commit_edit(player) then
+    go_to_crumb(player, tags.depth)
   end
 end
 HANDLERS["lb-do-crumbsave"] = on_do_crumbsave
@@ -1072,6 +1051,66 @@ local function on_do_crumb(player, element, tags, name)
   go_to_crumb(player, tags.depth)
 end
 HANDLERS["lb-do-crumb"] = on_do_crumb
+
+-- Out of every design of the trail at once.
+local function on_exit_all(player, element, tags, name)
+  if lab.has_changes(player) and not lab.others_present(player) then
+    ask(player, { "lb.exit-all-question" }, "exitallsave", {}, "lb.save-and-exit", "lb.keep-editing", "lb.exit-all-title",
+      { name = "lb-do-exitall", caption = "lb.discard-and-exit", style = "red_confirm_button", tags = {} })
+  else
+    end_my_edit(player)
+    leave_all(player)
+  end
+end
+HANDLERS["lb-exit-all"] = on_exit_all
+
+local function on_do_exitallsave(player, element, tags, name)
+  if commit_edit(player) then
+    leave_all(player)
+  end
+end
+HANDLERS["lb-do-exitallsave"] = on_do_exitallsave
+
+local function on_do_exitall(player, element, tags, name)
+  lab.discard(player)
+  leave_all(player)
+end
+HANDLERS["lb-do-exitall"] = on_do_exitall
+
+-- A name in the line of the players who are in the edit: follow that player, or stop following.
+local function on_follow(player, element, tags, name)
+  local state = followers()[player.index]
+  if state and state.leader == tags.leader then
+    stop_following(player.index, "msg-follow-stopped")
+  else
+    start_following(player, tags.leader)
+  end
+end
+for index = 1, 64 do
+  HANDLERS["lb-follow-" .. index] = on_follow
+end
+
+local function on_do_followsave(player, element, tags, name)
+  local state = followers()[player.index]
+  local leader = state and game.get_player(state.leader)
+  if leader and commit_edit(player) then
+    complete_follow(player, state, leader)
+  elseif state then
+    state.asked = nil
+  end
+end
+HANDLERS["lb-do-followsave"] = on_do_followsave
+
+local function on_do_follow(player, element, tags, name)
+  local state = followers()[player.index]
+  local leader = state and game.get_player(state.leader)
+  if not leader then
+    return
+  end
+  lab.discard(player)
+  complete_follow(player, state, leader)
+end
+HANDLERS["lb-do-follow"] = on_do_follow
 
 local function on_drop_link(player, element, tags, name)
   lab.remove_pending_link(player, tags.link)
@@ -1196,14 +1235,7 @@ local function on_discard(player, element, tags, name)
     end
     destroy(player, BANNER)
     gui.refresh_editors(id)
-    if err == "left" then
-      -- Leaving an edit the others go on in: the player is done with editing for now. (Going back to the design that waited for this one would
-      -- open it beside the edit the others are in, and their save of this design would be refused because that design is open.)
-      storage.lb.edit_stack = storage.lb.edit_stack or {}
-      storage.lb.edit_stack[player.index] = nil
-    else
-      resume_parent(player)
-    end
+    resume_parent(player)
   else
     local open_id = lab.open_for(player)
     local design = open_id and library.read(open_id)
@@ -1227,12 +1259,7 @@ local function on_do_discard(player, element, tags, name)
   end
   destroy(player, BANNER)
   gui.refresh_editors(id)
-  if err == "left" then
-    storage.lb.edit_stack = storage.lb.edit_stack or {}
-    storage.lb.edit_stack[player.index] = nil
-  else
-    resume_parent(player)
-  end
+  resume_parent(player)
 end
 HANDLERS["lb-do-discard"] = on_do_discard
 

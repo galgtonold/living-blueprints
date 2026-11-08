@@ -152,9 +152,12 @@ def main() -> int:
         game.call("mp_click", second, "lb-share", {"definition": b})
         t.check("a placed design cannot be made private", game.call("mp_sharing", b)["shared"] is True)
 
-        # --- editing together: a second player who opens the design joins the edit
+        # --- editing together: a second player who opens the design joins its working copy
         def who(index):
             return next(p for p in game.call("mp_players") if p["index"] == index)
+
+        def nobody_editing():
+            return all(p.get("editing") is None for p in game.call("mp_players"))
 
         parts_before = game.call("design_info", a)["parts"]
         opened = game.call("mp_open", first, a)
@@ -173,68 +176,105 @@ def main() -> int:
         game.call("mp_open", first, hidden)
         t.check("a private design is not joined by a player who cannot see it", game.call("mp_open", second, hidden).get("ok") is not True)
         game.call("mp_discard", first)
-        game.call("mp_open", first, a)
-
-        # --- leaving: the one who leaves goes, the others stay and keep what was built
         game.call("mp_discard", second)
-        t.check("the second player has left the edit", who(second).get("editing") is None, who(second))
-        t.check("... and is on their own force again", who(second)["force"] == "player", who(second))
-        still = game.call("mp_lab_state", first)
-        t.check("the first player is still editing", still["editing"] is True and still["participants"] == [first], still)
-        t.check("the design itself is not changed by that", game.call("design_info", a)["parts"] == parts_before)
-        game.call("mp_discard", first)
 
-        # --- discarding: only the last one out throws the edit away
+        # --- closing: the same for everyone; the working copy stays while anyone is in it, and the last one out throws it away
         game.call("mp_open", first, a)
         game.call("mp_open", second, a)
         game.call("mp_lab_build", second, "wooden-chest", 6.5, 6.5)
         built_count = game.call("mp_lab_state", first)["count"]
-        game.call("mp_discard", first)
-        left_one = game.call("mp_lab_state", second)
-        t.check("when one of two discards, the other still has the working design", left_one["editing"] is True and left_one["count"] == built_count, left_one)
-        game.call("mp_discard", second)
-        t.check("when the last one discards, nobody is editing", all(p.get("editing") is None for p in game.call("mp_players")), game.call("mp_players"))
-        t.check("... and the design is as it was", game.call("design_info", a)["parts"] == parts_before)
+        game.call("mp_click", second, "lb-discard", {})
+        t.check("the player who closes is out of the edit and on their own force", who(second).get("editing") is None and who(second)["force"] == "player", who(second))
+        still = game.call("mp_lab_state", first)
+        t.check("the other is still in it, with what was built", still["editing"] is True and still["participants"] == [first] and still["count"] == built_count, still)
+        t.check("the design itself is not changed by that", game.call("design_info", a)["parts"] == parts_before)
+        game.call("mp_click", first, "lb-discard", {})
+        game.call("mp_click", first, "lb-do-discard", {})
+        t.check("when the last one closes, nobody is editing and the design is as it was", nobody_editing() and game.call("design_info", a)["parts"] == parts_before)
         game.call("mp_open", first, a)
-        t.check("... the area is empty of what was built", game.call("mp_lab_state", first)["count"] == built_count - 1, game.call("mp_lab_state", first))
+        t.check("... and the next edit starts from the stored design", game.call("mp_lab_state", first)["count"] == built_count - 1, game.call("mp_lab_state", first))
         game.call("mp_discard", first)
 
-        # --- editing a sub-design from the parent: everyone in the edit goes along, and back to the parent when it is saved
-        c_parts = game.call("design_info", c)["parts"]
+        # --- moving freely: a sub-design is opened by one player only; the other stays where they are
         game.call("mp_open", first, a)
         game.call("mp_open", second, a)
         game.call("mp_click", first, "lb-child-edit", {"definition": c})
-        moved_first, moved_second = game.call("mp_lab_state", first), game.call("mp_lab_state", second)
-        t.check("opening a sub-design opens it for everyone in the edit", moved_first.get("definition") == c and moved_second.get("definition") == c
-                and moved_first.get("participants") == sorted([first, second]), (moved_first, moved_second))
-        game.call("mp_lab_build", second, "wooden-chest", 6.5, 6.5)
-        game.call("mp_click", first, "lb-do-commit", {})
-        t.check("saving the sub-design stores what the other player built", game.call("design_info", c)["parts"] == c_parts + 1, game.call("design_info", c))
-        back_first, back_second = game.call("mp_lab_state", first), game.call("mp_lab_state", second)
-        t.check("... and both are back in the parent together", back_first.get("definition") == a and back_second.get("definition") == a
-                and back_first.get("participants") == sorted([first, second]), (back_first, back_second))
-        game.call("mp_click", first, "lb-child-edit", {"definition": c})
-        game.call("mp_click", first, "lb-discard", {})
         apart_first, apart_second = game.call("mp_lab_state", first), game.call("mp_lab_state", second)
-        t.check("leaving the sub-design ends the edit for the leaver only, the other stays in it",
-                apart_first.get("editing") is False and apart_second.get("definition") == c, (apart_first, apart_second))
-        game.call("mp_click", second, "lb-do-commit", {})
-        t.check("... and the other can save it (the parent is not open beside it)", game.call("mp_lab_state", second).get("definition") == a,
-                game.call("mp_lab_state", second))
+        t.check("one player opens a sub-design, the other stays in the parent",
+                apart_first.get("definition") == c and apart_second.get("definition") == a and apart_second.get("participants") == [second], (apart_first, apart_second))
+        c_parts = game.call("design_info", c)["parts"]
+        game.call("mp_lab_build", first, "wooden-chest", 6.5, 6.5)
+        game.call("mp_click", first, "lb-do-commit", {})
+        t.check("saving the sub-design works while the other has the parent open", game.call("design_info", c)["parts"] == c_parts + 1, game.call("design_info", c))
+        back = game.call("mp_lab_state", first)
+        t.check("... and the saver is back in the parent, with the other", back.get("definition") == a and back.get("participants") == sorted([first, second]), back)
+        game.call("mp_click", first, "lb-child-edit", {"definition": c})
+        game.call("mp_click", first, "lb-crumb-1", {"depth": 1})
+        t.check("the trail goes straight to the design that waits", game.call("mp_lab_state", first).get("definition") == a, game.call("mp_lab_state", first))
+        game.call("mp_click", first, "lb-child-edit", {"definition": c})
+        game.call("mp_click", first, "lb-exit-all", {})
+        t.check("'close all' leaves every design", who(first).get("editing") is None, who(first))
         game.call("mp_discard", second)
-        t.check("nobody is editing after that", all(p.get("editing") is None for p in game.call("mp_players")), game.call("mp_players"))
+        t.check("nobody is editing after that", nobody_editing(), game.call("mp_players"))
         parts_before = game.call("design_info", a)["parts"]
 
-        # --- saving by one ends the edit for both, with what both built
+        # --- saving while another player stays: the saver goes up, the other keeps the working copy, which is the saved design now
         game.call("mp_open", first, a)
         game.call("mp_open", second, a)
         game.call("mp_lab_build", first, "wooden-chest", 6.5, 6.5)
         game.call("mp_lab_build", second, "wooden-chest", 8.5, 6.5)
-        saved = game.call("mp_commit", second)
-        t.check("one of them saves", saved.get("ok") is True, saved)
+        before_save = game.call("mp_lab_state", first)["count"]
+        game.call("mp_click", second, "lb-do-commit", {})
         t.check("the design has what both built", game.call("design_info", a)["parts"] == parts_before + 2, game.call("design_info", a))
-        t.check("nobody is editing after that", all(p.get("editing") is None for p in game.call("mp_players")), game.call("mp_players"))
-        t.check("... and both are back on their own force", all(p["force"] == "player" for p in game.call("mp_players")), game.call("mp_players"))
+        t.check("the saver is out of the edit", who(second).get("editing") is None and who(second)["force"] == "player", who(second))
+        kept = game.call("mp_lab_state", first)
+        t.check("the other is still editing, with the same parts there", kept["editing"] is True and kept["participants"] == [first] and kept["count"] == before_save, (kept, before_save))
+        game.call("mp_lab_build", first, "wooden-chest", 10.5, 6.5)
+        game.call("mp_click", first, "lb-do-commit", {})
+        t.check("the other can go on and save it again", game.call("design_info", a)["parts"] == parts_before + 3, game.call("design_info", a))
+        t.check("nobody is editing after that", nobody_editing(), game.call("mp_players"))
+        t.check("both are back on their own force", all(p["force"] == "player" for p in game.call("mp_players")), game.call("mp_players"))
+
+        # --- following: the second player goes wherever the first goes
+        game.call("mp_open", first, a)
+        game.call("mp_open", second, a)
+        game.call("mp_click", second, "lb-follow-" + str(first), {"leader": first})
+        game.call("mp_click", first, "lb-child-edit", {"definition": c})
+        game.wait_ticks(90)
+        followed = game.call("mp_lab_state", second)
+        t.check("a player who follows goes into the sub-design the other opened", followed.get("definition") == c and followed.get("participants") == sorted([first, second]), followed)
+        game.call("mp_click", first, "lb-discard", {})
+        game.wait_ticks(90)
+        up = game.call("mp_lab_state", second)
+        t.check("... and back up when the other goes up", up.get("definition") == a and up.get("participants") == sorted([first, second]), up)
+        game.call("mp_click", second, "lb-follow-" + str(first), {"leader": first})
+        game.call("mp_click", first, "lb-child-edit", {"definition": c})
+        game.wait_ticks(90)
+        t.check("clicking the name again stops following: the second player stays", game.call("mp_lab_state", second).get("definition") == a, game.call("mp_lab_state", second))
+        game.call("mp_click", first, "lb-discard", {})
+        game.call("mp_click", second, "lb-follow-" + str(first), {"leader": first})
+        game.call("mp_lab_build", second, "wooden-chest", 6.5, 6.5)
+        game.call("mp_click", first, "lb-child-edit", {"definition": c})
+        game.wait_ticks(90)
+        t.check("a follower with changes that nobody else keeps is asked first and stays until they answer",
+                game.call("mp_lab_state", second).get("definition") == a, game.call("mp_lab_state", second))
+        game.call("mp_click", second, "lb-do-follow", {})
+        t.check("answering 'discard and follow' takes them along", game.call("mp_lab_state", second).get("definition") == c, game.call("mp_lab_state", second))
+        game.call("mp_click", first, "lb-exit-all", {})
+        game.wait_ticks(90)
+        t.check("when the player followed closes the editor, so does the follower", nobody_editing(), game.call("mp_players"))
+
+        # --- a change of the name in one panel reaches the other
+        game.call("mp_click", first, "lb-open-def", {"definition": a})
+        game.call("mp_click", second, "lb-open-def", {"definition": a})
+        t.check("(both panels are shown once they are in the edit)", game.call("mp_meta_name", first)["banner"] and game.call("mp_meta_name", second)["banner"],
+                (game.call("mp_screen", first), game.call("mp_screen", second), game.call("mp_lab_state", first), game.call("mp_lab_state", second)))
+        game.call("mp_set_meta_name", first, "Alpha renamed")
+        game.wait_ticks(90)
+        t.check("the name changed by one player is shown in the other's panel", game.call("mp_meta_name", second).get("name") == "Alpha renamed", game.call("mp_meta_name", second))
+        game.call("mp_discard", second)
+        game.call("mp_click", first, "lb-discard", {})
+        game.call("mp_click", first, "lb-do-discard", {})
 
         # --- a player who leaves the game while editing together: the other goes on
         game.call("mp_open", first, a)

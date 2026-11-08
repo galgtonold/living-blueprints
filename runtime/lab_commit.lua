@@ -268,6 +268,10 @@ end
 -- Empties the editing area, a few thousand parts a step (what clear_area does at once).
 local function stage_clear(player, ctx, budget)
   local open = state_root().open[player.index]
+  -- Others in the edit keep the area: it is built again from the stored design when this player has left (see stage_close).
+  if shared.others_in(state_root(), player.index, open) then
+    return true
+  end
   local lab_surface = surface()
   if not ctx.doomed then
     ctx.doomed = {}
@@ -296,28 +300,15 @@ end
 local function stage_close(player, ctx)
   local root = state_root()
   local open = root.open[player.index]
-  -- Everyone in the edit goes out with the save: what they built is in the design that was just stored. (They are told by whoever shows the
-  -- result, see summary.also_closed.)
-  local ended = {}
+  -- Others in the edit stay in it: this player goes up (their way back), and the working copy of the others is built again from the design that was
+  -- just stored.
+  local stay = {}
   for index, other in pairs(root.open) do
     if index ~= player.index and other == open then
-      ended[#ended + 1] = index
+      stay[#stay + 1] = index
     end
   end
-  table.sort(ended)
-  for _, index in ipairs(ended) do
-    local other_player = game.get_player(index)
-    root.open[index] = nil
-    if root.committing then
-      root.committing[index] = nil
-    end
-    if storage.lb.lab_buttons then
-      storage.lb.lab_buttons[index] = nil
-    end
-    if other_player and other_player.valid then
-      return_player(other_player, open)
-    end
-  end
+  table.sort(stay)
   close_session(root, player.index)
   return_player(player, open)
   if storage.lb.fresh_designs then
@@ -326,7 +317,13 @@ local function stage_close(player, ctx)
   local summary = sync.definition_changed(ctx.definition.id)
   summary.ignored_child_entities = ctx.ignored_child_entities
   summary.released_bindings = ctx.released
-  summary.also_closed = #ended > 0 and ended or nil
+  if #stay > 0 then
+    local rebuilt = lab.rebuild_session(open, stay)
+    summary.stayed = rebuilt and stay or nil
+    summary.dropped = (not rebuilt) and stay or nil
+  end
+  -- The edits of designs that contain this one show its parts as they were: they are drawn again.
+  lab.refresh_containers(ctx.definition.id)
   return finish(ctx, summary)
 end
 
@@ -340,9 +337,6 @@ function lab.commit_begin(player, force_overlaps)
   local open = root.open[player.index]
   if not open then
     return nil, { "lb.reason-none-open" }
-  end
-  if lab.container_open(open.definition) then
-    return nil, { "lb.reason-container-open" }
   end
   root.committing = root.committing or {}
   if root.committing[player.index] then
@@ -477,7 +471,7 @@ function lab.commit_abort(player_index)
     if not ok then
       log("linked-blueprints: finishing a save of a player who left failed: " .. tostring(err))
     end
-    ended = ctx.result and ctx.result.summary and ctx.result.summary.also_closed
+    ended = ctx.result ~= nil
   end
   root.committing[player_index] = nil
   return ended

@@ -4,6 +4,25 @@ local read_test_part, clear_children = shared.read_test_part, shared.clear_child
 local state_root, EDITOR_FORCE, surface, clear_area = shared.state_root, shared.EDITOR_FORCE, shared.surface, shared.clear_area
 local size_at = shared.size_at
 
+-- Removes what an edit has drawn (its outline, the boxes of the designs inside, the flow figures).
+local function release_drawings(session, index)
+  clear_children(session, index)
+  for _, object in ipairs(session.edge or {}) do
+    if object.valid then
+      object.destroy()
+    end
+  end
+  for _, object in ipairs(session.flow_marks or {}) do
+    if object.valid then
+      object.destroy()
+    end
+  end
+  if session.fill and session.fill.valid then
+    session.fill.destroy()
+  end
+end
+shared.release_drawings = release_drawings
+
 -- Whether another player is in the same edit: everyone editing a design shares one session table (root.open[index] is the same table for each of
 -- them); what belongs to one player alone (where they came from, their force, hand and view) is in session.members[index] (the first editor's is
 -- in the session itself).
@@ -27,20 +46,7 @@ local function close_session(root, index)
     return false
   end
   if session then
-    clear_children(session, index)
-  end
-  for _, object in ipairs(session and session.edge or {}) do
-    if object.valid then
-      object.destroy()
-    end
-  end
-  for _, object in ipairs(session and session.flow_marks or {}) do
-    if object.valid then
-      object.destroy()
-    end
-  end
-  if session and session.fill and session.fill.valid then
-    session.fill.destroy()
+    shared.release_drawings(session, index)
   end
   root.open[index] = nil
   return true
