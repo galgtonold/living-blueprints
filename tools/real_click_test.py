@@ -20,6 +20,8 @@ import player_test as pt  # noqa: E402
 
 # Where the Import button is, as a fraction of the window's client area (measured on a picture of the test client window, 1024 x 768: 672, 513).
 IMPORT_BUTTON = (672 / 1024, 513 / 768)
+# The share button of the editing panel (the person icon between the tree and the copy buttons), on a picture of the same window.
+SHARE_BUTTON = (205 / 1024, 42 / 768)
 
 CLICK = r'''
 Add-Type @"
@@ -109,6 +111,22 @@ def main() -> int:
         print(result.stdout.strip(), result.stderr.strip()[:300])
         back = t.wait_until(lambda: game.call("design_info", gone)["exists"] is True, 10)
         t.check("a real Ctrl+Z brings the deleted design back through the game's undo queue", bool(back), game.call("design_info", gone))
+
+        # A real click on the share button of the editing panel (green when shared): the design becomes shared, then private again.
+        game.call("create_definition", "rc_share")
+        add(game, "rc_share", "s1", "inserter", 0.5, 0.5)
+        game.call("rename", "rc_share", "Real share design")
+        game.call("mp_enforce", True)
+        me = game.call("mp_players")[0]["index"]
+        game.call("mp_claim", me, "rc_share")
+        game.call("gui_click", "lb-open-def", {"definition": "rc_share"})
+        time.sleep(3)
+        t.check("the design is private before the click", game.call("mp_sharing", "rc_share")["shared"] is False)
+        for expected in (True, False):
+            subprocess.run(["powershell", "-NoProfile", "-Command", CLICK % {"pid": pid, "fx": SHARE_BUTTON[0], "fy": SHARE_BUTTON[1]}], capture_output=True, text=True)
+            done = t.wait_until(lambda: game.call("mp_sharing", "rc_share")["shared"] is expected, 10)
+            t.check(f"a real click on the share button makes it {'shared' if expected else 'private again'}", bool(done), game.call("mp_sharing", "rc_share"))
+        game.call("mp_enforce", False)
     finally:
         rcon.close()
         t.stop_server()

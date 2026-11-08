@@ -144,6 +144,15 @@ def main() -> int:
         queue = game.call("undo_queue_apply")
         t.check("taking the import back by Ctrl+Z is refused once the design was edited since", game.call("design_info", undo_me)["parts"] == 3, (queue, game.call("design_info", undo_me)))
 
+        # --- the owner can share and take back a design while editing it (the toggle is in the editing panel)
+        own = game.call("mp_create_design", me, "OpenOwn", 630, 600, 634, 602)["id"]
+        game.call("mp_open", me, own)
+        game.call("mp_click", me, "lb-share", {"definition": own})
+        t.check("the owner shares a design they have open", game.call("mp_sharing", own)["shared"] is True)
+        game.call("mp_click", me, "lb-share", {"definition": own})
+        t.check("... and takes it back while it is still open", game.call("mp_sharing", own)["shared"] is False, game.call("mp_sharing", own))
+        game.call("mp_discard", me)
+
         # --- a player who is removed leaves their designs to everyone
         game.call("mp_release_owner", other)
         t.check("the private designs of a removed player are shared", game.call("mp_sharing", theirs)["shared"] is True and "Theirs" in game.call("mp_visible", me))

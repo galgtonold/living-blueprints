@@ -431,8 +431,11 @@ local function on_share(player, element, tags, name)
     return say(player, "reason-not-owner", sharing.owner_name(id))
   end
   if sharing.is_shared(id) then
-    if lab.is_open(id) then
-      return say(player, "reason-someone-else")
+    -- (not while someone else has it open: they would go on editing a design they can no longer see)
+    for index, open in pairs(storage.lb.lab and storage.lb.lab.open or {}) do
+      if index ~= player.index and open.definition == id then
+        return say(player, "reason-someone-else")
+      end
     end
     local ok, reason = sharing.unshare(id, #instances.of_definition(id))
     if not ok then
