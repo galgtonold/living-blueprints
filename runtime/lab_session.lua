@@ -20,6 +20,14 @@ local function release_drawings(session, index)
   if session.fill and session.fill.valid then
     session.fill.destroy()
   end
+  for _, view in pairs(session.views or {}) do
+    for _, object in ipairs({ view.rect, view.label }) do
+      if object and object.valid then
+        object.destroy()
+      end
+    end
+  end
+  session.views = nil
 end
 shared.release_drawings = release_drawings
 

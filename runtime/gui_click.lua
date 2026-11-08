@@ -8,7 +8,7 @@ local entity_caption, say, destroy, find_named, plain, ask = shared.entity_capti
 local FOLDER_EDIT = shared.FOLDER_EDIT
 local EXCHANGE, REPEAT, ghost_in_hand, look_at, text_in = shared.EXCHANGE, shared.REPEAT, shared.ghost_in_hand, shared.look_at, shared.text_in
 local resume_parent, commit_edit, commit_edit_waiting, edit_child, resolve_all, say_resolved, stop_tracking = shared.resume_parent, shared.commit_edit, shared.commit_edit_waiting, shared.edit_child, shared.resolve_all, shared.say_resolved, shared.stop_tracking
-local go_to_crumb, leave_all = shared.go_to_crumb, shared.leave_all
+local go_to_crumb, leave_all, navigate_history, switch_to = shared.go_to_crumb, shared.leave_all, shared.navigate_history, shared.switch_to
 local start_following, stop_following, complete_follow, followers = shared.start_following, shared.stop_following, shared.complete_follow, shared.followers
 local open_for_editing, next_design_name = shared.open_for_editing, shared.next_design_name
 local folders, FOLDER = require("runtime.folders"), shared.FOLDER
@@ -781,6 +781,7 @@ local function on_repeat_apply(player, element, tags, name)
 end
 HANDLERS["lb-repeat-apply"] = on_repeat_apply
 
+local leave_and -- (defined below, with the other ways out of an edit)
 local function on_open_def(player, element, tags, name)
   -- (From the panel beside the game's blueprint window: that window is done with.)
   if player.opened_gui_type == defines.gui_type.item then
@@ -791,13 +792,21 @@ local function on_open_def(player, element, tags, name)
   local editing = lab.open_for(player)
   if editing then
     if editing ~= tags.definition then
-      HANDLERS["lb-child-edit"](player, element, tags, name)
+      -- A design inside this one is opened the way a sub-design is (this one waits in the trail); any other starts a line of editing of its own.
+      if sync.depends_on(library.read_all(), editing, tags.definition) then
+        leave_and(player, { kind = "child", definition = tags.definition })
+      else
+        leave_and(player, { kind = "switch", definition = tags.definition })
+      end
     end
     return
   end
-  -- A design opened by itself starts a new line of editing; no parent waits for it.
+  -- A design opened by itself starts a new line of editing (and a new history); no parent waits for it.
   storage.lb.edit_stack = storage.lb.edit_stack or {}
   storage.lb.edit_stack[player.index] = nil
+  if storage.lb.nav then
+    storage.lb.nav[player.index] = nil
+  end
   open_for_editing(player, tags.definition, true)
 end
 HANDLERS["lb-open-def"] = on_open_def
@@ -984,96 +993,94 @@ local function end_my_edit(player)
   gui.refresh_editors(id)
 end
 
-local function on_child_edit(player, element, tags, name)
+-- What follows leaving: opening a sub-design, going to a design of the trail, back or forward in the history, out of all of them, or to a design
+-- that is not inside this one.
+local function perform(player, plan)
+  if plan.kind == "child" then
+    edit_child(player, plan.parent, plan.definition)
+  elseif plan.kind == "crumb" then
+    go_to_crumb(player, plan.depth)
+  elseif plan.kind == "all" then
+    leave_all(player)
+  elseif plan.kind == "nav" then
+    navigate_history(player, plan.delta)
+  elseif plan.kind == "switch" then
+    switch_to(player, plan.definition)
+  end
+end
+
+-- Any way out of the edit the player is in towards somewhere else. Nothing changed: at once. Unsaved changes: asked first, with the design
+-- saved as the main choice. With others in the design the changes are in the working copy they keep, so the player may also go without
+-- saving and leave them there.
+leave_and = function(player, plan)
+  plan.parent = lab.open_for(player)
+  if not plan.parent then
+    return perform(player, plan)
+  end
   local changed, why = lab.has_changes(player)
-  if changed and not lab.others_present(player) then
-    -- Say what differs, so an unexpected question can be traced.
-    player.print({ "", { "lb.prefix" }, " ", { "lb.unsaved-because", why or "?" } })
-    -- Save and edit is the main choice; the changes can also be thrown away, or the edit carried on.
-    ask(player, { "lb.edit-child-question" }, "editchildsave", { definition = tags.definition },
-      "lb.save-and-open", "lb.keep-editing", "lb.edit-child-title",
-      { name = "lb-do-editchild", caption = "lb.discard-and-open", style = "red_confirm_button", tags = { definition = tags.definition } })
+  if changed then
+    local others = lab.others_present(player)
+    storage.lb.leaving = storage.lb.leaving or {}
+    storage.lb.leaving[player.index] = plan
+    log("linked-blueprints: leaving asked because of: " .. tostring(why))
+    ask(player, { others and "lb.leave-question-others" or "lb.leave-question", shared.change_summary(why) }, "leavesave", {},
+      "lb.save-and-go", "lb.keep-editing", "lb.leave-title",
+      { name = "lb-do-leave", caption = others and "lb.leave-keep-for-others" or "lb.discard-and-go",
+        style = others and "confirm_button" or "red_confirm_button", tags = {} })
   else
-    -- (nothing was changed, or others are in the design and keep the working copy: this player only leaves it)
-    local parent_id = lab.open_for(player)
     end_my_edit(player)
-    edit_child(player, parent_id, tags.definition)
+    perform(player, plan)
   end
 end
-HANDLERS["lb-child-edit"] = on_child_edit
 
-local function on_do_editchildsave(player, element, tags, name)
-  local parent_id = lab.open_for(player)
-  if commit_edit(player) then
-    edit_child(player, parent_id, tags.definition)
+local function on_do_leavesave(player, element, tags, name)
+  local plan = storage.lb.leaving and storage.lb.leaving[player.index]
+  if plan and commit_edit(player) then
+    storage.lb.leaving[player.index] = nil
+    perform(player, plan)
   end
 end
-HANDLERS["lb-do-editchildsave"] = on_do_editchildsave
+HANDLERS["lb-do-leavesave"] = on_do_leavesave
 
-local function on_do_editchild(player, element, tags, name)
-  local parent_id = lab.open_for(player)
-  lab.discard(player)
-  gui.refresh_editors(parent_id)
-  edit_child(player, parent_id, tags.definition)
-end
-HANDLERS["lb-do-editchild"] = on_do_editchild
-
--- A design in the trail at the top of the panel: go there at once. The edit here is saved or thrown away first, as for any way out of it.
-local function on_crumb(player, element, tags, name)
-  local stack = storage.lb.edit_stack and storage.lb.edit_stack[player.index] or {}
-  local target = stack[tags.depth]
-  local design = target and library.read(target)
-  if not design then
+local function on_do_leave(player, element, tags, name)
+  local plan = storage.lb.leaving and storage.lb.leaving[player.index]
+  if not plan then
     return
   end
-  if lab.has_changes(player) and not lab.others_present(player) then
-    ask(player, { "lb.crumb-question", design.name }, "crumbsave", { depth = tags.depth },
-      "lb.save-and-go", "lb.keep-editing", "lb.crumb-title",
-      { name = "lb-do-crumb", caption = "lb.discard-and-go", style = "red_confirm_button", tags = { depth = tags.depth } })
-  else
-    end_my_edit(player)
-    go_to_crumb(player, tags.depth)
+  storage.lb.leaving[player.index] = nil
+  end_my_edit(player)
+  perform(player, plan)
+end
+HANDLERS["lb-do-leave"] = on_do_leave
+
+HANDLERS["lb-child-edit"] = function(player, element, tags, name)
+  leave_and(player, { kind = "child", definition = tags.definition })
+end
+
+-- A design in the trail at the top of the panel: go there at once.
+local function on_crumb(player, element, tags, name)
+  local stack = storage.lb.edit_stack and storage.lb.edit_stack[player.index] or {}
+  if tags.depth and stack[tags.depth] and library.read(stack[tags.depth]) then
+    leave_and(player, { kind = "crumb", depth = tags.depth })
   end
 end
 PREFIX_HANDLERS[#PREFIX_HANDLERS + 1] = { "lb-crumb-", on_crumb }
 
-local function on_do_crumbsave(player, element, tags, name)
-  if commit_edit(player) then
-    go_to_crumb(player, tags.depth)
-  end
-end
-HANDLERS["lb-do-crumbsave"] = on_do_crumbsave
-
-local function on_do_crumb(player, element, tags, name)
-  lab.discard(player)
-  go_to_crumb(player, tags.depth)
-end
-HANDLERS["lb-do-crumb"] = on_do_crumb
-
 -- Out of every design of the trail at once.
-local function on_exit_all(player, element, tags, name)
-  if lab.has_changes(player) and not lab.others_present(player) then
-    ask(player, { "lb.exit-all-question" }, "exitallsave", {}, "lb.save-and-exit", "lb.keep-editing", "lb.exit-all-title",
-      { name = "lb-do-exitall", caption = "lb.discard-and-exit", style = "red_confirm_button", tags = {} })
-  else
-    end_my_edit(player)
-    leave_all(player)
+HANDLERS["lb-exit-all"] = function(player, element, tags, name)
+  leave_and(player, { kind = "all" })
+end
+
+-- Back and forward along the designs the player has been in (the buttons in the panel, and the mouse buttons of a browser).
+local function on_navigate(player, delta)
+  local nav = storage.lb.nav and storage.lb.nav[player.index]
+  local entry = nav and nav.list[nav.pos + delta]
+  if entry and library.read(entry.id) then
+    leave_and(player, { kind = "nav", delta = delta })
   end
 end
-HANDLERS["lb-exit-all"] = on_exit_all
-
-local function on_do_exitallsave(player, element, tags, name)
-  if commit_edit(player) then
-    leave_all(player)
-  end
-end
-HANDLERS["lb-do-exitallsave"] = on_do_exitallsave
-
-local function on_do_exitall(player, element, tags, name)
-  lab.discard(player)
-  leave_all(player)
-end
-HANDLERS["lb-do-exitall"] = on_do_exitall
+HANDLERS["lb-nav-back"] = function(player) on_navigate(player, -1) end
+HANDLERS["lb-nav-forward"] = function(player) on_navigate(player, 1) end
 
 -- A name in the line of the players who are in the edit: follow that player, or stop following.
 local function on_follow(player, element, tags, name)
@@ -1220,7 +1227,7 @@ end
 HANDLERS["lb-do-deleditor"] = on_do_deleditor
 
 local function on_discard(player, element, tags, name)
-  if lab.others_present(player) or not lab.has_changes(player) then
+  if not lab.has_changes(player) then
     -- Nothing was changed, so there is nothing to lose: the editing ends without asking. (The same when others are in it too: what this
     -- player built stays for them, so leaving loses nothing; only the last one out throws the edit away.)
     local id = lab.open_for(player)
@@ -1240,8 +1247,14 @@ local function on_discard(player, element, tags, name)
     log("linked-blueprints: discard asked because of: " .. tostring(why))
     -- The child-design sentence is only true when some were added in this edit.
     local key = #lab.pending_links(player) > 0 and "lb.discard-question" or "lb.discard-question-plain"
-    ask(player, { key, design and design.name or { "lb.this-design" } }, "discard", {},
-      "lb.discard-edits", "lb.keep-editing", "lb.discard-title")
+    if lab.others_present(player) then
+      -- (the changes stay in the working copy the others keep)
+      ask(player, { "lb.leave-question-others", shared.change_summary(why) }, "discard", {},
+        "lb.leave-keep-for-others", "lb.keep-editing", "lb.leave-title")
+    else
+      ask(player, { key, design and design.name or { "lb.this-design" } }, "discard", {},
+        "lb.discard-edits", "lb.keep-editing", "lb.discard-title")
+    end
   end
 end
 HANDLERS["lb-discard"] = on_discard

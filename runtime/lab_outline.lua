@@ -405,6 +405,82 @@ function lab.update_outlines()
   end
 end
 
+-- Where the other players of an edit are looking: a frame in the colour of each player with their name, seen by the others only (the editing
+-- area has no characters to see). Called often.
+function lab.update_views()
+  local seen = {}
+  local lab_surface = surface()
+  for _, session in pairs(state_root().open or {}) do
+    if not seen[session] and session.definition then
+      seen[session] = true
+      local indices = lab.participants(session.definition)
+      local views = session.views or {}
+      -- (a view whose player is gone, or that is alone)
+      for index, view in pairs(views) do
+        local keep = #indices >= 2
+        if keep then
+          keep = false
+          for _, present in ipairs(indices) do
+            keep = keep or present == index
+          end
+        end
+        if not keep then
+          for _, object in ipairs({ view.rect, view.label }) do
+            if object and object.valid then
+              object.destroy()
+            end
+          end
+          views[index] = nil
+        end
+      end
+      if #indices >= 2 then
+        for _, index in ipairs(indices) do
+          local player = index > 0 and game.get_player(index)
+          if player and player.valid and player.connected and player.surface.name == lab.surface_name() then
+            local others = {}
+            for _, other in ipairs(indices) do
+              if other ~= index then
+                others[#others + 1] = other
+              end
+            end
+            local key = table.concat(others, ",")
+            local view = views[index]
+            if view and view.key ~= key then
+              for _, object in ipairs({ view.rect, view.label }) do
+                if object and object.valid then
+                  object.destroy()
+                end
+              end
+              view = nil
+            end
+            local resolution = player.display_resolution
+            local scale = player.display_scale or 1
+            local half_width = resolution.width / (2 * 32 * player.zoom * scale)
+            local half_height = resolution.height / (2 * 32 * player.zoom * scale)
+            local at = player.position
+            local left_top = { x = at.x - half_width, y = at.y - half_height }
+            local right_bottom = { x = at.x + half_width, y = at.y + half_height }
+            local label_at = { x = left_top.x + 0.4, y = left_top.y + 0.2 }
+            if not (view and view.rect and view.rect.valid and view.label and view.label.valid) then
+              view = { key = key,
+                rect = rendering.draw_rectangle({ color = player.color, width = 3, filled = false, left_top = left_top, right_bottom = right_bottom,
+                  surface = lab_surface, players = others }),
+                label = rendering.draw_text({ text = player.name, color = player.color, scale = 1.4, target = label_at, surface = lab_surface,
+                  players = others, vertical_alignment = "top" }) }
+              views[index] = view
+            else
+              view.rect.left_top = left_top
+              view.rect.right_bottom = right_bottom
+              view.label.target = label_at
+            end
+          end
+        end
+      end
+      session.views = next(views) ~= nil and views or nil
+    end
+  end
+end
+
 shared.live_links = live_links
 shared.OUTLINE_ZOOM = OUTLINE_ZOOM
 shared.FRAME_PAD = FRAME_PAD

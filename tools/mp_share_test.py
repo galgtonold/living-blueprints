@@ -167,6 +167,8 @@ def main() -> int:
         state_first, state_second = game.call("mp_lab_state", first), game.call("mp_lab_state", second)
         t.check("both are in the same edit of the design", state_first["participants"] == sorted([first, second]) and state_second["definition"] == a, (state_first, state_second))
         t.check("both are on the editing force", who(second)["force"] == who(first)["force"] == "lb-editor", (who(first), who(second)))
+        game.wait_ticks(30)
+        t.check("each player has a frame of where the other is looking", game.call("mp_views", first)["views"] == 2, game.call("mp_views", first))
         built = game.call("mp_lab_build", second, "wooden-chest", 6.5, 6.5)
         t.check("the second player builds in the shared area", built.get("ok") is True, built)
         after = game.call("mp_lab_state", first)
@@ -184,6 +186,9 @@ def main() -> int:
         game.call("mp_lab_build", second, "wooden-chest", 6.5, 6.5)
         built_count = game.call("mp_lab_state", first)["count"]
         game.call("mp_click", second, "lb-discard", {})
+        t.check("closing with unsaved changes is asked about also when others are in the design", game.call("mp_follow_state", second)["confirm"] is True
+                and who(second).get("editing") == a, game.call("mp_follow_state", second))
+        game.call("mp_click", second, "lb-do-discard", {})
         t.check("the player who closes is out of the edit and on their own force", who(second).get("editing") is None and who(second)["force"] == "player", who(second))
         still = game.call("mp_lab_state", first)
         t.check("the other is still in it, with what was built", still["editing"] is True and still["participants"] == [first] and still["count"] == built_count, still)
@@ -198,7 +203,11 @@ def main() -> int:
         # --- moving freely: a sub-design is opened by one player only; the other stays where they are
         game.call("mp_open", first, a)
         game.call("mp_open", second, a)
+        game.call("mp_set_meta_name", first, "Alpha changed")
         game.call("mp_click", first, "lb-child-edit", {"definition": c})
+        t.check("going to a sub-design with unsaved changes is asked about, also with others in the design",
+                game.call("mp_follow_state", first)["confirm"] is True and game.call("mp_lab_state", first).get("definition") == a, game.call("mp_follow_state", first))
+        game.call("mp_click", first, "lb-do-leave", {})
         apart_first, apart_second = game.call("mp_lab_state", first), game.call("mp_lab_state", second)
         t.check("one player opens a sub-design, the other stays in the parent",
                 apart_first.get("definition") == c and apart_second.get("definition") == a and apart_second.get("participants") == [second], (apart_first, apart_second))
@@ -208,6 +217,7 @@ def main() -> int:
         t.check("saving the sub-design works while the other has the parent open", game.call("design_info", c)["parts"] == c_parts + 1, game.call("design_info", c))
         back = game.call("mp_lab_state", first)
         t.check("... and the saver is back in the parent, with the other", back.get("definition") == a and back.get("participants") == sorted([first, second]), back)
+        game.call("mp_set_meta_name", first, "Alpha")
         game.call("mp_click", first, "lb-child-edit", {"definition": c})
         game.call("mp_click", first, "lb-crumb-1", {"depth": 1})
         t.check("the trail goes straight to the design that waits", game.call("mp_lab_state", first).get("definition") == a, game.call("mp_lab_state", first))
@@ -258,6 +268,7 @@ def main() -> int:
         game.call("mp_click", second, "lb-follow-" + str(first), {"leader": first})
         game.call("mp_lab_build", second, "wooden-chest", 6.5, 6.5)
         game.call("mp_click", first, "lb-child-edit", {"definition": c})
+        game.call("mp_click", first, "lb-do-leave", {})
         game.wait_ticks(90)
         t.check("a follower with changes that nobody else keeps is asked first and stays until they answer",
                 game.call("mp_lab_state", second).get("definition") == a, game.call("mp_lab_state", second))

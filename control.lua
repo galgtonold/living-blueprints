@@ -420,6 +420,19 @@ script.on_event(defines.events.on_player_changed_surface, function(event)
   end
 end)
 
+-- The mouse buttons of a browser go back and forward along the designs.
+for control_name, delta_name in pairs({ ["lb-nav-back"] = "lb-nav-back", ["lb-nav-forward"] = "lb-nav-forward" }) do
+  script.on_event(control_name, function(event)
+    local player = game.get_player(event.player_index)
+    if player and player.valid and lab.open_for(player) then
+      local ok, err = pcall(gui.click, player, { name = delta_name, tags = {}, valid = true })
+      if not ok then
+        log("linked-blueprints: navigation failed: " .. tostring(err))
+      end
+    end
+  end)
+end
+
 script.on_event("lb-focus-search", function(event)
   local player = game.get_player(event.player_index)
   if player then
@@ -1227,6 +1240,11 @@ end
 -- until the periodic sweep, so the new part follows as soon as the old one is gone.
 -- (test sampling of belts, see runtime/flow_validation.lua)
 local flow_validation = require("runtime.flow_validation")
+-- Where the other players of an edit are looking.
+script.on_nth_tick(4, function()
+  lab.update_views()
+end)
+
 script.on_nth_tick(7, function()
   if storage.fv_sample then
     flow_validation.sample_tick()

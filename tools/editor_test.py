@@ -143,7 +143,7 @@ def main() -> int:
         confirm = game.run("rcon.print(game.players[1].gui.screen['lb-confirm'] and 1 or 0)").strip()
         t.check("changes to the parent are asked about before a sub-design opens",
                 confirm == "1" and game.call("lab_state")["open"] == parent)
-        game.call("gui_click", "lb-do-editchildsave", {"definition": child})
+        game.call("gui_click", "lb-do-leavesave")
         names = [e["name"] for e in game.call("definition", parent)["elements"]]
         t.check("save and edit saves the parent's changes", "wooden-chest" in names, names)
         t.check("and opens the sub-design", game.call("lab_state")["open"] == child, game.call("lab_state"))
@@ -157,6 +157,23 @@ def main() -> int:
         back = game.call("controller_player")
         t.check("after a stack of sub-design edits the player has one character and controls it",
                 back.get("characters") == 1 and back.get("has_character") and back.get("controller") == 1, back)
+
+        # ---- back and forward along the designs the player has been in, and a design that is not inside the open one
+        game.call("gui_click", "lb-open-def", {"definition": parent})
+        game.call("gui_click", "lb-child-edit", {"definition": child})
+        t.check("(the sub-design is open)", game.call("lab_state")["open"] == child, game.call("lab_state"))
+        game.call("gui_click", "lb-nav-back")
+        t.check("back goes to the design that was open before", game.call("lab_state")["open"] == parent, game.call("lab_state"))
+        game.call("gui_click", "lb-nav-forward")
+        t.check("forward goes on to the sub-design again", game.call("lab_state")["open"] == child, game.call("lab_state"))
+        game.call("gui_click", "lb-nav-back")
+        game.call("create_definition", "nav_other")
+        game.call("edit_definition", "nav_other", {"op": "add", "element_id": "n1", "name": "wooden-chest", "x": 0.5, "y": 0.5, "direction": 0, "settings": {}})
+        game.call("rename", "nav_other", "Unrelated design")
+        game.call("gui_click", "lb-open-def", {"definition": "nav_other"})
+        t.check("a design that is not inside the open one replaces it", game.call("lab_state")["open"] == "nav_other", game.call("lab_state"))
+        game.call("gui_click", "lb-discard")
+        t.check("... and no trail leads back to the one before: closing it leaves the editor", not game.call("lab_state").get("open"), game.call("lab_state"))
 
         # ---- wiring up: a belt that a machine takes from gets an input, a belt it puts onto gets an output
         t.check("the player opens the parent to wire it up", game.call("lab_open_player", parent).get("ok") is True)

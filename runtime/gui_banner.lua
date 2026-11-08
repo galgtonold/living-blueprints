@@ -104,6 +104,14 @@ function gui.build_banner(player)
   local filler = header.add({ type = "empty-widget" })
   filler.style.horizontally_stretchable = true
   filler.style.height = 24
+  -- Back and forward along the designs the player has been in; at the right, out of all of them.
+  local nav = storage.lb.nav and storage.lb.nav[player.index]
+  local back = header.add({ type = "button", name = "lb-nav-back", style = "frame_action_button", caption = "‹", tooltip = { "lb.nav-back-tip" } })
+  back.enabled = nav ~= nil and nav.list[nav.pos - 1] ~= nil
+  local forward = header.add({ type = "button", name = "lb-nav-forward", style = "frame_action_button", caption = "›", tooltip = { "lb.nav-forward-tip" } })
+  forward.enabled = nav ~= nil and nav.list[nav.pos + 1] ~= nil
+  header.add({ type = "sprite-button", name = "lb-exit-all", style = "frame_action_button", sprite = "utility/close", hovered_sprite = "utility/close_black",
+    clicked_sprite = "utility/close_black", tooltip = { "lb.exit-all-tip" } })
   -- Others in the same edit (they see and build in the same area; saving ends it for all, leaving only for the one who leaves).
   local others = gui.co_editors(player, definition_id)
   if #others > 0 then
@@ -135,9 +143,6 @@ function gui.build_banner(player)
       local arrow = trail.add({ type = "label", caption = "›" })
       arrow.style.font_color = shared.TONE.muted
     end
-    -- Out of all of them at once.
-    local exit_all = crumbs.add({ type = "button", name = "lb-exit-all", style = "mini_button", caption = "✕", tooltip = { "lb.exit-all-tip" } })
-    exit_all.style.left_margin = 6
   end
   local strip = inset.add({ type = "frame", style = "subheader_frame" })
   strip.style.horizontally_stretchable = true

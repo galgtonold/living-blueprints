@@ -918,11 +918,53 @@ local function next_design_name()
   return "Design " .. number
 end
 
+-- What unsaved changes are about, for a question: the reason lab.has_changes gives ("meta", "parts:iron-chest", ...) as words.
+local function change_summary(why)
+  local kind = type(why) == "string" and why:match("^(%a+)") or "parts"
+  local known = { meta = true, links = true, params = true, snap = true, tests = true, tiles = true, trains = true, parts = true }
+  return { "lb.changed-" .. (known[kind] and kind or "parts") }
+end
+
+-- The designs a player has been in since they came into the editor, like the history of a browser: each with the trail that led there. Back and
+-- forward go along it; opening a design while somewhere in the middle drops what was ahead.
+local MAX_HISTORY = 50
+local function record_history(player, id)
+  storage.lb.nav = storage.lb.nav or {}
+  local nav = storage.lb.nav[player.index]
+  if not nav then
+    nav = { list = {}, pos = 0 }
+    storage.lb.nav[player.index] = nav
+  end
+  if nav.moving then
+    return
+  end
+  local trail = {}
+  for _, waiting in ipairs(storage.lb.edit_stack and storage.lb.edit_stack[player.index] or {}) do
+    trail[#trail + 1] = waiting
+  end
+  local here = nav.list[nav.pos]
+  if here and here.id == id then
+    here.trail = trail
+    return
+  end
+  for number = #nav.list, nav.pos + 1, -1 do
+    table.remove(nav.list, number)
+  end
+  nav.list[#nav.list + 1] = { id = id, trail = trail }
+  if #nav.list > MAX_HISTORY then
+    table.remove(nav.list, 1)
+  end
+  nav.pos = #nav.list
+end
+
+shared.change_summary = change_summary
+
 -- What follows an editing area that has been opened: its panel replaces the windows, or the reason it could not open is said.
 local function opened(player, ok, err)
   if ok then
     destroy(player, FRAME)
     destroy(player, PANEL)
+    record_history(player, lab.open_for(player))
     gui.build_banner(player)
     -- (the others in the edit now see one more name)
     gui.refresh_editors(lab.open_for(player))

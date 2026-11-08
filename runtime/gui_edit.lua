@@ -133,7 +133,42 @@ local function leave_all(player)
   if storage.lb.edit_stack then
     storage.lb.edit_stack[player.index] = nil
   end
+  if storage.lb.nav then
+    storage.lb.nav[player.index] = nil
+  end
   destroy(player, BANNER)
+end
+
+-- Goes back (-1) or forward (+1) along the designs the player has been in: the edit here has been ended before this. Returns whether it opened.
+local function navigate_history(player, delta)
+  local nav = storage.lb.nav and storage.lb.nav[player.index]
+  local entry = nav and nav.list[nav.pos + delta]
+  if not (entry and library.read(entry.id)) then
+    return false
+  end
+  nav.moving = true
+  storage.lb.edit_stack = storage.lb.edit_stack or {}
+  local trail = {}
+  for _, id in ipairs(entry.trail or {}) do
+    trail[#trail + 1] = id
+  end
+  storage.lb.edit_stack[player.index] = trail
+  destroy(player, BANNER)
+  nav.pos = nav.pos + delta
+  local opened = open_for_editing(player, entry.id)
+  if not opened then
+    nav.pos = nav.pos - delta
+  end
+  nav.moving = false
+  return opened
+end
+
+-- Opens a design that has nothing to do with the one that was open (it is not inside it): no trail leads there.
+local function switch_to(player, definition_id)
+  storage.lb.edit_stack = storage.lb.edit_stack or {}
+  storage.lb.edit_stack[player.index] = nil
+  destroy(player, BANNER)
+  return open_for_editing(player, definition_id, true)
 end
 
 -- ---------------------------------------------------------------------------------------------------------------------
@@ -202,7 +237,10 @@ local function follow_to(player, state, leader)
       -- Their own changes that nobody else keeps: asked, as for any way out of the edit.
       if not state.asked then
         state.asked = true
-        ask(player, { "lb.follow-question", leader.name }, "followsave", {}, "lb.save-and-follow", "lb.stay-here", "lb.follow-title",
+        local _, why = lab.has_changes(player)
+        local target_design = lab.open_for(leader) and library.read(lab.open_for(leader))
+        ask(player, { "lb.follow-question", leader.name, target_design and target_design.name or { "lb.this-design" }, shared.change_summary(why) },
+          "followsave", {}, "lb.save-and-follow", "lb.stay-here", "lb.follow-title",
           { name = "lb-do-follow", caption = "lb.discard-and-follow", style = "red_confirm_button", tags = {} })
       end
       return
@@ -388,6 +426,8 @@ shared.after_commit = after_commit
 shared.edit_child = edit_child
 shared.go_to_crumb = go_to_crumb
 shared.leave_all = leave_all
+shared.navigate_history = navigate_history
+shared.switch_to = switch_to
 shared.resolve_all = resolve_all
 shared.say_resolved = say_resolved
 shared.stop_tracking = stop_tracking

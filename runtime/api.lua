@@ -3006,6 +3006,24 @@ function api.mp_cheat(index)
   return json({ cheat = mp_player(index).cheat_mode })
 end
 
+-- How many frames of other players' views an edit shows to this player's edit.
+function api.mp_views(index)
+  local open = storage.lb.lab.open[index]
+  local count = 0
+  for _, view in pairs(open and open.views or {}) do
+    if view.rect and view.rect.valid and view.label and view.label.valid then
+      count = count + 1
+    end
+  end
+  return json({ views = count })
+end
+
+-- Whether the edit holds unsaved changes, and what about.
+function api.mp_changes(index)
+  local changed, why = lab.has_changes(mp_player(index))
+  return json({ changed = changed and true or false, why = why or false })
+end
+
 -- The windows of the mod on a player's screen.
 function api.mp_screen(index)
   local names = {}

@@ -65,11 +65,14 @@ cannot be made private again; neither can a design a shared design is made of. A
 several players can edit it **together**: a player who opens a design that someone else has open joins its working copy, in the same
 editing area, and the panel names who else is in it. What one builds is there for the others at once, and so are changes to the name,
 description and icons. Everyone moves freely: each player has their own trail of designs, and opening a sub-design takes only that player
-there. **Close** ends your editing of the design and goes back up; with others in it nothing is asked and nothing is lost, they keep the
-working copy (and can save it), and when the last player closes it with unsaved changes it is thrown away (after the usual question).
+there. **Close** ends your editing of the design and goes back up. Any way out of a design with unsaved changes asks first (what the
+changes are about is said): Save and go, or go without saving; with others in the design the changes then stay in the working copy they keep
+(and can save), alone they are thrown away. Back and forward buttons at the top right of the panel (and the back and forward buttons of a mouse)
+go along the designs you have been in, like a browser. Opening a design that is not inside the open one starts a line of editing of its own,
+it is not added to the trail. In an edit with others, a frame in each player's colour with their name shows where the others are looking.
 **Save** stores the design as it stands, with everything everyone built, and takes the saver up; the others go on with a working copy
 that is the saved design now. A design that is saved updates at once where it is shown inside a design someone else is editing. The
-button beside the trail closes all the designs on the way. A name in the line of players in the panel can be clicked to **follow** that
+✕ at the top right of the panel closes the editor and all the designs on the way. A name in the line of players in the panel can be clicked to **follow** that
 player: you go wherever they go (into sub-designs, back up, out of the editor) until you click the name again or go somewhere yourself.
 What a player had undone or could still undo (Ctrl+Z) in the working copy does not carry over when another player's save builds it again. A player who leaves the game just leaves the edit. What a player imports is theirs and private. Private designs are not in the other
 players' lists, exports, or blueprint library; the library everyone shares ("game blueprints") holds shared designs only.
