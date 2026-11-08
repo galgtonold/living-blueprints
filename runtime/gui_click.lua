@@ -1144,7 +1144,8 @@ local function on_discard(player, element, tags, name)
     if err == "left" then
       -- Leaving an edit the others go on in: the player is done with editing for now. (Going back to the design that waited for this one would
       -- open it beside the edit the others are in, and their save of this design would be refused because that design is open.)
-      table.remove(storage.lb.edit_stack and storage.lb.edit_stack[player.index] or {})
+      storage.lb.edit_stack = storage.lb.edit_stack or {}
+      storage.lb.edit_stack[player.index] = nil
     else
       resume_parent(player)
     end
@@ -1172,7 +1173,8 @@ local function on_do_discard(player, element, tags, name)
   destroy(player, BANNER)
   gui.refresh_editors(id)
   if err == "left" then
-    table.remove(storage.lb.edit_stack and storage.lb.edit_stack[player.index] or {})
+    storage.lb.edit_stack = storage.lb.edit_stack or {}
+    storage.lb.edit_stack[player.index] = nil
   else
     resume_parent(player)
   end
