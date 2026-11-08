@@ -2396,8 +2396,15 @@ function api.crafted_import(kind)
   local meta = ({ empty = {}, number = 5, text = "x", nolink = { uuid = "u", links = { { id = "a", child = "b" } } },
     group_number = { uuid = "g1", group = 5 }, group_table = { uuid = "g2", group = {} }, snap_text = { uuid = "g3", snap = "x" },
     params_number = { uuid = "g4", params = 5 }, params_bad = { uuid = "g5", params = { 5 } }, tests_name = { uuid = "g6", tests = { { x = 0, y = 0, name = {} } } },
+    bindings_number = { uuid = "h1", params = { { id = "p", name = "p", type = "number" } }, bindings = { e1 = 5 } },
+    bindings_when = { uuid = "h2", params = { { id = "p", name = "p", type = "number" } }, bindings = { e1 = { when = 5, sets = 5 } } },
+    loop_noindex = { uuid = "h3", params = { { id = "p", name = "p", type = "number" } },
+      links = { { id = "a", child = "b", x = 0, y = 0, loop = { id = "L", count_param = "p" } }, { id = "b", child = "b", x = 4, y = 0, loop = { id = "L", count_param = "p" } } } },
+    loop_grid = { uuid = "h4", links = { { id = "a", child = "b", x = 0, y = 0, loop = { id = "L", index = 1, grid = 5 } } } },
+    when_number = { uuid = "h5", links = { { id = "a", child = "b", x = 0, y = 0, when = { 5 } } } },
+    options_number = { uuid = "h6", params = { { id = "p", name = "p", type = "choice", options = 5, default = {} } } },
     link_rotation = { uuid = "g7", links = { { id = "a", child = "b", x = 0, y = 0, rotation = "r", loop = 5, params = 5, when = 5, design_param = 5 } } } })[kind]
-  inventory[1].set_blueprint_entities({ { entity_number = 1, name = "wooden-chest", position = { x = 0.5, y = 0.5 }, tags = { lb_meta = meta } } })
+  inventory[1].set_blueprint_entities({ { entity_number = 1, name = "wooden-chest", position = { x = 0.5, y = 0.5 }, tags = { lb_meta = meta, lb_el = "e1" } } })
   local text = inventory[1].export_stack()
   inventory.destroy()
   local created, reason = exchange.import(text, {})

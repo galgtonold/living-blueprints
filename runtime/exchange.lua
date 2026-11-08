@@ -11,6 +11,7 @@ local model = require("core.model")
 local fingerprint = require("core.fingerprint")
 local sync = require("runtime.sync")
 local sharing = require("runtime.sharing")
+local expand = require("core.expand")
 
 local exchange = {}
 
@@ -277,6 +278,126 @@ local function plain_table(value)
   return type(value) == "table" and value or nil
 end
 
+-- Shapes the parameters, conditions and loops of a design are read in (core/expand.lua, core/params.lua): anything that does not have the shape
+-- is left out, since the expansion of a design runs on every placement and would raise an error on it.
+local function is_scalar(value)
+  local kind = type(value)
+  return kind == "string" or kind == "number" or kind == "boolean"
+end
+
+local function is_step(value)
+  return type(value) == "table" and type(value.x) == "number" and type(value.y) == "number"
+end
+
+local function clean_conditions(list)
+  if list == nil then
+    return nil
+  end
+  if type(list) ~= "table" then
+    return false
+  end
+  local clean = {}
+  for _, condition in ipairs(list) do
+    if type(condition) ~= "table" or type(condition.param) ~= "string" or (condition.op ~= nil and type(condition.op) ~= "string")
+        or (condition.value ~= nil and not is_scalar(condition.value)) then
+      return false
+    end
+    clean[#clean + 1] = condition
+  end
+  return clean
+end
+
+local function clean_sets(list)
+  if list == nil then
+    return nil
+  end
+  if type(list) ~= "table" then
+    return false
+  end
+  local clean = {}
+  for _, set in ipairs(list) do
+    if type(set) ~= "table" or type(set.param) ~= "string" or type(set.path) ~= "string" then
+      return false
+    end
+    clean[#clean + 1] = set
+  end
+  return clean
+end
+
+local function clean_loop(loop)
+  if type(loop) ~= "table" or not (type(loop.id) == "string" or type(loop.id) == "number") or type(loop.index) ~= "number" then
+    return nil
+  end
+  for _, key in ipairs({ "count", "gap" }) do
+    if loop[key] ~= nil and type(loop[key]) ~= "number" then
+      return nil
+    end
+  end
+  for _, key in ipairs({ "direction", "count_param" }) do
+    if loop[key] ~= nil and type(loop[key]) ~= "string" then
+      return nil
+    end
+  end
+  if loop.step ~= nil and not is_step(loop.step) then
+    return nil
+  end
+  local grid = loop.grid
+  if grid ~= nil then
+    if type(grid) ~= "table" or not (type(grid.id) == "string" or type(grid.id) == "number") or type(grid.row) ~= "number"
+        or (grid.rows ~= nil and type(grid.rows) ~= "number") or (grid.rows_param ~= nil and type(grid.rows_param) ~= "string")
+        or (grid.step ~= nil and not is_step(grid.step)) then
+      return nil
+    end
+  end
+  return loop
+end
+
+local function clean_bindings(bindings)
+  if type(bindings) ~= "table" then
+    return nil
+  end
+  local clean = {}
+  for id, binding in pairs(bindings) do
+    local when, sets = nil, nil
+    if type(id) == "string" and type(binding) == "table" then
+      when, sets = clean_conditions(binding.when), clean_sets(binding.sets)
+    end
+    if type(id) == "string" and type(binding) == "table" and when ~= false and sets ~= false then
+      clean[id] = binding
+    end
+  end
+  return next(clean) ~= nil and clean or nil
+end
+
+local function plain_data(value, depth)
+  if is_scalar(value) then
+    return true
+  end
+  if type(value) ~= "table" or depth <= 0 then
+    return false
+  end
+  for key, item in pairs(value) do
+    if not (type(key) == "string" or type(key) == "number") or not plain_data(item, depth - 1) then
+      return false
+    end
+  end
+  return true
+end
+
+local function clean_param(param)
+  local clean = {}
+  for key, value in pairs(param) do
+    if type(key) == "string" then
+      if is_scalar(value) then
+        clean[key] = value
+      elseif type(value) == "table" and plain_data(value, 3) then
+        clean[key] = value
+      end
+    end
+  end
+  return clean
+end
+
 local function sanitize_meta(meta)
   if type(meta) ~= "table" or type(meta.uuid) ~= "string" then
     return nil
@@ -294,9 +415,14 @@ local function sanitize_meta(meta)
     if type(link) ~= "table" or type(link.x) ~= "number" or type(link.y) ~= "number" or type(link.id) ~= "string" or type(link.child) ~= "string" then
       return nil
     end
+    local when = clean_conditions(link.when)
+    local values = nil
+    if type(link.params) == "table" and plain_data(link.params, 3) then
+      values = link.params
+    end
     clean.links[#clean.links + 1] = { id = link.id, child = link.child, x = link.x, y = link.y,
-      rotation = type(link.rotation) == "number" and link.rotation or 0, loop = plain_table(link.loop), params = plain_table(link.params),
-      when = plain_table(link.when), design_param = type(link.design_param) == "string" and link.design_param or nil }
+      rotation = type(link.rotation) == "number" and link.rotation or 0, loop = clean_loop(link.loop), params = values,
+      when = when or nil, design_param = type(link.design_param) == "string" and link.design_param or nil }
   end
   for _, part in ipairs(plain_table(meta.tests) or {}) do
     if type(part) ~= "table" or type(part.x) ~= "number" or type(part.y) ~= "number" then
@@ -311,11 +437,11 @@ local function sanitize_meta(meta)
         params = nil
         break
       end
-      params[#params + 1] = param
+      params[#params + 1] = clean_param(param)
     end
     if params and #params > 0 then
       clean.params = params
-      clean.bindings = plain_table(meta.bindings)
+      clean.bindings = clean_bindings(meta.bindings)
       clean.param_counter = tonumber(meta.param_counter)
     end
   end
@@ -734,6 +860,43 @@ local function run(stack, options)
   for _, item in ipairs(context.links) do
     items[item.id] = item
     attach(context.pending[item.id], item, first)
+  end
+
+  -- A design is expanded once, with its own values, before anything is written: a design whose parameters, conditions or loops the expansion cannot
+  -- read is imported without them (and not at all when it fails still), so that no placement of it ever raises an error.
+  local candidate_all = {}
+  for other_id, other in pairs(library.peek_all()) do
+    candidate_all[other_id] = other
+  end
+  for pending_id, pending in pairs(context.pending) do
+    candidate_all[pending_id] = pending
+  end
+  local function expands(id)
+    return pcall(expand.local_elements, candidate_all, id)
+  end
+  local usable = {}
+  for _, id in ipairs(context.order) do
+    local ok = expands(id)
+    if not ok and items[id] then
+      local meta = items[id].meta
+      meta.params, meta.bindings = nil, nil
+      for _, link in ipairs(meta.links or {}) do
+        link.loop, link.when, link.params, link.design_param = nil, nil, nil, nil
+      end
+      context.pending[id].params, context.pending[id].bindings = nil, nil
+      attach(context.pending[id], items[id], first)
+      ok = expands(id)
+    end
+    if ok then
+      usable[#usable + 1] = id
+    else
+      context.pending[id] = nil
+      candidate_all[id] = nil
+    end
+  end
+  context.order = usable
+  if #usable == 0 then
+    return nil, "msg-import-invalid"
   end
 
   -- Which incoming design is what: the same as one here, a different version of one here, or new.
