@@ -1083,21 +1083,39 @@ function lab.refresh_children(player)
   return drawn
 end
 
--- A design was saved: in the edits of the designs that contain it, its parts are drawn again as they are now (saved links and those waiting to be
--- saved alike). Edits of the design itself are not touched.
-function lab.refresh_containers(definition_id)
+-- The parts of a design are drawn again in an edit that has it inside (saved links and those waiting to be saved alike), as the design is now.
+-- `player` is one who is in the edit, standing in the editing area.
+function lab.redraw_inside(open, player, definition_id)
   local definitions = shared.library.peek_all()
+  for _, fields in ipairs(lab.link_fields_all(player)) do
+    if fields.position and (fields.definition == definition_id or shared.sync.depends_on(definitions, fields.definition, definition_id)) then
+      lab.remove_child_parts(open, fields.key)
+      lab.draw_child_plan(player, fields.definition, { x = open.origin.x + fields.position.x, y = open.origin.y + fields.position.y },
+        fields.rotation or 0, fields.key, lab.link_overrides(player, fields.data))
+    end
+  end
+end
+
+-- A design was saved: in the edits of the designs that contain it, its parts are drawn again as they are now. Edits of the design itself are not
+-- touched. The parts are built where the player stands, so an edit whose players are all looking elsewhere (the map, another surface) waits until
+-- one of them is back (see lab.update_outlines).
+function lab.refresh_containers(definition_id)
   local done = {}
-  for index, open in pairs(state_root().open or {}) do
-    local player = game.get_player(index)
-    if not done[open] and open.definition ~= definition_id and player and player.valid then
+  for _, open in pairs(state_root().open or {}) do
+    if not done[open] and open.definition ~= definition_id then
       done[open] = true
-      for _, fields in ipairs(lab.link_fields_all(player)) do
-        if fields.position and (fields.definition == definition_id or shared.sync.depends_on(definitions, fields.definition, definition_id)) then
-          lab.remove_child_parts(open, fields.key)
-          lab.draw_child_plan(player, fields.definition, { x = open.origin.x + fields.position.x, y = open.origin.y + fields.position.y },
-            fields.rotation or 0, fields.key, lab.link_overrides(player, fields.data))
+      local drawer
+      for _, index in ipairs(lab.participants(open.definition)) do
+        local player = game.get_player(index)
+        if player and player.valid and player.surface.name == lab.surface_name() then
+          drawer = drawer or player
         end
+      end
+      if drawer then
+        lab.redraw_inside(open, drawer, definition_id)
+      else
+        open.stale_inside = open.stale_inside or {}
+        open.stale_inside[definition_id] = true
       end
     end
   end

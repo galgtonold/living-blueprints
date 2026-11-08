@@ -218,6 +218,7 @@ def main() -> int:
         t.check("nobody is editing after that", nobody_editing(), game.call("mp_players"))
         parts_before = game.call("design_info", a)["parts"]
 
+        cheat_before = (game.call("mp_cheat", first)["cheat"], game.call("mp_cheat", second)["cheat"])
         # --- saving while another player stays: the saver goes up, the other keeps the working copy, which is the saved design now
         game.call("mp_open", first, a)
         game.call("mp_open", second, a)
@@ -234,6 +235,8 @@ def main() -> int:
         t.check("the other can go on and save it again", game.call("design_info", a)["parts"] == parts_before + 3, game.call("design_info", a))
         t.check("nobody is editing after that", nobody_editing(), game.call("mp_players"))
         t.check("both are back on their own force", all(p["force"] == "player" for p in game.call("mp_players")), game.call("mp_players"))
+        t.check("... and have their cheat mode as it was (the player who stayed through the other's save too)",
+                (game.call("mp_cheat", first)["cheat"], game.call("mp_cheat", second)["cheat"]) == cheat_before, (cheat_before, game.call("mp_cheat", first), game.call("mp_cheat", second)))
 
         # --- following: the second player goes wherever the first goes
         game.call("mp_open", first, a)

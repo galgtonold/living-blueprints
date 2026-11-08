@@ -3001,6 +3001,11 @@ function api.mp_lab_state(index)
   return json({ editing = true, definition = open.definition, count = count, participants = lab.participants(open.definition) })
 end
 
+-- The player's cheat mode (the edit turns it on and gives the old setting back).
+function api.mp_cheat(index)
+  return json({ cheat = mp_player(index).cheat_mode })
+end
+
 -- The windows of the mod on a player's screen.
 function api.mp_screen(index)
   local names = {}
@@ -3043,7 +3048,8 @@ end
 function api.mp_set_meta_name(index, name)
   local meta = lab.meta(mp_player(index))
   meta.name = name
-  storage.lb.gui_actor = { index = index, tick = game.tick }
+  storage.lb.gui_active = storage.lb.gui_active or {}
+  storage.lb.gui_active[index] = game.tick
   return json({ ok = true })
 end
 

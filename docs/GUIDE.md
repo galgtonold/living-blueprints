@@ -71,7 +71,7 @@ working copy (and can save it), and when the last player closes it with unsaved 
 that is the saved design now. A design that is saved updates at once where it is shown inside a design someone else is editing. The
 button beside the trail closes all the designs on the way. A name in the line of players in the panel can be clicked to **follow** that
 player: you go wherever they go (into sub-designs, back up, out of the editor) until you click the name again or go somewhere yourself.
-A player who leaves the game just leaves the edit. What a player imports is theirs and private. Private designs are not in the other
+What a player had undone or could still undo (Ctrl+Z) in the working copy does not carry over when another player's save builds it again. A player who leaves the game just leaves the edit. What a player imports is theirs and private. Private designs are not in the other
 players' lists, exports, or blueprint library; the library everyone shares ("game blueprints") holds shared designs only.
 With one player nothing is hidden.
 

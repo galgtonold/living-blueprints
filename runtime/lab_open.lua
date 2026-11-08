@@ -343,6 +343,14 @@ local function stage_session(player, ctx)
     player.cheat_mode = true
   end
   local reopen = ctx.reopen
+  -- (what is the player's own: from their record when the session is built again for players who are in it, else read now; "or" would take
+  -- a false or a missing value of the record for "not there")
+  local function own(key, fresh)
+    if reopen then
+      return reopen[key]
+    end
+    return fresh
+  end
   local session = {
     -- What the metadata panel edits; it is applied to the design when the edit is saved.
     meta = { name = definition.name, description = definition.description or "", group = definition.group,
@@ -353,22 +361,22 @@ local function stage_session(player, ctx)
     removed = {},
     original_force = original_force,
     fill = fill,
-    cheat = reopen and reopen.cheat or cheat,
-    character = reopen and reopen.character or (player.valid and player.character or nil),
+    cheat = own("cheat", cheat),
+    character = own("character", player.valid and player.character or nil),
     definition = definition_id,
     origin = origin,
     -- The character's place, not the camera's: the camera may be looking elsewhere.
-    return_to = reopen and reopen.return_to or (player.character and {
+    return_to = own("return_to", player.character and {
       surface_index = player.character.surface.index,
       position = { x = player.character.position.x, y = player.character.position.y },
     } or nil),
     edge = outline_edge,
     outline_key = outline_key,
     -- The whole outline must be on screen; the player's own zoom comes back when the edit ends.
-    zoom = reopen and reopen.zoom or player.zoom,
+    zoom = own("zoom", player.zoom),
     -- (whose way back and view are the session's own fields; the others', in members)
     host_index = player.index,
-    held = reopen and reopen.held or nil,
+    held = own("held", nil),
   }
   session.opened_tick = game.tick
   -- (what the panels last showed of the metadata, to tell when another player changed it; see control.lua)
@@ -576,14 +584,21 @@ end
 -- working copy is then the stored design, with nothing of the saved edit left over (links added in it, parts of designs inside, what was bound
 -- to parameters). They stand where they were. `old` is the session as it was; `indices` the players who stay. Returns whether it worked; if
 -- not, they are all out of the edit.
+function lab.is_opening(player)
+  local opening = state_root().opening
+  return opening ~= nil and opening[player.index] ~= nil
+end
+
 function lab.rebuild_session(old, indices)
   local root = state_root()
   local records = {}
   for _, index in ipairs(indices) do
-    records[index] = (old.members and old.members[index] and index ~= old.host_index) and old.members[index]
+    records[index] = (old.members and old.members[index])
       or { original_force = old.original_force, cheat = old.cheat, character = old.character, return_to = old.return_to, zoom = old.zoom,
         held = old.held }
     root.open[index] = nil
+    -- (the rings around slow inserters were drawn for the working copy that is gone)
+    lab.clear_slow_marks(index)
   end
   shared.release_drawings(old, indices[1])
   local host = game.get_player(indices[1])

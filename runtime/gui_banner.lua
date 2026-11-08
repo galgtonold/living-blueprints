@@ -428,16 +428,6 @@ function gui.refresh_editors(definition_id)
   end
 end
 
--- The panels of some players (by index) are built again: what they show changed under them.
-function gui.rebuild_banners(indices)
-  for _, index in ipairs(indices or {}) do
-    local other = game.get_player(index)
-    if other and other.valid and other.gui.screen[BANNER] then
-      gui.build_banner(other)
-    end
-  end
-end
-
 local function format_rate(amount)
   if amount >= 100 then
     return string.format("%d", math.floor(amount + 0.5))

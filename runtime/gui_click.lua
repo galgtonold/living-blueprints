@@ -1035,9 +1035,7 @@ local function on_crumb(player, element, tags, name)
     go_to_crumb(player, tags.depth)
   end
 end
-for depth = 1, 12 do
-  HANDLERS["lb-crumb-" .. depth] = on_crumb
-end
+PREFIX_HANDLERS[#PREFIX_HANDLERS + 1] = { "lb-crumb-", on_crumb }
 
 local function on_do_crumbsave(player, element, tags, name)
   if commit_edit(player) then
@@ -1086,16 +1084,15 @@ local function on_follow(player, element, tags, name)
     start_following(player, tags.leader)
   end
 end
-for index = 1, 64 do
-  HANDLERS["lb-follow-" .. index] = on_follow
-end
+PREFIX_HANDLERS[#PREFIX_HANDLERS + 1] = { "lb-follow-", on_follow }
 
 local function on_do_followsave(player, element, tags, name)
   local state = followers()[player.index]
   local leader = state and game.get_player(state.leader)
   if leader and commit_edit(player) then
     complete_follow(player, state, leader)
-  elseif state then
+  elseif state and not player.gui.screen[CONFIRM] then
+    -- (when the save asked a question of its own, that one is waited for: see gui.follow_step)
     state.asked = nil
   end
 end

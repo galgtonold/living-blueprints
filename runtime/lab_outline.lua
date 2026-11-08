@@ -328,6 +328,14 @@ function lab.update_outlines()
     local player = index > 0 and game.get_player(index) or nil
     if player and player.valid and session.origin and not seen[session] then
       seen[session] = true
+      -- (designs saved while nobody in this edit was in the editing area: their parts are drawn again now that a player is there)
+      if session.stale_inside and player.surface.name == lab.surface_name() then
+        local stale = session.stale_inside
+        session.stale_inside = nil
+        for definition_id in pairs(stale) do
+          lab.redraw_inside(session, player, definition_id)
+        end
+      end
       local lab_surface = surface()
       -- The box around what is built only changes when something is built or removed: the entities are counted (cheap) and the box is worked out
       -- again when their number changed, and rarely in any case (finding every entity of a large design takes tens of milliseconds).

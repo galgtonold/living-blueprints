@@ -179,6 +179,7 @@ local function complete_follow(player, state, leader)
     return stop_following(player.index, "msg-follow-left", leader.name)
   end
   storage.lb.edit_stack = storage.lb.edit_stack or {}
+  local previous = storage.lb.edit_stack[player.index]
   local trail = {}
   for _, id in ipairs(storage.lb.edit_stack[leader.index] or {}) do
     trail[#trail + 1] = id
@@ -188,6 +189,8 @@ local function complete_follow(player, state, leader)
   if open_for_editing(player, target) then
     state.put = target
   else
+    -- (not opened: the player's own trail stays theirs)
+    storage.lb.edit_stack[player.index] = previous
     stop_following(player.index)
   end
 end
@@ -220,14 +223,18 @@ function gui.follow_step()
     elseif not (leader and leader.valid and leader.connected) then
       stop_following(index, "msg-follow-gone")
     elseif state.asked then
-      -- (the question was put away without an answer: they stay where they are)
-      if not player.gui.screen[shared.CONFIRM] then
+      -- (the question was put away without an answer: they stay where they are. It may have been taken the place of by the question of a save
+      -- that follows, which is waited for as well.)
+      local question = player.gui.screen[shared.CONFIRM]
+      if not (question and (find_named(question, "lb-do-follow")[1] or find_named(question, "lb-do-followsave")[1]
+          or find_named(question, "lb-do-commitforce")[1])) then
         stop_following(index, "msg-follow-stopped")
       end
     elseif (lab.open_for(player) or false) ~= state.put then
       -- (the player went somewhere by themselves)
       stop_following(index, "msg-follow-stopped")
-    elseif (lab.open_for(leader) or false) ~= state.put then
+    elseif (lab.open_for(leader) or false) ~= state.put and not lab.is_opening(leader) then
+      -- (not while the leader is still opening a large design: they are not anywhere yet)
       follow_to(player, state, leader)
     end
   end

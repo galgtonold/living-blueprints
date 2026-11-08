@@ -471,7 +471,7 @@ function lab.commit_abort(player_index)
     if not ok then
       log("linked-blueprints: finishing a save of a player who left failed: " .. tostring(err))
     end
-    ended = ctx.result ~= nil
+    ended = ctx.result and (ctx.result.summary or {}) or nil
   end
   root.committing[player_index] = nil
   return ended

@@ -157,8 +157,14 @@ script.on_event(defines.events.on_player_joined_game, function(event)
   end
 end)
 
+-- Which player used a window of the game last: a panel is not built again under a player who is using it (see the metadata below).
+local function note_active(index)
+  storage.lb.gui_active = storage.lb.gui_active or {}
+  storage.lb.gui_active[index] = game.tick
+end
+
 script.on_event(defines.events.on_gui_click, function(event)
-  storage.lb.gui_actor = { index = event.player_index, tick = game.tick }
+  note_active(event.player_index)
   local player = game.get_player(event.player_index)
   if player and event.element and event.element.valid then
     map_actions.note_gui_click(event.player_index, event.tick)
@@ -433,7 +439,7 @@ script.on_event(defines.events.on_player_configured_blueprint, function(event)
 end)
 
 script.on_event(defines.events.on_gui_text_changed, function(event)
-  storage.lb.gui_actor = { index = event.player_index, tick = game.tick }
+  note_active(event.player_index)
   local player = game.get_player(event.player_index)
   if player and event.element and event.element.valid and not infinity.changed(player, event.element)
       and not gui.params_text(player, event.element) then
@@ -442,7 +448,7 @@ script.on_event(defines.events.on_gui_text_changed, function(event)
 end)
 
 script.on_event(defines.events.on_gui_value_changed, function(event)
-  storage.lb.gui_actor = { index = event.player_index, tick = game.tick }
+  note_active(event.player_index)
   local player = game.get_player(event.player_index)
   if player and event.element and event.element.valid then
     if event.element.name:sub(1, 12) == "lb-research-" then
@@ -454,7 +460,7 @@ script.on_event(defines.events.on_gui_value_changed, function(event)
 end)
 
 script.on_event(defines.events.on_gui_switch_state_changed, function(event)
-  storage.lb.gui_actor = { index = event.player_index, tick = game.tick }
+  note_active(event.player_index)
   local player = game.get_player(event.player_index)
   if not (player and event.element and event.element.valid) then
     return
@@ -516,7 +522,7 @@ script.on_event(defines.events.on_marked_for_upgrade, function(event)
 end)
 
 script.on_event(defines.events.on_gui_elem_changed, function(event)
-  storage.lb.gui_actor = { index = event.player_index, tick = game.tick }
+  note_active(event.player_index)
   local player = game.get_player(event.player_index)
   if player and event.element and event.element.valid and not infinity.changed(player, event.element) then
     local name = event.element.name
@@ -532,7 +538,7 @@ script.on_event(defines.events.on_gui_elem_changed, function(event)
 end)
 
 script.on_event(defines.events.on_gui_confirmed, function(event)
-  storage.lb.gui_actor = { index = event.player_index, tick = game.tick }
+  note_active(event.player_index)
   local player = game.get_player(event.player_index)
   if player and event.element and event.element.valid then
     gui.confirmed(player, event.element)
@@ -603,24 +609,26 @@ script.on_event(defines.events.on_pre_player_left_game, function(event)
   if storage.lb and storage.lb.keep_editor_sessions then
     return
   end
+  local leaving = game.get_player(event.player_index)
+  -- (the edit the player is in, before a save of theirs that is finished takes them out of it)
+  local edited = leaving and lab.open_for(leaving)
   lab.open_abort(event.player_index)
   local finished_save = lab.commit_abort(event.player_index)
   wire.abort(event.player_index)
-  local leaving = game.get_player(event.player_index)
   -- (the designs that waited for the edit the player was in are not picked up when they come back)
   if storage.lb.edit_stack then
     storage.lb.edit_stack[event.player_index] = nil
   end
-  local edited = leaving and lab.open_for(leaving)
   lab.abandon(event.player_index)
+  if finished_save then
+    -- (the save of the player who left was finished: the others' working copy is the saved design)
+    map.refresh()
+    gui.refresh_open()
+    gui.rebuild_banners(finished_save.stayed)
+    gui.edit_ended_for(finished_save.dropped, leaving and leaving.name or "?")
+  end
   -- (the others in that edit no longer see the name)
   if edited then
-    if finished_save then
-      -- (the save of the player who left was finished: the others' working copy is the saved design)
-      map.refresh()
-      gui.refresh_open()
-      gui.rebuild_banners(lab.participants(edited))
-    end
     gui.refresh_editors(edited)
   end
 end)
@@ -856,7 +864,7 @@ script.on_event(defines.events.on_gui_location_changed, function(event)
 end)
 
 script.on_event(defines.events.on_gui_selection_state_changed, function(event)
-  storage.lb.gui_actor = { index = event.player_index, tick = game.tick }
+  note_active(event.player_index)
   local player = game.get_player(event.player_index)
   if player and event.element and event.element.valid and event.element.name:sub(1, 10) == "lb-supply-" then
     gui.object_changed(player, event.element)
@@ -882,7 +890,7 @@ script.on_event(defines.events.on_gui_selected_tab_changed, function(event)
 end)
 
 script.on_event(defines.events.on_gui_checked_state_changed, function(event)
-  storage.lb.gui_actor = { index = event.player_index, tick = game.tick }
+  note_active(event.player_index)
   local element = event.element
   if not (element and element.valid) then
     return
@@ -1262,17 +1270,21 @@ script.on_nth_tick(60, function()
     if open and open.meta and not meta_seen[open] then
       meta_seen[open] = true
       local key = helpers.table_to_json(open.meta)
-      if open.meta_key ~= key then
-        local first = open.meta_key == nil
+      if open.meta_key == nil then
         open.meta_key = key
-        if not first then
-          local actor = storage.lb.gui_actor
-          local author = actor and game.tick - actor.tick <= 90 and actor.index or nil
-          for _, index in ipairs(lab.participants(open.definition)) do
-            if index ~= author then
-              gui.rebuild_banners({ index })
-            end
-          end
+      elseif open.meta_key ~= key then
+        open.meta_key = key
+        open.meta_pending = open.meta_pending or {}
+        for _, index in ipairs(lab.participants(open.definition)) do
+          open.meta_pending[index] = true
+        end
+      end
+      -- (a panel is built again once its player is not using the game's windows: not under their hands)
+      for index in pairs(open.meta_pending or {}) do
+        local active = storage.lb.gui_active and storage.lb.gui_active[index]
+        if not (active and game.tick - active <= 90) then
+          open.meta_pending[index] = nil
+          gui.rebuild_banners({ index })
         end
       end
     end
