@@ -259,6 +259,69 @@ local function collect(stack, found, path)
   end
 end
 
+-- The data of an export as the import reads it: text from anywhere, so only what has the shape an export gives is kept (a value of the wrong
+-- type would be stored in a design and break the lists and exports that read it later). Returns nil when there is nothing usable (the blueprint is
+-- then a plain one).
+local function scalars(source)
+  local copy = {}
+  for key, value in pairs(source) do
+    local kind = type(value)
+    if type(key) == "string" and (kind == "string" or kind == "number" or kind == "boolean") then
+      copy[key] = value
+    end
+  end
+  return copy
+end
+
+local function plain_table(value)
+  return type(value) == "table" and value or nil
+end
+
+local function sanitize_meta(meta)
+  if type(meta) ~= "table" or type(meta.uuid) ~= "string" then
+    return nil
+  end
+  local clean = { uuid = meta.uuid, version = tonumber(meta.version) or 1, links = {}, tests = {} }
+  if type(meta.group) == "string" then
+    clean.group = meta.group
+  end
+  local snap = meta.snap
+  if type(snap) == "table" and type(snap.x) == "number" and type(snap.y) == "number" then
+    clean.snap = { x = snap.x, y = snap.y, absolute = snap.absolute == true,
+      rx = type(snap.rx) == "number" and snap.rx or nil, ry = type(snap.ry) == "number" and snap.ry or nil }
+  end
+  for _, link in ipairs(plain_table(meta.links) or {}) do
+    if type(link) ~= "table" or type(link.x) ~= "number" or type(link.y) ~= "number" or type(link.id) ~= "string" or type(link.child) ~= "string" then
+      return nil
+    end
+    clean.links[#clean.links + 1] = { id = link.id, child = link.child, x = link.x, y = link.y,
+      rotation = type(link.rotation) == "number" and link.rotation or 0, loop = plain_table(link.loop), params = plain_table(link.params),
+      when = plain_table(link.when), design_param = type(link.design_param) == "string" and link.design_param or nil }
+  end
+  for _, part in ipairs(plain_table(meta.tests) or {}) do
+    if type(part) ~= "table" or type(part.x) ~= "number" or type(part.y) ~= "number" then
+      return nil
+    end
+    clean.tests[#clean.tests + 1] = scalars(part)
+  end
+  if type(meta.params) == "table" then
+    local params = {}
+    for _, param in ipairs(meta.params) do
+      if type(param) ~= "table" or type(param.id) ~= "string" or type(param.name) ~= "string" or type(param.type) ~= "string" then
+        params = nil
+        break
+      end
+      params[#params + 1] = param
+    end
+    if params and #params > 0 then
+      clean.params = params
+      clean.bindings = plain_table(meta.bindings)
+      clean.param_counter = tonumber(meta.param_counter)
+    end
+  end
+  return clean
+end
+
 -- A design from one blueprint: its parts, tiles, wires, name, description, icons and snapping.
 local function design_from(stack, path, context)
   local entities = stack.get_blueprint_entities() or {}
@@ -284,25 +347,7 @@ local function design_from(stack, path, context)
       break
     end
   end
-  -- (text from anywhere: what is not in the shape an export gives is ignored, the blueprint is then a plain one)
-  if type(meta) ~= "table" or type(meta.uuid) ~= "string" then
-    meta = nil
-  else
-    for _, link in ipairs(type(meta.links) == "table" and meta.links or {}) do
-      if type(link) ~= "table" or type(link.x) ~= "number" or type(link.y) ~= "number" or type(link.id) ~= "string" or type(link.child) ~= "string" then
-        meta = nil
-        break
-      end
-    end
-    if meta then
-      for _, part in ipairs(type(meta.tests) == "table" and meta.tests or {}) do
-        if type(part) ~= "table" or type(part.x) ~= "number" or type(part.y) ~= "number" then
-          meta = nil
-          break
-        end
-      end
-    end
-  end
+  meta = sanitize_meta(meta)
 
   -- A blueprint the mod keeps up to date itself (a design's blueprint, in the hand or in the blueprint library) is the design that is here already.
   if not meta and #entities > 0 then
@@ -841,7 +886,10 @@ local function run(stack, options)
   end
   stage("writing the designs")
   for _, id in ipairs(replaced) do
-    sync.definition_changed(id)
+    local ok, err = pcall(sync.definition_changed, id)
+    if not ok then
+      log("linked-blueprints: bringing placements up to date after an import failed: " .. tostring(err))
+    end
   end
   stage("bringing placements up to date")
   report.created, report.replaced_ids = created, replaced

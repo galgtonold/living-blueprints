@@ -142,7 +142,7 @@ def main() -> int:
         t.check("a design of designs is replaced", swapped["replaced"] == 1 and swapped["blocked"] == 0 and len(links_after) == 2, (swapped, links_after))
         t.check("... with the link that is the same keeping its id and place", any(l.split("@")[1] == "4,6" for l in links_after)
                 and any(l.split("@")[1] == "12,6" for l in links_after), (links_before, links_after))
-        for kind in ("empty", "number", "text", "nolink"):
+        for kind in ("empty", "number", "text", "nolink", "group_number", "group_table", "snap_text", "params_number", "params_bad", "tests_name", "link_rotation"):
             crafted = game.call("crafted_import", kind)
             t.check(f"a blueprint with data of an export in the wrong shape ({kind}) imports as a plain blueprint", crafted["created"] == 1 and not crafted.get("reason"), crafted)
 

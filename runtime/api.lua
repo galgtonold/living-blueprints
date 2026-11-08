@@ -2393,7 +2393,10 @@ end
 function api.crafted_import(kind)
   local inventory = game.create_inventory(1)
   inventory[1].set_stack({ name = "blueprint", count = 1 })
-  local meta = ({ empty = {}, number = 5, text = "x", nolink = { uuid = "u", links = { { id = "a", child = "b" } } } })[kind]
+  local meta = ({ empty = {}, number = 5, text = "x", nolink = { uuid = "u", links = { { id = "a", child = "b" } } },
+    group_number = { uuid = "g1", group = 5 }, group_table = { uuid = "g2", group = {} }, snap_text = { uuid = "g3", snap = "x" },
+    params_number = { uuid = "g4", params = 5 }, params_bad = { uuid = "g5", params = { 5 } }, tests_name = { uuid = "g6", tests = { { x = 0, y = 0, name = {} } } },
+    link_rotation = { uuid = "g7", links = { { id = "a", child = "b", x = 0, y = 0, rotation = "r", loop = 5, params = 5, when = 5, design_param = 5 } } } })[kind]
   inventory[1].set_blueprint_entities({ { entity_number = 1, name = "wooden-chest", position = { x = 0.5, y = 0.5 }, tags = { lb_meta = meta } } })
   local text = inventory[1].export_stack()
   inventory.destroy()
