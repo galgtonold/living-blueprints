@@ -12,6 +12,7 @@ local fingerprint = require("core.fingerprint")
 local sync = require("runtime.sync")
 local sharing = require("runtime.sharing")
 local expand = require("core.expand")
+local core_params = require("core.params")
 
 local exchange = {}
 
@@ -384,15 +385,85 @@ local function plain_data(value, depth)
   return true
 end
 
+local PARAM_KINDS = { recipe = true, item = true, fluid = true, entity = true, quality = true, number = true, boolean = true, choice = true, design = true }
+local NAME_KINDS = { recipe = true, item = true, fluid = true, entity = true, quality = true }
+
+local function scalar_list(value, strings_only)
+  if type(value) ~= "table" then
+    return nil
+  end
+  local list = {}
+  for _, item in ipairs(value) do
+    if type(item) ~= "string" and (strings_only or type(item) ~= "number") then
+      return nil
+    end
+    list[#list + 1] = item
+  end
+  return list
+end
+
+-- A parameter as the lists, the editor and the expansion read it: the fields it has by its kind, each of the type it is read as. Returns nil when it
+-- is none (the kind is not one, or a field has the wrong type).
 local function clean_param(param)
-  local clean = {}
-  for key, value in pairs(param) do
-    if type(key) == "string" then
-      if is_scalar(value) then
-        clean[key] = value
-      elseif type(value) == "table" and plain_data(value, 3) then
-        clean[key] = value
+  if not PARAM_KINDS[param.type] then
+    return nil
+  end
+  local kind = param.type
+  local clean = { id = param.id, name = param.name, type = kind }
+  local default = param.default
+  if default ~= nil then
+    if kind == "number" then
+      clean.default = type(default) == "number" and default or nil
+    elseif kind == "boolean" then
+      clean.default = type(default) == "boolean" and default or nil
+    elseif kind == "choice" then
+      clean.default = is_scalar(default) and default or nil
+    else
+      -- (the name of a prototype or design: one the game here does not have is no default)
+      local good = type(default) == "string"
+      if good and NAME_KINDS[kind] and core_params.known and not core_params.known(kind, default, param) then
+        good = false
       end
+      clean.default = good and default or nil
+    end
+  end
+  if kind == "number" then
+    for _, key in ipairs({ "min", "max" }) do
+      if param[key] ~= nil then
+        if type(param[key]) ~= "number" then
+          return nil
+        end
+        clean[key] = param[key]
+      end
+    end
+    if param.integer ~= nil then
+      clean.integer = param.integer == true
+    end
+    if param.formula ~= nil then
+      if type(param.formula) ~= "string" then
+        return nil
+      end
+      clean.formula = param.formula
+    end
+  elseif kind == "choice" or kind == "design" then
+    if param.options ~= nil then
+      clean.options = scalar_list(param.options, kind == "design")
+      if clean.options == nil then
+        return nil
+      end
+    end
+  elseif NAME_KINDS[kind] then
+    if param.categories ~= nil then
+      clean.categories = scalar_list(param.categories, true)
+      if clean.categories == nil then
+        return nil
+      end
+    end
+    if param.entity_type ~= nil then
+      if type(param.entity_type) ~= "string" then
+        return nil
+      end
+      clean.entity_type = param.entity_type
     end
   end
   return clean
@@ -419,6 +490,12 @@ local function sanitize_meta(meta)
     local values = nil
     if type(link.params) == "table" and plain_data(link.params, 3) then
       values = link.params
+      for _, binding in pairs(values) do
+        if type(binding) ~= "table" or (binding.param ~= nil and type(binding.param) ~= "string") or (binding.value ~= nil and not is_scalar(binding.value)) then
+          values = nil
+          break
+        end
+      end
     end
     clean.links[#clean.links + 1] = { id = link.id, child = link.child, x = link.x, y = link.y,
       rotation = type(link.rotation) == "number" and link.rotation or 0, loop = clean_loop(link.loop), params = values,
@@ -437,7 +514,12 @@ local function sanitize_meta(meta)
         params = nil
         break
       end
-      params[#params + 1] = clean_param(param)
+      local clean_one = clean_param(param)
+      if not clean_one then
+        params = nil
+        break
+      end
+      params[#params + 1] = clean_one
     end
     if params and #params > 0 then
       clean.params = params

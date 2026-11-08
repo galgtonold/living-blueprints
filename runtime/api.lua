@@ -2402,6 +2402,12 @@ function api.crafted_import(kind)
       links = { { id = "a", child = "b", x = 0, y = 0, loop = { id = "L", count_param = "p" } }, { id = "b", child = "b", x = 4, y = 0, loop = { id = "L", count_param = "p" } } } },
     loop_grid = { uuid = "h4", links = { { id = "a", child = "b", x = 0, y = 0, loop = { id = "L", index = 1, grid = 5 } } } },
     when_number = { uuid = "h5", links = { { id = "a", child = "b", x = 0, y = 0, when = { 5 } } } },
+    link_params_scalar = { uuid = "i1", params = { { id = "p", name = "p", type = "boolean" } },
+      links = { { id = "a", child = "b", x = 0, y = 0, when = { { param = "p", op = "truthy" } }, params = { x = 5 } } } },
+    options_true = { uuid = "i2", params = { { id = "p", name = "p", type = "choice", options = { true } } } },
+    options_table = { uuid = "i3", params = { { id = "p", name = "p", type = "choice", options = { {} }, default = {} } } },
+    entity_unknown = { uuid = "i4", params = { { id = "p", name = "p", type = "entity", default = "no-such-entity" } } },
+    kind_unknown = { uuid = "i5", params = { { id = "p", name = "p", type = "weird" } } },
     options_number = { uuid = "h6", params = { { id = "p", name = "p", type = "choice", options = 5, default = {} } } },
     link_rotation = { uuid = "g7", links = { { id = "a", child = "b", x = 0, y = 0, rotation = "r", loop = 5, params = 5, when = 5, design_param = 5 } } } })[kind]
   inventory[1].set_blueprint_entities({ { entity_number = 1, name = "wooden-chest", position = { x = 0.5, y = 0.5 }, tags = { lb_meta = meta, lb_el = "e1" } } })

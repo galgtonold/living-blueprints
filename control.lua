@@ -162,7 +162,13 @@ script.on_event(defines.events.on_gui_click, function(event)
   if player and event.element and event.element.valid then
     map_actions.note_gui_click(event.player_index, event.tick)
     gui.click_button = event.button
-    gui.click(player, event.element)
+    -- (a click that fails is reported and logged, not raised: in a multiplayer game an error in an event ends the game for everyone; every
+    -- machine runs the same code and fails the same way, so nothing diverges)
+    local ok, err = pcall(gui.click, player, event.element)
+    if not ok then
+      log("linked-blueprints: click failed: " .. tostring(err))
+      player.print({ "", { "lb.prefix" }, " ", { "lb.msg-click-failed" } })
+    end
     gui.click_button = nil
   end
 end)
