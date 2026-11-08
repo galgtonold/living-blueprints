@@ -281,7 +281,7 @@ local function show(player, open, surface, result)
     if area then
       open.flow_marks[1] = rendering.draw_text({
         text = { "lb.flow-too-large", too_large.belts, too_large.limit }, surface = surface,
-        target = { x = (area.left_top.x + area.right_bottom.x) / 2, y = area.left_top.y - 1.2 }, color = DEAD_END, scale = 1.2,
+        target = { x = (area.left_top.x + area.right_bottom.x) / 2, y = area.left_top.y + shared.MARGIN - 1.2 }, color = DEAD_END, scale = 1.2,
         alignment = "center", forces = { shared.EDITOR_FORCE }, use_rich_text = true,
       })
       open.flow_mark_colors[1] = DEAD_END

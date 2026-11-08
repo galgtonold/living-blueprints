@@ -511,7 +511,10 @@ function lab.ensure_power(player)
   end
   local lab_surface = surface()
   local size = shared.size_at(open.origin)
-  local area = { left_top = { x = open.origin.x, y = open.origin.y }, right_bottom = { x = open.origin.x + size, y = open.origin.y + size } }
+  -- (the poles and sources count over the margin around the design square too: parts stand there as well)
+  local margin = shared.MARGIN
+  local area = { left_top = { x = open.origin.x - margin, y = open.origin.y - margin },
+    right_bottom = { x = open.origin.x + size + margin, y = open.origin.y + size + margin } }
   local poles = lab_surface.find_entities_filtered({ area = area, type = "electric-pole", force = player.force })
   if #poles == 0 then
     return 0
@@ -529,11 +532,14 @@ function lab.ensure_power(player)
     centre.x, centre.y = centre.x + pole.position.x / #poles, centre.y + pole.position.y / #poles
   end
   local limits = { left = open.origin.x + 2, right = open.origin.x + size - 2, top = open.origin.y + 2, bottom = open.origin.y + size - 2 }
+  local wide = { left = area.left_top.x + 2, right = area.right_bottom.x - 2, top = area.left_top.y + 2, bottom = area.right_bottom.y - 2 }
   local placed = 0
   for _, pole in ipairs(poles) do
     local id = network_of(pole)
     if id and not powered[id] then
+      -- (inside the design square when there is room, else beside a pole that stands in the margin)
       local spot = source_spot(lab_surface, player.force, pole, centre, limits)
+        or source_spot(lab_surface, player.force, pole, centre, wide)
       if spot then
         local source = lab_surface.create_entity({ name = "electric-energy-interface", position = spot, force = player.force,
           raise_built = false })

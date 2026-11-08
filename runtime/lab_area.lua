@@ -4,15 +4,16 @@ local MARGIN, state_root, surface, slot_origin, clear_area = shared.MARGIN, shar
 local close_session, return_player, capture_parts, tiles_in, tiles_key, test_parts_in = shared.close_session, shared.return_player, shared.capture_parts, shared.tiles_in, shared.tiles_key, shared.test_parts_in
 local size_at, TEST_SET = shared.size_at, shared.TEST_SET
 
--- The surface and the area of the design being edited, or nil.
+-- The surface and the area of the design being edited, or nil. The area reaches the margin around the design's square (the same as what is
+-- saved and compared: parts can stand there too, and wiring up, clearing and the figures must see them).
 function lab.editing_area(player)
   local open = state_root().open[player.index]
   if not open then
     return nil
   end
   return game.surfaces[SURFACE_NAME], {
-    left_top = { x = open.origin.x, y = open.origin.y },
-    right_bottom = { x = open.origin.x + size_at(open.origin), y = open.origin.y + size_at(open.origin) },
+    left_top = { x = open.origin.x - MARGIN, y = open.origin.y - MARGIN },
+    right_bottom = { x = open.origin.x + size_at(open.origin) + MARGIN, y = open.origin.y + size_at(open.origin) + MARGIN },
   }
 end
 

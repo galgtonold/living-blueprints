@@ -239,6 +239,25 @@ def main() -> int:
                  % (gx + 0.5, gy + 0.5, gx + 1.5, gy + 1.5, gx + 2, gy + 3, gx + 3.5, gy + 3.5, gx + 5.5, gy + 3.5))
         smelted = game.call("wire_run")
         t.check("a furnace without a recipe that feeds a cable maker is wired up for copper ore", "copper-ore" in smelted.get("items", []), smelted)
+        # Parts can stand in the margin around the design's square: wiring up sees them as well, and so does Clear.
+        hx, hy = ox + 20, oy - 12
+        game.run("local s = game.surfaces['linked-blueprints-lab'] local f = game.players[1].force local d = defines.direction "
+                 "for i = 0, 3 do s.create_entity{name='transport-belt', position={x=%s + i, y=%s}, direction=d.east, force=f} end "
+                 "s.create_entity{name='inserter', position={x=%s, y=%s}, direction=d.north, force=f} "
+                 "s.create_entity{name='stone-furnace', position={x=%s, y=%s}, force=f}"
+                 % (hx + 0.5, hy + 0.5, hx + 1.5, hy + 1.5, hx + 2, hy + 3))
+        margin_wired = game.call("wire_run")
+        stood = game.run("rcon.print(#game.surfaces['linked-blueprints-lab'].find_entities_filtered{name='lb-supply', area={{%s, %s}, {%s, %s}}})"
+                         % (hx - 3, hy - 3, hx + 8, hy + 6)).strip()
+        t.check("a belt line in the margin above the design is wired up", int(stood) >= 1 and margin_wired.get("inputs", 0) >= 1, (stood, margin_wired))
+        # A pole added later in the margin gets its power source when wiring up as well.
+        px, py = ox + 90, oy - 25
+        game.run("local s = game.surfaces['linked-blueprints-lab'] "
+                 "s.create_entity{name='medium-electric-pole', position={x=%s, y=%s}, force=game.players[1].force}" % (px + 0.5, py + 0.5))
+        game.call("wire_run")
+        powered = game.run("rcon.print(#game.surfaces['linked-blueprints-lab'].find_entities_filtered{name='electric-energy-interface', area={{%s, %s}, {%s, %s}}})"
+                           % (px - 5, py - 5, px + 6, py + 6)).strip()
+        t.check("a pole in the margin gets a power source when wiring up", int(powered) >= 1, powered)
         # Two items needed from one belt get a chest each, one on each side of the belt; what a machine of the design
         # makes (cable for the circuits) is not asked for.
         def circuits_row(bx, by, with_cable_maker):
