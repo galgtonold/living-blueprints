@@ -281,18 +281,26 @@ function shared.do_undo(player)
     -- (taken back here: Ctrl+Z has nothing left to do for it)
     storage.lb.undo_queue[offer.id] = nil
   end
-  shared.restore(offer.kind, offer.data)
+  shared.restore(player, offer.kind, offer.data)
   map.refresh()
   shared.close_undo_bar(player)
 end
 
-function shared.restore(kind, data)
+-- Returns false when there was nothing to bring back.
+function shared.restore(player, kind, data)
   if kind == "instance" then
     instances.restore(deep_copy(data))
   elseif kind == "definition" then
     library.write(deep_copy(data))
     sync.definition_changed(data.id)
+  elseif kind == "children" then
+    -- (designs taken out of the one being edited, while that edit is still open)
+    if lab.open_for(player) ~= data.definition or lab.restore_links(player, data.keys) == 0 then
+      return false
+    end
+    gui.build_banner(player)
   end
+  return true
 end
 
 -- Ctrl+Z took the marker back: what it stands for is taken back, if nothing has changed it since (a design edited after it was unlinked would lose
@@ -310,11 +318,10 @@ function shared.undo_from_queue(player, id)
   elseif entry.kind == "instance" then
     changed = instances.get(entry.data.id) ~= nil
   end
-  if changed then
+  if changed or not shared.restore(player, entry.kind, entry.data) then
     player.print({ "", { "lb.prefix" }, " ", { "lb.undo-stale" } })
     return
   end
-  shared.restore(entry.kind, entry.data)
   map.refresh()
   gui.refresh_open()
   -- (the undo bar said the same thing)

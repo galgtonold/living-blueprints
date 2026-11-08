@@ -823,10 +823,17 @@ HANDLERS["lb-meta-name-ok"] = on_meta_name_ok
 
 local function on_child_detach(player, element, tags, name)
   -- A loop is one object: all its copies go together.
+  local keys = {}
   for _, member in ipairs(tags.members or { { link = tags.link, pending = tags.pending } }) do
-    lab.detach_link(player, member.link, member.pending)
+    if lab.detach_link(player, member.link, member.pending) then
+      keys[#keys + 1] = member.pending and ("p:" .. member.pending) or ("s:" .. member.link)
+    end
   end
   gui.build_banner(player)
+  -- (taken back by the undo bar and Ctrl+Z while the edit is open)
+  if #keys > 0 then
+    shared.offer_undo(player, { "lb.undo-detached" }, "children", { definition = lab.open_for(player), keys = keys })
+  end
 end
 HANDLERS["lb-child-detach"] = on_child_detach
 

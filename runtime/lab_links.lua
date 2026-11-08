@@ -239,8 +239,27 @@ function lab.undo_removed_links(player)
   if not group then
     return 0
   end
+  return lab.restore_links(player, group.keys)
+end
+
+-- Brings the designs inside with these keys back (see above); what was taken out of the design with its buildings kept (the button on the box) has
+-- its own parts taken away first.
+function lab.restore_links(player, keys)
+  local open = state_root().open[player.index]
+  if not open then
+    return 0
+  end
   local back = 0
-  for _, key in ipairs(group.keys) do
+  for _, key in ipairs(keys) do
+    for _, part in ipairs(open.detached_parts and open.detached_parts[key] or {}) do
+      for _, found in ipairs(surface().find_entities_filtered({ position = { part.x, part.y }, radius = 0.5, name = part.name })) do
+        shared.supply.drill_removed(found)
+        found.destroy()
+      end
+    end
+    if open.detached_parts then
+      open.detached_parts[key] = nil
+    end
     local kind, id = string.match(key, "^(%a):(.+)$")
     local restored = false
     if kind == "p" then
@@ -398,6 +417,9 @@ function lab.detach_link(player, link_id, pending_id)
       if candidate.id == pending_id then
         link = candidate
         table.remove(open.links, position)
+        -- (kept, so that taking it back can bring the link back)
+        open.dropped_links = open.dropped_links or {}
+        open.dropped_links["p:" .. pending_id] = candidate
         break
       end
     end
@@ -417,14 +439,19 @@ function lab.detach_link(player, link_id, pending_id)
   forget_child_parts(open, pending_id and ("p:" .. pending_id) or ("s:" .. link_id))
   local elements = link_elements(open, link, library.read_all())
   local lab_surface = surface()
+  -- (the parts that became this design's own, so that taking it back can take them away again before the design inside is drawn)
+  local own = {}
   for _, element_state in pairs(elements or {}) do
     for _, found in ipairs(lab_surface.find_entities_filtered({ position = element_state.position, radius = 0.5,
         type = "entity-ghost" })) do
       if found.ghost_name == element_state.name then
+        own[#own + 1] = { name = element_state.name, x = found.position.x, y = found.position.y }
         lab.make_real(found)
       end
     end
   end
+  open.detached_parts = open.detached_parts or {}
+  open.detached_parts[pending_id and ("p:" .. pending_id) or ("s:" .. link_id)] = own
   open.dirty = true
   return true
 end

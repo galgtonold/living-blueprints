@@ -118,6 +118,16 @@ def main() -> int:
         game.call("link", holder3, child, 10, 10, 0)
         link_id = game.call("links", holder3)["links"][0]["id"]
         game.call("lab_open_player", holder3)
+        inside = game.call("lab_contains")
+        game.call("gui_click", "lb-child-detach", {"link": link_id})
+        # Taking it out is in the game's undo queue (a marker, taken back by Ctrl+Z): the design inside comes back, and the buildings it left are drawn
+        # as its own again, not twice.
+        taken = game.call("lab_contains")
+        queued = game.call("undo_queue_state")
+        t.check("taking a design out of this one is in the game's undo queue", taken["saved"] == inside["saved"] - 1 and queued.get("tag"), (inside, taken, queued))
+        game.call("undo_queue_apply")
+        back = game.call("lab_contains")
+        t.check("what Ctrl+Z does with it puts the design back inside", back["saved"] == inside["saved"], (inside, back))
         game.call("gui_click", "lb-child-detach", {"link": link_id})
         game.call("lab_commit_player")
         kept = game.call("definition", holder3)["elements"]
