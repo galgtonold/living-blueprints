@@ -3066,7 +3066,8 @@ function api.mp_import_kept(index, options)
   for _, id in ipairs(created or {}) do
     sharing.claim(id, player)
   end
-  return json({ reason = reason, new = report and report.new or 0, same = report and report.same or 0 })
+  return json({ reason = reason, new = report and report.new or 0, same = report and report.same or 0,
+    replaced = report and report.replaced or 0, blocked = report and report.blocked or 0 })
 end
 
 function api.mp_import_item_text(index, text, options)

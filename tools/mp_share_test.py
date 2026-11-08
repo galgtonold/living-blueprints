@@ -197,6 +197,21 @@ def main() -> int:
         other = game.call("mp_import_kept", first, {})
         t.check("the first player importing the same string gets a design of their own (the private one is not matched)", other["new"] == 1, other)
 
+        # --- one player replaces a shared design that the other has open: refused, and allowed once it is closed
+        game.call("place", "transport-belt", 440.5, 400.5, 0)
+        shared_one = game.call("mp_create_design", first, "Contested", 440, 400, 444, 402)["id"]
+        game.call("mp_click", first, "lb-share", {"definition": shared_one})
+        game.call("keep_export", [shared_one])
+        uuid = game.call("design_info", shared_one)["uuid"]
+        game.call("edit_definition", shared_one, {"op": "add", "element_id": "c9", "name": "wooden-chest", "x": 2.5, "y": 0.5, "direction": 0, "settings": {}})
+        game.call("mp_open", first, shared_one)
+        refused = game.call("mp_import_kept", second, {"decisions": {uuid: "replace"}})
+        t.check("a replace of a design the other player has open is refused", refused["replaced"] == 0 and refused["blocked"] == 1, refused)
+        game.call("mp_discard", first)
+        done = game.call("mp_import_kept", second, {"decisions": {uuid: "replace"}})
+        t.check("... and goes through once it is closed", done["replaced"] == 1 and done["blocked"] == 0, done)
+        t.check("the design is what came in", game.call("design_info", shared_one)["parts"] == 1, game.call("design_info", shared_one))
+
         # --- nothing diverged
         game.wait_ticks(300)
         t.check("both players are still connected", len([p for p in players(game).values() if p["connected"]]) == 2, players(game))
