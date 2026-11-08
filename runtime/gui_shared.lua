@@ -25,6 +25,7 @@ local dependencies = require("runtime.dependencies")
 local wire = require("runtime.wire")
 local exchange = require("runtime.exchange")
 local sharing = require("runtime.sharing")
+local model = require("core.model")
 
 local shared = {}
 
@@ -186,6 +187,14 @@ local function guard_of(kind, data)
   if kind == "definition" then
     local now = library.read(data.id)
     return now and helpers.table_to_json(now) or false
+  elseif kind == "definitions" then
+    -- (each design as the import wrote it: a design edited since is not put back over those edits)
+    local list = {}
+    for index, saved in ipairs(data) do
+      local now = library.read(saved.id)
+      list[index] = now and helpers.table_to_json(now) or false
+    end
+    return list
   end
   return false
 end
@@ -315,10 +324,21 @@ function shared.restore(player, kind, data)
     -- (designs an import replaced: as they were, those that are not being edited now)
     local back = 0
     for _, saved in ipairs(data) do
-      if library.exists(saved.id) and not lab.is_open(saved.id) then
-        library.write(deep_copy(saved))
-        sync.definition_changed(saved.id)
-        back = back + 1
+      if library.exists(saved.id) and not lab.is_open(saved.id) and not lab.container_open(saved.id) then
+        -- (not into a design that holds a design that is gone since, or one that would hold itself)
+        local candidate = {}
+        for other_id, other in pairs(library.peek_all()) do
+          candidate[other_id] = other
+        end
+        candidate[saved.id] = saved
+        if #model.validate(candidate, saved.id) == 0 then
+          library.write(deep_copy(saved))
+          local ok, err = pcall(sync.definition_changed, saved.id)
+          if not ok then
+            log("linked-blueprints: bringing placements up to date after taking an import back failed: " .. tostring(err))
+          end
+          back = back + 1
+        end
       end
     end
     if back == 0 then
@@ -369,6 +389,13 @@ function shared.undo_from_queue(player, id)
     changed = (now and helpers.table_to_json(now) or false) ~= entry.guard
   elseif entry.kind == "instance" then
     changed = instances.get(entry.data.id) ~= nil
+  elseif entry.kind == "definitions" then
+    for index, saved in ipairs(entry.data) do
+      local now = library.read(saved.id)
+      if (now and helpers.table_to_json(now) or false) ~= (entry.guard and entry.guard[index]) then
+        changed = true
+      end
+    end
   end
   if changed or not shared.restore(player, entry.kind, entry.data) then
     player.print({ "", { "lb.prefix" }, " ", { "lb.undo-stale" } })

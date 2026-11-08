@@ -133,6 +133,16 @@ def main() -> int:
         t.check("choosing Replace makes the design what came in", game.call("design_info", undo_me)["parts"] == 1, game.call("design_info", undo_me))
         game.call("gui_click", "lb-undo-do")
         t.check("the undo brings it back as it was", game.call("design_info", undo_me)["parts"] == 2, game.call("design_info", undo_me))
+        # (Ctrl+Z reaches the import through the game's undo queue: a design edited since is not put back over those edits)
+        game.call("gui_click", "lb-exchange", {})
+        game.call("exchange_fill_kept")
+        game.call("gui_act", "lb-exchange-window", "lb-import-apply", "click")
+        game.call("gui_act", "lb-exchange-window", "lb-import-choice-1", "select", 1)
+        game.call("gui_act", "lb-exchange-window", "lb-import-apply", "click")
+        game.call("edit_definition", undo_me, {"op": "add", "element_id": "u3", "name": "iron-chest", "x": 3.5, "y": 0.5, "direction": 0, "settings": {}})
+        game.call("edit_definition", undo_me, {"op": "add", "element_id": "u4", "name": "iron-chest", "x": 4.5, "y": 0.5, "direction": 0, "settings": {}})
+        queue = game.call("undo_queue_apply")
+        t.check("taking the import back by Ctrl+Z is refused once the design was edited since", game.call("design_info", undo_me)["parts"] == 3, (queue, game.call("design_info", undo_me)))
 
         # --- a player who is removed leaves their designs to everyone
         game.call("mp_release_owner", other)
