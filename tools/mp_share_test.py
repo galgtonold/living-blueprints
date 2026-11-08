@@ -163,7 +163,7 @@ def main() -> int:
         saved = game.call("mp_commit", second)
         t.check("... and save it", saved.get("ok") is True, saved)
         game.call("mp_discard", second)
-        t.check("nobody is editing after that", all(p["editing"] is None for p in players(game).values()), players(game))
+        t.check("nobody is editing after that", all(p.get("editing") is None for p in players(game).values()), players(game))
 
         # --- a player who leaves while editing frees the design
         game.call("mp_open", second, a)
@@ -182,10 +182,19 @@ def main() -> int:
         t.check("... with the force's placement", game.call("mp_instances_of", b)["count"] == 1)
 
         # --- importing: what comes in is the importer's and private
-        game.call("keep_export", [b])
-        game.call("remove_design", c) if False else None
-        before = game.call("mp_visible", first)
-        t.check("the first player sees no design of the other that is private", len([n for n in before if n == "Delta"]) == 0)
+        game.call("place", "transport-belt", 430.5, 400.5, 0)
+        delta = game.call("mp_create_design", first, "Delta", 430, 400, 434, 402)["id"]
+        game.call("keep_export", [delta])
+        game.call("remove_design", delta)
+        brought = game.call("mp_import_kept", second, {})
+        made = game.call("designs_named", "Delta")
+        t.check("the second player imports a design", brought["new"] == 1 and len(made) == 1, brought)
+        t.check("... it is theirs and private", game.call("mp_sharing", made[0]["id"])["owner"] == second and game.call("mp_sharing", made[0]["id"])["shared"] is False)
+        t.check("... and the first player does not see it", "Delta" not in game.call("mp_visible", first) and "Delta" in game.call("mp_visible", second))
+        again = game.call("mp_import_kept", second, {})
+        t.check("importing it again is up to date for them", again["new"] == 0 and again["same"] == 1, again)
+        other = game.call("mp_import_kept", first, {})
+        t.check("the first player importing the same string gets a design of their own (the private one is not matched)", other["new"] == 1, other)
 
         # --- nothing diverged
         game.wait_ticks(300)
