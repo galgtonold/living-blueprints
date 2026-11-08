@@ -27,7 +27,7 @@ def main() -> int:
 
         t.check("with one player nothing is told apart", game.call("mp_sharing", "none")["enforced"] is False)
         game.call("clear_area", 600, 600, 670, 640)
-        for x in (600.5, 610.5, 620.5, 630.5, 640.5, 650.5):
+        for x in (600.5, 610.5, 620.5, 630.5, 640.5, 650.5, 660.5):
             game.call("place", "transport-belt", x, 600.5, 0)
         mine = game.call("mp_create_design", me, "Mine", 600, 600, 604, 602)["id"]
         theirs = game.call("mp_create_design", me, "Theirs", 610, 600, 614, 602)["id"]
@@ -118,6 +118,21 @@ def main() -> int:
         game.call("mp_click", me, "lb-undo-do", {})
         t.check("taking the delete back brings it back as its maker's, private", game.call("mp_sharing", gone) == {"owner": me, "shared": False, "enforced": True},
                 game.call("mp_sharing", gone))
+
+        # --- the window end to end: a conflict, a choice, the import, and taking the replace back
+        undo_me = game.call("mp_create_design", me, "UndoMe", 660, 600, 664, 602)["id"]
+        game.call("keep_export", [undo_me])
+        game.call("edit_definition", undo_me, {"op": "add", "element_id": "u2", "name": "wooden-chest", "x": 2.5, "y": 0.5, "direction": 0, "settings": {}})
+        t.check("the design has a second part here", game.call("design_info", undo_me)["parts"] == 2)
+        game.call("gui_click", "lb-exchange", {})
+        game.call("exchange_fill_kept")
+        game.call("gui_act", "lb-exchange-window", "lb-import-apply", "click")
+        listed = game.call("gui_act", "lb-exchange-window", "lb-import-choice-1", "select", 1)
+        t.check("the window asks about the design that differs", listed.get("count") == 1, listed)
+        game.call("gui_act", "lb-exchange-window", "lb-import-apply", "click")
+        t.check("choosing Replace makes the design what came in", game.call("design_info", undo_me)["parts"] == 1, game.call("design_info", undo_me))
+        game.call("gui_click", "lb-undo-do")
+        t.check("the undo brings it back as it was", game.call("design_info", undo_me)["parts"] == 2, game.call("design_info", undo_me))
 
         # --- a player who is removed leaves their designs to everyone
         game.call("mp_release_owner", other)

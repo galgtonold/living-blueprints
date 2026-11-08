@@ -317,7 +317,9 @@ local function clean_sets(list)
   end
   local clean = {}
   for _, set in ipairs(list) do
-    if type(set) ~= "table" or type(set.param) ~= "string" or type(set.path) ~= "string" then
+    -- (a value is set into the settings of a part, or its name or quality: not its place or direction)
+    if type(set) ~= "table" or type(set.param) ~= "string" or type(set.path) ~= "string"
+        or not (set.path == "name" or set.path == "quality" or set.path:sub(1, 9) == "settings.") then
       return false
     end
     clean[#clean + 1] = set
@@ -1062,6 +1064,10 @@ local function run(stack, options)
       for _, ctx in pairs(storage.lb.lab and storage.lb.lab.opening or {}) do
         opening = opening or ctx.definition_id == entry.existing
       end
+      -- (a design that holds it and is being opened counts too)
+      for _, ctx in pairs(storage.lb.lab and storage.lb.lab.opening or {}) do
+        opening = opening or sync.depends_on(library.peek_all(), ctx.definition_id, entry.existing)
+      end
       if opening or lab.is_open(entry.existing) or lab.container_open(entry.existing) then
         -- (being edited, or inside a design that is: the edit would be lost, or its save would undo the import)
         report.blocked = report.blocked + 1
@@ -1109,6 +1115,7 @@ local function run(stack, options)
         attach(incoming, items[id], resolve)
       end
       local existing = library.read(entry.existing)
+      local before = library.read(entry.existing)
       local fits = exchange.keep_ids(incoming, existing)
       incoming.id, incoming.name, incoming.uuid, incoming.group = existing.id, existing.name, existing.uuid, existing.group
       incoming.version = (existing.version or 1) + 1
@@ -1126,6 +1133,9 @@ local function run(stack, options)
         library.write(incoming)
         replaced[#replaced + 1] = incoming.id
         report.replaced = report.replaced + 1
+        -- (what it was, for taking the import back)
+        report.before = report.before or {}
+        report.before[#report.before + 1] = before
       end
     end
   end

@@ -395,6 +395,9 @@ local function do_import(player, source)
       end
     end
     destroy(player, EXCHANGE)
+    if report.before and #report.before > 0 then
+      shared.offer_undo(player, { "lb.undo-import-replaced" }, "definitions", report.before)
+    end
     say(player, "msg-imported-report", report.new, report.replaced, report.same, report.skipped + report.blocked)
     if report.blocked > 0 then
       say(player, "msg-import-blocked", report.blocked)

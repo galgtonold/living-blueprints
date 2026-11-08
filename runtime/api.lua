@@ -2408,6 +2408,7 @@ function api.crafted_import(kind)
     options_table = { uuid = "i3", params = { { id = "p", name = "p", type = "choice", options = { {} }, default = {} } } },
     entity_unknown = { uuid = "i4", params = { { id = "p", name = "p", type = "entity", default = "no-such-entity" } } },
     kind_unknown = { uuid = "i5", params = { { id = "p", name = "p", type = "weird" } } },
+    binding_path = { uuid = "j1", params = { { id = "p", name = "p", type = "number" } }, bindings = { e1 = { sets = { { param = "p", path = "position.x" } } } } },
     options_number = { uuid = "h6", params = { { id = "p", name = "p", type = "choice", options = 5, default = {} } } },
     link_rotation = { uuid = "g7", links = { { id = "a", child = "b", x = 0, y = 0, rotation = "r", loop = 5, params = 5, when = 5, design_param = 5 } } } })[kind]
   inventory[1].set_blueprint_entities({ { entity_number = 1, name = "wooden-chest", position = { x = 0.5, y = 0.5 }, tags = { lb_meta = meta, lb_el = "e1" } } })

@@ -311,6 +311,19 @@ function shared.restore(player, kind, data)
       end
     end
     sync.definition_changed(data.id)
+  elseif kind == "definitions" then
+    -- (designs an import replaced: as they were, those that are not being edited now)
+    local back = 0
+    for _, saved in ipairs(data) do
+      if library.exists(saved.id) and not lab.is_open(saved.id) then
+        library.write(deep_copy(saved))
+        sync.definition_changed(saved.id)
+        back = back + 1
+      end
+    end
+    if back == 0 then
+      return false
+    end
   elseif kind == "children" then
     -- (designs taken out of the one being edited, while that edit is still open)
     if lab.open_for(player) ~= data.definition or lab.restore_links(player, data.keys) == 0 then
