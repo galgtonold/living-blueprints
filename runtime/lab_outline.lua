@@ -329,11 +329,21 @@ function lab.update_outlines()
     if player and player.valid and session.origin and not seen[session] then
       seen[session] = true
       -- (designs saved while nobody in this edit was in the editing area: their parts are drawn again now that a player is there)
-      if session.stale_inside and player.surface.name == lab.surface_name() then
-        local stale = session.stale_inside
-        session.stale_inside = nil
-        for definition_id in pairs(stale) do
-          lab.redraw_inside(session, player, definition_id)
+      if session.stale_inside then
+        -- (drawn by any player of the edit who stands in the editing area)
+        local drawer
+        for _, participant in ipairs(lab.participants(session.definition)) do
+          local candidate = game.get_player(participant)
+          if not drawer and candidate and candidate.valid and candidate.surface.name == lab.surface_name() then
+            drawer = candidate
+          end
+        end
+        if drawer then
+          local stale = session.stale_inside
+          session.stale_inside = nil
+          for definition_id in pairs(stale) do
+            lab.redraw_inside(session, drawer, definition_id)
+          end
         end
       end
       local lab_surface = surface()
