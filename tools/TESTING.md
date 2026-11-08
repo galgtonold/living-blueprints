@@ -171,7 +171,8 @@ placement of the design that is replaced; `tests/test_fingerprint.lua` (in `pyth
 
 `python tools/real_click_test.py` (not part of `run_all.py`) moves the mouse and clicks, with the operating system's input, on the Import button of the
 exchange window of the test client (found by its process id, so another Factorio window is never touched) and checks that the click went through the
-game's own click event to the import. Windows Sandbox cannot run Factorio on this machine ("Failed to enumerate adapter output": no graphics), so the
+game's own click event to the import; it then deletes a design and presses a real Ctrl+Z (keybd_event) to check that the game's undo queue brings it
+back. Windows Sandbox cannot run Factorio on this machine ("Failed to enumerate adapter output": no graphics), so the
 sandbox route in this guide is not available here; the test client window (1024 x 768) is the real-input target.
 
 `python tools/mp_share_test.py` (not part of `run_all.py`: two windowed games) joins two players, with names of their own, to one server and

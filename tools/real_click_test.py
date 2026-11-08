@@ -56,6 +56,19 @@ Start-Sleep -Milliseconds 80
 '''
 
 
+KEYS = CLICK.split('$r = New-Object')[0].replace("[W]::SetForegroundWindow($h) | Out-Null", "[W]::SetForegroundWindow($h) | Out-Null") + '''
+Add-Type -Name K -Namespace W2 -MemberDefinition '[DllImport("user32.dll")] public static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);'
+Start-Sleep -Milliseconds 600
+[W2.K]::keybd_event(0x11, 0, 0, [UIntPtr]::Zero)
+Start-Sleep -Milliseconds 60
+[W2.K]::keybd_event(0x5A, 0, 0, [UIntPtr]::Zero)
+Start-Sleep -Milliseconds 60
+[W2.K]::keybd_event(0x5A, 0, 2, [UIntPtr]::Zero)
+[W2.K]::keybd_event(0x11, 0, 2, [UIntPtr]::Zero)
+"pressed Ctrl+Z"
+'''
+
+
 def add(game, design, element_id, name, x, y, settings=None):
     game.call("edit_definition", design, {"op": "add", "element_id": element_id, "name": name, "x": x, "y": y, "direction": 0, "settings": settings or {}})
 
@@ -85,6 +98,17 @@ def main() -> int:
         done = t.wait_until(lambda: len(game.call("designs_named", "Real click design")) == before + 1, 10)
         t.check("a real click on Import imports, with the choice made in the real drop-down (keep both)", bool(done), game.call("designs_named", "Real click design"))
         t.check("... and the window is gone", game.call("gui_act", "lb-exchange-window", "lb-import-apply", "click").get("error") is not None)
+
+        # A real Ctrl+Z: a design is deleted from the window (the game's undo queue gets the marker) and the real key brings it back.
+        game.call("clear_area", 900, 900, 930, 920)
+        game.call("place", "transport-belt", 900.5, 900.5, 0)
+        gone = game.call("create_design", "Real undo design", 900, 900, 904, 902)["id"]
+        game.call("gui_click", "lb-delete", {"definition": gone})
+        t.check("the design is deleted", game.call("design_info", gone)["exists"] is False)
+        result = subprocess.run(["powershell", "-NoProfile", "-Command", KEYS % {"pid": pid, "fx": 0.5, "fy": 0.5}], capture_output=True, text=True)
+        print(result.stdout.strip(), result.stderr.strip()[:300])
+        back = t.wait_until(lambda: game.call("design_info", gone)["exists"] is True, 10)
+        t.check("a real Ctrl+Z brings the deleted design back through the game's undo queue", bool(back), game.call("design_info", gone))
     finally:
         rcon.close()
         t.stop_server()

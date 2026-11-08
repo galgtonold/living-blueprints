@@ -48,6 +48,7 @@ def main() -> int:
         game.call("gui_act", "lb-exchange-window", "lb-import-apply", "click")
         time.sleep(1)
         shots.mark(game, "exchange-02-conflict")
+        game.call("gui_click", "lb-exchange-close", {})
         game.call("mp_enforce", True)
         me = game.call("mp_players")[0]["index"]
         game.call("mp_claim", me, "ex_parent")
