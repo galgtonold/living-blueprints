@@ -526,6 +526,25 @@ local function sanitize_meta(meta)
     if params and #params > 0 then
       clean.params = params
       clean.bindings = clean_bindings(meta.bindings)
+      -- A name or quality is set only by a parameter that holds one (an entity or a quality): any other text would name a prototype that is not
+      -- there, which the game refuses with an error where the part is built.
+      local kind_of = {}
+      for _, param in ipairs(params) do
+        kind_of[param.id] = param.type
+      end
+      for _, binding in pairs(clean.bindings or {}) do
+        if binding.sets then
+          local kept = {}
+          for _, set in ipairs(binding.sets) do
+            local kind = kind_of[set.param]
+            local fits = (set.path ~= "name" or kind == "entity") and (set.path ~= "quality" or kind == "quality")
+            if fits and kind ~= nil then
+              kept[#kept + 1] = set
+            end
+          end
+          binding.sets = kept
+        end
+      end
       clean.param_counter = tonumber(meta.param_counter)
     end
   end

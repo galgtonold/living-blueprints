@@ -144,7 +144,7 @@ def main() -> int:
                 and any(l.split("@")[1] == "12,6" for l in links_after), (links_before, links_after))
         for kind in ("empty", "number", "text", "nolink", "group_number", "group_table", "snap_text", "params_number", "params_bad", "tests_name", "link_rotation",
                      "bindings_number", "bindings_when", "loop_noindex", "loop_grid", "when_number", "options_number",
-                     "link_params_scalar", "options_true", "options_table", "entity_unknown", "kind_unknown", "binding_path"):
+                     "link_params_scalar", "options_true", "options_table", "entity_unknown", "kind_unknown", "binding_path", "binding_name_choice"):
             crafted = game.call("crafted_import", kind)
             t.check(f"a blueprint with data of an export in the wrong shape ({kind}) imports as a plain blueprint", crafted["created"] == 1 and not crafted.get("reason"), crafted)
 

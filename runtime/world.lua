@@ -275,9 +275,12 @@ end
 -- there, the way a blueprint pasted over a machine does: in place, nothing is removed or rebuilt.
 function world.apply_settings(surface, force, definition_id, element_id, element_state)
   local stack = scratch()
-  stack.set_blueprint_entities({
+  -- (a part the game does not know, from a design made with other mods: the game refuses it with an error, which must not end the game)
+  if not pcall(stack.set_blueprint_entities, {
     state.to_blueprint_entity(element_state, 1, { lb_def = definition_id, lb_el = element_id }),
-  })
+  }) then
+    return false
+  end
   storage.lb.suppress_tracking = true
   local ok = pcall(function()
     stack.build_blueprint({
@@ -298,9 +301,11 @@ function world.build_element(surface, force, definition_id, element_id, element_
   local stack = scratch()
   local tags = { lb_def = definition_id, lb_el = element_id }
   -- A single entity is re-centred by Factorio, which puts it on the build position.
-  stack.set_blueprint_entities({
+  if not pcall(stack.set_blueprint_entities, {
     state.to_blueprint_entity(element_state, 1, tags),
-  })
+  }) then
+    return false, "could_not_build"
+  end
   -- Our own builds must not be picked up as new player placements.
   storage.lb.suppress_tracking = true
   local ok, result = pcall(function()
