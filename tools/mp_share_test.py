@@ -24,7 +24,8 @@ import player_test as pt  # noqa: E402
 SECOND_NAME = "lb-test-b"
 # The second window must be a game that takes the name from player-data.json: the Steam build takes it from Steam, so a second window of it is
 # refused as the same player. A standalone copy (factorio.com) is named in LB_FACTORIO_B.
-SECOND_FACTORIO = pathlib.Path(os.environ["LB_FACTORIO_B"]) if os.environ.get("LB_FACTORIO_B") else None
+DEFAULT_SECOND = pathlib.Path("C:/Users/Philipp/factorio-standalone/bin/x64/factorio.exe")
+SECOND_FACTORIO = pathlib.Path(os.environ["LB_FACTORIO_B"]) if os.environ.get("LB_FACTORIO_B") else (DEFAULT_SECOND if DEFAULT_SECOND.exists() else None)
 SECOND_CONFIG = t.ITEST / f"config-client-b{t.SUFFIX}.ini"
 SECOND_DATA = t.ITEST / f"client-b-data{t.SUFFIX}"
 SECOND_PID = t.ITEST / f"gui-b{t.SUFFIX}.pid"

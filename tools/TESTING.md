@@ -180,7 +180,7 @@ drives both over rcon (the `mp_*` functions of the test interface take the playe
 inside, placements that are the force's, the edit lock, a player who leaves while editing, a player who comes back, importing from a book in
 the hand, and at the end that nobody was dropped for a desync (the logs of the server and both clients). **The second client needs a game that is
 not the Steam build**: the Steam build takes the player's name from Steam, so a second window is refused ("UserWithThatNameAlreadyInGame").
-Set `LB_FACTORIO_B` to the `factorio.exe` of a standalone copy (from factorio.com) to run it.
+A standalone copy (installed from the factorio.com installer into `C:/Users/Philipp/factorio-standalone`, next to the Steam one, which is untouched) is the default second client; `LB_FACTORIO_B` names another `factorio.exe`. It ran green on 2026-11-08 (32 checks, no desync in the logs).
 
 `python tools/mp_test.py` saves the game while the flow figures are being worked out and lets them finish twice from that save: in the game that
 goes on and in a game loaded from it, which has lost what lives only in memory, as the game of a player who joins late has. They must end on the
