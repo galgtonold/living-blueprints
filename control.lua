@@ -993,6 +993,24 @@ end
 
 -- Undoing the placing of a design (Ctrl+Z) forgets the placement and its map box (see runtime/undo.lua).
 script.on_event(defines.events.on_undo_applied, function(event)
+  -- A marker of the window's own actions (a placement unlinked, a design deleted): taken away again, and what it stands for taken back.
+  local player = game.get_player(event.player_index)
+  for _, action in ipairs(event.actions or {}) do
+    local id = action.tags and action.tags["lb-undo"]
+    if id then
+      local surface = action.surface_index and game.surfaces[action.surface_index]
+      if surface and action.target and action.target.position then
+        for _, found in pairs(surface.find_entities_filtered({ position = action.target.position, radius = 0.5 })) do
+          if found.name == "lb-undo-marker" or (found.type == "entity-ghost" and found.ghost_name == "lb-undo-marker") then
+            found.destroy()
+          end
+        end
+      end
+      if player and player.valid then
+        gui.undo_from_queue(player, id)
+      end
+    end
+  end
   undo.apply(event.actions)
 end)
 

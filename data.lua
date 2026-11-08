@@ -385,3 +385,31 @@ for _, key in ipairs({
 }) do
   data:extend({ { type = "custom-input", name = "lb-hotkey-" .. key[1], key_sequence = key[2], consuming = "none", action = "lua" } })
 end
+
+-- The marker that puts what was done in the window (a placement unlinked, a design deleted) in the game's undo queue: the game offers no way to add
+-- to the queue, but it does take back what a player mined. A marker is made where the player stands and mined at once; it carries what it takes back
+-- as a tag, and when Ctrl+Z builds it again it is taken away (see runtime/gui_shared.lua).
+data:extend({
+  {
+    type = "item",
+    name = "lb-undo-marker",
+    icon = "__base__/graphics/icons/blueprint.png",
+    icon_size = 64,
+    hidden = true,
+    stack_size = 1,
+    place_result = "lb-undo-marker",
+  },
+  {
+    type = "simple-entity-with-owner",
+    name = "lb-undo-marker",
+    icon = "__base__/graphics/icons/blueprint.png",
+    icon_size = 64,
+    flags = { "placeable-neutral", "player-creation", "not-on-map", "placeable-off-grid", "hide-alt-info" },
+    hidden = true,
+    collision_box = { { -0.1, -0.1 }, { 0.1, 0.1 } },
+    collision_mask = { layers = {} },
+    selectable_in_game = false,
+    minable = { mining_time = 0.01, result = "lb-undo-marker" },
+    picture = { filename = "__core__/graphics/empty.png", size = 1 },
+  },
+})

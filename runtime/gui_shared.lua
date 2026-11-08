@@ -177,9 +177,60 @@ local function deep_copy(value)
 end
 shared.deep_copy = deep_copy
 
+-- What is in the game's undo queue (by the tag of its marker): { player, kind, data, text, guard }. Kept until used, the newest few.
+local QUEUED = 30
+
+-- The state a taking back is checked against: a design as it is now (its text), or that it is not there (a placement).
+local function guard_of(kind, data)
+  if kind == "definition" then
+    local now = library.read(data.id)
+    return now and helpers.table_to_json(now) or false
+  end
+  return false
+end
+
+-- Puts the offer in the game's undo queue too, so that Ctrl+Z takes it back in its turn with what the player did in the world.
+local function queue_undo(player, offer, text)
+  local stack = player.undo_redo_stack
+  local surface = player.surface
+  if not (stack and surface and surface.valid) then
+    return
+  end
+  storage.lb.undo_seq = (storage.lb.undo_seq or 0) + 1
+  local id = storage.lb.undo_seq
+  local marker = surface.create_entity({ name = "lb-undo-marker", position = player.position, force = player.force, raise_built = false })
+  if not marker then
+    return
+  end
+  local inventory = player.get_main_inventory()
+  local before_items = inventory and inventory.get_item_count("lb-undo-marker") or 0
+  local before = stack.get_undo_item_count()
+  local ok = pcall(function()
+    return player.mine_entity(marker, true)
+  end)
+  if not ok and marker.valid then
+    marker.destroy()
+  end
+  -- (what came into the inventory goes again)
+  if inventory then
+    local extra = inventory.get_item_count("lb-undo-marker") - before_items
+    if extra > 0 then
+      inventory.remove({ name = "lb-undo-marker", count = extra })
+    end
+  end
+  if stack.get_undo_item_count() > before then
+    stack.set_undo_tag(1, 1, "lb-undo", id)
+    storage.lb.undo_queue = storage.lb.undo_queue or {}
+    storage.lb.undo_queue[id] = { player = player.index, kind = offer.kind, data = offer.data, text = text, guard = guard_of(offer.kind, offer.data) }
+    offer.id = id
+    storage.lb.undo_queue[id - QUEUED] = nil
+  end
+end
+
 function shared.offer_undo(player, text, kind, data)
   storage.lb.undo = storage.lb.undo or {}
   storage.lb.undo[player.index] = { kind = kind, data = data, tick = game.tick }
+  queue_undo(player, storage.lb.undo[player.index], text)
   -- (in the top bar of the screen, beside the buttons that are there already, not in the middle of the screen)
   local old = player.gui.top[UNDO_BAR]
   if old then
@@ -226,15 +277,51 @@ function shared.do_undo(player)
   if not offer then
     return
   end
-  if offer.kind == "instance" then
-    instances.restore(deep_copy(offer.data))
-  elseif offer.kind == "definition" then
-    library.write(deep_copy(offer.data))
-    sync.definition_changed(offer.data.id)
+  if offer.id and storage.lb.undo_queue then
+    -- (taken back here: Ctrl+Z has nothing left to do for it)
+    storage.lb.undo_queue[offer.id] = nil
   end
+  shared.restore(offer.kind, offer.data)
   map.refresh()
   shared.close_undo_bar(player)
 end
+
+function shared.restore(kind, data)
+  if kind == "instance" then
+    instances.restore(deep_copy(data))
+  elseif kind == "definition" then
+    library.write(deep_copy(data))
+    sync.definition_changed(data.id)
+  end
+end
+
+-- Ctrl+Z took the marker back: what it stands for is taken back, if nothing has changed it since (a design edited after it was unlinked would lose
+-- those edits). Says what happened.
+function shared.undo_from_queue(player, id)
+  local entry = storage.lb.undo_queue and storage.lb.undo_queue[id]
+  if not entry then
+    return
+  end
+  storage.lb.undo_queue[id] = nil
+  local changed
+  if entry.kind == "definition" then
+    local now = library.read(entry.data.id)
+    changed = (now and helpers.table_to_json(now) or false) ~= entry.guard
+  elseif entry.kind == "instance" then
+    changed = instances.get(entry.data.id) ~= nil
+  end
+  if changed then
+    player.print({ "", { "lb.prefix" }, " ", { "lb.undo-stale" } })
+    return
+  end
+  shared.restore(entry.kind, entry.data)
+  map.refresh()
+  gui.refresh_open()
+  -- (the undo bar said the same thing)
+  shared.close_undo_bar(player)
+  player.print({ "", { "lb.prefix" }, " ", { "lb.undone", entry.text } })
+end
+gui.undo_from_queue = shared.undo_from_queue
 
 -- Small builders for what every window repeats, so a window is written as what it holds, not as spacing and alignment.
 -- A horizontal row of controls, vertically centred, with the game's spacing (8).

@@ -572,6 +572,12 @@ def main() -> int:
         game.call("gui_click", "lb-detach", {"instance": instance})
         t.check("stop tracking removes the placement from the list, at once",
                 all(i["id"] != instance for i in game.call("instances")))
+        # It is also in the game's undo queue (a marker, taken back by Ctrl+Z): its tag says what to take back, and taking back brings the placement.
+        queued = game.call("undo_queue_state")
+        t.check("stopping to track puts an item in the game's undo queue", queued.get("count", 0) >= 1 and queued.get("tag"), queued)
+        game.call("undo_queue_apply")
+        t.check("what Ctrl+Z does with that item brings the placement back", any(i["id"] == instance for i in game.call("instances")))
+        game.call("gui_click", "lb-detach", {"instance": instance})
 
         # Map buttons: drawn next to each placement; a click on one finds its action.
         game.call("track", parent, 340, 0, 0)

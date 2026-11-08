@@ -2461,6 +2461,24 @@ end
 
 -- Test stand-in for a click: the element is just its name and tags (no parent).
 -- Switches the main window to a tab, as a click on it does.
+-- (for tests) the newest item of the player's undo queue: how many items, and the tag of the window's marker on it.
+function api.undo_queue_state()
+  local stack = game.players[1].undo_redo_stack
+  local count = stack.get_undo_item_count()
+  return json({ count = count, tag = count > 0 and stack.get_undo_tag(1, 1, "lb-undo") or nil })
+end
+
+-- (for tests) what Ctrl+Z does with that item once the game has built the marker again: what the tag stands for is taken back.
+function api.undo_queue_apply()
+  local player = game.players[1]
+  local stack = player.undo_redo_stack
+  local id = stack.get_undo_item_count() > 0 and stack.get_undo_tag(1, 1, "lb-undo") or nil
+  if id then
+    gui.undo_from_queue(player, id)
+  end
+  return json({ id = id })
+end
+
 -- (for tests) the research of the editing area as it is: what the player set (kept in the game, applied whenever an edit opens) and what the editing
 -- force has. A test that sets it hands it back with research_restore, so what it sets does not stay for the suites after it.
 local RESEARCH_PROPERTIES = { "inserter_stack_size_bonus", "bulk_inserter_capacity_bonus", "belt_stack_size_bonus", "mining_drill_productivity_bonus" }
