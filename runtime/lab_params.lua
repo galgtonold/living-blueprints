@@ -742,7 +742,7 @@ function lab.highlight_param(player, id)
     if used and entity.valid then
       local box, position = entity.selection_box, entity.position
       open.highlights[#open.highlights + 1] = rendering.draw_rectangle({
-        color = { r = 1, g = 0.85, b = 0.1 }, width = 3, filled = false, surface = entity.surface, players = { player },
+        color = { r = 1, g = 0.85, b = 0.1 }, width = 3, filled = false, surface = entity.surface, forces = { shared.EDITOR_FORCE },
         left_top = { entity = entity, offset = { box.left_top.x - position.x, box.left_top.y - position.y } },
         right_bottom = { entity = entity, offset = { box.right_bottom.x - position.x, box.right_bottom.y - position.y } },
       })
@@ -803,8 +803,10 @@ function lab.note_removed_binding(entity)
   if not (entity and entity.valid and entity.unit_number and entity.surface.name == lab.surface_name()) then
     return
   end
+  local noted = {}
   for _, open in pairs(state_root().open or {}) do
-    local bound = open.bound and open.bound[entity.unit_number]
+    local bound = not noted[open] and open.bound and open.bound[entity.unit_number]
+    noted[open] = true
     if bound and open.origin and (#(bound.sets or {}) > 0 or #(bound.when or {}) > 0) then
       open.removed_bound = open.removed_bound or {}
       open.removed_bound[#open.removed_bound + 1] = { name = entity.name, x = entity.position.x - open.origin.x, y = entity.position.y - open.origin.y,

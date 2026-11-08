@@ -32,7 +32,7 @@ local function resume_parent(player)
 end
 
 -- Saves the design being edited the way the Save button does. Returns true when it was saved.
-local function after_commit(player, summary, err)
+local function after_commit(player, summary, err, moving)
   if not summary then
     say(player, "msg-text", err)
     return false
@@ -58,22 +58,29 @@ local function after_commit(player, summary, err)
   -- for every player are refreshed, since the saved design changes their counts.
   destroy(player, BANNER)
   -- Players who were editing it together with this one are out of it too (what they had built is in the saved design).
-  for _, index in ipairs(summary.also_closed or {}) do
+  if not moving then
+    gui.edit_ended_for(summary.also_closed, player.name)
+  end
+  gui.refresh_open()
+  return true, summary
+end
+
+-- Tells players whose edit another player's save ended, and takes them back to the design that was waiting for it.
+function gui.edit_ended_for(indices, saver_name)
+  for _, index in ipairs(indices or {}) do
     local other = game.get_player(index)
     if other and other.valid then
       destroy(other, BANNER)
       destroy(other, shared.CONFIRM)
-      say(other, "msg-edit-saved-by", player.name)
+      say(other, "msg-edit-saved-by", saver_name)
       resume_parent(other)
     end
   end
-  gui.refresh_open()
-  return true
 end
 
-local function commit_edit(player, force_overlaps)
+local function commit_edit(player, force_overlaps, moving)
   local summary, err = lab.commit(player, force_overlaps)
-  return after_commit(player, summary, err)
+  return after_commit(player, summary, err, moving)
 end
 
 -- A very large design is saved over a few seconds, with a bar (see lab.commit_step); the rest follows in gui.committed. Returns true when the design
@@ -81,7 +88,8 @@ end
 local ASYNC_PARTS = 2500
 local function commit_edit_waiting(player, force_overlaps)
   local surface, area = lab.editing_area(player)
-  if surface and surface.count_entities_filtered({ area = { { area.left_top.x, area.left_top.y }, { area.right_bottom.x, area.right_bottom.y } } }) >= ASYNC_PARTS then
+  -- (not while others are in the edit: what they build in the meantime would be lost when the area is emptied)
+  if surface and not lab.others_present(player) and surface.count_entities_filtered({ area = { { area.left_top.x, area.left_top.y }, { area.right_bottom.x, area.right_bottom.y } } }) >= ASYNC_PARTS then
     local started, err = lab.commit_async(player, force_overlaps)
     if not started then
       say(player, "msg-text", err)
@@ -94,13 +102,34 @@ end
 
 -- Edits a sub-design from inside its parent: the parent's edit ends (saved or discarded before this) and is
 -- picked up again when the sub-design's edit ends.
-local function edit_child(player, parent_id, child_id)
-  local stack = edit_stack(player)
-  stack[#stack + 1] = parent_id
-  destroy(player, BANNER)
+-- `others` are the players (by index) who were in the parent's edit with this one: the edit goes on for all of them in the sub-design, and when
+-- it ends they all return to the parent.
+local function edit_child(player, parent_id, child_id, others)
+  local members = { player }
+  for _, index in ipairs(others or {}) do
+    local other = game.get_player(index)
+    if other and other.valid and other.connected and index ~= player.index then
+      members[#members + 1] = other
+    end
+  end
+  for _, member in ipairs(members) do
+    local stack = edit_stack(member)
+    stack[#stack + 1] = parent_id
+    destroy(member, BANNER)
+  end
   if not open_for_editing(player, child_id) then
-    table.remove(stack)
-    open_for_editing(player, parent_id)
+    for _, member in ipairs(members) do
+      table.remove(edit_stack(member))
+      open_for_editing(member, parent_id)
+    end
+    return
+  end
+  -- (the others join the edit the first one opened)
+  for number = 2, #members do
+    if not open_for_editing(members[number], child_id) then
+      table.remove(edit_stack(members[number]))
+      open_for_editing(members[number], parent_id)
+    end
   end
 end
 

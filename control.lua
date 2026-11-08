@@ -598,9 +598,12 @@ script.on_event(defines.events.on_pre_player_left_game, function(event)
     return
   end
   lab.open_abort(event.player_index)
-  lab.commit_abort(event.player_index)
+  local left_with_save = lab.commit_abort(event.player_index)
   wire.abort(event.player_index)
   local leaving = game.get_player(event.player_index)
+  if left_with_save then
+    gui.edit_ended_for(left_with_save, leaving and leaving.name or "?")
+  end
   local edited = leaving and lab.open_for(leaving)
   lab.abandon(event.player_index)
   -- (the others in that edit no longer see the name)
@@ -1243,8 +1246,10 @@ script.on_nth_tick(60, function()
       -- removed)
       local big = (open.flow_count or 0) >= 400
       local seen = tostring(open.flow_count) .. ":" .. tostring(open.flow_signature)
-      if not big or open.rates_seen ~= seen or game.tick % 1800 == 0 then
-        open.rates_seen = seen
+      -- (what each player's panel last showed: players in one edit share the session)
+      open.rates_by = open.rates_by or {}
+      if not big or open.rates_by[player.index] ~= seen or game.tick % 1800 == 0 then
+        open.rates_by[player.index] = seen
         perf.measure("60: rates", gui.update_rates, player)
         perf.measure("60: components", gui.update_components, player)
       end

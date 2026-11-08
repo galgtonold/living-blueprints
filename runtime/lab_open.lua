@@ -62,6 +62,12 @@ function lab.open_begin(player, definition_id)
       return nil, { "lb.reason-someone-else" }
     end
   end
+  -- (not while it is being saved: the area is being emptied)
+  for _, saving in pairs(root.committing or {}) do
+    if saving.definition_id == definition_id then
+      return nil, { "lb.reason-saving-elsewhere" }
+    end
+  end
   if host then
     -- (a design that is private to its maker is not for another player to join, see runtime/sharing.lua)
     if not sharing.visible(definition_id, player) then
@@ -421,10 +427,19 @@ end
 -- editor, with what is theirs alone (where they came from, their hand and view) kept in session.members. Returns true, or false and the reason.
 local function stage_join(player, ctx)
   local root = state_root()
-  local session = root.open[ctx.join]
-  if not session or session.definition ~= ctx.definition_id then
+  -- (the edit is found among the players who are in it now: the one who was in it when the joining began may have left)
+  local session, host
+  for _, index in ipairs(lab.participants(ctx.definition_id)) do
+    if index ~= player.index then
+      session, host = root.open[index], index
+      break
+    end
+  end
+  if not session then
     return fail(player, ctx, { "lb.reason-gone" })
   end
+  storage.lb.lab_buttons = storage.lb.lab_buttons or {}
+  storage.lb.lab_buttons[player.index] = storage.lb.lab_buttons[host]
   local lab_surface = surface()
   local origin = session.origin
   local member = {

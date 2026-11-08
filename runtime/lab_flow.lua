@@ -516,9 +516,13 @@ end
 
 -- One slice of every solving under way; the one that finishes shows its answer.
 function lab.flow_step()
+  -- (players editing the same design share one session and its job, which gets one slice a tick, not one for each of them: a machine that joins
+  -- the game takes up a job by repeating exactly the slices it has had)
+  local stepped_sessions = {}
   for index, open in pairs(shared.state_root().open or {}) do
     local job = open.flow_job
-    local player = job and game.get_player(index)
+    local player = job and not stepped_sessions[open] and game.get_player(index)
+    stepped_sessions[open] = true
     if job and player and player.valid and not job.graph then
       -- Reading the world into the graph, a piece a tick.
       local surface, area = lab.editing_area(player)

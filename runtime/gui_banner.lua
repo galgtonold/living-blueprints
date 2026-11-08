@@ -105,13 +105,7 @@ function gui.build_banner(player)
   filler.style.horizontally_stretchable = true
   filler.style.height = 24
   -- Others in the same edit (they see and build in the same area; saving ends it for all, leaving only for the one who leaves).
-  local others = {}
-  for _, index in ipairs(lab.participants(definition_id)) do
-    local other = index ~= player.index and game.get_player(index)
-    if other and other.valid then
-      others[#others + 1] = other.name
-    end
-  end
+  local others = gui.co_editor_names(player, definition_id)
   if #others > 0 then
     local together = banner.add({ type = "label", name = "lb-coeditors", caption = { "lb.coediting", table.concat(others, ", ") } })
     together.style.font_color = shared.TONE.ok
@@ -367,12 +361,32 @@ function gui.build_banner(player)
   gui.build_toolbar(player)
 end
 
--- The panels of the players in the edit of a design show who else is in it: called when someone joins or leaves.
+-- The names of the other players in the edit of a design.
+function gui.co_editor_names(player, definition_id)
+  local names = {}
+  for _, index in ipairs(lab.participants(definition_id)) do
+    local other = index ~= player.index and game.get_player(index)
+    if other and other.valid then
+      names[#names + 1] = other.name
+    end
+  end
+  return names
+end
+
+-- The panels of the players in the edit of a design show who else is in it: called when someone joins or leaves. Only the line with the names
+-- changes (the panel is built again only when the first other player comes or the last goes), so what a player is typing in it is not lost.
 function gui.refresh_editors(definition_id)
   for _, index in ipairs(definition_id and lab.participants(definition_id) or {}) do
     local other = game.get_player(index)
-    if other and other.valid and other.gui.screen[BANNER] then
-      gui.build_banner(other)
+    local panel = other and other.valid and other.gui.screen[BANNER]
+    if panel then
+      local names = gui.co_editor_names(other, definition_id)
+      local label = find_named(panel, "lb-coeditors")[1]
+      if (#names > 0) ~= (label ~= nil) then
+        gui.build_banner(other)
+      elseif label then
+        label.caption = { "lb.coediting", table.concat(names, ", ") }
+      end
     end
   end
 end

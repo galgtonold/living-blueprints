@@ -199,6 +199,30 @@ def main() -> int:
         t.check("... the area is empty of what was built", game.call("mp_lab_state", first)["count"] == built_count - 1, game.call("mp_lab_state", first))
         game.call("mp_discard", first)
 
+        # --- editing a sub-design from the parent: everyone in the edit goes along, and back to the parent when it is saved
+        c_parts = game.call("design_info", c)["parts"]
+        game.call("mp_open", first, a)
+        game.call("mp_open", second, a)
+        game.call("mp_click", first, "lb-child-edit", {"definition": c})
+        moved_first, moved_second = game.call("mp_lab_state", first), game.call("mp_lab_state", second)
+        t.check("opening a sub-design opens it for everyone in the edit", moved_first.get("definition") == c and moved_second.get("definition") == c
+                and moved_first.get("participants") == sorted([first, second]), (moved_first, moved_second))
+        game.call("mp_lab_build", second, "wooden-chest", 6.5, 6.5)
+        game.call("mp_click", first, "lb-do-commit", {})
+        t.check("saving the sub-design stores what the other player built", game.call("design_info", c)["parts"] == c_parts + 1, game.call("design_info", c))
+        back_first, back_second = game.call("mp_lab_state", first), game.call("mp_lab_state", second)
+        t.check("... and both are back in the parent together", back_first.get("definition") == a and back_second.get("definition") == a
+                and back_first.get("participants") == sorted([first, second]), (back_first, back_second))
+        game.call("mp_click", first, "lb-child-edit", {"definition": c})
+        game.call("mp_click", first, "lb-discard", {})
+        apart_first, apart_second = game.call("mp_lab_state", first), game.call("mp_lab_state", second)
+        t.check("leaving the sub-design takes only the leaver back to the parent",
+                apart_first.get("definition") == a and apart_second.get("definition") == c, (apart_first, apart_second))
+        game.call("mp_discard", first)
+        game.call("mp_discard", second)
+        t.check("nobody is editing after that", all(p.get("editing") is None for p in game.call("mp_players")), game.call("mp_players"))
+        parts_before = game.call("design_info", a)["parts"]
+
         # --- saving by one ends the edit for both, with what both built
         game.call("mp_open", first, a)
         game.call("mp_open", second, a)

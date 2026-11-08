@@ -459,10 +459,26 @@ function lab.capture(surface_ref, force, definition_id, name, area, keep)
   return definition
 end
 
--- Drops a save that is under way (the player left).
+-- Drops a save that is under way (the player left). A save whose design is stored already is finished first (the area is emptied, the placements
+-- follow): the others in the edit would be left in a half-emptied area otherwise. Returns the players the save ended the edit for, if it came to that.
 function lab.commit_abort(player_index)
   local root = state_root()
-  if root.committing then
-    root.committing[player_index] = nil
+  local ctx = root.committing and root.committing[player_index]
+  if not ctx then
+    return nil
   end
+  local player = game.get_player(player_index)
+  local ended
+  if ctx.stage >= 7 and player and player.valid then
+    local ok, err = pcall(function()
+      while not lab.commit_step(player, ctx, math.huge) do
+      end
+    end)
+    if not ok then
+      log("linked-blueprints: finishing a save of a player who left failed: " .. tostring(err))
+    end
+    ended = ctx.result and ctx.result.summary and ctx.result.summary.also_closed
+  end
+  root.committing[player_index] = nil
+  return ended
 end

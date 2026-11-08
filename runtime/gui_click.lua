@@ -979,23 +979,33 @@ local function on_child_edit(player, element, tags, name)
   if changed then
     -- Say what differs, so an unexpected question can be traced.
     player.print({ "", { "lb.prefix" }, " ", { "lb.unsaved-because", why or "?" } })
-    -- Save and edit is the main choice; the changes can also be thrown away, or the edit carried on.
+    -- Save and edit is the main choice; the changes can also be thrown away, or the edit carried on. (With others in the edit the changes are
+    -- theirs as well: they are not thrown away from here, and the edit goes on in the sub-design for all of them.)
     ask(player, { "lb.edit-child-question" }, "editchildsave", { definition = tags.definition },
       "lb.save-and-open", "lb.keep-editing", "lb.edit-child-title",
-      { name = "lb-do-editchild", caption = "lb.discard-and-open", style = "red_confirm_button", tags = { definition = tags.definition } })
+      not lab.others_present(player) and { name = "lb-do-editchild", caption = "lb.discard-and-open", style = "red_confirm_button", tags = { definition = tags.definition } } or nil)
   else
     local parent_id = lab.open_for(player)
+    -- Everyone in the edit goes to the sub-design with the player; nothing is lost by it, nothing was changed.
+    local others = {}
+    for _, index in ipairs(lab.participants(parent_id)) do
+      local other = index ~= player.index and game.get_player(index)
+      if other and other.valid then
+        others[#others + 1] = index
+        lab.discard(other)
+      end
+    end
     lab.discard(player)
-    gui.refresh_editors(parent_id)
-    edit_child(player, parent_id, tags.definition)
+    edit_child(player, parent_id, tags.definition, others)
   end
 end
 HANDLERS["lb-child-edit"] = on_child_edit
 
 local function on_do_editchildsave(player, element, tags, name)
   local parent_id = lab.open_for(player)
-  if commit_edit(player) then
-    edit_child(player, parent_id, tags.definition)
+  local saved, summary = commit_edit(player, nil, true)
+  if saved then
+    edit_child(player, parent_id, tags.definition, summary and summary.also_closed)
   end
 end
 HANDLERS["lb-do-editchildsave"] = on_do_editchildsave
@@ -1097,6 +1107,9 @@ local function on_do_deleditor(player, element, tags, name)
     return
   end
   local design = library.read(tags.definition)
+  if lab.others_present(player) then
+    return say(player, "reason-someone-else")
+  end
   local ok, err = lab.discard(player)
   if not ok then
     return say(player, "msg-text", err)

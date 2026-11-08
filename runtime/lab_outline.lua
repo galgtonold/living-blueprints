@@ -375,6 +375,11 @@ function lab.update_outlines()
       if child_key and child_key ~= session.child_key then
         clear_children(session, index)
         session.child_draw, session.child_key = draw_children(lab_surface, player, boxes), child_key
+        -- (the buttons on the boxes are the edit's: every player in it clicks the same ones)
+        local buttons = storage.lb.lab_buttons and storage.lb.lab_buttons[index]
+        for _, other in ipairs(lab.participants(session.definition)) do
+          storage.lb.lab_buttons[other] = buttons
+        end
       end
       stage("children")
     end
