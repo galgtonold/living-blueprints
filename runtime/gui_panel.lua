@@ -87,7 +87,7 @@ function gui.meta_text_changed(player, element)
     gui.refresh_name_validity(player)
   elseif element.name:sub(1, 12) == "lb-research-" then
     gui.research_changed(player, element)
-  elseif element.name == "lb-supply-LR" or element.name == "lb-supply-RR" or element.name == "lb-pipe-rate" or element.name == "lb-pump-rate" then
+  elseif element.name == "lb-supply-LR" or element.name == "lb-supply-LS" or element.name == "lb-supply-RR" or element.name == "lb-pipe-rate" or element.name == "lb-pump-rate" then
     gui.object_changed(player, element)
   elseif element.name == "lb-meta-desc" then
     lab.set_meta(player, "description", element.text)

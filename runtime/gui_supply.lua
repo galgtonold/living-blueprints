@@ -6,6 +6,8 @@ local supply = require("runtime.supply")
 
 local SUPPLY_WINDOW = "lb-supply-window"
 local PIPE_WINDOW = "lb-pipe-window"
+-- The most a second the rate slider of a lane goes to (a lane of the fastest belt carries about this much; more can be typed).
+local SUPPLY_RATE_MAX = 40
 
 local function remember(player, entity)
   storage.lb.object_open = storage.lb.object_open or {}
@@ -119,38 +121,42 @@ function gui.open_object_window(player, entity)
     storage.lb.supply_split = storage.lb.supply_split or {}
     local both = table.concat(left, ",") == table.concat(right, ",") and not storage.lb.supply_split[entity.unit_number]
     local grid = section(body, 2)
-    -- A row of slots as the game's filters have it: the items chosen, then one empty slot to add another (up to three, which a lane holds).
-    local function item_row(caption, prefix, chosen)
+    -- A row of slots as the game's filters have it: the three items a lane holds, all there from the start (and the same size whatever is chosen).
+    local function item_row(caption, prefix, chosen, enabled)
       row_label(grid, caption, { "lb.supply-hint" })
       local slots = grid.add({ type = "flow", direction = "horizontal" })
       slots.style.horizontal_spacing = 8
-      for number = 1, math.min(#chosen + 1, 3) do
-        slot(slots, { type = "choose-elem-button", name = prefix .. number, elem_type = "item", item = chosen[number],
+      for number = 1, 3 do
+        local button = slot(slots, { type = "choose-elem-button", name = prefix .. number, elem_type = "item", item = chosen[number],
           tooltip = { "lb.supply-items-tip" } })
+        button.enabled = enabled
       end
     end
-    gap(grid)
-    grid.add({ type = "checkbox", name = "lb-supply-both", state = both, caption = { "lb.supply-both" }, tooltip = { "lb.supply-both-tip" } })
-    if both then
-      item_row({ "lb.supply-item" }, "lb-supply-L", left)
-    else
-      item_row({ "lb.supply-left" }, "lb-supply-L", left)
-      item_row({ "lb.supply-right" }, "lb-supply-R", right)
+    -- Both lanes the same, or each with its own items: a switch as the game's filter windows have for white and black list. The right lane is
+    -- shown either way (greyed out, with the left lane's items, while the lanes are the same), so the window does not change size.
+    row_label(grid, { "lb.supply-lanes" }, { "lb.supply-both-tip" })
+    grid.add({ type = "switch", name = "lb-supply-both", switch_state = both and "left" or "right", allow_none_state = false,
+      left_label_caption = { "lb.supply-same" }, right_label_caption = { "lb.supply-separate" }, tooltip = { "lb.supply-both-tip" } })
+    item_row({ "lb.supply-left" }, "lb-supply-L", left, true)
+    item_row({ "lb.supply-right" }, "lb-supply-R", both and left or right, not both)
+    -- Sliders with the value beside them, as the hand size of an inserter has: how many items lie together on the belt (the stack), and how
+    -- many a second each lane gets at most (0: as fast as the belt takes them).
+    local function slider_row(caption, tooltip, name, maximum, step, value, text)
+      row_label(grid, caption, tooltip)
+      local line = grid.add({ type = "flow", direction = "horizontal" })
+      line.style.vertical_align = "center"
+      line.style.horizontal_spacing = 8
+      local slider = line.add({ type = "slider", name = name .. "s", minimum_value = step < 1 and 0 or 1, maximum_value = maximum,
+        value = math.max(step < 1 and 0 or 1, math.min(maximum, value)), value_step = step, discrete_slider = true, tooltip = tooltip })
+      slider.style.width = 200
+      slider.style.horizontally_stretchable = true
+      local field = line.add({ type = "textfield", name = name, style = "slider_value_textfield", numeric = true, allow_decimal = step < 1,
+        text = text, tooltip = tooltip })
+      field.style.width = 56
     end
-    row_label(grid, { "lb.supply-stack" }, { "lb.supply-stack-tip" })
-    local choices = {}
-    for number = 1, supply.MAX_STACK do
-      choices[number] = tostring(number)
-    end
-    -- How many items lie together on the belt: the stack height.
-    local dropdown = grid.add({ type = "drop-down", name = "lb-supply-LS", items = choices, selected_index = items.stack.left,
-      tooltip = { "lb.supply-stack-tip" } })
-    dropdown.style.width = 60
-    -- How many items a second each lane gets at most (nothing or 0: as fast as the belt takes them).
-    row_label(grid, { "lb.supply-rate" }, { "lb.supply-rate-tip" })
-    local field = grid.add({ type = "textfield", name = "lb-supply-LR", numeric = true, allow_decimal = true,
-      text = items.rate.left > 0 and tostring(items.rate.left) or "", tooltip = { "lb.supply-rate-tip" } })
-    field.style.width = 72
+    slider_row({ "lb.supply-stack" }, { "lb.supply-stack-tip" }, "lb-supply-LS", supply.MAX_STACK, 1, items.stack.left, tostring(items.stack.left))
+    slider_row({ "lb.supply-rate" }, { "lb.supply-rate-tip" }, "lb-supply-LR", SUPPLY_RATE_MAX, 0.5, items.rate.left,
+      items.rate.left > 0 and tostring(items.rate.left) or "0")
   else
     local pump = entity.type == "offshore-pump"
     local prefix = pump and "lb-pump-" or "lb-pipe-"
@@ -191,11 +197,24 @@ function gui.close_stale_object_windows()
   end
 end
 
+-- A number was typed in a value field of the supply window: the slider beside it follows.
+local function follow_text(player, element)
+  local frame = player.gui.screen[SUPPLY_WINDOW]
+  local slider = frame and shared.find_named(frame, element.name .. "s")[1]
+  local number = tonumber(element.text)
+  if slider and number then
+    slider.slider_value = math.max(slider.get_slider_minimum(), math.min(slider.get_slider_maximum(), number))
+  end
+end
+
 -- A slot of one of the windows was changed: what the part puts out follows.
 function gui.object_changed(player, element)
   local entity = storage.lb.object_open and storage.lb.object_open[player.index]
   if not (entity and entity.valid) then
     return
+  end
+  if element.name == "lb-supply-LS" or element.name == "lb-supply-LR" then
+    follow_text(player, element)
   end
   if element.name == "lb-pipe-fluid" then
     supply.set_pipe_fluid(entity, element.elem_value)
@@ -243,21 +262,36 @@ function gui.object_changed(player, element)
   local left = lane("lb-supply-L")
   local right = lane("lb-supply-R")
   local both_box = shared.find_named(frame, "lb-supply-both")[1]
+  local same = not both_box or both_box.switch_state == "left"
   storage.lb.supply_split = storage.lb.supply_split or {}
   if both_box then
-    storage.lb.supply_split[entity.unit_number] = not both_box.state or nil
+    storage.lb.supply_split[entity.unit_number] = not same or nil
   end
-  -- (the other lane's slots are not there while both lanes are the same, and when they have only just been asked for they start as a copy)
-  if (both_box and both_box.state) or not shared.find_named(frame, "lb-supply-R1")[1] then
+  -- (the right lane's slots are shown while both lanes are the same, but greyed out: the lane has what the left one has)
+  if same then
     right = { table.unpack(left) }
   end
-  local dropdown = shared.find_named(frame, "lb-supply-LS")[1]
+  local stack_field = shared.find_named(frame, "lb-supply-LS")[1]
   local field = shared.find_named(frame, "lb-supply-LR")[1]
-  local number = dropdown and dropdown.selected_index or 1
+  local number = stack_field and tonumber(stack_field.text) or 1
   local per_second = field and tonumber(field.text) or 0
   supply.configure(entity, left, right, { left = number, right = number }, { left = per_second, right = per_second })
   -- A slot or the switch changed: the window is drawn again, with a slot to add another item, or the other lane's row.
-  if element.name ~= "lb-supply-LS" and element.name ~= "lb-supply-LR" then
+  -- (the value fields and sliders keep their place, not to take a slider out of the hand that drags it)
+  if element.name ~= "lb-supply-LS" and element.name ~= "lb-supply-LR" and element.name ~= "lb-supply-LSs" and element.name ~= "lb-supply-LRs" then
     gui.open_object_window(player, entity)
   end
 end
+
+-- A slider of the supply window was moved: its value field shows the number, and the supply follows.
+function gui.supply_slider(player, element)
+  local frame = player.gui.screen[SUPPLY_WINDOW]
+  local field = frame and shared.find_named(frame, element.name:sub(1, -2))[1]
+  if not field then
+    return
+  end
+  local value = element.slider_value
+  field.text = (value == math.floor(value)) and string.format("%d", value) or tostring(value)
+  gui.object_changed(player, field)
+end
+

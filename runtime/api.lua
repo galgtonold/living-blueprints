@@ -472,7 +472,8 @@ end
 -- Whether the open design differs from the stored one.
 function api.lab_changes()
   local changes, why, detail = lab.has_changes(game.players[1])
-  return json({ changes = changes, why = why, detail = detail })
+  -- (`for_placements`: whether the changes touch what is placed, which a change of name, description, folder or icon does not)
+  return json({ changes = changes, why = why, detail = detail, for_placements = lab.has_changes(game.players[1], true) })
 end
 
 -- Test stand-in for typing in the grid fields and ticking the box.
@@ -1452,10 +1453,10 @@ function api.object_window_set(surface_name, x, y, first, second)
     local both = second == nil or (type(first) == "string" and first:sub(1, 5) == "both:")
     local lefts, rights = items(first), items(second)
     local box = find_named(window(), "lb-supply-both")[1]
-    if box and box.state == both then
+    if box and (box.switch_state == "left") == both then
       -- (already as asked)
     elseif box then
-      box.state = both
+      box.switch_state = both and "left" or "right"
       gui.object_changed(player, box)
     end
     -- (a lane's slots are cleared from the last one, so that none is left over from before)
@@ -1620,6 +1621,25 @@ function api.object_rate_set(surface_name, x, y, rate)
     now = supply.pipe_rate(entity)
   end
   return json({ rate = now })
+end
+
+-- The open window of a supply: moves a slider in it as a player does (`slider`: "lb-supply-LRs" or "lb-supply-LSs"; nil leaves them be) and says what
+-- the window shows and the supply is set to.
+function api.supply_window_probe(slider, value)
+  local player = game.players[1]
+  local frame = player.gui.screen["lb-supply-window"]
+  local entity = storage.lb.object_open and storage.lb.object_open[player.index]
+  if slider then
+    local element = find_named(frame, slider)[1]
+    element.slider_value = value
+    gui.supply_slider(player, element)
+    frame = player.gui.screen["lb-supply-window"]
+  end
+  local right = find_named(frame, "lb-supply-R1")[1]
+  local rate_slider, rate_text = find_named(frame, "lb-supply-LRs")[1], find_named(frame, "lb-supply-LR")[1]
+  local read = supply.read(entity)
+  return json({ right_slot = right ~= nil, right_enabled = right and right.enabled or false, rate = read.rate.left, stack = read.stack.left,
+    rate_slider = rate_slider and rate_slider.slider_value, rate_text = rate_text and rate_text.text })
 end
 
 -- A supply at a spot with items on its lanes at rates, for the flow checks (tools/flow_calibration.py).

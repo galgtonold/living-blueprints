@@ -466,6 +466,8 @@ script.on_event(defines.events.on_gui_value_changed, function(event)
   if player and event.element and event.element.valid then
     if event.element.name:sub(1, 12) == "lb-research-" then
       gui.research_changed(player, event.element)
+    elseif event.element.name == "lb-supply-LSs" or event.element.name == "lb-supply-LRs" then
+      gui.supply_slider(player, event.element)
     else
       gui.params_slider(player, event.element)
     end
@@ -480,6 +482,8 @@ script.on_event(defines.events.on_gui_switch_state_changed, function(event)
   end
   if not infinity.changed(player, event.element) and event.element.name:sub(1, 9) == "lb-merge-" then
     gui.click(player, event.element)
+  elseif event.element.name == "lb-supply-both" then
+    gui.object_changed(player, event.element)
   end
 end)
 
@@ -910,8 +914,6 @@ script.on_event(defines.events.on_gui_checked_state_changed, function(event)
   end
   if element.name == "lb-overlay" then
     gui.set_overlay(game.get_player(event.player_index), element.state)
-  elseif element.name == "lb-supply-both" then
-    gui.object_changed(game.get_player(event.player_index), element)
   elseif gui.params_checked(game.get_player(event.player_index), element) then
     -- (a parameter's value or setting)
   elseif element.name:sub(1, 8) == "lb-meta-" then

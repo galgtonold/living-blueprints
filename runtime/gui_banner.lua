@@ -105,10 +105,15 @@ function gui.build_banner(player)
   filler.style.horizontally_stretchable = true
   filler.style.height = 24
   -- Back and forward along the designs the player has been in; at the right, out of all of them.
-  local back = header.add({ type = "button", name = "lb-nav-back", style = "frame_action_button", caption = "‹", tooltip = { "lb.nav-back-tip" } })
+  -- (the arrows of the Factoriopedia: the same sprites in the same button style)
+  local back = header.add({ type = "sprite-button", name = "lb-nav-back", style = "frame_action_button", sprite = "utility/backward_arrow",
+    hovered_sprite = "utility/backward_arrow_black", clicked_sprite = "utility/backward_arrow_black", tooltip = { "lb.nav-back-tip" } })
   back.enabled = shared.nav_target(player, -1) ~= nil
-  local forward = header.add({ type = "button", name = "lb-nav-forward", style = "frame_action_button", caption = "›", tooltip = { "lb.nav-forward-tip" } })
+  local forward = header.add({ type = "sprite-button", name = "lb-nav-forward", style = "frame_action_button", sprite = "utility/forward_arrow",
+    hovered_sprite = "utility/forward_arrow_black", clicked_sprite = "utility/forward_arrow_black", tooltip = { "lb.nav-forward-tip" } })
   forward.enabled = shared.nav_target(player, 1) ~= nil
+  local gap = header.add({ type = "empty-widget", name = "lb-nav-gap" })
+  gap.style.width = 12
   header.add({ type = "sprite-button", name = "lb-exit-all", style = "frame_action_button", sprite = "utility/close", hovered_sprite = "utility/close_black",
     clicked_sprite = "utility/close_black", tooltip = { "lb.exit-all-tip" } })
   -- Others in the same edit (they see and build in the same area; saving ends it for all, leaving only for the one who leaves).

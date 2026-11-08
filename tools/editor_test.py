@@ -227,6 +227,18 @@ def main() -> int:
                  % (fx + 0.5, fy + 0.5, fx + 1.5, fy + 1.5, fx + 2, fy + 3))
         fuelled = game.call("wire_run")
         t.check("a furnace's belt is wired up with coal for it to burn", "coal" in fuelled.get("items", []), fuelled)
+        t.check("a furnace without a recipe is assumed to smelt iron: its belt gets ore as well", "iron-ore" in fuelled.get("items", []), fuelled)
+        # ... unless what it feeds needs something else: a furnace that puts into a cable maker smelts copper.
+        gx, gy = ox + 52, oy - 20
+        game.run("local s = game.surfaces['linked-blueprints-lab'] local f = game.players[1].force local d = defines.direction "
+                 "for i = 0, 3 do s.create_entity{name='transport-belt', position={x=%s + i, y=%s}, direction=d.east, force=f} end "
+                 "s.create_entity{name='inserter', position={x=%s, y=%s}, direction=d.north, force=f} "
+                 "s.create_entity{name='stone-furnace', position={x=%s, y=%s}, force=f} "
+                 "s.create_entity{name='inserter', position={x=%s, y=%s}, direction=d.west, force=f} "
+                 "local c = s.create_entity{name='assembling-machine-2', position={x=%s, y=%s}, force=f} c.set_recipe('copper-cable')"
+                 % (gx + 0.5, gy + 0.5, gx + 1.5, gy + 1.5, gx + 2, gy + 3, gx + 3.5, gy + 3.5, gx + 5.5, gy + 3.5))
+        smelted = game.call("wire_run")
+        t.check("a furnace without a recipe that feeds a cable maker is wired up for copper ore", "copper-ore" in smelted.get("items", []), smelted)
         # Two items needed from one belt get a chest each, one on each side of the belt; what a machine of the design
         # makes (cable for the circuits) is not asked for.
         def circuits_row(bx, by, with_cable_maker):
@@ -341,6 +353,19 @@ def main() -> int:
         game.call("object_window_set", "linked-blueprints-lab", cx - 4.5, cy - 2.5, "coal", "iron-ore")
         rated = game.call("object_rate_set", "linked-blueprints-lab", cx - 4.5, cy - 2.5, 4)
         t.check("and the items a second of a lane, typed in the window", rated.get("rate") == 4, rated)
+        game.call("object_window_set", "linked-blueprints-lab", cx - 4.5, cy - 2.5, "both:coal")
+        probe = game.call("supply_window_probe", None, None)
+        t.check("with both lanes the same the right lane is still shown, greyed out", probe.get("right_slot") is True and probe.get("right_enabled") is False, probe)
+        game.call("object_window_set", "linked-blueprints-lab", cx - 4.5, cy - 2.5, "coal", "iron-ore")
+        probe = game.call("supply_window_probe", None, None)
+        t.check("with the lanes apart the right lane's slots can be used", probe.get("right_slot") is True and probe.get("right_enabled") is True, probe)
+        probe = game.call("supply_window_probe", "lb-supply-LRs", 12.5)
+        t.check("the slider of the items a second sets the rate and shows it in the field", probe.get("rate") == 12.5 and probe.get("rate_text") == "12.5", probe)
+        probe = game.call("supply_window_probe", "lb-supply-LSs", 3)
+        t.check("the slider of the stack sets the stack", probe.get("stack") == 3, probe)
+        game.call("object_rate_set", "linked-blueprints-lab", cx - 4.5, cy - 2.5, 4)
+        probe = game.call("supply_window_probe", None, None)
+        t.check("a rate typed in the field moves the slider", probe.get("rate_slider") == 4, probe)
         game.run("game.surfaces['linked-blueprints-lab'].create_entity{name='infinity-pipe', position={x=%s, y=%s}, force=game.players[1].force}"
                  % (rx - 9.5, ry + 8.5))
         pipe_set = game.call("object_window_set", "linked-blueprints-lab", rx - 9.5, ry + 8.5, "crude-oil", None)
@@ -660,7 +685,12 @@ def main() -> int:
                         % (origin["x"] + 40, origin["y"] + 70)).strip()
         t.check("a tile laid in a discarded edit is gone when the design is opened again", left.startswith("lb-floor"), left)
         t.check("and the design shows no changes", game.call("lab_meta", None, None, None)["changes"] is False)
+        # A change of the name only changes nothing for the placements; a part added does.
+        game.call("lab_meta", "Renamed only", None, None)
+        named = game.call("lab_changes")
+        t.check("a new name is a change, but not one that reaches the placements", named["changes"] is True and named["for_placements"] is False, named)
         game.call("gui_click", "lb-discard")
+        game.call("gui_click", "lb-do-discard")
 
         # ---- a change to a sub-design that would put parts on top of its container's own parts is asked about
         game.call("create_definition", "ov_child")

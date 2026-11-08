@@ -219,13 +219,14 @@ local function without_runtime_items(element_state)
   return result
 end
 
-function lab.has_changes(player)
+-- (`ignore_meta`: name, description, folder and icons do not count: asked what a save would do to placements)
+function lab.has_changes(player, ignore_meta)
   local open = state_root().open[player.index]
   local definition = open and library.read(open.definition)
   if not definition then
     return false
   end
-  if open.meta and (open.meta.name ~= definition.name or (open.meta.description or "") ~= (definition.description or "")
+  if not ignore_meta and open.meta and (open.meta.name ~= definition.name or (open.meta.description or "") ~= (definition.description or "")
       or (open.meta.group or "") ~= (definition.group or "")
       or not icons_equal(open.meta.icons or {}, definition.icons or {})) then
     return true, "meta"
@@ -508,6 +509,12 @@ function lab.clear_items(player)
             end
           end)
         end
+        -- (belts, undergrounds, splitters and loaders: every transport line is emptied on its own as well, whatever clear_items_inside left)
+        pcall(function()
+          for line = 1, entity.get_max_transport_line_index() do
+            entity.get_transport_line(line).clear()
+          end
+        end)
         pcall(function()
           entity.clear_fluid_inside()
         end)

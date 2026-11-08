@@ -122,7 +122,8 @@ local function fuel_of(machine)
 end
 
 -- The items a machine takes in that nothing in the design brings it: `supplied` is what reaches it already.
-local function wanted_items(target, supplied)
+-- (`recipe_given`: the recipe to go by when the machine has none of its own, see `recipe_of` in scan)
+local function wanted_items(target, supplied, recipe_given)
   local names = {}
   if not (target and target.valid) then
     return names
@@ -130,7 +131,8 @@ local function wanted_items(target, supplied)
   local ok, recipe = pcall(function()
     return target.get_recipe()
   end)
-  if ok and recipe then
+  recipe = (ok and recipe) or recipe_given
+  if recipe then
     for _, ingredient in pairs(recipe.ingredients) do
       if ingredient.type == "item" and not supplied[ingredient.name] then
         names[#names + 1] = ingredient.name
@@ -165,7 +167,7 @@ local function sorted_unique(list)
 end
 
 -- Items per second a machine takes of an ingredient.
-local function demand_of(machine, name)
+local function demand_of(machine, name, recipe_given)
   -- (fuel: the machine's power over the energy a piece gives)
   if name == fuel_of(machine) then
     local ok_fuel, rate = pcall(function()
@@ -177,7 +179,7 @@ local function demand_of(machine, name)
     end
   end
   local ok, value = pcall(function()
-    local recipe = machine.get_recipe()
+    local recipe = machine.get_recipe() or recipe_given
     for _, ingredient in pairs(recipe.ingredients) do
       if ingredient.name == name and ingredient.type == "item" then
         return ingredient.amount * machine.crafting_speed / recipe.energy
@@ -346,7 +348,7 @@ local function drop_lane(inserter)
 end
 
 -- The one item an inserter puts on a belt, when it is known: what a machine it takes from makes, or its filter. nil when there is no telling.
-local function item_dropped(inserter)
+local function item_dropped(inserter, recipe_of)
   local source = inserter.pickup_target
   if not (source and source.valid) then
     return nil
@@ -358,7 +360,8 @@ local function item_dropped(inserter)
   local ok, recipe = pcall(function()
     return source.get_recipe and source.get_recipe()
   end)
-  if ok and recipe then
+  recipe = (ok and recipe) or (recipe_of and recipe_of(source)) or nil
+  if recipe then
     local made = {}
     for _, product in ipairs(recipe.products) do
       if product.type == "item" then
@@ -592,6 +595,49 @@ local function wire_fluids(surface, force, machines, report, ctx, budget)
   return ctx.index > #machines
 end
 
+-- The smelting recipe to go by for a furnace that has none yet (it picks one from what it is given): one that makes something a machine
+-- downstream takes (`needs`: item name -> true), else iron plate when the furnace can make it, else the first it can. nil when it smelts nothing.
+local function smelting_recipe(furnace, needs)
+  local ok, categories = pcall(function()
+    return furnace.prototype.crafting_categories
+  end)
+  if not (ok and categories) then
+    return nil
+  end
+  local names = {}
+  for name, recipe in pairs(furnace.force.recipes) do
+    local ok_category, fits = pcall(function()
+      local prototype = recipe.prototype
+      if not recipe.enabled or prototype.hidden then
+        return false
+      end
+      for _, category in ipairs(prototype.categories) do
+        if categories[category] then
+          return true
+        end
+      end
+      return false
+    end)
+    if ok_category and fits then
+      names[#names + 1] = name
+    end
+  end
+  table.sort(names)
+  local fallback
+  for _, name in ipairs(names) do
+    local recipe = furnace.force.recipes[name]
+    for _, product in ipairs(recipe.products) do
+      if needs and needs[product.name] then
+        return recipe
+      end
+    end
+    if name == "iron-plate" then
+      fallback = recipe
+    end
+  end
+  return fallback or (names[1] and furnace.force.recipes[names[1]]) or nil
+end
+
 -- Wires up the design the player is editing, in steps like opening or saving one (see lab_open.lua): `wire.run` does them all at once, `wire.begin`
 -- and `wire.step` a few at a time with a bar. The scan of the area is one step; the fluid connections follow, a few machines a step. Returns {inputs, outputs, fluid_inputs, fluid_outputs, items, skipped}.
 local CRAFTER_TYPES = { ["assembling-machine"] = true, furnace = true, ["rocket-silo"] = true }
@@ -609,7 +655,19 @@ local function scan(player, ctx)
   lab.ensure_power(player)
   stage("powering poles")
 
-  local belts, inserters, drills, machines = {}, {}, {}, {}
+  -- A supply or drain with no belt left beside it (the belts it served were removed with a design that was taken out) is of no use and would
+  -- only be saved with the design: it is taken away, and wiring up places what the design needs now.
+  for _, part in ipairs(surface.find_entities_filtered({ name = supply.NAME, area = area })) do
+    -- (a supply is a belt tile itself: it does not count as a belt beside it)
+    local served = false
+    for _, other in ipairs(surface.find_entities_filtered({ type = { "transport-belt", "underground-belt", "splitter" }, position = part.position, radius = 1.6 })) do
+      served = served or other.name ~= supply.NAME
+    end
+    if not served then
+      part.destroy()
+    end
+  end
+  local belts, inserters, drills, machines, bare = {}, {}, {}, {}, {}
   for _, entity in pairs(surface.find_entities_filtered({ area = area })) do
     if entity.type ~= "entity-ghost" and not lab.is_test_part(entity.name) then
       if BELT_TYPES[entity.type] then
@@ -631,6 +689,8 @@ local function scan(player, ctx)
           if ok and count and count > 0 then
             machines[#machines + 1] = entity
           end
+        elseif entity.type == "furnace" then
+          bare[#bare + 1] = entity
         end
       end
     end
@@ -651,12 +711,63 @@ local function scan(player, ctx)
       return owner[target.unit_number]
     end
   end
-  -- What a machine of the design makes reaches the next one by an inserter, or by a belt: both count as supplied.
-  local function products_of(target)
+  -- A furnace without a recipe picks one from what it is given, so one is inferred: what the machines it feeds (by an inserter into them, or
+  -- onto a belt they take from) need; when that says nothing, plain smelting (iron plate). The supply then brings its ingredients.
+  local inferred = {}
+  if #bare > 0 then
+    local into_machine, taken_by = {}, {}
+    local function real_recipe(target)
+      local ok, recipe = pcall(function()
+        return target and target.valid and target.get_recipe()
+      end)
+      return ok and recipe or nil
+    end
+    for _, inserter in ipairs(inserters) do
+      local pickup, drop = inserter.pickup_target, inserter.drop_target
+      local picks = line_of(pickup)
+      if picks and drop and drop.valid then
+        local recipe = real_recipe(drop)
+        if recipe then
+          taken_by[picks] = taken_by[picks] or {}
+          taken_by[picks][#taken_by[picks] + 1] = recipe
+        end
+      elseif pickup and pickup.valid and pickup.unit_number then
+        into_machine[pickup.unit_number] = into_machine[pickup.unit_number] or {}
+        local list = into_machine[pickup.unit_number]
+        local recipe = real_recipe(drop)
+        if recipe then
+          list[#list + 1] = recipe
+        elseif line_of(drop) then
+          list[#list + 1] = line_of(drop)
+        end
+      end
+    end
+    for _, furnace in ipairs(bare) do
+      local needs = {}
+      for _, entry in ipairs(into_machine[furnace.unit_number] or {}) do
+        local recipes = entry.ingredients and { entry } or taken_by[entry] or {}
+        for _, recipe in ipairs(recipes) do
+          for _, ingredient in ipairs(recipe.ingredients) do
+            needs[ingredient.name] = true
+          end
+        end
+      end
+      inferred[furnace.unit_number] = smelting_recipe(furnace, needs)
+    end
+  end
+  local function recipe_of(target)
     local ok, recipe = pcall(function()
       return target and target.valid and target.get_recipe()
     end)
-    return ok and recipe and recipe.products or nil
+    if ok and recipe then
+      return recipe
+    end
+    return target and target.valid and target.unit_number and inferred[target.unit_number] or nil
+  end
+  -- What a machine of the design makes reaches the next one by an inserter, or by a belt: both count as supplied.
+  local function products_of(target)
+    local recipe = recipe_of(target)
+    return recipe and recipe.products or nil
   end
   local direct = {}
   for _, inserter in ipairs(inserters) do
@@ -720,7 +831,7 @@ local function scan(player, ctx)
     if drops then
       drops.producers = true
       -- What an inserter puts on a lane of the belt is fixed there: no supply is to put another item on that lane (see plan_lanes).
-      local lane, item = drop_lane(inserter), item_dropped(inserter)
+      local lane, item = drop_lane(inserter), item_dropped(inserter, recipe_of)
       if lane and item then
         drops.fixed = drops.fixed or {}
         drops.fixed[lane] = drops.fixed[lane] or item
@@ -731,11 +842,9 @@ local function scan(player, ctx)
   -- A belt that carries what a machine of the design makes to the machine that uses it is an intermediate belt: nothing else is put on it
   -- (a machine's other ingredients go on its other belts, when it has any).
   for _, feed in ipairs(feed_order) do
-    local ok_recipe, recipe = pcall(function()
-      return feed.target.get_recipe()
-    end)
+    local recipe = recipe_of(feed.target)
     for line in pairs(feed.lines) do
-      for _, ingredient in pairs(ok_recipe and recipe and recipe.ingredients or {}) do
+      for _, ingredient in pairs(recipe and recipe.ingredients or {}) do
         if line.products and line.products[ingredient.name] then
           line.intermediate = true
         end
@@ -753,13 +862,10 @@ local function scan(player, ctx)
       end
       return direct[target.unit_number] and direct[target.unit_number][name]
     end })
-    local names = wanted_items(target, supplied)
+    local names = wanted_items(target, supplied, recipe_of(target))
     if target.type == "assembling-machine" or target.type == "furnace" then
       -- A chest, a wagon or the like needs nothing; a machine without a recipe is something to tell.
-      local ok_recipe, recipe = pcall(function()
-        return target.get_recipe()
-      end)
-      if not (ok_recipe and recipe) then
+      if not recipe_of(target) then
         without_recipe[target.name] = (without_recipe[target.name] or 0) + 1
       end
     end
@@ -767,7 +873,7 @@ local function scan(player, ctx)
     -- goes on the next belt too.
     local wanted = {}
     for _, name in ipairs(names) do
-      wanted[#wanted + 1] = { name = name, rate = demand_of(target, name) }
+      wanted[#wanted + 1] = { name = name, rate = demand_of(target, name, recipe_of(target)) }
     end
     table.sort(wanted, function(a, b)
       if a.rate ~= b.rate then
@@ -907,8 +1013,7 @@ local function scan(player, ctx)
     return a.belts[1].unit_number < b.belts[1].unit_number
   end)
   for name, count in pairs(without_recipe) do
-    -- A furnace picks its recipe from what it is given, so there is nothing to read yet.
-    report.skipped[#report.skipped + 1] = string.format("%d %s take from belts but have no recipe yet, so what they need is not known", count, name)
+    report.skipped[#report.skipped + 1] = string.format("%d %s take from belts but have no recipe and nothing to infer one from, so what they need is not known", count, name)
   end
   report.lines = #ordered
   stage("ordering")
@@ -983,7 +1088,9 @@ local FLUIDS_PER_STEP = 60
 function wire.begin(player)
   local root = shared_root()
   root.wiring = root.wiring or {}
-  if root.wiring[player.index] then
+  -- (a wiring done at once that ended in an error was never taken off the list: it would block every later one, and nothing would be wired up
+  -- again; only one done in steps is really under way)
+  if root.wiring[player.index] and root.wiring[player.index].async then
     return nil
   end
   local ctx = { stage = 1, index = 1, done = {} }
@@ -1022,7 +1129,11 @@ function wire.run(player)
     return { inputs = 0, outputs = 0, fluid_inputs = 0, fluid_outputs = 0, items = {}, skipped = {}, slow = {} }
   end
   while true do
-    local report = wire.step(player, ctx, math.huge)
+    local ok, report = pcall(wire.step, player, ctx, math.huge)
+    if not ok then
+      shared_root().wiring[player.index] = nil
+      error(report, 0)
+    end
     if report then
       return report
     end

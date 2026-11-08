@@ -1139,7 +1139,8 @@ local function on_commit(player, element, tags, name)
     local design = open_id and library.read(open_id)
     -- Placements of designs that contain this one are affected too.
     local count = 0
-    if open_id then
+    -- (a save that only changes the name, description, folder or icon leaves the placements as they are)
+    if open_id and lab.has_changes(player, true) then
       local definitions = library.read_all()
       for _, instance in ipairs(instances.sorted()) do
         if instance.definition == open_id or sync.depends_on(definitions, instance.definition, open_id) then
