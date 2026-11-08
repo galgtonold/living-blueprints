@@ -959,6 +959,22 @@ end
 
 shared.change_summary = change_summary
 
+-- How far back (-1) or forward (+1) in the history the nearest design that still exists is, or nil.
+function shared.nav_target(player, direction)
+  local nav = storage.lb.nav and storage.lb.nav[player.index]
+  if not nav then
+    return nil
+  end
+  local step = direction
+  while nav.list[nav.pos + step] do
+    if library.read(nav.list[nav.pos + step].id) then
+      return step
+    end
+    step = step + direction
+  end
+  return nil
+end
+
 -- What follows an editing area that has been opened: its panel replaces the windows, or the reason it could not open is said.
 local function opened(player, ok, err)
   if ok then

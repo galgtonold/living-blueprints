@@ -67,7 +67,7 @@ editing area, and the panel names who else is in it. What one builds is there fo
 description and icons. Everyone moves freely: each player has their own trail of designs, and opening a sub-design takes only that player
 there. **Close** ends your editing of the design and goes back up. Any way out of a design with unsaved changes asks first (what the
 changes are about is said): Save and go, or go without saving; with others in the design the changes then stay in the working copy they keep
-(and can save), alone they are thrown away. Back and forward buttons at the top right of the panel (and the back and forward buttons of a mouse)
+(and can save), alone they are thrown away. Back and forward buttons at the top right of the panel (and the back and forward buttons of a mouse; they can be rebound in the controls)
 go along the designs you have been in, like a browser. Opening a design that is not inside the open one starts a line of editing of its own,
 it is not added to the trail. In an edit with others, a frame in each player's colour with their name shows where the others are looking.
 **Save** stores the design as it stands, with everything everyone built, and takes the saver up; the others go on with a working copy

@@ -1073,10 +1073,9 @@ end
 
 -- Back and forward along the designs the player has been in (the buttons in the panel, and the mouse buttons of a browser).
 local function on_navigate(player, delta)
-  local nav = storage.lb.nav and storage.lb.nav[player.index]
-  local entry = nav and nav.list[nav.pos + delta]
-  if entry and library.read(entry.id) then
-    leave_and(player, { kind = "nav", delta = delta })
+  local step = shared.nav_target(player, delta)
+  if step then
+    leave_and(player, { kind = "nav", delta = step })
   end
 end
 HANDLERS["lb-nav-back"] = function(player) on_navigate(player, -1) end
@@ -1123,6 +1122,10 @@ end
 HANDLERS["lb-drop-link"] = on_drop_link
 
 local function on_commit(player, element, tags, name)
+  -- (the Save button is a fresh intent: no way out that was asked about earlier is carried out after it)
+  if storage.lb.leaving then
+    storage.lb.leaving[player.index] = nil
+  end
   local meta = lab.meta(player)
   local typed = meta and (meta.name or ""):match("^%s*(.-)%s*$")
   if typed and (typed == "" or name_taken(typed, lab.open_for(player))) then
@@ -1161,8 +1164,15 @@ end
 HANDLERS["lb-do-commit"] = on_do_commit
 
 local function on_do_commitforce(player, element, tags, name)
+  -- (a save that came from a way out of the design, and asked about overlaps on the way: the way out follows)
+  local plan = storage.lb.leaving and storage.lb.leaving[player.index]
   if commit_edit_waiting(player, true) == true then
-    resume_parent(player)
+    if plan and storage.lb.leaving then
+      storage.lb.leaving[player.index] = nil
+      perform(player, plan)
+    else
+      resume_parent(player)
+    end
   end
 end
 HANDLERS["lb-do-commitforce"] = on_do_commitforce

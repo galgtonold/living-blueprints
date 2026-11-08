@@ -148,6 +148,7 @@ local function navigate_history(player, delta)
   end
   nav.moving = true
   storage.lb.edit_stack = storage.lb.edit_stack or {}
+  local previous_trail = storage.lb.edit_stack[player.index]
   local trail = {}
   for _, id in ipairs(entry.trail or {}) do
     trail[#trail + 1] = id
@@ -157,7 +158,9 @@ local function navigate_history(player, delta)
   nav.pos = nav.pos + delta
   local opened = open_for_editing(player, entry.id)
   if not opened then
+    -- (not opened: the position and the trail stay as they were)
     nav.pos = nav.pos - delta
+    storage.lb.edit_stack[player.index] = previous_trail
   end
   nav.moving = false
   return opened
