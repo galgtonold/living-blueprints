@@ -216,9 +216,11 @@ def main() -> int:
         game.call("mp_click", first, "lb-child-edit", {"definition": c})
         game.call("mp_click", first, "lb-discard", {})
         apart_first, apart_second = game.call("mp_lab_state", first), game.call("mp_lab_state", second)
-        t.check("leaving the sub-design takes only the leaver back to the parent",
-                apart_first.get("definition") == a and apart_second.get("definition") == c, (apart_first, apart_second))
-        game.call("mp_discard", first)
+        t.check("leaving the sub-design ends the edit for the leaver only, the other stays in it",
+                apart_first.get("editing") is False and apart_second.get("definition") == c, (apart_first, apart_second))
+        game.call("mp_click", second, "lb-do-commit", {})
+        t.check("... and the other can save it (the parent is not open beside it)", game.call("mp_lab_state", second).get("definition") == a,
+                game.call("mp_lab_state", second))
         game.call("mp_discard", second)
         t.check("nobody is editing after that", all(p.get("editing") is None for p in game.call("mp_players")), game.call("mp_players"))
         parts_before = game.call("design_info", a)["parts"]

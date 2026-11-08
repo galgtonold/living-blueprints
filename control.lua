@@ -603,6 +603,12 @@ script.on_event(defines.events.on_pre_player_left_game, function(event)
   local leaving = game.get_player(event.player_index)
   if left_with_save then
     gui.edit_ended_for(left_with_save, leaving and leaving.name or "?")
+    map.refresh()
+    gui.refresh_open()
+  end
+  -- (the designs that waited for the edit the player was in are not picked up when they come back)
+  if storage.lb.edit_stack then
+    storage.lb.edit_stack[event.player_index] = nil
   end
   local edited = leaving and lab.open_for(leaving)
   lab.abandon(event.player_index)
