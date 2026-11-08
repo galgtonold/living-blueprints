@@ -773,7 +773,7 @@ function lab.refresh_markers(player)
         open.markers[#open.markers + 1] = rendering.draw_text({
           text = table.concat(names, ", "), surface = bound.entity.surface,
           target = { entity = bound.entity, offset = { 0, -1.4 } }, color = { r = 0.4, g = 0.8, b = 1 },
-          scale = 0.9, alignment = "center", players = { player },
+          scale = 0.9, alignment = "center", forces = { shared.EDITOR_FORCE },
         })
       end
     end

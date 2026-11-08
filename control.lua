@@ -600,7 +600,13 @@ script.on_event(defines.events.on_pre_player_left_game, function(event)
   lab.open_abort(event.player_index)
   lab.commit_abort(event.player_index)
   wire.abort(event.player_index)
+  local leaving = game.get_player(event.player_index)
+  local edited = leaving and lab.open_for(leaving)
   lab.abandon(event.player_index)
+  -- (the others in that edit no longer see the name)
+  if edited then
+    gui.refresh_editors(edited)
+  end
 end)
 
 -- Escape closes the mod's windows, as it does for vanilla windows.

@@ -57,6 +57,16 @@ local function after_commit(player, summary, err)
   -- The main window is not opened by a save: it opens only from its own button. Open windows
   -- for every player are refreshed, since the saved design changes their counts.
   destroy(player, BANNER)
+  -- Players who were editing it together with this one are out of it too (what they had built is in the saved design).
+  for _, index in ipairs(summary.also_closed or {}) do
+    local other = game.get_player(index)
+    if other and other.valid then
+      destroy(other, BANNER)
+      destroy(other, shared.CONFIRM)
+      say(other, "msg-edit-saved-by", player.name)
+      resume_parent(other)
+    end
+  end
   gui.refresh_open()
   return true
 end

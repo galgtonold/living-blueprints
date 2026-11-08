@@ -986,6 +986,7 @@ local function on_child_edit(player, element, tags, name)
   else
     local parent_id = lab.open_for(player)
     lab.discard(player)
+    gui.refresh_editors(parent_id)
     edit_child(player, parent_id, tags.definition)
   end
 end
@@ -1002,6 +1003,7 @@ HANDLERS["lb-do-editchildsave"] = on_do_editchildsave
 local function on_do_editchild(player, element, tags, name)
   local parent_id = lab.open_for(player)
   lab.discard(player)
+  gui.refresh_editors(parent_id)
   edit_child(player, parent_id, tags.definition)
 end
 HANDLERS["lb-do-editchild"] = on_do_editchild
@@ -1082,6 +1084,10 @@ local function on_delete_editing(player, element, tags, name)
   if key then
     return say(player, key, arg)
   end
+  -- (the others in the edit would be left editing a design that is gone)
+  if lab.others_present(player) then
+    return say(player, "reason-someone-else")
+  end
   ask(player, { "lb.delete-design-question", design.name }, "deleditor", { definition = id }, "lb.delete", "lb.keep-editing", "lb.delete-design-title")
 end
 HANDLERS["lb-delete-editing"] = on_delete_editing
@@ -1110,14 +1116,18 @@ end
 HANDLERS["lb-do-deleditor"] = on_do_deleditor
 
 local function on_discard(player, element, tags, name)
-  if not lab.has_changes(player) then
-    -- Nothing was changed, so there is nothing to lose: the editing ends without asking.
+  if lab.others_present(player) or not lab.has_changes(player) then
+    -- Nothing was changed, so there is nothing to lose: the editing ends without asking. (The same when others are in it too: what this
+    -- player built stays for them, so leaving loses nothing; only the last one out throws the edit away.)
+    local id = lab.open_for(player)
     local ok, err = lab.discard(player)
-    if ok then
-    else
+    if not ok then
       say(player, "msg-text", err)
+    elseif err == "left" then
+      say(player, "msg-left-edit")
     end
     destroy(player, BANNER)
+    gui.refresh_editors(id)
     resume_parent(player)
   else
     local open_id = lab.open_for(player)
@@ -1133,13 +1143,15 @@ end
 HANDLERS["lb-discard"] = on_discard
 
 local function on_do_discard(player, element, tags, name)
+  local id = lab.open_for(player)
   local ok, err = lab.discard(player)
   if ok then
-    say(player, "msg-discarded")
+    say(player, err == "left" and "msg-left-edit" or "msg-discarded")
   else
     say(player, "msg-text", err)
   end
   destroy(player, BANNER)
+  gui.refresh_editors(id)
   resume_parent(player)
 end
 HANDLERS["lb-do-discard"] = on_do_discard

@@ -152,25 +152,85 @@ def main() -> int:
         game.call("mp_click", second, "lb-share", {"definition": b})
         t.check("a placed design cannot be made private", game.call("mp_sharing", b)["shared"] is True)
 
-        # --- one editor at a time
+        # --- editing together: a second player who opens the design joins the edit
+        def who(index):
+            return next(p for p in game.call("mp_players") if p["index"] == index)
+
+        parts_before = game.call("design_info", a)["parts"]
         opened = game.call("mp_open", first, a)
         t.check("a player opens a shared design", opened.get("ok") is True, opened)
-        refused = game.call("mp_open", second, a)
-        t.check("the other player cannot open it at the same time", refused.get("ok") is not True and "someone-else" in json.dumps(refused), refused)
-        t.check("... and can open another one", game.call("mp_open", second, b).get("ok") is True)
-        game.call("mp_discard", second)
+        joined = game.call("mp_open", second, a)
+        t.check("the other player who opens it joins the edit", joined.get("ok") is True, joined)
+        state_first, state_second = game.call("mp_lab_state", first), game.call("mp_lab_state", second)
+        t.check("both are in the same edit of the design", state_first["participants"] == sorted([first, second]) and state_second["definition"] == a, (state_first, state_second))
+        t.check("both are on the editing force", who(second)["force"] == who(first)["force"] == "lb-editor", (who(first), who(second)))
+        built = game.call("mp_lab_build", second, "wooden-chest", 6.5, 6.5)
+        t.check("the second player builds in the shared area", built.get("ok") is True, built)
+        after = game.call("mp_lab_state", first)
+        t.check("... and the first player sees it there", after["count"] == state_first["count"] + 1, (state_first, after))
+        hidden = game.call("mp_create_design", first, "Hidden", 450, 400, 454, 402)["id"]
         game.call("mp_discard", first)
-        t.check("when the first has finished, the other can open it", game.call("mp_open", second, a).get("ok") is True)
-        saved = game.call("mp_commit", second)
-        t.check("... and save it", saved.get("ok") is True, saved)
-        game.call("mp_discard", second)
-        t.check("nobody is editing after that", all(p.get("editing") is None for p in players(game).values()), players(game))
+        game.call("mp_open", first, hidden)
+        t.check("a private design is not joined by a player who cannot see it", game.call("mp_open", second, hidden).get("ok") is not True)
+        game.call("mp_discard", first)
+        game.call("mp_open", first, a)
 
-        # --- a player who leaves while editing frees the design
+        # --- leaving: the one who leaves goes, the others stay and keep what was built
+        game.call("mp_discard", second)
+        t.check("the second player has left the edit", who(second).get("editing") is None, who(second))
+        t.check("... and is on their own force again", who(second)["force"] == "player", who(second))
+        still = game.call("mp_lab_state", first)
+        t.check("the first player is still editing", still["editing"] is True and still["participants"] == [first], still)
+        t.check("the design itself is not changed by that", game.call("design_info", a)["parts"] == parts_before)
+        game.call("mp_discard", first)
+
+        # --- discarding: only the last one out throws the edit away
+        game.call("mp_open", first, a)
+        game.call("mp_open", second, a)
+        game.call("mp_lab_build", second, "wooden-chest", 6.5, 6.5)
+        built_count = game.call("mp_lab_state", first)["count"]
+        game.call("mp_discard", first)
+        left_one = game.call("mp_lab_state", second)
+        t.check("when one of two discards, the other still has the working design", left_one["editing"] is True and left_one["count"] == built_count, left_one)
+        game.call("mp_discard", second)
+        t.check("when the last one discards, nobody is editing", all(p.get("editing") is None for p in game.call("mp_players")), game.call("mp_players"))
+        t.check("... and the design is as it was", game.call("design_info", a)["parts"] == parts_before)
+        game.call("mp_open", first, a)
+        t.check("... the area is empty of what was built", game.call("mp_lab_state", first)["count"] == built_count - 1, game.call("mp_lab_state", first))
+        game.call("mp_discard", first)
+
+        # --- saving by one ends the edit for both, with what both built
+        game.call("mp_open", first, a)
+        game.call("mp_open", second, a)
+        game.call("mp_lab_build", first, "wooden-chest", 6.5, 6.5)
+        game.call("mp_lab_build", second, "wooden-chest", 8.5, 6.5)
+        saved = game.call("mp_commit", second)
+        t.check("one of them saves", saved.get("ok") is True, saved)
+        t.check("the design has what both built", game.call("design_info", a)["parts"] == parts_before + 2, game.call("design_info", a))
+        t.check("nobody is editing after that", all(p.get("editing") is None for p in game.call("mp_players")), game.call("mp_players"))
+        t.check("... and both are back on their own force", all(p["force"] == "player" for p in game.call("mp_players")), game.call("mp_players"))
+
+        # --- a player who leaves the game while editing together: the other goes on
+        game.call("mp_open", first, a)
+        game.call("mp_open", second, a)
+        game.call("mp_lab_build", second, "wooden-chest", 10.5, 6.5)
+        together = game.call("mp_lab_state", first)["count"]
+        stop_second_client()
+        t.wait_until(lambda: len(game.call("mp_players")) == 2 and not who(second)["connected"], 40)
+        t.check("the second player has left", not who(second)["connected"], game.call("mp_players"))
+        remaining = game.call("mp_lab_state", first)
+        t.check("the first player is still editing, with what the other built", remaining["editing"] is True and remaining["count"] == together
+                and remaining["participants"] == [first], remaining)
+        game.call("mp_discard", first)
+
+        # --- a player who leaves while editing alone frees the design
+        start_second_client()
+        wait_for_players(game, 2)
+        game.call("mp_ensure_character", second)
         game.call("mp_open", second, a)
         stop_second_client()
-        t.wait_until(lambda: len(game.call("mp_players")) == 2 and not players(game)[SECOND_NAME]["connected"], 40)
-        t.check("the second player has left", not players(game)[SECOND_NAME]["connected"], players(game))
+        t.wait_until(lambda: len(game.call("mp_players")) == 2 and not who(second)["connected"], 40)
+        t.check("the second player has left again", not who(second)["connected"], game.call("mp_players"))
         freed = game.call("mp_open", first, a)
         t.check("a design left open by a player who left can be opened by another", freed.get("ok") is True, freed)
         game.call("mp_discard", first)

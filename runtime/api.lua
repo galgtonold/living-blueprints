@@ -2972,6 +2972,35 @@ function api.mp_open(index, definition_id)
   return json({ ok = ok, error = err })
 end
 
+-- Builds something in a player's editing area (the way the player's hands would: on their force), at an offset from the slot's corner.
+function api.mp_lab_build(index, name, dx, dy)
+  local player = mp_player(index)
+  local open = storage.lb.lab.open[player.index]
+  if not open then
+    return json({ error = "not editing" })
+  end
+  local made = game.surfaces[lab.surface_name()].create_entity({ name = name, position = { x = open.origin.x + dx, y = open.origin.y + dy },
+    force = player.force, raise_built = true })
+  return json({ ok = made ~= nil })
+end
+
+-- What stands in a player's editing area, and who is in the edit.
+function api.mp_lab_state(index)
+  local player = mp_player(index)
+  local open = storage.lb.lab.open[player.index]
+  if not open then
+    return json({ editing = false })
+  end
+  local count = 0
+  local surface, area = lab.editing_area(player)
+  for _, entity in pairs(surface.find_entities_filtered({ area = area })) do
+    if entity.type ~= "character" and entity.type ~= "entity-ghost" and entity.type ~= "tile-ghost" then
+      count = count + 1
+    end
+  end
+  return json({ editing = true, definition = open.definition, count = count, participants = lab.participants(open.definition) })
+end
+
 function api.mp_commit(index)
   local summary, err = lab.commit(mp_player(index))
   if not summary then

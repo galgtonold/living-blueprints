@@ -177,10 +177,10 @@ sandbox route in this guide is not available here; the test client window (1024 
 
 `python tools/mp_share_test.py` (not part of `run_all.py`: two windowed games) joins two players, with names of their own, to one server and
 drives both over rcon (the `mp_*` functions of the test interface take the player's index): private and shared designs, sharing with the designs
-inside, placements that are the force's, the edit lock, a player who leaves while editing, a player who comes back, importing from a book in
+inside, placements that are the force's, editing together (the second player joins the edit and builds in the same area, leaving, the last player's discard, a save by one that ends the edit for both, a player who leaves the game while two edit), a player who leaves while editing alone, a player who comes back, importing from a book in
 the hand, and at the end that nobody was dropped for a desync (the logs of the server and both clients). **The second client needs a game that is
 not the Steam build**: the Steam build takes the player's name from Steam, so a second window is refused ("UserWithThatNameAlreadyInGame").
-A standalone copy (installed from the factorio.com installer into `C:/Users/Philipp/factorio-standalone`, next to the Steam one, which is untouched) is the default second client; `LB_FACTORIO_B` names another `factorio.exe`. It ran green on 2026-11-08 (32 checks, no desync in the logs).
+A standalone copy (installed from the factorio.com installer into `C:/Users/Philipp/factorio-standalone`, next to the Steam one, which is untouched) is the default second client; `LB_FACTORIO_B` names another `factorio.exe`. It ran green on 2026-11-08 (50 checks, no desync in the logs).
 
 `python tools/mp_test.py` saves the game while the flow figures are being worked out and lets them finish twice from that save: in the game that
 goes on and in a game loaded from it, which has lost what lives only in memory, as the game of a player who joins late has. They must end on the

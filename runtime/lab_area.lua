@@ -297,6 +297,13 @@ function lab.discard(player)
   if not open then
     return false, { "lb.reason-none-open" }
   end
+  -- Others in the same edit go on in it: for this player the editing only ends (what they built stays for the rest); the area is cleared and the
+  -- edit thrown away when the last one leaves.
+  if shared.others_in(root, player.index, open) then
+    close_session(root, player.index)
+    return_player(player, open)
+    return true, "left"
+  end
   clear_area(surface(), open.origin)
   close_session(root, player.index)
   return_player(player, open)

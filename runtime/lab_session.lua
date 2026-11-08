@@ -4,9 +4,28 @@ local read_test_part, clear_children = shared.read_test_part, shared.clear_child
 local state_root, EDITOR_FORCE, surface, clear_area = shared.state_root, shared.EDITOR_FORCE, shared.surface, shared.clear_area
 local size_at = shared.size_at
 
--- Ends an editing session and removes its outline.
+-- Whether another player is in the same edit: everyone editing a design shares one session table (root.open[index] is the same table for each of
+-- them); what belongs to one player alone (where they came from, their force, hand and view) is in session.members[index] (the first editor's is
+-- in the session itself).
+local function others_in(root, index, session)
+  for other, open in pairs(root.open) do
+    if other ~= index and open == session then
+      return true
+    end
+  end
+  return false
+end
+
+-- Takes a player out of their edit. The outline and the rest of what is drawn go only when nobody else is in it; returns whether that was so.
 local function close_session(root, index)
   local session = root.open[index]
+  if session and others_in(root, index, session) then
+    root.open[index] = nil
+    if storage.lb.lab_buttons then
+      storage.lb.lab_buttons[index] = nil
+    end
+    return false
+  end
   if session then
     clear_children(session, index)
   end
@@ -24,10 +43,13 @@ local function close_session(root, index)
     session.fill.destroy()
   end
   root.open[index] = nil
+  return true
 end
 
 -- Puts the player back where they were before the lab edit started.
-local function return_player(player, open)
+local function return_player(player, session)
+  -- (what is the player's own: theirs if they joined an edit, else the session's, which is the first editor's)
+  local open = session.members and session.members[player.index] or session
   local function restore_force()
     local original = open.original_force and game.forces[open.original_force]
     if player.valid and original then
@@ -190,14 +212,39 @@ function lab.abandon(player_index)
     return
   end
   local leaving = game.get_player(player_index)
-  clear_area(surface(), open.origin)
+  -- (others in the same edit go on in it: only the last one out empties the area)
+  local last = not others_in(root, player_index, open)
+  if last then
+    clear_area(surface(), open.origin)
+  end
   -- The character goes back to where the edit started, leaving camera view first, so the player
   -- does not rejoin stranded on the editing ground.
   if leaving and leaving.valid then
     return_player(leaving, open)
   end
   close_session(root, player_index)
-  lab.drop_unsaved_new(open.definition)
+  if last then
+    lab.drop_unsaved_new(open.definition)
+  end
+end
+
+-- The players in the edit of a design, by index.
+function lab.participants(definition_id)
+  local list = {}
+  for index, open in pairs(state_root().open) do
+    if open.definition == definition_id then
+      list[#list + 1] = index
+    end
+  end
+  table.sort(list)
+  return list
+end
+
+-- Whether someone else is in the same edit as the player.
+function lab.others_present(player)
+  local root = state_root()
+  local open = root.open[player.index]
+  return open ~= nil and others_in(root, player.index, open)
 end
 
 function lab.restore_force(player)
@@ -212,6 +259,7 @@ function lab.open_for(player)
   return open and open.definition or nil
 end
 
+shared.others_in = others_in
 shared.close_session = close_session
 shared.return_player = return_player
 shared.capture_parts = capture_parts

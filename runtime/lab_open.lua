@@ -5,6 +5,7 @@ local slot_origin, clear_area, OUTLINE_ZOOM, FRAME_PAD, MAX_FRAME_ZOOM, content_
 local draw_outline = shared.draw_outline
 local grow_area, needed_size = shared.grow_area, shared.needed_size
 local progress = require("runtime.progress")
+local sharing = require("runtime.sharing")
 
 -- Opening an editing area is done in steps, so that a very large design does not stop the game for seconds: `lab.open` does all of them at once
 -- (what every caller that needs the area at once, and every test, uses); `lab.open_begin` and `lab.open_step` do a few at a time, with a bar
@@ -45,13 +46,13 @@ function lab.open_begin(player, definition_id)
   if root.open[player.index] or root.opening[player.index] then
     return nil, { "lb.reason-save-first" }
   end
-  -- One editor per design: two players in the same slot would overwrite each other.
-  for index, open in pairs(root.open) do
-    if index ~= player.index and open.definition == definition_id then
-      local editor = game.get_player(index)
-      if editor and editor.connected then
-        return nil, { "lb.reason-someone-else" }
-      end
+  -- Players who are editing a design share the one editing area: whoever opens it while another is in it joins that edit.
+  local host
+  for _, index in ipairs(lab.participants(definition_id)) do
+    local editor = game.get_player(index)
+    if index ~= player.index and editor and editor.connected then
+      host = host or index
+    elseif index ~= player.index then
       -- The editor has left the game: their buildings and character are put back first.
       lab.abandon(index)
     end
@@ -60,6 +61,15 @@ function lab.open_begin(player, definition_id)
     if other.definition_id == definition_id then
       return nil, { "lb.reason-someone-else" }
     end
+  end
+  if host then
+    -- (a design that is private to its maker is not for another player to join, see runtime/sharing.lua)
+    if not sharing.visible(definition_id, player) then
+      return nil, { "lb.reason-someone-else" }
+    end
+    local ctx = { definition_id = definition_id, stage = 1, index = 1, started = game.tick, join = host }
+    root.opening[player.index] = ctx
+    return ctx
   end
   if beyond_outline(definition_id) then
     return nil, { "lb.reason-too-big" }
@@ -407,6 +417,74 @@ local function stage_session(player, ctx)
   return true
 end
 
+-- Joining an edit that is open: no building, the area stands there already. The player is on the editor force and in the editing area like the first
+-- editor, with what is theirs alone (where they came from, their hand and view) kept in session.members. Returns true, or false and the reason.
+local function stage_join(player, ctx)
+  local root = state_root()
+  local session = root.open[ctx.join]
+  if not session or session.definition ~= ctx.definition_id then
+    return fail(player, ctx, { "lb.reason-gone" })
+  end
+  local lab_surface = surface()
+  local origin = session.origin
+  local member = {
+    original_force = player.force.name,
+    character = player.valid and player.character or nil,
+    return_to = player.character and {
+      surface_index = player.character.surface.index,
+      position = { x = player.character.position.x, y = player.character.position.y },
+    } or nil,
+    zoom = player.zoom,
+    cheat = player.valid and player.cheat_mode or false,
+  }
+  if player.index > 0 then
+    pcall(function() player.clear_recipe_notifications() end)
+    storage.lb.editor_origin = storage.lb.editor_origin or {}
+    storage.lb.editor_origin[player.index] = member.original_force
+    player.force = editor_force()
+  end
+  if player.valid then
+    player.cheat_mode = true
+  end
+  session.members = session.members or {}
+  session.members[player.index] = member
+  root.open[player.index] = session
+  root.opening[player.index] = nil
+  if player.valid and player.controller_type ~= defines.controllers.god then
+    local held = player.cursor_stack
+    local held_string, held_count
+    if held and held.valid_for_read then
+      local ok, exported = pcall(held.export_stack)
+      if ok then
+        held_string = exported
+      else
+        held_count = { name = held.name, count = held.count }
+      end
+    end
+    member.held = { string = held_string, count = held_count }
+    player.set_controller({ type = defines.controllers.god })
+    if player.cursor_stack and not player.cursor_stack.valid_for_read then
+      if held_string then
+        player.cursor_stack.import_stack(held_string)
+      elseif held_count then
+        player.cursor_stack.set_stack(held_count)
+      end
+    end
+  end
+  -- Stand over what is built, and see all of it.
+  local box = content_box(lab_surface, origin)
+  player.teleport({ x = (box.left + box.right) / 2, y = (box.top + box.bottom) / 2 }, lab_surface)
+  if player.valid then
+    local tiles_x, tiles_y = (box.right - box.left) + 1 + 2 * FRAME_PAD, (box.bottom - box.top) + 1 + 2 * FRAME_PAD
+    local resolution = player.display_resolution
+    local scale = player.display_scale or 1
+    local fit = math.min(resolution.width / (tiles_x * 32 * scale), resolution.height / (tiles_y * 32 * scale))
+    player.zoom = math.max(OUTLINE_ZOOM, math.min(fit, MAX_FRAME_ZOOM))
+    lab.refresh_markers(player)
+  end
+  return true
+end
+
 local STAGES = { stage_size, stage_ground, stage_prepare, stage_build, stage_real, stage_session }
 local STAGE_NAMES = { "measuring the editing area", "laying the ground", "preparing the editing area", "building the design", "making the parts real",
   "setting up the editing session" }
@@ -414,6 +492,10 @@ local STAGE_NAMES = { "measuring the editing area", "laying the ground", "prepar
 -- Does the next piece of the opening. Returns (finished, ok, reason): not finished yet; or finished and opened (true) or refused (false and why).
 -- `budget` is how many parts to make real in a step.
 function lab.open_step(player, ctx, budget)
+  if ctx.join then
+    local ok, why = stage_join(player, ctx)
+    return true, ok, why
+  end
   local stage = ctx.stage
   local done, why = STAGES[stage](player, ctx, budget or REAL_PER_STEP)
   if done == false and why ~= nil then
@@ -434,6 +516,9 @@ end
 
 -- How far an opening is, 0 to 1, and what it is doing.
 function lab.open_progress(ctx)
+  if ctx.join then
+    return 0, STAGE_NAMES[6]
+  end
   local fraction = (ctx.stage - 1) / #STAGES
   if ctx.stage == 5 and ctx.ghosts then
     fraction = fraction + (ctx.index / math.max(#ctx.ghosts, 1)) / #STAGES

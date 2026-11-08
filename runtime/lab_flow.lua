@@ -282,7 +282,7 @@ local function show(player, open, surface, result)
       open.flow_marks[1] = rendering.draw_text({
         text = { "lb.flow-too-large", too_large.belts, too_large.limit }, surface = surface,
         target = { x = (area.left_top.x + area.right_bottom.x) / 2, y = area.left_top.y - 1.2 }, color = DEAD_END, scale = 1.2,
-        alignment = "center", players = { player }, use_rich_text = true,
+        alignment = "center", forces = { shared.EDITOR_FORCE }, use_rich_text = true,
       })
       open.flow_mark_colors[1] = DEAD_END
     end
@@ -292,7 +292,7 @@ local function show(player, open, surface, result)
     for index, line in ipairs(label.lines) do
       open.flow_marks[#open.flow_marks + 1] = rendering.draw_text({
         text = line, surface = surface, target = { x = label.x, y = label.y + (index - 1) * 0.32 }, color = label.color, scale = 0.75, alignment = "center",
-        players = { player }, use_rich_text = true,
+        forces = { shared.EDITOR_FORCE }, use_rich_text = true,
       })
       open.flow_mark_colors[#open.flow_marks] = label.color
     end
@@ -302,13 +302,13 @@ local function show(player, open, surface, result)
     local same = label.up_to == label.arriving
     open.flow_marks[#open.flow_marks + 1] = rendering.draw_text({
       text = dead and { "lb.flow-dead-end" } or label.arriving, surface = surface, target = { x = label.x, y = label.y - 0.35 },
-      color = dead and DEAD_END or ARRIVING, scale = 0.9, alignment = "center", players = { player }, use_rich_text = true,
+      color = dead and DEAD_END or ARRIVING, scale = 0.9, alignment = "center", forces = { shared.EDITOR_FORCE }, use_rich_text = true,
     })
     open.flow_mark_colors[#open.flow_marks] = dead and DEAD_END or ARRIVING
     if not same and label.up_to ~= "" then
       open.flow_marks[#open.flow_marks + 1] = rendering.draw_text({
         text = { "lb.flow-up-to", label.up_to }, surface = surface, target = { x = label.x, y = label.y + 0.2 },
-        color = UP_TO, scale = 0.75, alignment = "center", players = { player }, use_rich_text = true,
+        color = UP_TO, scale = 0.75, alignment = "center", forces = { shared.EDITOR_FORCE }, use_rich_text = true,
       })
       open.flow_mark_colors[#open.flow_marks] = UP_TO
     end

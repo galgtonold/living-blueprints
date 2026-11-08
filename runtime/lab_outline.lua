@@ -84,7 +84,7 @@ local function draw_outline(lab_surface, player, box)
     left_top = { x = box.left, y = box.top },
     right_bottom = { x = box.right, y = box.bottom },
     surface = lab_surface,
-    players = { player },
+    forces = { shared.EDITOR_FORCE },
   })
   return edge, key
 end
@@ -164,7 +164,7 @@ local function draw_children(lab_surface, player, boxes)
     objects[#objects + 1] = rendering.draw_rectangle({
       color = { r = 0.35, g = 0.8, b = 1, a = 0.95 }, width = 2, filled = false,
       left_top = { x = box.left, y = box.top }, right_bottom = { x = box.right, y = box.bottom },
-      surface = lab_surface, players = { player },
+      surface = lab_surface, forces = { shared.EDITOR_FORCE },
     })
     -- Thin dashed lines between the copies of a repeated design, where one ends and the next begins (each line once, across the whole box).
     if box.parts and #box.parts > 1 then
@@ -182,7 +182,7 @@ local function draw_children(lab_surface, player, boxes)
         return lines
       end
       local dash = { color = { r = 0.35, g = 0.8, b = 1, a = 0.55 }, width = 1, dash_length = 0.3, gap_length = 0.25,
-        surface = lab_surface, players = { player } }
+        surface = lab_surface, forces = { shared.EDITOR_FORCE } }
       local function line(from, to)
         local spec = {}
         for key, value in pairs(dash) do spec[key] = value end
@@ -202,24 +202,24 @@ local function draw_children(lab_surface, player, boxes)
     objects[#objects + 1] = rendering.draw_rectangle({
       color = { r = 0.05, g = 0.05, b = 0.05, a = 0.7 }, filled = true,
       left_top = { x = box.left, y = box.top - 1.6 }, right_bottom = { x = box.left + width, y = box.top - 0.4 },
-      surface = lab_surface, players = { player },
+      surface = lab_surface, forces = { shared.EDITOR_FORCE },
     })
     objects[#objects + 1] = rendering.draw_text({
       -- In world units, as on the map: the text grows and shrinks with the zoom like the buildings do.
       text = shown, color = { r = 1, g = 1, b = 1 }, scale = 1.15,
       target = { x = box.left + 0.35, y = box.top - 1 }, alignment = "left", vertical_alignment = "middle",
-      surface = lab_surface, players = { player },
+      surface = lab_surface, forces = { shared.EDITOR_FORCE },
     })
     -- A button right after the name takes the design out of this one, keeping its buildings as this design's own.
     local size = 0.9
     local bx = box.left + width + 0.3
     objects[#objects + 1] = rendering.draw_sprite({
       sprite = "lb-button-face-dark", target = { x = bx + size / 2, y = box.top - 1 },
-      x_scale = 32 / 17 * size, y_scale = 32 / 17 * size, surface = lab_surface, players = { player },
+      x_scale = 32 / 17 * size, y_scale = 32 / 17 * size, surface = lab_surface, forces = { shared.EDITOR_FORCE },
     })
     objects[#objects + 1] = rendering.draw_sprite({
       sprite = "utility/close", target = { x = bx + size / 2, y = box.top - 1 },
-      x_scale = 0.5, y_scale = 0.5, surface = lab_surface, players = { player },
+      x_scale = 0.5, y_scale = 0.5, surface = lab_surface, forces = { shared.EDITOR_FORCE },
     })
     storage.lb.lab_buttons = storage.lb.lab_buttons or {}
     local list = storage.lb.lab_buttons[player.index] or {}
@@ -231,11 +231,11 @@ local function draw_children(lab_surface, player, boxes)
     local edit_x = bx + size + 0.2
     objects[#objects + 1] = rendering.draw_sprite({
       sprite = "lb-button-face-dark", target = { x = edit_x + size / 2, y = box.top - 1 },
-      x_scale = 32 / 17 * size, y_scale = 32 / 17 * size, surface = lab_surface, players = { player },
+      x_scale = 32 / 17 * size, y_scale = 32 / 17 * size, surface = lab_surface, forces = { shared.EDITOR_FORCE },
     })
     objects[#objects + 1] = rendering.draw_sprite({
       sprite = "utility/rename_icon", target = { x = edit_x + size / 2, y = box.top - 1 },
-      x_scale = 0.5, y_scale = 0.5, surface = lab_surface, players = { player },
+      x_scale = 0.5, y_scale = 0.5, surface = lab_surface, forces = { shared.EDITOR_FORCE },
     })
     list[#list + 1] = { surface_index = lab_surface.index, left = edit_x, top = box.top - 1 - size / 2, right = edit_x + size,
       bottom = box.top - 1 + size / 2, action = "lb-child-edit", tags = { definition = box.definition } }
@@ -251,7 +251,7 @@ local function draw_children(lab_surface, player, boxes)
         local radius = 0.225
         objects[#objects + 1] = rendering.draw_sprite({
           sprite = "lb-button-face-dark", target = { x = arrow.x, y = arrow.y },
-          x_scale = 32 / 17 * radius * 2, y_scale = 32 / 17 * radius * 2, surface = lab_surface, players = { player },
+          x_scale = 32 / 17 * radius * 2, y_scale = 32 / 17 * radius * 2, surface = lab_surface, forces = { shared.EDITOR_FORCE },
         })
         -- The triangle points the way the copies will go.
         local tip = { x = arrow.x + arrow.dx * 0.15, y = arrow.y + arrow.dy * 0.15 }
@@ -259,7 +259,7 @@ local function draw_children(lab_surface, player, boxes)
         local base_b = { x = arrow.x - arrow.dx * 0.1 + arrow.dy * 0.125, y = arrow.y - arrow.dy * 0.1 - arrow.dx * 0.125 }
         objects[#objects + 1] = rendering.draw_polygon({
           color = { r = 1, g = 1, b = 1 }, vertices = { tip, base_a, base_b },
-          surface = lab_surface, players = { player },
+          surface = lab_surface, forces = { shared.EDITOR_FORCE },
         })
         list[#list + 1] = { surface_index = lab_surface.index, left = arrow.x - radius, top = arrow.y - radius,
           right = arrow.x + radius, bottom = arrow.y + radius, action = "lb-loop-set",
@@ -321,10 +321,13 @@ function lab.update_outlines()
       lab.clear_slow_marks(index)
     end
   end
+  -- (players editing the same design share one session, which is looked after once)
+  local seen = {}
   for index, session in pairs(state_root().open) do
     -- The test interface edits as a stand-in with index 0, which is no real player.
     local player = index > 0 and game.get_player(index) or nil
-    if player and player.valid and session.origin then
+    if player and player.valid and session.origin and not seen[session] then
+      seen[session] = true
       local lab_surface = surface()
       -- The box around what is built only changes when something is built or removed: the entities are counted (cheap) and the box is worked out
       -- again when their number changed, and rarely in any case (finding every entity of a large design takes tens of milliseconds).

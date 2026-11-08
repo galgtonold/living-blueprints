@@ -296,6 +296,28 @@ end
 local function stage_close(player, ctx)
   local root = state_root()
   local open = root.open[player.index]
+  -- Everyone in the edit goes out with the save: what they built is in the design that was just stored. (They are told by whoever shows the
+  -- result, see summary.also_closed.)
+  local ended = {}
+  for index, other in pairs(root.open) do
+    if index ~= player.index and other == open then
+      ended[#ended + 1] = index
+    end
+  end
+  table.sort(ended)
+  for _, index in ipairs(ended) do
+    local other_player = game.get_player(index)
+    root.open[index] = nil
+    if root.committing then
+      root.committing[index] = nil
+    end
+    if storage.lb.lab_buttons then
+      storage.lb.lab_buttons[index] = nil
+    end
+    if other_player and other_player.valid then
+      return_player(other_player, open)
+    end
+  end
   close_session(root, player.index)
   return_player(player, open)
   if storage.lb.fresh_designs then
@@ -304,6 +326,7 @@ local function stage_close(player, ctx)
   local summary = sync.definition_changed(ctx.definition.id)
   summary.ignored_child_entities = ctx.ignored_child_entities
   summary.released_bindings = ctx.released
+  summary.also_closed = #ended > 0 and ended or nil
   return finish(ctx, summary)
 end
 
@@ -325,7 +348,13 @@ function lab.commit_begin(player, force_overlaps)
   if root.committing[player.index] then
     return nil, { "lb.reason-save-first" }
   end
-  local ctx = { stage = 1, index = 1, force_overlaps = force_overlaps or false }
+  -- Two players of one edit do not save at the same time: the second would capture the area while the first clears it.
+  for index, other in pairs(root.committing) do
+    if index ~= player.index and other.definition_id == open.definition then
+      return nil, { "lb.reason-saving-elsewhere" }
+    end
+  end
+  local ctx = { stage = 1, index = 1, force_overlaps = force_overlaps or false, definition_id = open.definition }
   root.committing[player.index] = ctx
   return ctx
 end

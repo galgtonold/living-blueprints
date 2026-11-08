@@ -61,9 +61,13 @@ changed until all conflicts are decided. Names, icons and folders are not compar
 In a game with more than one player a design is **private** to the player who made it until they share it with the button
 next to the copy button in the editing panel (a green button: shared). Sharing a design shares the designs inside it,
 too. A placement belongs to everyone, so placing a design (or making one from the world) shares it, and a placed design
-cannot be made private again; neither can a design a shared design is made of. Anyone can edit a shared design, one
-player at a time: while one has it open, the others are told that someone else is editing it, and a player who leaves
-the game frees what they had open. What a player imports is theirs and private. Private designs are not in the other
+cannot be made private again; neither can a design a shared design is made of. Anyone can edit a shared design, and
+several players can edit it **together**: a player who opens a design that someone else has open joins that edit, in the same
+editing area, and the panel names who else is in it. What one builds is there for the others at once. **Leave** (the Discard
+button while others are in the edit) ends the edit for the player who leaves only; what they built stays for the others, and
+the edit is thrown away only when the last player discards it. **Save** stores the design with everything that stands in the
+area and ends the edit for everyone in it (they are told who saved). A player who leaves the game just leaves the edit.
+What a player imports is theirs and private. Private designs are not in the other
 players' lists, exports, or blueprint library; the library everyone shares ("game blueprints") holds shared designs only.
 With one player nothing is hidden.
 

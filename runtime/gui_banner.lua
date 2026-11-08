@@ -104,6 +104,21 @@ function gui.build_banner(player)
   local filler = header.add({ type = "empty-widget" })
   filler.style.horizontally_stretchable = true
   filler.style.height = 24
+  -- Others in the same edit (they see and build in the same area; saving ends it for all, leaving only for the one who leaves).
+  local others = {}
+  for _, index in ipairs(lab.participants(definition_id)) do
+    local other = index ~= player.index and game.get_player(index)
+    if other and other.valid then
+      others[#others + 1] = other.name
+    end
+  end
+  if #others > 0 then
+    local together = banner.add({ type = "label", name = "lb-coeditors", caption = { "lb.coediting", table.concat(others, ", ") } })
+    together.style.font_color = shared.TONE.ok
+    together.style.single_line = false
+    together.style.maximal_width = 380
+    together.tooltip = { "lb.coediting-tip" }
+  end
 
   -- The window's content is a recessed frame, as in the blueprint dialog: a dark strip with the name on top,
   -- the sections below it. The name's pen swaps in a text field.
@@ -343,7 +358,8 @@ function gui.build_banner(player)
   storage.lb.rates_key[player.index] = nil
   gui.update_rates(player)
 
-  dialog_footer(banner, { name = "lb-discard", caption = { "lb.discard-edits" } },
+  dialog_footer(banner, { name = "lb-discard", caption = { #others > 0 and "lb.leave-edit" or "lb.discard-edits" },
+    tooltip = #others > 0 and { "lb.leave-edit-tip" } or nil },
     { name = "lb-commit", caption = { "lb.save-changes" } }, true)
   -- Escape leaves the editing area as the Discard button does (asking first when there is something to lose).
   gui.refresh_name_validity(player)
@@ -351,6 +367,15 @@ function gui.build_banner(player)
   gui.build_toolbar(player)
 end
 
+-- The panels of the players in the edit of a design show who else is in it: called when someone joins or leaves.
+function gui.refresh_editors(definition_id)
+  for _, index in ipairs(definition_id and lab.participants(definition_id) or {}) do
+    local other = game.get_player(index)
+    if other and other.valid and other.gui.screen[BANNER] then
+      gui.build_banner(other)
+    end
+  end
+end
 
 local function format_rate(amount)
   if amount >= 100 then

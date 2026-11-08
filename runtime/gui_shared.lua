@@ -786,7 +786,7 @@ local function dialog_footer(frame, back, action, fixed)
   if not fixed then
     row.drag_target = frame
   end
-  row.add({ type = "button", name = back.name, caption = back.caption, style = "back_button" })
+  row.add({ type = "button", name = back.name, caption = back.caption, style = "back_button", tooltip = back.tooltip })
   local filler = row.add(fixed and { type = "empty-widget" } or { type = "empty-widget", style = "draggable_space" })
   filler.style.horizontally_stretchable = true
   filler.style.height = 32
@@ -924,6 +924,8 @@ local function opened(player, ok, err)
     destroy(player, FRAME)
     destroy(player, PANEL)
     gui.build_banner(player)
+    -- (the others in the edit now see one more name)
+    gui.refresh_editors(lab.open_for(player))
   else
     say(player, "msg-text", err)
   end
