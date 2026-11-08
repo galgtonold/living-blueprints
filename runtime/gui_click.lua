@@ -375,9 +375,9 @@ local function do_import(player, source)
   end
   local created, reason, report
   if source == "hand" then
-    created, reason, report = exchange.import_item(player.cursor_stack, { decisions = decisions })
+    created, reason, report = exchange.import_item(player.cursor_stack, { decisions = decisions, player = player })
   else
-    created, reason, report = exchange.import(text, { decisions = decisions })
+    created, reason, report = exchange.import(text, { decisions = decisions, player = player })
   end
   if reason == "msg-import-conflicts" then
     gui.build_exchange(player, frame.tags and frame.tags.single, { text = text, source = source, conflicts = report.conflicts })
@@ -387,6 +387,12 @@ local function do_import(player, source)
   if created then
     for _, id in ipairs(created) do
       sharing.claim(id, player)
+    end
+    -- (a design that was replaced and is shared holds what came in with it: that is shared with it)
+    for _, id in ipairs(report.replaced_ids or {}) do
+      if sharing.is_shared(id) then
+        sharing.share(id)
+      end
     end
     destroy(player, EXCHANGE)
     say(player, "msg-imported-report", report.new, report.replaced, report.same, report.skipped + report.blocked)
@@ -417,7 +423,14 @@ local function on_share(player, element, tags, name)
   if not (id and library.exists(id)) or sharing.owner(id) == nil then
     return
   end
+  -- (the designs of someone else are theirs to share or to take back)
+  if sharing.owner(id) ~= player.index then
+    return say(player, "reason-not-owner", sharing.owner_name(id))
+  end
   if sharing.is_shared(id) then
+    if lab.is_open(id) then
+      return say(player, "reason-someone-else")
+    end
     local ok, reason = sharing.unshare(id, #instances.of_definition(id))
     if not ok then
       return say(player, reason)
@@ -426,6 +439,10 @@ local function on_share(player, element, tags, name)
   else
     local count = sharing.share(id)
     say(player, "msg-shared", count)
+  end
+  -- (the button is in the editing panel, which shows it as it is now)
+  if lab.open_for(player) then
+    gui.build_banner(player)
   end
   gui.refresh_open()
 end
@@ -531,7 +548,7 @@ local function on_fe_apply(player, element, tags)
       return say(player, "msg-text", "A folder cannot be moved into itself.")
     elseif path ~= from then
       for id, definition in pairs(library.read_all()) do
-        local moved = folders.moved(folders.of(definition), from, path)
+        local moved = sharing.visible(definition, player) and folders.moved(folders.of(definition), from, path)
         if moved then
           library.set_meta(id, { group = moved })
         end
@@ -835,6 +852,7 @@ local function on_delete(player, element, tags, name)
     return say(player, blocked_key, blocked_arg)
   end
   -- Nothing places or contains it (checked above), so it can be taken back: no question, an undo bar.
+  design.lb_owner, design.lb_shared = sharing.owner(id), sharing.is_shared(id)
   library.remove(id)
   map.refresh()
   gui.build(player)
@@ -1074,6 +1092,7 @@ local function on_do_deleditor(player, element, tags, name)
   destroy(player, BANNER)
   resume_parent(player)
   if design and library.read(tags.definition) and not delete_blocker(tags.definition, library.read_all()) then
+    design.lb_owner, design.lb_shared = sharing.owner(tags.definition), sharing.is_shared(tags.definition)
     library.remove(tags.definition)
     map.refresh()
     if player.gui.screen[FRAME] then

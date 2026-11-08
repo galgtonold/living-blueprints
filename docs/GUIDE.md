@@ -49,7 +49,23 @@ shows what it contains, what contains it, which designs make what it needs and w
 The Designs tab searches by name or group, sorts (name, most placed, biggest) and groups designs (set in the rename
 dialog); the copy button makes a copy. Export shows a blueprint string and puts a book in your hand to drop in the
 blueprint library ("My blueprints" is kept by the game between saves and over Steam; a script cannot add to it).
-Import makes a design of every blueprint in a string or book, with its snapping, tiles and circuit wires.
+Import makes a design of every blueprint in a string, in a book, or in the item in your hand ("Import what is in my
+hand": a book taken from your blueprint library, say), with its snapping, tiles, circuit wires, parameters and the
+designs inside it. Every design has a uuid that an export carries, so importing again is safe: a design that is here
+already (same uuid) with the same content is left alone ("up to date"); one with other content is a conflict, and the
+window asks for each of them what to do: **Replace** (the design here becomes the one that comes in, and what is placed
+from it is brought up to date), **Keep both** (the one that comes in is a design of its own) or **Leave out**. Nothing is
+changed until all conflicts are decided. Names, icons and folders are not compared (a blueprint always has icons). Replace keeps the parts' ids where a part is the same, so what is placed from the design is changed in place, not taken down and built again. A design the mod keeps in your hand or library as a blueprint is that design: importing it does nothing.
+
+## Several players
+In a game with more than one player a design is **private** to the player who made it until they share it with the button
+next to the copy button in the editing panel (a green button: shared). Sharing a design shares the designs inside it,
+too. A placement belongs to everyone, so placing a design (or making one from the world) shares it, and a placed design
+cannot be made private again; neither can a design a shared design is made of. Anyone can edit a shared design, one
+player at a time: while one has it open, the others are told that someone else is editing it, and a player who leaves
+the game frees what they had open. What a player imports is theirs and private. Private designs are not in the other
+players' lists, exports, or blueprint library; the library everyone shares ("game blueprints") holds shared designs only.
+With one player nothing is hidden.
 
 What a design carries: recipes, modules, filters, stack sizes, splitter priorities, requests, circuit conditions and
 wires, train stop names, fuel. Trains (locomotives and wagons with fuel and schedule) come with the design's blueprint, the editing area and string export, but a placement never compares or rebuilds them, so a moving train is never a conflict. The contents of chests, turrets and roboports are not part of a design.

@@ -46,6 +46,7 @@ SUITES = [
     "editor_test",
     "roundtrip_test",
     "exchange_test",
+    "sharing_test",
     "wire_state_test",
     "params_test",
     "flow_test",
@@ -75,9 +76,9 @@ AFFECTS = {
                         "empty_design_test", "reach_test", "editor_test"],
     "runtime/world.lua": ["foundation_test", "integration_test", "ux_test", "roundtrip_test"],
     "runtime/library.lua": ["roundtrip_test", "ux_test", "gui_test", "exchange_test"],
-    "runtime/exchange.lua": ["roundtrip_test", "exchange_test", "params_test", "editor_test"],
+    "runtime/exchange.lua": ["roundtrip_test", "exchange_test", "sharing_test", "params_test", "editor_test"],
     "core/fingerprint.lua": ["exchange_test"],
-    "runtime/sharing.lua": ["exchange_test", "ux_test", "gui_test"],
+    "runtime/sharing.lua": ["sharing_test", "exchange_test", "ux_test", "gui_test"],
     "core/expand.lua": ["roundtrip_test", "integration_test", "params_test"],
     "core/params.lua": ["params_test"],
     "runtime/parametrize.lua": ["params_test"],
@@ -191,12 +192,36 @@ def selected_suites(argv):
     return list(SUITES)
 
 
+LOG_START = {}
+
+
+def note_log_sizes() -> None:
+    """Where the logs end when a run starts: a desync of an earlier run (the server and its log are kept between runs) is not this run's."""
+    for log in (t.ITEST / f"server{t.SUFFIX}.out", t.ITEST / f"client-data{t.SUFFIX}" / "factorio-current.log"):
+        LOG_START[log] = log.stat().st_size if log.exists() else 0
+
+
+def desync_lines() -> list:
+    """Lines about a desync in the log of the server and of the joined client: the client is a second machine of the game, so a place where the mod
+    makes it diverge from the server shows here (the client is dropped, and says why)."""
+    found = []
+    for log in (t.ITEST / f"server{t.SUFFIX}.out", t.ITEST / f"client-data{t.SUFFIX}" / "factorio-current.log"):
+        if log.exists():
+            data = log.read_bytes()
+            start = LOG_START.get(log, 0) if len(data) >= LOG_START.get(log, 0) else 0
+            for line in data[start:].decode("utf-8", errors="replace").splitlines():
+                if "desync" in line.lower():
+                    found.append(f"{log.name}: {line.strip()[:200]}")
+    return found
+
+
 def main() -> int:
     if "--list" in sys.argv:
         for name in SUITES:
             covers = [f for f, suites in AFFECTS.items() if name in suites]
             print(f"{name:22} {', '.join(covers) or '(only runs for changes to files not listed in AFFECTS)'}")
         return 0
+    note_log_sizes()
     suites = selected_suites(sys.argv[1:])
     if not suites:
         print("Nothing changed since the last green run: no suite needs to run.")
@@ -256,6 +281,11 @@ def main() -> int:
         elif client_pid:
             KEEP.write_text(json.dumps({"fingerprint": fingerprint()}))
 
+    # The client joined the server like a second machine of a multiplayer game: neither log may speak of a desync.
+    if game_up:
+        found = desync_lines()
+        t.check("neither the server nor the client reports a desync", not found, found[:3])
+        failures += 0 if not found else 1
     total = len(t.RESULTS)
     elapsed = time.time() - started
     # Only a run of every suite, with no failures, moves the baseline that --changed compares against.

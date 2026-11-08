@@ -1058,6 +1058,10 @@ local DRAG_PAUSE = 5
 
 local function apply_now(player, instance_id, param_id, value, dragging)
   parametrize.set(instance_id, { [param_id] = value })
+  -- (a placement belongs to everyone: a design its parameter names is everyone's too)
+  if type(value) == "string" and library.exists(value) then
+    shared.sharing.share(value)
+  end
   if dragging then
     gui.refresh_instance_values(player, instance_id)
   else

@@ -158,6 +158,7 @@ function api.entities(x1, y1, x2, y2)
         x = entity.position.x,
         y = entity.position.y,
         direction = entity.direction,
+        unit = entity.unit_number,
         recipe = ok and recipe and recipe.name or nil,
         to_be_deconstructed = (not is_ghost) and entity.to_be_deconstructed(game.forces.player) or false,
       }
@@ -2388,6 +2389,39 @@ function api.export_text(ids)
   return exchange.export_string(ids) or ""
 end
 
+-- A string that is a blueprint with the data of an export in a shape no export gives: the import must refuse it quietly.
+function api.crafted_import(kind)
+  local inventory = game.create_inventory(1)
+  inventory[1].set_stack({ name = "blueprint", count = 1 })
+  local meta = ({ empty = {}, number = 5, text = "x", nolink = { uuid = "u", links = { { id = "a", child = "b" } } } })[kind]
+  inventory[1].set_blueprint_entities({ { entity_number = 1, name = "wooden-chest", position = { x = 0.5, y = 0.5 }, tags = { lb_meta = meta } } })
+  local text = inventory[1].export_stack()
+  inventory.destroy()
+  local created, reason = exchange.import(text, {})
+  return json({ created = created and #created or 0, reason = reason })
+end
+
+-- Drops every placement (for tests that then remove the designs they placed).
+function api.drop_instances()
+  for _, instance in ipairs(instances.sorted()) do
+    instances.remove(instance.id)
+  end
+  return json({ ok = true })
+end
+
+-- The text of an export, as data (short ones go through the console).
+function api.export_text_json(ids)
+  return json({ text = exchange.export_string(ids) or "" })
+end
+
+-- Takes the designs out of a design (the link, not the parts), as if the design had never held them.
+function api.drop_links(definition_id)
+  local definition = library.read(definition_id)
+  definition.children = {}
+  library.write(definition)
+  return json({ ok = true })
+end
+
 -- An export kept in the game (a long text does not go through the console), to be imported again with import_kept.
 function api.keep_export(ids)
   storage.lb.kept_export = exchange.export_string(ids)
@@ -2412,8 +2446,13 @@ function api.design_info(definition_id)
     children[#children + 1] = link.definition
   end
   table.sort(children)
+  local links = {}
+  for link_id, link in pairs(definition.children or {}) do
+    links[#links + 1] = link_id .. "@" .. link.position.x .. "," .. link.position.y
+  end
+  table.sort(links)
   return json({ exists = true, id = definition.id, name = definition.name, uuid = definition.uuid, version = definition.version, parts = parts,
-    children = children, params = #(definition.params or {}) })
+    children = children, params = #(definition.params or {}), links = links })
 end
 
 -- The designs with a name (a name may be there more than once after "keep both"), as { id, name, uuid, version }.
@@ -2845,6 +2884,66 @@ function api.mp_create_design(index, name, x1, y1, x2, y2)
   return json({ id = id })
 end
 
+-- Treats the game as one with several players although only one is in it (tests of what is private and shared).
+function api.mp_enforce(on)
+  storage.lb.test_enforce = on or nil
+  return json({ enforced = sharing.enforced() })
+end
+
+function api.mp_claim_index(index, definition_id)
+  sharing.claim_index(definition_id, index)
+  return json({ ok = true })
+end
+
+function api.mp_release_owner(index)
+  sharing.release_owner(index)
+  return json({ ok = true })
+end
+
+-- The names of the designs in the book in the player's hand (a book the window gave).
+function api.mp_cursor_designs(index)
+  local player = mp_player(index)
+  local names = {}
+  local stack = player.cursor_stack
+  if stack and stack.valid_for_read and stack.is_blueprint_book then
+    local function walk(book)
+      local inside = book.get_inventory(defines.inventory.item_main)
+      for slot = 1, #inside do
+        local item = inside[slot]
+        if item.valid_for_read then
+          if item.is_blueprint_book then
+            walk(item)
+          elseif item.is_blueprint and item.is_blueprint_setup() then
+            names[#names + 1] = item.label or "?"
+          end
+        end
+      end
+    end
+    walk(stack)
+  end
+  table.sort(names)
+  return json(names)
+end
+
+function api.mp_shared_names()
+  local names = {}
+  for _, definition in pairs(sharing.shared_definitions()) do
+    names[#names + 1] = definition.name
+  end
+  table.sort(names)
+  return json(names)
+end
+
+-- Puts the export kept by keep_export into the import box of the exchange window (a text too long for the console).
+function api.exchange_fill_kept()
+  local frame = game.players[1].gui.screen["lb-exchange-window"]
+  local found = frame and find_named(frame, "lb-import-text")[1]
+  if found then
+    found.text = storage.lb.kept_export or ""
+  end
+  return json({ filled = found ~= nil })
+end
+
 function api.mp_claim(index, definition_id)
   sharing.claim(definition_id, mp_player(index))
   return json({ ok = true })
@@ -2921,6 +3020,16 @@ function api.mp_instances_of(definition_id)
   return json({ count = #instances.of_definition(definition_id) })
 end
 
+-- The blueprint the mod keeps of a design (the one a click on the design gives) put in the hand and imported from there.
+function api.mp_hand_mirror(index, definition_id)
+  local player = mp_player(index)
+  player.clear_cursor()
+  player.cursor_stack.set_stack(library.stack(definition_id))
+  local created, reason, report = exchange.import_item(player.cursor_stack, {})
+  player.clear_cursor()
+  return json({ reason = reason, new = report and report.new or 0, same = report and report.same or 0, created = created and #created or 0 })
+end
+
 -- A book of the designs put in the player's hand and imported from there (the way the window does it for a book taken from the library).
 function api.mp_hand_roundtrip(index, ids, options)
   local player = mp_player(index)
@@ -2928,6 +3037,18 @@ function api.mp_hand_roundtrip(index, ids, options)
   local created, reason, report = exchange.import_item(player.cursor_stack, options)
   player.clear_cursor()
   return json({ given = given, reason = reason, new = report and report.new, same = report and report.same, created = created and #created or 0 })
+end
+
+-- The export kept by keep_export, imported by a player the way the window does it (what comes in is theirs).
+function api.mp_import_kept(index, options)
+  local player = mp_player(index)
+  options = options or {}
+  options.player = player
+  local created, reason, report = exchange.import(storage.lb.kept_export, options)
+  for _, id in ipairs(created or {}) do
+    sharing.claim(id, player)
+  end
+  return json({ reason = reason, new = report and report.new or 0, same = report and report.same or 0 })
 end
 
 function api.mp_import_item_text(index, text, options)

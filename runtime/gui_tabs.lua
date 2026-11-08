@@ -115,9 +115,8 @@ local function design_tooltip(id, definition)
   end
   -- With several players: whose the design is, and whether the others see it.
   if sharing.enforced() and sharing.owner(id) ~= nil then
-    local owner = game.get_player(sharing.owner(id))
     if sharing.is_shared(id) then
-      add("[color=0.62,0.62,0.62]", { "lb.tt-shared-by" }, "[/color] ", plain_text(owner and owner.name or "?"))
+      add("[color=0.62,0.62,0.62]", { "lb.tt-shared-by" }, "[/color] ", plain_text(sharing.owner_name(id)))
     else
       add("[color=0.62,0.62,0.62]", { "lb.tt-private" }, "[/color]")
     end
@@ -208,7 +207,8 @@ local function folder_tooltip(path, count)
     lines[#lines + 1] = "\n" .. plain_text(meta.description)
   end
   local names = {}
-  for _, definition in pairs(library.peek_all()) do
+  -- (only what everyone sees: the tooltip does not know whose it is shown to)
+  for _, definition in pairs(sharing.shared_definitions()) do
     if folders.of(definition) == path then
       names[#names + 1] = plain_text(definition.name)
     end
@@ -364,7 +364,7 @@ end
 local function fill_designs(scroll, player)
   scroll.clear()
   local list = sorted_definitions(player)
-  local definitions = library.peek_all()
+  local definitions = sharing.visible_definitions(player)
   local view = storage.lb.design_view and storage.lb.design_view[player.index] or {}
   if #list == 0 then
     local empty = muted(scroll.add({ type = "label", caption = { "lb.no-designs" } }))

@@ -55,8 +55,12 @@ function gui.build_exchange(player, single_id, pending)
     note.style.single_line = false
     note.style.maximal_width = 500
     note.style.font_color = shared.TONE.muted
+    -- (a long list scrolls, so that the buttons below stay in reach)
+    local list = inner.add({ type = "scroll-pane", style = "naked_scroll_pane", horizontal_scroll_policy = "never" })
+    list.style.maximal_height = 240
+    list.style.horizontally_stretchable = true
     for index, conflict in ipairs(pending.conflicts) do
-      local row = inner.add({ type = "flow", direction = "horizontal" })
+      local row = list.add({ type = "flow", direction = "horizontal" })
       row.style.vertical_align = "center"
       local label = row.add({ type = "label", caption = { "lb.import-conflict-row", conflict.name, conflict.here_version, conflict.version } })
       label.style.horizontally_stretchable = true

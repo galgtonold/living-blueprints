@@ -14,7 +14,7 @@ local PAGES = {
   placements = { "heading_map", "map_1", "heading_updates", "updates_1", "heading_conflicts", "conflicts_1", "conflicts_2",
     "heading_sub", "sub_1", "heading_ground", "ground_1" },
   production = { "production_1", "heading_deps", "deps_1" },
-  library = { "heading_find", "find_1", "heading_share", "share_1", "share_2", "heading_carried", "carried_1", "carried_2" },
+  library = { "heading_find", "find_1", "heading_share", "share_1", "share_2", "share_3", "heading_players", "players_1", "players_2", "heading_carried", "carried_1", "carried_2" },
   parameters = { "parameters_1", "heading_make", "make_1", "make_2", "make_3", "heading_use", "use_1", "heading_inside", "inside_1" },
   settings = { "settings_1" },
 }

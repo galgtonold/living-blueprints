@@ -20,7 +20,18 @@ end
 
 -- Whether designs are told apart at all: only when more than one player has been in the game.
 function sharing.enforced()
-  return #game.players > 1
+  if storage.lb.test_enforce == true then
+    return true
+  end
+  -- (a game.players is a custom table: counted by hand)
+  local count = 0
+  for _ in pairs(game.players) do
+    count = count + 1
+    if count > 1 then
+      return true
+    end
+  end
+  return false
 end
 
 -- A design a player made: it is theirs, and private.
@@ -32,8 +43,24 @@ function sharing.claim(definition_id, player)
   end
 end
 
+-- The same for a player index (a player who is not here: the tests give a design to a second player this way).
+function sharing.claim_index(definition_id, player_index)
+  if definitions()[definition_id] then
+    local data = root()
+    data.owner[definition_id] = player_index
+    data.shared[definition_id] = nil
+  end
+end
+
 function sharing.owner(definition_id)
   return root().owner[definition_id]
+end
+
+-- The name of the player a design belongs to.
+function sharing.owner_name(definition_id)
+  local owner = root().owner[definition_id]
+  local player = owner and game.get_player(owner)
+  return player and player.name or "?"
 end
 
 function sharing.is_shared(definition_id)
@@ -137,6 +164,19 @@ function sharing.unshare(definition_id, placed)
   data.shared[definition_id] = nil
   storage.lb.blueprints_dirty = true
   return true
+end
+
+-- The designs of a player who was removed from the game (their name and everything of theirs is gone) belong to nobody, which is to say they are
+-- shared: nobody could otherwise ever see them again.
+function sharing.release_owner(player_index)
+  local data = root()
+  for id, owner in pairs(data.owner) do
+    if owner == player_index then
+      data.owner[id] = nil
+      data.shared[id] = nil
+    end
+  end
+  storage.lb.blueprints_dirty = true
 end
 
 -- A design that is deleted is nobody's.

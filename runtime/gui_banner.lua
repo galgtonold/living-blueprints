@@ -154,8 +154,11 @@ function gui.build_banner(player)
       -- With several players: whether the others see the design (a shared one is the force's, a private one only yours).
       if sharing.enforced() and sharing.owner(open_id) ~= nil then
         local is_shared = sharing.is_shared(open_id)
-        name_row.add({ type = "sprite-button", name = "lb-share", sprite = "utility/player_force_icon", style = is_shared and "tool_button_green" or "tool_button",
-          tooltip = is_shared and { "lb.share-on-tip" } or { "lb.share-off-tip" }, tags = { definition = open_id } })
+        local mine = sharing.owner(open_id) == player.index
+        local button = name_row.add({ type = "sprite-button", name = "lb-share", sprite = "utility/player_force_icon", style = is_shared and "tool_button_green" or "tool_button",
+          tooltip = mine and (is_shared and { "lb.share-on-tip" } or { "lb.share-off-tip" }) or { "lb.share-not-owner-tip", sharing.owner_name(open_id) },
+          tags = { definition = open_id } })
+        button.enabled = mine
       end
       tool_button(name_row, "lb-duplicate", "utility/copy", { "lb.duplicate" }, { definition = open_id })
       tool_button(name_row, "lb-export", "utility/export", { "lb.export-one" }, { definition = open_id })

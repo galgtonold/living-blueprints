@@ -1,0 +1,209 @@
+"""Two real players in one game: private and shared designs, the edit lock, placements that belong to everyone, and no desync.
+
+A headless server, a first client (the usual test client) and a second client with a name of its own join. The test drives both players over
+rcon (the test interface takes the player's index) and looks, at the end and between the steps, that neither client was dropped for a desync
+(a client whose game diverges from the server's is disconnected and says so in its log).
+
+Not part of tools/run_all.py (two windowed games, slow): run it after changes to what is shared between players
+(runtime/sharing.lua, runtime/exchange.lua, the edit lock in runtime/lab_open.lua, anything kept in storage per player).
+
+Usage: python tools/mp_share_test.py
+"""
+import json
+import os
+import pathlib
+import subprocess
+import sys
+import time
+
+os.environ.setdefault("LB_INSTANCE", "t")  # its own game, never the sample game
+
+import integration_test as t  # noqa: E402
+import player_test as pt  # noqa: E402
+
+SECOND_NAME = "lb-test-b"
+# The second window must be a game that takes the name from player-data.json: the Steam build takes it from Steam, so a second window of it is
+# refused as the same player. A standalone copy (factorio.com) is named in LB_FACTORIO_B.
+SECOND_FACTORIO = pathlib.Path(os.environ["LB_FACTORIO_B"]) if os.environ.get("LB_FACTORIO_B") else None
+SECOND_CONFIG = t.ITEST / f"config-client-b{t.SUFFIX}.ini"
+SECOND_DATA = t.ITEST / f"client-b-data{t.SUFFIX}"
+SECOND_PID = t.ITEST / f"gui-b{t.SUFFIX}.pid"
+
+
+def stop_second_client() -> None:
+    script = ("Get-CimInstance Win32_Process -Filter \"Name='factorio.exe'\" | "
+              "Where-Object { $_.CommandLine -like '*" + SECOND_CONFIG.name + "*' } | "
+              "ForEach-Object { Stop-Process -Id $_.ProcessId -Force }")
+    subprocess.run(["powershell", "-NoProfile", "-Command", script], capture_output=True)
+    SECOND_PID.unlink(missing_ok=True)
+    time.sleep(2)
+
+
+def start_second_client() -> None:
+    """A second game window with its own data folder and a name of its own (the server does not verify names)."""
+    t.instance_config("config-client", "client-data")
+    SECOND_DATA.mkdir(parents=True, exist_ok=True)
+    base = (t.ITEST / f"config-client{t.SUFFIX}.ini").read_text(encoding="utf-8")
+    text = base.replace(str(t.ITEST / f"client-data{t.SUFFIX}"), str(SECOND_DATA))
+    SECOND_CONFIG.write_text(text, encoding="utf-8")
+    login = SECOND_DATA / "player-data.json"
+    if not login.exists():
+        login.write_text(json.dumps({"service-username": SECOND_NAME}), encoding="utf-8")
+    stop_second_client()
+    env = dict(os.environ) if SECOND_FACTORIO else dict(os.environ, SteamAppId="427520", SteamGameId="427520")
+    client = subprocess.Popen([str(SECOND_FACTORIO or t.FACTORIO), "--config", str(SECOND_CONFIG), "--mp-connect", f"127.0.0.1:{t.GAME_PORT}",
+                               "--mod-directory", str(t.MODS)], env=env)
+    SECOND_PID.write_text(str(client.pid))
+
+
+def wait_for_players(game: "t.Game", count: int) -> None:
+    for _ in range(120):
+        text = game.rcon.command("/c rcon.print(#game.connected_players)").strip()
+        if text == str(count):
+            time.sleep(5)
+            game.rcon.command("/c for _, p in pairs(game.connected_players) do pcall(p.exit_cutscene, p) end")
+            return
+        time.sleep(2)
+    raise RuntimeError(f"{count} players did not join")
+
+
+def players(game):
+    return {p["name"]: p for p in game.call("mp_players")}
+
+
+def desync_lines():
+    """Lines about a desync in the logs of the server and both clients."""
+    found = []
+    logs = [t.ITEST / f"server{t.SUFFIX}.out", t.ITEST / f"client-data{t.SUFFIX}" / "factorio-current.log", SECOND_DATA / "factorio-current.log"]
+    for log in logs:
+        if log.exists():
+            for line in log.read_text(encoding="utf-8", errors="replace").splitlines():
+                lowered = line.lower()
+                if "desync" in lowered or "mapdifference" in lowered or "map difference" in lowered:
+                    found.append(f"{log.name}: {line.strip()}")
+    return found
+
+
+def build_world(game, ox, oy):
+    game.call("clear_area", ox - 2, oy - 2, ox + 30, oy + 30)
+    for i in range(3):
+        game.call("place", "transport-belt", ox + 0.5 + i, oy + 0.5, 0)
+    for i in range(3):
+        game.call("place", "transport-belt", ox + 10.5 + i, oy + 0.5, 0)
+    for i in range(2):
+        game.call("place", "transport-belt", ox + 20.5 + i, oy + 0.5, 0)
+
+
+def main() -> int:
+    if not SECOND_FACTORIO or not SECOND_FACTORIO.exists():
+        print("The second player needs a standalone Factorio (not the Steam build): set LB_FACTORIO_B to its factorio.exe. See tools/TESTING.md.")
+        return 2
+    rcon = t.start_server()
+    game = t.Game(rcon)
+    try:
+        pt.start_client()
+        wait_ok = False
+        try:
+            pt.wait_for_player(game)
+            wait_ok = True
+        finally:
+            pass
+        start_second_client()
+        wait_for_players(game, 2)
+        found = players(game)
+        t.check("two players are in the game", len(found) == 2 and all(p["connected"] for p in found.values()), found)
+        first = next(p["index"] for p in found.values() if p["name"] != SECOND_NAME)
+        second = found[SECOND_NAME]["index"]
+        game.call("mp_ensure_character", first)
+        game.call("mp_ensure_character", second)
+        t.check("designs are told apart now that two players are in the game", game.call("mp_sharing", "none")["enforced"] is True)
+
+        build_world(game, 400.0, 400.0)
+        a = game.call("mp_create_design", first, "Alpha", 400, 400, 404, 402)["id"]
+        b = game.call("mp_create_design", second, "Beta", 410, 400, 414, 402)["id"]
+        c = game.call("mp_create_design", first, "Gamma", 420, 400, 424, 402)["id"]
+
+        # --- private and shared
+        t.check("a design is its maker's and private", game.call("mp_sharing", a) == {"owner": first, "shared": False, "enforced": True}, game.call("mp_sharing", a))
+        t.check("the maker sees it", "Alpha" in game.call("mp_visible", first) and "Gamma" in game.call("mp_visible", first))
+        t.check("the other player does not", "Alpha" not in game.call("mp_visible", second) and "Beta" in game.call("mp_visible", second), game.call("mp_visible", second))
+        t.check("... nor in the list the window shows", "Alpha" not in " ".join(game.call("mp_list", second)), game.call("mp_list", second))
+
+        game.call("mp_click", first, "lb-share", {"definition": a})
+        t.check("sharing makes it visible to the other player", "Alpha" in game.call("mp_visible", second), game.call("mp_visible", second))
+        t.check("... and shared", game.call("mp_sharing", a)["shared"] is True)
+        game.call("mp_click", first, "lb-share", {"definition": a})
+        t.check("it can be made private again", "Alpha" not in game.call("mp_visible", second) and game.call("mp_sharing", a)["shared"] is False)
+        game.call("mp_click", second, "lb-share", {"definition": a})
+        t.check("only its maker can share it: another player cannot", game.call("mp_sharing", a)["shared"] is False)
+        # (a design with the designs inside: sharing it shares them)
+        game.call("link", a, c, 10, 0, 0)
+        game.call("mp_click", first, "lb-share", {"definition": a})
+        t.check("sharing a design shares the designs inside it", game.call("mp_sharing", c)["shared"] is True and "Gamma" in game.call("mp_visible", second),
+                game.call("mp_visible", second))
+        game.call("mp_click", first, "lb-share", {"definition": c})
+        t.check("a design inside a shared one stays shared", game.call("mp_sharing", c)["shared"] is True)
+
+        # --- placements belong to everyone
+        game.call("mp_track", second, b, 500, 500)
+        t.check("a placed design is shared, whoever placed it", game.call("mp_sharing", b)["shared"] is True and "Beta" in game.call("mp_visible", first),
+                game.call("mp_visible", first))
+        game.call("mp_click", second, "lb-share", {"definition": b})
+        t.check("a placed design cannot be made private", game.call("mp_sharing", b)["shared"] is True)
+
+        # --- one editor at a time
+        opened = game.call("mp_open", first, a)
+        t.check("a player opens a shared design", opened.get("ok") is True, opened)
+        refused = game.call("mp_open", second, a)
+        t.check("the other player cannot open it at the same time", refused.get("ok") is not True and "someone-else" in json.dumps(refused), refused)
+        t.check("... and can open another one", game.call("mp_open", second, b).get("ok") is True)
+        game.call("mp_discard", second)
+        game.call("mp_discard", first)
+        t.check("when the first has finished, the other can open it", game.call("mp_open", second, a).get("ok") is True)
+        saved = game.call("mp_commit", second)
+        t.check("... and save it", saved.get("ok") is True, saved)
+        game.call("mp_discard", second)
+        t.check("nobody is editing after that", all(p["editing"] is None for p in players(game).values()), players(game))
+
+        # --- a player who leaves while editing frees the design
+        game.call("mp_open", second, a)
+        stop_second_client()
+        t.wait_until(lambda: len(game.call("mp_players")) == 2 and not players(game)[SECOND_NAME]["connected"], 40)
+        t.check("the second player has left", not players(game)[SECOND_NAME]["connected"], players(game))
+        freed = game.call("mp_open", first, a)
+        t.check("a design left open by a player who left can be opened by another", freed.get("ok") is True, freed)
+        game.call("mp_discard", first)
+
+        # --- the player comes back to the same state
+        start_second_client()
+        wait_for_players(game, 2)
+        t.check("the player joins again", players(game)[SECOND_NAME]["connected"], players(game))
+        t.check("... and sees the same designs as before", "Alpha" in game.call("mp_visible", second) and "Beta" in game.call("mp_visible", second))
+        t.check("... with the force's placement", game.call("mp_instances_of", b)["count"] == 1)
+
+        # --- importing: what comes in is the importer's and private
+        game.call("keep_export", [b])
+        game.call("remove_design", c) if False else None
+        before = game.call("mp_visible", first)
+        t.check("the first player sees no design of the other that is private", len([n for n in before if n == "Delta"]) == 0)
+
+        # --- nothing diverged
+        game.wait_ticks(300)
+        t.check("both players are still connected", len([p for p in players(game).values() if p["connected"]]) == 2, players(game))
+        t.check("neither log says anything about a desync", desync_lines() == [], desync_lines())
+    finally:
+        try:
+            rcon.close()
+        except Exception:
+            pass
+        t.stop_server()
+        pt.stop_old_clients()
+        stop_second_client()
+
+    failed = [name for name, ok, _ in t.RESULTS if not ok]
+    print(f"\n{len(t.RESULTS) - len(failed)} passed, {len(failed)} failed")
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

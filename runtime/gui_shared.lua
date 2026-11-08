@@ -299,7 +299,17 @@ function shared.restore(player, kind, data)
   if kind == "instance" then
     instances.restore(deep_copy(data))
   elseif kind == "definition" then
-    library.write(deep_copy(data))
+    local back = deep_copy(data)
+    -- (a design that is brought back is its maker's again, and as shared as it was)
+    local owner, was_shared = back.lb_owner, back.lb_shared
+    back.lb_owner, back.lb_shared = nil, nil
+    library.write(back)
+    if owner then
+      sharing.claim_index(back.id, owner)
+      if was_shared then
+        sharing.share(back.id)
+      end
+    end
     sync.definition_changed(data.id)
   elseif kind == "children" then
     -- (designs taken out of the one being edited, while that edit is still open)

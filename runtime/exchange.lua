@@ -10,6 +10,7 @@ local state = require("runtime.state")
 local model = require("core.model")
 local fingerprint = require("core.fingerprint")
 local sync = require("runtime.sync")
+local sharing = require("runtime.sharing")
 
 local exchange = {}
 
@@ -283,6 +284,36 @@ local function design_from(stack, path, context)
       break
     end
   end
+  -- (text from anywhere: what is not in the shape an export gives is ignored, the blueprint is then a plain one)
+  if type(meta) ~= "table" or type(meta.uuid) ~= "string" then
+    meta = nil
+  else
+    for _, link in ipairs(type(meta.links) == "table" and meta.links or {}) do
+      if type(link) ~= "table" or type(link.x) ~= "number" or type(link.y) ~= "number" or type(link.id) ~= "string" or type(link.child) ~= "string" then
+        meta = nil
+        break
+      end
+    end
+    if meta then
+      for _, part in ipairs(type(meta.tests) == "table" and meta.tests or {}) do
+        if type(part) ~= "table" or type(part.x) ~= "number" or type(part.y) ~= "number" then
+          meta = nil
+          break
+        end
+      end
+    end
+  end
+
+  -- A blueprint the mod keeps up to date itself (a design's blueprint, in the hand or in the blueprint library) is the design that is here already.
+  if not meta and #entities > 0 then
+    local own = true
+    for _, entity in ipairs(entities) do
+      own = own and entity.tags ~= nil and entity.tags.lb_def ~= nil
+    end
+    if own then
+      return nil
+    end
+  end
 
   local id = library.next_id()
   local label = stack.label
@@ -291,7 +322,7 @@ local function design_from(stack, path, context)
   local name, number = library.unused_name(base), 1
   while context.names[name] do
     number = number + 1
-    name = base .. " " .. number
+    name = library.unused_name(base .. " " .. number)
   end
   context.names[name] = true
   local definition = model.new_definition(id, name)
@@ -466,6 +497,150 @@ local function as_imported(definition_id, here)
   return ok and result or nil
 end
 
+-- A design that replaces another keeps the ids the parts and links of the other had where they are the same (the same building at the same place):
+-- the placements of the design follow the ids, so they change what differs in place instead of taking every part down and building it again.
+-- Returns false when the design would then lie outside the area the editor keeps (it is then not replaced).
+function exchange.keep_ids(incoming, existing)
+  -- An import lays a design out from its own corner, so the whole of it lies somewhere else than the design it replaces: it is moved back to
+  -- where that one lies. The move that makes most things coincide is the one: parts (by name), designs inside (by design) and tiles (by name),
+  -- found from some of them.
+  local function points(definition, limit)
+    local list = {}
+    local ids = {}
+    for id in pairs(definition.elements or {}) do
+      ids[#ids + 1] = id
+    end
+    table.sort(ids)
+    for _, id in ipairs(ids) do
+      local element = definition.elements[id]
+      list[#list + 1] = { group = "e/" .. element.name .. "/" .. (element.direction or 0), x = element.position.x, y = element.position.y }
+    end
+    local link_ids = {}
+    for id in pairs(definition.children or {}) do
+      link_ids[#link_ids + 1] = id
+    end
+    table.sort(link_ids)
+    for _, id in ipairs(link_ids) do
+      local link = definition.children[id]
+      list[#list + 1] = { group = "l/" .. tostring(link.definition), x = link.position.x, y = link.position.y }
+    end
+    for _, tile in ipairs(definition.tiles or {}) do
+      list[#list + 1] = { group = "t/" .. tile.name, x = tile.x, y = tile.y }
+    end
+    return list
+  end
+  local by_group, votes, best, best_votes = {}, {}, nil, 0
+  for _, point in ipairs(points(existing)) do
+    by_group[point.group] = by_group[point.group] or {}
+    by_group[point.group][#by_group[point.group] + 1] = point
+  end
+  local mine = points(incoming)
+  for index = 1, math.min(#mine, 60) do
+    local point = mine[index]
+    for _, other in ipairs(by_group[point.group] or {}) do
+      local key = string.format("%g,%g", other.x - point.x, other.y - point.y)
+      votes[key] = (votes[key] or 0) + 1
+      if votes[key] > best_votes then
+        best, best_votes = { x = other.x - point.x, y = other.y - point.y }, votes[key]
+      end
+    end
+  end
+  if not best then
+    -- (nothing in common: the corners are put on each other)
+    local left, top = fingerprint.origin(incoming)
+    local old_left, old_top = fingerprint.origin(existing)
+    best = { x = old_left - left, y = old_top - top }
+  end
+  if best.x ~= 0 or best.y ~= 0 then
+    for _, element in pairs(incoming.elements or {}) do
+      element.position = { x = element.position.x + best.x, y = element.position.y + best.y }
+    end
+    for _, tile in ipairs(incoming.tiles or {}) do
+      tile.x, tile.y = tile.x + best.x, tile.y + best.y
+    end
+    for _, link in pairs(incoming.children or {}) do
+      link.position = { x = link.position.x + best.x, y = link.position.y + best.y }
+    end
+    for _, part in ipairs(incoming.tests or {}) do
+      part.x, part.y = part.x + best.x, part.y + best.y
+    end
+    for _, train in ipairs(incoming.trains or {}) do
+      if train.position then
+        train.position = { x = train.position.x + best.x, y = train.position.y + best.y }
+      end
+    end
+  end
+  -- (the editor keeps designs from a margin of 38 tiles before the corner of their slot)
+  local low = -36
+  local left, top = fingerprint.origin(incoming)
+  if left < low or top < low then
+    return false
+  end
+  local old_left, old_top = 0, 0
+  left, top = 0, 0
+  local by_key = {}
+  for id, element in pairs(existing.elements or {}) do
+    local key = fingerprint.key(element, old_left, old_top)
+    if not by_key[key] then
+      by_key[key] = id
+    end
+  end
+  local renamed, used = {}, {}
+  for id, element in pairs(incoming.elements or {}) do
+    local target = by_key[fingerprint.key(element, left, top)]
+    if target and not used[target] then
+      renamed[id], used[target] = target, true
+    end
+  end
+  local function name_of(id)
+    return renamed[id] or id
+  end
+  local elements = {}
+  for id, element in pairs(incoming.elements or {}) do
+    elements[name_of(id)] = element
+  end
+  incoming.elements = elements
+  for _, wire in ipairs(incoming.wires or {}) do
+    wire.a, wire.b = name_of(wire.a), name_of(wire.b)
+  end
+  if incoming.bindings then
+    local bindings = {}
+    for id, binding in pairs(incoming.bindings) do
+      bindings[name_of(id)] = binding
+    end
+    incoming.bindings = bindings
+  end
+  -- the links
+  local link_by_key = {}
+  for link_id, link in pairs(existing.children or {}) do
+    local key = fingerprint.link_key(link, old_left, old_top)
+    if not link_by_key[key] then
+      link_by_key[key] = link_id
+    end
+  end
+  local children, taken, unmatched = {}, {}, {}
+  for link_id, link in pairs(incoming.children or {}) do
+    local target = link_by_key[fingerprint.link_key(link, left, top)]
+    if target and not taken[target] then
+      children[target], taken[target] = link, true
+    else
+      unmatched[#unmatched + 1] = link_id
+    end
+  end
+  -- (ids of links are made in the game that made the link, so two games may use one id for different links)
+  table.sort(unmatched)
+  for _, link_id in ipairs(unmatched) do
+    local id, number = link_id, 1
+    while children[id] do
+      id = link_id .. "_i" .. number
+      number = number + 1
+    end
+    children[id] = incoming.children[link_id]
+  end
+  incoming.children = children
+  return true
+end
+
 -- What is done with a design that is here already and comes in again with other content:
 --   replace  the design here becomes the one that comes in (its placements are brought up to date);
 --   both     the one that comes in is kept as a design of its own;
@@ -494,10 +669,11 @@ local function run(stack, options)
   local report = { new = 0, same = 0, replaced = 0, skipped = 0, blocked = 0, conflicts = {} }
 
   -- The designs here with a uuid: the ones the incoming designs can be the same as.
+  -- (what another player keeps private is not seen: it is neither matched nor linked to)
   local here = {}
   if not options.copies then
     for id, definition in pairs(library.peek_all()) do
-      if definition.uuid then
+      if definition.uuid and sharing.visible(definition, options.player) then
         here[definition.uuid] = id
       end
     end
@@ -517,11 +693,16 @@ local function run(stack, options)
 
   -- Which incoming design is what: the same as one here, a different version of one here, or new.
   local verdict = {}
+  local seen_uuid = {}
   for _, id in ipairs(context.order) do
     local incoming = context.pending[id]
     local existing_id = incoming.uuid and here[incoming.uuid]
     local existing = existing_id and library.peek(existing_id)
-    if existing then
+    if existing and seen_uuid[incoming.uuid] then
+      -- (the same design twice in a book: the first is the one that counts)
+      verdict[id] = { kind = "same", existing = existing_id }
+    elseif existing then
+      seen_uuid[incoming.uuid] = true
       local theirs, ours = fingerprint.of(incoming, uuid_of), fingerprint.of(existing, uuid_of)
       if theirs ~= ours then
         -- The blueprint adds to the settings of a part what it takes for granted (a recipe's quality...), and a design made another way does not
@@ -587,8 +768,12 @@ local function run(stack, options)
       entry.drop = true
     elseif choice == "replace" then
       final[uuid] = entry.existing
-      if lab.is_open(entry.existing) then
-        -- (being edited: the edit would be lost, or its save would undo the import)
+      local opening = false
+      for _, ctx in pairs(storage.lb.lab and storage.lb.lab.opening or {}) do
+        opening = opening or ctx.definition_id == entry.existing
+      end
+      if opening or lab.is_open(entry.existing) or lab.container_open(entry.existing) then
+        -- (being edited, or inside a design that is: the edit would be lost, or its save would undo the import)
         report.blocked = report.blocked + 1
         entry.drop = true
       else
@@ -612,34 +797,45 @@ local function run(stack, options)
 
   local created = {}
   local replaced = {}
+  -- The designs that are new go in first, so that a design replaced afterwards can hold them.
   for _, id in ipairs(context.order) do
     local incoming, entry = context.pending[id], verdict[id]
-    if not entry.drop then
+    if not entry.drop and not entry.replace then
       if items[id] then
         attach(incoming, items[id], resolve)
       end
-      if entry.replace then
-        local existing = library.read(entry.existing)
-        incoming.id, incoming.name, incoming.uuid = existing.id, existing.name, existing.uuid
-        incoming.version = (existing.version or 1) + 1
-        -- (not into a design that would then hold itself)
-        local candidate = library.read_all()
-        candidate[incoming.id] = incoming
-        local problems = model.validate(candidate, incoming.id)
-        if #problems > 0 then
-          report.blocked = report.blocked + 1
-        else
-          library.write(incoming)
-          replaced[#replaced + 1] = incoming.id
-          report.replaced = report.replaced + 1
-        end
+      if entry.fresh then
+        incoming.uuid = nil
+      end
+      library.write(incoming)
+      created[#created + 1] = id
+      report.new = report.new + 1
+    end
+  end
+  for _, id in ipairs(context.order) do
+    local incoming, entry = context.pending[id], verdict[id]
+    if not entry.drop and entry.replace then
+      if items[id] then
+        attach(incoming, items[id], resolve)
+      end
+      local existing = library.read(entry.existing)
+      local fits = exchange.keep_ids(incoming, existing)
+      incoming.id, incoming.name, incoming.uuid, incoming.group = existing.id, existing.name, existing.uuid, existing.group
+      incoming.version = (existing.version or 1) + 1
+      incoming.ask_params = existing.ask_params
+      -- (not into a design that would then hold itself)
+      local candidate = {}
+      for other_id, other in pairs(library.peek_all()) do
+        candidate[other_id] = other
+      end
+      candidate[incoming.id] = incoming
+      local problems = model.validate(candidate, incoming.id)
+      if not fits or #problems > 0 then
+        report.blocked = report.blocked + 1
       else
-        if entry.fresh then
-          incoming.uuid = nil
-        end
         library.write(incoming)
-        created[#created + 1] = id
-        report.new = report.new + 1
+        replaced[#replaced + 1] = incoming.id
+        report.replaced = report.replaced + 1
       end
     end
   end
@@ -666,8 +862,12 @@ function exchange.import(text, options)
     inventory.destroy()
     return nil, "msg-import-invalid"
   end
-  local created, reason, report = run(inventory[1], options)
+  local ok, created, reason, report = pcall(run, inventory[1], options)
   inventory.destroy()
+  if not ok then
+    log("linked-blueprints: import failed: " .. tostring(created))
+    return nil, "msg-import-invalid"
+  end
   return created, reason, report
 end
 
@@ -678,8 +878,12 @@ function exchange.import_item(stack, options)
   end
   local inventory = game.create_inventory(1)
   inventory[1].set_stack(stack)
-  local created, reason, report = run(inventory[1], options)
+  local ok, created, reason, report = pcall(run, inventory[1], options)
   inventory.destroy()
+  if not ok then
+    log("linked-blueprints: import failed: " .. tostring(created))
+    return nil, "msg-import-invalid"
+  end
   return created, reason, report
 end
 

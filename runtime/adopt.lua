@@ -221,6 +221,7 @@ function adopt.resolve(tick)
           return wanted[found_name .. "@" .. found.position.x .. "," .. found.position.y]
         end)
         local player = game.get_player(player_index)
+        sharing.claim(id, player)
         local existing = next(definition.elements) and same_design(definition)
         if existing then
           -- The blueprint is a design we already have: the one made just now is dropped, the old one is used.

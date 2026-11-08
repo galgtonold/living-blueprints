@@ -18,6 +18,7 @@ local nesting = require("runtime.nesting")
 local expand = require("core.expand")
 local perf = require("runtime.perf")
 local wire = require("runtime.wire")
+local sharing = require("runtime.sharing")
 -- (every handler registered below is timed when profiling is on, see runtime/perf.lua)
 local script = perf.timed(script)
 
@@ -132,6 +133,13 @@ script.on_configuration_changed(function()
   ensure_buttons()
   -- (new technologies may have come with a mod change: the research of everything is looked at again)
   storage.lb.research_done, storage.lb.research_queue, storage.lb.research_left = nil, nil, nil
+end)
+
+-- A player removed from the game: their private designs go to everyone (see sharing.release_owner).
+script.on_event(defines.events.on_player_removed, function(event)
+  if storage.lb then
+    sharing.release_owner(event.player_index)
+  end
 end)
 
 script.on_event(defines.events.on_player_created, function(event)

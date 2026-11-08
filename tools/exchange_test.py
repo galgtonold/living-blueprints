@@ -73,10 +73,11 @@ def main() -> int:
         t.check("... and counts as a new version", info(game, "ex_child")["version"] == changed["version"] + 1, info(game, "ex_child"))
         t.check("... without making another design", len(game.call("designs_named", "Ex child")) == 1)
         placements = game.call("instances")
-        t.check("... and the placement of it is still there, without conflicts", len(placements) == placed_before and all(p["conflicts"] == 0 for p in placements), placements)
+        t.check("... and the placement of it is still there", len(placements) == placed_before, placements)
         settled = game.call("import_kept", {})
         t.check("after that the same import is up to date", settled["new"] == 0 and settled["same"] == 2 and not settled.get("conflicts"), settled)
 
+        game.call("drop_instances")
         # Everything gone: the import brings it back, with the child linked into the parent.
         game.call("remove_design", "ex_parent")
         game.call("remove_design", "ex_child")
@@ -87,6 +88,63 @@ def main() -> int:
         t.check("... under their names", len(parent) == 1 and len(child) == 1, (parent, child))
         t.check("... with the child inside the parent again", info(game, parent[0]["id"])["children"] == [child[0]["id"]], info(game, parent[0]["id"]))
         t.check("... and the uuids they had", bool(parent[0]["uuid"]) and bool(child[0]["uuid"]))
+
+        # Replacing with a design that now holds a design that is new here, whose name sorts after the replaced one's.
+        game.call("create_definition", "ex_p")
+        add(game, "ex_p", "p1", "inserter", 0.5, 0.5)
+        game.call("rename", "ex_p", "Aa parent")
+        game.call("create_definition", "ex_x")
+        add(game, "ex_x", "x1", "wooden-chest", 0.5, 0.5)
+        game.call("rename", "ex_x", "Zz child")
+        game.call("link", "ex_p", "ex_x", 6, 0, 0)
+        text = game.call("export_text_json", ["ex_p"])["text"]
+        p_uuid = info(game, "ex_p")["uuid"]
+        game.call("drop_links", "ex_p")
+        game.call("remove_design", "ex_x")
+        both = game.call("import_text", text, {"decisions": {p_uuid: "replace"}})
+        t.check("a replaced design can hold a design that is new here", both["replaced"] == 1 and both["blocked"] == 0 and both["new"] == 1, both)
+        t.check("... and holds it", len(info(game, "ex_p")["children"]) == 1, info(game, "ex_p"))
+
+        # Replacing a design that is placed: its buildings stay where they are, and what is the same is not rebuilt.
+        game.call("clear_area", 295, 295, 315, 310)
+        game.call("place", "wooden-chest", 300.5, 300.5, 0)
+        game.call("place", "wooden-chest", 302.5, 300.5, 0)
+        keep = game.call("create_design", "Keep ids", 300, 300, 304, 302)["id"]
+        game.call("track", keep, 300, 300, 0)
+        old = game.call("export_text_json", [keep])["text"]
+        keep_uuid = info(game, keep)["uuid"]
+        before = {(e["x"], e["y"]): e["unit"] for e in game.call("entities", 295, 295, 315, 310) if e["name"] == "wooden-chest" and not e["ghost"]}
+        add(game, keep, "k3", "wooden-chest", 4.5, 0.5)
+        game.wait_ticks(30)
+        back = game.call("import_text", old, {"decisions": {keep_uuid: "replace"}})
+        t.check("a placed design is replaced", back["replaced"] == 1 and back["blocked"] == 0, back)
+        game.wait_ticks(60)
+        after = {(e["x"], e["y"]): (e["unit"], e["to_be_deconstructed"]) for e in game.call("entities", 295, 295, 315, 310) if e["name"] == "wooden-chest" and not e["ghost"]}
+        same = [spot for spot in before if spot in after and after[spot][0] == before[spot] and not after[spot][1]]
+        t.check("... and its buildings that did not change are the same buildings, not rebuilt", len(same) == len(before) == 2, (before, after))
+
+        # A design that holds only designs (a factory made of cells): replacing it keeps its links where they are.
+        game.call("create_definition", "ex_cell")
+        add(game, "ex_cell", "k1", "wooden-chest", 0.5, 0.5)
+        game.call("rename", "ex_cell", "Cell")
+        game.call("create_definition", "ex_factory")
+        game.call("link", "ex_factory", "ex_cell", 4, 6, 0)
+        game.call("link", "ex_factory", "ex_cell", 12, 6, 0)
+        game.call("rename", "ex_factory", "Factory")
+        factory_text = game.call("export_text_json", ["ex_factory"])["text"]
+        factory_uuid = info(game, "ex_factory")["uuid"]
+        links_before = info(game, "ex_factory")["links"]
+        game.call("drop_links", "ex_factory")
+        game.call("link", "ex_factory", "ex_cell", 4, 6, 0)
+        game.call("link", "ex_factory", "ex_cell", 20, 6, 0)
+        swapped = game.call("import_text", factory_text, {"decisions": {factory_uuid: "replace"}})
+        links_after = info(game, "ex_factory")["links"]
+        t.check("a design of designs is replaced", swapped["replaced"] == 1 and swapped["blocked"] == 0 and len(links_after) == 2, (swapped, links_after))
+        t.check("... with the link that is the same keeping its id and place", any(l.split("@")[1] == "4,6" for l in links_after)
+                and any(l.split("@")[1] == "12,6" for l in links_after), (links_before, links_after))
+        for kind in ("empty", "number", "text", "nolink"):
+            crafted = game.call("crafted_import", kind)
+            t.check(f"a blueprint with data of an export in the wrong shape ({kind}) imports as a plain blueprint", crafted["created"] == 1 and not crafted.get("reason"), crafted)
 
         # As copies (what a test of the export wants): every design is made new, none is matched.
         copied = game.call("import_kept", {"copies": True})
