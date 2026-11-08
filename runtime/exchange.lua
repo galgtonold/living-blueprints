@@ -7,6 +7,9 @@ local perf = require("runtime.perf")
 local lab = require("runtime.lab")
 local world = require("runtime.world")
 local state = require("runtime.state")
+local model = require("core.model")
+local fingerprint = require("core.fingerprint")
+local sync = require("runtime.sync")
 
 local exchange = {}
 
@@ -75,7 +78,7 @@ local function meta_of(id, entities)
   for _, tile in ipairs(definition.tiles or {}) do
     left, top = math.min(left, tile.x), math.min(top, tile.y)
   end
-  local meta = { uuid = exchange.uuid_of(id), group = definition.group, snap = definition.snap, links = {}, tests = {} }
+  local meta = { uuid = exchange.uuid_of(id), version = definition.version, group = definition.group, snap = definition.snap, links = {}, tests = {} }
   -- The parameters, and which parts use them (by the ids the parts have in the blueprint's tags). A parameter that names
   -- designs names them by uuid, as the links do.
   if definition.params and #definition.params > 0 then
@@ -283,8 +286,15 @@ local function design_from(stack, path, context)
 
   local id = library.next_id()
   local label = stack.label
-  library.create(id, library.unused_name(label and label ~= "" and label or "Imported design"))
-  local definition = library.read(id)
+  -- (nothing is written to the library here: what to do with the design is decided first, see exchange.import)
+  local base = label and label ~= "" and label or "Imported design"
+  local name, number = library.unused_name(base), 1
+  while context.names[name] do
+    number = number + 1
+    name = base .. " " .. number
+  end
+  context.names[name] = true
+  local definition = model.new_definition(id, name)
   local entries, ids = {}, {}
   -- The ids parts had where the blueprint was exported, for the bindings that name them.
   local renamed = {}
@@ -370,17 +380,10 @@ local function design_from(stack, path, context)
       copy.x, copy.y = part.x + left + shift_x, part.y + top + shift_y
       definition.tests[#definition.tests + 1] = copy
     end
-    -- The same design imported again keeps its uuid only when no design here has it.
-    local taken = false
-    for _, other in pairs(library.read_all()) do
-      taken = taken or other.uuid == meta.uuid
-    end
-    if not taken then
-      definition.uuid = meta.uuid
-    end
+    definition.uuid = meta.uuid
+    definition.version = tonumber(meta.version) or 1
     if meta.params then
       definition.param_counter = meta.param_counter
-      definition.params = meta.params
       definition.bindings = {}
       for old, binding in pairs(meta.bindings or {}) do
         if renamed[old] then
@@ -396,81 +399,288 @@ local function design_from(stack, path, context)
   elseif #path > 0 then
     definition.group = table.concat(path, "/")
   end
-  library.write(definition)
+  context.pending[id] = definition
+  context.order[#context.order + 1] = id
   return id
 end
 
--- Makes designs from a blueprint string (a blueprint, or a book of them). Returns the new ids, or nil and a reason
--- key when the text is not a blueprint string.
-function exchange.import(text)
+-- Puts the designs a design contains (and the designs a parameter may put in their place) in the place the uuids in its meta say. `resolve(uuid)`
+-- gives the id of the design here with that uuid.
+local function attach(definition, item, resolve)
+  definition.children = {}
+  for _, link in ipairs(item.meta.links or {}) do
+    local child = resolve(link.child)
+    if child and child ~= definition.id then
+      definition.children[link.id] = { definition = child, rotation = link.rotation,
+        position = { x = link.x + item.left, y = link.y + item.top }, loop = link.loop,
+        params = link.params, when = link.when, design_param = link.design_param }
+    end
+  end
+  if item.meta.params then
+    definition.params = {}
+    for index, param in ipairs(item.meta.params) do
+      local entry = {}
+      for key, value in pairs(param) do
+        entry[key] = value
+      end
+      if param.type == "design" then
+        entry.default = param.default and resolve(param.default) or nil
+        if param.options then
+          entry.options = {}
+          for _, option in ipairs(param.options) do
+            local found = resolve(option)
+            if found then
+              entry.options[#entry.options + 1] = found
+            end
+          end
+        end
+      end
+      definition.params[index] = entry
+    end
+  end
+end
+
+-- The design here as an import of its export would make it (with new ids), to compare it with a design that comes in: both have been through a
+-- blueprint then. `here` gives the id of the design here with a uuid.
+local function as_imported(definition_id, here)
+  local inventory = game.create_inventory(1)
+  local result
+  local ok = pcall(function()
+    inventory[1].set_stack({ name = "blueprint", count = 1 })
+    put_blueprint(inventory[1], definition_id)
+    local found = {}
+    collect(inventory[1], found)
+    if #found == 0 then
+      return
+    end
+    local context = { imported = {}, links = {}, pending = {}, order = {}, names = {} }
+    local id = design_from(found[1].stack, found[1].path, context)
+    if id and context.links[1] then
+      attach(context.pending[id], context.links[1], function(uuid)
+        return here[uuid]
+      end)
+    end
+    result = id and context.pending[id]
+  end)
+  inventory.destroy()
+  return ok and result or nil
+end
+
+-- What is done with a design that is here already and comes in again with other content:
+--   replace  the design here becomes the one that comes in (its placements are brought up to date);
+--   both     the one that comes in is kept as a design of its own;
+--   skip     the one that comes in is left out.
+exchange.DECISIONS = { "replace", "both", "skip" }
+
+-- The designs of an item or string that is read: new ones are made, ones that are here already (the same uuid) and have the same content are
+-- left as they are, and ones with other content are a conflict, decided by `options.decisions[uuid]` (or `options.default`). With a conflict
+-- undecided nothing is changed and the conflicts are returned (the report's `conflicts`, each { uuid, name, existing, here_version, version }).
+-- `options.copies`: every design is made new, even one that is here (for tests of what an export holds).
+-- Returns the ids of the designs made, or nil and a reason key; the third value is the report { new, same, replaced, skipped, blocked, conflicts }.
+local function run(stack, options)
+  options = options or {}
   local stage = perf.stages("importing")
+  local found = {}
+  collect(stack, found)
+  stage("finding the blueprints")
+  local context = { imported = {}, links = {}, pending = {}, order = {}, names = {} }
+  for _, entry in ipairs(found) do
+    design_from(entry.stack, entry.path, context)
+  end
+  stage("making the designs")
+  if #context.order == 0 then
+    return nil, "msg-import-nothing"
+  end
+  local report = { new = 0, same = 0, replaced = 0, skipped = 0, blocked = 0, conflicts = {} }
+
+  -- The designs here with a uuid: the ones the incoming designs can be the same as.
+  local here = {}
+  if not options.copies then
+    for id, definition in pairs(library.peek_all()) do
+      if definition.uuid then
+        here[definition.uuid] = id
+      end
+    end
+  end
+  local function uuid_of(id)
+    local definition = context.pending[id] or library.peek(id)
+    return definition and definition.uuid or ("id:" .. tostring(id))
+  end
+  local first = function(uuid)
+    return context.imported[uuid] or here[uuid]
+  end
+  local items = {}
+  for _, item in ipairs(context.links) do
+    items[item.id] = item
+    attach(context.pending[item.id], item, first)
+  end
+
+  -- Which incoming design is what: the same as one here, a different version of one here, or new.
+  local verdict = {}
+  for _, id in ipairs(context.order) do
+    local incoming = context.pending[id]
+    local existing_id = incoming.uuid and here[incoming.uuid]
+    local existing = existing_id and library.peek(existing_id)
+    if existing then
+      local theirs, ours = fingerprint.of(incoming, uuid_of), fingerprint.of(existing, uuid_of)
+      if theirs ~= ours then
+        -- The blueprint adds to the settings of a part what it takes for granted (a recipe's quality...), and a design made another way does not
+        -- have that: the design here is compared as an import of its export would make it.
+        local through = as_imported(existing_id, here)
+        if through then
+          ours = fingerprint.of(through, uuid_of)
+        end
+      end
+      if theirs == ours then
+        verdict[id] = { kind = "same", existing = existing_id }
+      else
+        verdict[id] = { kind = "conflict", existing = existing_id }
+        -- (for tests: what differs)
+        if options.debug then
+          report.debug = report.debug or {}
+          report.debug[existing.name] = { incoming = theirs, here = ours }
+        end
+      end
+    else
+      verdict[id] = { kind = "new" }
+    end
+  end
+  stage("comparing with the designs here")
+
+  -- The conflicts are decided before anything is changed.
+  local undecided = false
+  for _, id in ipairs(context.order) do
+    local entry = verdict[id]
+    if entry.kind == "conflict" then
+      local incoming, existing = context.pending[id], library.peek(entry.existing)
+      local choice = options.decisions and options.decisions[incoming.uuid] or options.default
+      if choice == "replace" or choice == "both" or choice == "skip" then
+        entry.choice = choice
+      else
+        undecided = true
+      end
+      report.conflicts[#report.conflicts + 1] = { uuid = incoming.uuid, name = existing.name, existing = entry.existing,
+        here_version = existing.version, version = incoming.version }
+    end
+  end
+  if undecided then
+    return nil, "msg-import-conflicts", report
+  end
+  report.conflicts = {}
+
+  -- What happens to each: the id its uuid has afterwards (for the designs that name it).
+  local final = {}
+  local taken = {}
+  for _, definition in pairs(library.peek_all()) do
+    if definition.uuid then
+      taken[definition.uuid] = true
+    end
+  end
+  for _, id in ipairs(context.order) do
+    local incoming, entry = context.pending[id], verdict[id]
+    local choice = entry.choice
+    local uuid = incoming.uuid
+    if entry.kind == "same" or choice == "skip" then
+      final[uuid] = entry.existing
+      local key = entry.kind == "same" and "same" or "skipped"
+      report[key] = report[key] + 1
+      entry.drop = true
+    elseif choice == "replace" then
+      final[uuid] = entry.existing
+      if lab.is_open(entry.existing) then
+        -- (being edited: the edit would be lost, or its save would undo the import)
+        report.blocked = report.blocked + 1
+        entry.drop = true
+      else
+        entry.replace = true
+      end
+    else
+      if uuid then
+        final[uuid] = id
+        -- (a design of its own that is not the one here, or, as a copy, one that keeps its uuid only when no design has it)
+        if choice == "both" or taken[uuid] then
+          entry.fresh = true
+        end
+        taken[uuid] = true
+      end
+      entry.new = true
+    end
+  end
+  local function resolve(uuid)
+    return final[uuid] or here[uuid]
+  end
+
+  local created = {}
+  local replaced = {}
+  for _, id in ipairs(context.order) do
+    local incoming, entry = context.pending[id], verdict[id]
+    if not entry.drop then
+      if items[id] then
+        attach(incoming, items[id], resolve)
+      end
+      if entry.replace then
+        local existing = library.read(entry.existing)
+        incoming.id, incoming.name, incoming.uuid = existing.id, existing.name, existing.uuid
+        incoming.version = (existing.version or 1) + 1
+        -- (not into a design that would then hold itself)
+        local candidate = library.read_all()
+        candidate[incoming.id] = incoming
+        local problems = model.validate(candidate, incoming.id)
+        if #problems > 0 then
+          report.blocked = report.blocked + 1
+        else
+          library.write(incoming)
+          replaced[#replaced + 1] = incoming.id
+          report.replaced = report.replaced + 1
+        end
+      else
+        if entry.fresh then
+          incoming.uuid = nil
+        end
+        library.write(incoming)
+        created[#created + 1] = id
+        report.new = report.new + 1
+      end
+    end
+  end
+  stage("writing the designs")
+  for _, id in ipairs(replaced) do
+    sync.definition_changed(id)
+  end
+  stage("bringing placements up to date")
+  report.created, report.replaced_ids = created, replaced
+  return created, nil, report
+end
+
+-- Makes designs from a blueprint string (a blueprint, or a book of them). See `run`.
+function exchange.import(text, options)
   text = (text or ""):gsub("%s+", "")
   if text == "" then
     return nil, "msg-import-empty"
   end
   local inventory = game.create_inventory(1)
-  local stack = inventory[1]
   local ok, code = pcall(function()
-    return stack.import_stack(text)
+    return inventory[1].import_stack(text)
   end)
-  if not ok or code == 1 or not stack.valid_for_read then
+  if not ok or code == 1 or not inventory[1].valid_for_read then
     inventory.destroy()
     return nil, "msg-import-invalid"
   end
-  stage("reading the string")
-  local found = {}
-  collect(stack, found)
-  stage("finding the blueprints")
-  local created = {}
-  local context = { imported = {}, links = {} }
-  for _, entry in ipairs(found) do
-    local id = design_from(entry.stack, entry.path, context)
-    if id then
-      created[#created + 1] = id
-    end
-  end
-  stage("making the designs")
-  -- The designs inside others are linked now that all of them exist: by uuid, to one imported with them or one that was
-  -- here already.
-  local here = {}
-  for id, definition in pairs(library.peek_all()) do
-    if definition.uuid then
-      here[definition.uuid] = id
-    end
-  end
-  for _, item in ipairs(context.links) do
-    local definition = library.read(item.id)
-    for _, link in ipairs(item.meta.links or {}) do
-      local child = context.imported[link.child] or here[link.child]
-      if child and child ~= item.id then
-        definition.children[link.id] = { definition = child, rotation = link.rotation,
-          position = { x = link.x + item.left, y = link.y + item.top }, loop = link.loop,
-          params = link.params, when = link.when, design_param = link.design_param }
-      end
-    end
-    -- A parameter that names designs: their uuids become the designs here.
-    for _, param in ipairs(definition.params or {}) do
-      if param.type == "design" then
-        param.default = param.default and (context.imported[param.default] or here[param.default]) or nil
-        if param.options then
-          local options = {}
-          for _, option in ipairs(param.options) do
-            local found = context.imported[option] or here[option]
-            if found then
-              options[#options + 1] = found
-            end
-          end
-          param.options = options
-        end
-      end
-    end
-    library.write(definition)
-  end
+  local created, reason, report = run(inventory[1], options)
   inventory.destroy()
-  if #created == 0 then
-    return nil, "msg-import-nothing"
+  return created, reason, report
+end
+
+-- The same from a blueprint or book that lies somewhere (in the player's hand).
+function exchange.import_item(stack, options)
+  if not (stack and stack.valid_for_read and (stack.is_blueprint or stack.is_blueprint_book)) then
+    return nil, "msg-import-no-item"
   end
-  return created
+  local inventory = game.create_inventory(1)
+  inventory[1].set_stack(stack)
+  local created, reason, report = run(inventory[1], options)
+  inventory.destroy()
+  return created, reason, report
 end
 
 return exchange

@@ -1,5 +1,6 @@
 local shared = require("runtime.gui_shared")
 local folders = require("runtime.folders")
+local sharing = require("runtime.sharing")
 local library, lab, rates, gui, BANNER, ICON = shared.library, shared.lab, shared.rates, shared.gui, shared.BANNER, shared.ICON
 local open_window, tool_button, destroy, find_named, plain, dialog_footer = shared.open_window, shared.tool_button, shared.destroy, shared.find_named, shared.plain, shared.dialog_footer
 local design_sprite, short, muted, RATE_UNITS = shared.design_sprite, shared.short, shared.muted, shared.RATE_UNITS
@@ -150,6 +151,12 @@ function gui.build_banner(player)
       name_row.add({ type = "sprite-button", name = "lb-params-open", sprite = "item/parameter-0", style = "tool_button_green",
         tooltip = { "", { "lb.pm-edit-tip" }, "\n", gui.params_summary(player) } })
       tool_button(name_row, "lb-tree", "item/blueprint-book", { "lb.tree-tip" }, { definition = open_id })
+      -- With several players: whether the others see the design (a shared one is the force's, a private one only yours).
+      if sharing.enforced() and sharing.owner(open_id) ~= nil then
+        local is_shared = sharing.is_shared(open_id)
+        name_row.add({ type = "sprite-button", name = "lb-share", sprite = "utility/player_force_icon", style = is_shared and "tool_button_green" or "tool_button",
+          tooltip = is_shared and { "lb.share-on-tip" } or { "lb.share-off-tip" }, tags = { definition = open_id } })
+      end
       tool_button(name_row, "lb-duplicate", "utility/copy", { "lb.duplicate" }, { definition = open_id })
       tool_button(name_row, "lb-export", "utility/export", { "lb.export-one" }, { definition = open_id })
       -- Taking the design out of the library: the red trash can, as the game has it for a blueprint.

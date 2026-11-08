@@ -14,6 +14,7 @@ local model = require("core.model")
 local expand = require("core.expand")
 local params = require("core.params")
 local blueprint_book = require("runtime.blueprint_book")
+local sharing = require("runtime.sharing")
 
 local library = {}
 
@@ -534,12 +535,13 @@ function library.update_blueprints()
   local function stack_of(id)
     return library.stack(id)
   end
+  -- (a player's library gets what that player sees; the library everyone shares, only what is shared)
   for _, player in pairs(game.players) do
     if player.valid then
-      pcall(blueprint_book.sync, player.blueprints, definitions(), stack_of)
+      pcall(blueprint_book.sync, player.blueprints, sharing.visible_definitions(player), stack_of)
     end
   end
-  pcall(blueprint_book.sync, game.blueprints, definitions(), stack_of)
+  pcall(blueprint_book.sync, game.blueprints, sharing.shared_definitions(), stack_of)
 end
 
 -- A player changed a blueprint with Factorio's own dialog (name, description, icons, grid): when it is the
@@ -653,6 +655,7 @@ function library.remove(definition_id)
   end
   edit_mirrors()[definition_id] = nil
   definitions()[definition_id] = nil
+  sharing.forget(definition_id)
   storage.lb.library_epoch = (storage.lb.library_epoch or 0) + 1
   refresh_all_mirrors()
 end

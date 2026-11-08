@@ -7,6 +7,7 @@ local map = require("runtime.map")
 local expand = require("core.expand")
 local world = require("runtime.world")
 local nesting = require("runtime.nesting")
+local sharing = require("runtime.sharing")
 
 local commands = {}
 
@@ -67,6 +68,7 @@ local function capture(player, parts)
   end
   local area = { left_top = { x = math.min(x1, x2), y = math.min(y1, y2) }, right_bottom = { x = math.max(x1, x2), y = math.max(y1, y2) } }
   local definition = lab.capture(player.surface, player.force, definition_id, definition_id, area)
+  sharing.claim(definition_id, player)
   local count = 0
   for _ in pairs(definition.elements) do
     count = count + 1

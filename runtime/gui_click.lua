@@ -1,6 +1,7 @@
 local shared = require("runtime.gui_shared")
 local instances, library, commands, lab, map, nesting = shared.instances, shared.library, shared.commands, shared.lab, shared.map, shared.nesting
 local sync, wire, exchange, gui, counted, flash = shared.sync, shared.wire, shared.exchange, shared.gui, shared.counted, shared.flash
+local sharing = require("runtime.sharing")
 local delete_blocker, name_taken, PICKER, MERGE, TOGGLE, FRAME = shared.delete_blocker, shared.name_taken, shared.PICKER, shared.MERGE, shared.TOGGLE, shared.FRAME
 local BANNER, CAPTURE, PANEL, CONFIRM, RETURN = shared.BANNER, shared.CAPTURE, shared.PANEL, shared.CONFIRM, shared.RETURN
 local entity_caption, say, destroy, find_named, plain, ask = shared.entity_caption, shared.say, shared.destroy, shared.find_named, shared.plain, shared.ask
@@ -334,8 +335,10 @@ local function on_give_book(player, element, tags, name)
   if tags.single then
     ids[1] = tags.single
   else
-    for id in pairs(library.read_all()) do
-      ids[#ids + 1] = id
+    for id, definition in pairs(library.read_all()) do
+      if sharing.visible(definition, player) then
+        ids[#ids + 1] = id
+      end
     end
   end
   local count = exchange.give_book(player, ids, not tags.single)
@@ -347,23 +350,91 @@ local function on_give_book(player, element, tags, name)
 end
 HANDLERS["lb-give-book"] = on_give_book
 
-local function on_import_apply(player, element, tags, name)
+-- Imports what was pasted (source "text") or what the player holds (source "hand"). Designs that are here already with other content come back as
+-- conflicts: the window then shows a choice for each, and the next press of the button imports with those choices.
+local function do_import(player, source)
   local frame = player.gui.screen[EXCHANGE]
-  local created, reason = exchange.import(text_in(frame, "lb-import-text"))
+  if not frame then
+    return
+  end
+  local text = text_in(frame, "lb-import-text")
+  local decisions
+  if frame.tags and frame.tags.conflicts and frame.tags.source == source then
+    decisions = {}
+    local function collect(parent)
+      for _, child in pairs(parent.children) do
+        if child.valid and child.type == "drop-down" and child.name:sub(1, 17) == "lb-import-choice-" then
+          decisions[child.tags.uuid] = exchange.DECISIONS[child.selected_index] or "both"
+        end
+        if child.valid and #child.children > 0 then
+          collect(child)
+        end
+      end
+    end
+    collect(frame)
+  end
+  local created, reason, report
+  if source == "hand" then
+    created, reason, report = exchange.import_item(player.cursor_stack, { decisions = decisions })
+  else
+    created, reason, report = exchange.import(text, { decisions = decisions })
+  end
+  if reason == "msg-import-conflicts" then
+    gui.build_exchange(player, frame.tags and frame.tags.single, { text = text, source = source, conflicts = report.conflicts })
+    say(player, reason, #report.conflicts)
+    return
+  end
   if created then
+    for _, id in ipairs(created) do
+      sharing.claim(id, player)
+    end
     destroy(player, EXCHANGE)
-    say(player, "msg-imported", #created)
+    say(player, "msg-imported-report", report.new, report.replaced, report.same, report.skipped + report.blocked)
+    if report.blocked > 0 then
+      say(player, "msg-import-blocked", report.blocked)
+    end
     map.refresh()
     gui.build(player)
   else
     say(player, reason)
   end
 end
+
+local function on_import_apply(player, element, tags, name)
+  local frame = player.gui.screen[EXCHANGE]
+  do_import(player, frame and frame.tags and frame.tags.conflicts and frame.tags.source or "text")
+end
 HANDLERS["lb-import-apply"] = on_import_apply
+
+local function on_import_hand(player, element, tags, name)
+  do_import(player, "hand")
+end
+HANDLERS["lb-import-hand"] = on_import_hand
+
+-- Shares the design being edited with the other players, or makes it private again (not while it is placed, or part of a shared design).
+local function on_share(player, element, tags, name)
+  local id = tags.definition
+  if not (id and library.exists(id)) or sharing.owner(id) == nil then
+    return
+  end
+  if sharing.is_shared(id) then
+    local ok, reason = sharing.unshare(id, #instances.of_definition(id))
+    if not ok then
+      return say(player, reason)
+    end
+    say(player, "msg-unshared")
+  else
+    local count = sharing.share(id)
+    say(player, "msg-shared", count)
+  end
+  gui.refresh_open()
+end
+HANDLERS["lb-share"] = on_share
 
 local function on_duplicate(player, element, tags, name)
   local id = library.duplicate(tags.definition)
   if id then
+    sharing.claim(id, player)
     say(player, "msg-duplicated", library.read(id).name)
     gui.build(player)
   end
@@ -487,11 +558,11 @@ end
 HANDLERS["lb-fe-cancel"] = on_fe_cancel
 
 -- The designs in a folder and below it.
-local function designs_in(path)
+local function designs_in(path, player)
   path = folders.clean(path)
   local ids = {}
   for id, definition in pairs(library.read_all()) do
-    if folders.moved(folders.of(definition), path, path) then
+    if sharing.visible(definition, player) and folders.moved(folders.of(definition), path, path) then
       ids[#ids + 1] = id
     end
   end
@@ -500,7 +571,7 @@ local function designs_in(path)
 end
 
 local function on_folder_book(player, element, tags, name)
-  local ids = designs_in(tags.path)
+  local ids = designs_in(tags.path, player)
   if #ids == 0 then
     return say(player, "msg-text", "That folder has no designs yet.")
   end
@@ -529,7 +600,7 @@ end
 -- Deleting a folder takes its designs with it (asked first when it has designs), unless one of them is placed or used outside the folder.
 local function on_folder_delete(player, element, tags, name)
   local path = folders.clean(tags.path)
-  local ids = designs_in(path)
+  local ids = designs_in(path, player)
   local blocked_id, key, arg = folder_blocker(ids)
   if blocked_id then
     local design = library.read(blocked_id)
@@ -551,7 +622,7 @@ HANDLERS["lb-folder-delete"] = on_folder_delete
 
 local function on_do_delfolder(player, element, tags, name)
   local path = folders.clean(tags.path)
-  local ids = designs_in(path)
+  local ids = designs_in(path, player)
   -- (checked again: something may have been placed since the question was asked)
   if folder_blocker(ids) then
     return
@@ -857,6 +928,7 @@ HANDLERS["lb-child-detach"] = on_child_detach
 local function on_new_design(player, element, tags, name)
   local id = library.next_id()
   library.create(id, next_design_name())
+  sharing.claim(id, player)
   -- (a design made while looking into a folder is made in it)
   local view = storage.lb.design_view and storage.lb.design_view[player.index]
   if view and (view.text or "") == "" and folders.clean(view.folder) ~= "" then

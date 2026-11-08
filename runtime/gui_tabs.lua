@@ -4,6 +4,7 @@ local exchange, gui, counted, delete_blocker, FRAME, PANEL = shared.exchange, sh
 local ICON, entity_caption, tool_button, decision_row, sorted_definitions, placed_count = shared.ICON, shared.entity_caption, shared.tool_button, shared.decision_row, shared.sorted_definitions, shared.placed_count
 local placed_inside, conflict_count = shared.placed_inside, shared.conflict_count
 local folders = require("runtime.folders")
+local sharing = require("runtime.sharing")
 
 -- Tab: designs. Each design is a card with its name, its status, and what it contains.
 
@@ -111,6 +112,15 @@ local function design_tooltip(id, definition)
   local folder = folders.of(definition)
   if folder ~= "" then
     add("[color=0.62,0.62,0.62]", { "lb.tt-folder" }, "[/color] ", plain_text(folder))
+  end
+  -- With several players: whose the design is, and whether the others see it.
+  if sharing.enforced() and sharing.owner(id) ~= nil then
+    local owner = game.get_player(sharing.owner(id))
+    if sharing.is_shared(id) then
+      add("[color=0.62,0.62,0.62]", { "lb.tt-shared-by" }, "[/color] ", plain_text(owner and owner.name or "?"))
+    else
+      add("[color=0.62,0.62,0.62]", { "lb.tt-private" }, "[/color]")
+    end
   end
   -- Size, and the parts by kind.
   local counts, total, left, top, right, bottom = {}, 0, math.huge, math.huge, -math.huge, -math.huge
@@ -336,7 +346,7 @@ local function view_caption(player)
     return counted(#list, "lb.designs-one", "lb.designs-many")
   end
   local folder = folders.clean(view.folder)
-  local here, definitions = 0, library.peek_all()
+  local here, definitions = 0, sharing.visible_definitions(player)
   for _, entry in ipairs(list) do
     if folders.of(entry.definition) == folder then
       here = here + 1

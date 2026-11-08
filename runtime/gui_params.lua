@@ -54,12 +54,12 @@ local function type_items()
 end
 
 -- The designs a "design" parameter can name, as { ids, names } in the order of their names.
-local function design_choices(options, owner_id)
+local function design_choices(options, owner_id, player)
   local entries = {}
   local definitions = library.read_all()
   for id, definition in pairs(definitions) do
     -- A design cannot be put in the place of one inside itself, nor can one that contains it.
-    if id ~= owner_id and not (owner_id and shared.sync.depends_on(definitions, id, owner_id)) then
+    if id ~= owner_id and not (owner_id and shared.sync.depends_on(definitions, id, owner_id)) and shared.sharing.visible(definition, player) then
       entries[#entries + 1] = { id = id, name = definition.name }
     end
   end
@@ -186,7 +186,7 @@ local function default_controls(row, player, param, compact)
       selected_index = index_of(param.options or {}, param.default) or 1, tags = tags })
     dropdown.style.width = compact and 110 or 140
   elseif kind == "design" then
-    local ids, names = design_choices(param.options, lab.open_for(player))
+    local ids, names = design_choices(param.options, lab.open_for(player), player)
     local dropdown = row.add({ type = "drop-down", name = "lb-pm-default-design", items = #names > 0 and names or { "" },
       selected_index = index_of(ids, param.default) or 1, tags = { param = param.id, ids = ids } })
     dropdown.style.width = compact and 170 or 240
@@ -924,7 +924,7 @@ local function value_control(row, param, value, tags, owner_id)
       selected_index = index_of(param.options or {}, value) or 1, tags = tags })
     dropdown.style.width = 140
   elseif kind == "design" then
-    local ids, names = design_choices(param.options, owner_id)
+    local ids, names = design_choices(param.options, owner_id, game.get_player(row.player_index))
     local dropdown = row.add({ type = "drop-down", name = "lb-pp-design", items = #names > 0 and names or { "" },
       selected_index = index_of(ids, value) or 1, tags = { param = param.id, ids = ids } })
     dropdown.style.width = 220

@@ -5,6 +5,7 @@ local clear_area, live_links, close_session, return_player, capture_parts, tiles
 local test_parts_in, next_element_id, reuse_finder = shared.test_parts_in, shared.next_element_id, shared.reuse_finder
 local size_at = shared.size_at
 local progress = require("runtime.progress")
+local sharing = require("runtime.sharing")
 
 -- The definitions as they are stored, in a table of their own (the one design that is being saved can be put in its place): looked at, not
 -- changed. library.read_all() copies every part of every design, which took seconds for large ones, three times in one save.
@@ -257,6 +258,10 @@ end
 
 local function stage_write(player, ctx)
   library.write(ctx.definition)
+  -- (a shared design may not be made of a private one: what was put in it is shared with it)
+  if sharing.is_shared(ctx.definition.id) then
+    sharing.share(ctx.definition.id)
+  end
   return true
 end
 

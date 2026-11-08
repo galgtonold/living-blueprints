@@ -1,4 +1,5 @@
 local shared = require("runtime.gui_shared")
+local sharing = require("runtime.sharing")
 local instances, library, lab, map, expand, world = shared.instances, shared.library, shared.lab, shared.map, shared.expand, shared.world
 local gui, planet_of, MERGE, FRAME, BANNER = shared.gui, shared.planet_of, shared.MERGE, shared.FRAME, shared.BANNER
 local PANEL, RETURN, ICON, say, open_window = shared.PANEL, shared.RETURN, shared.ICON, shared.say, shared.open_window
@@ -197,6 +198,7 @@ function gui.build_capture(player, area)
   -- The area becomes a design named "Design N" and opens in the editor, where it is renamed like any other.
   local id = library.next_id()
   lab.capture(player.surface, player.force, id, next_design_name(), area)
+  sharing.claim(id, player)
   -- The area the design was made from is its first placement, so later changes reach it.
   local origin = { x = math.floor(area.left_top.x), y = math.floor(area.left_top.y) }
   instances.register(library.read_all(), id, player.surface, player.force.name, origin, 0)

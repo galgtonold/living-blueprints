@@ -16,6 +16,7 @@ local supply = require("runtime.supply")
 local flow_graph = require("runtime.flow_graph")
 local flow_validation = require("runtime.flow_validation")
 local exchange = require("runtime.exchange")
+local sharing = require("runtime.sharing")
 local adopt = require("runtime.adopt")
 local world = require("runtime.world")
 local canonical = require("core.canonical")
@@ -1906,7 +1907,7 @@ end
 -- Exports designs as a string and imports it again; returns what came out.
 function api.exchange(ids)
   local text = exchange.export_string(ids)
-  local created, reason = exchange.import(text)
+  local created, reason = exchange.import(text, { copies = true })
   local out = { length = text and #text or 0, text = text, reason = reason, designs = {} }
   for _, id in ipairs(created or {}) do
     local definition = library.read(id)
@@ -1942,7 +1943,7 @@ function api.corpus_begin()
   if player and player.character then
     player.character.destructible = false
   end
-  local created, reason = exchange.import(text)
+  local created, reason = exchange.import(text, { copies = true })
   if not created then
     return json({ error = reason, designs = {} })
   end
@@ -2315,7 +2316,7 @@ function api.params_roundtrip(definition_id, overrides)
     return table.concat(list, ",")
   end
   local text = exchange.export_string({ definition_id })
-  local created = exchange.import(text) or {}
+  local created = exchange.import(text, { copies = true }) or {}
   local copy
   for _, id in ipairs(created) do
     if library.read(id).name:find(library.read(definition_id).name, 1, true) and id ~= definition_id then
@@ -2346,7 +2347,7 @@ function api.exchange_roundtrip(definition_id)
   for id in pairs(set) do
     before[#before + 1] = definitions[id].name
   end
-  local created = exchange.import(text) or {}
+  local created = exchange.import(text, { copies = true }) or {}
   local result = {}
   for _, id in ipairs(created) do
     local definition = library.read(id)
@@ -2370,9 +2371,68 @@ function api.exchange_roundtrip(definition_id)
   return json({ before = before, after = result })
 end
 
-function api.import_text(text)
-  local created, reason = exchange.import(text)
-  return json({ created = created and #created or 0, reason = reason })
+-- Imports a string the way the window does (matching by uuid and content); `options` as in exchange.import. Returns what was done.
+function api.import_text(text, options)
+  local created, reason, report = exchange.import(text, options)
+  local out = { created = created and #created or 0, reason = reason, ids = created }
+  if report then
+    out.new, out.same, out.replaced, out.skipped, out.blocked = report.new, report.same, report.replaced, report.skipped, report.blocked
+    out.conflicts = report.conflicts
+    out.debug = report.debug
+  end
+  return json(out)
+end
+
+-- The text an export of these designs gives.
+function api.export_text(ids)
+  return exchange.export_string(ids) or ""
+end
+
+-- An export kept in the game (a long text does not go through the console), to be imported again with import_kept.
+function api.keep_export(ids)
+  storage.lb.kept_export = exchange.export_string(ids)
+  return json({ length = storage.lb.kept_export and #storage.lb.kept_export or 0 })
+end
+
+function api.import_kept(options)
+  return api.import_text(storage.lb.kept_export, options)
+end
+
+-- What a design is, in short (for tests of the exchange).
+function api.design_info(definition_id)
+  local definition = library.read(definition_id)
+  if not definition then
+    return json({ exists = false })
+  end
+  local parts, children = 0, {}
+  for _ in pairs(definition.elements) do
+    parts = parts + 1
+  end
+  for _, link in pairs(definition.children or {}) do
+    children[#children + 1] = link.definition
+  end
+  table.sort(children)
+  return json({ exists = true, id = definition.id, name = definition.name, uuid = definition.uuid, version = definition.version, parts = parts,
+    children = children, params = #(definition.params or {}) })
+end
+
+-- The designs with a name (a name may be there more than once after "keep both"), as { id, name, uuid, version }.
+function api.designs_named(name)
+  local list = {}
+  for id, definition in pairs(library.peek_all()) do
+    if definition.name == name or definition.name:sub(1, #name + 1) == name .. " " then
+      list[#list + 1] = { id = id, name = definition.name, uuid = definition.uuid, version = definition.version }
+    end
+  end
+  table.sort(list, function(a, b)
+    return a.name < b.name
+  end)
+  return json(list)
+end
+
+function api.remove_design(definition_id)
+  library.remove(definition_id)
+  return json({ ok = true })
 end
 
 -- Sets the designs tab's search text and sort order, as the player does, and shows the window.
@@ -2735,6 +2795,171 @@ function api.clear_area(x1, y1, x2, y2)
     end
   end
   return json({ ok = true })
+end
+
+-- ---------------------------------------------------------------------------------------------------------------------
+-- Several players (tests/mp_share_test.py): the same as above for the player with a given index, with players that joined as clients.
+
+local function mp_player(index)
+  local player = game.get_player(index)
+  assert(player and player.valid, "no player " .. tostring(index))
+  return player
+end
+
+function api.mp_players()
+  local list = {}
+  for _, player in pairs(game.players) do
+    list[#list + 1] = { index = player.index, name = player.name, connected = player.connected, force = player.force.name,
+      character = player.character ~= nil, editing = lab.open_for(player) }
+  end
+  table.sort(list, function(a, b)
+    return a.index < b.index
+  end)
+  return json(list)
+end
+
+function api.mp_ensure_character(index)
+  local player = mp_player(index)
+  if not player.character and lab.open_for(player) then
+    return json({ character = true, stored = true })
+  end
+  if not player.character then
+    if player.controller_type ~= defines.controllers.god then
+      player.set_controller({ type = defines.controllers.god })
+    end
+    player.create_character()
+  end
+  return json({ character = player.character ~= nil })
+end
+
+-- A design made from an area of the world by a player: it is theirs, and private.
+function api.mp_create_design(index, name, x1, y1, x2, y2)
+  local player = mp_player(index)
+  local id = library.next_id()
+  local area = {
+    left_top = { x = math.min(x1, x2), y = math.min(y1, y2) },
+    right_bottom = { x = math.max(x1, x2), y = math.max(y1, y2) },
+  }
+  lab.capture(game.surfaces.nauvis, game.forces.player, id, name, area)
+  sharing.claim(id, player)
+  return json({ id = id })
+end
+
+function api.mp_claim(index, definition_id)
+  sharing.claim(definition_id, mp_player(index))
+  return json({ ok = true })
+end
+
+function api.mp_open(index, definition_id)
+  local ok, err = lab.open(mp_player(index), definition_id)
+  return json({ ok = ok, error = err })
+end
+
+function api.mp_commit(index)
+  local summary, err = lab.commit(mp_player(index))
+  if not summary then
+    return json({ error = err })
+  end
+  return json({ ok = true })
+end
+
+-- Ends the edit the way the player's Escape does.
+function api.mp_discard(index)
+  lab.discard(mp_player(index))
+  return json({ editing = lab.open_for(mp_player(index)) })
+end
+
+function api.mp_click(index, name, tags)
+  gui.click(mp_player(index), { name = name, tags = tags or {}, valid = true })
+  return json({ ok = true })
+end
+
+-- The names of the designs a player sees in the list of designs.
+function api.mp_visible(index)
+  local player = mp_player(index)
+  local names = {}
+  for _, definition in pairs(sharing.visible_definitions(player)) do
+    names[#names + 1] = definition.name
+  end
+  table.sort(names)
+  return json(names)
+end
+
+function api.mp_sharing(definition_id)
+  return json({ owner = sharing.owner(definition_id), shared = sharing.is_shared(definition_id), enforced = sharing.enforced() })
+end
+
+-- What a player has in the list that the window shows (rows of the designs tab).
+function api.mp_list(index)
+  local player = mp_player(index)
+  gui.build(player)
+  local frame = player.gui.screen["lb-frame"]
+  local names = {}
+  if frame then
+    local function walk(element)
+      for _, child in pairs(element.children) do
+        if child.valid and child.type == "label" and child.style.name == "bold_label" and type(child.caption) == "table" then
+          local inner = child.caption[2]
+          names[#names + 1] = type(inner) == "string" and inner or tostring(inner)
+        end
+        walk(child)
+      end
+    end
+    walk(frame)
+  end
+  return json(names)
+end
+
+function api.mp_track(index, definition_id, x, y)
+  local definitions = library.read_all()
+  local player = mp_player(index)
+  local instance = instances.register(definitions, definition_id, game.surfaces.nauvis, player.force.name, { x = x, y = y }, 0)
+  return json({ instance = instance.id })
+end
+
+function api.mp_instances_of(definition_id)
+  return json({ count = #instances.of_definition(definition_id) })
+end
+
+-- A book of the designs put in the player's hand and imported from there (the way the window does it for a book taken from the library).
+function api.mp_hand_roundtrip(index, ids, options)
+  local player = mp_player(index)
+  local given = exchange.give_book(player, ids, false)
+  local created, reason, report = exchange.import_item(player.cursor_stack, options)
+  player.clear_cursor()
+  return json({ given = given, reason = reason, new = report and report.new, same = report and report.same, created = created and #created or 0 })
+end
+
+function api.mp_import_item_text(index, text, options)
+  local player = mp_player(index)
+  local created, reason, report = exchange.import(text, options)
+  if created then
+    for _, id in ipairs(created) do
+      sharing.claim(id, player)
+    end
+  end
+  return json({ created = created, reason = reason, new = report and report.new, same = report and report.same })
+end
+
+-- A hash of what the mod keeps in storage that the games must agree on (the designs and the sharing), for a check that the machines of a game
+-- hold the same: the text is the same on every machine when nothing has diverged.
+function api.mp_state_text()
+  local ids = {}
+  for id in pairs(library.peek_all()) do
+    ids[#ids + 1] = id
+  end
+  table.sort(ids)
+  local parts = {}
+  for _, id in ipairs(ids) do
+    local definition = library.peek(id)
+    parts[#parts + 1] = id .. ":" .. tostring(definition.version) .. ":" .. tostring(sharing.owner(id)) .. ":" .. tostring(sharing.is_shared(id))
+  end
+  local locked = {}
+  for index, open in pairs(storage.lb.lab and storage.lb.lab.open or {}) do
+    locked[#locked + 1] = index .. "=" .. tostring(open.definition)
+  end
+  table.sort(locked)
+  return json({ designs = table.concat(parts, ","), editing = table.concat(locked, ","), instances = #instances.sorted() })
 end
 
 return api

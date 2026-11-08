@@ -24,6 +24,7 @@ local production = require("runtime.production")
 local dependencies = require("runtime.dependencies")
 local wire = require("runtime.wire")
 local exchange = require("runtime.exchange")
+local sharing = require("runtime.sharing")
 
 local shared = {}
 
@@ -560,7 +561,7 @@ local function sorted_definitions(player)
   local needle = (view.text or ""):lower()
   local list = {}
   for id, definition in pairs(all) do
-    if needle == "" or definition.name:lower():find(needle, 1, true) or (definition.group or ""):lower():find(needle, 1, true) then
+    if sharing.visible(definition, player) and (needle == "" or definition.name:lower():find(needle, 1, true) or (definition.group or ""):lower():find(needle, 1, true)) then
       list[#list + 1] = { id = id, definition = definition }
     end
   end
@@ -831,6 +832,7 @@ shared.ICON = ICON
 shared.entity_caption = entity_caption
 shared.say = say
 shared.open_window = open_window
+shared.sharing = sharing
 shared.shortcut_state = shortcut_state
 shared.tool_button = tool_button
 shared.destroy = destroy

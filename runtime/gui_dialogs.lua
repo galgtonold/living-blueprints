@@ -3,14 +3,18 @@ local library, dependencies, exchange, gui, open_window, destroy = shared.librar
 local title_bar, dialog_content, dialog_footer, design_sprite, short, muted = shared.title_bar, shared.dialog_content, shared.dialog_footer, shared.design_sprite, shared.short, shared.muted
 local item_label, lab = shared.item_label, shared.lab
 local folders = require("runtime.folders")
+local sharing = require("runtime.sharing")
 
 local EXCHANGE = "lb-exchange-window"
 
 -- Export and import by blueprint string: the string of one design or of all of them as a book, a button to put the book
 -- in the hand (to drop in the blueprint library), and a box to paste a string into.
-function gui.build_exchange(player, single_id)
+-- `pending`, after an import found designs that are here already with other content: { text, source, conflicts }; the window then asks what to do
+-- with each of them.
+function gui.build_exchange(player, single_id, pending)
   destroy(player, EXCHANGE)
   local frame = player.gui.screen.add({ type = "frame", name = EXCHANGE, direction = "vertical" })
+  frame.tags = { single = single_id, source = pending and pending.source, conflicts = pending and #pending.conflicts or nil }
   frame.auto_center = true
   title_bar(frame, { "lb.exchange-title" })
   open_window(player, frame)
@@ -20,8 +24,10 @@ function gui.build_exchange(player, single_id)
   if single_id then
     ids[1] = single_id
   else
-    for id in pairs(library.read_all()) do
-      ids[#ids + 1] = id
+    for id, definition in pairs(library.read_all()) do
+      if sharing.visible(definition, player) then
+        ids[#ids + 1] = id
+      end
     end
   end
   inner.add({ type = "label", caption = single_id and { "lb.export-of", library.read(single_id).name } or { "lb.export-all" },
@@ -36,10 +42,28 @@ function gui.build_exchange(player, single_id)
   row.add({ type = "button", name = "lb-give-book", caption = { "lb.give-book" }, tooltip = { "lb.give-book-tip" },
     tags = { single = single_id } })
   inner.add({ type = "label", caption = { "lb.import-title" }, style = "caption_label" }).style.top_margin = 8
-  local box = inner.add({ type = "text-box", name = "lb-import-text", word_wrap = true })
+  local box = inner.add({ type = "text-box", name = "lb-import-text", word_wrap = true, text = pending and pending.text or "" })
   box.style.minimal_width = 500
   box.style.horizontally_stretchable = true
   box.style.height = 90
+  local hand = inner.add({ type = "flow", direction = "horizontal" })
+  hand.add({ type = "button", name = "lb-import-hand", caption = { "lb.import-hand" }, tooltip = { "lb.import-hand-tip" } })
+  if pending and pending.conflicts then
+    -- Designs that are here already, with other content than what comes in: what to do with each.
+    inner.add({ type = "label", caption = { "lb.import-conflicts" }, style = "caption_label" }).style.top_margin = 8
+    local note = inner.add({ type = "label", caption = { "lb.import-conflicts-tip" } })
+    note.style.single_line = false
+    note.style.maximal_width = 500
+    note.style.font_color = shared.TONE.muted
+    for index, conflict in ipairs(pending.conflicts) do
+      local row = inner.add({ type = "flow", direction = "horizontal" })
+      row.style.vertical_align = "center"
+      local label = row.add({ type = "label", caption = { "lb.import-conflict-row", conflict.name, conflict.here_version, conflict.version } })
+      label.style.horizontally_stretchable = true
+      row.add({ type = "drop-down", name = "lb-import-choice-" .. index, selected_index = 2, tags = { uuid = conflict.uuid },
+        items = { { "lb.import-choice-replace" }, { "lb.import-choice-both" }, { "lb.import-choice-skip" } } })
+    end
+  end
   dialog_footer(frame, { name = "lb-exchange-close", caption = { "lb.close" } },
     { name = "lb-import-apply", caption = { "lb.import" } })
 end
@@ -281,7 +305,7 @@ function gui.build_folder_picker(player, target, path)
   scroll.style.minimal_height = 240
   scroll.style.maximal_height = 240
   scroll.style.horizontally_stretchable = true
-  local children = folders.children(path, library.read_all())
+  local children = folders.children(path, sharing.visible_definitions(player))
   if #children == 0 then
     muted(scroll.add({ type = "label", caption = { "lb.folder-none-inside" } })).style.margin = 8
   end

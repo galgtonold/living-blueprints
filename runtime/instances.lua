@@ -6,6 +6,7 @@
 -- grouped into clusters by finding the anchor and rotation that explain them.
 local expand = require("core.expand")
 local library = require("runtime.library")
+local sharing = require("runtime.sharing")
 
 local instances = {}
 
@@ -69,6 +70,8 @@ function instances.register(definitions, definition_id, surface, force_name, anc
     conflicts = {},
   }
   registry()[id] = instance
+  -- (a placement belongs to the force: the design it is made of, and the designs inside, are everyone's from now on)
+  sharing.share(definition_id)
   return instance
 end
 

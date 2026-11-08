@@ -5,6 +5,7 @@ local instances = require("runtime.instances")
 local lab = require("runtime.lab")
 local world = require("runtime.world")
 local canonical = require("core.canonical")
+local sharing = require("runtime.sharing")
 
 local adopt = {}
 
@@ -135,6 +136,7 @@ function adopt.extract_in_lab(player, area)
   lab.capture(lab_surface, player.force, id, name, area, function(entry)
     return entry.world and entry.world.valid and not lab.is_test_part(entry.state.name)
   end)
+  sharing.claim(id, player)
   if not adopt.nest_in_lab(player, id, name, area, parts) then
     library.remove(id)
     return { key = "msg-extract-failed" }
