@@ -133,6 +133,34 @@ local function edit_child(player, parent_id, child_id, others)
   end
 end
 
+-- Goes straight to a design that waits in the player's trail (the breadcrumb at the top of the panel): the edit here has been saved or thrown
+-- away before this. Everything above it in the trail is dropped. `others` are the players who were in this edit with the player: they go too.
+local function go_to_crumb(player, depth, others)
+  local stack = edit_stack(player)
+  local target = stack[depth]
+  if not (target and library.read(target)) then
+    return false
+  end
+  local members = { player }
+  for _, index in ipairs(others or {}) do
+    local other = game.get_player(index)
+    if other and other.valid and other.connected and index ~= player.index then
+      members[#members + 1] = other
+    end
+  end
+  for _, member in ipairs(members) do
+    local member_stack = edit_stack(member)
+    for number = #member_stack, depth, -1 do
+      table.remove(member_stack, number)
+    end
+    destroy(member, BANNER)
+  end
+  for _, member in ipairs(members) do
+    open_for_editing(member, target)
+  end
+  return true
+end
+
 -- One side of a conflict as a short text: the part, its recipe, and where it stands.
 local function describe_side(state, missing_key)
   if not state then
@@ -274,6 +302,7 @@ shared.commit_edit = commit_edit
 shared.commit_edit_waiting = commit_edit_waiting
 shared.after_commit = after_commit
 shared.edit_child = edit_child
+shared.go_to_crumb = go_to_crumb
 shared.resolve_all = resolve_all
 shared.say_resolved = say_resolved
 shared.stop_tracking = stop_tracking

@@ -149,6 +149,10 @@ def main() -> int:
         t.check("and opens the sub-design", game.call("lab_state")["open"] == child, game.call("lab_state"))
         game.call("gui_click", "lb-discard")
         t.check("finishing it returns to the saved parent", game.call("lab_state")["open"] == parent)
+        game.call("gui_click", "lb-child-edit", {"definition": child})
+        t.check("the sub-design is open again", game.call("lab_state")["open"] == child)
+        game.call("gui_click", "lb-crumb-1", {"depth": 1})
+        t.check("the trail at the top of the panel goes straight to the design that waits", game.call("lab_state")["open"] == parent, game.call("lab_state"))
         game.call("gui_click", "lb-discard")
         back = game.call("controller_player")
         t.check("after a stack of sub-design edits the player has one character and controls it",

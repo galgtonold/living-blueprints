@@ -121,16 +121,22 @@ function gui.build_banner(player)
   -- Editing a sub-design from its parent: the designs waiting for it, as crumbs above its name.
   local waiting = storage.lb.edit_stack and storage.lb.edit_stack[player.index] or {}
   if #waiting > 0 then
-    local names = {}
-    for _, id in ipairs(waiting) do
-      local waiting_design = library.read(id)
-      names[#names + 1] = short(waiting_design and waiting_design.name or "?", 18)
-    end
     local crumbs = inset.add({ type = "frame", style = "subheader_frame" })
     crumbs.style.horizontally_stretchable = true
-    local trail = crumbs.add({ type = "label", caption = table.concat(names, "  ›  ") .. "  ›" })
-    trail.style.font_color = shared.TONE.muted
-    trail.tooltip = { "lb.crumbs-tip" }
+    local trail = crumbs.add({ type = "flow", name = "lb-crumb-trail", direction = "horizontal" })
+    trail.style.vertical_align = "center"
+    trail.style.horizontal_spacing = 0
+    -- Each design waiting for this one is a button that goes straight there (the edit here is saved or thrown away first, as for any way out).
+    for depth, id in ipairs(waiting) do
+      local waiting_design = library.read(id)
+      local full_name = waiting_design and waiting_design.name or "?"
+      local crumb = trail.add({ type = "button", name = "lb-crumb-" .. depth, style = "list_box_item", caption = short(full_name, 16),
+        tags = { depth = depth }, tooltip = { "lb.crumb-tip", full_name } })
+      crumb.style.minimal_width = 0
+      crumb.style.horizontally_stretchable = false
+      local arrow = trail.add({ type = "label", caption = "›" })
+      arrow.style.font_color = shared.TONE.muted
+    end
   end
   local strip = inset.add({ type = "frame", style = "subheader_frame" })
   strip.style.horizontally_stretchable = true
@@ -146,7 +152,11 @@ function gui.build_banner(player)
     name_field.select_all()
     tool_button(name_row, "lb-meta-name-ok", "utility/check_mark", { "lb.meta-name-ok" })
   else
-    name_row.add({ type = "label", caption = meta.name or "", style = "subheader_caption_label" })
+    -- (a long name is shortened, the whole of it is in the tooltip: the buttons at the right must stay inside the panel)
+    local name_label = name_row.add({ type = "label", caption = short(meta.name or "", 18), style = "subheader_caption_label" })
+    if #(meta.name or "") > 18 then
+      name_label.tooltip = meta.name
+    end
     local pen = tool_button(name_row, "lb-meta-name-edit", "utility/rename_icon", { "lb.meta-name-edit" })
     pen.style.size = 22
     pen.style.padding = 1

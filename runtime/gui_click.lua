@@ -8,6 +8,7 @@ local entity_caption, say, destroy, find_named, plain, ask = shared.entity_capti
 local FOLDER_EDIT = shared.FOLDER_EDIT
 local EXCHANGE, REPEAT, ghost_in_hand, look_at, text_in = shared.EXCHANGE, shared.REPEAT, shared.ghost_in_hand, shared.look_at, shared.text_in
 local resume_parent, commit_edit, commit_edit_waiting, edit_child, resolve_all, say_resolved, stop_tracking = shared.resume_parent, shared.commit_edit, shared.commit_edit_waiting, shared.edit_child, shared.resolve_all, shared.say_resolved, shared.stop_tracking
+local go_to_crumb = shared.go_to_crumb
 local open_for_editing, next_design_name = shared.open_for_editing, shared.next_design_name
 local folders, FOLDER = require("runtime.folders"), shared.FOLDER
 
@@ -1017,6 +1018,60 @@ local function on_do_editchild(player, element, tags, name)
   edit_child(player, parent_id, tags.definition)
 end
 HANDLERS["lb-do-editchild"] = on_do_editchild
+
+-- A design in the trail at the top of the panel: go there at once. The edit here is saved or thrown away first, as for any way out of it.
+local function on_crumb(player, element, tags, name)
+  local stack = storage.lb.edit_stack and storage.lb.edit_stack[player.index] or {}
+  local target = stack[tags.depth]
+  local design = target and library.read(target)
+  if not design then
+    return
+  end
+  local together = {}
+  for _, index in ipairs(lab.participants(lab.open_for(player))) do
+    if index ~= player.index then
+      together[#together + 1] = index
+    end
+  end
+  if lab.has_changes(player) then
+    -- (with others in the edit the changes are theirs too: they are not thrown away from here)
+    ask(player, { "lb.crumb-question", design.name }, "crumbsave", { depth = tags.depth },
+      "lb.save-and-go", "lb.keep-editing", "lb.crumb-title",
+      #together == 0 and { name = "lb-do-crumb", caption = "lb.discard-and-go", style = "red_confirm_button", tags = { depth = tags.depth } } or nil)
+  else
+    for _, index in ipairs(together) do
+      local other = game.get_player(index)
+      if other and other.valid then
+        lab.discard(other)
+      end
+    end
+    lab.discard(player)
+    go_to_crumb(player, tags.depth, together)
+  end
+end
+for depth = 1, 12 do
+  HANDLERS["lb-crumb-" .. depth] = on_crumb
+end
+
+local function on_do_crumbsave(player, element, tags, name)
+  local together = {}
+  for _, index in ipairs(lab.participants(lab.open_for(player))) do
+    if index ~= player.index then
+      together[#together + 1] = index
+    end
+  end
+  local saved, summary = commit_edit(player, nil, true)
+  if saved then
+    go_to_crumb(player, tags.depth, summary and summary.also_closed or together)
+  end
+end
+HANDLERS["lb-do-crumbsave"] = on_do_crumbsave
+
+local function on_do_crumb(player, element, tags, name)
+  lab.discard(player)
+  go_to_crumb(player, tags.depth)
+end
+HANDLERS["lb-do-crumb"] = on_do_crumb
 
 local function on_drop_link(player, element, tags, name)
   lab.remove_pending_link(player, tags.link)
