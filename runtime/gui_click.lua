@@ -262,7 +262,24 @@ local function on_wire(player, element, tags, name)
     wire.start_async(player)
     return
   end
+  -- What the wiring added is taken back by the undo bar and Ctrl+Z (what it set differently on supplies that were there already is not).
+  local box = area and { { area.left_top.x, area.left_top.y }, { area.right_bottom.x, area.right_bottom.y } }
+  local before = {}
+  for _, entity in ipairs(box and surface.find_entities_filtered({ area = box }) or {}) do
+    if entity.unit_number then
+      before[entity.unit_number] = true
+    end
+  end
   after_wire(player, wire.run(player))
+  local added = {}
+  for _, entity in ipairs(box and surface.find_entities_filtered({ area = box }) or {}) do
+    if entity.unit_number and not before[entity.unit_number] then
+      added[#added + 1] = entity
+    end
+  end
+  if #added > 0 then
+    shared.offer_undo(player, { "lb.undo-wired" }, "created", { definition = lab.open_for(player), entities = added })
+  end
 end
 HANDLERS["lb-wire"] = on_wire
 

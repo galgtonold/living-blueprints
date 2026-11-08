@@ -993,6 +993,29 @@ function api.lab_bind(definition_id, id, x1, y1, x2, y2, condition, release)
   return json({ done = done, skipped = skipped })
 end
 
+-- (for tests) a part that is bound to parameters: its name and place.
+function api.lab_bound_first()
+  local open = storage.lb.lab.open[1]
+  for _, entry in pairs(open and open.bound or {}) do
+    if entry.entity.valid then
+      local recipe = entry.entity.get_recipe and entry.entity.get_recipe()
+      return json({ name = entry.entity.name, x = entry.entity.position.x, y = entry.entity.position.y, recipe = recipe and recipe.name })
+    end
+  end
+  return json({})
+end
+
+-- (for tests) what the game does when Ctrl+Z takes back a removal: the part is built again (a new building), and the mod is told by the undo event.
+function api.undo_rebuild(name, x, y, recipe)
+  local player = game.players[1]
+  local surface = game.surfaces["linked-blueprints-lab"]
+  local entity = surface.create_entity({ name = name, position = { x, y }, force = player.force })
+  if entity and recipe then
+    entity.set_recipe(recipe)
+  end
+  return json({ built = entity ~= nil, bound = lab.rebind_after_undo(player, { name = name, position = { x = x, y = y } }) })
+end
+
 function api.lab_params_state()
   local player = game.players[1]
   local open = storage.lb.lab.open[1]

@@ -987,6 +987,7 @@ for _, removed in ipairs({ defines.events.on_player_mined_entity, defines.events
     defines.events.on_entity_died, defines.events.script_raised_destroy }) do
   script.on_event(removed, function(event)
     supply.drill_removed(event.entity)
+    lab.note_removed_binding(event.entity)
     mark_changed(event.entity)
   end)
 end
@@ -996,6 +997,10 @@ script.on_event(defines.events.on_undo_applied, function(event)
   -- A marker of the window's own actions (a placement unlinked, a design deleted): taken away again, and what it stands for taken back.
   local player = game.get_player(event.player_index)
   for _, action in ipairs(event.actions or {}) do
+    -- A part that was bound to parameters and was built again by the undo is bound again.
+    if player and player.valid and action.type == "removed-entity" and action.target and lab.open_for(player) then
+      lab.rebind_after_undo(player, action.target)
+    end
     local id = action.tags and action.tags["lb-undo"]
     if id then
       local surface = action.surface_index and game.surfaces[action.surface_index]

@@ -67,6 +67,27 @@ def main() -> int:
         circuit_ends = [e for e in ends if "electronic-circuit" in e.get("arriving", "") or "electronic-circuit" in e.get("up_to", "")]
         t.check("the end of the output belt shows what is made, and no more than the machines make at most",
                 circuit_ends and "10/s" in circuit_ends[0]["up_to"] and "10/s" in circuit_ends[0]["arriving"], circuit_ends)
+        # Wiring up from the top bar is in the game's undo queue: what it added goes again.
+        game.call("import_text", (FIXTURES / "circuit_belt_loop.txt").read_text().strip())
+        design = game.call("designs_overview")[-1]["id"]
+        game.call("lab_open_player", design)
+        time.sleep(5)
+
+        def count():
+            # (the editing area is all that is on that surface while one design is open)
+            return int(game.run("rcon.print(game.surfaces['linked-blueprints-lab'].count_entities_filtered{force='lb-editor'})").strip())
+
+        # (the design came with its inputs: they are taken out, so that there is something to add)
+        game.run("for _, e in pairs(game.surfaces['linked-blueprints-lab'].find_entities_filtered{name='lb-supply'}) do e.destroy() end")
+        before = count()
+        game.call("gui_click", "lb-wire")
+        game.wait_ticks(60)
+        wired = count()
+        t.check("wiring up adds inputs and outputs", wired > before, (before, wired))
+        game.call("undo_queue_apply")
+        t.check("what Ctrl+Z does with it takes them away again", count() == before, (before, wired, count()))
+        game.call("gui_click", "lb-discard")
+        game.call("gui_click", "lb-do-discard")
     finally:
         if snapshot:
             game.call("research_restore", snapshot)

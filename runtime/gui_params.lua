@@ -1473,7 +1473,11 @@ function gui.params_click(player, element)
     lab.session_ui(player).detail = param and { kind = "param", id = param.id } or nil
     gui.refresh_params_editor(player)
   elseif name == "lb-pm-remove" then
+    local before = lab.snapshot_params(player)
     lab.remove_param(player, tags.param)
+    if before then
+      shared.offer_undo(player, { "lb.undo-param-removed" }, "params", before)
+    end
     local detail = lab.session_ui(player).detail
     if detail and detail.kind == "param" and detail.id == tags.param then
       lab.session_ui(player).detail = nil
@@ -1584,7 +1588,11 @@ function gui.params_click(player, element)
       gui.check_binding_ended(player)
     end
   elseif name == "lb-pm-release" then
+    local before = lab.snapshot_params(player)
     lab.release_param(player, tags.param)
+    if before then
+      shared.offer_undo(player, { "lb.undo-param-released" }, "params", before)
+    end
     gui.refresh_params_editor(player)
   elseif name == "lb-pm-bind" then
     local param = param_of(player, element)

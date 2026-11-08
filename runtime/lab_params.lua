@@ -794,6 +794,109 @@ function lab.restore_bindings(open, restored, definition)
   end
 end
 
+-- ---------------------------------------------------------------------------------------------------------------------
+-- Taking things back (the undo bar, the game's Ctrl+Z)
+
+-- A part bound to parameters is removed: what it was bound to is remembered with its place, so that the game's undo, which builds the part again
+-- as a new building, binds it again (see lab.rebind_after_undo).
+function lab.note_removed_binding(entity)
+  if not (entity and entity.valid and entity.unit_number and entity.surface.name == lab.surface_name()) then
+    return
+  end
+  for _, open in pairs(state_root().open or {}) do
+    local bound = open.bound and open.bound[entity.unit_number]
+    if bound and open.origin and (#(bound.sets or {}) > 0 or #(bound.when or {}) > 0) then
+      open.removed_bound = open.removed_bound or {}
+      open.removed_bound[#open.removed_bound + 1] = { name = entity.name, x = entity.position.x - open.origin.x, y = entity.position.y - open.origin.y,
+        sets = copy(bound.sets or {}), when = copy(bound.when or {}) }
+      -- (the last few: what the undo can reach)
+      if #open.removed_bound > 60 then
+        table.remove(open.removed_bound, 1)
+      end
+    end
+  end
+end
+
+-- The game built a removed part again (`target` is what its undo says: name and position): it is bound to what it was bound to. Returns whether it was.
+function lab.rebind_after_undo(player, target)
+  local open = open_of(player)
+  local stash = open and open.removed_bound
+  if not (stash and open.origin and target and target.position and target.name) then
+    return false
+  end
+  local rx, ry = target.position.x - open.origin.x, target.position.y - open.origin.y
+  for index = #stash, 1, -1 do
+    local saved = stash[index]
+    if saved.name == target.name and math.abs(saved.x - rx) < 0.3 and math.abs(saved.y - ry) < 0.3 then
+      for _, found in ipairs(surface().find_entities_filtered({ position = target.position, radius = 0.3, name = target.name })) do
+        if found.valid and found.unit_number then
+          open.bound = open.bound or {}
+          open.bound[found.unit_number] = { entity = found, sets = copy(saved.sets), when = copy(saved.when) }
+          table.remove(stash, index)
+          open.dirty = true
+          lab.refresh_categories(player)
+          lab.refresh_markers(player)
+          return true
+        end
+      end
+    end
+  end
+  return false
+end
+
+-- Everything the parameters hold in this edit, as it is now (the list, what is bound, what the designs inside take from them), to be put back by
+-- lab.restore_params.
+function lab.snapshot_params(player)
+  local open = open_of(player)
+  if not (open and open.meta) then
+    return nil
+  end
+  local bound = {}
+  for _, entry in pairs(open.bound or {}) do
+    bound[#bound + 1] = { entity = entry.entity, sets = copy(entry.sets or {}), when = copy(entry.when or {}) }
+  end
+  local links = {}
+  for _, link in ipairs(lab.link_fields_all(player)) do
+    local data = link.data
+    links[#links + 1] = { ref = copy(link.ref), params = copy(data.params or {}), when = copy(data.when or {}), design_param = data.design_param,
+      count_param = data.count_param, rows_param = data.rows_param,
+      loop_count = link.loop and link.loop.count_param, loop_rows = link.loop and link.loop.grid and link.loop.grid.rows_param }
+  end
+  return { definition = open.definition, params = copy(open.meta.params or {}), bound = bound, links = links }
+end
+
+function lab.restore_params(player, snapshot)
+  local open = open_of(player)
+  if not (open and open.meta and snapshot and open.definition == snapshot.definition) then
+    return false
+  end
+  open.meta.params = copy(snapshot.params)
+  open.bound = {}
+  for _, entry in ipairs(snapshot.bound) do
+    if entry.entity and entry.entity.valid and entry.entity.unit_number then
+      open.bound[entry.entity.unit_number] = { entity = entry.entity, sets = copy(entry.sets), when = copy(entry.when) }
+    end
+  end
+  for _, saved in ipairs(snapshot.links) do
+    local link = lab.link_fields(player, saved.ref)
+    if link then
+      local data = link.data
+      data.params, data.when, data.design_param = copy(saved.params), copy(saved.when), saved.design_param
+      data.count_param, data.rows_param = saved.count_param, saved.rows_param
+      if link.loop then
+        link.loop.count_param = saved.loop_count
+        if link.loop.grid then
+          link.loop.grid.rows_param = saved.loop_rows
+        end
+      end
+    end
+  end
+  open.dirty = true
+  lab.refresh_categories(player)
+  lab.refresh_markers(player)
+  return true
+end
+
 -- A summary of the parameters and what is bound, to tell whether anything changed since the edit began.
 function lab.params_key(open)
   local list = {}

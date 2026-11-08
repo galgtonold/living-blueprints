@@ -227,10 +227,16 @@ local function queue_undo(player, offer, text)
   end
 end
 
-function shared.offer_undo(player, text, kind, data)
+-- `queue_only`: no bar (for what is done again and again, like binding parts to a parameter), only the game's undo queue.
+function shared.offer_undo(player, text, kind, data, queue_only)
   storage.lb.undo = storage.lb.undo or {}
-  storage.lb.undo[player.index] = { kind = kind, data = data, tick = game.tick }
-  queue_undo(player, storage.lb.undo[player.index], text)
+  local offer = { kind = kind, data = data, tick = game.tick }
+  if queue_only then
+    queue_undo(player, offer, text)
+    return
+  end
+  storage.lb.undo[player.index] = offer
+  queue_undo(player, offer, text)
   -- (in the top bar of the screen, beside the buttons that are there already, not in the middle of the screen)
   local old = player.gui.top[UNDO_BAR]
   if old then
@@ -245,6 +251,7 @@ function shared.offer_undo(player, text, kind, data)
   row.add({ type = "sprite-button", name = "lb-undo-close", sprite = "utility/close", style = "frame_action_button" })
 end
 
+gui.offer_undo = shared.offer_undo
 function shared.close_undo_bar(player)
   local frame = player.gui.top[UNDO_BAR]
   if frame then
@@ -299,6 +306,27 @@ function shared.restore(player, kind, data)
       return false
     end
     gui.build_banner(player)
+  elseif kind == "created" then
+    -- (what a wiring up added to the editing area, while that edit is still open)
+    if lab.open_for(player) ~= data.definition then
+      return false
+    end
+    local gone = 0
+    for _, entity in ipairs(data.entities) do
+      if entity.valid then
+        entity.destroy()
+        gone = gone + 1
+      end
+    end
+    if gone == 0 then
+      return false
+    end
+  elseif kind == "params" then
+    -- (what the parameters held, while that edit is still open)
+    if lab.open_for(player) ~= data.definition or not lab.restore_params(player, data) then
+      return false
+    end
+    gui.refresh_params_editor(player)
   end
   return true
 end

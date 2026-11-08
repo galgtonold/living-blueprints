@@ -26,7 +26,12 @@ function tool.bind(player, area, release)
   if not lab.open_for(player) then
     return
   end
+  local before = lab.snapshot_params(player)
   local done, skipped = lab.bind_area(player, area, release)
+  -- (in the game's undo queue only: a bar for every box drawn would be in the way)
+  if before and done > 0 then
+    gui.offer_undo(player, { release and "lb.undo-param-released" or "lb.undo-param-bound" }, "params", before, true)
+  end
   if done == 0 and skipped == 0 then
     player.print({ "", { "lb.prefix" }, " ", { "lb.bind-nothing" } })
   elseif release then

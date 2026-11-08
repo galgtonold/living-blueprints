@@ -198,6 +198,23 @@ def run_editor(game):
     game.call("lab_bind", "pedit", lone["id"], 8, 8, 13, 23, None, True)
     t.check("a recipe parameter that lets go of its machines offers every recipe again",
             not [p for p in game.call("lab_params_state")["params"] if p["id"] == lone["id"]][0].get("categories"))
+    # A part bound to a parameter is removed and the removal taken back (the game's undo builds a new building): the new one is bound again.
+    first = game.call("lab_bound_first")
+    bound_before = game.call("lab_params_state")["bound"]
+    game.call("quick_mine_at", first["x"], first["y"])
+    t.check("a bound part that is removed is not bound any more", game.call("lab_params_state")["bound"] == bound_before - 1, (first, bound_before))
+    again = game.call("undo_rebuild", first["name"], first["x"], first["y"], first.get("recipe"))
+    t.check("built again by the undo, the part is bound again", again["bound"] and game.call("lab_params_state")["bound"] == bound_before, again)
+    # Removing a parameter is in the game's undo queue (and the undo bar): the parameter comes back with what was bound to it.
+    victim = game.call("lab_param_add", "recipe", "victim")
+    game.call("lab_bind", "pedit", victim["id"], 8, 8, 13, 23)
+    count = len(game.call("lab_params_state")["params"])
+    game.call("gui_click", "lb-pm-remove", {"param": victim["id"]})
+    t.check("a removed parameter is gone", len(game.call("lab_params_state")["params"]) == count - 1)
+    game.call("undo_queue_apply")
+    state = game.call("lab_params_state")
+    t.check("what Ctrl+Z does with it brings the parameter back", len(state["params"]) == count and any(p["id"] == victim["id"] for p in state["params"]), state)
+    game.call("lab_param_remove", victim["id"])
     game.call("lab_param_remove", lone["id"])
     designed = game.call("lab_param_add", "design", "pick")
     t.check("a design parameter starts with a design that can stand in the place of one inside",
