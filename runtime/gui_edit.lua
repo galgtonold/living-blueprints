@@ -22,6 +22,14 @@ local function resume_parent(player)
   local stack = edit_stack(player)
   local parent_id = table.remove(stack)
   if not parent_id then
+    -- Nothing to go back to: the main window that was open when the editing began is open again.
+    local reopen = storage.lb.reopen_main
+    if reopen and reopen[player.index] then
+      reopen[player.index] = nil
+      if not lab.open_for(player) and not player.gui.screen["lb-frame"] then
+        gui.build(player)
+      end
+    end
     return
   end
   if library.read(parent_id) then
@@ -137,6 +145,14 @@ local function leave_all(player)
     storage.lb.nav[player.index] = nil
   end
   destroy(player, BANNER)
+  -- (the main window that was open when the editing began is open again)
+  local reopen = storage.lb.reopen_main
+  if reopen and reopen[player.index] then
+    reopen[player.index] = nil
+    if not lab.open_for(player) and not player.gui.screen["lb-frame"] then
+      gui.build(player)
+    end
+  end
 end
 
 -- Goes back (-1) or forward (+1) along the designs the player has been in: the edit here has been ended before this. Returns whether it opened.

@@ -978,6 +978,11 @@ end
 -- What follows an editing area that has been opened: its panel replaces the windows, or the reason it could not open is said.
 local function opened(player, ok, err)
   if ok then
+    -- (the main window that was open goes away while editing and comes back when the editing is over, where it was)
+    if player.gui.screen[FRAME] then
+      storage.lb.reopen_main = storage.lb.reopen_main or {}
+      storage.lb.reopen_main[player.index] = true
+    end
     destroy(player, FRAME)
     destroy(player, PANEL)
     record_history(player, lab.open_for(player))

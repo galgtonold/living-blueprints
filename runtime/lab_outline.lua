@@ -116,7 +116,7 @@ local function child_boxes(session)
         end
       end
       local box = { name = driver_name and (child.name .. "  ← " .. driver_name) or child.name, definition = link.definition, left = left - 0.3, top = top - 0.3, right = right + 0.3, bottom = bottom + 0.3,
-        link = saved_id, pending = pending_id, members = { { link = saved_id, pending = pending_id } } }
+        link = saved_id, pending = pending_id, members = { { link = saved_id, pending = pending_id } }, driven = driver_name ~= nil }
       local loop = link.loop
       -- (the rows of a grid of copies are one object too)
       local key = loop and (loop.grid and ("g" .. loop.grid.id) or loop.id)
@@ -165,7 +165,7 @@ end
 local function children_key(boxes)
   local key = {}
   for _, box in ipairs(boxes) do
-    key[#key + 1] = (box.label or box.name) .. tostring(box.link) .. tostring(box.pending) .. box.left .. ":" .. box.top .. ":" .. box.right .. ":" .. box.bottom .. ":" .. #(box.parts or {})
+    key[#key + 1] = (box.label or box.name) .. tostring(box.link) .. tostring(box.pending) .. box.left .. ":" .. box.top .. ":" .. box.right .. ":" .. box.bottom .. ":" .. #(box.parts or {}) .. (box.driven and "d" or "")
   end
   return table.concat(key, "|")
 end
@@ -212,7 +212,8 @@ local function draw_children(lab_surface, player, boxes)
     local shown = #title > 28 and (title:sub(1, 27) .. "…") or title
     local width = math.max(3, #shown * 0.19 + 1)
     objects[#objects + 1] = rendering.draw_rectangle({
-      color = { r = 0.05, g = 0.05, b = 0.05, a = 0.7 }, filled = true,
+      -- (blue when a design parameter decides which design stands here)
+      color = box.driven and { r = 0.1, g = 0.3, b = 0.7, a = 0.9 } or { r = 0.05, g = 0.05, b = 0.05, a = 0.7 }, filled = true,
       left_top = { x = box.left, y = box.top - 1.6 }, right_bottom = { x = box.left + width, y = box.top - 0.4 },
       surface = lab_surface, forces = { shared.EDITOR_FORCE },
     })
@@ -394,7 +395,7 @@ function lab.update_outlines()
       local stamp = tostring(library.epoch()) .. "|" .. removed
       for _, link in ipairs(session.links or {}) do
         stamp = stamp .. "|" .. tostring(link.id) .. "," .. link.position.x .. "," .. link.position.y .. "," .. tostring(link.rotation)
-          .. "," .. shared.canonical.of(link.loop or {})
+          .. "," .. shared.canonical.of(link.loop or {}) .. "," .. tostring(link.design_param)
       end
       local boxes, child_key
       if stamp ~= session.child_stamp or game.tick >= (session.child_stamp_tick or 0) + 3000 then

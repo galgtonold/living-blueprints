@@ -1167,7 +1167,8 @@ local function on_commit(player, element, tags, name)
         end
       end
     end
-    local name = design and design.name or { "lb.this-design" }
+    -- (the name as it is now typed: the design is renamed by this save)
+    local name = (typed and typed ~= "") and typed or (design and design.name) or { "lb.this-design" }
     local question = count > 0 and { "lb.save-question", name, counted(count, "lb.placements-one", "lb.placements-many") }
       or { "lb.save-question-none", name }
     ask(player, question, "commit", {},

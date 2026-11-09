@@ -440,6 +440,14 @@ local function each_in_loop(player, fields, change)
   end
 end
 
+-- The names on the boxes of the designs inside follow what the parameters pick: they are drawn again soon.
+local function redraw_boxes(player)
+  local open = storage.lb.lab and storage.lb.lab.open[player.index]
+  if open then
+    open.child_stamp = nil
+  end
+end
+
 -- The condition lists a row of conditions belongs to: that of a rule of a parameter, or those of a design inside (every copy of a loop).
 local function each_conditions(player, tags, change)
   if tags.rule then
@@ -1716,6 +1724,7 @@ function gui.params_selected(player, element)
     each_in_loop(player, fields, function(member)
       member.data.design_param = chosen
     end)
+    redraw_boxes(player)
   elseif name == "lb-pm-link-param" then
     local chosen = tags.ids[index] or nil
     each_in_loop(player, fields, function(member)
@@ -1837,6 +1846,7 @@ function gui.params_click(player, element)
     if before then
       shared.offer_undo(player, { "lb.undo-param-released" }, "params", before)
     end
+    redraw_boxes(player)
     gui.refresh_params_editor(player)
   elseif name == "lb-pm-pick-design" then
     build_design_picker(player, { param = tags.param, rule = tags.rule }, "")
