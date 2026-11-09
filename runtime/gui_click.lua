@@ -977,7 +977,7 @@ local function on_child_detach(player, element, tags, name)
 end
 HANDLERS["lb-child-detach"] = on_child_detach
 
-local function on_new_design(player, element, tags, name)
+function gui.new_design(player)
   local id = library.next_id()
   library.create(id, next_design_name())
   sharing.claim(id, player)
@@ -994,7 +994,9 @@ local function on_new_design(player, element, tags, name)
     library.remove(id)
   end
 end
-HANDLERS["lb-new-design"] = on_new_design
+HANDLERS["lb-new-design"] = function(player)
+  gui.new_design(player)
+end
 
 local function on_child_unlink(player, element, tags, name)
   lab.remove_saved_link(player, tags.link)

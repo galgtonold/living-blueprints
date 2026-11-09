@@ -8,16 +8,9 @@ local tool = {}
 
 tool.ITEM = "lb-selection-tool"
 
--- Plain select: show the placements inside the area; where there are none, the buildings in it
--- become a new design. (Alt-select is taken by the Factoriopedia on many setups, so it is not needed.)
+-- Plain select: the buildings in the area become a new design, whether or not they belong to a placement, and nothing selected opens an empty
+-- one (a quick way to start a design). (Alt-select is taken by the Factoriopedia on many setups, so it is not needed.)
 function tool.select(player, area)
-  -- In the editing area a selection turns the parts in it into a design of their own.
-  if player.surface.name == lab.surface_name() then
-    return tool.alt_select(player, area)
-  end
-  if gui.show_selection(player, area) then
-    return
-  end
   tool.alt_select(player, area)
 end
 

@@ -174,9 +174,10 @@ function gui.build_capture(player, area)
   -- Counted the same way the capture is made (ghosts included), so the number matches what is saved.
   local count = #world.capture(player.surface, player.force, area) + lab.tile_count(player.surface, area)
   if count == 0 then
-    return say(player, "capture-empty")
+    -- Nothing there: an empty design to start with.
+    return gui.new_design(player)
   end
-  -- An area that is already a placement cannot also become a design: the same entities
+  -- An area that is already a placement is still made a design (of its parts), but is not made a second placement of it: the same entities
   -- would be tracked twice.
   local tracked = false
   local definitions = library.read_all()
@@ -191,9 +192,6 @@ function gui.build_capture(player, area)
       end
     end
   end
-  if tracked then
-    return say(player, "capture-tracked")
-  end
 
   -- The area becomes a design named "Design N" and opens in the editor, where it is renamed like any other.
   local id = library.next_id()
@@ -201,7 +199,9 @@ function gui.build_capture(player, area)
   sharing.claim(id, player)
   -- The area the design was made from is its first placement, so later changes reach it.
   local origin = { x = math.floor(area.left_top.x), y = math.floor(area.left_top.y) }
-  instances.register(library.read_all(), id, player.surface, player.force.name, origin, 0)
+  if not tracked then
+    instances.register(library.read_all(), id, player.surface, player.force.name, origin, 0)
+  end
   map.refresh()
   open_for_editing(player, id, true)
 end

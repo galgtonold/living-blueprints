@@ -32,12 +32,11 @@ def main() -> int:
         game.call("clear_area", 430, 0, 480, 25)
         t.check("designs are created with a name, not an id", game.call("links", parent)["name"] == "Belt line")
 
-        # The selection tool: a plain select with nothing tracked there shows no panel; alt-select shows the dialog.
+        # The selection tool: selecting nothing opens an empty designer, to start a design in.
         tool_state = game.call("tool", "select", 430, 0, 480, 25)
-        t.check("selecting an empty area opens no panel", tool_state["panel"] is False, tool_state)
-        # An empty area gets its reason in chat and no dialog; an area with buildings opens it.
-        tool_state = game.call("tool", "alt", 430, 0, 480, 25)
-        t.check("alt-selecting an empty area opens no editor", tool_state["editing"] is False, tool_state)
+        t.check("selecting an empty area opens an empty designer, not a panel", tool_state["panel"] is False and tool_state["editing"] is True, tool_state)
+        game.call("gui_click", "lb-discard")
+        game.call("gui_click", "lb-do-discard")
         game.call("place", "transport-belt", 435.5, 4.5, 0)
 
         # Lab auto-link: open the parent, place the child's blueprint inside it with the cursor.
