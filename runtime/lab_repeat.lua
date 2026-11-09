@@ -248,6 +248,12 @@ function lab.add_pending_link(player, child_id, x, y, rotation)
   open.child_values = open.child_values or {}
   open.child_values["p:" .. open.link_counter] = ""
   open.dirty = true
+  -- A design taken into the hand from a design parameter (its "Place it"): the one placed is the one that parameter picks.
+  local armed = open.arm_design
+  if armed and armed.definition == child_id then
+    open.links[#open.links].design_param = armed.param
+    open.arm_design = nil
+  end
   return true
 end
 

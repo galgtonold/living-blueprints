@@ -103,7 +103,19 @@ local function child_boxes(session)
     local left, top, right, bottom = map.box_for(definitions, { definition = link.definition, anchor = anchor,
       rotation = link.rotation or 0 })
     if left then
-      local box = { name = child.name, definition = link.definition, left = left - 0.3, top = top - 0.3, right = right + 0.3, bottom = bottom + 0.3,
+      -- A design a parameter picks says so: which parameter, after its name.
+      local driver = link.design_param
+      local edits = saved_id and session.link_edits and session.link_edits[saved_id]
+      if edits then
+        driver = edits.design_param
+      end
+      local driver_name
+      for _, param in ipairs(driver and session.meta and session.meta.params or {}) do
+        if param.id == driver then
+          driver_name = param.name
+        end
+      end
+      local box = { name = driver_name and (child.name .. "  ← " .. driver_name) or child.name, definition = link.definition, left = left - 0.3, top = top - 0.3, right = right + 0.3, bottom = bottom + 0.3,
         link = saved_id, pending = pending_id, members = { { link = saved_id, pending = pending_id } } }
       local loop = link.loop
       -- (the rows of a grid of copies are one object too)

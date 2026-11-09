@@ -627,6 +627,82 @@ def run_repeat_features(game):
     game.call("gui_click", "lb-discard")
 
 
+def run_rules(game):
+    """A building parameter worked out from a choice: rules made in the editor, saved, and followed when the design is placed."""
+    game.call("create_definition", "prules")
+    game.call("edit_definition", "prules", {"op": "add", "element_id": "belt", "name": "transport-belt", "x": 0.5, "y": 0.5,
+                                            "direction": 0, "settings": {}})
+    game.call("params_define", "prules", {
+        "params": [
+            {"id": "t", "name": "tier", "type": "choice", "options": ["basic", "fast"], "default": "basic"},
+            {"id": "d", "name": "belt", "type": "entity", "default": "transport-belt", "entity_type": "transport-belt"},
+        ],
+        "bindings": {"belt": {"sets": [{"path": "name", "param": "d"}]}},
+    })
+    game.call("lab_open_player", "prules")
+    game.call("params_editor_open")
+    game.call("gui_act", "lb-params", "lb-pm-edit", "click", None, 2)
+    game.call("gui_act", "lb-params", "lb-pm-rule-add", "click")
+    belt = [p for p in game.call("lab_params_state")["params"] if p["id"] == "d"][0]
+    t.check("a rule is added to a parameter, with a condition on the other one",
+            len(belt.get("rules", [])) == 1 and belt["rules"][0]["when"][0]["param"] == "t", belt)
+    game.call("gui_act", "lb-params", "lb-pm-cond-value", "select", 2)
+    game.call("gui_act", "lb-params", "lb-pm-rule-value", "elem", "fast-transport-belt")
+    belt = [p for p in game.call("lab_params_state")["params"] if p["id"] == "d"][0]
+    t.check("the condition and the value the rule gives are set",
+            belt["rules"][0]["when"][0]["value"] == "fast" and belt["rules"][0]["value"] == "fast-transport-belt", belt)
+    saved = game.call("lab_commit_player")
+    t.check("saved with the rule", "error" not in saved, saved)
+    t.check("a placement follows the rule: the choice picks the building",
+            any(e.startswith("fast-transport-belt") for e in game.call("params_expand", "prules", {"t": "fast"}))
+            and any(e.startswith("transport-belt") for e in game.call("params_expand", "prules", {"t": "basic"})),
+            (game.call("params_expand", "prules", {"t": "fast"}), game.call("params_expand", "prules", {"t": "basic"})))
+    game.call("lab_open_player", "prules")
+    game.call("params_editor_open")
+    game.call("gui_act", "lb-params", "lb-pm-edit", "click", None, 2)
+    game.call("gui_act", "lb-params", "lb-pm-rule-del", "click")
+    belt = [p for p in game.call("lab_params_state")["params"] if p["id"] == "d"][0]
+    t.check("a rule is taken away again", not belt.get("rules"), belt)
+    game.call("gui_click", "lb-discard")
+    game.call("gui_click", "lb-do-discard")
+    # "Place it" of a design parameter takes the design into the hand; where it is put, it is the design the parameter picks.
+    game.call("ensure_character")
+    game.call("clear_area", 630, 0, 700, 25)
+    game.call("place", "assembling-machine-1", 635.5, 5.5, 0, "iron-gear-wheel")
+    game.call("capture", "rpchld", 630, 0, 640, 10)
+    game.call("clear_area", 630, 0, 700, 25)
+    game.call("create_definition", "rphold")
+    game.call("params_define", "rphold", {"params": [{"id": "x", "name": "which", "type": "design", "default": "rpchld"}]})
+    game.call("lab_open_player", "rphold")
+    origin = game.call("lab_origin", "rphold")
+    game.call("params_editor_open")
+    game.call("gui_act", "lb-params", "lb-pm-edit", "click", None, 1)
+    game.call("gui_act", "lb-params", "lb-pm-design-place", "click")
+    # (the hand holds the design; what builds from it makes the link the way a design placed by hand does)
+    placed = game.call("lab_place_child", "rphold", "rpchld", 20, 20)
+    game.wait_ticks(60)
+    waiting = game.call("lab_pending_now")["pending"]
+    committed = game.call("lab_commit_player")
+    links = game.call("links", "rphold")["links"]
+    t.check("a design placed from a design parameter is driven by it",
+            len(links) == 1 and links[0].get("design_param") == "x", (links, placed, waiting, committed))
+    # The designs a parameter picks are listed on it, can be let go of, and the design is chosen in a picker of the folders.
+    game.call("lab_open_player", "rphold")
+    game.call("params_editor_open")
+    game.call("gui_act", "lb-params", "lb-pm-edit", "click", None, 1)
+    t.check("a design parameter says how many designs inside it picks, with a button to let them go",
+            game.call("gui_count", "lb-params", "lb-pm-design-release")["count"] == 1)
+    game.call("gui_act", "lb-params", "lb-pm-pick-design", "click")
+    picker = game.call("gui_count", "lb-dpick", "lb-pm-dp-pick")
+    t.check("the design of a parameter is chosen in a picker that lists the designs", picker.get("count", 0) >= 1, picker)
+    game.run("local f = game.players[1].gui.screen['lb-dpick'] if f then f.destroy() end")
+    game.call("gui_act", "lb-params", "lb-pm-design-release", "click")
+    game.call("lab_commit_player")
+    links = game.call("links", "rphold")["links"]
+    t.check("letting them go leaves the design inside as it was placed",
+            len(links) == 1 and not links[0].get("design_param"), links)
+
+
 def run_power(game):
     """The poles of a design in the editing area have power when the design makes none."""
     game.call("ensure_character")
@@ -853,6 +929,7 @@ def main() -> int:
         run_mismatch(game)
         run_cut_paste(game)
         run_repeat_features(game)
+        run_rules(game)
         run_power(game)
         run_design_panel(game)
         run_types(game)
