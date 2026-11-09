@@ -1006,7 +1006,9 @@ script.on_event(defines.events.on_built_entity, function(event)
       -- Made real at once; what the pasted blueprint said about the part is applied to the building.
       built = lab.realise(event.player_index, event.entity)
       lab.apply_pasted(built, event.tick)
+      lab.grow_for_built(built)
     else
+      lab.grow_for_built(event.entity)
       lab.refill(event.player_index, event.entity)
     end
     -- (A power source is put in by "Wire up", not when a pole is built.)

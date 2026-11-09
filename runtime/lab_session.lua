@@ -165,8 +165,7 @@ end
 local function test_parts_in(lab_surface, origin)
   local list = {}
   local found = lab_surface.find_entities_filtered({
-    area = { left_top = { x = origin.x - MARGIN, y = origin.y - MARGIN },
-      right_bottom = { x = origin.x + size_at(origin) + MARGIN, y = origin.y + size_at(origin) + MARGIN } },
+    area = shared.area_at(origin),
     name = test_names(),
   })
   for _, entity in ipairs(found) do

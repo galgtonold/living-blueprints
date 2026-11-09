@@ -620,6 +620,34 @@ def main() -> int:
                 (game.call("lab_pending_now"), small, game.call("lab_area_size")))
         game.call("gui_click", "lb-discard")
         game.call("gui_click", "lb-do-discard")
+        # The area grows upward as well: a loop that goes north past the band around the area is laid in full, and a part built beyond the
+        # band is taken in and saved with the design.
+        game.call("lab_open_player", parent)
+        first = [l for l in game.call("links", parent)["links"] if l.get("loop")][0]
+        game.call("gui_click", "lb-loop-set", {"link": first["id"], "direction": "north"})
+        game.run("local function find(e) if e.name == 'lb-repeat-count' then return e end for _, c in pairs(e.children) do "
+                 "local f = find(c) if f then return f end end end "
+                 "local f = find(game.players[1].gui.screen['lb-repeat']) f.text = '24' local function gap(e) if e.name == 'lb-repeat-gap' then return e end "
+                 "for _, c in pairs(e.children) do local g = gap(c) if g then return g end end end gap(game.players[1].gui.screen['lb-repeat']).text = '3' "
+                 "local function rows(e) if e.name == 'lb-repeat-rows' then return e end for _, c in pairs(e.children) do local g = rows(c) if g then return g end end end "
+                 "local r = rows(game.players[1].gui.screen['lb-repeat']) if r then r.text = '1' end")
+        game.call("gui_click", "lb-repeat-apply", {"link": first["id"], "direction": "north"})
+        north = game.call("lab_pending_now")
+        t.check("a loop that goes north past the band around the area is laid in full",
+                north["pending"] == 24 and min(p["y"] for p in north["positions"]) < -40,
+                (north["pending"], sorted(p["y"] for p in north["positions"])[:3], game.call("links", parent)["links"][:1]))
+        game.call("gui_click", "lb-discard")
+        game.call("gui_click", "lb-do-discard")
+        game.call("lab_open_player", parent)
+        origin = game.call("lab_origin", parent)
+        game.call("lab_build_ghost", parent, "transport-belt", 100.5, -70.5)
+        game.call("lab_commit_player")
+        game.call("lab_open_player", parent)
+        found = game.run("rcon.print(#game.surfaces['linked-blueprints-lab'].find_entities_filtered{name='transport-belt', position={x=%s, y=%s}, radius=0.5})"
+                         % (origin["x"] + 100.5, origin["y"] - 70.5)).strip()
+        t.check("a belt built beyond the band above the area is taken into the design and saved", found == "1", found)
+        game.call("gui_click", "lb-discard")
+        game.call("gui_click", "lb-do-discard")
         game.call("lab_open_player", parent)
         t.check("a design with a loop of sub-designs opens without changes: their real buildings are not its own",
                 game.call("lab_changes")["changes"] is False, game.call("lab_changes"))

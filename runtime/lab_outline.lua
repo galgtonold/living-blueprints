@@ -30,9 +30,9 @@ local OUTLINE_PAD = 1
 -- The box that spans everything placed in the editing area, with a little space around it. It only
 -- ever covers the editing area itself, which is the ground that can be built on.
 local function content_box(lab_surface, origin)
-  local area_left, area_top = origin.x - MARGIN, origin.y - MARGIN
-  local size = size_at(origin)
-  local area_right, area_bottom = origin.x + size + MARGIN, origin.y + size + MARGIN
+  local whole = shared.area_at(origin)
+  local area_left, area_top = whole.left_top.x, whole.left_top.y
+  local area_right, area_bottom = whole.right_bottom.x, whole.right_bottom.y
   local left, top, right, bottom
   for _, entity in pairs(lab_surface.find_entities({ left_top = { x = area_left, y = area_top },
     right_bottom = { x = area_right, y = area_bottom } })) do
@@ -349,8 +349,8 @@ function lab.update_outlines()
       local lab_surface = surface()
       -- The box around what is built only changes when something is built or removed: the entities are counted (cheap) and the box is worked out
       -- again when their number changed, and rarely in any case (finding every entity of a large design takes tens of milliseconds).
-      local count = lab_surface.count_entities_filtered({ area = { { session.origin.x - MARGIN, session.origin.y - MARGIN },
-        { session.origin.x + size_at(session.origin) + MARGIN, session.origin.y + size_at(session.origin) + MARGIN } } })
+      local whole = shared.area_at(session.origin)
+      local count = lab_surface.count_entities_filtered({ area = { whole.left_top, whole.right_bottom } })
       stage("count")
       local box
       -- (a repeat that changed the places of the copies, with the same number of parts, is looked at again once they are built)

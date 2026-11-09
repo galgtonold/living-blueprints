@@ -69,9 +69,12 @@ local function signature(surface, area)
       local ok, priority = pcall(function() return entity.splitter_output_priority .. entity.splitter_input_priority end)
       local filter = entity.splitter_filter
       text = text .. (ok and priority or "") .. (filter and filter.name or "")
-    elseif type == "assembling-machine" or type == "furnace" then
+    elseif type == "assembling-machine" then
       local recipe = entity.get_recipe and entity.get_recipe()
       text = text .. (recipe and recipe.name or "")
+    elseif type == "furnace" then
+      -- (not the recipe: a furnace takes one from the first ore put in, which is no change of the design and was guessed for the figures already;
+      -- with it in the key, every furnace of a design set the whole working out going again as it smelted for the first time)
     elseif type == "infinity-pipe" then
       -- (the fluid of an infinity pipe, how full and how hot it is kept, or none: a drain)
       local ok, filter = pcall(function() return entity.get_infinity_pipe_filter() end)
@@ -281,7 +284,7 @@ local function show(player, open, surface, result)
     if area then
       open.flow_marks[1] = rendering.draw_text({
         text = { "lb.flow-too-large", too_large.belts, too_large.limit }, surface = surface,
-        target = { x = (area.left_top.x + area.right_bottom.x) / 2, y = area.left_top.y + shared.MARGIN - 1.2 }, color = DEAD_END, scale = 1.2,
+        target = { x = (area.left_top.x + area.right_bottom.x) / 2, y = area.left_top.y + shared.lead_at(open.origin).y - 1.2 }, color = DEAD_END, scale = 1.2,
         alignment = "center", forces = { shared.EDITOR_FORCE }, use_rich_text = true,
       })
       open.flow_mark_colors[1] = DEAD_END

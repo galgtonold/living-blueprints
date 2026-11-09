@@ -11,10 +11,7 @@ function lab.editing_area(player)
   if not open then
     return nil
   end
-  return game.surfaces[SURFACE_NAME], {
-    left_top = { x = open.origin.x - MARGIN, y = open.origin.y - MARGIN },
-    right_bottom = { x = open.origin.x + size_at(open.origin) + MARGIN, y = open.origin.y + size_at(open.origin) + MARGIN },
-  }
+  return game.surfaces[SURFACE_NAME], shared.area_at(open.origin)
 end
 
 -- Puts what insert plans name into their places in the target (the plans of a proxy, or of a blueprint's entity).
@@ -241,10 +238,7 @@ function lab.has_changes(player, ignore_meta)
   if open.meta and not snap_equal(open.meta.snap, definition.snap) then
     return true, "snap"
   end
-  local area = {
-    left_top = { x = open.origin.x - MARGIN, y = open.origin.y - MARGIN },
-    right_bottom = { x = open.origin.x + size_at(open.origin) + MARGIN, y = open.origin.y + size_at(open.origin) + MARGIN },
-  }
+  local area = shared.area_at(open.origin)
   local now, names_of = {}, {}
   for _, entry in ipairs(capture_parts(surface(), player.force, area)) do
     local tags = entry.tags or {}

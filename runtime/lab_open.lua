@@ -93,8 +93,11 @@ local function stage_size(player, ctx)
   -- The area is as large as the design needs, and never smaller than before. The whole outlined area gets ground,
   -- not only the design's part of it: the band around the design is built on too.
   local size = grow_area(lab_surface, origin, math.max(SLOT_SIZE, needed_size(definition_id)), true)
+  -- (and the room above and to the left that a part of it reaches into)
+  local _, lead_x, lead_y = needed_size(definition_id)
+  shared.grow_lead(lab_surface, origin, lead_x, lead_y, true)
   ctx.origin, ctx.size = origin, size
-  ctx.ground = shared.ground_plan({ x = origin.x - MARGIN, y = origin.y - MARGIN }, size + 2 * MARGIN)
+  ctx.ground = shared.ground_plan(shared.ground_for(origin))
   return true
 end
 

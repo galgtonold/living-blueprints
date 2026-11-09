@@ -75,10 +75,7 @@ local function stage_prepare(player, ctx)
   end
   -- A band around the slot, the same as the one that is cleared: parts placed just outside
   -- the slot are kept rather than lost.
-  ctx.area = {
-    left_top = { x = open.origin.x - MARGIN, y = open.origin.y - MARGIN },
-    right_bottom = { x = open.origin.x + size_at(open.origin) + MARGIN, y = open.origin.y + size_at(open.origin) + MARGIN },
-  }
+  ctx.area = shared.area_at(open.origin)
   -- Links added in this session take effect now, so their parts are recognised below.
   -- A link to a design deleted meanwhile is dropped rather than failing the save.
   for _, link in ipairs(live_links(open.links)) do
@@ -157,7 +154,7 @@ local function stage_match(player, ctx)
         end
       end
     end
-    if not inside_outline(local_state.position, size_at(open.origin)) then
+    if not inside_outline(local_state.position, size_at(open.origin), shared.lead_at(open.origin)) then
       -- Captured because it overlaps the area, but outside the outline: not part of the design,
       -- and not saved. The warning above already says so.
     elseif from_child then
@@ -173,7 +170,7 @@ local function stage_match(player, ctx)
   end)
   -- A linked child's parts must lie inside the outline too, or the design could not be opened again.
   for _, child_state in ipairs(child_states) do
-    if not inside_outline(child_state.position, size_at(open.origin)) then
+    if not inside_outline(child_state.position, size_at(open.origin), shared.lead_at(open.origin)) then
       return finish(ctx, nil, { "lb.reason-child-outside" })
     end
   end

@@ -181,14 +181,16 @@ function lab.set_loop(player, ref, direction, count, gap, rows, row_gap, row_dir
     local row_start = { x = start.x + row_vector.x * row_pitch * row, y = start.y + row_vector.y * row_pitch * row }
     for copy = 0, count - 1 do
       local position = { x = row_start.x + step_direction.x * pitch * copy, y = row_start.y + step_direction.y * pitch * copy }
-      -- The editing area grows to the right and down as far as the copies need; to the left and up it reaches as far
-      -- as the band around the area (see inside_outline).
+      -- The editing area grows as far as the copies need.
       local reach = math.max(position.x + max_x, position.y + max_y)
       if reach + 40 > size_at(open.origin) then
         grow_area(lab_surface, open.origin, reach + 40)
       end
-      if not inside_outline({ x = position.x + min_x, y = position.y + min_y }, size_at(open.origin))
-          or not inside_outline({ x = position.x + max_x, y = position.y + max_y }, size_at(open.origin)) then
+      -- (and to the left and up as far as the copies need, up to the limit of the area)
+      shared.grow_lead(lab_surface, open.origin, -(position.x + min_x) + 4, -(position.y + min_y) + 4)
+      local lead = shared.lead_at(open.origin)
+      if not inside_outline({ x = position.x + min_x, y = position.y + min_y }, size_at(open.origin), lead)
+          or not inside_outline({ x = position.x + max_x, y = position.y + max_y }, size_at(open.origin), lead) then
         break
       end
       if lab.add_pending_link(player, child_id, position.x, position.y, rotation) then

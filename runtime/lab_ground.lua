@@ -114,6 +114,45 @@ local function size_at(origin)
   return sizes and sizes[origin.x .. ":" .. origin.y] or SLOT_SIZE
 end
 
+-- How far the editing area reaches to the left of and above the design's square (the band around it, more when the design needs the room:
+-- a loop that goes north, parts built further out), as {x, y}. To the right and below it is the band only, the square itself grows.
+local MAX_LEAD = 800
+
+local function lead_at(origin)
+  local leads = state_root().leads
+  local lead = leads and leads[origin.x .. ":" .. origin.y]
+  return { x = lead and lead.x or MARGIN, y = lead and lead.y or MARGIN }
+end
+
+-- The whole editing area of a slot, the band around the square included.
+local function area_at(origin)
+  local lead, size = lead_at(origin), size_at(origin)
+  return { left_top = { x = origin.x - lead.x, y = origin.y - lead.y },
+    right_bottom = { x = origin.x + size + MARGIN, y = origin.y + size + MARGIN } }
+end
+
+-- Where the ground of a slot starts and how wide its square is (see ensure_ground).
+local function ground_for(origin)
+  local lead, size = lead_at(origin), size_at(origin)
+  return { x = origin.x - lead.x, y = origin.y - lead.y }, math.max(lead.x, lead.y) + size + MARGIN
+end
+
+-- Makes the area reach at least `want_x` to the left and `want_y` above the square (never less than it did). Returns the lead.
+local function grow_lead(lab_surface, origin, want_x, want_y, defer_ground)
+  local root = state_root()
+  local lead = lead_at(origin)
+  local x = math.min(MAX_LEAD, math.max(lead.x, math.ceil((want_x or 0) / 40) * 40))
+  local y = math.min(MAX_LEAD, math.max(lead.y, math.ceil((want_y or 0) / 40) * 40))
+  if x ~= lead.x or y ~= lead.y then
+    root.leads = root.leads or {}
+    root.leads[origin.x .. ":" .. origin.y] = { x = x, y = y }
+    if not defer_ground then
+      shared.ensure_ground(lab_surface, ground_for(origin))
+    end
+  end
+  return { x = x, y = y }
+end
+
 -- Makes the area of a slot at least `wanted` wide and tall (never smaller than it was). Returns the new size.
 local function grow_area(lab_surface, origin, wanted, defer_ground)
   local root = state_root()
@@ -123,33 +162,36 @@ local function grow_area(lab_surface, origin, wanted, defer_ground)
     root.sizes[origin.x .. ":" .. origin.y] = size
     -- The ground under the larger area (only the new part is laid; see ensure_ground).
     if not defer_ground then
-      shared.ensure_ground(lab_surface, { x = origin.x - MARGIN, y = origin.y - MARGIN }, size + 2 * MARGIN)
+      shared.ensure_ground(lab_surface, shared.ground_for(origin))
     end
   end
   return size
 end
 
 -- True when a point (local to the slot origin) lies inside the outline, with room for its footprint.
-local function inside_outline(position, size)
+local function inside_outline(position, size, lead)
   size = size or SLOT_SIZE
-  return position.x >= -MARGIN + FOOTPRINT and position.y >= -MARGIN + FOOTPRINT
+  local lead_x, lead_y = lead and lead.x or MARGIN, lead and lead.y or MARGIN
+  return position.x >= -lead_x + FOOTPRINT and position.y >= -lead_y + FOOTPRINT
     and position.x <= size + MARGIN - FOOTPRINT and position.y <= size + MARGIN - FOOTPRINT
 end
 
 -- How large an area a design needs: its farthest part, with room around it.
 local function needed_size(definition_id, definitions)
   local ok, elements = pcall(expand.local_elements, definitions or library.peek_all(), definition_id, nil, true)
-  local far = 0
+  local far, near_x, near_y = 0, 0, 0
   for _, element_state in pairs(ok and elements or {}) do
     far = math.max(far, element_state.position.x, element_state.position.y)
+    near_x, near_y = math.min(near_x, element_state.position.x), math.min(near_y, element_state.position.y)
   end
-  return far + 2 * FOOTPRINT + 40
+  return far + 2 * FOOTPRINT + 40, -near_x + 2 * FOOTPRINT, -near_y + 2 * FOOTPRINT
 end
 
 -- True when any part of a definition's expanded elements lies outside the outline. Such a design
 -- cannot be laid out in the editing area, so it is refused rather than placed partly off the ground.
 local function beyond_outline(definition_id, definitions)
-  return needed_size(definition_id, definitions) > MAX_SIZE
+  local size, lead_x, lead_y = needed_size(definition_id, definitions)
+  return size > MAX_SIZE or lead_x > MAX_LEAD or lead_y > MAX_LEAD
 end
 
 -- The place of a design's editing area. A slot of a design that no longer exists is given to the next one, so
@@ -184,11 +226,7 @@ end
 local function clear_area(lab_surface, origin)
   -- The whole editing area is cleared, so nothing is left behind. Slots are 256 tiles apart, so no
   -- other design's area is reached.
-  local reach = MARGIN
-  local area = {
-    left_top = { x = origin.x - reach, y = origin.y - reach },
-    right_bottom = { x = origin.x + size_at(origin) + reach, y = origin.y + size_at(origin) + reach },
-  }
+  local area = area_at(origin)
   for _, entity in pairs(lab_surface.find_entities(area)) do
     if entity.valid and entity.type ~= "character" then
       entity.destroy()
@@ -214,6 +252,11 @@ shared.ground_plan = ground_plan
 shared.ground_step = ground_step
 shared.inside_outline = inside_outline
 shared.size_at = size_at
+shared.lead_at = lead_at
+shared.area_at = area_at
+shared.ground_for = ground_for
+shared.grow_lead = grow_lead
+shared.MAX_LEAD = MAX_LEAD
 shared.grow_area = grow_area
 shared.needed_size = needed_size
 shared.MAX_SIZE = MAX_SIZE

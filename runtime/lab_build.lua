@@ -512,9 +512,7 @@ function lab.ensure_power(player)
   local lab_surface = surface()
   local size = shared.size_at(open.origin)
   -- (the poles and sources count over the margin around the design square too: parts stand there as well)
-  local margin = shared.MARGIN
-  local area = { left_top = { x = open.origin.x - margin, y = open.origin.y - margin },
-    right_bottom = { x = open.origin.x + size + margin, y = open.origin.y + size + margin } }
+  local area = shared.area_at(open.origin)
   local poles = lab_surface.find_entities_filtered({ area = area, type = "electric-pole", force = player.force })
   if #poles == 0 then
     return 0
@@ -556,6 +554,34 @@ function lab.ensure_power(player)
     end
   end
   return placed
+end
+
+-- Something was built in the editing area, but just beyond where it reaches (the player builds on the floor around it, which is ground too): the
+-- area grows to take it in, so it is part of the design and the outline goes round it. Only a little beyond: a part far away is not a part of it.
+local GROW_NEAR = 100
+
+function lab.grow_for_built(entity)
+  if not (entity and entity.valid) or entity.type == "character" then
+    return
+  end
+  local box = entity.selection_box or { left_top = entity.position, right_bottom = entity.position }
+  for _, open in pairs(state_root().open) do
+    local origin = open.origin
+    if origin then
+      local area = shared.area_at(origin)
+      local near = entity.position.x > area.left_top.x - GROW_NEAR and entity.position.x < area.right_bottom.x + GROW_NEAR
+        and entity.position.y > area.left_top.y - GROW_NEAR and entity.position.y < area.right_bottom.y + GROW_NEAR
+      if near then
+        local lab_surface = surface()
+        local reach = math.max(box.right_bottom.x - origin.x, box.right_bottom.y - origin.y)
+        if reach + 40 > shared.size_at(origin) then
+          shared.grow_area(lab_surface, origin, reach + 40)
+        end
+        shared.grow_lead(lab_surface, origin, origin.x - box.left_top.x + 4, origin.y - box.left_top.y + 4)
+        return
+      end
+    end
+  end
 end
 
 -- A pole was built in the editing area: whether it left poles without power is looked at soon (not at once: a row of
