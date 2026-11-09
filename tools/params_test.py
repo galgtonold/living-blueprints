@@ -703,6 +703,42 @@ def run_rules(game):
             len(links) == 1 and not links[0].get("design_param"), links)
 
 
+def run_switch(game):
+    """A design parameter that switches between two designs whose parts share a place: no conflict is shown while the old ones go."""
+    game.call("ensure_character")
+    game.run("game.players[1].teleport({x=544, y=6})")
+    game.call("clear_area", 530, 0, 600, 25)
+    game.call("place", "assembling-machine-1", 535.5, 5.5, 0, "iron-gear-wheel")
+    game.call("place", "transport-belt", 539.5, 5.5, 0)
+    game.call("capture", "dsa", 530, 0, 541, 10)
+    game.call("clear_area", 530, 0, 600, 25)
+    game.call("place", "assembling-machine-2", 535.5, 5.5, 0, "iron-gear-wheel")
+    game.call("place", "inserter", 539.5, 5.5, 0)
+    game.call("capture", "dsb", 530, 0, 541, 10)
+    game.call("clear_area", 530, 0, 600, 25)
+    game.call("place", "iron-chest", 535.5, 5.5, 0)
+    game.call("capture", "dsparent", 530, 0, 540, 10)
+    game.call("clear_area", 530, 0, 600, 25)
+    game.call("link", "dsparent", "dsa", 6, 0, 0)
+    link = game.call("links", "dsparent")["links"][0]["id"]
+    game.call("params_define", "dsparent", {"params": [{"id": "x", "name": "which", "type": "design", "default": "dsa", "options": ["dsa", "dsb"]}],
+                                            "links": {link: {"design_param": "x"}}})
+    game.run("local p = game.players[1] p.cursor_stack.clear() p.get_main_inventory().clear()")
+    game.call("give", "dsparent")
+    game.call("place_from_cursor", PLACE_AT[0], PLACE_AT[1], 0)
+    listed = wait_for(lambda: [i for i in game.call("instances") if i["definition"] == "dsparent"])
+    instance = listed[0]["id"]
+    wait_for(lambda: parts(game, "assembling-machine-1"))
+    for choice, name in (("dsb", "assembling-machine-2"), ("dsa", "assembling-machine-1"), ("dsb", "assembling-machine-2")):
+        game.call("params_set", instance, {"x": choice})
+        seen = []
+        for _ in range(6):
+            game.wait_ticks(5)
+            seen.append(len(game.call("instance", instance)["conflicts"]))
+        t.check("switching the design a parameter picks shows no conflict while the old parts go (" + choice + ")", not any(seen), seen)
+        t.check("and the chosen design's parts stand there (" + choice + ")", bool(wait_for(lambda: parts(game, name))), parts(game))
+
+
 def run_power(game):
     """The poles of a design in the editing area have power when the design makes none."""
     game.call("ensure_character")
@@ -930,6 +966,7 @@ def main() -> int:
         run_cut_paste(game)
         run_repeat_features(game)
         run_rules(game)
+        run_switch(game)
         run_power(game)
         run_design_panel(game)
         run_types(game)

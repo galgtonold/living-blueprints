@@ -419,7 +419,20 @@ function sync.instance(instance_id, definitions)
     new_base[element_id] = element_state
   end
 
+  -- (what is to go is ordered removed before what is to come is built: a part that takes the place of another, as when a parameter picks another
+  -- design, would otherwise be built while the old one still stands, which is no conflict, only a wait)
+  local ordered = {}
   for _, action in ipairs(plan.actions) do
+    if action.op ~= "add" then
+      ordered[#ordered + 1] = action
+    end
+  end
+  for _, action in ipairs(plan.actions) do
+    if action.op == "add" then
+      ordered[#ordered + 1] = action
+    end
+  end
+  for _, action in ipairs(ordered) do
     local element_id = action.element_id
     if action.op == "remove" then
       world.mark_for_removal(world_entities[element_id], force)
@@ -458,6 +471,9 @@ function sync.instance(instance_id, definitions)
       local built, reason = build(element_id, master[element_id])
       if built then
         new_base[element_id] = master[element_id]
+      elseif world.removal_pending(surface, force, master[element_id]) then
+        -- Something that stands there is ordered removed: it is built once that is gone, as a replacement is (not a conflict meanwhile).
+        instance.pending[element_id] = true
       else
         conflicted[element_id] = true
         plan.conflicts[#plan.conflicts + 1] = { element_id = element_id, reason = "could not build: " .. tostring(reason),
