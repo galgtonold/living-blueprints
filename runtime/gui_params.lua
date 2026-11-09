@@ -190,6 +190,11 @@ local function default_controls(row, player, param, compact)
     local dropdown = row.add({ type = "drop-down", name = "lb-pm-default-design", items = #names > 0 and names or { "" },
       selected_index = index_of(ids, param.default) or 1, tags = { param = param.id, ids = ids } })
     dropdown.style.width = compact and 170 or 240
+    -- The design inside that this parameter picks needs no other design put in first: it is placed here, the way the parameter says.
+    if param.default then
+      row.add({ type = "button", name = "lb-pm-design-place", caption = { "lb.pm-design-place" }, tooltip = { "lb.pm-design-place-tip" },
+        tags = { param = param.id } })
+    end
   end
 end
 
@@ -1146,6 +1151,21 @@ function gui.params_text(player, element)
     -- Typing "1" on the way to "12" would build in between: a number is taken when it is confirmed (see params_confirmed).
     return number ~= nil
   end
+  if name == "lb-pm-cond-number" then
+    -- (the number of a condition is taken as it is typed, not only on Enter: leaving the field by a click must keep it)
+    local tags = element.tags
+    local fields = lab.link_fields(player, { link = tags.link, pending = tags.pending })
+    local number = tonumber(element.text)
+    if fields and number ~= nil then
+      each_in_loop(player, fields, function(member)
+        local current = member.data.when and member.data.when[tags.index]
+        if current then
+          current.value = number
+        end
+      end)
+    end
+    return true
+  end
   local param, list = param_of(player, element)
   if not param then
     return false
@@ -1516,6 +1536,20 @@ function gui.params_click(player, element)
           table.remove(member.data.when, tags.index)
         end
       end)
+    end
+    gui.refresh_params_editor(player)
+  elseif name == "lb-pm-design-place" then
+    local param = param_of(player, element)
+    local open = param and lab.open_for(player) and storage.lb.lab.open[player.index]
+    if param and param.default and open and open.origin then
+      -- (where the player stands, on a whole tile; the design drawn there can be moved afterwards like any other)
+      local x, y = math.floor(player.position.x - open.origin.x + 0.5), math.floor(player.position.y - open.origin.y + 0.5)
+      if lab.add_pending_link(player, param.default, x, y, 0) then
+        local link = open.links[#open.links]
+        link.design_param = param.id
+        lab.draw_child_plan(player, link.definition, { x = open.origin.x + x, y = open.origin.y + y }, 0, "p:" .. link.id)
+        gui.build_banner(player)
+      end
     end
     gui.refresh_params_editor(player)
   elseif name == "lb-pm-count-new" then

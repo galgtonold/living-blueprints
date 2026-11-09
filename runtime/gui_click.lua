@@ -769,8 +769,25 @@ local function on_repeat_apply(player, element, tags, name)
   end
   local direction = way("lb-repeat-dir") or tags.direction
   local row_direction = way("lb-repeat-rows-dir")
+  -- (the number parameters chosen for the count and the rows: none (false), one of the design, or a new one made now)
+  local function chosen_param(dropdown_name, wanted_name, default)
+    local dropdown = find_named(frame, dropdown_name)[1]
+    local id = dropdown and dropdown.tags.ids[dropdown.selected_index]
+    if id == "new" then
+      local param = lab.add_param(player, "number", wanted_name)
+      if param then
+        param.default = default
+        return param.id
+      end
+      return false
+    end
+    return id
+  end
+  local count_param = chosen_param("lb-repeat-count-param", "count", count)
+  local rows_param = chosen_param("lb-repeat-rows-param", "rows", rows)
   destroy(player, REPEAT)
-  local made = lab.set_loop(player, { link = tags.link, pending = tags.pending }, direction, count, gap, rows, row_gap, row_direction)
+  local made = lab.set_loop(player, { link = tags.link, pending = tags.pending }, direction, count, gap, rows, row_gap, row_direction,
+    count_param, rows_param)
   if made < math.max(1, count) * rows then
     say(player, "msg-repeat-some", made, count * rows)
   else

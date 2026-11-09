@@ -260,6 +260,45 @@ function gui.build_repeat(player, ref, direction)
     secondary_line()
     focused = primary_line()
   end
+  -- How many, from the start: a fixed number, or a number parameter of this design (a new one can be made here), so that a repeat needs no
+  -- fixed number first that is changed to a parameter afterwards.
+  local fields = lab.link_fields(player, ref)
+  local function param_row(caption, name, current, wanted_new)
+    local ids, labels = { false }, { { "lb.repeat-param-fixed" } }
+    for _, param in ipairs(lab.params(player)) do
+      if param.type == "number" then
+        ids[#ids + 1] = param.id
+        labels[#labels + 1] = param.name
+      end
+    end
+    ids[#ids + 1] = "new"
+    labels[#labels + 1] = { "lb.repeat-param-new" }
+    local row = inner.add({ type = "flow", direction = "horizontal" })
+    row.style.vertical_align = "center"
+    row.style.horizontal_spacing = 8
+    row.style.top_margin = 4
+    row.add({ type = "label", caption = caption })
+    local index = 1
+    for position, id in ipairs(ids) do
+      if id and id == current then
+        index = position
+      end
+    end
+    local dropdown = row.add({ type = "drop-down", name = name, items = labels, selected_index = index, tags = { ids = ids } })
+    dropdown.style.width = 180
+  end
+  local current_count, current_rows
+  if fields then
+    if fields.ref.pending then
+      current_count = fields.loop and fields.loop.count_param
+      current_rows = fields.loop and fields.loop.grid and fields.loop.grid.rows_param
+    else
+      current_count = fields.data.count_param
+      current_rows = fields.data.rows_param
+    end
+  end
+  param_row({ "lb.repeat-param-count" }, "lb-repeat-count-param", current_count)
+  param_row({ "lb.repeat-param-rows" }, "lb-repeat-rows-param", current_rows)
   focused.focus()
   focused.select_all()
   dialog_footer(frame, { name = "lb-repeat-cancel", caption = { "lb.cancel" } },

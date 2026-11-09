@@ -578,6 +578,55 @@ def run_cut_paste(game):
             game.call("links", "ptparent"))
 
 
+def run_repeat_features(game):
+    """A loop copied whole is a loop again; a repeat can take its count from a parameter at once; a condition's number is kept as typed."""
+    game.call("ensure_character")
+    game.call("clear_area", 530, 0, 600, 25)
+    game.call("place", "assembling-machine-1", 535.5, 5.5, 0, "iron-gear-wheel")
+    game.call("capture", "rpchild", 530, 0, 540, 10)
+    game.call("clear_area", 530, 0, 600, 25)
+    game.call("create_definition", "rpparent")
+    game.call("lab_open_player", "rpparent")
+    game.call("lab_place_child", "rpparent", "rpchild", 20, 20)
+    t.check("the child is placed", bool(wait_for(lambda: game.call("lab_pending_now")["pending"] >= 1)))
+    first = game.call("pending_link_ids")[0]
+
+    def set_text(element, text):
+        game.run("local function find(e) if e.name == '%s' then return e end for _, c in pairs(e.children) do local f = find(c) if f then return f end end end "
+                 "find(game.players[1].gui.screen['lb-repeat']).text = '%s'" % (element, text))
+
+    # The repeat dialog offers a parameter for the count: a new one is made and the loop follows it, with no fixed number to change first.
+    game.call("gui_click", "lb-loop-set", {"pending": first, "direction": "east"})
+    set_text("lb-repeat-count", "3")
+    game.run("local function find(e) if e.name == 'lb-repeat-count-param' then return e end for _, c in pairs(e.children) do local f = find(c) if f then return f end end end "
+             "local d = find(game.players[1].gui.screen['lb-repeat']) d.selected_index = #d.items")
+    game.call("gui_click", "lb-repeat-apply", {"pending": first, "direction": "east"})
+    game.wait_ticks(30)
+    t.check("a repeat made with a new number parameter lays the copies", game.call("lab_pending_now")["pending"] == 3, game.call("lab_pending_now"))
+    saved = game.call("lab_commit_player")
+    links = game.call("links", "rpparent")["links"]
+    looped = [l for l in links if l.get("loop")]
+    t.check("and the loop's count is that parameter from the start",
+            len(looped) == 3 and all(l["loop"].get("count_param") for l in looped), (looped, saved))
+    # Copied whole, the loop is a loop again (one new loop of the same number), not three single designs.
+    game.call("lab_open_player", "rpparent")
+    origin = game.call("lab_origin", "rpparent")
+    machines = [e for e in game.call("lab_entities", "rpparent") if e["name"] == "assembling-machine-1" and not e["ghost"]]
+    xs, ys = [m["x"] for m in machines], [m["y"] for m in machines]
+    game.call("lab_cut_paste", "rpparent", min(xs) - 3, min(ys) - 3, max(xs) + 3, max(ys) + 3, 0, 0, False)
+    game.call("place_from_cursor", origin["x"] + min(xs), origin["y"] + max(ys) + 14, 0)
+    game.wait_ticks(90)
+    game.call("lab_commit_player")
+    links = game.call("links", "rpparent")["links"]
+    ids = {}
+    for l in links:
+        if l.get("loop"):
+            ids.setdefault(l["loop"]["id"], []).append(l)
+    t.check("a loop copied whole is a loop again, next to the first",
+            len(links) == 6 and len(ids) == 2 and all(len(v) == 3 for v in ids.values()), (len(links), {k: len(v) for k, v in ids.items()}))
+    game.call("gui_click", "lb-discard")
+
+
 def run_power(game):
     """The poles of a design in the editing area have power when the design makes none."""
     game.call("ensure_character")
@@ -803,6 +852,7 @@ def main() -> int:
         run_links(game)
         run_mismatch(game)
         run_cut_paste(game)
+        run_repeat_features(game)
         run_power(game)
         run_design_panel(game)
         run_types(game)

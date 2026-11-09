@@ -328,13 +328,37 @@ function lab.tag_copied_children(player, stack, mapping)
       totals[other.key] = (totals[other.key] or 0) + 1
     end
   end
+  -- A design inside that is one of a loop (or grid) of copies: the copy is the loop again when every copy of it was taken whole.
+  local loop_of, loops = {}, {}
+  for key in pairs(taken) do
+    local kind, id = string.match(key, "^(%a):(.+)$")
+    local fields = lab.link_fields(player, kind == "p" and { pending = tonumber(id) } or { link = id })
+    local loop = fields and fields.loop
+    if loop then
+      local group = loop.grid and ("g" .. loop.grid.id) or loop.id
+      loop_of[key] = { id = loop.id, group = group }
+      if not loops[group] then
+        local members = loop.grid and lab.grid_members_of(player, loop.grid.id) or lab.loop_members_of(player, loop.id)
+        loops[group] = { total = #members, whole = 0 }
+      end
+      if taken[key] == (totals[key] or 0) then
+        loops[group].whole = loops[group].whole + 1
+      end
+    end
+  end
   local tagged = 0
   for index, entity in pairs(mapping) do
     local entry = entity.valid and entity.unit_number and open.child_units and open.child_units[entity.unit_number]
     if entry then
       local total = totals[entry.key] or 0
-      stack.set_blueprint_entity_tags(index, { lb_link = entry.key, lb_unit = entity.unit_number, lb_full = taken[entry.key] == total,
-        lb_x = entity.position.x - open.origin.x, lb_y = entity.position.y - open.origin.y })
+      local tags = { lb_link = entry.key, lb_unit = entity.unit_number, lb_full = taken[entry.key] == total,
+        lb_x = entity.position.x - open.origin.x, lb_y = entity.position.y - open.origin.y }
+      local looped = loop_of[entry.key]
+      if looped then
+        tags.lb_loop = looped.id
+        tags.lb_loop_full = loops[looped.group].whole == loops[looped.group].total
+      end
+      stack.set_blueprint_entity_tags(index, tags)
       tagged = tagged + 1
     end
   end
@@ -386,6 +410,26 @@ function lab.adopt_pasted_child(player, entity, tags, tick)
       local added = open.links[#open.links]
       added.params, added.when, added.design_param = lab.copy_value(fields.data.params), lab.copy_value(fields.data.when),
         fields.data.design_param
+      -- (a loop copied whole is a loop again: its copies are one new loop, laid as the first was, with the same count and step)
+      if tags.lb_loop and tags.lb_loop_full and fields.loop then
+        open.paste_loops = open.paste_loops or {}
+        local function fresh(key, prefix)
+          local made = open.paste_loops[key]
+          if not made or tick - made.tick > 2 then
+            storage.lb.loop_counter = (storage.lb.loop_counter or 0) + 1
+            made = { id = prefix .. storage.lb.loop_counter }
+            open.paste_loops[key] = made
+          end
+          made.tick = tick
+          return made.id
+        end
+        local loop = lab.copy_value(fields.loop)
+        loop.id = fresh("l" .. fields.loop.id, "loop")
+        if loop.grid then
+          loop.grid.id = fresh("g" .. fields.loop.grid.id, "grid")
+        end
+        added.loop = loop
+      end
       record = { tick = tick, key = "p:" .. added.id, kind = "copied" }
     else
       if kind == "p" then

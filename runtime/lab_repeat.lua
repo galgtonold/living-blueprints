@@ -88,7 +88,7 @@ end
 -- Makes a child design a loop: `count` copies of it in a row, each one further along `direction`, with `gap`
 -- tiles between them. The link the reference names is the first copy; the loop it was already part of is laid
 -- again. The editing area grows with the row. Returns the number of copies, or 0 when nothing could be done.
-function lab.set_loop(player, ref, direction, count, gap, rows, row_gap, row_direction)
+function lab.set_loop(player, ref, direction, count, gap, rows, row_gap, row_direction, count_param, rows_param)
   local open = state_root().open[player.index]
   local step_direction = DIRECTIONS[direction]
   local base = open and step_direction and find_link(open, ref)
@@ -132,6 +132,10 @@ function lab.set_loop(player, ref, direction, count, gap, rows, row_gap, row_dir
       count_param = carried.ref.pending and carried.loop and carried.loop.count_param or carried.data.count_param }
   end
   local loop_count_param = carry and carry.count_param
+  -- (what the dialog chose: a number parameter for the count, or false for a fixed number; nil leaves what the loop had)
+  if count_param ~= nil then
+    loop_count_param = count_param or nil
+  end
   -- The existing copies go; the row is laid again from the first one's place.
   local members = old_members or { { ref = ref, link = base } }
   for _, member in ipairs(members) do
@@ -202,7 +206,7 @@ function lab.set_loop(player, ref, direction, count, gap, rows, row_gap, row_dir
           step = { x = step_direction.x * pitch, y = step_direction.y * pitch }, count_param = loop_count_param }
         if grid_id then
           link.loop.grid = { id = grid_id, rows = rows, row = row, gap = row_gap or 0, direction = row_direction,
-            step = { x = row_vector.x * row_pitch, y = row_vector.y * row_pitch } }
+            step = { x = row_vector.x * row_pitch, y = row_vector.y * row_pitch }, rows_param = rows_param or nil }
         end
         lab.draw_child_plan(player, child_id, { x = open.origin.x + position.x, y = open.origin.y + position.y }, rotation,
           "p:" .. link.id)

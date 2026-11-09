@@ -26,10 +26,19 @@ data:extend({
       cursor_box_type = "copy",
     },
   },
+  -- (a key for it too: Alt+B takes the tool into the cursor, as the shortcut bar does)
+  {
+    type = "custom-input",
+    name = "lb-selection-hotkey",
+    key_sequence = "ALT + B",
+    action = "spawn-item",
+    item_to_spawn = "lb-selection-tool",
+  },
   {
     type = "shortcut",
     name = "lb-selection-tool",
     action = "spawn-item",
+    associated_control_input = "lb-selection-hotkey",
     item_to_spawn = "lb-selection-tool",
     icon = "__base__/graphics/icons/blueprint.png",
     icon_size = 64,
