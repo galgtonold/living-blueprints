@@ -248,6 +248,27 @@ return function(check, assert_equal, state, build_definitions)
     assert_equal(#fewer, 1)
   end)
 
+  check("rules work a parameter out from others: the first rule that holds, else the default, in any order", function()
+    local definition = { params = {
+      { id = "a", name = "belt", type = "entity", default = "transport-belt",
+        rules = { { when = { { param = "t", op = "==", value = "fast" } }, value = "fast-transport-belt" },
+          { when = { { param = "n", op = ">=", value = 4 } }, value = "express-transport-belt" } } },
+      { id = "t", name = "tier", type = "choice", options = { "basic", "fast" }, default = "basic" },
+      { id = "n", name = "lanes", type = "number", default = 2 },
+    } }
+    local values = params.values(definition, {})
+    assert_equal(values.a, "transport-belt", "no rule holds: the default")
+    assert_equal(params.values(definition, { t = "fast" }).a, "fast-transport-belt", "a rule on a parameter listed after it")
+    assert_equal(params.values(definition, { n = 6 }).a, "express-transport-belt", "another rule")
+    assert_equal(params.values(definition, { t = "fast", n = 6 }).a, "fast-transport-belt", "the first one that holds wins")
+    assert_equal(next(params.sanitize(definition, { a = "x" })), nil, "a derived parameter is not chosen")
+    -- one derived parameter reading another
+    definition.params[3] = { id = "n", name = "lanes", type = "number", default = 2,
+      rules = { { when = { { param = "t", op = "==", value = "fast" } }, value = 4 } } }
+    definition.params[1].rules = { definition.params[1].rules[2] }
+    assert_equal(params.values(definition, { t = "fast" }).a, "express-transport-belt", "rules chained")
+  end)
+
   check("a definition without parameters expands as before", function()
     local elements = expand.local_elements(build_definitions(), "line", { whatever = 1 })
     assert_equal(count_of(elements), 5)

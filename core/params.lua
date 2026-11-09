@@ -381,28 +381,65 @@ function params.coerce(param, value, definitions)
   return value
 end
 
+-- A parameter whose value is worked out (from a formula, or from rules) and not chosen.
+function params.derived(param)
+  return param ~= nil and ((param.formula ~= nil and param.formula ~= "") or (param.rules ~= nil and #param.rules > 0))
+end
+
 -- The values of a definition's parameters: the defaults, `overrides` (by parameter id) where they differ, and the
--- derived ones (those with a formula) worked out in order. Returns { [id] = value }, and the same by name for formulas.
+-- derived ones worked out after them. A derived parameter is worked out from the others; its rules (conditions on other parameters,
+-- the first rule that holds gives the value, else the default) or its formula. Derived parameters may use one another in any order.
+-- Returns { [id] = value }, and the same by name for formulas.
 function params.values(definition, overrides, definitions)
   local values, by_name = {}, {}
-  for _, param in ipairs(definition and definition.params or {}) do
-    local value
-    if param.formula and param.formula ~= "" then
-      local result = params.evaluate(param.formula, by_name)
-      if result ~= nil then
-        value = params.coerce(param, result, definitions)
-      else
-        value = params.coerce(param, param.default, definitions)
-      end
-    else
+  local list = definition and definition.params or {}
+  local derived = {}
+  for _, param in ipairs(list) do
+    if params.derived(param) then
+      derived[#derived + 1] = param
+      local value = params.coerce(param, param.default, definitions)
+      values[param.id] = value
+      by_name[param.name or param.id] = value
+    end
+  end
+  -- (the ones that are chosen first: the derived ones read them)
+  for _, param in ipairs(list) do
+    if not params.derived(param) then
       local chosen = overrides and overrides[param.id]
       if chosen == nil then
         chosen = param.default
       end
-      value = params.coerce(param, chosen, definitions)
+      local value = params.coerce(param, chosen, definitions)
+      values[param.id] = value
+      by_name[param.name or param.id] = value
     end
-    values[param.id] = value
-    by_name[param.name or param.id] = value
+  end
+  -- (one pass for each derived one at most settles a chain of them; a cycle stops there with what it had)
+  for _ = 1, #derived do
+    local changed = false
+    for _, param in ipairs(derived) do
+      local value
+      if param.rules and #param.rules > 0 then
+        value = params.coerce(param, param.default, definitions)
+        for _, rule in ipairs(param.rules) do
+          if params.all_hold(rule.when, values) then
+            value = params.coerce(param, rule.value, definitions)
+            break
+          end
+        end
+      else
+        local result = params.evaluate(param.formula, by_name)
+        value = params.coerce(param, result ~= nil and result or param.default, definitions)
+      end
+      if value ~= values[param.id] then
+        changed = true
+        values[param.id] = value
+        by_name[param.name or param.id] = value
+      end
+    end
+    if not changed then
+      break
+    end
   end
   return values, by_name
 end
@@ -413,7 +450,7 @@ function params.sanitize(definition, overrides, definitions)
   local kept = {}
   for _, param in ipairs(definition and definition.params or {}) do
     local chosen = overrides and overrides[param.id]
-    if chosen ~= nil and not (param.formula and param.formula ~= "") then
+    if chosen ~= nil and not params.derived(param) then
       local value = params.coerce(param, chosen, definitions)
       if value ~= params.coerce(param, param.default, definitions) then
         kept[param.id] = value

@@ -468,6 +468,21 @@ local function clean_param(param)
       clean.entity_type = param.entity_type
     end
   end
+  -- The rules a parameter is worked out by: conditions on other parameters and the value each gives.
+  if param.rules ~= nil then
+    if type(param.rules) ~= "table" then
+      return nil
+    end
+    local rules = {}
+    for _, rule in ipairs(param.rules) do
+      local when = type(rule) == "table" and clean_conditions(rule.when)
+      if not when or not (type(rule.value) == "string" or type(rule.value) == "number" or type(rule.value) == "boolean") then
+        return nil
+      end
+      rules[#rules + 1] = { when = when, value = rule.value }
+    end
+    clean.rules = #rules > 0 and rules or nil
+  end
   return clean
 end
 

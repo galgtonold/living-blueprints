@@ -222,6 +222,15 @@ function lab.update_param(player, id, key, value, keep_formulas)
         for _, link in ipairs(lab.link_fields_all(player)) do
           rename(link.data.when)
         end
+        for _, other in ipairs(lab.params(player)) do
+          for _, rule in ipairs(other.rules or {}) do
+            rename(rule.when)
+            -- (and what a rule of this parameter itself gives)
+            if other.id == id and renamed[rule.value] then
+              rule.value = renamed[rule.value]
+            end
+          end
+        end
         if renamed[param.default] then
           param.default = renamed[param.default]
         end
@@ -429,8 +438,23 @@ function lab.remove_param(player, id)
 end
 
 -- Takes every use of a parameter out of the designs inside this one (their conditions, loop counts, design choices and
--- the values they take from it).
+-- the values they take from it), and out of the rules of the other parameters (a rule that was based on it goes).
 function lab.clear_param_links(player, id)
+  for _, other in ipairs(lab.params(player)) do
+    if other.rules then
+      local kept = {}
+      for _, rule in ipairs(other.rules) do
+        local uses = false
+        for _, condition in ipairs(rule.when or {}) do
+          uses = uses or condition.param == id
+        end
+        if not uses then
+          kept[#kept + 1] = rule
+        end
+      end
+      other.rules = #kept > 0 and kept or nil
+    end
+  end
   for _, link in ipairs(lab.link_fields_all(player)) do
     local data = link.data
     for child_param, binding in pairs(data.params or {}) do

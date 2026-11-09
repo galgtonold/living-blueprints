@@ -332,7 +332,7 @@ local function mismatches_into(definitions, definition_id, overrides, active, re
     for child_param_id, value in pairs(entry.overrides) do
       local child_param = params.find(child, child_param_id)
       local binding = entry.link.params and entry.link.params[child_param_id]
-      if child_param and binding and binding.param and not (child_param.formula and child_param.formula ~= "") then
+      if child_param and binding and binding.param and not params.derived(child_param) then
         local taken = params.coerce(child_param, value, definitions)
         if taken ~= value then
           result[#result + 1] = { design = definition_id, child = entry.child_id, child_param = child_param.name,
