@@ -23,9 +23,10 @@ local function surface(player_index, view, source)
   local created = game.create_surface(name, settings)
   pcall(function()
     created.show_clouds = false
+    -- Always bright day, whatever the time of the world is: things are hard to see in the dark.
     created.always_day = true
-    -- (the time of the day of the world the picture shows)
-    created.daytime = source.daytime
+    created.freeze_daytime = true
+    created.daytime = 0
   end)
   storage.lb.preview_surfaces = storage.lb.preview_surfaces or {}
   storage.lb.preview_surfaces[player_index] = storage.lb.preview_surfaces[player_index] or {}
@@ -33,20 +34,15 @@ local function surface(player_index, view, source)
   return created
 end
 
--- Makes the ground of the area as the world generated it: the chunks are made again, so what an earlier picture built or took away is back.
+-- Makes sure the ground of the area is generated (as the world generated it, from the same seed and settings).
 local function regenerate(scratch, area)
   local first_x, first_y = math.floor(area.left / 32), math.floor(area.top / 32)
   local last_x, last_y = math.floor(area.right / 32), math.floor(area.bottom / 32)
   for chunk_x = first_x, last_x do
     for chunk_y = first_y, last_y do
-      if scratch.is_chunk_generated({ x = chunk_x, y = chunk_y }) then
-        scratch.delete_chunk({ x = chunk_x, y = chunk_y })
+      if not scratch.is_chunk_generated({ x = chunk_x, y = chunk_y }) then
+        scratch.request_to_generate_chunks({ x = chunk_x * 32 + 16, y = chunk_y * 32 + 16 }, 0)
       end
-    end
-  end
-  for chunk_x = first_x, last_x do
-    for chunk_y = first_y, last_y do
-      scratch.request_to_generate_chunks({ x = chunk_x * 32 + 16, y = chunk_y * 32 + 16 }, 0)
     end
   end
   scratch.force_generate_chunk_requests()
@@ -82,7 +78,7 @@ local function copy_objects(scratch, source, area)
     pcall(function()
       local made = scratch.create_entity({ name = found.name, position = found.position, direction = found.direction,
         graphics_variation = found.graphics_variation, cliff_orientation = found.type == "cliff" and found.cliff_orientation or nil,
-        raise_built = false })
+        raise_built = false, create_build_effect_smoke = false })
       if made then
         made.destructible = false
       end
@@ -114,7 +110,7 @@ function preview.draw(player, view, states, center, source, reach)
   for _, element_state in ipairs(states) do
     pcall(function()
       local params = { position = { x = element_state.position.x, y = element_state.position.y },
-        direction = element_state.direction or 0, force = player.force, raise_built = false }
+        direction = element_state.direction or 0, force = player.force, raise_built = false, create_build_effect_smoke = false }
       if element_state.ghost then
         params.name = "entity-ghost"
         params.inner_name = element_state.name

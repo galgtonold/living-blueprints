@@ -159,6 +159,14 @@ HANDLERS["lb-merge-part-next"] = function(player)
   gui.merge_part_step(player, 1)
 end
 
+HANDLERS["lb-merge-zoom-in"] = function(player)
+  gui.merge_part_zoom(player, 1)
+end
+
+HANDLERS["lb-merge-zoom-out"] = function(player)
+  gui.merge_part_zoom(player, -1)
+end
+
 HANDLERS["lb-merge-part-prev"] = function(player)
   gui.merge_part_step(player, -1)
 end

@@ -124,7 +124,16 @@ def main() -> int:
         t.check("its pictures show buildings", all(count > 0 for count in visual["views"][:2]), visual)
         visual = game.call("merge_part_click", 1, True)
         t.check("the switch moves the choice and the result picture follows", visual.get("window") is True, visual)
-        # Through the conflicts: a small button for each is drawn, and the window steps from one to the next.
+        # The pictures zoom in and back out with their buttons, all three together.
+        zoom_of = lambda: float(game.run("local f = game.players[1].gui.screen['lb-merge-part'] local function find(e, n) if e.name == n then return e end "
+                                         "for _, c in pairs(e.children) do local r = find(c, n) if r then return r end end end "
+                                         "rcon.print(find(f, 'lb-merge-view-1').zoom .. ' ' .. find(f, 'lb-merge-view-3').zoom)").split()[0])
+        zoom_before = zoom_of()
+        game.call("gui_click", "lb-merge-zoom-in")
+        t.check("the zoom button brings the pictures closer", zoom_of() > zoom_before, (zoom_before, zoom_of()))
+        game.call("gui_click", "lb-merge-zoom-out")
+        t.check("and the other button takes them back out", abs(zoom_of() - zoom_before) < 1e-6, (zoom_before, zoom_of()))
+        # Through the conflicts: a small button for each is drawn, and the window steps from one to the next.
         first = game.call("merge_part_state")
         t.check("each conflict has a small button on the map", first.get("buttons") == 2, first)
         game.call("gui_click", "lb-merge-part-next")
