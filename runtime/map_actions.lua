@@ -27,6 +27,35 @@ function map_actions.dialog_open(player)
   return false
 end
 
+-- Whether a click at a map position lands on a window of the mod that stays over the game (the editing panel at the left, the visual merge): such a
+-- window takes the click away from what is drawn behind it, which the game itself does not tell. The place on the screen is worked out from the view
+-- (the player's place and zoom); the windows are taken a little larger than they are, as it is only about what is behind them.
+local MERGE_BASE_WIDTH, MERGE_BASE_HEIGHT, MERGE_ROW = 3 * 230 + 90, 540, 70
+
+function map_actions.under_window(player, position)
+  local banner = player.gui.screen["lb-banner"]
+  local merge = player.gui.screen["lb-merge-part"]
+  if not ((banner and banner.visible) or (merge and merge.visible)) then
+    return false
+  end
+  local resolution, scale, zoom = player.display_resolution, player.display_scale or 1, player.zoom or 1
+  local centre = player.position
+  local sx = resolution.width / 2 + (position.x - centre.x) * 32 * zoom
+  local sy = resolution.height / 2 + (position.y - centre.y) * 32 * zoom
+  if banner and banner.visible and sx >= 0 and sx <= 400 * scale then
+    return true
+  end
+  if merge and merge.visible then
+    local at = merge.location
+    local session = storage.lb.merge_part and storage.lb.merge_part[player.index]
+    local rows = session and #session.group or 1
+    if at and sx >= at.x and sx <= at.x + MERGE_BASE_WIDTH * scale and sy >= at.y and sy <= at.y + (MERGE_BASE_HEIGHT + MERGE_ROW * rows) * scale then
+      return true
+    end
+  end
+  return false
+end
+
 -- The button a click at a position would press right now (nothing of the mod's dialogs open, nothing in the hand in the game view), or nil: the click is
 -- then the button's, and the building under it is not to be selected or opened by it.
 function map_actions.claims(player, position)
@@ -36,7 +65,7 @@ function map_actions.claims(player, position)
   if not map.in_map(player) and (player.cursor_stack and player.cursor_stack.valid_for_read or player.cursor_record or player.cursor_ghost) then
     return nil
   end
-  if map_actions.dialog_open(player) then
+  if map_actions.dialog_open(player) or map_actions.under_window(player, position) then
     return nil
   end
   return map.button_at(player, position)
@@ -50,6 +79,10 @@ function map_actions.click(player, position, press, dialog_before)
   -- In the game view a click with something in the hand is a build or a placement, never a button.
   if not map.in_map(player) and (player.cursor_stack and player.cursor_stack.valid_for_read
       or player.cursor_record or player.cursor_ghost) then
+    return false
+  end
+  -- (a window that stays over the game, like the editing panel, is clicked first: what it covers gets no click through it)
+  if map_actions.under_window(player, position) then
     return false
   end
   local button = map.button_at(player, position)
