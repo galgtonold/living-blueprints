@@ -18,6 +18,10 @@ function map_actions.dialog_open(player)
   if opened ~= nil and not (opened.object_name == "LuaGuiElement" and PERSISTENT[opened.name]) then
     return true
   end
+  -- (the player's own inventory and some other windows of the game have nothing as `opened`, but a kind of window)
+  if opened == nil and player.opened_gui_type ~= nil and player.opened_gui_type ~= defines.gui_type.none then
+    return true
+  end
   for _, child in pairs(player.gui.screen.children) do
     -- (A window that is only hidden, like the item picker kept for its next use, is no dialog.)
     if child.visible and child.name:sub(1, 3) == "lb-" and not PERSISTENT[child.name] then
