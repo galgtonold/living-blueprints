@@ -3,83 +3,86 @@
 local preview = {}
 
 local NAME = "lb-merge-view"
--- Each player has a column of their own. The ground and the buildings of a view reach REACH tiles around its middle,
--- which is more than any camera of the window shows. Each of the three views has a surface of its own, with the same
--- place on it: what is drawn from the position of things (the look of shrubs, the edges of the ground) is then the
--- same in all three pictures.
-local COLUMN, REACH = 160, 20
+-- The pictures are drawn at the very place of the world (not moved to a column of their own) on surfaces made from the world's own map settings and
+-- seed, so the ground, the shrubs and the rocks come out the same as in the world, and the same in the three pictures and every time they are drawn.
+-- Each picture of each player has a surface of its own.
 
-local function surface(view)
-  local name = NAME .. "-" .. view
+-- The surface of a picture, made like the source surface (its seed and settings, without enemies), or the one made before.
+local function surface(player_index, view, source)
+  local name = NAME .. "-" .. player_index .. "-" .. view .. "-" .. source.name
   local existing = game.surfaces[name]
   if existing then
     return existing
   end
-  -- Nothing grows or lies about here: the ground is copied from the world the conflict is in (see copy_ground).
-  local created = game.create_surface(name, {
-    default_enable_all_autoplace_controls = false,
-    autoplace_settings = {
-      entity = { treat_missing_as_default = false, settings = {} },
-      decorative = { treat_missing_as_default = false, settings = {} },
-    },
-    water = "none",
-    seed = 1,
-  })
+  local settings = source.map_gen_settings
+  pcall(function()
+    settings.peaceful_mode = true
+    settings.autoplace_controls = settings.autoplace_controls or {}
+    settings.autoplace_controls["enemy-base"] = { frequency = 0, size = 0, richness = 0 }
+  end)
+  local created = game.create_surface(name, settings)
   pcall(function()
     created.show_clouds = false
     created.always_day = true
+    -- (the time of the day of the world the picture shows)
+    created.daytime = source.daytime
   end)
+  storage.lb.preview_surfaces = storage.lb.preview_surfaces or {}
+  storage.lb.preview_surfaces[player_index] = storage.lb.preview_surfaces[player_index] or {}
+  storage.lb.preview_surfaces[player_index][name] = true
   return created
 end
 
-local function spot(player_index)
-  return { x = COLUMN * player_index + 0.5, y = 0.5 }
-end
-
-local function empty_spot(scratch, at)
-  for _, entity in pairs(scratch.find_entities_filtered({ area = { { at.x - REACH, at.y - REACH }, { at.x + REACH, at.y + REACH } } })) do
-    if entity.valid and entity.type ~= "character" then
-      entity.destroy()
+-- Makes the ground of the area as the world generated it: the chunks are made again, so what an earlier picture built or took away is back.
+local function regenerate(scratch, area)
+  local first_x, first_y = math.floor(area.left / 32), math.floor(area.top / 32)
+  local last_x, last_y = math.floor(area.right / 32), math.floor(area.bottom / 32)
+  for chunk_x = first_x, last_x do
+    for chunk_y = first_y, last_y do
+      if scratch.is_chunk_generated({ x = chunk_x, y = chunk_y }) then
+        scratch.delete_chunk({ x = chunk_x, y = chunk_y })
+      end
     end
   end
+  for chunk_x = first_x, last_x do
+    for chunk_y = first_y, last_y do
+      scratch.request_to_generate_chunks({ x = chunk_x * 32 + 16, y = chunk_y * 32 + 16 }, 0)
+    end
+  end
+  scratch.force_generate_chunk_requests()
 end
 
--- Lays the ground of the world around `center` on the scratch surface around `at`, tile for tile, so the picture
--- shows sand where there is sand, water where there is water. `shift` moves whole tiles, so they stay on the grid.
-local function copy_ground(scratch, source, center, shift)
+-- What the world's ground has that generation does not: tiles laid by hand (concrete, landfill), as they are.
+local function copy_tiles(scratch, source, area)
   local tiles = {}
-  local left, top = math.floor(center.x - REACH), math.floor(center.y - REACH)
-  for _, tile in pairs(source.find_tiles_filtered({ area = { { left, top }, { left + 2 * REACH, top + 2 * REACH } } })) do
-    tiles[#tiles + 1] = { name = tile.name, position = { x = tile.position.x + shift.x, y = tile.position.y + shift.y } }
+  for _, tile in pairs(source.find_tiles_filtered({ area = { { area.left, area.top }, { area.right, area.bottom } } })) do
+    if scratch.get_tile(tile.position.x, tile.position.y).name ~= tile.name then
+      tiles[#tiles + 1] = { name = tile.name, position = tile.position }
+    end
   end
   if #tiles > 0 then
     pcall(scratch.set_tiles, tiles, true)
   end
-  -- What grows on a chunk when it is made is not part of the picture; what the world has there is.
-  local area = { { left, top }, { left + 2 * REACH, top + 2 * REACH } }
-  pcall(function()
-    scratch.destroy_decoratives({ area = { { left + shift.x, top + shift.y }, { left + shift.x + 2 * REACH, top + shift.y + 2 * REACH } } })
-    local decoratives = {}
-    for _, found in pairs(source.find_decoratives_filtered({ area = area })) do
-      decoratives[#decoratives + 1] = { name = found.decorative.name, amount = found.amount,
-        position = { x = found.position.x + shift.x, y = found.position.y + shift.y } }
-    end
-    if #decoratives > 0 then
-      scratch.create_decoratives({ check_collision = false, decoratives = decoratives })
-    end
-  end)
 end
 
--- Trees, rocks, cliffs and ore of the world, which help to tell where one is. Laid after the buildings, so that where a
--- building stands there is no room for them.
-local function copy_objects(scratch, source, center, shift)
-  local left, top = math.floor(center.x - REACH), math.floor(center.y - REACH)
-  local area = { { left, top }, { left + 2 * REACH, top + 2 * REACH } }
-  for _, found in pairs(source.find_entities_filtered({ area = area, type = { "tree", "simple-entity", "cliff", "resource", "fish" } })) do
+-- Trees, rocks and cliffs of the world, the way the world has them (the ones generation made are taken away first: a tree cut down in the world is
+-- gone in the picture, and where a building stands there is no room for one). Laid after the buildings.
+local OBJECT_TYPES = { "tree", "simple-entity", "cliff", "fish" }
+
+local function clear_objects(scratch, area)
+  for _, found in pairs(scratch.find_entities_filtered({ area = { { area.left, area.top }, { area.right, area.bottom } }, type = OBJECT_TYPES })) do
+    if found.valid then
+      found.destroy()
+    end
+  end
+end
+
+local function copy_objects(scratch, source, area)
+  for _, found in pairs(source.find_entities_filtered({ area = { { area.left, area.top }, { area.right, area.bottom } }, type = OBJECT_TYPES })) do
     pcall(function()
-      local made = scratch.create_entity({ name = found.name, position = { x = found.position.x + shift.x, y = found.position.y + shift.y },
-        direction = found.direction, amount = found.type == "resource" and found.amount or nil,
-        cliff_orientation = found.type == "cliff" and found.cliff_orientation or nil, raise_built = false })
+      local made = scratch.create_entity({ name = found.name, position = found.position, direction = found.direction,
+        graphics_variation = found.graphics_variation, cliff_orientation = found.type == "cliff" and found.cliff_orientation or nil,
+        raise_built = false })
       if made then
         made.destructible = false
       end
@@ -90,8 +93,8 @@ end
 -- Sets up the states (absolute positions) around `center` in the player's view number `view`, on the ground the
 -- `source` surface has there. A state with `ghost` set is drawn as a ghost. Returns the surface and the place the camera
 -- looks at.
-function preview.draw(player, view, states, center, source)
-  local scratch = surface(view)
+function preview.draw(player, view, states, center, source, reach)
+  local scratch = surface(player.index, view, source)
   -- (the frames round the buildings in dispute from the last time are taken away)
   storage.lb.preview_marks = storage.lb.preview_marks or {}
   local mark_key = player.index .. ":" .. view
@@ -102,23 +105,15 @@ function preview.draw(player, view, states, center, source)
   end
   local marks = {}
   storage.lb.preview_marks[mark_key] = marks
-  local at = spot(player.index)
-  storage.lb.preview_ready = storage.lb.preview_ready or {}
-  local key = player.index .. ":" .. view
-  if not storage.lb.preview_ready[key] then
-    scratch.request_to_generate_chunks(at, 2)
-    scratch.force_generate_chunk_requests()
-    storage.lb.preview_ready[key] = true
-  end
-  empty_spot(scratch, at)
-  -- A whole number of tiles from the world's place to the picture's, so the grid lines up.
-  local shift = { x = math.floor(at.x) - math.floor(center.x), y = math.floor(at.y) - math.floor(center.y) }
-  if source then
-    copy_ground(scratch, source, center, shift)
-  end
+  reach = math.max(8, math.min(reach or 20, 90))
+  local area = { left = math.floor(center.x - reach), top = math.floor(center.y - reach),
+    right = math.ceil(center.x + reach), bottom = math.ceil(center.y + reach) }
+  regenerate(scratch, area)
+  clear_objects(scratch, area)
+  copy_tiles(scratch, source, area)
   for _, element_state in ipairs(states) do
     pcall(function()
-      local params = { position = { x = element_state.position.x + shift.x, y = element_state.position.y + shift.y },
+      local params = { position = { x = element_state.position.x, y = element_state.position.y },
         direction = element_state.direction or 0, force = player.force, raise_built = false }
       if element_state.ghost then
         params.name = "entity-ghost"
@@ -148,10 +143,8 @@ function preview.draw(player, view, states, center, source)
       end
     end)
   end
-  if source then
-    copy_objects(scratch, source, center, shift)
-  end
-  return scratch, { x = center.x + shift.x, y = center.y + shift.y }
+  copy_objects(scratch, source, area)
+  return scratch, { x = center.x, y = center.y }
 end
 
 -- Removes the buildings of a player's pictures.
@@ -162,9 +155,16 @@ function preview.clear(player)
         object.destroy()
       end
     end
-    local scratch = game.surfaces[NAME .. "-" .. view]
+  end
+  -- The buildings of the pictures go; the ground stays for the next time (it is made again when a picture is drawn).
+  for name in pairs(storage.lb.preview_surfaces and storage.lb.preview_surfaces[player.index] or {}) do
+    local scratch = game.surfaces[name]
     if scratch then
-      empty_spot(scratch, spot(player.index))
+      for _, entity in pairs(scratch.find_entities_filtered({ force = player.force })) do
+        if entity.valid then
+          entity.destroy()
+        end
+      end
     end
   end
 end

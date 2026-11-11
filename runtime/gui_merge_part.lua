@@ -164,6 +164,12 @@ local function draw_views(player, frame, session, only_view)
   left, top, right, bottom = left - MARGIN, top - MARGIN, right + MARGIN, bottom + MARGIN
   local center = { x = (left + right) / 2, y = (top + bottom) / 2 }
   local zoom = math.max(0.2, math.min(1, VIEW_WIDTH / (32 * (right - left)), VIEW_HEIGHT / (32 * (bottom - top))))
+  -- The pictures show everything the cameras can see, not only the room the parts in dispute need: what is drawn reaches as far as the cameras do.
+  local half_wide, half_high = VIEW_WIDTH / (64 * zoom) + 1, VIEW_HEIGHT / (64 * zoom) + 1
+  half_wide, half_high = math.max(half_wide, (right - left) / 2), math.max(half_high, (bottom - top) / 2)
+  left, right = center.x - half_wide, center.x + half_wide
+  top, bottom = center.y - half_high, center.y + half_high
+  local reach = math.ceil(math.max(half_wide, half_high)) + 2
   local present, intended = surroundings(player, instance, { { left, top }, { right, bottom } }, group_ids)
 
   -- The design: its parts around, and its version of each part in dispute.
@@ -216,7 +222,7 @@ local function draw_views(player, frame, session, only_view)
   for view, states in ipairs({ design, present, result }) do
     -- (a choice changes only the picture of the result: the other two stay as they are)
     if not only_view or view == only_view then
-      local scratch, at = preview.draw(player, view, states, center, game.surfaces[instance.surface_index])
+      local scratch, at = preview.draw(player, view, states, center, game.surfaces[instance.surface_index], reach)
       local camera = find_named(frame, "lb-merge-view-" .. view)[1]
       if camera then
         camera.position = at
