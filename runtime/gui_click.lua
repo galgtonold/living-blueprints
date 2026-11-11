@@ -1012,6 +1012,30 @@ HANDLERS["lb-snap-fit"] = function(player)
     fit_cell(player, snap)
   end)
 end
+-- "Set corner": the next click in the editing area sets the cell to reach to that tile, from the corner of the parts (see map_actions.click).
+HANDLERS["lb-snap-corner"] = function(player)
+  storage.lb.snap_corner = storage.lb.snap_corner or {}
+  storage.lb.snap_corner[player.index] = not storage.lb.snap_corner[player.index] or nil
+  if storage.lb.snap_corner[player.index] then
+    player.print({ "", { "lb.prefix" }, " ", { "lb.snap-corner-armed" } })
+  end
+  local open = storage.lb.lab.open[player.index]
+  if open then
+    open.snap_key = nil
+  end
+end
+HANDLERS["lb-snap-corner-set"] = function(player, element, tags)
+  local open = storage.lb.lab.open[player.index]
+  local box = open and lab.footprint(open)
+  storage.lb.snap_corner[player.index] = nil
+  if box then
+    snap_change(player, function(snap)
+      snap.x = math.max(1, math.floor(tags.x) - box.left + 1)
+      snap.y = math.max(1, math.floor(tags.y) - box.top + 1)
+    end)
+  end
+  open.snap_key = nil
+end
 HANDLERS["lb-snap-mode"] = function(player)
   snap_change(player, function(snap)
     snap.absolute = not snap.absolute

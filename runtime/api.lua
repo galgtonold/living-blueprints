@@ -501,9 +501,33 @@ function api.lab_snap_state(refresh)
 end
 
 -- Presses a button of the grid (the way a click on it in the editing area does).
-function api.lab_snap_press(action, axis, delta)
-  gui.click(game.players[1], { name = action, tags = { axis = axis, delta = delta }, valid = true })
+function api.lab_snap_press(action, axis, delta, x, y)
+  gui.click(game.players[1], { name = action, tags = { axis = axis, delta = delta, x = x, y = y }, valid = true })
   return json({ ok = true })
+end
+
+-- Sets the snapping of a stored design (what the editing panel saves) and builds the blueprint the mod keeps of it at a position of the surface the way
+-- the game does, to see where the parts really land. Returns the positions of what was built (and takes it away again).
+function api.snap_set(definition_id, snap)
+  library.set_meta(definition_id, { snap = snap or false })
+  return json({ ok = true, mirror = (function() local stack = library.stack(definition_id) local grid = stack and stack.blueprint_snap_to_grid
+    return grid and { x = grid.x, y = grid.y } end)() })
+end
+
+function api.snap_probe(definition_id, x, y, build_mode)
+  local player = game.players[1]
+  local stack = library.stack(definition_id)
+  local built = stack.build_blueprint({ surface = game.surfaces.nauvis, force = player.force, position = { x = x, y = y },
+    build_mode = build_mode == "normal" and defines.build_mode.normal or defines.build_mode.forced, raise_built = false })
+  local list = {}
+  for _, entity in pairs(built or {}) do
+    if entity.valid then
+      list[#list + 1] = { name = entity.ghost_name or entity.name, x = entity.position.x, y = entity.position.y }
+      entity.destroy()
+    end
+  end
+  table.sort(list, function(a, b) return a.name < b.name end)
+  return json(list)
 end
 
 function api.mirror_snap(definition_id)

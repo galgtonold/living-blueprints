@@ -46,6 +46,11 @@ function map_actions.click(player, position, press)
   end
   local button = map.button_at(player, position)
   if not button then
+    -- (a click while the grid's "Set corner" waits for one, in the editing area)
+    if storage.lb.snap_corner and storage.lb.snap_corner[player.index] and player.surface.name == "linked-blueprints-lab" then
+      press(player, { name = "lb-snap-corner-set", tags = { x = position.x, y = position.y }, valid = true })
+      return true
+    end
     return false
   end
   press(player, { name = button.action, tags = button.tags, valid = true })

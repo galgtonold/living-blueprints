@@ -298,18 +298,21 @@ local function snap_of(session)
   return nil
 end
 
-local function snap_key(box, snap)
+local RAIL_TYPES = { "straight-rail", "curved-rail-a", "curved-rail-b", "half-diagonal-rail", "legacy-straight-rail", "legacy-curved-rail",
+  "train-stop", "rail-signal", "rail-chain-signal", "elevated-straight-rail", "elevated-curved-rail-a", "elevated-curved-rail-b", "elevated-half-diagonal-rail", "rail-ramp", "rail-support" }
+
+local function snap_key(box, snap, rails)
   if not box then
     return ""
   end
-  local text = box.left .. ":" .. box.top .. ":" .. box.right .. ":" .. box.bottom
+  local text = box.left .. ":" .. box.top .. ":" .. box.right .. ":" .. box.bottom .. (rails and "r" or "")
   if snap then
     text = text .. "|" .. snap.x .. ":" .. snap.y .. ":" .. tostring(snap.absolute) .. ":" .. tostring(snap.rx) .. ":" .. tostring(snap.ry)
   end
   return text
 end
 
-local function draw_snap(lab_surface, box, snap)
+local function draw_snap(lab_surface, box, snap, origin, rails, armed)
   local objects, buttons = {}, {}
   local forces = { shared.EDITOR_FORCE }
   local function line(from, to, color, dashed)
@@ -341,24 +344,33 @@ local function draw_snap(lab_surface, box, snap)
     return objects, buttons
   end
   local w, h = snap.x, snap.y
-  -- (in absolute snapping the cells start where the offset says; in relative snapping at the corner of the design)
-  local rx, ry = (snap.rx or 0) % w, (snap.ry or 0) % h
-  local left = box.left - (snap.absolute and rx or 0)
-  local top = box.top - (snap.absolute and ry or 0)
-  -- Home cell, solid.
-  rectangle(left, top, left + w, top + h, GRID_COLOR, false, 1)
-  -- The cells around it, dashed (only their outer edge when they are small: a fine grid would only be noise).
+  -- The grid is anchored at the design's own origin (the corner of the editing area, which is where the game takes the blueprint's own zero):
+  -- in relative snapping the copies lie a cell apart from there; in absolute snapping the origin lies `rx`, `ry` into a cell of the world's grid, so
+  -- the lines are at -rx + k * w from it. (Measured with the game: see tools/params_test.py run_snap_oracle.)
+  local rx, ry = (snap.absolute and (snap.rx or 0) or 0) % w, (snap.absolute and (snap.ry or 0) or 0) % h
+  local ax, ay = origin.x - rx, origin.y - ry
+  -- The cells the parts reach, solid; one ring around them, dashed (only its outer edge when the cells are small: a fine grid is only noise).
+  local kmin, kmax = math.floor((box.left - ax) / w), math.ceil((box.right - ax) / w) - 1
+  local lmin, lmax = math.floor((box.top - ay) / h), math.ceil((box.bottom - ay) / h) - 1
+  kmax, lmax = math.min(kmax, kmin + 39), math.min(lmax, lmin + 39)
+  local left, top = ax + kmin * w, ay + lmin * h
+  local right, bottom = ax + (kmax + 1) * w, ay + (lmax + 1) * h
   local fine = w < 3 or h < 3
-  for k = -1, 2 do
-    if not fine or k == -1 or k == 2 then
-      line({ x = left + k * w, y = top - h }, { x = left + k * w, y = top + 2 * h }, GRID_FAINT, true)
+  for k = kmin - 1, kmax + 2 do
+    local edge = k == kmin - 1 or k == kmax + 2
+    if edge or not fine then
+      line({ x = ax + k * w, y = top - h }, { x = ax + k * w, y = bottom + h }, edge and GRID_FAINT or GRID_COLOR, edge)
     end
   end
-  for l = -1, 2 do
-    if not fine or l == -1 or l == 2 then
-      line({ x = left - w, y = top + l * h }, { x = left + 2 * w, y = top + l * h }, GRID_FAINT, true)
+  for l = lmin - 1, lmax + 2 do
+    local edge = l == lmin - 1 or l == lmax + 2
+    if edge or not fine then
+      line({ x = left - w, y = ay + l * h }, { x = right + w, y = ay + l * h }, edge and GRID_FAINT or GRID_COLOR, edge)
     end
   end
+  -- (the origin, where the grid is anchored)
+  line({ x = origin.x - 0.5, y = origin.y }, { x = origin.x + 0.5, y = origin.y }, GRID_COLOR)
+  line({ x = origin.x, y = origin.y - 0.5 }, { x = origin.x, y = origin.y + 0.5 }, GRID_COLOR)
   -- Where the next copies stand (east, south, south-east): their footprints, and what lies between or over the first one.
   for _, step in ipairs({ { 1, 0 }, { 0, 1 }, { 1, 1 } }) do
     rectangle(box.left + step[1] * w, box.top + step[2] * h, box.right + step[1] * w, box.bottom + step[2] * h, GRID_FAINT, false, 1)
@@ -374,7 +386,7 @@ local function draw_snap(lab_surface, box, snap)
     rectangle(box.left, box.bottom, box.right, box.top + h, { r = 0.3, g = 0.6, b = 1, a = 0.2 }, true)
   end
   -- The size of the grid is set at the edges of the home cell: width at its right, height at its left.
-  local middle_y, middle_x = top + h / 2, left + w / 2
+  local middle_y = top + h / 2
   local x = left + w + 0.3
   x = button(x, middle_y, "W-", "lb-snap-size", { axis = "x", delta = -1 }) + 0.15
   button(x, middle_y, "W+", "lb-snap-size", { axis = "x", delta = 1 })
@@ -383,9 +395,14 @@ local function draw_snap(lab_surface, box, snap)
   button(x2 - 2.25, middle_y, "H-", "lb-snap-size", { axis = "y", delta = -1 })
   -- The line under the box: its size, the grid, and the buttons for the grid.
   local caption = width .. "×" .. height .. " · cell " .. w .. "×" .. h .. (snap.absolute and " · abs" or " · rel")
+  -- Rails, signals and train stops sit on a grid of two tiles: odd sizes or offsets shift the copies by one.
+  if rails and (w % 2 == 1 or h % 2 == 1 or rx % 2 == 1 or ry % 2 == 1) then
+    caption = caption .. " · ⚠ rails need even sizes and offsets"
+  end
   text(box.left, label_y, caption)
   local bx = box.left + #caption * 0.19 + 0.6
   bx = button(bx, label_y, "Fit", "lb-snap-fit", {}) + 0.15
+  bx = button(bx, label_y, armed and "click the corner…" or "Set corner", "lb-snap-corner", {}) + 0.15
   bx = button(bx, label_y, snap.absolute and "relative" or "absolute", "lb-snap-mode", {}) + 0.15
   button(bx, label_y, "Snap off", "lb-snap-off", {})
   return objects, buttons
@@ -509,10 +526,13 @@ function lab.update_outlines()
       -- The grid of snapping and the line under the box follow the box and the snap settings.
       if session.box then
         local snap = snap_of(session)
-        local wanted = snap_key(session.box, snap)
+        local whole_area = shared.area_at(session.origin)
+        local rails = snap ~= nil and lab_surface.count_entities_filtered({ area = { whole_area.left_top, whole_area.right_bottom }, type = RAIL_TYPES }) > 0
+        local armed = storage.lb.snap_corner and storage.lb.snap_corner[index] or false
+        local wanted = snap_key(session.box, snap, rails) .. (armed and "a" or "")
         if wanted ~= session.snap_key then
           clear_snap(session)
-          local objects, buttons = draw_snap(lab_surface, session.box, snap)
+          local objects, buttons = draw_snap(lab_surface, session.box, snap, session.origin, rails, armed)
           session.snap_draw, session.snap_key = objects, wanted
           storage.lb.snap_buttons = storage.lb.snap_buttons or {}
           for _, other in ipairs(lab.participants(session.definition)) do

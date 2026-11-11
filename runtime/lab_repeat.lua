@@ -157,13 +157,13 @@ function lab.set_loop(player, ref, direction, count, gap, rows, row_gap, row_dir
   }
   local min_x, max_x = math.min(corners[1].x, corners[2].x), math.max(corners[1].x, corners[2].x)
   local min_y, max_y = math.min(corners[1].y, corners[2].y), math.max(corners[1].y, corners[2].y)
-  local pitch = math.ceil(step_direction.x ~= 0 and (max_x - min_x) or (max_y - min_y)) + math.max(0, gap or 0)
+  local pitch = math.max(1, math.ceil(step_direction.x ~= 0 and (max_x - min_x) or (max_y - min_y)) + (gap or 0))
   -- The rows follow one another a quarter turn on from the direction of the copies (east: rows go south).
   -- (the one chosen, when it is across the direction of the copies; else the quarter turn on)
   local across = (direction == "east" or direction == "west") and { south = true, north = true } or { east = true, west = true }
   row_direction = (row_direction and across[row_direction]) and row_direction or ROW_DIRECTION[direction]
   local row_vector = DIRECTIONS[row_direction]
-  local row_pitch = math.ceil(row_vector.x ~= 0 and (max_x - min_x) or (max_y - min_y)) + math.max(0, row_gap or 0)
+  local row_pitch = math.max(1, math.ceil(row_vector.x ~= 0 and (max_x - min_x) or (max_y - min_y)) + (row_gap or 0))
   local grid_id
   if rows > 1 then
     grid_id = old_grid

@@ -791,6 +791,12 @@ def run_snap(game):
     game.call("lab_snap_press", "lb-snap-size", "y", -5)
     state = game.call("lab_snap_state", True)
     t.check("the size buttons change the cell, never below one tile", state["snap"]["x"] == 7 and state["snap"]["y"] == 1, state)
+    # "Set corner": the next click sets the cell to reach to that tile, from the corner of the parts.
+    origin = game.call("lab_origin", "snp1")
+    game.call("lab_snap_press", "lb-snap-corner")
+    game.call("lab_snap_press", "lb-snap-corner-set", None, None, origin["x"] + 14.5, origin["y"] + 10.5)
+    state = game.call("lab_snap_state", True)
+    t.check("a click after Set corner makes the cell reach that tile", state["snap"]["x"] == 6 and state["snap"]["y"] == 2, state)
     game.call("lab_snap_press", "lb-snap-fit")
     game.call("lab_snap_press", "lb-snap-mode")
     state = game.call("lab_snap_state", True)
@@ -801,6 +807,52 @@ def run_snap(game):
     t.check("and the grid goes away when snapping is switched off", not state["snap"].get("x") and "lb-snap-on" in state["actions"], state)
     game.call("gui_click", "lb-discard")
     game.call("gui_click", "lb-do-discard")
+
+
+def run_snap_oracle(game):
+    """What the game really does with a snapped blueprint, measured: the grid is anchored at the design's own origin (its zero), and in absolute
+    snapping the origin lies `rx`, `ry` into a cell of the world's grid. The grid drawn in the editing area is made from this."""
+    game.call("ensure_character")
+    game.run("game.players[1].teleport({x=620, y=30})")
+    game.run("game.surfaces.nauvis.request_to_generate_chunks({x=580, y=20}, 5) game.surfaces.nauvis.force_generate_chunk_requests()")
+    game.call("clear_area", 530, 0, 545, 10)
+    game.call("place", "assembling-machine-1", 535.5, 5.5, 0, "iron-gear-wheel")
+    game.call("place", "transport-belt", 539.5, 5.5, 0)
+    game.call("capture", "snoracle", 530, 0, 545, 10)       # the design's origin is (530, 0): the machine is at 5.5, 5.5 in it
+    game.call("clear_area", 530, 0, 545, 10)
+
+    def origin_after(x, y):
+        game.run("local p = game.players[1] p.cursor_stack.clear() p.get_main_inventory().clear()")
+        game.call("give", "snoracle")
+        game.call("place_from_cursor", x, y, 0)
+        game.wait_ticks(5)
+        machines = [e for e in game.call("entities", 545, 0, 640, 60) if e["name"].startswith("assembling")]
+        game.call("clear_area", 545, 0, 640, 60)
+        return (machines[0]["x"] - 5.5, machines[0]["y"] - 5.5) if machines else None
+
+    for label, snap, off in (("absolute, offset 0", {"x": 6, "y": 3, "absolute": True, "rx": 0, "ry": 0}, (0, 0)),
+                             ("absolute, offset 2/1", {"x": 6, "y": 3, "absolute": True, "rx": 2, "ry": 1}, (2, 1))):
+        game.call("snap_set", "snoracle", snap)
+        game.wait_ticks(120)
+        spots = [origin_after(x, y) for x, y in ((570.2, 18.9), (574.6, 21.2), (579.9, 25.4), (583.3, 17.1))]
+        t.check(f"{label}: the design's origin lies on the grid (offset {off}), whatever the cursor",
+                all(o is not None and (o[0] - off[0]) % 6 == 0 and (o[1] - off[1]) % 3 == 0 for o in spots), spots)
+        t.check(f"{label}: the copies are whole cells apart", spots[0] is not None and spots[1] is not None
+                and (spots[1][0] - spots[0][0]) % 6 == 0 and (spots[1][1] - spots[0][1]) % 3 == 0, spots)
+    # A design with a grid is repeated one cell apart: the dialog starts with what the cell leaves beyond the design (here 8 - 6 and 5 - 3).
+    game.call("snap_set", "snoracle", {"x": 8, "y": 5, "absolute": False})
+    game.call("create_definition", "snpar")
+    game.call("lab_open_player", "snpar")
+    game.call("lab_place_child", "snpar", "snoracle", 20, 20)
+    waiting = wait_for(lambda: game.call("pending_link_ids"))
+    game.call("gui_click", "lb-loop-set", {"pending": waiting[0], "direction": "east"})
+    texts = game.run("local function find(e, n) if e.name == n then return e end for _, c in pairs(e.children) do local f = find(c, n) if f then return f end end end "
+                     "local f = game.players[1].gui.screen['lb-repeat'] rcon.print(find(f, 'lb-repeat-gap').text .. ',' .. find(f, 'lb-repeat-row-gap').text)").strip()
+    t.check("repeating a design with a grid starts one cell apart", texts == "2,2", texts)
+    game.call("gui_click", "lb-repeat-cancel")
+    game.call("gui_click", "lb-discard")
+    game.call("gui_click", "lb-do-discard")
+    game.call("snap_set", "snoracle", False)
 
 
 def run_power(game):
@@ -1033,6 +1085,7 @@ def main() -> int:
         run_switch(game)
         run_restructure(game)
         run_snap(game)
+        run_snap_oracle(game)
         run_power(game)
         run_design_panel(game)
         run_types(game)

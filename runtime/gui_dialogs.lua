@@ -218,7 +218,7 @@ function gui.build_repeat(player, ref, direction)
     }
     grid.add({ type = "switch", name = switch_name, switch_state = chosen == options[2] and "right" or "left",
       left_label_caption = labels[1], right_label_caption = labels[2], tags = { options = options } })
-    local gap = grid.add({ type = "textfield", name = gap_name, text = gap_text, numeric = true })
+    local gap = grid.add({ type = "textfield", name = gap_name, text = gap_text, numeric = true, allow_negative = true })
     gap.style.width = 70
     return count
   end
@@ -227,8 +227,18 @@ function gui.build_repeat(player, ref, direction)
   local function axis_of(way)
     return (way == "east" or way == "west") and "horizontal" or "vertical"
   end
-  local primary = { count = 2, dir = direction, gap = 0 }
-  local secondary = { count = 1, dir = horizontal and "south" or "east", gap = 0 }
+  -- A design with a grid is repeated one cell apart: the room between the copies is what the cell leaves beyond the design (below zero when the
+  -- cell is smaller than the design, as for designs that share a row of poles).
+  local function cell_gap(across_x)
+    local snap = child.snap
+    local l, t_, r, b = lab.extent(child_id)
+    if snap and snap.x and snap.y and snap.x > 0 and snap.y > 0 and l then
+      return (across_x and snap.x or snap.y) - math.ceil(across_x and (r - l) or (b - t_))
+    end
+    return 0
+  end
+  local primary = { count = 2, dir = direction, gap = cell_gap(horizontal) }
+  local secondary = { count = 1, dir = horizontal and "south" or "east", gap = cell_gap(not horizontal) }
   if loop then
     if axis_of(loop.direction) == axis_of(direction) then
       primary = { count = loop.count or 2, dir = direction, gap = loop.gap or 0 }

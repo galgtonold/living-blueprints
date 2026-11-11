@@ -298,6 +298,9 @@ local function refresh_mirror(definition_id, editing, overrides)
       icons[#icons + 1] = { index = index, signal = { type = icon.type, name = icon.name } }
     end
     stack.preview_icons = icons
+  end)
+  -- (apart from the icons: a design without any must still carry its grid)
+  pcall(function()
     local snap = stored.snap
     if snap and snap.x and snap.y and snap.x > 0 and snap.y > 0 then
       stack.blueprint_snap_to_grid = { x = snap.x, y = snap.y }
