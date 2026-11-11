@@ -713,7 +713,7 @@ function gui.refresh_open()
         if being_dragged(player) then
           storage.lb.refresh_deferred = true
         else
-          gui.build(player)
+          gui.refresh_main(player)
         end
       end
     end

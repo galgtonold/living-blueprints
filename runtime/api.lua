@@ -955,6 +955,34 @@ function api.instance_conflicts(instance_id)
   return json(list)
 end
 
+-- The refresh that follows a change, and the index of the main window before and after it (the same index: the window was not built again).
+function api.refresh_main_window()
+  local frame = game.players[1].gui.screen["lb-frame"]
+  local before = frame and frame.index
+  gui.refresh_open()
+  frame = game.players[1].gui.screen["lb-frame"]
+  return json({ before = before, after = frame and frame.index })
+end
+
+-- Where the open main window differs from one built anew (for finding what keeps a refresh from leaving it alone).
+function api.main_window_diff()
+  local player = game.players[1]
+  local open = player.gui.screen["lb-frame"]
+  local candidate = gui.build(player, true)
+  local one, two = gui.dump_window(open, {}), gui.dump_window(candidate, {})
+  candidate.destroy()
+  local out = {}
+  for index = 1, math.max(#one, #two) do
+    if helpers.table_to_json(one[index] or {}) ~= helpers.table_to_json(two[index] or {}) then
+      out[#out + 1] = { index = index, open = one[index], built = two[index] }
+      if #out >= 3 then
+        break
+      end
+    end
+  end
+  return json({ counts = { #one, #two }, differences = out })
+end
+
 -- The conflicts of a placement with the states each side has (design, world, base) and where they are (for looking at what a conflict is).
 function api.conflict_states(instance_id)
   local instance = instances.get(instance_id)

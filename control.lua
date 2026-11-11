@@ -1353,7 +1353,8 @@ script.on_nth_tick(60, function()
     if instance.pending and next(instance.pending) ~= nil then
       definitions = definitions or library.read_all()
       local plan = check_placement(instance.id, definitions, "replacement check")
-      if plan and #plan.actions > 0 then
+      -- (only when something was really done to the world: a placement that keeps waiting changes nothing, and the windows are not redrawn for it)
+      if plan and (plan.done or #plan.actions) > 0 then
         changed = true
       end
     end
@@ -1375,7 +1376,7 @@ script.on_nth_tick(300, function()
       definitions = definitions or library.read_all()
       local before = #instance.conflicts
       local plan = check_placement(instance.id, definitions, "conflict re-check")
-      if plan and (#plan.actions > 0 or #instance.conflicts ~= before) then
+      if plan and ((plan.done or #plan.actions) > 0 or #instance.conflicts ~= before) then
         changed = true
       end
     end

@@ -333,6 +333,8 @@ end
 
 -- Applies one instance. Returns the plan that was executed.
 function sync.instance(instance_id, definitions)
+  -- (how many things sync did to the world: what is built, ordered removed or changed; a placement that only waits does none)
+  local done = 0
   local instance = instances.get(instance_id)
   if not instance then
     return nil
@@ -424,6 +426,7 @@ function sync.instance(instance_id, definitions)
     -- The design went back to what stands there: the waiting removal is called off, not carried out.
     local marked = wanted and marked_at(surface, force, wanted)
     if marked and marked.valid and marked.direction == (wanted.direction or defines.direction.north) then
+      done = done + 1
       marked.cancel_deconstruction(force)
       instance.pending[element_id] = nil
       instance.base[element_id] = wanted
@@ -436,6 +439,7 @@ function sync.instance(instance_id, definitions)
       local built, reason = build(element_id, master[element_id])
       instance.pending[element_id] = nil
       if built then
+        done = done + 1
         instance.base[element_id] = master[element_id]
       else
         pending_failures[#pending_failures + 1] = {
@@ -525,6 +529,7 @@ function sync.instance(instance_id, definitions)
   for _, action in ipairs(ordered) do
     local element_id = action.element_id
     if action.op == "remove" then
+      done = done + 1
       world.mark_for_removal(world_entities[element_id], force)
       new_base[element_id] = nil
     elseif action.op == "replace" then
@@ -535,6 +540,7 @@ function sync.instance(instance_id, definitions)
         -- A plan, not a building: it is simply drawn again with the new settings.
         local built, reason = build(element_id, target)
         if built then
+          done = done + 1
           new_base[element_id] = target
         else
           conflicted[element_id] = true
@@ -549,16 +555,19 @@ function sync.instance(instance_id, definitions)
           assert(old.direction == target.direction)
         end)) then
         -- Only its settings or its direction changed: applied in place.
+        done = done + 1
         world.apply_settings(surface, force, instance.definition, element_id, target)
         new_base[element_id] = target
       else
         -- Ask for the old element to be deconstructed; the new one is built once it is gone.
+        done = done + 1
         world.mark_for_removal(old, force)
         instance.pending[element_id] = true
       end
     else
       local built, reason = build(element_id, master[element_id])
       if built then
+        done = done + 1
         new_base[element_id] = master[element_id]
       elseif world.removal_pending(surface, force, master[element_id]) then
         -- Something that stands there is ordered removed: it is built once that is gone, as a replacement is (not a conflict meanwhile).
@@ -628,6 +637,7 @@ function sync.instance(instance_id, definitions)
   instance.conflicts = plan.conflicts
   instance.local_changes = plan.local_changes
   instance.synced_version = library.peek(instance.definition).version
+  plan.done = done
   return plan
 end
 

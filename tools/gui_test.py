@@ -82,6 +82,14 @@ def main() -> int:
         state = game.call("gui_select_tab", 2)  # (the placements tab, which is filled when it is first shown)
         t.check("frame shows a resolve button per conflict", state["resolve_buttons"] == 2, state)
         game.call("gui_select_tab", 1)
+        # A refresh when nothing the window shows has changed leaves the very same window (nothing to lose under the player's hands); one that
+        # follows a change builds it again.
+        kept = game.call("refresh_main_window")
+        t.check("a refresh that changes nothing leaves the main window as it is", kept["before"] is not None and kept["before"] == kept["after"], kept)
+        game.call("create_definition", "refreshcheck")
+        changed = game.call("refresh_main_window")
+        t.check("and one after a change builds it again", changed["before"] is not None and changed["before"] != changed["after"], changed)
+        game.call("remove_design", "refreshcheck")
 
         state = game.call("gui_overlay", True)
         t.check("overlay checkbox turns the map boxes on", state["overlay"] is True, state)
