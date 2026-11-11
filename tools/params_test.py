@@ -739,6 +739,36 @@ def run_switch(game):
         t.check("and the chosen design's parts stand there (" + choice + ")", bool(wait_for(lambda: parts(game, name))), parts(game))
 
 
+def run_restructure(game):
+    """Making the parts of a placed design a design inside it (the same parts under other ids) changes nothing in the world: they are not rebuilt."""
+    game.call("ensure_character")
+    game.run("game.players[1].teleport({x=544, y=6})")
+    game.call("clear_area", 530, 0, 600, 25)
+    game.call("place", "assembling-machine-1", 535.5, 5.5, 0, "iron-gear-wheel")
+    game.call("place", "transport-belt", 539.5, 5.5, 0)
+    game.call("capture", "rsouter", 530, 0, 541, 10)
+    game.call("clear_area", 530, 0, 600, 25)
+    game.run("local p = game.players[1] p.cursor_stack.clear() p.get_main_inventory().clear()")
+    game.call("give", "rsouter")
+    game.call("place_from_cursor", PLACE_AT[0], PLACE_AT[1], 0)
+    listed = wait_for(lambda: [i for i in game.call("instances") if i["definition"] == "rsouter"])
+    instance = listed[0]["id"]
+    wait_for(lambda: parts(game, "assembling-machine-1") and parts(game, "transport-belt"))
+    units = lambda: game.run("local u = {} for _, e in pairs(game.surfaces.nauvis.find_entities_filtered{area={{530,0},{600,25}}}) do "
+                             "if e.type ~= 'character' then u[#u + 1] = e.unit_number or 0 end end table.sort(u) rcon.print(table.concat(u, ','))").strip()
+    before = units()
+    game.call("lab_open_player", "rsouter")
+    origin = game.call("lab_origin", "rsouter")
+    game.call("tool", "alt", origin["x"], origin["y"], origin["x"] + 11, origin["y"] + 10)
+    game.call("lab_commit_player")
+    game.wait_ticks(120)
+    t.check("the parts were made a design inside", len(game.call("links", "rsouter")["links"]) == 1, game.call("links", "rsouter"))
+    marked = game.run("rcon.print(#game.surfaces.nauvis.find_entities_filtered{area={{530,0},{600,25}}, to_be_deconstructed=true})").strip()
+    t.check("the same parts under a design inside are not ordered removed", marked == "0", marked)
+    t.check("and they are the very same buildings, none built again, with no conflict",
+            units() == before and game.call("instance", instance)["conflicts"] == [], (before, units()))
+
+
 def run_power(game):
     """The poles of a design in the editing area have power when the design makes none."""
     game.call("ensure_character")
@@ -967,6 +997,7 @@ def main() -> int:
         run_repeat_features(game)
         run_rules(game)
         run_switch(game)
+        run_restructure(game)
         run_power(game)
         run_design_panel(game)
         run_types(game)

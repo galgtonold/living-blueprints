@@ -140,6 +140,40 @@ local signatures_of = setmetatable({}, { __mode = "k" })
 -- What each placement's design made of it last time (see sync.instance).
 local master_cache = {}
 
+-- Parts the design now makes under other ids (a part became a part of a design inside it, a design was made of what stood there): when the very
+-- same part (name, place, direction, settings) stands in the base under an id the design no longer has, it is the same part and keeps what was
+-- known of it under the new id. Nothing is ordered removed and built again on the same spot.
+local function adopt_new_ids(instance, master)
+  local lost = {}
+  for element_id in pairs(instance.base) do
+    if not master[element_id] then
+      lost[#lost + 1] = element_id
+    end
+  end
+  if #lost == 0 then
+    return
+  end
+  local by_signature = {}
+  for _, element_id in ipairs(lost) do
+    local signature = canonical.of(instance.base[element_id])
+    by_signature[signature] = by_signature[signature] or {}
+    table.insert(by_signature[signature], element_id)
+  end
+  for element_id, wanted in pairs(master) do
+    if not instance.base[element_id] then
+      local list = by_signature[canonical.of(wanted)]
+      if list and #list > 0 then
+        local old = table.remove(list)
+        instance.base[element_id] = instance.base[old]
+        instance.base[old] = nil
+        if instance.pending and instance.pending[old] then
+          instance.pending[old] = nil
+        end
+      end
+    end
+  end
+end
+
 local function base_signatures(base)
   local signatures = {}
   for element_id, element_state in pairs(base) do
@@ -315,6 +349,7 @@ function sync.instance(instance_id, definitions)
   end
 
   stage("reading the world")
+  adopt_new_ids(instance, master)
   local locals, world_entities, extras = match_locals(instance.base, master, entries)
   stage("matching")
 
