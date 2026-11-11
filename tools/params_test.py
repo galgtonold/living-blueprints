@@ -787,6 +787,9 @@ def run_snap(game):
             state["snap"]["x"] == 6 and state["snap"]["y"] == 3, state)
     t.check("the grid is drawn, with the buttons that set it up",
             state["objects"] > 10 and all(a in state["actions"] for a in ("lb-snap-fit", "lb-snap-mode", "lb-snap-off", "lb-snap-size")), state)
+    hits = lambda: int(game.run("rcon.print(#game.surfaces['linked-blueprints-lab'].find_entities_filtered{name={'lb-hit-half', 'lb-hit-one'}})").strip())
+    t.check("every button of the grid has an invisible entity under it, so the building behind is not selected", hits() >= len(state["actions"]), (hits(), state["actions"]))
+    t.check("and the box around the parts is not stretched by them", game.call("lab_snap_state", True)["box"] == {"left": 9, "top": 9, "right": 15, "bottom": 12})
     game.call("lab_snap_press", "lb-snap-size", "x", 1)
     game.call("lab_snap_press", "lb-snap-size", "y", -5)
     state = game.call("lab_snap_state", True)
@@ -807,6 +810,7 @@ def run_snap(game):
     t.check("and the grid goes away when snapping is switched off", not state["snap"].get("x") and "lb-snap-on" in state["actions"], state)
     game.call("gui_click", "lb-discard")
     game.call("gui_click", "lb-do-discard")
+    t.check("leaving the editing takes the entities under the buttons away", hits() == 0, hits())
 
 
 def run_snap_oracle(game):

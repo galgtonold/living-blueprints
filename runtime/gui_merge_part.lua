@@ -44,17 +44,41 @@ function gui.conflict_at(player, position)
   return nil
 end
 
--- The conflicts that belong together with the clicked one: those whose parts touch it, and those that touch those.
+-- The conflicts that belong together with the clicked one: those whose parts overlap it (the design's part or the world's of one over those of the
+-- other), and those that overlap those. Parts that only stand next to each other are separate conflicts: a column of furnaces is not one.
 local function group_of(instance, first)
+  local function sides(item)
+    local states = item.states or {}
+    local list = {}
+    if states.design then
+      list[#list + 1] = box_of(states.design)
+    end
+    if states.mine then
+      list[#list + 1] = box_of(states.mine)
+    end
+    if #list == 0 and side_of(item) then
+      list[1] = box_of(side_of(item))
+    end
+    return list
+  end
+  local function overlap(a, b)
+    for _, one in ipairs(sides(a)) do
+      for _, other in ipairs(sides(b)) do
+        if boxes_touch(one, other, -0.05) then
+          return true
+        end
+      end
+    end
+    return false
+  end
   local group, taken = { first }, { [first.element_id] = true }
   local grew = true
   while grew do
     grew = false
     for _, item in ipairs(instance.conflicts) do
-      local element_state = item.element_id and not taken[item.element_id] and side_of(item)
-      if element_state then
+      if item.element_id and not taken[item.element_id] and side_of(item) then
         for _, member in ipairs(group) do
-          if boxes_touch(box_of(element_state), box_of(side_of(member)), 0.1) then
+          if overlap(item, member) then
             group[#group + 1] = item
             taken[item.element_id] = true
             grew = true
@@ -155,7 +179,18 @@ local function draw_views(player, frame, session, only_view)
   local group_ids, left, top, right, bottom = {}, math.huge, math.huge, -math.huge, -math.huge
   for _, item in ipairs(session.group) do
     group_ids[item.element_id] = true
-    for _, element_state in pairs({ item.states.design, item.states.mine, item.states.base }) do
+    -- (what the design wants and what the world has: the old state of the part is only history and does not stretch the view)
+    local shown = {}
+    if item.states.design then
+      shown[#shown + 1] = item.states.design
+    end
+    if item.states.mine then
+      shown[#shown + 1] = item.states.mine
+    end
+    if #shown == 0 and side_of(item) then
+      shown[1] = side_of(item)
+    end
+    for _, element_state in ipairs(shown) do
       local box = box_of(element_state)
       left, top = math.min(left, box.left), math.min(top, box.top)
       right, bottom = math.max(right, box.right), math.max(bottom, box.bottom)

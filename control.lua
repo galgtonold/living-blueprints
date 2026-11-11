@@ -240,6 +240,12 @@ end)
 script.on_event("lb-map-click", function(event)
   local player = game.get_player(event.player_index)
   if player and player.valid then
+    -- A click on a button is the button's: the building under it is let go of, so that the game does not open its window with the same click.
+    if map_actions.claims(player, event.cursor_position) then
+      player.selected = nil
+      storage.lb.claimed_click = storage.lb.claimed_click or {}
+      storage.lb.claimed_click[event.player_index] = event.tick
+    end
     map_actions.queue(player, event.cursor_position, event.tick)
   end
 end)
@@ -880,6 +886,9 @@ script.on_event(defines.events.on_gui_location_changed, function(event)
   if event.element and event.element.valid and event.element.name == "lb-frame" then
     storage.lb.placed = storage.lb.placed or {}
     storage.lb.placed[event.player_index] = event.element.location
+    -- (the window is being dragged: it is not built again under the hand, see gui.refresh_open)
+    storage.lb.dragged = storage.lb.dragged or {}
+    storage.lb.dragged[event.player_index] = event.tick
   end
 end)
 
@@ -928,6 +937,12 @@ end)
 -- far as the game is concerned. It is noted here, so that is not taken for Escape.
 script.on_event(defines.events.on_gui_opened, function(event)
   local player = game.get_player(event.player_index)
+  -- The window of a building that the very click on one of the mod's buttons opens: not wanted, closed before it is ever drawn.
+  local claimed = storage.lb.claimed_click and storage.lb.claimed_click[event.player_index]
+  if player and claimed == event.tick and event.entity then
+    player.opened = nil
+    return
+  end
   if player and event.entity and event.entity.valid and event.entity.name == "infinity-chest" then
     infinity.open(player, event.entity)
   end
@@ -1260,6 +1275,7 @@ end)
 
 -- (the figures at the belt ends follow a change within a fraction of a second)
 script.on_nth_tick(15, function()
+  gui.flush_deferred_refresh()
   for _, player in pairs(game.connected_players) do
     if lab.open_for(player) then
       lab.refresh_flow(player)

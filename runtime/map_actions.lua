@@ -27,8 +27,23 @@ function map_actions.dialog_open(player)
   return false
 end
 
+-- The button a click at a position would press right now (nothing of the mod's dialogs open, nothing in the hand in the game view), or nil: the click is
+-- then the button's, and the building under it is not to be selected or opened by it.
+function map_actions.claims(player, position)
+  if not position then
+    return nil
+  end
+  if not map.in_map(player) and (player.cursor_stack and player.cursor_stack.valid_for_read or player.cursor_record or player.cursor_ghost) then
+    return nil
+  end
+  if map_actions.dialog_open(player) then
+    return nil
+  end
+  return map.button_at(player, position)
+end
+
 -- Turns a click on the map or in the game view into the button's action. Returns true when a button was hit.
-function map_actions.click(player, position, press)
+function map_actions.click(player, position, press, dialog_before)
   if not position then
     return false
   end
@@ -37,23 +52,38 @@ function map_actions.click(player, position, press)
       or player.cursor_record or player.cursor_ghost) then
     return false
   end
-  -- The buttons come last: anything else under the cursor (an entity, one of the mod's dialogs) is clicked first.
-  if player.selected and player.selected.valid then
-    return false
-  end
-  if map_actions.dialog_open(player) then
-    return false
-  end
   local button = map.button_at(player, position)
-  if not button then
-    -- (a click while the grid's "Set corner" waits for one, in the editing area)
-    if storage.lb.snap_corner and storage.lb.snap_corner[player.index] and player.surface.name == "linked-blueprints-lab" then
-      press(player, { name = "lb-snap-corner-set", tags = { x = position.x, y = position.y }, valid = true })
-      return true
+  -- (a dialog of the mod over the game is clicked first; the window of a building that the very click on a button opened is none: it is closed)
+  if map_actions.dialog_open(player) then
+    if button and dialog_before == false and player.opened_gui_type == defines.gui_type.entity then
+      player.opened = nil
+      if map_actions.dialog_open(player) then
+        return false
+      end
+    else
+      return false
     end
+  end
+  -- A button is drawn over what is under it, so it is what the click is for, not the building beneath it (which the game opens at the same click: its
+  -- window is closed again below). Anywhere else, what is under the cursor is clicked first.
+  if not button and storage.lb.snap_corner and storage.lb.snap_corner[player.index] and player.surface.name == "linked-blueprints-lab" then
+    -- (a click while the grid's "Set corner" waits for one, in the editing area: on a building too)
+    press(player, { name = "lb-snap-corner-set", tags = { x = position.x, y = position.y }, valid = true })
+    return true
+  end
+  -- (with something in the hand a click on a building is for the building, button or not)
+  local holding = player.cursor_stack and player.cursor_stack.valid_for_read or player.cursor_record ~= nil or player.cursor_ghost ~= nil
+  if (not button or holding) and player.selected and player.selected.valid then
+    return false
+  end
+  if not button then
     return false
   end
   press(player, { name = button.action, tags = button.tags, valid = true })
+  -- (the building under the button opened its own window at the same click: not wanted)
+  if player.opened_gui_type == defines.gui_type.entity then
+    player.opened = nil
+  end
   return true
 end
 
@@ -70,10 +100,13 @@ function map_actions.queue(player, position, tick)
     return
   end
   -- What is under the cursor now is what the click is for; it is looked at with the click's own position later.
-  local blocked = player.selected ~= nil and player.selected.valid
+  -- (not blocked when it is on one of the mod's buttons: they are drawn over buildings)
+  local armed = storage.lb.snap_corner and storage.lb.snap_corner[player.index]
+  local holding = player.cursor_stack and player.cursor_stack.valid_for_read or player.cursor_record ~= nil or player.cursor_ghost ~= nil
+  local blocked = player.selected ~= nil and player.selected.valid and (map.button_at(player, position) == nil or holding) and not armed
   storage.lb.map_clicks = storage.lb.map_clicks or {}
   table.insert(storage.lb.map_clicks, { player_index = player.index, position = { x = position.x, y = position.y },
-    tick = tick, blocked = blocked })
+    tick = tick, blocked = blocked, dialog_before = map_actions.dialog_open(player) })
 end
 
 -- A click on a part that is ringed for a conflict opens the visual merge of it. The part's own window may open as well
@@ -119,7 +152,7 @@ function map_actions.flush(tick, press)
     local clicked = storage.lb.gui_click_tick and storage.lb.gui_click_tick[entry.player_index]
     if player and player.valid and not (clicked and clicked >= entry.tick) then
       if not map_actions.conflict_click(player, entry.position) and not entry.blocked then
-        map_actions.click(player, entry.position, press)
+        map_actions.click(player, entry.position, press, entry.dialog_before)
       end
     end
   end

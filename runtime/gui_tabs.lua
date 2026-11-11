@@ -694,6 +694,14 @@ end
 
 -- Rebuilds the main window for each player who has it open, so periodic changes (a finished
 -- sweep, a replacement that was placed) show there without the player reopening it.
+-- A window that is being dragged is not built again under the hand (the drag would stop and the window jump back): its refresh waits until it is let go.
+local DRAG_QUIET = 30
+
+local function being_dragged(player)
+  local at = storage.lb.dragged and storage.lb.dragged[player.index]
+  return at ~= nil and game.tick - at < DRAG_QUIET
+end
+
 function gui.refresh_open()
   for _, player in pairs(game.players) do
     -- A window on top (a confirmation, say) is not covered by a refresh of the main window.
@@ -702,10 +710,28 @@ function gui.refresh_open()
       if top == PANEL then
         gui.refresh_panel(player)
       elseif (top == nil or top == FRAME) and player.gui.screen[FRAME] then
-        gui.build(player)
+        if being_dragged(player) then
+          storage.lb.refresh_deferred = true
+        else
+          gui.build(player)
+        end
       end
     end
   end
+end
+
+-- The refresh that waited for a drag to end, now that it has.
+function gui.flush_deferred_refresh()
+  if not storage.lb.refresh_deferred then
+    return
+  end
+  for _, player in pairs(game.connected_players) do
+    if being_dragged(player) then
+      return
+    end
+  end
+  storage.lb.refresh_deferred = nil
+  gui.refresh_open()
 end
 
 -- An item or fluid as its icon and its name.

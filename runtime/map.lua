@@ -2,6 +2,7 @@
 -- Green boxes are up to date; orange boxes have conflicts or a removal waiting; each
 -- conflicting entity gets a ring. The overlay is switched per player, and each player
 -- only sees their own drawings. Every drawing is made for the game view and for the map.
+local hits = require("runtime.hits")
 local expand = require("core.expand")
 local library = require("runtime.library")
 local instances = require("runtime.instances")
@@ -255,6 +256,14 @@ function map.refresh()
       draw_placements(player, definitions)
     end
   end
+  -- Under each button an invisible entity, so the building behind it is not selected by the mouse over the button (only what changed is touched).
+  local flat = {}
+  for _, list in pairs(storage.lb.map_buttons or {}) do
+    for _, button in ipairs(list) do
+      flat[#flat + 1] = button
+    end
+  end
+  hits.sync("map", flat, "neutral")
 end
 
 return map

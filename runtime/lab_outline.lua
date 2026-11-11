@@ -1,5 +1,6 @@
 local shared = require("runtime.lab_shared")
 local perf = require("runtime.perf")
+local hits = require("runtime.hits")
 local library, map, lab, MARGIN, state_root = shared.library, shared.map, shared.lab, shared.MARGIN, shared.state_root
 local TEST_SET, surface = shared.TEST_SET, shared.surface
 local size_at = shared.size_at
@@ -36,7 +37,7 @@ local function content_box(lab_surface, origin)
     right_bottom = { x = area_right, y = area_bottom } })) do
     -- Ambient creatures and loose items are not part of the design, so they do not stretch the box.
     if entity.valid and entity.type ~= "character" and entity.type ~= "item-entity" and entity.type ~= "fish"
-        and not TEST_SET[entity.name] and not (entity.type == "entity-ghost" and TEST_SET[entity.ghost_name]) then
+        and not TEST_SET[entity.name] and entity.name:sub(1, 7) ~= "lb-hit-" and not (entity.type == "entity-ghost" and TEST_SET[entity.ghost_name]) then
       -- The entity's own footprint (its collision box, in map coordinates), so a belt does not get the room a three-tile machine needs.
       local ok, box = pcall(function()
         return entity.bounding_box
@@ -239,6 +240,7 @@ local function draw_children(lab_surface, player, boxes)
     list[#list + 1] = { surface_index = lab_surface.index, left = bx, top = box.top - 1 - size / 2, right = bx + size,
       bottom = box.top - 1 + size / 2, action = "lb-child-detach",
       tags = { link = box.link, pending = box.pending, members = box.looped and box.members or nil } }
+    shared.add_hit(lab_surface, objects, bx, box.top - 1 - size / 2, bx + size, box.top - 1 + size / 2)
     -- Beside it a pencil opens the design for editing, so it is at hand on the box and not only in the list at the left.
     local edit_x = bx + size + 0.2
     objects[#objects + 1] = rendering.draw_sprite({
@@ -251,6 +253,7 @@ local function draw_children(lab_surface, player, boxes)
     })
     list[#list + 1] = { surface_index = lab_surface.index, left = edit_x, top = box.top - 1 - size / 2, right = edit_x + size,
       bottom = box.top - 1 + size / 2, action = "lb-child-edit", tags = { definition = box.definition } }
+    shared.add_hit(lab_surface, objects, edit_x, box.top - 1 - size / 2, edit_x + size, box.top - 1 + size / 2)
     -- A small arrow on each side repeats the design that way: it asks for the count and the spacing.
     if box.link or box.pending then
       local middle_x, middle_y = (box.left + box.right) / 2, (box.top + box.bottom) / 2
@@ -276,11 +279,21 @@ local function draw_children(lab_surface, player, boxes)
         list[#list + 1] = { surface_index = lab_surface.index, left = arrow.x - radius, top = arrow.y - radius,
           right = arrow.x + radius, bottom = arrow.y + radius, action = "lb-loop-set",
           tags = { link = box.link, pending = box.pending, direction = direction } }
+        shared.add_hit(lab_surface, objects, arrow.x - radius, arrow.y - radius, arrow.x + radius, arrow.y + radius)
       end
     end
   end
   return objects
 end
+
+-- An invisible entity under a button, so that the building behind it is not selected (or opened) by the mouse that is over the button (see hits.lua).
+-- They are kept with the drawing of the button (`objects`: what is destroyed when it is drawn again).
+local function add_hit(lab_surface, objects, left, top, right, bottom)
+  for _, made in ipairs(hits.make(lab_surface, shared.EDITOR_FORCE, left, top, right, bottom)) do
+    objects[#objects + 1] = made
+  end
+end
+shared.add_hit = add_hit
 
 -- ---------------------------------------------------------------------------------------------------------------------
 -- The grid of snapping, drawn in the editing area: the cell the design is laid out in, its neighbours (dashed), where the next copies of the
@@ -334,6 +347,7 @@ local function draw_snap(lab_surface, box, snap, origin, rails, armed)
     rectangle(x, y - 0.4, x + width, y + 0.4, GRID_COLOR, false)
     text(x + width / 2, y, caption, "center")
     buttons[#buttons + 1] = { surface_index = lab_surface.index, left = x, top = y - 0.4, right = x + width, bottom = y + 0.4, action = action, tags = tags }
+    shared.add_hit(lab_surface, objects, x, y - 0.4, x + width, y + 0.4)
     return x + width
   end
   local width, height = box.right - box.left, box.bottom - box.top

@@ -436,3 +436,28 @@ data:extend({
     picture = { filename = "__core__/graphics/empty.png", size = 1 },
   },
 })
+
+-- What stands under each button drawn in the editing area: an entity nobody sees, which the game selects (highest selection priority) instead of the
+-- building behind the button, so that hovering and clicking the button never selects or opens that building. Two sizes; a bigger button is covered
+-- by several (see runtime/lab_outline.lua, add_hit). Not part of any blueprint, not mined or deconstructed.
+for _, size in ipairs({ { "half", 0.25 }, { "one", 0.5 } }) do
+  data:extend({
+    {
+      type = "simple-entity-with-owner",
+      name = "lb-hit-" .. size[1],
+      icon = "__base__/graphics/icons/blueprint.png",
+      icon_size = 64,
+      flags = { "placeable-neutral", "player-creation", "not-on-map", "placeable-off-grid", "hide-alt-info", "not-blueprintable",
+        "not-deconstructable", "not-repairable", "not-flammable", "not-rotatable", "not-in-kill-statistics" },
+      hidden = true,
+      hidden_in_factoriopedia = true,
+      collision_box = { { 0, 0 }, { 0, 0 } },
+      collision_mask = { layers = {} },
+      selection_box = { { -size[2], -size[2] }, { size[2], size[2] } },
+      selection_priority = 255,
+      selectable_in_game = true,
+      max_health = 1,
+      picture = { filename = "__core__/graphics/empty.png", size = 1 },
+    },
+  })
+end

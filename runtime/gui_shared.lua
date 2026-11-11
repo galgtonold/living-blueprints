@@ -488,6 +488,15 @@ local function destroy(player, name)
     if toolbar then
       toolbar.destroy()
     end
+    -- The windows of editing (the pickers of designs and items, the parameters, the repeat) do not outlive it.
+    if not lab.open_for(player) then
+      for _, window in ipairs({ "lb-picker", "lb-dpick", "lb-params", "lb-repeat" }) do
+        local found = player.gui.screen[window]
+        if found then
+          found.destroy()
+        end
+      end
+    end
   end
   -- The selection outline lives as long as the capture dialog it belongs to.
   if name == CAPTURE and storage.lb.selection and storage.lb.selection[player.index] then

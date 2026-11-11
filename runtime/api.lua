@@ -741,7 +741,8 @@ function api.lab_entities(definition_id)
     area = { left_top = { x = origin.x - 0.5, y = origin.y - 0.5 },
              right_bottom = { x = origin.x + 140, y = origin.y + 140 } },
   })) do
-    if entity.type ~= "character" then
+    -- (the entities under the buttons are no part of what is built)
+    if entity.type ~= "character" and entity.name:sub(1, 7) ~= "lb-hit-" then
       local is_ghost = entity.type == "entity-ghost"
       local recipe = not is_ghost and entity.type == "assembling-machine" and entity.get_recipe()
       list[#list + 1] = { name = is_ghost and entity.ghost_name or entity.name, x = entity.position.x - origin.x,
@@ -950,6 +951,20 @@ function api.instance_conflicts(instance_id)
   for _, item in ipairs(instance and instance.conflicts or {}) do
     list[#list + 1] = { id = item.element_id, code = item.code, part = item.part, blocker = item.blocker, blocker_id = item.blocker_id,
       x = item.position and item.position.x, y = item.position and item.position.y }
+  end
+  return json(list)
+end
+
+-- The conflicts of a placement with the states each side has (design, world, base) and where they are (for looking at what a conflict is).
+function api.conflict_states(instance_id)
+  local instance = instances.get(instance_id)
+  local list = {}
+  for _, item in ipairs(instance and instance.conflicts or {}) do
+    local function at(state)
+      return state and { name = state.name, x = state.position.x, y = state.position.y } or nil
+    end
+    local states = item.states or {}
+    list[#list + 1] = { id = item.element_id, reason = item.reason, design = at(states.design), mine = at(states.mine), base = at(states.base) }
   end
   return json(list)
 end
