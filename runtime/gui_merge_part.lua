@@ -165,6 +165,12 @@ local function draw_views(player, frame, session, only_view)
   local center = { x = (left + right) / 2, y = (top + bottom) / 2 }
   local zoom = math.max(0.2, math.min(1, VIEW_WIDTH / (32 * (right - left)), VIEW_HEIGHT / (32 * (bottom - top))))
   session.base_zoom = zoom
+  -- (the game does not zoom in further than 3: the steps stop there)
+  session.max_step = 0
+  while session.max_step < 4 and zoom * 1.5 ^ (session.max_step + 1) <= 3 do
+    session.max_step = session.max_step + 1
+  end
+  session.zoom_step = math.min(session.zoom_step or 0, session.max_step)
   -- The pictures show everything the cameras can see, not only the room the parts in dispute need: what is drawn reaches as far as the cameras do.
   local half_wide, half_high = VIEW_WIDTH / (64 * zoom) + 1, VIEW_HEIGHT / (64 * zoom) + 1
   half_wide, half_high = math.max(half_wide, (right - left) / 2), math.max(half_high, (bottom - top) / 2)
@@ -293,7 +299,7 @@ function gui.build_merge_part(player, instance_id, element_id)
   local zoom_in = nav.add({ type = "button", name = "lb-merge-zoom-in", caption = "+", tooltip = { "lb.merge-zoom-in" } })
   zoom_in.style.width = 32
   zoom_in.style.minimal_width = 32
-  zoom_in.enabled = (session.zoom_step or 0) < 4
+  zoom_in.enabled = (session.zoom_step or 0) < (session.max_step or 4)
   shared.filler(nav)
   nav.add({ type = "button", name = "lb-merge-part-next", caption = { "lb.merge-next" }, tooltip = { "lb.merge-next-tip" } })
     .enabled = (total or 0) > #session.group
@@ -367,7 +373,7 @@ function gui.merge_part_zoom(player, delta)
   if not (session and frame and session.base_zoom) then
     return
   end
-  session.zoom_step = math.max(0, math.min(4, (session.zoom_step or 0) + delta))
+  session.zoom_step = math.max(0, math.min(session.max_step or 4, (session.zoom_step or 0) + delta))
   for view = 1, 3 do
     local camera = find_named(frame, "lb-merge-view-" .. view)[1]
     if camera then
@@ -379,7 +385,7 @@ function gui.merge_part_zoom(player, delta)
     out.enabled = session.zoom_step > 0
   end
   if into then
-    into.enabled = session.zoom_step < 4
+    into.enabled = session.zoom_step < (session.max_step or 4)
   end
 end
 

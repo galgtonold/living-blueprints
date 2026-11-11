@@ -66,8 +66,9 @@ end
 local OBJECT_TYPES = { "tree", "simple-entity", "cliff", "fish" }
 
 local function clear_objects(scratch, area)
-  for _, found in pairs(scratch.find_entities_filtered({ area = { { area.left, area.top }, { area.right, area.bottom } }, type = OBJECT_TYPES })) do
-    if found.valid then
+  -- (everything the last picture put there goes too, and the objects generation made; the ore stays, it is as generated)
+  for _, found in pairs(scratch.find_entities_filtered({ area = { { area.left, area.top }, { area.right, area.bottom } } })) do
+    if found.valid and found.type ~= "resource" and found.type ~= "character" then
       found.destroy()
     end
   end
@@ -91,6 +92,12 @@ end
 -- looks at.
 function preview.draw(player, view, states, center, source, reach)
   local scratch = surface(player.index, view, source)
+  -- Always bright day, whatever the time of the world is (set at every drawing: a surface made earlier has it too).
+  pcall(function()
+    scratch.always_day = true
+    scratch.freeze_daytime = true
+    scratch.daytime = 0
+  end)
   -- (the frames round the buildings in dispute from the last time are taken away)
   storage.lb.preview_marks = storage.lb.preview_marks or {}
   local mark_key = player.index .. ":" .. view

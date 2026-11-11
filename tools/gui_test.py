@@ -123,7 +123,9 @@ def main() -> int:
                 visual.get("opened") is True and visual.get("window") is True and visual.get("switches") == 1, visual)
         t.check("its pictures show buildings", all(count > 0 for count in visual["views"][:2]), visual)
         visual = game.call("merge_part_click", 1, True)
-        t.check("the switch moves the choice and the result picture follows", visual.get("window") is True, visual)
+        t.check("the switch moves the choice and the result picture follows", visual.get("window") is True, visual)
+        t.check("choosing mine, the result picture is the world's: nothing of the design's choice stays in it",
+                visual["views"][2] == visual["views"][1], visual)
         # The pictures zoom in and back out with their buttons, all three together.
         zoom_of = lambda: float(game.run("local f = game.players[1].gui.screen['lb-merge-part'] local function find(e, n) if e.name == n then return e end "
                                          "for _, c in pairs(e.children) do local r = find(c, n) if r then return r end end end "
