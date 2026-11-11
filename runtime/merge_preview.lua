@@ -92,6 +92,16 @@ end
 -- looks at.
 function preview.draw(player, view, states, center, source)
   local scratch = surface(view)
+  -- (the frames round the buildings in dispute from the last time are taken away)
+  storage.lb.preview_marks = storage.lb.preview_marks or {}
+  local mark_key = player.index .. ":" .. view
+  for _, object in ipairs(storage.lb.preview_marks[mark_key] or {}) do
+    if object.valid then
+      object.destroy()
+    end
+  end
+  local marks = {}
+  storage.lb.preview_marks[mark_key] = marks
   local at = spot(player.index)
   storage.lb.preview_ready = storage.lb.preview_ready or {}
   local key = player.index .. ":" .. view
@@ -118,6 +128,12 @@ function preview.draw(player, view, states, center, source)
       end
       local entity = scratch.create_entity(params)
       if entity then
+        -- A building in dispute has a frame round it, in each of the pictures it is in.
+        if element_state.highlight then
+          local box = entity.selection_box
+          marks[#marks + 1] = rendering.draw_rectangle({ color = { r = 1, g = 0.6, b = 0.1, a = 0.95 }, width = 3, filled = false,
+            left_top = box.left_top, right_bottom = box.right_bottom, surface = scratch, players = { player } })
+        end
         entity.destructible = false
         if not element_state.ghost then
           -- Standing still, but with its power full: the pictures show no warning about missing electricity.
@@ -141,6 +157,11 @@ end
 -- Removes the buildings of a player's pictures.
 function preview.clear(player)
   for view = 1, 3 do
+    for _, object in ipairs(storage.lb.preview_marks and storage.lb.preview_marks[player.index .. ":" .. view] or {}) do
+      if object.valid then
+        object.destroy()
+      end
+    end
     local scratch = game.surfaces[NAME .. "-" .. view]
     if scratch then
       empty_spot(scratch, spot(player.index))

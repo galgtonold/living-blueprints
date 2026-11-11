@@ -134,44 +134,90 @@ local function match_locals(base, master, entries)
   return locals, world_entities, extras
 end
 
+-- The entity marked for removal that stands exactly where a part is wanted, or nil. (A search by place finds every entity whose box touches the
+-- circle, so a large neighbour of the same kind would be taken for it.)
+local function marked_at(surface, force, wanted)
+  for _, found in ipairs(surface.find_entities_filtered({ position = wanted.position, radius = 0.5, name = wanted.name, force = force,
+      to_be_deconstructed = true })) do
+    if found.valid and math.abs(found.position.x - wanted.position.x) < 0.1 and math.abs(found.position.y - wanted.position.y) < 0.1 then
+      return found
+    end
+  end
+  return nil
+end
+
 -- The signature of a stored state, kept by the state itself (the states of a placement's base stay the same tables from one sync to the next, so
 -- only what changed is worked out again; the cache is dropped with the tables, and not saved).
 local signatures_of = setmetatable({}, { __mode = "k" })
 -- What each placement's design made of it last time (see sync.instance).
 local master_cache = {}
 
--- Parts the design now makes under other ids (a part became a part of a design inside it, a design was made of what stood there): when the very
--- same part (name, place, direction, settings) stands in the base under an id the design no longer has, it is the same part and keeps what was
--- known of it under the new id. Nothing is ordered removed and built again on the same spot.
-local function adopt_new_ids(instance, master)
-  local lost = {}
-  for element_id in pairs(instance.base) do
-    if not master[element_id] then
-      lost[#lost + 1] = element_id
+-- Parts the design now makes under other ids or in other places (a part became a part of a design inside it, the copies of a repeated design
+-- moved): the very same part (name, place, direction, settings) that stands in the base under one id and is wanted under another is the same
+-- part: it keeps what was known of it under the new id. Nothing is ordered removed and built again on a spot that is wanted as it stands.
+local function adopt_new_ids(instance, master, master_sigs)
+  local base = instance.base
+  local function master_sig(element_id)
+    local signature = master_sigs[element_id]
+    if signature == nil and master[element_id] then
+      signature = canonical.of(master[element_id])
+      master_sigs[element_id] = signature
+    end
+    return signature
+  end
+  local base_sigs = {}
+  local stays, loose = {}, false
+  for element_id, state in pairs(base) do
+    local signature = signatures_of[state]
+    if signature == nil then
+      signature = canonical.of(state)
+      signatures_of[state] = signature
+    end
+    base_sigs[element_id] = signature
+    if master[element_id] and master_sig(element_id) == signature then
+      stays[element_id] = true
+    else
+      loose = true
     end
   end
-  if #lost == 0 then
+  if not loose then
     return
   end
-  local by_signature = {}
-  for _, element_id in ipairs(lost) do
-    local signature = canonical.of(instance.base[element_id])
-    by_signature[signature] = by_signature[signature] or {}
-    table.insert(by_signature[signature], element_id)
+  -- What stands in the base but not as the design wants it under the same id, by what it is.
+  local pool = {}
+  for element_id in pairs(base) do
+    if not stays[element_id] then
+      local signature = base_sigs[element_id]
+      pool[signature] = pool[signature] or {}
+      table.insert(pool[signature], element_id)
+    end
   end
-  for element_id, wanted in pairs(master) do
-    if not instance.base[element_id] then
-      local list = by_signature[canonical.of(wanted)]
+  local result, taken = {}, {}
+  for element_id in pairs(stays) do
+    result[element_id] = base[element_id]
+  end
+  for element_id in pairs(master) do
+    if not stays[element_id] then
+      local list = pool[master_sig(element_id)]
       if list and #list > 0 then
         local old = table.remove(list)
-        instance.base[element_id] = instance.base[old]
-        instance.base[old] = nil
-        if instance.pending and instance.pending[old] then
-          instance.pending[old] = nil
-        end
+        result[element_id] = base[old]
+        taken[old] = true
       end
     end
   end
+  -- What was not taken over stays as it was (to be changed or removed as before), under its own id or, when that is used now, under a made one.
+  for element_id, state in pairs(base) do
+    if not stays[element_id] and not taken[element_id] then
+      result[result[element_id] and (tostring(element_id) .. "~old") or element_id] = state
+    end
+  end
+  for old in pairs(taken) do
+    if instance.pending and instance.pending[old] then
+      instance.pending[old] = nil
+    end
+  end
+  instance.base = result
 end
 
 local function base_signatures(base)
@@ -349,7 +395,7 @@ function sync.instance(instance_id, definitions)
   end
 
   stage("reading the world")
-  adopt_new_ids(instance, master)
+  adopt_new_ids(instance, master, master_sigs)
   local locals, world_entities, extras = match_locals(instance.base, master, entries)
   stage("matching")
 
@@ -358,8 +404,7 @@ function sync.instance(instance_id, definitions)
   -- in the editor has a new id.
   for element_id, wanted in pairs(master) do
     if not locals[element_id] then
-      local marked = surface.find_entities_filtered({ position = wanted.position, radius = 0.5, name = wanted.name,
-        force = force, to_be_deconstructed = true })[1]
+      local marked = marked_at(surface, force, wanted)
       if marked and marked.valid and marked.direction == (wanted.direction or defines.direction.north) then
         marked.cancel_deconstruction(force)
         world.apply_settings(surface, force, instance.definition, element_id, wanted)
@@ -377,8 +422,7 @@ function sync.instance(instance_id, definitions)
   for element_id in pairs(instance.pending) do
     local wanted = master[element_id]
     -- The design went back to what stands there: the waiting removal is called off, not carried out.
-    local marked = wanted and surface.find_entities_filtered({ position = wanted.position, radius = 0.5,
-      name = wanted.name, force = force, to_be_deconstructed = true })[1]
+    local marked = wanted and marked_at(surface, force, wanted)
     if marked and marked.valid and marked.direction == (wanted.direction or defines.direction.north) then
       marked.cancel_deconstruction(force)
       instance.pending[element_id] = nil
@@ -467,6 +511,17 @@ function sync.instance(instance_id, definitions)
       ordered[#ordered + 1] = action
     end
   end
+  -- (the plans of parts that are replaced are all taken away first, so that a new plan is not refused for the old one of the part next to it)
+  local destroyed_ghost = {}
+  for _, action in ipairs(plan.actions) do
+    if action.op == "replace" then
+      local old = world_entities[action.element_id]
+      if old and old.valid and old.type == "entity-ghost" then
+        old.destroy()
+        destroyed_ghost[action.element_id] = true
+      end
+    end
+  end
   for _, action in ipairs(ordered) do
     local element_id = action.element_id
     if action.op == "remove" then
@@ -476,9 +531,8 @@ function sync.instance(instance_id, definitions)
       local old = world_entities[element_id]
       local current = locals[element_id]
       local target = master[element_id]
-      if old and old.valid and old.type == "entity-ghost" then
+      if destroyed_ghost[element_id] then
         -- A plan, not a building: it is simply drawn again with the new settings.
-        old.destroy()
         local built, reason = build(element_id, target)
         if built then
           new_base[element_id] = target

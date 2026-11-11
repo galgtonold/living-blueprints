@@ -111,11 +111,15 @@ local function stage_prepare(player, ctx)
   if not expanded_ok then
     return finish(ctx, { problems = { tostring(expanded) } })
   end
+  -- (and where each part of a child design stands, by the id it has in this design: "link/part", for the wires that join it to others)
+  local child_ids = {}
   for element_id, element_state in pairs(expanded) do
     if string.find(element_id, "/", 1, true) then
       child_states[#child_states + 1] = element_state
+      child_ids[element_state.name .. "@" .. math.floor(element_state.position.x * 100 + 0.5) .. "," .. math.floor(element_state.position.y * 100 + 0.5)] = element_id
     end
   end
+  ctx.child_ids = child_ids
   ctx.definition, ctx.child_states = definition, child_states
   return true
 end
@@ -132,6 +136,7 @@ local function stage_match(player, ctx)
   local elements = {}
   local ignored_child_entities = 0
   local kept_ids = {}
+  local child_part_ids = {}
   local reuse_id = reuse_finder(definition.elements)
   for _, entry in ipairs(parts) do
     local local_state = entry.state
@@ -159,6 +164,9 @@ local function stage_match(player, ctx)
       -- and not saved. The warning above already says so.
     elseif from_child then
       ignored_child_entities = ignored_child_entities + 1
+      -- (a wire from a part of a design inside to another part is kept, under that part's id in this design)
+      local key = local_state.name .. "@" .. math.floor(local_state.position.x * 100 + 0.5) .. "," .. math.floor(local_state.position.y * 100 + 0.5)
+      child_part_ids[entry] = ctx.child_ids and ctx.child_ids[key] or nil
     else
       local element_id = reuse_id(local_state) or next_element_id()
       elements[element_id] = local_state
@@ -166,8 +174,17 @@ local function stage_match(player, ctx)
     end
   end
   definition.wires = world.wires_between(parts, function(entry)
-    return kept_ids[entry]
+    return kept_ids[entry] or child_part_ids[entry]
   end)
+  -- (a wire inside one design inside is that design's own, not this one's)
+  local joining = {}
+  for _, wire in ipairs(definition.wires) do
+    local from, to = tostring(wire.a):match("^([^/]+)/"), tostring(wire.b):match("^([^/]+)/")
+    if not (from and from == to) then
+      joining[#joining + 1] = wire
+    end
+  end
+  definition.wires = joining
   -- A linked child's parts must lie inside the outline too, or the design could not be opened again.
   for _, child_state in ipairs(child_states) do
     if not inside_outline(child_state.position, size_at(open.origin), shared.lead_at(open.origin)) then
@@ -196,7 +213,7 @@ local function stage_match(player, ctx)
     definition.snap = open.meta.snap
   end
   ctx.ignored_child_entities, ctx.released = ignored_child_entities, released
-  ctx.parts, ctx.child_states = nil, nil
+  ctx.parts, ctx.child_states, ctx.child_ids = nil, nil, nil
   return true
 end
 

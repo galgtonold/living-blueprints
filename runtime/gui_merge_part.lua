@@ -138,7 +138,16 @@ local function same_place(a, b)
 end
 
 -- The three pictures: what the design has, what the world has, and the world after the choices are applied.
-local function draw_views(player, frame, session)
+local function marked(state)
+  local copy = {}
+  for key, value in pairs(state) do
+    copy[key] = value
+  end
+  copy.highlight = true
+  return copy
+end
+
+local function draw_views(player, frame, session, only_view)
   local instance = instances.get(session.instance)
   if not instance then
     return
@@ -164,7 +173,22 @@ local function draw_views(player, frame, session)
   end
   for _, item in ipairs(session.group) do
     if item.states.design then
-      design[#design + 1] = item.states.design
+      design[#design + 1] = marked(item.states.design)
+    end
+  end
+  -- What of the world is in dispute: the parts of the conflicts, and what stands where the design wants a part.
+  local function in_dispute(element_state)
+    for _, item in ipairs(session.group) do
+      local mine, wanted = item.states.mine, item.states.design
+      if (mine and same_place(element_state, mine)) or (wanted and world.overlaps(element_state, wanted)) then
+        return true
+      end
+    end
+    return false
+  end
+  for index, element_state in ipairs(present) do
+    if in_dispute(element_state) then
+      present[index] = marked(element_state)
     end
   end
   -- The result: the world, with what the player takes from the design put in the place of what stands there.
@@ -185,17 +209,20 @@ local function draw_views(player, frame, session)
   end
   for _, item in ipairs(session.group) do
     if session.choices[item.element_id] == "master" and item.states.design then
-      result[#result + 1] = item.states.design
+      result[#result + 1] = marked(item.states.design)
     end
   end
 
   for view, states in ipairs({ design, present, result }) do
-    local scratch, at = preview.draw(player, view, states, center, game.surfaces[instance.surface_index])
-    local camera = find_named(frame, "lb-merge-view-" .. view)[1]
-    if camera then
-      camera.position = at
-      camera.surface_index = scratch.index
-      camera.zoom = zoom
+    -- (a choice changes only the picture of the result: the other two stay as they are)
+    if not only_view or view == only_view then
+      local scratch, at = preview.draw(player, view, states, center, game.surfaces[instance.surface_index])
+      local camera = find_named(frame, "lb-merge-view-" .. view)[1]
+      if camera then
+        camera.position = at
+        camera.surface_index = scratch.index
+        camera.zoom = zoom
+      end
     end
   end
 end
@@ -308,7 +335,12 @@ function gui.merge_part_pick(player, element_id, choice)
   local session = storage.lb.merge_part and storage.lb.merge_part[player.index]
   if session then
     session.choices[element_id] = choice
-    gui.build_merge_part(player, session.instance, session.first)
+    local frame = player.gui.screen[PART]
+    if frame then
+      draw_views(player, frame, session, 3)
+    else
+      gui.build_merge_part(player, session.instance, session.first)
+    end
   end
 end
 

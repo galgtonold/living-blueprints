@@ -877,11 +877,41 @@ def run_relayout(game):
         return [round(b["position"]["x"] - a["position"]["x"], 3) for a, b in zip(looped, looped[1:])], looped[0]["position"]["x"]
     before, start = spacing()
     t.check("the copies lie one machine apart", before == [3.0, 3.0], before)
+    # A placement of the parent: the copies stand in the world.
+    game.run("game.players[1].teleport({x=544, y=6})")
+    game.run("local p = game.players[1] p.cursor_stack.clear() p.get_main_inventory().clear()")
+    game.call("give", "rlparent")
+    game.call("place_from_cursor", PLACE_AT[0], PLACE_AT[1], 0)
+    placed = wait_for(lambda: [i for i in game.call("instances") if i["definition"] == "rlparent"])
+    wait_for(lambda: len(parts(game, "assembling-machine-1")) == 3)
     # The repeated design grows (a belt beside the machine): the copies are laid out again, the first stays where it was.
     game.call("edit_definition", "rlchild", {"op": "add", "element_id": "rlbelt", "name": "transport-belt", "x": 8.5, "y": 5.5, "direction": 0, "settings": {}})
     after, start_after = spacing()
     t.check("when the repeated design grows, the copies follow: one new extent apart, the first one where it was",
             after == [5.0, 5.0] and start_after == start, (after, start, start_after))
+    game.wait_ticks(150)
+    xs = [m["x"] for m in parts(game, "assembling-machine-1")]
+    conflicts = game.call("instance", placed[0]["id"])["conflicts"]
+    t.check("and the placement follows without a conflict: the copies in the world lie as far apart",
+            [round(b - a, 1) for a, b in zip(xs, xs[1:])] == [5.0, 5.0] and conflicts == [], (xs, conflicts))
+
+
+def run_wire_between(game):
+    """A pole of the design joined to a pole of a design inside it keeps its wire when saved (it was lost: only wires between the design's own parts were kept)."""
+    game.call("ensure_character")
+    game.call("clear_area", 530, 0, 600, 25)
+    game.call("place", "small-electric-pole", 535.5, 5.5, 0)
+    game.call("capture", "wchild", 530, 0, 540, 10)
+    game.call("clear_area", 530, 0, 600, 25)
+    game.call("create_definition", "wparent")
+    game.call("lab_open_player", "wparent")
+    game.call("lab_place_child", "wparent", "wchild", 20, 20)
+    wait_for(lambda: game.call("lab_pending_now")["pending"] >= 1)
+    game.call("lab_build_by_hand", "wparent", "small-electric-pole", 24.5, 20.5)
+    game.wait_ticks(30)
+    game.call("lab_commit_player")
+    wires = game.call("definition", "wparent").get("wires")
+    t.check("the wire between a pole of the design and a pole of a design inside is saved", wires == 1, wires)
 
 
 def run_power(game):
@@ -1116,6 +1146,7 @@ def main() -> int:
         run_snap(game)
         run_snap_oracle(game)
         run_relayout(game)
+        run_wire_between(game)
         run_power(game)
         run_design_panel(game)
         run_types(game)
