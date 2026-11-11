@@ -855,6 +855,35 @@ def run_snap_oracle(game):
     game.call("snap_set", "snoracle", False)
 
 
+def run_relayout(game):
+    """A design that is repeated lays its copies out again when it changes: they lie one extent apart, as when the repeat was made."""
+    game.call("ensure_character")
+    game.call("clear_area", 530, 0, 600, 25)
+    game.call("place", "assembling-machine-1", 535.5, 5.5, 0, "iron-gear-wheel")
+    game.call("capture", "rlchild", 530, 0, 540, 10)
+    game.call("clear_area", 530, 0, 600, 25)
+    game.call("create_definition", "rlparent")
+    game.call("lab_open_player", "rlparent")
+    game.call("lab_place_child", "rlparent", "rlchild", 20, 20)
+    first = wait_for(lambda: game.call("pending_link_ids"))[0]
+    game.call("gui_click", "lb-loop-set", {"pending": first, "direction": "east"})
+    game.run("local function find(e, n) if e.name == n then return e end for _, c in pairs(e.children) do local f = find(c, n) if f then return f end end end "
+             "local f = game.players[1].gui.screen['lb-repeat'] find(f, 'lb-repeat-count').text = '3' find(f, 'lb-repeat-gap').text = '0'")
+    game.call("gui_click", "lb-repeat-apply", {"pending": first, "direction": "east"})
+    game.call("lab_commit_player")
+
+    def spacing():
+        looped = sorted((l for l in game.call("links", "rlparent")["links"] if l.get("loop")), key=lambda l: l["loop"]["index"])
+        return [round(b["position"]["x"] - a["position"]["x"], 3) for a, b in zip(looped, looped[1:])], looped[0]["position"]["x"]
+    before, start = spacing()
+    t.check("the copies lie one machine apart", before == [3.0, 3.0], before)
+    # The repeated design grows (a belt beside the machine): the copies are laid out again, the first stays where it was.
+    game.call("edit_definition", "rlchild", {"op": "add", "element_id": "rlbelt", "name": "transport-belt", "x": 8.5, "y": 5.5, "direction": 0, "settings": {}})
+    after, start_after = spacing()
+    t.check("when the repeated design grows, the copies follow: one new extent apart, the first one where it was",
+            after == [5.0, 5.0] and start_after == start, (after, start, start_after))
+
+
 def run_power(game):
     """The poles of a design in the editing area have power when the design makes none."""
     game.call("ensure_character")
@@ -1086,6 +1115,7 @@ def main() -> int:
         run_restructure(game)
         run_snap(game)
         run_snap_oracle(game)
+        run_relayout(game)
         run_power(game)
         run_design_panel(game)
         run_types(game)

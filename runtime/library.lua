@@ -15,6 +15,7 @@ local expand = require("core.expand")
 local params = require("core.params")
 local blueprint_book = require("runtime.blueprint_book")
 local sharing = require("runtime.sharing")
+local world = require("runtime.world")
 
 local library = {}
 
@@ -407,12 +408,121 @@ function library.stack_with_values(definition_id, overrides)
 end
 
 -- Stores a definition and refreshes every mirror, since any of them may include it.
+-- ---------------------------------------------------------------------------------------------------------------------
+-- Repeated designs follow the design that is repeated
+
+local DIRECTION_VECTORS = {
+  east = { x = 1, y = 0 }, south = { x = 0, y = 1 }, west = { x = -1, y = 0 }, north = { x = 0, y = -1 },
+}
+
+-- How far a design reaches: left, top, right, bottom of its parts (child designs included), or nil.
+local function extent_of(all, definition_id)
+  local ok, contents = pcall(expand.local_elements, all, definition_id, nil, true)
+  if not ok then
+    return nil
+  end
+  local left, top, right, bottom = math.huge, math.huge, -math.huge, -math.huge
+  for _, element_state in pairs(contents) do
+    local half_x, half_y = world.half_extents(element_state)
+    left, top = math.min(left, element_state.position.x - half_x), math.min(top, element_state.position.y - half_y)
+    right, bottom = math.max(right, element_state.position.x + half_x), math.max(bottom, element_state.position.y + half_y)
+  end
+  if left == math.huge then
+    return nil
+  end
+  return left, top, right, bottom
+end
+
+-- A design that is repeated (a loop, or a grid of rows) in other designs is laid out again when it changes: the copies lie one extent of it apart
+-- (and the spacing they were given), as when the repeat was made, so what is new replaces what was laid out before. Only the places of the copies
+-- change; the first copy stays, and so does everything else the design says about them.
+local function relayout_loops(changed_id)
+  local all = definitions()
+  local parents = {}
+  for parent_id, parent in pairs(all) do
+    for _, link in pairs(parent.children or {}) do
+      if link.definition == changed_id and link.loop and parent_id ~= changed_id then
+        parents[#parents + 1] = parent_id
+        break
+      end
+    end
+  end
+  if #parents == 0 then
+    return
+  end
+  local left, top, right, bottom = extent_of(all, changed_id)
+  if not left then
+    return
+  end
+  for _, parent_id in ipairs(parents) do
+    local parent = library.read(parent_id)
+    local groups = {}
+    for link_id, link in pairs(parent.children) do
+      if link.definition == changed_id and link.loop then
+        local key = link.loop.grid and ("g" .. tostring(link.loop.grid.id)) or tostring(link.loop.id)
+        groups[key] = groups[key] or {}
+        table.insert(groups[key], link)
+      end
+    end
+    local touched = false
+    for _, members in pairs(groups) do
+      table.sort(members, function(a, b)
+        local ra, rb = a.loop.grid and a.loop.grid.row or 0, b.loop.grid and b.loop.grid.row or 0
+        if ra ~= rb then
+          return ra < rb
+        end
+        return a.loop.index < b.loop.index
+      end)
+      local first = members[1]
+      local rotation = first.rotation or 0
+      local corners = { expand.rotate_position({ x = left, y = top }, rotation), expand.rotate_position({ x = right, y = bottom }, rotation) }
+      local min_x, max_x = math.min(corners[1].x, corners[2].x), math.max(corners[1].x, corners[2].x)
+      local min_y, max_y = math.min(corners[1].y, corners[2].y), math.max(corners[1].y, corners[2].y)
+      local direction = DIRECTION_VECTORS[first.loop.direction]
+      if direction then
+        local pitch = math.max(1, math.ceil(direction.x ~= 0 and (max_x - min_x) or (max_y - min_y)) + (first.loop.gap or 0))
+        local step = { x = direction.x * pitch, y = direction.y * pitch }
+        local row_step
+        local grid = first.loop.grid
+        local row_vector = grid and DIRECTION_VECTORS[grid.direction]
+        if row_vector then
+          local row_pitch = math.max(1, math.ceil(row_vector.x ~= 0 and (max_x - min_x) or (max_y - min_y)) + (grid.gap or 0))
+          row_step = { x = row_vector.x * row_pitch, y = row_vector.y * row_pitch }
+        end
+        local first_row = grid and grid.row or 0
+        for _, member in ipairs(members) do
+          local row = (member.loop.grid and member.loop.grid.row or 0) - first_row
+          local copy = member.loop.index - first.loop.index
+          local x = first.position.x + copy * step.x + (row_step and row * row_step.x or 0)
+          local y = first.position.y + copy * step.y + (row_step and row * row_step.y or 0)
+          if math.abs(x - member.position.x) > 1e-6 or math.abs(y - member.position.y) > 1e-6 then
+            member.position = { x = x, y = y }
+            touched = true
+          end
+          if not member.loop.step or member.loop.step.x ~= step.x or member.loop.step.y ~= step.y then
+            member.loop.step = { x = step.x, y = step.y }
+            touched = true
+          end
+          if member.loop.grid and row_step then
+            member.loop.grid.step = { x = row_step.x, y = row_step.y }
+          end
+        end
+      end
+    end
+    if touched then
+      parent.version = parent.version + 1
+      library.write(parent)
+    end
+  end
+end
+
 function library.write(definition)
   definitions()[definition.id] = copy(definition)
   storage.lb.library_epoch = (storage.lb.library_epoch or 0) + 1
   refresh_mirrors_holding(definition.id)
   -- Blueprints players already hold are brought up to date soon after (see library.update_blueprints).
   storage.lb.blueprints_dirty = true
+  relayout_loops(definition.id)
 end
 
 -- Returns a copy of the stored definition, or nil.
