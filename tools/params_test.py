@@ -769,6 +769,40 @@ def run_restructure(game):
             units() == before and game.call("instance", instance)["conflicts"] == [], (before, units()))
 
 
+def run_snap(game):
+    """Snapping to a grid is seen in the editing area: the box is as tight as the parts, the grid is drawn around it, and its buttons set it up."""
+    game.call("ensure_character")
+    game.call("create_definition", "snp1")
+    game.call("lab_open_player", "snp1")
+    game.call("lab_place", "snp1", "assembling-machine-1", 10.5, 10.5, 0, "iron-gear-wheel")
+    game.call("lab_place", "snp1", "transport-belt", 14.5, 10.5, 0)
+    game.wait_ticks(30)
+    state = game.call("lab_snap_state", True)
+    t.check("the box around the parts is as tight as they are, with no space around them",
+            state["box"] == {"left": 9, "top": 9, "right": 15, "bottom": 12}, state)
+    t.check("without snapping the box has its size and a button to switch snapping on", "lb-snap-on" in state["actions"], state)
+    game.call("lab_snap_press", "lb-snap-on")
+    state = game.call("lab_snap_state", True)
+    t.check("switching snapping on makes the cell as large as the design",
+            state["snap"]["x"] == 6 and state["snap"]["y"] == 3, state)
+    t.check("the grid is drawn, with the buttons that set it up",
+            state["objects"] > 10 and all(a in state["actions"] for a in ("lb-snap-fit", "lb-snap-mode", "lb-snap-off", "lb-snap-size")), state)
+    game.call("lab_snap_press", "lb-snap-size", "x", 1)
+    game.call("lab_snap_press", "lb-snap-size", "y", -5)
+    state = game.call("lab_snap_state", True)
+    t.check("the size buttons change the cell, never below one tile", state["snap"]["x"] == 7 and state["snap"]["y"] == 1, state)
+    game.call("lab_snap_press", "lb-snap-fit")
+    game.call("lab_snap_press", "lb-snap-mode")
+    state = game.call("lab_snap_state", True)
+    t.check("Fit takes the design's size again and the mode button switches to absolute snapping",
+            state["snap"]["x"] == 6 and state["snap"]["y"] == 3 and state["snap"]["absolute"] is True, state)
+    game.call("lab_snap_press", "lb-snap-off")
+    state = game.call("lab_snap_state", True)
+    t.check("and the grid goes away when snapping is switched off", not state["snap"].get("x") and "lb-snap-on" in state["actions"], state)
+    game.call("gui_click", "lb-discard")
+    game.call("gui_click", "lb-do-discard")
+
+
 def run_power(game):
     """The poles of a design in the editing area have power when the design makes none."""
     game.call("ensure_character")
@@ -998,6 +1032,7 @@ def main() -> int:
         run_rules(game)
         run_switch(game)
         run_restructure(game)
+        run_snap(game)
         run_power(game)
         run_design_panel(game)
         run_types(game)

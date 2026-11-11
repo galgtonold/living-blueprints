@@ -482,6 +482,30 @@ function api.lab_snap(x, y, absolute)
   return json({ changes = lab.has_changes(game.players[1]) })
 end
 
+-- What the editing area shows of snapping: the box around the parts, the snap settings, how many objects the grid is drawn with and the actions of its
+-- buttons. `refresh` works the drawing out now (it is otherwise redrawn on the timer).
+function api.lab_snap_state(refresh)
+  local player = game.players[1]
+  if refresh then
+    lab.update_outlines()
+  end
+  local open = storage.lb.lab.open[player.index]
+  local box = open and lab.footprint(open)
+  local actions = {}
+  for _, button in ipairs(storage.lb.snap_buttons and storage.lb.snap_buttons[player.index] or {}) do
+    actions[#actions + 1] = button.action
+  end
+  return json({ box = box and { left = box.left - open.origin.x, top = box.top - open.origin.y, right = box.right - open.origin.x,
+    bottom = box.bottom - open.origin.y } or nil, snap = open and open.meta and open.meta.snap, objects = open and open.snap_draw and #open.snap_draw or 0,
+    actions = actions })
+end
+
+-- Presses a button of the grid (the way a click on it in the editing area does).
+function api.lab_snap_press(action, axis, delta)
+  gui.click(game.players[1], { name = action, tags = { axis = axis, delta = delta }, valid = true })
+  return json({ ok = true })
+end
+
 function api.mirror_snap(definition_id)
   local stack = library.stack(definition_id)
   local grid = stack and stack.valid_for_read and stack.blueprint_snap_to_grid

@@ -209,7 +209,7 @@ end
 
 -- The button drawn on the map at a position, or nil. Positions are in map tiles.
 function map.button_at(player, position)
-  for _, lists in ipairs({ storage.lb.map_buttons or {}, storage.lb.lab_buttons or {} }) do
+  for _, lists in ipairs({ storage.lb.map_buttons or {}, storage.lb.lab_buttons or {}, storage.lb.snap_buttons or {} }) do
     for _, button in ipairs(lists[player.index] or {}) do
       if button.surface_index == player.surface.index and position.x >= button.left and position.x <= button.right
         and position.y >= button.top and position.y <= button.bottom then

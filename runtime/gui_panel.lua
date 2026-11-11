@@ -98,7 +98,12 @@ function gui.meta_text_changed(player, element)
     local snap = meta and meta.snap or {}
     local keys = { ["lb-meta-snap-x"] = "x", ["lb-meta-snap-y"] = "y", ["lb-meta-rel-x"] = "rx", ["lb-meta-rel-y"] = "ry",
       ["lb-meta-abs-x"] = "rx", ["lb-meta-abs-y"] = "ry" }
-    snap[keys[element.name]] = tonumber(element.text)
+    local number = tonumber(element.text)
+    -- (a grid has at least one tile each way)
+    if (keys[element.name] == "x" or keys[element.name] == "y") and number then
+      number = math.max(1, math.floor(number))
+    end
+    snap[keys[element.name]] = number
     lab.set_meta(player, "snap", snap)
   end
 end
@@ -112,7 +117,11 @@ function gui.meta_state_changed(player, element)
   local snap = meta.snap or {}
   if element.name == "lb-meta-snap" then
     if element.state then
-      snap.x, snap.y = snap.x or 1, snap.y or 1
+      -- (the cell starts as large as the design, as in the game's own dialog)
+      local open = storage.lb.lab.open[player.index]
+      local box = open and lab.footprint(open)
+      snap.x = snap.x or (box and math.max(1, box.right - box.left) or 1)
+      snap.y = snap.y or (box and math.max(1, box.bottom - box.top) or 1)
     else
       snap.x, snap.y = nil, nil
     end

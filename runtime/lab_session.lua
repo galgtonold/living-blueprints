@@ -7,6 +7,10 @@ local size_at = shared.size_at
 -- Removes what an edit has drawn (its outline, the boxes of the designs inside, the flow figures).
 local function release_drawings(session, index)
   clear_children(session, index)
+  shared.clear_snap(session)
+  if storage.lb.snap_buttons then
+    storage.lb.snap_buttons[index] = nil
+  end
   for _, object in ipairs(session.edge or {}) do
     if object.valid then
       object.destroy()

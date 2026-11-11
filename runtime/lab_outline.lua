@@ -22,13 +22,11 @@ local OUTLINE_ZOOM = 0.4
 local FRAME_PAD = 6
 local MAX_FRAME_ZOOM = 1.2
 
--- The outline is never smaller than this, so an empty design still shows where to build.
+-- An empty design has an outline of this size, so it still shows where to build. One with parts is exactly as large as they are.
 local OUTLINE_MIN = 4
--- Space left around the parts inside the outline.
-local OUTLINE_PAD = 1
 
--- The box that spans everything placed in the editing area, with a little space around it. It only
--- ever covers the editing area itself, which is the ground that can be built on.
+-- The box that spans everything placed in the editing area, as tight as the game's own bounding box of a blueprint: the collision boxes of the
+-- parts rounded out to whole tiles, no space around them. It only ever covers the editing area itself, which is the ground that can be built on.
 local function content_box(lab_surface, origin)
   local whole = shared.area_at(origin)
   local area_left, area_top = whole.left_top.x, whole.left_top.y
@@ -39,33 +37,34 @@ local function content_box(lab_surface, origin)
     -- Ambient creatures and loose items are not part of the design, so they do not stretch the box.
     if entity.valid and entity.type ~= "character" and entity.type ~= "item-entity" and entity.type ~= "fish"
         and not TEST_SET[entity.name] and not (entity.type == "entity-ghost" and TEST_SET[entity.ghost_name]) then
-      -- The entity's own footprint, so a belt does not get the room a three-tile machine needs.
-      -- selection_box is already in map coordinates.
-      local box = entity.selection_box
-      left, top = math.min(left or box.left_top.x, box.left_top.x), math.min(top or box.left_top.y, box.left_top.y)
-      right = math.max(right or box.right_bottom.x, box.right_bottom.x)
-      bottom = math.max(bottom or box.right_bottom.y, box.right_bottom.y)
+      -- The entity's own footprint (its collision box, in map coordinates), so a belt does not get the room a three-tile machine needs.
+      local ok, box = pcall(function()
+        return entity.bounding_box
+      end)
+      box = ok and box or entity.selection_box
+      local l, t = math.floor(box.left_top.x + 1e-6), math.floor(box.left_top.y + 1e-6)
+      local r, b = math.ceil(box.right_bottom.x - 1e-6), math.ceil(box.right_bottom.y - 1e-6)
+      left, top = math.min(left or l, l), math.min(top or t, t)
+      right = math.max(right or r, r)
+      bottom = math.max(bottom or b, b)
     end
   end
   if not left then
     -- Nothing placed yet: a small box where the player starts building.
     left, top = origin.x, origin.y
     right, bottom = origin.x + OUTLINE_MIN, origin.y + OUTLINE_MIN
-  else
-    left, top = left - OUTLINE_PAD, top - OUTLINE_PAD
-    right, bottom = right + OUTLINE_PAD, bottom + OUTLINE_PAD
-    -- Never smaller than OUTLINE_MIN, kept around the middle of what is placed.
-    local half = OUTLINE_MIN / 2
-    local cx, cy = (left + right) / 2, (top + bottom) / 2
-    left, right = math.min(left, cx - half), math.max(right, cx + half)
-    top, bottom = math.min(top, cy - half), math.max(bottom, cy + half)
   end
   return {
-    left = math.max(area_left, math.floor(left)),
-    top = math.max(area_top, math.floor(top)),
-    right = math.min(area_right, math.ceil(right)),
-    bottom = math.min(area_bottom, math.ceil(bottom)),
+    left = math.max(area_left, left),
+    top = math.max(area_top, top),
+    right = math.min(area_right, right),
+    bottom = math.min(area_bottom, bottom),
   }
+end
+
+-- What a design covers now: the box around its parts (left, top, right, bottom in map tiles), worked out afresh.
+function lab.footprint(session)
+  return session and session.origin and content_box(surface(), session.origin) or nil
 end
 
 -- Draws the outline for one player around a box. Returns the drawings and a key that says where the
@@ -283,6 +282,125 @@ local function draw_children(lab_surface, player, boxes)
   return objects
 end
 
+-- ---------------------------------------------------------------------------------------------------------------------
+-- The grid of snapping, drawn in the editing area: the cell the design is laid out in, its neighbours (dashed), where the next copies of the
+-- design would stand, and what the copies do to one another (a red strip where they overlap, a blue one where there is a gap). Also a line under
+-- the orange box with its size, and the buttons that set the grid up (see runtime/gui_click.lua, "lb-snap-*").
+local GRID_COLOR = { r = 1, g = 0.85, b = 0.5, a = 0.7 }
+local GRID_FAINT = { r = 1, g = 0.85, b = 0.5, a = 0.35 }
+local BUTTON_BACK = { r = 0.05, g = 0.05, b = 0.05, a = 0.85 }
+
+local function snap_of(session)
+  local snap = session.meta and session.meta.snap
+  if snap and snap.x and snap.x > 0 and snap.y and snap.y > 0 then
+    return snap
+  end
+  return nil
+end
+
+local function snap_key(box, snap)
+  if not box then
+    return ""
+  end
+  local text = box.left .. ":" .. box.top .. ":" .. box.right .. ":" .. box.bottom
+  if snap then
+    text = text .. "|" .. snap.x .. ":" .. snap.y .. ":" .. tostring(snap.absolute) .. ":" .. tostring(snap.rx) .. ":" .. tostring(snap.ry)
+  end
+  return text
+end
+
+local function draw_snap(lab_surface, box, snap)
+  local objects, buttons = {}, {}
+  local forces = { shared.EDITOR_FORCE }
+  local function line(from, to, color, dashed)
+    objects[#objects + 1] = rendering.draw_line({ color = color, width = 1, from = from, to = to, surface = lab_surface, forces = forces,
+      dash_length = dashed and 0.3 or nil, gap_length = dashed and 0.25 or nil })
+  end
+  local function rectangle(left, top, right, bottom, color, filled, width)
+    objects[#objects + 1] = rendering.draw_rectangle({ color = color, width = width or 1, filled = filled or false,
+      left_top = { x = left, y = top }, right_bottom = { x = right, y = bottom }, surface = lab_surface, forces = forces })
+  end
+  local function text(x, y, caption, alignment, scale)
+    objects[#objects + 1] = rendering.draw_text({ text = caption, color = { r = 1, g = 1, b = 1 }, scale = scale or 0.9,
+      target = { x = x, y = y }, alignment = alignment or "left", vertical_alignment = "middle", surface = lab_surface, forces = forces })
+  end
+  -- A button with a caption, its left edge at x and its middle at y. Returns where it ends.
+  local function button(x, y, caption, action, tags)
+    local width = math.max(0.9, #caption * 0.2 + 0.5)
+    rectangle(x, y - 0.4, x + width, y + 0.4, BUTTON_BACK, true)
+    rectangle(x, y - 0.4, x + width, y + 0.4, GRID_COLOR, false)
+    text(x + width / 2, y, caption, "center")
+    buttons[#buttons + 1] = { surface_index = lab_surface.index, left = x, top = y - 0.4, right = x + width, bottom = y + 0.4, action = action, tags = tags }
+    return x + width
+  end
+  local width, height = box.right - box.left, box.bottom - box.top
+  local label_y = box.bottom + 0.9
+  if not snap then
+    text(box.left, label_y, width .. "×" .. height)
+    button(box.left + #(width .. "×" .. height) * 0.19 + 0.6, label_y, "Snap to grid", "lb-snap-on", {})
+    return objects, buttons
+  end
+  local w, h = snap.x, snap.y
+  -- (in absolute snapping the cells start where the offset says; in relative snapping at the corner of the design)
+  local rx, ry = (snap.rx or 0) % w, (snap.ry or 0) % h
+  local left = box.left - (snap.absolute and rx or 0)
+  local top = box.top - (snap.absolute and ry or 0)
+  -- Home cell, solid.
+  rectangle(left, top, left + w, top + h, GRID_COLOR, false, 1)
+  -- The cells around it, dashed (only their outer edge when they are small: a fine grid would only be noise).
+  local fine = w < 3 or h < 3
+  for k = -1, 2 do
+    if not fine or k == -1 or k == 2 then
+      line({ x = left + k * w, y = top - h }, { x = left + k * w, y = top + 2 * h }, GRID_FAINT, true)
+    end
+  end
+  for l = -1, 2 do
+    if not fine or l == -1 or l == 2 then
+      line({ x = left - w, y = top + l * h }, { x = left + 2 * w, y = top + l * h }, GRID_FAINT, true)
+    end
+  end
+  -- Where the next copies stand (east, south, south-east): their footprints, and what lies between or over the first one.
+  for _, step in ipairs({ { 1, 0 }, { 0, 1 }, { 1, 1 } }) do
+    rectangle(box.left + step[1] * w, box.top + step[2] * h, box.right + step[1] * w, box.bottom + step[2] * h, GRID_FAINT, false, 1)
+  end
+  if w < width then
+    rectangle(box.left + w, box.top, box.right, box.bottom, { r = 1, g = 0.2, b = 0.15, a = 0.25 }, true)
+  elseif w > width then
+    rectangle(box.right, box.top, box.left + w, box.bottom, { r = 0.3, g = 0.6, b = 1, a = 0.2 }, true)
+  end
+  if h < height then
+    rectangle(box.left, box.top + h, box.right, box.bottom, { r = 1, g = 0.2, b = 0.15, a = 0.25 }, true)
+  elseif h > height then
+    rectangle(box.left, box.bottom, box.right, box.top + h, { r = 0.3, g = 0.6, b = 1, a = 0.2 }, true)
+  end
+  -- The size of the grid is set at the edges of the home cell: width at its right, height at its left.
+  local middle_y, middle_x = top + h / 2, left + w / 2
+  local x = left + w + 0.3
+  x = button(x, middle_y, "W-", "lb-snap-size", { axis = "x", delta = -1 }) + 0.15
+  button(x, middle_y, "W+", "lb-snap-size", { axis = "x", delta = 1 })
+  local x2 = left - 0.3
+  button(x2 - 1.1, middle_y, "H+", "lb-snap-size", { axis = "y", delta = 1 })
+  button(x2 - 2.25, middle_y, "H-", "lb-snap-size", { axis = "y", delta = -1 })
+  -- The line under the box: its size, the grid, and the buttons for the grid.
+  local caption = width .. "×" .. height .. " · cell " .. w .. "×" .. h .. (snap.absolute and " · abs" or " · rel")
+  text(box.left, label_y, caption)
+  local bx = box.left + #caption * 0.19 + 0.6
+  bx = button(bx, label_y, "Fit", "lb-snap-fit", {}) + 0.15
+  bx = button(bx, label_y, snap.absolute and "relative" or "absolute", "lb-snap-mode", {}) + 0.15
+  button(bx, label_y, "Snap off", "lb-snap-off", {})
+  return objects, buttons
+end
+
+local function clear_snap(session)
+  for _, object in ipairs(session.snap_draw or {}) do
+    if object.valid then
+      object.destroy()
+    end
+  end
+  session.snap_draw, session.snap_key = nil, nil
+end
+shared.clear_snap = clear_snap
+
 local function clear_children(session, player_index)
   if player_index and storage.lb.lab_buttons then
     storage.lb.lab_buttons[player_index] = nil
@@ -375,6 +493,9 @@ function lab.update_outlines()
         session.outline_count, session.outline_tick = count, game.tick
         box = content_box(lab_surface, session.origin)
       end
+      if box then
+        session.box = box
+      end
       local key = box and (box.left .. ":" .. box.top .. ":" .. box.right .. ":" .. box.bottom) or session.outline_key
       if box and key ~= session.outline_key then
         for _, object in ipairs(session.edge or {}) do
@@ -385,6 +506,20 @@ function lab.update_outlines()
         session.edge, session.outline_key = draw_outline(lab_surface, player, box)
       end
       stage("box")
+      -- The grid of snapping and the line under the box follow the box and the snap settings.
+      if session.box then
+        local snap = snap_of(session)
+        local wanted = snap_key(session.box, snap)
+        if wanted ~= session.snap_key then
+          clear_snap(session)
+          local objects, buttons = draw_snap(lab_surface, session.box, snap)
+          session.snap_draw, session.snap_key = objects, wanted
+          storage.lb.snap_buttons = storage.lb.snap_buttons or {}
+          for _, other in ipairs(lab.participants(session.definition)) do
+            storage.lb.snap_buttons[other] = buttons
+          end
+        end
+      end
       -- The child designs keep a box and a name of their own, redrawn when they change.
       -- The boxes of the designs inside depend on the designs and on the links of this edit: they are worked out again when those changed, and
       -- now and then (working them out expands every design inside, which took over a hundred milliseconds, twice a second).

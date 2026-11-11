@@ -977,6 +977,52 @@ local function on_child_detach(player, element, tags, name)
 end
 HANDLERS["lb-child-detach"] = on_child_detach
 
+-- The grid of snapping, set up with the buttons in the editing area (and the fields in the panel, which show the same).
+local function snap_change(player, change)
+  local meta = lab.meta(player)
+  if not meta then
+    return
+  end
+  local snap = meta.snap or {}
+  change(snap)
+  lab.set_meta(player, "snap", snap)
+  gui.build_banner(player)
+end
+
+-- The cell of a grid is as large as the design: what a tiling design wants, and what the game's own dialog starts with.
+local function fit_cell(player, snap)
+  local open = storage.lb.lab.open[player.index]
+  local box = open and lab.footprint(open)
+  snap.x = box and math.max(1, box.right - box.left) or 1
+  snap.y = box and math.max(1, box.bottom - box.top) or 1
+end
+
+HANDLERS["lb-snap-on"] = function(player)
+  snap_change(player, function(snap)
+    fit_cell(player, snap)
+  end)
+end
+HANDLERS["lb-snap-off"] = function(player)
+  snap_change(player, function(snap)
+    snap.x, snap.y = nil, nil
+  end)
+end
+HANDLERS["lb-snap-fit"] = function(player)
+  snap_change(player, function(snap)
+    fit_cell(player, snap)
+  end)
+end
+HANDLERS["lb-snap-mode"] = function(player)
+  snap_change(player, function(snap)
+    snap.absolute = not snap.absolute
+  end)
+end
+HANDLERS["lb-snap-size"] = function(player, element, tags)
+  snap_change(player, function(snap)
+    snap[tags.axis] = math.max(1, (snap[tags.axis] or 1) + tags.delta)
+  end)
+end
+
 function gui.new_design(player)
   local id = library.next_id()
   library.create(id, next_design_name())
