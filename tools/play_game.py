@@ -1,0 +1,145 @@
+"""A Space Age game to play and test by hand over a long time, always in the same save.
+
+No enemies, every resource at its largest (frequency, size and richness 6), a big starting area. The world is made once, in `.itest/play/play.zip`; every
+later start loads that same file, so what was built stays while the mod is changed and rebuilt (the mod's own migrations run on load, as for a
+player updating it). It is its own instance (`g`: own ports, config and client folder), so the sample game (Pi, instance q) and the tests are untouched.
+
+Usage: python tools/play_game.py            start the server on the save (made on the first run) and a windowed client that joins it
+       python tools/play_game.py --save     save the game now
+       python tools/play_game.py --stop     save, then stop the server and the client
+       python tools/play_game.py --new      start again from a fresh world (the old save is kept as play-old.zip)
+
+After `python tools/build.py`, do `--stop` and start again to play with the new mod.
+"""
+import json
+import os
+import pathlib
+import shutil
+import subprocess
+import sys
+import time
+
+os.environ["LB_INSTANCE"] = "g"
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import integration_test as t  # noqa: E402
+import player_test as pt  # noqa: E402
+
+FOLDER = t.ITEST / "play"
+PLAY_SAVE = FOLDER / "play.zip"
+SETTINGS = FOLDER / "map-gen-settings.json"
+MAX = {"frequency": 6, "size": 6, "richness": 6}
+NONE = {"frequency": 0, "size": 0, "richness": 0}
+
+MAP_GEN = {
+    "starting_area": 6,
+    "peaceful_mode": True,
+    "autoplace_controls": {
+        "iron-ore": dict(MAX), "copper-ore": dict(MAX), "coal": dict(MAX), "stone": dict(MAX),
+        "uranium-ore": dict(MAX), "crude-oil": dict(MAX),
+        "enemy-base": dict(NONE),
+    },
+    "seed": 20261111,
+}
+
+
+def make_world() -> None:
+    t.instance_config("config", "data")
+    FOLDER.mkdir(parents=True, exist_ok=True)
+    SETTINGS.write_text(json.dumps(MAP_GEN, indent=2), encoding="utf-8")
+    made = subprocess.run([str(t.FACTORIO), "--config", str(t.CONFIG), "--create", str(PLAY_SAVE), "--mod-directory", str(t.MODS),
+                    "--map-gen-settings", str(SETTINGS)], capture_output=True, text=True)
+    if not PLAY_SAVE.exists():
+        raise RuntimeError("the world could not be made: " + made.stdout[-600:] + made.stderr[-600:])
+
+
+def server_running() -> bool:
+    return t.PID_FILE.exists() and subprocess.run(["tasklist", "/FI", f"PID eq {t.PID_FILE.read_text().strip()}"],
+                                                    capture_output=True, text=True).stdout.find(t.PID_FILE.read_text().strip()) >= 0
+
+
+def connect():
+    rcon = t.Rcon("127.0.0.1", t.RCON_PORT, t.RCON_PASSWORD, timeout=30)
+    rcon.sock.settimeout(180)
+    return rcon
+
+
+def start_server() -> "t.Rcon":
+    t.instance_config("config", "data")
+    example = t.FACTORIO.parent.parent.parent / "data" / "server-settings.example.json"
+    settings = json.loads(example.read_text(encoding="utf-8"))
+    settings.update({"name": "linked-blueprints-play", "visibility": {"public": False, "lan": False},
+                     "require_user_verification": False, "autosave_interval": 5, "autosave_only_on_server": True})
+    t.SERVER_SETTINGS.write_text(json.dumps(settings, indent=2), encoding="utf-8")
+    process = subprocess.Popen([
+        str(t.FACTORIO), "--config", str(t.CONFIG), "--start-server", str(PLAY_SAVE), "--server-settings", str(t.SERVER_SETTINGS),
+        "--mod-directory", str(t.MODS), "--rcon-port", str(t.RCON_PORT), "--rcon-password", t.RCON_PASSWORD, "--port", str(t.GAME_PORT),
+    ], stdout=open(t.ITEST / f"server{t.SUFFIX}.out", "w"), stderr=subprocess.STDOUT)
+    t.PID_FILE.write_text(str(process.pid))
+    for _ in range(120):
+        try:
+            rcon = connect()
+            if rcon.command('/c rcon.print("ready")').strip() == "ready":
+                return rcon
+            rcon.close()
+        except (ConnectionError, OSError):
+            pass
+        time.sleep(1)
+    raise RuntimeError("the server did not start")
+
+
+def save(rcon) -> None:
+    rcon.command("/c game.server_save()")
+    time.sleep(3)
+
+
+def stop() -> None:
+    if t.PID_FILE.exists():
+        try:
+            rcon = connect()
+            save(rcon)
+            rcon.close()
+        except (ConnectionError, OSError):
+            print("(the server could not be asked to save: it is stopped as it is)")
+        t.stop_server()
+    pt.stop_old_clients()
+    print(f"Saved and stopped. The save is {PLAY_SAVE}")
+
+
+def main() -> int:
+    if "--stop" in sys.argv:
+        stop()
+        return 0
+    if "--save" in sys.argv:
+        rcon = connect()
+        save(rcon)
+        rcon.close()
+        print("Saved.")
+        return 0
+    if "--new" in sys.argv and PLAY_SAVE.exists():
+        stop()
+        shutil.move(str(PLAY_SAVE), str(FOLDER / "play-old.zip"))
+    if t.PID_FILE.exists() and server_running():
+        print("The play game is already running (python tools/play_game.py --stop to stop it).")
+        return 0
+    made = not PLAY_SAVE.exists()
+    if made:
+        print("Making the world ...")
+        make_world()
+    rcon = start_server()
+    # No enemies at all: no expansion, no attacks, whatever the map made.
+    rcon.command("/c game.map_settings.enemy_expansion.enabled = false game.map_settings.enemy_evolution.enabled = false")
+    if made:
+        rcon.command('/c if remote.interfaces.freeplay then remote.call("freeplay", "set_skip_intro", true) '
+                     'remote.call("freeplay", "set_disable_crashsite", true) end')
+    pt.start_client()
+    pt.wait_for_player(rcon and t.Game(rcon))
+    rcon.command("/c for _, p in pairs(game.connected_players) do p.admin = true end")
+    if made:
+        save(rcon)
+    rcon.close()
+    print(("Made and started" if made else "Loaded") + f" the play game. Save: {PLAY_SAVE}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -6,6 +6,7 @@ There are four layers, from fast to realistic. Use the lightest one that answers
 |---|---|---|
 | Core unit tests | `python tests/run_core_tests.py` | Pure Lua in `core/` (diff, expand, canonical), no game |
 | Game tests | `python tools/run_all.py` | One headless server and one joined client; the whole mod through its test interface |
+| Play game | `python tools/play_game.py` | A Space Age game for long playtesting in one persistent save (`.itest/play/play.zip`): no enemies, resources at their maximum, instance `g`. `--stop` saves and stops, `--save` saves, `--new` starts a fresh world |
 | Sample game | `python tools/demo_game.py` | A windowed game to play by hand, with two tracked copies of a design. The built world is saved to `.itest/fixtures/` and loaded next time (about 30 s instead of 70 s); `--rebuild` builds it again, `--sandbox` also copies it to `tools/sandbox/saves/sample.zip` |
 | Real input | `python tools/sandbox.py ...` | The game in Windows Sandbox, driven with a real mouse and keyboard |
 
