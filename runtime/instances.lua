@@ -134,6 +134,8 @@ function instances.note_placement(definition_id, element_id, entity, tick, playe
     force = entity.force.name,
     tick = tick,
     player_index = player_index,
+    -- (the building itself, to take it away again when it turns out to belong to an out-of-date blueprint, see resolve_pending)
+    entity = entity,
   }
 end
 
@@ -237,7 +239,40 @@ function instances.resolve_pending()
     return false
   end
 
-  for _, cluster in ipairs(instances.cluster(definitions, pending, covered)) do
+  -- One placing of a blueprint is one placement. A blueprint made before its design changed (a repeated design laid out again, say) holds parts where
+  -- the design no longer has them, and they fall into clusters of their own: the largest cluster of a placing is the placement, and what is left over is
+  -- of the old blueprint: taken away (a plan is destroyed, a building ordered removed), and the placement builds what the design has now.
+  local clusters = instances.cluster(definitions, pending, covered)
+  local largest = {}
+  for _, cluster in ipairs(clusters) do
+    local first = pending[cluster.members[1]]
+    cluster.batch = tostring(cluster.definition) .. "|" .. tostring(cluster.surface_index) .. "|" .. tostring(first and first.player_index) .. "|"
+      .. tostring(first and first.tick)
+    if not largest[cluster.batch] or #cluster.members > #largest[cluster.batch].members then
+      largest[cluster.batch] = cluster
+    end
+  end
+  for _, cluster in ipairs(clusters) do
+    if cluster.player_index and largest[cluster.batch] ~= cluster then
+      for _, index in ipairs(cluster.members) do
+        local entity = pending[index].entity
+        if entity and entity.valid then
+          if entity.type == "entity-ghost" then
+            entity.destroy()
+          else
+            pcall(function()
+              entity.order_deconstruction(entity.force)
+            end)
+          end
+        end
+      end
+    end
+  end
+
+  for _, cluster in ipairs(clusters) do
+    if cluster.player_index and largest[cluster.batch] ~= cluster then
+      goto skip_cluster
+    end
     -- The player placing the design again on purpose is a new decision: it is tracked.
     -- Robots rebuilding a stopped placement are not.
     if cluster.player_index and instances.is_detached(cluster.definition, cluster.surface_index,
@@ -254,6 +289,7 @@ function instances.resolve_pending()
         owners[#created] = cluster.player_index
       end
     end
+    ::skip_cluster::
   end
   return created, owners
 end

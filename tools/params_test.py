@@ -918,6 +918,27 @@ def run_wire_between(game):
     t.check("the wire between a pole of the design and a pole of a design inside is saved", wires == 1, wires)
 
 
+def run_stale_blueprint(game):
+    """A blueprint made before its design changed is one placement when it is placed, not one for every part that stands where the design no longer has it."""
+    game.call("ensure_character")
+    game.run("game.players[1].teleport({x=544, y=6})")
+    game.call("clear_area", 530, 0, 600, 25)
+    for index in range(4):
+        game.call("place", "assembling-machine-1", 535.5 + 3 * index, 5.5, 0, "iron-gear-wheel")
+    game.call("capture", "stale1", 530, 0, 548, 10)
+    game.call("clear_area", 530, 0, 600, 25)
+    elements = [e["id"] for e in game.call("definition", "stale1")["elements"]]
+    game.run("local p = game.players[1] p.cursor_stack.clear() p.get_main_inventory().clear()")
+    game.call("give", "stale1")
+    # The design changes (a part moved) after the blueprint was made, before it is placed: the part of the blueprint is where the design had it.
+    game.call("edit_definition", "stale1", {"op": "add", "element_id": elements[0], "name": "assembling-machine-1", "x": 5.5, "y": 8.5,
+                                            "direction": 0, "settings": {"recipe": "iron-gear-wheel"}})
+    game.call("place_from_cursor", PLACE_AT[0], PLACE_AT[1], 0)
+    game.wait_ticks(120)
+    made = [i for i in game.call("instances") if i["definition"] == "stale1"]
+    t.check("a placed blueprint that is out of date makes one placement, not one for each part where the design no longer has it", len(made) == 1, made)
+
+
 def run_power(game):
     """The poles of a design in the editing area have power when the design makes none."""
     game.call("ensure_character")
@@ -1151,6 +1172,7 @@ def main() -> int:
         run_snap_oracle(game)
         run_relayout(game)
         run_wire_between(game)
+        run_stale_blueprint(game)
         run_power(game)
         run_design_panel(game)
         run_types(game)
