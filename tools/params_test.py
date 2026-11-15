@@ -1073,6 +1073,40 @@ def run_belt_family(game):
             expanded == ["express-splitter", "express-transport-belt", "express-transport-belt", "express-underground-belt"], (saved, expanded))
 
 
+def run_param_markers(game):
+    """Parts bound to a parameter are tinted in its colour and touching ones are named once (a row of belts has one name, not one on each belt);
+    the parameters window closed while at a parameter frames its parts no more, and opens again at the list."""
+    game.call("ensure_character")
+    game.call("create_definition", "pmark")
+    game.call("lab_open_player", "pmark")
+    for x in range(6):
+        game.call("lab_place", "pmark", "transport-belt", 9.5 + x, 10.5, 4)
+    game.call("lab_place", "pmark", "transport-belt", 9.5, 14.5, 4)
+    belt = game.call("lab_param_add", "entity", "belt")
+    game.call("lab_bind", "pmark", belt["id"], 8, 8, 16, 16)
+    markers = game.call("param_markers")
+    t.check("seven belts bound are tinted, the row of six named once and the lone belt once", markers["tinted"] == 7
+            and markers["texts"] == ["belt", "belt"], markers)
+    # the window at the parameter, closed by its X and by Escape
+    for how in ("x", "escape"):
+        game.call("params_editor_open")
+        game.call("params_detail", belt["id"])
+        before = game.call("params_window_state")
+        if how == "x":
+            game.call("gui_click", "lb-close-window", {"window": "lb-params"})
+        else:
+            game.run("game.players[1].opened = nil")
+        after = game.call("params_window_state")
+        game.call("params_editor_open")
+        again = game.call("params_window_state")
+        t.check("closed (%s) at a parameter, its parts are framed no more and it opens again at the list" % how,
+                before["framed"] == 7 and after["framed"] == 0 and not after["open"] and again["detail"] == "" and again["framed"] == 0,
+                (before, after, again))
+        game.call("gui_click", "lb-pm-close")
+    game.call("gui_click", "lb-discard")
+    game.call("gui_click", "lb-do-discard")
+
+
 def run_give_temporary(game):
     """A design put in the hand from the mod's list is gone when put away (Q), as a blueprint from the library is: no copy in the inventory."""
     game.call("ensure_character")
@@ -1976,7 +2010,7 @@ def main() -> int:
         # (`LB_ONLY=run_snap,run_rules` runs only those parts: each makes its own designs, so what was just changed is tested alone and not the rest)
         only = [name for name in os.environ.get("LB_ONLY", "").split(",") if name]
         for part in (run, run_editor, run_links, run_mismatch, run_cut_paste, run_repeat_features, run_rules, run_switch, run_restructure, run_snap,
-                     run_snap_layout, run_snap_more, run_emptied, run_emptied_ghosts, run_snap_grid0, run_belt_family, run_give_temporary, run_supply_steady, run_wire_boiler, run_wire_drains, run_power_no_room, run_flipped, run_child_over_tests, run_interface_unchanged, run_map_zoom, run_rich_names, run_name_tip, run_design_summary, run_furnace_guess, run_snap_oracle, run_relayout, run_wire_between, run_child_poles, run_stale_blueprint, run_power, run_design_panel, run_types):
+                     run_snap_layout, run_snap_more, run_emptied, run_emptied_ghosts, run_snap_grid0, run_belt_family, run_param_markers, run_give_temporary, run_supply_steady, run_wire_boiler, run_wire_drains, run_power_no_room, run_flipped, run_child_over_tests, run_interface_unchanged, run_map_zoom, run_rich_names, run_name_tip, run_design_summary, run_furnace_guess, run_snap_oracle, run_relayout, run_wire_between, run_child_poles, run_stale_blueprint, run_power, run_design_panel, run_types):
             if not only or part.__name__ in only:
                 part(game)
     finally:

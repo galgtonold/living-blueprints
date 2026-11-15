@@ -886,7 +886,7 @@ script.on_event(defines.events.on_gui_closed, function(event)
       gui.merge_part_close(game.get_player(event.player_index))
     end
     if element.name == "lb-params" and lab_player then
-      gui.finish_params_renames(lab_player)
+      gui.params_window_closed(lab_player)
     end
     -- (the visual merge's own close has taken its window away already)
     if element.valid then

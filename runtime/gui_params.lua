@@ -1059,6 +1059,16 @@ function gui.refresh_params_editor(player)
   gui.build_banner_params(player)
 end
 
+-- The parameters window was closed (its Close button, the X of its title bar, Escape): what it showed ends with it, so the parts of a parameter
+-- it was at are no longer framed, and it opens again at the list.
+function gui.params_window_closed(player)
+  gui.finish_params_renames(player)
+  lab.clear_highlights(player)
+  if lab.open_for(player) then
+    lab.session_ui(player).detail = nil
+  end
+end
+
 -- The window is shown at a parameter, or at a design inside (when `detail` is nil, at the list).
 function gui.show_params_detail(player, detail)
   lab.session_ui(player).detail = detail
@@ -1743,10 +1753,10 @@ end
 function gui.params_click(player, element)
   local name, tags = element.name, element.tags or {}
   if name == "lb-pm-close" or name == "lb-pp-close" then
-    finish_renames(player)
     if name == "lb-pm-close" then
-      lab.clear_highlights(player)
-      lab.session_ui(player).detail = nil
+      gui.params_window_closed(player)
+    else
+      finish_renames(player)
     end
     local frame = player.gui.screen[name == "lb-pm-close" and EDITOR or VALUES]
     if frame then

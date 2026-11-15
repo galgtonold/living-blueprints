@@ -1113,6 +1113,31 @@ end
 -- Whether the machines in the editing area of a design are getting electricity.
 -- (for tests) the power figures of the open edit: each group with an interface (what it uses and makes) and how much each generator runs, with the
 -- flow figures' machines when there are some; and what the generators really give now.
+-- The parameter markers of the open edit: { texts = names drawn, tinted = parts tinted }.
+function api.param_markers()
+  return json(lab.marker_summary(game.players[1]))
+end
+
+-- The parameters window goes to a parameter (as a click on its name in the list does).
+function api.params_detail(id)
+  gui.show_params_detail(game.players[1], { kind = "param", id = id })
+  return json({ ok = true })
+end
+
+-- The parameters window: open, and whether it is at a parameter (its id) and how many parts are framed.
+function api.params_window_state()
+  local player = game.players[1]
+  local open = storage.lb.lab.open[player.index]
+  local detail = lab.open_for(player) and lab.session_ui(player).detail
+  local framed = 0
+  for _, object in ipairs(open and open.highlights or {}) do
+    if object.valid then
+      framed = framed + 1
+    end
+  end
+  return json({ open = player.gui.screen["lb-params"] ~= nil, detail = detail and detail.id or "", framed = framed })
+end
+
 function api.lab_power(machines)
   local player = game.players[1]
   local lab_surface, area = lab.editing_area(player)

@@ -54,6 +54,9 @@ HANDLERS[TOGGLE] = on_toggle
 
 local function on_close(player, element, tags, name)
   local window = tags.window or FRAME
+  if window == shared.PARAMS_EDITOR then
+    gui.params_window_closed(player)
+  end
   close_window(player, window)
   -- Closing the main window ends a filtered view, so it does not carry over to the next opening.
   if window == FRAME and storage.lb.filter then

@@ -849,7 +849,15 @@ function lab.highlight_param(player, id)
   return count
 end
 
--- A small label over each bound part says which parameters it follows.
+-- Colours of the parameters' markers, one for each set of parameters a part follows (the first set gets the first colour...).
+local MARKER_COLORS = {
+  { r = 0.30, g = 0.75, b = 1.00 }, { r = 1.00, g = 0.62, b = 0.20 }, { r = 0.45, g = 0.90, b = 0.35 }, { r = 0.95, g = 0.40, b = 0.85 },
+  { r = 1.00, g = 0.90, b = 0.25 }, { r = 0.60, g = 0.55, b = 1.00 }, { r = 0.25, g = 0.90, b = 0.80 }, { r = 1.00, g = 0.40, b = 0.40 },
+}
+local MARKER_FILL = 0.16
+
+-- The parts bound to parameters are tinted, a colour for each set of parameters they follow, and parts of one set that touch form a group named
+-- once, above it: a column of belts bound to one parameter has one name, not one on each belt.
 function lab.refresh_markers(player)
   local open = open_of(player)
   if not open then
@@ -861,20 +869,124 @@ function lab.refresh_markers(player)
     end
   end
   open.markers = {}
+  -- The parts by what they follow, the sets in the order of the parameters.
+  local sets, set_order = {}, {}
+  local order_of = {}
+  for index, param in ipairs(open.meta.params or {}) do
+    order_of[param.name] = index
+  end
+  local entries = {}
   for key, bound in pairs(open.bound or {}) do
     if not bound.entity.valid then
       open.bound[key] = nil
     else
       local names = names_of(open, bound)
       if #names > 0 then
-        open.markers[#open.markers + 1] = rendering.draw_text({
-          text = table.concat(names, ", "), surface = bound.entity.surface,
-          target = { entity = bound.entity, offset = { 0, -1.4 } }, color = { r = 0.4, g = 0.8, b = 1 },
-          scale = 0.9, alignment = "center", forces = { shared.EDITOR_FORCE },
-        })
+        local text = table.concat(names, ", ")
+        if not sets[text] then
+          local first = order_of[(names[1]:gsub("^%?", ""))] or 999
+          sets[text] = { text = text, first = first }
+          set_order[#set_order + 1] = sets[text]
+        end
+        entries[#entries + 1] = { entity = bound.entity, set = sets[text] }
       end
     end
   end
+  table.sort(set_order, function(a, b)
+    if a.first ~= b.first then
+      return a.first < b.first
+    end
+    return a.text < b.text
+  end)
+  for index, set in ipairs(set_order) do
+    set.color = MARKER_COLORS[(index - 1) % #MARKER_COLORS + 1]
+  end
+  table.sort(entries, function(a, b)
+    return a.entity.unit_number < b.entity.unit_number
+  end)
+  -- Groups: parts of one set whose tiles touch (side by side, not corner to corner).
+  local parent = {}
+  local function find(index)
+    while parent[index] ~= index do
+      parent[index] = parent[parent[index]]
+      index = parent[index]
+    end
+    return index
+  end
+  local at = {} -- "x,y" -> entry index
+  for index, entry in ipairs(entries) do
+    parent[index] = index
+    local box = entry.entity.bounding_box
+    entry.box = box
+    entry.tiles = {}
+    for x = math.floor(box.left_top.x + 0.01), math.ceil(box.right_bottom.x - 0.01) - 1 do
+      for y = math.floor(box.left_top.y + 0.01), math.ceil(box.right_bottom.y - 0.01) - 1 do
+        entry.tiles[#entry.tiles + 1] = { x, y }
+        at[x .. "," .. y] = index
+      end
+    end
+  end
+  for index, entry in ipairs(entries) do
+    for _, tile in ipairs(entry.tiles) do
+      for _, step in ipairs({ { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 } }) do
+        local other = at[(tile[1] + step[1]) .. "," .. (tile[2] + step[2])]
+        if other and entries[other].set == entry.set then
+          parent[find(other)] = find(index)
+        end
+      end
+    end
+  end
+  local groups, group_order = {}, {}
+  for index, entry in ipairs(entries) do
+    local color, entity = entry.set.color, entry.entity
+    local position, box = entity.position, entity.selection_box
+    open.markers[#open.markers + 1] = rendering.draw_rectangle({
+      color = { r = color.r * MARKER_FILL, g = color.g * MARKER_FILL, b = color.b * MARKER_FILL, a = MARKER_FILL }, filled = true,
+      surface = entity.surface, forces = { shared.EDITOR_FORCE },
+      left_top = { entity = entity, offset = { box.left_top.x - position.x, box.left_top.y - position.y } },
+      right_bottom = { entity = entity, offset = { box.right_bottom.x - position.x, box.right_bottom.y - position.y } },
+    })
+    local root = find(index)
+    local group = groups[root]
+    if not group then
+      group = { entry = entry, left = math.huge, right = -math.huge, top = math.huge }
+      groups[root] = group
+      group_order[#group_order + 1] = group
+    end
+    group.left = math.min(group.left, entry.box.left_top.x)
+    group.right = math.max(group.right, entry.box.right_bottom.x)
+    -- (the name goes over the topmost part, so it stays on a part of the group and goes with it)
+    if entry.box.left_top.y < group.top then
+      group.top = entry.box.left_top.y
+      group.entry = entry
+    end
+  end
+  for _, group in ipairs(group_order) do
+    local entity, color = group.entry.entity, group.entry.set.color
+    local x = (group.left + group.right) / 2
+    open.markers[#open.markers + 1] = rendering.draw_text({
+      text = group.entry.set.text, surface = entity.surface,
+      target = { entity = entity, offset = { x - entity.position.x, group.top - 0.75 - entity.position.y } },
+      color = color, scale = 1, alignment = "center", vertical_alignment = "middle", forces = { shared.EDITOR_FORCE },
+    })
+  end
+end
+
+-- What the markers show, for the tests: the names drawn and the tinted parts.
+function lab.marker_summary(player)
+  local open = open_of(player)
+  local texts, tinted = {}, 0
+  for _, object in ipairs(open and open.markers or {}) do
+    if object.valid then
+      if object.type == "text" then
+        texts[#texts + 1] = object.text
+      elseif object.type == "rectangle" then
+        tinted = tinted + 1
+      end
+    end
+  end
+  table.sort(texts)
+  return { texts = texts, tinted = tinted }
 end
 
 -- ---------------------------------------------------------------------------------------------------------------------
