@@ -1420,6 +1420,15 @@ def run_design_summary(game):
     takes = [entry["name"] for entry in summary.get("takes", [])] if isinstance(summary, dict) else []
     makes = [entry["name"] for entry in summary.get("makes", [])] if isinstance(summary, dict) else []
     t.check("the account says it takes iron plates and makes gears", "iron-plate" in takes and "iron-gear-wheel" in makes, summary)
+    # A design whose figures were never worked out says so in its window, in place of what it takes and makes.
+    game.call("clear_area", 1300, 0, 1320, 10)
+    game.call("place", "iron-chest", 1302.5, 2.5, 0)
+    game.call("capture", "nofig1", 1300, 0, 1306, 6)
+    game.call("track", "nofig1", 1300, 0, 0)
+    game.run("local p = game.players[1] p.clear_cursor() p.teleport({x=1305, y=12}, game.surfaces.nauvis)")
+    shown = game.call("info_window_of", "nofig1")
+    t.check("a design with no figures yet says to open it once", any("info-no-figures" in line for line in shown.get("lines", [])), shown)
+    game.call("clear_area", 1300, 0, 1320, 10)
 
 
 def run_snap_oracle(game):

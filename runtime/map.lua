@@ -380,10 +380,8 @@ end
 local function rate_text(rate)
   if rate >= 100 then
     return string.format("%d", math.floor(rate + 0.5))
-  elseif rate >= 10 then
-    return string.format("%.1f", rate)
   end
-  return string.format("%.2f", rate)
+  return string.format("%.1f", rate)
 end
 
 local function watts(value)
@@ -397,39 +395,41 @@ local function watts(value)
   return string.format("%d W", math.floor(value + 0.5))
 end
 
--- The lines of the account of a design: localised captions, one a line.
-local function info_lines(definitions, instance)
-  local definition = definitions[instance.definition]
-  local lines = {}
+-- The account of a design, in sections: { key = locale key of its name, cells = { text, ... } }, and notes above them (localised).
+local function info_sections(definitions, instance)
+  local sections, notes = {}, {}
   if #instance.conflicts > 0 then
-    lines[#lines + 1] = { "lb-map.info-conflicts", #instance.conflicts }
+    notes[#notes + 1] = { "lb-map.info-conflicts", #instance.conflicts }
   end
   local summary = storage.lb.summaries and storage.lb.summaries[instance.definition]
   if summary then
-    local function items(list)
-      local parts = {}
+    local function cells(list)
+      local out = {}
       for index, entry in ipairs(list) do
         if index > 8 then
-          parts[#parts + 1] = "…"
+          out[#out + 1] = "…"
           break
         end
         local icon = "[" .. entry.type .. "=" .. entry.name .. "]"
-        parts[#parts + 1] = entry.rate > 0 and (icon .. " " .. rate_text(entry.rate) .. "/s") or icon
+        out[#out + 1] = entry.rate > 0 and (icon .. " " .. rate_text(entry.rate) .. "/s") or icon
       end
-      return table.concat(parts, "   ")
+      return out
     end
     if #summary.makes > 0 then
-      lines[#lines + 1] = { "lb-map.info-makes", items(summary.makes) }
+      sections[#sections + 1] = { key = "info-makes", cells = cells(summary.makes) }
     end
     if #summary.takes > 0 then
-      lines[#lines + 1] = { "lb-map.info-takes", items(summary.takes) }
+      sections[#sections + 1] = { key = "info-takes", cells = cells(summary.takes) }
     end
     if (summary.uses or 0) > 0 or (summary.power_made or 0) > 0 then
-      lines[#lines + 1] = (summary.power_made or 0) > 0 and { "lb-map.info-power-both", watts(summary.uses or 0), watts(summary.power_made) }
-        or { "lb-map.info-power", watts(summary.uses) }
+      local power = { { "lb-map.info-uses", watts(summary.uses or 0) } }
+      if (summary.power_made or 0) > 0 then
+        power[#power + 1] = { "lb-map.info-power-made", watts(summary.power_made) }
+      end
+      sections[#sections + 1] = { key = "info-power", cells = power }
     end
   else
-    lines[#lines + 1] = { "lb-map.info-no-figures" }
+    notes[#notes + 1] = { "lb-map.info-no-figures" }
   end
   -- The machines, by kind and recipe, the most first.
   local ok, elements = pcall(expand.local_elements, definitions, instance.definition, instance.params)
@@ -452,19 +452,20 @@ local function info_lines(definitions, instance)
     end
     return x < y
   end)
-  local parts = {}
+  local machines = {}
   for index, key in ipairs(order) do
     if index > 6 then
-      parts[#parts + 1] = "…"
+      machines[#machines + 1] = "…"
       break
     end
     local entry = counts[key]
-    parts[#parts + 1] = entry.count .. "× [entity=" .. entry.name .. "]" .. (entry.recipe and prototypes.recipe[entry.recipe] and (" [recipe=" .. entry.recipe .. "]") or "")
+    machines[#machines + 1] = entry.count .. " × [entity=" .. entry.name .. "]"
+      .. (entry.recipe and prototypes.recipe[entry.recipe] and (" → [recipe=" .. entry.recipe .. "]") or "")
   end
-  if #parts > 0 then
-    lines[#lines + 1] = { "lb-map.info-machines", table.concat(parts, "   ") }
+  if #machines > 0 then
+    sections[#sections + 1] = { key = "info-machines", cells = machines }
   end
-  return lines
+  return sections, notes
 end
 
 -- Shows the window for a placement (`kind`: "hover" while pointed at, "click" for a few seconds), or a hint for one of its buttons (`hint`).
@@ -486,9 +487,29 @@ function map.show_info(player, instance_id, kind, hint)
     frame.add({ type = "label", caption = { "lb-map." .. hint } })
   else
     local title = frame.add({ type = "label", caption = definition.name })
-    title.style.font = "default-bold"
-    for _, line in ipairs(info_lines(definitions, instance)) do
-      frame.add({ type = "label", caption = line })
+    title.style.font = "default-large-bold"
+    local sections, notes = info_sections(definitions, instance)
+    for _, note in ipairs(notes) do
+      local label = frame.add({ type = "label", caption = note })
+      label.style.single_line = false
+      label.style.maximal_width = 340
+    end
+    -- (a row a section: its name on the left, its items in cells of one width on the right, so the icons and figures of the rows line up)
+    local grid = frame.add({ type = "table", column_count = 2 })
+    grid.style.horizontal_spacing = 12
+    grid.style.vertical_spacing = 4
+    grid.style.top_margin = 4
+    for _, section in ipairs(sections) do
+      local key = grid.add({ type = "label", caption = { "lb-map." .. section.key } })
+      key.style.font = "default-semibold"
+      key.style.font_color = { r = 0.62, g = 0.62, b = 0.62 }
+      local cells = grid.add({ type = "table", column_count = 4 })
+      cells.style.horizontal_spacing = 10
+      cells.style.vertical_spacing = 2
+      for _, text in ipairs(section.cells) do
+        local cell = cells.add({ type = "label", caption = text })
+        cell.style.minimal_width = section.key == "info-machines" and 96 or 72
+      end
     end
   end
   -- (just below the name, in the game view a little below its plate; kept on the screen)

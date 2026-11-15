@@ -154,6 +154,31 @@ function api.name_tips()
   return json({ [shown.kind] = { lines = lines } })
 end
 
+-- (for tests) the window about the placement of a design, as a click on its name opens it: its lines as text.
+function api.info_window_of(definition_id)
+  local player = game.players[1]
+  for _, instance in ipairs(instances.sorted()) do
+    if instance.definition == definition_id then
+      map.show_info(player, instance.id, "click")
+      local frame = player.gui.screen["lb-map-info"]
+      local lines = {}
+      local function collect(element)
+        if element.type == "label" then
+          lines[#lines + 1] = serpent.line(element.caption)
+        end
+        for _, child in ipairs(element.children) do
+          collect(child)
+        end
+      end
+      if frame then
+        collect(frame)
+      end
+      return json({ lines = lines })
+    end
+  end
+  return json({})
+end
+
 -- (for tests) the account kept of a design's figures (see lab_flow.lua), or nothing.
 function api.design_summary(definition_id)
   return json(storage.lb.summaries and storage.lb.summaries[definition_id] or {})
