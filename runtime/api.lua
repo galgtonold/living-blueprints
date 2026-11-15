@@ -756,6 +756,12 @@ function api.lab_origin(definition_id)
   return json(lab.origin_of(definition_id))
 end
 
+-- For tests: the edits that have a design inside draw its parts again, as after the design was saved.
+function api.refresh_containers(definition_id)
+  lab.refresh_containers(definition_id)
+  return json({ ok = true })
+end
+
 function api.lab_state()
   return json({ open = lab.open_for(game.players[1]) or false })
 end
@@ -998,6 +1004,19 @@ function api.definition_wires(definition_id)
   end
   table.sort(links, function(a, b) return a.id < b.id end)
   return json({ wires = definition and definition.wires or {}, poles = poles, links = links })
+end
+
+-- How many wires the blueprint of a design has, and how many of its poles have none (for tests).
+function api.blueprint_wire_count(definition_id)
+  local stack = library.stack(definition_id)
+  local ends, bare = 0, 0
+  for _, entity in ipairs(stack and stack.valid_for_read and stack.is_blueprint_setup() and stack.get_blueprint_entities() or {}) do
+    ends = ends + #(entity.wires or {})
+    if entity.name:find("pole") and #(entity.wires or {}) == 0 then
+      bare = bare + 1
+    end
+  end
+  return json({ wires = ends / 2, bare_poles = bare })
 end
 
 -- The conflicts of a placement with the states each side has (design, world, base) and where they are (for looking at what a conflict is).

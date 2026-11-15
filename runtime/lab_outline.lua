@@ -581,6 +581,9 @@ function lab.update_outlines()
   end
   -- (players editing the same design share one session, which is looked after once)
   local seen = {}
+  -- (designs inside were drawn again since the last time: see lab.draw_child_plan)
+  local poles_dirty = storage.lb.child_poles_dirty
+  storage.lb.child_poles_dirty = nil
   for index, session in pairs(state_root().open) do
     -- The test interface edits as a stand-in with index 0, which is no real player.
     local player = index > 0 and game.get_player(index) or nil
@@ -678,6 +681,9 @@ function lab.update_outlines()
         for _, other in ipairs(lab.participants(session.definition)) do
           storage.lb.lab_buttons[other] = buttons
         end
+      elseif poles_dirty then
+        -- (designs inside drawn again where they were, after one of them was changed: their poles are joined again)
+        pcall(connect_child_poles, session, lab_surface)
       end
       stage("children")
     end

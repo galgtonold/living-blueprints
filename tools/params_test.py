@@ -944,26 +944,48 @@ def run_child_poles(game):
     """The poles of two copies of a design inside are joined in the editing area, as the game joins poles that are built near each other."""
     game.call("ensure_character")
     game.call("clear_area", 530, 0, 600, 25)
-    game.call("place", "small-electric-pole", 535.5, 5.5, 0)
+    # (two poles wired together, as a design with poles has them: a blueprint with wires is built without the game joining its poles to others)
+    game.call("place", "small-electric-pole", 532.5, 5.5, 0)
+    game.call("place", "small-electric-pole", 537.5, 5.5, 0)
     game.call("capture", "cpchild", 530, 0, 540, 10)
     game.call("clear_area", 530, 0, 600, 25)
     game.call("create_definition", "cpparent")
     game.call("lab_open_player", "cpparent")
     game.call("lab_place_child", "cpparent", "cpchild", 20, 20)
     wait_for(lambda: game.call("lab_pending_now")["pending"] >= 1)
-    game.call("lab_place_child", "cpparent", "cpchild", 24, 20)
+    game.call("lab_place_child", "cpparent", "cpchild", 30, 20)
     wait_for(lambda: game.call("lab_pending_now")["pending"] >= 2)
     game.call("lab_snap_state", True)
     game.wait_ticks(20)
     game.call("lab_snap_state", True)
     origin = game.call("lab_origin", "cpparent")
-    wires = game.run("local s = game.surfaces['linked-blueprints-lab'] local n = 0 "
-                     "for _, e in pairs(s.find_entities_filtered{area={{%s, %s}, {%s, %s}}, type={'electric-pole', 'entity-ghost'}}) do "
-                     "local ok, c = pcall(function() return e.get_wire_connector(defines.wire_connector_id.pole_copper, true).connection_count end) if ok then n = n + c end end rcon.print(n)"
-                     % (origin["x"], origin["y"], origin["x"] + 80, origin["y"] + 80)).strip()
-    t.check("the poles of two copies of a design inside are joined by a wire", wires.isdigit() and int(wires) >= 2, wires)
-    game.call("gui_click", "lb-discard")
-    game.call("gui_click", "lb-do-discard")
+
+    def wires():
+        return game.run("local s = game.surfaces['linked-blueprints-lab'] local n = 0 "
+                        "for _, e in pairs(s.find_entities_filtered{area={{%s, %s}, {%s, %s}}, type={'electric-pole', 'entity-ghost'}}) do "
+                        "local ok, c = pcall(function() return e.get_wire_connector(defines.wire_connector_id.pole_copper, true).connection_count end) if ok then n = n + c end end rcon.print(n)"
+                        % (origin["x"], origin["y"], origin["x"] + 80, origin["y"] + 80)).strip()
+    found = wires()
+    t.check("the poles of two copies of a design inside are joined by a wire", found.isdigit() and int(found) >= 6, found)
+    # The design inside is saved (here unchanged, so its boxes stay where they are, as when a pole moves inside it): its parts are drawn again in the
+    # parent, and the new poles are joined again.
+    game.call("refresh_containers", "cpchild")
+    game.wait_ticks(5)
+    found = wait_for(lambda: (lambda n: n.isdigit() and int(n) >= 6 and n)(wires())) or wires()
+    t.check("after the design inside changed, its redrawn poles are joined again", found.isdigit() and int(found) >= 6, found)
+    game.call("lab_commit_player")
+    wait_for(lambda: game.call("blueprint_wire_count", "cpparent")["wires"] >= 3)
+    t.check("the saved parent's blueprint joins the copies", game.call("blueprint_wire_count", "cpparent")["wires"] >= 3,
+            game.call("blueprint_wire_count", "cpparent"))
+    # A pole moved inside the design inside gets a new id: the parent's stored wire to the old one points at nothing.
+    for element in game.call("definition", "cpchild")["elements"]:
+        if element["name"] == "small-electric-pole":
+            game.call("edit_definition", "cpchild", {"op": "remove", "element_id": element["id"]})
+            game.call("edit_definition", "cpchild", {"op": "add", "element_id": element["id"] + "m", "name": "small-electric-pole",
+                                                     "x": element["x"], "y": element["y"] + 1, "direction": 0})
+    found = game.call("blueprint_wire_count", "cpparent")
+    t.check("after a pole moved inside the design inside, the parent's blueprint still joins the copies (no pole left bare)",
+            found["wires"] >= 3 and found["bare_poles"] == 0, found)
 
 
 def run_power(game):

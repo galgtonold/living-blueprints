@@ -626,6 +626,9 @@ function sync.instance(instance_id, definitions)
   instance.base = new_base
   -- The design's circuit wires are connected between the parts that stand there (buildings or their ghosts).
   local ok_wires, wires = pcall(expand.local_wires, definitions, instance.definition, instance.params)
+  if ok_wires then
+    wires = world.with_child_pole_wires(master, wires)
+  end
   if ok_wires and #wires > 0 then
     local placed_states = {}
     for element_id, element_state in pairs(master) do

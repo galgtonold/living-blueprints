@@ -411,6 +411,8 @@ function lab.draw_child_plan(player, child_id, anchor, rotation, key, overrides)
   if ok_built and key then
     lab.adopt_ghosts(player, key, built)
   end
+  -- (its poles are joined to the ones near them again, see lab.update_outlines: a design inside drawn anew has poles with no wires to the others)
+  storage.lb.child_poles_dirty = true
   if grid then
     child_stack.blueprint_snap_to_grid = grid
   end

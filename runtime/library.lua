@@ -264,6 +264,9 @@ local function refresh_mirror(definition_id, editing, overrides)
   end
   -- The circuit wires, on both of the parts they join, as a blueprint keeps them.
   local ok_wires, wires = pcall(expand.local_wires, definitions(), definition_id, overrides, editing)
+  if ok_wires then
+    wires = world.with_child_pole_wires(elements, wires)
+  end
   for _, wire in ipairs(ok_wires and wires or {}) do
     local one, two = number_of[wire.a], number_of[wire.b]
     if one and two then

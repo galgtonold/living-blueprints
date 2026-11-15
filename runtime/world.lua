@@ -96,6 +96,71 @@ function world.wires_between(entries, id_of)
   return list
 end
 
+-- The wires of a design as they are built (`elements`: the expanded parts by id, `wires` as expand.local_wires gives them): a wire to a part that is
+-- no longer there is left out (a design inside was saved again and its poles have new ids), and the poles of the designs inside are joined to the
+-- nearest pole they reach that is not in their network yet, as the editing area joins them (see lab_outline.lua, connect_child_poles). So the copies
+-- of a repeated design stay joined after a pole was moved inside it.
+local POLE_COPPER = defines.wire_connector_id.pole_copper
+
+function world.with_child_pole_wires(elements, wires)
+  local kept = {}
+  for _, wire in ipairs(wires or {}) do
+    if elements[wire.a] and elements[wire.b] then
+      kept[#kept + 1] = wire
+    end
+  end
+  local poles, reach = {}, {}
+  for id, element_state in pairs(elements) do
+    local prototype = prototypes.entity[element_state.name]
+    if prototype and prototype.type == "electric-pole" then
+      poles[#poles + 1] = id
+      local ok, distance = pcall(prototype.get_max_wire_distance, element_state.quality or "normal")
+      reach[id] = ok and distance or prototype.max_wire_distance or 7.5
+    end
+  end
+  if #poles < 2 then
+    return kept
+  end
+  table.sort(poles)
+  -- (the networks the copper wires make, by a union of their poles)
+  local parent = {}
+  local function root(id)
+    while parent[id] and parent[id] ~= id do
+      id = parent[id]
+    end
+    return id
+  end
+  for _, id in ipairs(poles) do
+    parent[id] = id
+  end
+  for _, wire in ipairs(kept) do
+    if wire.ca == POLE_COPPER and wire.cb == POLE_COPPER and parent[wire.a] and parent[wire.b] then
+      parent[root(wire.a)] = root(wire.b)
+    end
+  end
+  for _, id in ipairs(poles) do
+    if string.find(id, "/", 1, true) then
+      local here = elements[id].position
+      local best, best_distance
+      for _, other in ipairs(poles) do
+        if other ~= id and root(other) ~= root(id) then
+          local there = elements[other].position
+          local dx, dy = there.x - here.x, there.y - here.y
+          local distance = math.sqrt(dx * dx + dy * dy)
+          if distance <= math.min(reach[id], reach[other]) and (not best_distance or distance < best_distance) then
+            best, best_distance = other, distance
+          end
+        end
+      end
+      if best then
+        kept[#kept + 1] = { a = id, ca = POLE_COPPER, b = best, cb = POLE_COPPER }
+        parent[root(best)] = root(id)
+      end
+    end
+  end
+  return kept
+end
+
 -- Connects the circuit wires of a design to the buildings (or their ghosts) standing at the parts' places. `states`
 -- maps element ids to states with absolute positions. Wires with a part missing are left for when it exists.
 function world.connect_wires(surface, force, wires, states)
