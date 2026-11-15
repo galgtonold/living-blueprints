@@ -15,6 +15,9 @@ Prerequisites: `pip install lupa pillow`, the Steam install of Factorio (path in
 
 ## Game tests (`run_all.py`)
 
+- Only what was changed: `LB_ONLY=run_snap,run_rules python tools/run_all.py params_test` runs just those parts of `params_test` (each part makes its own
+  designs, so a new check goes into its own `run_*` part and is tested alone). The big linear suites (`gui_test`, `ux_test`) are not split like this:
+  put new checks in a part of `params_test`, or a small suite of their own, and leave them out of the broad ones.
 - Runs every suite in one session; each suite also runs alone (`python tools/ux_test.py`).
 - While iterating, run only what you touched; run everything once before handing over:
   `python tools/run_all.py ux_test gui_test` (named suites), `python tools/run_all.py --changed`

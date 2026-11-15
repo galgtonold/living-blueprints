@@ -3,6 +3,7 @@ count is a parameter and a child that takes the recipe, placed by hand and then 
 
 Usage: python tools/params_test.py
 """
+import os
 import sys
 import time
 
@@ -942,11 +943,15 @@ def run_stale_blueprint(game):
 def run_child_poles(game):
     """The poles of two copies of a design inside are joined in the editing area, as the game joins poles that are built near each other."""
     game.call("ensure_character")
+    game.call("clear_area", 530, 0, 600, 25)
+    game.call("place", "small-electric-pole", 535.5, 5.5, 0)
+    game.call("capture", "cpchild", 530, 0, 540, 10)
+    game.call("clear_area", 530, 0, 600, 25)
     game.call("create_definition", "cpparent")
     game.call("lab_open_player", "cpparent")
-    game.call("lab_place_child", "cpparent", "wchild", 20, 20)
+    game.call("lab_place_child", "cpparent", "cpchild", 20, 20)
     wait_for(lambda: game.call("lab_pending_now")["pending"] >= 1)
-    game.call("lab_place_child", "cpparent", "wchild", 24, 20)
+    game.call("lab_place_child", "cpparent", "cpchild", 24, 20)
     wait_for(lambda: game.call("lab_pending_now")["pending"] >= 2)
     game.call("lab_snap_state", True)
     game.wait_ticks(20)
@@ -1181,24 +1186,12 @@ def main() -> int:
     try:
         pt.start_client()
         pt.wait_for_player(game)
-        run(game)
-        run_editor(game)
-        run_links(game)
-        run_mismatch(game)
-        run_cut_paste(game)
-        run_repeat_features(game)
-        run_rules(game)
-        run_switch(game)
-        run_restructure(game)
-        run_snap(game)
-        run_snap_oracle(game)
-        run_relayout(game)
-        run_wire_between(game)
-        run_child_poles(game)
-        run_stale_blueprint(game)
-        run_power(game)
-        run_design_panel(game)
-        run_types(game)
+        # (`LB_ONLY=run_snap,run_rules` runs only those parts: each makes its own designs, so what was just changed is tested alone and not the rest)
+        only = [name for name in os.environ.get("LB_ONLY", "").split(",") if name]
+        for part in (run, run_editor, run_links, run_mismatch, run_cut_paste, run_repeat_features, run_rules, run_switch, run_restructure, run_snap,
+                     run_snap_oracle, run_relayout, run_wire_between, run_child_poles, run_stale_blueprint, run_power, run_design_panel, run_types):
+            if not only or part.__name__ in only:
+                part(game)
     finally:
         rcon.close()
         t.stop_server()
