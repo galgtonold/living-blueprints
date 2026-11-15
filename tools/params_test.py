@@ -1389,6 +1389,12 @@ def run_name_tip(game):
     hint = tips_of().get("hover")
     game.call("point_at")
     t.check("pointing at a button says what it does", hint is not None and "map-hint-stop" in hint["lines"][0], hint)
+    # With the hint showing, the button is still clicked (the window is no dialog that takes the click).
+    edit = game.call("map_button", "lb-open-def")
+    game.call("point_at", edit["x"], edit["y"])
+    state = game.call("click_state", edit["x"], edit["y"])
+    game.call("point_at")
+    t.check("with a hint showing, a click on the button is still the button's", state["button"] == "lb-open-def" and state["dialog"] is False, state)
     # On the map zoomed out, a click on the name shows it too.
     game.run("game.players[1].set_controller{type=defines.controllers.remote, position={x=1180, y=3}}")
     game.run("game.players[1].zoom = 0.2")
@@ -1419,7 +1425,11 @@ def run_design_summary(game):
     summary = game.call("design_summary", "sum1")
     takes = [entry["name"] for entry in summary.get("takes", [])] if isinstance(summary, dict) else []
     makes = [entry["name"] for entry in summary.get("makes", [])] if isinstance(summary, dict) else []
-    t.check("the account says it takes iron plates and makes gears", "iron-plate" in takes and "iron-gear-wheel" in makes, summary)
+    rate = lambda entries, name: next((entry["rate"] for entry in entries if entry["name"] == name), None)
+    # (one assembling machine 1 makes a gear a second, of two plates: each drain counted once)
+    t.check("the account says it takes 2 iron plates and makes 1 gear a second", isinstance(summary, dict)
+            and abs((rate(summary.get("takes", []), "iron-plate") or 0) - 2) < 0.1 and abs((rate(summary.get("makes", []), "iron-gear-wheel") or 0) - 1) < 0.1,
+            summary)
     # A design whose figures were never worked out says so in its window, in place of what it takes and makes.
     game.call("clear_area", 1300, 0, 1320, 10)
     game.call("place", "iron-chest", 1302.5, 2.5, 0)

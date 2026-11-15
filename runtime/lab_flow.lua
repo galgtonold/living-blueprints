@@ -219,8 +219,8 @@ end
 
 -- Draws the answer at the belt ends.
 -- A short account of a design from its figures, kept to be shown on the map (see map.show_info): what it takes in (what the supplies put on, the
--- fluids the infinity pipes give), what it gives out (what arrives at the drains and at the ends of belts, and at the drains of fluids), each a
--- second, and what power it uses and makes.
+-- fluids the infinity pipes give), what it gives out (what arrives at the drains of items and of fluids), each a second, and what power it uses and
+-- makes.
 local function flow_summary(surface, area, result, power)
   local takes, makes = {}, {}
   local function add(into, kind, name, rate)
@@ -241,14 +241,8 @@ local function flow_summary(surface, area, result, power)
       end
     end
   end
-  for _, tip in ipairs(result.ends or {}) do
-    local tile = result.tiles[tip.key]
-    for _, side in ipairs({ "left", "right" }) do
-      for name, rate in pairs(tile and tile[side].flow or {}) do
-        add(makes, "item", name, rate)
-      end
-    end
-  end
+  -- (what the design gives out is what its drains take: a belt that ends with no drain gives nothing out, what reaches its end only piles up there;
+  -- and a drain at the end of a belt is counted once, above)
   for _, drain in ipairs(result.fluid_ends or {}) do
     add(makes, "fluid", drain.fluid, drain.flow)
   end

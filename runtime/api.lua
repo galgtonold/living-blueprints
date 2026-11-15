@@ -179,6 +179,29 @@ function api.info_window_of(definition_id)
   return json({})
 end
 
+-- (for tests) the account of the open edit's figures as they are now, and what each supply of it does: per lane, what it is set to and what its tile
+-- carries.
+function api.lab_flow_summary()
+  local player = game.players[1]
+  local open = storage.lb.lab.open[player.index]
+  local lab_surface, area = lab.editing_area(player)
+  local supplies = {}
+  local tiles = open and open.flow_report and open.flow_report.tiles
+  for _, entity in pairs(lab_surface and lab_surface.find_entities_filtered({ area = area, name = "lb-supply" }) or {}) do
+    local settings = supply.read(entity)
+    local names = {}
+    for _, side in ipairs({ "left", "right" }) do
+      local list = {}
+      for _, item in ipairs(settings[side] or {}) do
+        list[#list + 1] = item.name
+      end
+      names[side] = list
+    end
+    supplies[#supplies + 1] = { x = entity.position.x - open.origin.x, y = entity.position.y - open.origin.y, left = names.left, right = names.right }
+  end
+  return json({ summary = open and open.flow_summary or false, supplies = supplies })
+end
+
 -- (for tests) the account kept of a design's figures (see lab_flow.lua), or nothing.
 function api.design_summary(definition_id)
   return json(storage.lb.summaries and storage.lb.summaries[definition_id] or {})
