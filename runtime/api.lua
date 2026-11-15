@@ -497,10 +497,10 @@ function api.lab_snap_state(refresh)
     places[#places + 1] = { action = button.action, axis = button.tags and button.tags.axis, delta = button.tags and button.tags.delta,
       left = button.left - open.origin.x, top = button.top - open.origin.y }
   end
-  -- (the icons of the ghost copies are the sprites of the drawing)
+  -- (the ghost copies are the ghosts among what the grid made)
   local ghosts = 0
   for _, object in ipairs(open and open.snap_draw or {}) do
-    if object.valid and object.object_name == "LuaRenderObject" and object.type == "sprite" then
+    if object.valid and object.object_name == "LuaEntity" and object.type == "entity-ghost" then
       ghosts = ghosts + 1
     end
   end

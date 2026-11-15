@@ -834,6 +834,26 @@ def run_snap_layout(game):
     t.check("W, H, Fit and Set corner are in one row above the box's top left",
             len(row) == 1 and row.pop() < state["box"]["top"] and abs(wider[0] - state["box"]["left"]) < 3, state["buttons"])
     t.check("copies that do not overlap are drawn as ghosts all round (8 copies of 2 parts)", state["ghosts"] == 16, state["ghosts"])
+    origin = game.call("lab_origin", "snp2")
+    east = game.run("local g = game.surfaces['linked-blueprints-lab'].find_entities_filtered{position={%s, %s}, radius=0.1, type='entity-ghost', force='lb-preview'}[1] "
+                    "rcon.print(g and (g.ghost_name .. ':' .. tostring(g.get_recipe() and g.get_recipe().name)) or 'none')" % (origin["x"] + 16.5, origin["y"] + 10.5)).strip()
+    t.check("they are real ghosts where the copies go (the machine one cell east, with its recipe)", east == "assembling-machine-1:iron-gear-wheel", east)
+    t.check("and the box around the parts is not stretched by them", game.call("lab_snap_state", True)["box"] == state["box"])
+    free = game.run("rcon.print(tostring(game.surfaces['linked-blueprints-lab'].can_place_entity{name='stone-furnace', position={%s, %s}, force=game.players[1].force, "
+                    "build_check_type=defines.build_check_type.manual}))" % (origin["x"] + 16.5, origin["y"] + 10.5)).strip()
+    t.check("building where a ghost copy stands is allowed", free == "true", free)
+    # A pole: its ghost copies are not wired to the design's own pole.
+    game.call("lab_place", "snp2", "small-electric-pole", 12.5, 12.5, 0)
+    game.wait_ticks(5)
+    game.call("lab_snap_state", True)
+    foreign = game.run("local n = 0 for _, p in pairs(game.surfaces['linked-blueprints-lab'].find_entities_filtered{position={%s, %s}, radius=0.2, type='electric-pole'}) do "
+                       "for _, c in ipairs(p.get_wire_connector(defines.wire_connector_id.pole_copper, true).connections) do if c.target.owner.force.name == 'lb-preview' then n = n + 1 end end end "
+                       "rcon.print(tostring(n))" % (origin["x"] + 12.5, origin["y"] + 12.5)).strip()
+    t.check("the design's own pole has no wire to a ghost copy", foreign == "0", foreign)
+    game.run("for _, p in pairs(game.surfaces['linked-blueprints-lab'].find_entities_filtered{position={%s, %s}, radius=0.2, type='electric-pole'}) do p.destroy() end"
+             % (origin["x"] + 12.5, origin["y"] + 12.5))
+    game.wait_ticks(5)
+    game.call("lab_snap_state", True)
     game.call("lab_snap_press", "lb-snap-size", "x", 1)
     game.call("lab_snap_press", "lb-snap-size", "x", 1)
     state = game.call("lab_snap_state", True)
@@ -849,8 +869,9 @@ def run_snap_layout(game):
     snap, box = state["snap"], state["box"]
     t.check("Fit aligns the cells with the box", snap["absolute"] is True and snap["x"] == 6 and snap["y"] == 3
             and snap["rx"] == (-box["left"]) % 6 and snap["ry"] == (-box["top"]) % 3, (snap, box))
-    game.call("gui_click", "lb-discard")
-    game.call("gui_click", "lb-do-discard")
+    saved = game.call("lab_commit_player")
+    t.check("saving keeps only the design's own parts, not the ghost copies", len(game.call("definition", "snp2")["elements"]) == 2,
+            (saved, game.call("definition", "snp2")))
 
 
 def run_snap_oracle(game):

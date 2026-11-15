@@ -45,7 +45,8 @@ local function editor_force()
   -- Friends with every other player force: what another force built (a supply placed before the edit, a part the design brought along) shows
   -- as one's own, not as an enemy's (red when selected), and can be copied, opened and picked up.
   for _, other in pairs(game.forces) do
-    if other ~= editor and other.name ~= "enemy" and other.name ~= "neutral" then
+    -- (not the force of the ghost copies the grid shows: a friend's ghosts would be taken into blueprints made in the editing area, the design's too)
+    if other ~= editor and other.name ~= "enemy" and other.name ~= "neutral" and other.name ~= "lb-preview" then
       pcall(function()
         editor.set_friend(other, true)
         other.set_friend(editor, true)

@@ -37,7 +37,8 @@ local function content_box(lab_surface, origin)
     right_bottom = { x = area_right, y = area_bottom } })) do
     -- Ambient creatures and loose items are not part of the design, so they do not stretch the box.
     if entity.valid and entity.type ~= "character" and entity.type ~= "item-entity" and entity.type ~= "fish"
-        and not TEST_SET[entity.name] and entity.name:sub(1, 7) ~= "lb-hit-" and not (entity.type == "entity-ghost" and TEST_SET[entity.ghost_name]) then
+        and not TEST_SET[entity.name] and entity.name:sub(1, 7) ~= "lb-hit-" and not (entity.type == "entity-ghost" and TEST_SET[entity.ghost_name])
+        and entity.force.name ~= "lb-preview" then
       -- The entity's own footprint (its collision box, in map coordinates), so a belt does not get the room a three-tile machine needs.
       local ok, box = pcall(function()
         return entity.bounding_box
@@ -318,34 +319,127 @@ end
 local RAIL_TYPES = { "straight-rail", "curved-rail-a", "curved-rail-b", "half-diagonal-rail", "legacy-straight-rail", "legacy-curved-rail",
   "train-stop", "rail-signal", "rail-chain-signal", "elevated-straight-rail", "elevated-curved-rail-a", "elevated-curved-rail-b", "elevated-half-diagonal-rail", "rail-ramp", "rail-support" }
 
--- The ghost copies: a faint blue footprint and the part's icon, at most this many parts drawn in all.
+-- The copies around are real ghosts of the design, built from a blueprint of its parts (recipes, directions, wires and all), on a force of their own
+-- (lb-preview, at peace with the editor's force but no friend of it): saving, the box and the wiring only look at the editor's force, and building over them is allowed (a ghost of
+-- another force is no obstacle). At most this many parts in all.
 local GHOST_LIMIT = 2400
-local GHOST_FILL = { r = 0.07, g = 0.11, b = 0.17, a = 0.15 } -- (premultiplied: the colour is scaled by the alpha)
-local GHOST_TINT = { r = 0.7, g = 0.78, b = 0.9, a = 0.8 }
--- (the icons of these turn the way the part faces: which way a belt runs or an inserter takes matters where copies meet)
-local TURNED = { ["transport-belt"] = true, ["underground-belt"] = true, splitter = true, inserter = true, loader = true, ["loader-1x1"] = true,
-  ["lane-splitter"] = true, ["pipe-to-ground"] = true, ["linked-belt"] = true }
+local PREVIEW_FORCE = "lb-preview"
+shared.PREVIEW_FORCE = PREVIEW_FORCE
 
--- The parts of the design as the ghost copies show them: {name, left, top, right, bottom, orientation}, in map tiles.
+local function preview_force()
+  local force = game.forces[PREVIEW_FORCE]
+  if not force then
+    force = game.create_force(PREVIEW_FORCE)
+    -- (every recipe known, so the ghosts of machines keep theirs)
+    pcall(function() force.research_all_technologies() end)
+  end
+  -- Not a friend of the editor's force (a friend's ghosts are taken into blueprints made there, the design's own when it is saved), only at peace.
+  local editor = shared.editor_force()
+  pcall(function()
+    force.set_friend(editor, false)
+    editor.set_friend(force, false)
+    force.set_cease_fire(editor, true)
+    editor.set_cease_fire(force, true)
+  end)
+  return force
+end
+
+local function is_preview(entity)
+  return entity.force.name == PREVIEW_FORCE
+end
+shared.is_preview = is_preview
+
+-- How many parts the design has (what the ghost copies would show).
 local function snap_parts(lab_surface, origin)
   local whole = shared.area_at(origin)
-  local parts = {}
+  local count = 0
   for _, entity in pairs(lab_surface.find_entities({ whole.left_top, whole.right_bottom })) do
     local name = entity.type == "entity-ghost" and entity.ghost_name or entity.name
     local kind = entity.type == "entity-ghost" and entity.ghost_type or entity.type
-    if entity.valid and kind ~= "character" and kind ~= "item-entity" and kind ~= "fish" and not TEST_SET[name] and name:sub(1, 7) ~= "lb-hit-" then
-      -- (in whole tiles, as the box is: a pole's own box is a fraction of its tile)
-      local box = entity.bounding_box
-      local turned = TURNED[kind] and entity.direction and entity.direction / 16 or nil
-      -- (an inserter faces where it takes from: the arrow shows where it puts down, as the game's own arrow does)
-      if turned and kind == "inserter" then
-        turned = (turned + 0.5) % 1
-      end
-      parts[#parts + 1] = { name = name, left = math.floor(box.left_top.x + 1e-6), top = math.floor(box.left_top.y + 1e-6),
-        right = math.ceil(box.right_bottom.x - 1e-6), bottom = math.ceil(box.right_bottom.y - 1e-6), orientation = turned }
+    if entity.valid and kind ~= "character" and kind ~= "item-entity" and kind ~= "fish" and not TEST_SET[name] and name:sub(1, 7) ~= "lb-hit-"
+        and not is_preview(entity) then
+      count = count + 1
     end
   end
-  return parts
+  return count
+end
+
+-- Builds the copies of the parts in the box at the given steps (cells away) as ghosts of the preview force; they are added to `objects`.
+local function ghost_copies(lab_surface, box, steps, w, h, objects)
+  local inventory = storage.lb.preview_inventory
+  if not (inventory and inventory.valid) then
+    inventory = game.create_inventory(1)
+    storage.lb.preview_inventory = inventory
+  end
+  local stack = inventory[1]
+  if not (stack.valid_for_read and stack.name == "blueprint") then
+    stack.set_stack({ name = "blueprint", count = 1 })
+  end
+  stack.clear_blueprint()
+  local mapping = stack.create_blueprint({ surface = lab_surface, force = shared.EDITOR_FORCE, area = { { box.left, box.top }, { box.right, box.bottom } },
+    include_entities = true, include_modules = false, include_station_names = true, include_trains = false, include_fuel = false })
+  if not stack.is_blueprint_setup() then
+    return
+  end
+  -- (where the game puts a blueprint is worked out from its parts' boxes: the first copy shows how far that is from where it should be)
+  local source_x, source_y = math.huge, math.huge
+  for _, entity in pairs(mapping) do
+    if entity.valid then
+      source_x, source_y = math.min(source_x, entity.position.x), math.min(source_y, entity.position.y)
+    end
+  end
+  local force = preview_force()
+  local centre = { x = (box.left + box.right) / 2, y = (box.top + box.bottom) / 2 }
+  local shift
+  local function build(dx, dy)
+    local at = { x = centre.x + dx - (shift and shift.x or 0), y = centre.y + dy - (shift and shift.y or 0) }
+    local ok, built = pcall(stack.build_blueprint, { surface = lab_surface, force = force, position = at, build_mode = defines.build_mode.normal,
+      raise_built = false })
+    return ok and built or {}
+  end
+  for _, step in ipairs(steps) do
+    local dx, dy = step[1] * w, step[2] * h
+    local built = build(dx, dy)
+    if not shift then
+      local ghost_x, ghost_y = math.huge, math.huge
+      for _, ghost in pairs(built) do
+        ghost_x, ghost_y = math.min(ghost_x, ghost.position.x), math.min(ghost_y, ghost.position.y)
+      end
+      shift = { x = 0, y = 0 }
+      if ghost_x < math.huge then
+        shift = { x = ghost_x - (source_x + dx), y = ghost_y - (source_y + dy) }
+        if math.abs(shift.x) > 0.01 or math.abs(shift.y) > 0.01 then
+          for _, ghost in pairs(built) do
+            if ghost.valid then
+              ghost.destroy()
+            end
+          end
+          built = build(dx, dy)
+        end
+      end
+    end
+    for _, ghost in pairs(built) do
+      if ghost.valid then
+        if ghost.type == "entity-ghost" and TEST_SET[ghost.ghost_name] then
+          ghost.destroy()
+        else
+          pcall(function()
+            ghost.destructible = false
+            ghost.minable = false
+          end)
+          -- (a ghost pole is joined by the game to the ghost poles near it, but not to the design's own, so the wires among the copies go round it and
+          -- show what real copies would not do: the copper wires of the copies are taken away)
+          if ghost.type == "entity-ghost" and ghost.ghost_type == "electric-pole" then
+            pcall(function()
+              ghost.get_wire_connector(defines.wire_connector_id.pole_copper, false).disconnect_all()
+            end)
+          end
+          objects[#objects + 1] = ghost
+        end
+      end
+    end
+  end
+  stack.clear_blueprint()
 end
 
 -- Puts the corner of the cells at the corner of the box (Fit, Set corner): in absolute snapping the design's origin lies `rx`, `ry` into a cell, and
@@ -438,35 +532,18 @@ local function draw_snap(lab_surface, box, snap, origin, rails, armed, parts)
   -- can be seen how the copies fit together; when they overlap, the footprints of the next ones (east, south, south-east) and the overlap in red.
   local overlapping = w < width or h < height
   local drawn_ghosts = false
-  if not overlapping and parts and #parts > 0 then
+  if not overlapping and parts and parts > 0 then
     local steps = { { -1, -1 }, { 0, -1 }, { 1, -1 }, { -1, 0 }, { 1, 0 }, { -1, 1 }, { 0, 1 }, { 1, 1 } }
-    -- (a large design gets its copies east, south and south-east only, or none: the drawings are many)
-    if #parts * 8 > GHOST_LIMIT then
+    -- (a large design gets its copies east, south and south-east only, or none: the ghosts are many)
+    if parts * 8 > GHOST_LIMIT then
       steps = { { 1, 0 }, { 0, 1 }, { 1, 1 } }
     end
-    if #parts * #steps <= GHOST_LIMIT then
+    if parts * #steps <= GHOST_LIMIT then
       drawn_ghosts = true
       for _, step in ipairs(steps) do
-        local dx, dy = step[1] * w, step[2] * h
-        rectangle(box.left + dx, box.top + dy, box.right + dx, box.bottom + dy, GRID_FAINT, false, 1)
-        for _, part in ipairs(parts) do
-          rectangle(part.left + dx, part.top + dy, part.right + dx, part.bottom + dy, GHOST_FILL, true)
-          local size = math.min(part.right - part.left, part.bottom - part.top)
-          local centre = { x = (part.left + part.right) / 2 + dx, y = (part.top + part.bottom) / 2 + dy }
-          objects[#objects + 1] = rendering.draw_sprite({ sprite = "entity/" .. part.name, surface = lab_surface, forces = forces,
-            target = centre, x_scale = size * 0.75, y_scale = size * 0.75, tint = GHOST_TINT })
-          -- (a small arrow the way a belt runs or an inserter puts down)
-          if part.orientation then
-            local angle = part.orientation * 2 * math.pi
-            local ux, uy = math.sin(angle), -math.cos(angle)
-            local tip = { x = centre.x + ux * 0.4, y = centre.y + uy * 0.4 }
-            local base_a = { x = centre.x + ux * 0.1 - uy * 0.2, y = centre.y + uy * 0.1 + ux * 0.2 }
-            local base_b = { x = centre.x + ux * 0.1 + uy * 0.2, y = centre.y + uy * 0.1 - ux * 0.2 }
-            objects[#objects + 1] = rendering.draw_polygon({ color = { r = 0.9, g = 0.9, b = 0.9, a = 0.9 }, vertices = { tip, base_a, base_b },
-              surface = lab_surface, forces = forces })
-          end
-        end
+        rectangle(box.left + step[1] * w, box.top + step[2] * h, box.right + step[1] * w, box.bottom + step[2] * h, GRID_FAINT, false, 1)
       end
+      ghost_copies(lab_surface, box, steps, w, h, objects)
     end
   end
   if not drawn_ghosts then
@@ -531,7 +608,10 @@ local function connect_child_poles(session, lab_surface)
     poles[#poles + 1] = pole
   end
   for _, ghost in pairs(lab_surface.find_entities_filtered({ area = box, type = "entity-ghost", ghost_type = "electric-pole" })) do
-    poles[#poles + 1] = ghost
+    -- (not the ghost copies the grid shows)
+    if not shared.is_preview(ghost) then
+      poles[#poles + 1] = ghost
+    end
   end
   if #poles == 0 then
     return

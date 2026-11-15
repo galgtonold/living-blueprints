@@ -204,7 +204,12 @@ local function direct_build(player, name, position, direction)
     left_top = { x = spot.x + box.left_top.x + 0.05, y = spot.y + box.left_top.y + 0.05 },
     right_bottom = { x = spot.x + box.right_bottom.x - 0.05, y = spot.y + box.right_bottom.y - 0.05 },
   }
-  if #player.surface.find_entities_filtered({ area = area }) == 0 then
+  -- (the ghost copies the grid shows are no obstacle)
+  local blocked = false
+  for _, found in pairs(player.surface.find_entities_filtered({ area = area })) do
+    blocked = blocked or not shared.is_preview(found)
+  end
+  if not blocked then
     local made = player.surface.create_entity({ name = name, position = spot, direction = direction,
       force = player.force, raise_built = false })
     shared.supply.register(made)
