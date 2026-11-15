@@ -551,6 +551,11 @@ function params.apply_sets(state, sets, values)
   local copied = false
   for _, binding in ipairs(sets) do
     local value = values[binding.param]
+    -- (a part that takes the one of its kind that goes with the value: an underground or a splitter bound to a belt parameter. With none for that
+    -- value it stays as it is.)
+    if value ~= nil and type(binding.map) == "table" then
+      value = binding.map[value]
+    end
     if value ~= nil then
       local segments = segments_of(binding.path)
       if segments[1] == "settings" and not copied then

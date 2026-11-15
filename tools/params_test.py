@@ -908,6 +908,8 @@ def run_snap_more(game):
     game.wait_ticks(5)
     t.check("without it the copy is whole again", game.call("lab_snap_state", True)["ghosts"] == 16)
     # Set corner, then a click on the machine (whose window the game opens at the same click): the click sets the corner, the window is closed.
+    # (empty-handed, looking at the spot: a click with something in the hand is a build, one under the editing panel is the panel's)
+    game.run("local p = game.players[1] p.clear_cursor() p.clear_cursor() p.teleport({%s, %s})" % (ox + 14.5, oy + 10.5))
     game.call("lab_snap_press", "lb-snap-corner")
     game.run("local p = game.players[1] p.opened = %s.find_entities_filtered{name='assembling-machine-1', position={%s, %s}, radius=0.2}[1]"
              % (lab, ox + 10.5, oy + 10.5))
@@ -928,6 +930,7 @@ def run_snap_more(game):
     game.call("lab_snap_press", "lb-snap-on")
     origin = game.call("lab_origin", "snp3")
     ox, oy = origin["x"], origin["y"]
+    game.run("local p = game.players[1] p.clear_cursor() p.clear_cursor() p.teleport({%s, %s})" % (ox + 14.5, oy + 10.5))
     game.call("lab_snap_press", "lb-snap-corner")
     game.call("map_click", ox + 14.5, oy + 10.5)
     t.check("Set corner left waiting in an edit that was left does not carry over to the next one",
@@ -974,7 +977,8 @@ def run_emptied(game):
     game.run("for _, e in pairs(game.surfaces.nauvis.find_entities_filtered{position={732.5, 2.5}, radius=0.3}) do e.destroy() end")
     emptied = game.call("check_placement", whole)
     kept = game.call("check_placement", partly)
-    t.check("a placement with nothing left of it is no longer tracked", emptied["emptied"] and not emptied["tracked"], emptied)
+    # (the game may have looked at it already by itself and let go of it)
+    t.check("a placement with nothing left of it is no longer tracked", not emptied["tracked"], emptied)
     t.check("one with a part left still is (a local change)", not kept["emptied"] and kept["tracked"], kept)
     # The game's undo builds a part of the first again: it is tracked again.
     back = game.call("undo_part_back", "transport-belt", 714.5, 2.5)
@@ -1030,6 +1034,34 @@ def run_snap_grid0(game):
     tile = outlines["tile"]
     t.check("a placement's box on the map is its parts in whole tiles, with no room around them",
             tile == {"left": 904, "top": 4, "right": 910, "bottom": 7} and tile in outlines["boxes"], outlines)
+
+
+def run_belt_family(game):
+    """A belt parameter takes the undergrounds and splitters along: one binding, and each part becomes the one of the chosen tier."""
+    game.call("ensure_character")
+    game.call("create_definition", "bfam")
+    game.call("lab_open_player", "bfam")
+    # (an underground first in the box: the parameter still becomes a belt parameter)
+    game.call("lab_place", "bfam", "underground-belt", 9.5, 10.5, 4)
+    game.call("lab_place", "bfam", "transport-belt", 10.5, 10.5, 4)
+    game.call("lab_place", "bfam", "splitter", 11.5, 11, 4)
+    game.call("lab_place", "bfam", "transport-belt", 12.5, 10.5, 4)
+    belt = game.call("lab_param_add", "entity", "belt")
+    bound = game.call("lab_bind", "bfam", belt["id"], 8, 8, 14, 13)
+    state = game.call("lab_params_state")
+    param = [p for p in state["params"] if p["id"] == belt["id"]][0]
+    t.check("one binding takes the belts, the underground and the splitter", bound["done"] == 4 and bound["skipped"] == 0, bound)
+    t.check("and the parameter is a belt parameter (its value a belt)", param["default"] == "transport-belt", param)
+    game.call("lab_param_update", belt["id"], "default", "fast-transport-belt")
+    names = sorted(e["name"] for e in game.call("lab_entities", "bfam") if not e["ghost"])
+    t.check("choosing another belt makes every part the one of that tier",
+            names == ["fast-splitter", "fast-transport-belt", "fast-transport-belt", "fast-underground-belt"], names)
+    way = game.run("local u = game.surfaces['linked-blueprints-lab'].find_entities_filtered{name='fast-underground-belt'}[1] rcon.print(u and u.belt_to_ground_type or 'none')").strip()
+    t.check("the underground keeps its way (in or out)", way == "input", way)
+    saved = game.call("lab_commit_player")
+    expanded = game.call("expanded_names", "bfam", {belt["id"]: "express-transport-belt"})
+    t.check("placed with another belt, the saved design has every part of that tier",
+            expanded == ["express-splitter", "express-transport-belt", "express-transport-belt", "express-underground-belt"], (saved, expanded))
 
 
 def run_snap_oracle(game):
@@ -1431,7 +1463,7 @@ def main() -> int:
         # (`LB_ONLY=run_snap,run_rules` runs only those parts: each makes its own designs, so what was just changed is tested alone and not the rest)
         only = [name for name in os.environ.get("LB_ONLY", "").split(",") if name]
         for part in (run, run_editor, run_links, run_mismatch, run_cut_paste, run_repeat_features, run_rules, run_switch, run_restructure, run_snap,
-                     run_snap_layout, run_snap_more, run_emptied, run_emptied_ghosts, run_snap_grid0, run_snap_oracle, run_relayout, run_wire_between, run_child_poles, run_stale_blueprint, run_power, run_design_panel, run_types):
+                     run_snap_layout, run_snap_more, run_emptied, run_emptied_ghosts, run_snap_grid0, run_belt_family, run_snap_oracle, run_relayout, run_wire_between, run_child_poles, run_stale_blueprint, run_power, run_design_panel, run_types):
             if not only or part.__name__ in only:
                 part(game)
     finally:

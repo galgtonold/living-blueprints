@@ -121,6 +121,26 @@ function api.undo_part_back(name, x, y)
   return json({ restored = copy and copy.id or false })
 end
 
+-- (for tests) what a click at a place would meet: Set corner waiting, a dialog open, a button there, and what is opened.
+function api.click_state(x, y)
+  local player = game.players[1]
+  local button = map.button_at(player, { x = x, y = y })
+  return json({ armed = storage.lb.snap_corner and storage.lb.snap_corner[player.index] or false, dialog = map_actions.dialog_open(player),
+    button = button and button.action or false, opened = player.opened and (player.opened.name or player.opened.object_name) or false,
+    surface = player.surface.name, under = map_actions.under_window(player, { x = x, y = y }), at = player.position, zoom = player.zoom,
+    resolution = player.display_resolution, scale = player.display_scale })
+end
+
+-- (for tests) the parts' names of a design expanded with values for its parameters ({ [param id] = value }).
+function api.expanded_names(definition_id, values)
+  local list = {}
+  for _, element_state in pairs(expand_core.local_elements(library.read_all(), definition_id, values)) do
+    list[#list + 1] = element_state.name
+  end
+  table.sort(list)
+  return json(list)
+end
+
 -- (for tests) the outlines drawn on the map for placements (rectangles of width 2), and the tile box of one placement.
 function api.map_outlines(instance_id)
   local boxes = {}

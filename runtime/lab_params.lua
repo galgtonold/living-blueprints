@@ -498,10 +498,21 @@ function lab.swap_bound_buildings(player, param, name)
       follows = follows or (set.param == param.id and set.path == "name")
     end
     local old = bound.entity
-    if follows and old.valid and old.name ~= name then
-      local created = old.surface.create_entity({ name = name, position = old.position, direction = old.direction,
+    -- (an underground, splitter or loader becomes the one of the chosen belt's tier, and keeps its way: in or out)
+    local target = name
+    for _, set in ipairs(bound.sets or {}) do
+      if set.param == param.id and set.path == "name" and set.map then
+        target = set.map[name]
+      end
+    end
+    if follows and target and old.valid and old.name ~= target then
+      local way
+      pcall(function()
+        way = old.type == "underground-belt" and old.belt_to_ground_type or ((old.type == "loader" or old.type == "loader-1x1") and old.loader_type) or nil
+      end)
+      local created = old.surface.create_entity({ name = target, position = old.position, direction = old.direction,
         force = old.force, quality = old.quality, fast_replace = true, player = player, spill = false,
-        create_build_effect_smoke = false })
+        create_build_effect_smoke = false, type = way })
       if created then
         if old.valid then
           old.destroy()
@@ -521,6 +532,57 @@ end
 -- ---------------------------------------------------------------------------------------------------------------------
 -- Binding parts
 
+-- The belt family: a building parameter of belts takes the undergrounds, splitters and loaders along, each as the one of the same tier as the belt
+-- chosen (the belt's own underground; the splitter or loader of the same speed). A part of the family keeps, with its binding, which of its kind
+-- goes with each belt (`map`, see params.apply_sets), so the design needs no prototypes to be expanded.
+local BELT_FAMILY = { ["underground-belt"] = true, splitter = true, ["lane-splitter"] = true, loader = true, ["loader-1x1"] = true }
+
+local function belt_param(param)
+  local reference = param.default and prototypes.entity[param.default]
+  return param.type == "entity" and (param.entity_type == "transport-belt" or (reference ~= nil and reference.type == "transport-belt"))
+end
+
+-- For a part of the family, which part of its kind goes with each belt: { [belt name] = part name }.
+local function tier_map(part_name)
+  local part = prototypes.entity[part_name]
+  local map = {}
+  if not (part and BELT_FAMILY[part.type]) then
+    return map
+  end
+  local others = prototypes.get_entity_filtered({ { filter = "type", type = part.type } })
+  for belt_name, belt in pairs(prototypes.get_entity_filtered({ { filter = "type", type = "transport-belt" } })) do
+    local target
+    if part.type == "underground-belt" and belt.related_underground_belt then
+      target = belt.related_underground_belt.name
+    else
+      for other_name, other in pairs(others) do
+        if not target and other.belt_speed == belt.belt_speed and other.tile_width == part.tile_width and other.tile_height == part.tile_height then
+          target = other_name
+        end
+      end
+      -- (the part's own, when it is of that speed: not another of the same speed)
+      if part.belt_speed == belt.belt_speed then
+        target = part_name
+      end
+    end
+    if target then
+      map[belt_name] = target
+    end
+  end
+  return map
+end
+lab.tier_map = tier_map
+
+-- The belt a part of the family goes with (the one of its tier), for a parameter that gets its first value from it.
+local function belt_of(part_name)
+  for belt_name, name in pairs(tier_map(part_name)) do
+    if name == part_name then
+      return belt_name
+    end
+  end
+  return nil
+end
+
 -- Every place in a part's state where the parameter's value stands: { path, ... }.
 local function matching_paths(element_state, param)
   local found = {}
@@ -530,7 +592,8 @@ local function matching_paths(element_state, param)
     local reference = param.default and prototypes.entity[param.default]
     if prototype and (param.default == nil or element_state.name == param.default
         or (reference and prototype.type == reference.type and prototype.tile_width == reference.tile_width
-          and prototype.tile_height == reference.tile_height)) then
+          and prototype.tile_height == reference.tile_height)
+        or (BELT_FAMILY[prototype.type] and belt_param(param) and tier_map(element_state.name)[param.default] ~= nil)) then
       found[1] = "name"
     end
     return found
@@ -670,6 +733,11 @@ function lab.bind_area(player, area, release)
         skipped = skipped + 1
       else
         local paths = matching_paths(entry.state, param)
+        -- (a parameter that gets its first value from an underground or a splitter is a belt parameter: it takes the belt of that tier)
+        local family = prototypes.entity[entry.state.name]
+        if param.default == nil and #paths > 0 and param.type == "entity" and family and BELT_FAMILY[family.type] and belt_of(entry.state.name) then
+          param.default, param.entity_type = belt_of(entry.state.name), "transport-belt"
+        end
         if param.default == nil and #paths > 0 then
           param.default = params.read_path(entry.state, paths[1])
           -- A building parameter swaps buildings of this kind and size only.
@@ -695,7 +763,12 @@ function lab.bind_area(player, area, release)
               present = present or (set.path == path and set.param == param.id)
             end
             if not present then
-              entry_bound.sets[#entry_bound.sets + 1] = { path = path, param = param.id }
+              local set = { path = path, param = param.id }
+              -- (an underground, splitter or loader bound to a belt parameter: which of its kind goes with each belt)
+              if path == "name" and family and BELT_FAMILY[family.type] and belt_param(param) then
+                set.map = tier_map(entry.state.name)
+              end
+              entry_bound.sets[#entry_bound.sets + 1] = set
             end
           end
           done = done + 1
@@ -970,7 +1043,12 @@ function lab.collect_bindings(open, entries, ids, definition_params)
         local param = known[set.param]
         if param then
           local have = params.read_path(entry.state, set.path)
-          if param.default == nil or have == param.default or (type(have) == "number" and tonumber(param.default) == have) then
+          -- (an underground or splitter of a belt parameter holds the one of its kind that goes with the value)
+          local wanted = param.default
+          if set.map and wanted ~= nil then
+            wanted = set.map[wanted]
+          end
+          if param.default == nil or have == wanted or (type(have) == "number" and tonumber(wanted) == have) then
             sets[#sets + 1] = copy(set)
           else
             released = released + 1

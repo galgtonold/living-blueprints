@@ -275,10 +275,13 @@ local function default_controls(row, player, param, compact)
     local button = row.add({ type = "choose-elem-button", name = "lb-pm-default", elem_type = "entity", tags = tags, elem_filters = filters })
     button.elem_value = param.default
     local prototype = param.default and prototypes.entity[param.default]
+    -- (a belt parameter takes the undergrounds, splitters and loaders of the same tier along, see lab_params.lua)
+    local kind_text = prototype and (prototype.type == "transport-belt" and { "lb.pm-entity-belts" }
+      or { "lb.pm-entity-kind", prototype.type, prototype.tile_width, prototype.tile_height })
     if compact then
-      button.tooltip = prototype and { "lb.pm-entity-kind", prototype.type, prototype.tile_width, prototype.tile_height } or { "lb.pm-bind-first" }
+      button.tooltip = kind_text or { "lb.pm-bind-first" }
     elseif prototype then
-      muted(row.add({ type = "label", caption = { "lb.pm-entity-kind", prototype.type, prototype.tile_width, prototype.tile_height } }))
+      muted(row.add({ type = "label", caption = kind_text }))
     else
       muted(row.add({ type = "label", caption = { "lb.pm-bind-first" } }))
     end

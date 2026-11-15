@@ -322,6 +322,17 @@ local function clean_sets(list)
         or not (set.path == "name" or set.path == "quality" or set.path:sub(1, 9) == "settings.") then
       return false
     end
+    -- (the map of a part of the belt family: names to names, or none)
+    if set.map ~= nil then
+      if type(set.map) ~= "table" then
+        return false
+      end
+      for key, value in pairs(set.map) do
+        if type(key) ~= "string" or type(value) ~= "string" then
+          return false
+        end
+      end
+    end
     clean[#clean + 1] = set
   end
   return clean
