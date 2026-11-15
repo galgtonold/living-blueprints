@@ -1003,6 +1003,7 @@ local function fit_cell(player, snap)
   local box = open and lab.footprint(open)
   snap.x = box and math.max(1, box.right - box.left) or 1
   snap.y = box and math.max(1, box.bottom - box.top) or 1
+  lab.align_snap(open, snap, box)
 end
 
 HANDLERS["lb-snap-on"] = function(player)
@@ -1040,6 +1041,7 @@ HANDLERS["lb-snap-corner-set"] = function(player, element, tags)
     snap_change(player, function(snap)
       snap.x = math.max(1, math.floor(tags.x) - box.left + 1)
       snap.y = math.max(1, math.floor(tags.y) - box.top + 1)
+      lab.align_snap(open, snap, box)
     end)
   end
   open.snap_key = nil

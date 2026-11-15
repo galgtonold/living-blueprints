@@ -348,6 +348,16 @@ local function snap_parts(lab_surface, origin)
   return parts
 end
 
+-- Puts the corner of the cells at the corner of the box (Fit, Set corner): in absolute snapping the design's origin lies `rx`, `ry` into a cell, and
+-- the cell lines are at origin - rx + k * w (see draw_snap), so a line runs along the box's left and top side when rx = origin - box.left (mod w).
+-- (Kept in relative snapping too, ready for when absolute snapping is chosen.)
+function lab.align_snap(open, snap, box)
+  if open and open.origin and box and snap.x and snap.y then
+    snap.rx = (open.origin.x - box.left) % snap.x
+    snap.ry = (open.origin.y - box.top) % snap.y
+  end
+end
+
 local function snap_key(box, snap, rails, count)
   if not box then
     return ""
@@ -397,6 +407,11 @@ local function draw_snap(lab_surface, box, snap, origin, rails, armed, parts)
   -- the lines are at -rx + k * w from it. (Measured with the game: see tools/params_test.py run_snap_oracle.)
   local rx, ry = (snap.absolute and (snap.rx or 0) or 0) % w, (snap.absolute and (snap.ry or 0) or 0) % h
   local ax, ay = origin.x - rx, origin.y - ry
+  -- In relative snapping only the size of the cell counts (the copies are a cell apart from wherever the first one went): the cells are drawn from
+  -- the box's corner, so they are where the copies are.
+  if not snap.absolute then
+    ax, ay = box.left, box.top
+  end
   -- The cells the parts reach, solid; one ring around them, dashed (only its outer edge when the cells are small: a fine grid is only noise).
   local kmin, kmax = math.floor((box.left - ax) / w), math.ceil((box.right - ax) / w) - 1
   local lmin, lmax = math.floor((box.top - ay) / h), math.ceil((box.bottom - ay) / h) - 1
@@ -460,14 +475,14 @@ local function draw_snap(lab_surface, box, snap, origin, rails, armed, parts)
     end
   end
   if w < width then
-    rectangle(box.left + w, box.top, box.right, box.bottom, { r = 1, g = 0.2, b = 0.15, a = 0.25 }, true)
+    rectangle(box.left + w, box.top, box.right, box.bottom, { r = 0.25, g = 0.05, b = 0.04, a = 0.25 }, true)
   elseif w > width then
-    rectangle(box.right, box.top, box.left + w, box.bottom, { r = 0.3, g = 0.6, b = 1, a = 0.2 }, true)
+    rectangle(box.right, box.top, box.left + w, box.bottom, { r = 0.06, g = 0.12, b = 0.2, a = 0.2 }, true)
   end
   if h < height then
-    rectangle(box.left, box.top + h, box.right, box.bottom, { r = 1, g = 0.2, b = 0.15, a = 0.25 }, true)
+    rectangle(box.left, box.top + h, box.right, box.bottom, { r = 0.25, g = 0.05, b = 0.04, a = 0.25 }, true)
   elseif h > height then
-    rectangle(box.left, box.bottom, box.right, box.top + h, { r = 0.3, g = 0.6, b = 1, a = 0.2 }, true)
+    rectangle(box.left, box.bottom, box.right, box.top + h, { r = 0.06, g = 0.12, b = 0.2, a = 0.2 }, true)
   end
   -- The cell (its size, where its corner is) is set with one row of buttons above the box's top left corner: they stay where they are whatever the
   -- size of the cell, so one of them can be clicked again and again. (Above the headings of designs inside that start at the top of the box.)
