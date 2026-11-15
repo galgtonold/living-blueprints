@@ -1001,6 +1001,15 @@ script.on_event(defines.events.on_built_entity, function(event)
     event.entity.destroy()
     return
   end
+  -- (built where a ghost copy of the snapping grid stood: the game revives the ghost, which keeps its force. It is the design's part, of the builder's
+  -- force; a ghost the player put over one is the builder's too.)
+  if builder_away and builder_away.valid and event.entity and event.entity.valid and event.entity.force.name == "lb-preview" then
+    pcall(function()
+      event.entity.force = builder_away.force
+      event.entity.destructible = true
+      event.entity.minable = true
+    end)
+  end
   supply.register(event.entity)
   -- (a supply or infinity part pasted from a blueprint is set as the one copied was)
   local pasted = event.tags or (event.entity and event.entity.valid and event.entity.type ~= "entity-ghost" and tags_of(event.entity))

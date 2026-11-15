@@ -862,7 +862,8 @@ def run_snap_layout(game):
     state = game.call("lab_snap_state", True)
     t.check("W+ stays where it was after the cell grew, so it can be clicked again", place(state, "lb-snap-size", "x", 1) == wider,
             (place(state, "lb-snap-size", "x", 1), wider))
-    game.call("lab_snap_press", "lb-snap-size", "y", -1)
+    while game.call("lab_snap_state", True)["snap"]["y"] >= 3:
+        game.call("lab_snap_press", "lb-snap-size", "y", -1)
     state = game.call("lab_snap_state", True)
     t.check("copies that overlap get no ghosts", state["ghosts"] == 0, state["ghosts"])
     # Fit in absolute snapping puts a cell's corner at the box's corner: the cell lines (origin - rx + k * w) run along its left and top side.
@@ -875,6 +876,54 @@ def run_snap_layout(game):
     saved = game.call("lab_commit_player")
     t.check("saving keeps only the design's own parts, not the ghost copies", len(game.call("definition", "snp2")["elements"]) == 2,
             (saved, game.call("definition", "snp2")))
+
+
+def run_snap_more(game):
+    """Ghost copies next to the editing area's own parts, Set corner over a building, and a building put on a ghost copy (the cell grows with it)."""
+    game.call("ensure_character")
+    game.call("create_definition", "snp3")
+    game.call("lab_open_player", "snp3")
+    game.call("lab_place", "snp3", "assembling-machine-1", 10.5, 10.5, 0, "iron-gear-wheel")
+    game.call("lab_place", "snp3", "transport-belt", 14.5, 10.5, 0)
+    game.wait_ticks(30)
+    game.call("lab_snap_state", True)
+    game.call("lab_snap_press", "lb-snap-on")
+    origin = game.call("lab_origin", "snp3")
+    ox, oy = origin["x"], origin["y"]
+    lab = "game.surfaces['linked-blueprints-lab']"
+    # An infinity chest of the editing area where the east copy's belt would go: only that ghost is left out, and the chest stays.
+    game.run("%s.create_entity{name='infinity-chest', position={%s, %s}, force=game.players[1].force}" % (lab, ox + 20.5, oy + 10.5))
+    game.wait_ticks(5)
+    state = game.call("lab_snap_state", True)
+    marked = game.run("rcon.print(tostring(%s.find_entities_filtered{name='infinity-chest', position={%s, %s}, radius=0.2}[1].to_be_deconstructed()))"
+                      % (lab, ox + 20.5, oy + 10.5)).strip()
+    t.check("a copy with a part on the editing area's own things still shows, without that part", state["ghosts"] == 15, state["ghosts"])
+    t.check("and the thing in the way is not marked for taking away", marked == "false", marked)
+    game.run("%s.find_entities_filtered{name='infinity-chest', position={%s, %s}, radius=0.2}[1].destroy()" % (lab, ox + 20.5, oy + 10.5))
+    game.wait_ticks(5)
+    t.check("without it the copy is whole again", game.call("lab_snap_state", True)["ghosts"] == 16)
+    # Set corner, then a click on the machine (whose window the game opens at the same click): the click sets the corner, the window is closed.
+    game.call("lab_snap_press", "lb-snap-corner")
+    game.run("local p = game.players[1] p.opened = %s.find_entities_filtered{name='assembling-machine-1', position={%s, %s}, radius=0.2}[1]"
+             % (lab, ox + 10.5, oy + 10.5))
+    game.call("map_click", ox + 14.5, oy + 10.5)
+    state = game.call("lab_snap_state", True)
+    opened = game.run("rcon.print(tostring(game.players[1].opened_gui_type == defines.gui_type.entity))").strip()
+    t.check("Set corner takes a click on a building, and the building's window does not stay open",
+            state["snap"]["x"] == 6 and state["snap"]["y"] == 2 and opened == "false", (state["snap"], opened))
+    game.call("lab_snap_press", "lb-snap-fit")
+    # A belt put on the east copy's belt ghost is the design's part: the box takes it in, and the cell, which fitted, grows with the design.
+    game.run("local p = game.players[1] p.cursor_stack.set_stack{name='transport-belt', count=10}")
+    game.call("place_from_cursor", ox + 20.5, oy + 10.5, 0)
+    game.run("game.players[1].clear_cursor()")
+    game.wait_ticks(5)
+    state = game.call("lab_snap_state", True)
+    force = game.run("local e = %s.find_entities_filtered{name='transport-belt', position={%s, %s}, radius=0.2}[1] rcon.print(e and e.force.name or 'none')"
+                     % (lab, ox + 20.5, oy + 10.5)).strip()
+    t.check("a belt put on a ghost copy belongs to the design", force == game.run("rcon.print(game.players[1].force.name)").strip(), force)
+    t.check("the box takes it in and the cell grows with the design", state["box"]["right"] == 21 and state["snap"]["x"] == 12, state)
+    game.call("gui_click", "lb-discard")
+    game.call("gui_click", "lb-do-discard")
 
 
 def run_snap_oracle(game):
@@ -1274,7 +1323,7 @@ def main() -> int:
         # (`LB_ONLY=run_snap,run_rules` runs only those parts: each makes its own designs, so what was just changed is tested alone and not the rest)
         only = [name for name in os.environ.get("LB_ONLY", "").split(",") if name]
         for part in (run, run_editor, run_links, run_mismatch, run_cut_paste, run_repeat_features, run_rules, run_switch, run_restructure, run_snap,
-                     run_snap_layout, run_snap_oracle, run_relayout, run_wire_between, run_child_poles, run_stale_blueprint, run_power, run_design_panel, run_types):
+                     run_snap_layout, run_snap_more, run_snap_oracle, run_relayout, run_wire_between, run_child_poles, run_stale_blueprint, run_power, run_design_panel, run_types):
             if not only or part.__name__ in only:
                 part(game)
     finally:

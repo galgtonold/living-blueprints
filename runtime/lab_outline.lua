@@ -392,11 +392,34 @@ local function ghost_copies(lab_surface, box, steps, w, h, objects)
   local force = preview_force()
   local centre = { x = (box.left + box.right) / 2, y = (box.top + box.bottom) / 2 }
   local shift
+  -- A copy is built whole (forced: the game puts every ghost down, even where something stands, and would have that taken away), then the ghosts
+  -- that stand on something (a supply, an infinity pipe, a power source of the editing area) are taken away and what they stood on is left as it was.
+  -- (Built normally, one part in the way kept the whole copy from being built.)
   local function build(dx, dy)
     local at = { x = centre.x + dx - (shift and shift.x or 0), y = centre.y + dy - (shift and shift.y or 0) }
-    local ok, built = pcall(stack.build_blueprint, { surface = lab_surface, force = force, position = at, build_mode = defines.build_mode.normal,
+    local ok, built = pcall(stack.build_blueprint, { surface = lab_surface, force = force, position = at, build_mode = defines.build_mode.forced,
       raise_built = false })
     return ok and built or {}
+  end
+  local function drop_blocked(built)
+    for _, ghost in pairs(built) do
+      if ghost.valid then
+        local box = ghost.bounding_box
+        local area = { { box.left_top.x + 0.05, box.left_top.y + 0.05 }, { box.right_bottom.x - 0.05, box.right_bottom.y - 0.05 } }
+        local blocked = false
+        for _, found in pairs(lab_surface.find_entities_filtered({ area = area })) do
+          if found.valid and found.force.name ~= PREVIEW_FORCE and found.name:sub(1, 7) ~= "lb-hit-" and found.type ~= "character" then
+            blocked = true
+            if found.to_be_deconstructed() then
+              pcall(function() found.cancel_deconstruction(force) end)
+            end
+          end
+        end
+        if blocked then
+          ghost.destroy()
+        end
+      end
+    end
   end
   for _, step in ipairs(steps) do
     local dx, dy = step[1] * w, step[2] * h
@@ -419,6 +442,7 @@ local function ghost_copies(lab_surface, box, steps, w, h, objects)
         end
       end
     end
+    drop_blocked(built)
     for _, ghost in pairs(built) do
       if ghost.valid then
         if ghost.type == "entity-ghost" and TEST_SET[ghost.ghost_name] then
@@ -450,6 +474,46 @@ function lab.align_snap(open, snap, box)
   if open and open.origin and box and snap.x and snap.y then
     snap.rx = (open.origin.x - box.left) % snap.x
     snap.ry = (open.origin.y - box.top) % snap.y
+  end
+end
+
+-- The design grew past its cell, which it fitted before: the cell grows with it (and starts at its corner again), since a cell smaller than the design
+-- is seldom wanted. One made smaller on purpose stays as it is. The fields of the editing panel show the new size.
+local function grow_cell(session, snap, before, box)
+  local width, height = box.right - box.left, box.bottom - box.top
+  local grown = false
+  if width > snap.x and before.right - before.left <= snap.x then
+    snap.x, grown = width, true
+  end
+  if height > snap.y and before.bottom - before.top <= snap.y then
+    snap.y, grown = height, true
+  end
+  if not grown then
+    return
+  end
+  lab.align_snap(session, snap, box)
+  local function find(element, name)
+    if element.name == name then
+      return element
+    end
+    for _, child in pairs(element.children) do
+      local found = find(child, name)
+      if found then
+        return found
+      end
+    end
+  end
+  for _, index in ipairs(lab.participants(session.definition)) do
+    local player = game.get_player(index)
+    local banner = player and player.valid and player.gui.screen["lb-banner"]
+    if banner then
+      for name, key in pairs({ ["lb-meta-snap-x"] = "x", ["lb-meta-snap-y"] = "y", ["lb-meta-rel-x"] = "rx", ["lb-meta-rel-y"] = "ry" }) do
+        local field = find(banner, name)
+        if field then
+          field.text = tostring(snap[key] or 0)
+        end
+      end
+    end
   end
 end
 
@@ -559,7 +623,7 @@ local function draw_snap(lab_surface, box, snap, origin, rails, armed, parts)
   elseif h > height then
     rectangle(box.left, box.bottom, box.right, box.top + h, { r = 0.06, g = 0.12, b = 0.2, a = 0.2 }, true)
   end
-  -- The cell (its size, where its corner is) is set with one row of buttons above the box's top left corner: they stay where they are whatever the
+  -- The cell (its size, where its corner is) is set with a row of buttons above the box's top left corner: they stay where they are whatever the
   -- size of the cell, so one of them can be clicked again and again. (Above the headings of designs inside that start at the top of the box.)
   local row_y = box.top - 2.1
   local x = box.left
@@ -569,22 +633,24 @@ local function draw_snap(lab_surface, box, snap, origin, rails, armed, parts)
   x = button(x, row_y, "H+", "lb-snap-size", { axis = "y", delta = 1 }) + 0.45
   x = button(x, row_y, "Fit", "lb-snap-fit", {}) + 0.15
   button(x, row_y, armed and "click the corner…" or "Set corner", "lb-snap-corner", {})
-  -- The line under the box: its size, the grid, and the buttons for the grid.
+  -- Above them, the way of snapping and switching it off.
+  local mode_y = row_y - 1.0
+  x = button(box.left, mode_y, snap.absolute and "Make relative" or "Make absolute", "lb-snap-mode", {}) + 0.45
+  button(x, mode_y, "Snap off", "lb-snap-off", {})
+  -- The line under the box: its size and the grid's.
   local caption = width .. "×" .. height .. " · cell " .. w .. "×" .. h .. (snap.absolute and " · abs" or " · rel")
   -- Rails, signals and train stops sit on a grid of two tiles: odd sizes or offsets shift the copies by one.
   if rails and (w % 2 == 1 or h % 2 == 1 or rx % 2 == 1 or ry % 2 == 1) then
     caption = caption .. " · ⚠ rails need even sizes and offsets"
   end
   text(box.left, label_y, caption)
-  local bx = box.left + #caption * 0.19 + 0.6
-  bx = button(bx, label_y, snap.absolute and "relative" or "absolute", "lb-snap-mode", {}) + 0.15
-  button(bx, label_y, "Snap off", "lb-snap-off", {})
   return objects, buttons
 end
 
 local function clear_snap(session)
   for _, object in ipairs(session.snap_draw or {}) do
-    if object.valid then
+    -- (a ghost copy that a building was put on has become the design's part, of the editor's force: it stays)
+    if object.valid and not (object.object_name == "LuaEntity" and object.name:sub(1, 7) ~= "lb-hit-" and object.force.name ~= PREVIEW_FORCE) then
       object.destroy()
     end
   end
@@ -788,6 +854,10 @@ function lab.update_outlines()
         box = content_box(lab_surface, session.origin)
       end
       if box then
+        local snap_now = snap_of(session)
+        if snap_now and session.box then
+          grow_cell(session, snap_now, session.box, box)
+        end
         session.box = box
       end
       local key = box and (box.left .. ":" .. box.top .. ":" .. box.right .. ":" .. box.bottom) or session.outline_key

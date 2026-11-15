@@ -60,6 +60,10 @@ function map_actions.under_window(player, position)
   return false
 end
 
+local function corner_armed(player)
+  return storage.lb.snap_corner and storage.lb.snap_corner[player.index] and player.surface.name == "linked-blueprints-lab" or false
+end
+
 -- The button a click at a position would press right now (nothing of the mod's dialogs open, nothing in the hand in the game view), or nil: the click is
 -- then the button's, and the building under it is not to be selected or opened by it.
 function map_actions.claims(player, position)
@@ -71,6 +75,10 @@ function map_actions.claims(player, position)
   end
   if map_actions.dialog_open(player) or map_actions.under_window(player, position) then
     return nil
+  end
+  -- (while the grid's "Set corner" waits for a click in the editing area, any click there is its, on a building or a ghost too)
+  if corner_armed(player) then
+    return { action = "lb-snap-corner-set" }
   end
   return map.button_at(player, position)
 end
@@ -90,6 +98,17 @@ function map_actions.click(player, position, press, dialog_before)
     return false
   end
   local button = map.button_at(player, position)
+  -- A click while the grid's "Set corner" waits for one, in the editing area: on a building or a ghost too (its window, opened by the same click, is
+  -- closed again). Not when a window was open before the click.
+  if not button and corner_armed(player) and not dialog_before then
+    if player.opened_gui_type == defines.gui_type.entity then
+      player.opened = nil
+    end
+    if not map_actions.dialog_open(player) then
+      press(player, { name = "lb-snap-corner-set", tags = { x = position.x, y = position.y }, valid = true })
+      return true
+    end
+  end
   -- (a dialog of the mod over the game is clicked first; the window of a building that the very click on a button opened is none: it is closed)
   if map_actions.dialog_open(player) then
     if button and dialog_before == false and player.opened_gui_type == defines.gui_type.entity then
@@ -103,11 +122,6 @@ function map_actions.click(player, position, press, dialog_before)
   end
   -- A button is drawn over what is under it, so it is what the click is for, not the building beneath it (which the game opens at the same click: its
   -- window is closed again below). Anywhere else, what is under the cursor is clicked first.
-  if not button and storage.lb.snap_corner and storage.lb.snap_corner[player.index] and player.surface.name == "linked-blueprints-lab" then
-    -- (a click while the grid's "Set corner" waits for one, in the editing area: on a building too)
-    press(player, { name = "lb-snap-corner-set", tags = { x = position.x, y = position.y }, valid = true })
-    return true
-  end
   -- (with something in the hand a click on a building is for the building, button or not)
   local holding = player.cursor_stack and player.cursor_stack.valid_for_read or player.cursor_record ~= nil or player.cursor_ghost ~= nil
   if (not button or holding) and player.selected and player.selected.valid then
