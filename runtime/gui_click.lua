@@ -1362,6 +1362,8 @@ local function on_discard(player, element, tags, name)
     -- Nothing was changed, so there is nothing to lose: the editing ends without asking. (The same when others are in it too: what this
     -- player built stays for them, so leaving loses nothing; only the last one out throws the edit away.)
     local id = lab.open_for(player)
+    -- (the figures of a design left unchanged are the design's: what it takes and makes is kept for the map, see map.show_info)
+    lab.keep_flow_summary(player)
     local ok, err = lab.discard(player)
     if not ok then
       say(player, "msg-text", err)

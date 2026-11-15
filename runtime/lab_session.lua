@@ -15,6 +15,10 @@ local function release_drawings(session, index)
   if storage.lb.snap_corner then
     storage.lb.snap_corner[index] = nil
   end
+  -- (and a renaming of the design's name that was left open)
+  if storage.lb.renaming_meta then
+    storage.lb.renaming_meta[index] = nil
+  end
   for _, object in ipairs(session.edge or {}) do
     if object.valid then
       object.destroy()

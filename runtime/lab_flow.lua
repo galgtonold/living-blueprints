@@ -318,14 +318,11 @@ local function show(player, open, surface, result)
   local ok_power, power = pcall(lab.power_figures, surface, power_area, result.machines)
   power = ok_power and power or { groups = {}, generators = {} }
   open.flow_report.power = power
-  -- (kept for the map, see map.show_info: for the design as it is saved, so only when nothing was changed since; Save keeps it too)
+  -- (kept for the map, see map.show_info, for the design as it is saved: by Save, or when the edit is left with nothing changed, see
+  -- lab.keep_flow_summary. Whether anything was changed is not asked here: reading the whole area for it took a sixth of a second.)
   local ok_summary, summary = pcall(flow_summary, surface, power_area, result, power)
   if ok_summary and summary then
     open.flow_summary = summary
-    if not lab.has_changes(player) then
-      storage.lb.summaries = storage.lb.summaries or {}
-      storage.lb.summaries[open.definition] = summary
-    end
   end
   local power_labels = {}
   for _, group in ipairs(power.groups) do
@@ -721,6 +718,15 @@ function lab.flow_step()
         end
       end
     end
+  end
+end
+
+-- The edit is left with nothing changed: the account of its figures is the design's (see map.show_info).
+function lab.keep_flow_summary(player)
+  local open = shared.state_root().open[player.index]
+  if open and open.flow_summary and not open.flow_stale then
+    storage.lb.summaries = storage.lb.summaries or {}
+    storage.lb.summaries[open.definition] = open.flow_summary
   end
 end
 

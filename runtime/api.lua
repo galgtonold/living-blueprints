@@ -199,7 +199,12 @@ function api.lab_flow_summary()
     end
     supplies[#supplies + 1] = { x = entity.position.x - open.origin.x, y = entity.position.y - open.origin.y, left = names.left, right = names.right }
   end
-  return json({ summary = open and open.flow_summary or false, supplies = supplies })
+  local machines = {}
+  for _, machine in ipairs(open and open.flow_report and open.flow_report.machines or {}) do
+    machines[#machines + 1] = { name = machine.name, x = machine.x - open.origin.x, y = machine.y - open.origin.y, recipe = machine.recipe,
+      crafts = machine.crafts, max = machine.max, limited_by = machine.limited_by }
+  end
+  return json({ summary = open and open.flow_summary or false, supplies = supplies, machines = machines })
 end
 
 -- (for tests) sets the account kept of a design's figures.
@@ -3218,11 +3223,13 @@ function api.map_button(action)
 end
 
 -- (for tests) the "open the design" button of the placement of a design, in the view the player looks at.
-function api.map_button_of(definition_id)
+function api.map_button_of(definition_id, action)
   map.refresh()
   local view = game.players[1].render_mode == defines.render_mode.chart and "chart" or "game"
   for _, button in ipairs(storage.lb.map_buttons and storage.lb.map_buttons[1] or {}) do
-    if button.action == "lb-open-def" and button.tags.definition == definition_id and (button.view == nil or button.view == view) then
+    local instance = button.tags and button.tags.instance and instances.get(button.tags.instance)
+    local of = button.tags and (button.tags.definition or (instance and instance.definition))
+    if button.action == (action or "lb-open-def") and of == definition_id and (button.view == nil or button.view == view) then
       return json({ x = (button.left + button.right) / 2, y = (button.top + button.bottom) / 2, view = button.view })
     end
   end

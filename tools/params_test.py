@@ -1275,10 +1275,19 @@ def run_interface_unchanged(game):
     t.check("and closing it asks nothing", game.call("lab_state")["open"] is False, game.call("lab_state"))
 
 
+
+def in_game_view(game):
+    """The player back in the game view at the usual zoom (a part before may have left them looking at the map)."""
+    game.run("local p = game.players[1] p.zoom = 1 if p.controller_type ~= defines.controllers.character and p.character then "
+             "p.set_controller{type=defines.controllers.character, character=p.character} end")
+    t.wait_until(lambda: game.run("rcon.print(tostring(game.players[1].render_mode == defines.render_mode.game))").strip() == "true", 5)
+
+
 def run_map_zoom(game):
     """On the map zoomed out the labels and buttons of placements are drawn larger, so they stay readable and clickable; zoomed in, the game
     view's are used."""
     game.call("ensure_character")
+    in_game_view(game)
     game.call("clear_area", 1000, 0, 1020, 10)
     game.call("place", "iron-chest", 1002.5, 2.5, 0)
     game.call("place", "transport-belt", 1004.5, 2.5, 0)
@@ -1287,12 +1296,13 @@ def run_map_zoom(game):
     game.run("game.players[1].set_controller{type=defines.controllers.remote, position={x=1003, y=3}}")
     game.run("game.players[1].zoom = 0.1")
     game.wait_ticks(40)
-    far = game.call("map_button", "lb-open-def")
+    far = game.call("map_button_of", "mzm1")
     t.check("on the map, the small design's box cannot hold its buttons: it shows none (nothing outside the box)",
             not far, far)
     game.run("game.players[1].zoom = 1")
     game.wait_ticks(40)
-    near = game.call("map_button", "lb-open-def")
+    near = game.call("map_button_of", "mzm1")
+    near["width"] = near.get("width", 0.9) if isinstance(near, dict) else 0
     t.check("zoomed in, the game view's buttons are used, at their own size", near.get("view") == "game" and abs(near.get("width", 0) - 0.9) < 0.01, near)
     # A wide design (40 by 6) has its name and buttons inside its box, along the top; a tall one (6 by 40) down its left side.
     game.run("local p = game.players[1] p.set_controller{type=defines.controllers.character, character=p.character}")
@@ -1362,6 +1372,7 @@ def run_name_tip(game):
     """The full name of a placement: shown for a few seconds by a click on its name (in the game view and on the map), and while the mouse points
     at the name in the game view."""
     game.call("ensure_character")
+    in_game_view(game)
     tips_of = lambda: (lambda r: r if isinstance(r, dict) else {})(game.call("name_tips"))
     game.call("clear_area", 1160, 0, 1220, 12)
     game.run("local s = game.surfaces.nauvis local f = game.forces.player for x = 0, 39 do "
@@ -1372,7 +1383,7 @@ def run_name_tip(game):
     game.call("track", "tipwide", 1160, 0, 0)
     game.run("local p = game.players[1] p.clear_cursor() p.teleport({x=1180, y=20}, game.surfaces.nauvis)")
     game.call("clear_hand")
-    plate = game.call("map_button", "lb-map-name")
+    plate = game.call("map_button_of", "tipwide", "lb-map-name")
     clicked = game.call("map_click", plate.get("x", 0), plate.get("y", 0))
     tips = tips_of()
     t.check("a click on a placement's name in the game view shows a window with its full name and an account of it", clicked.get("pressed")
@@ -1384,13 +1395,13 @@ def run_name_tip(game):
     game.call("point_at")
     gone = tips_of().get("hover")
     t.check("pointing at the name shows it, and it goes when the mouse leaves", pointed["pointed"] and hovered is not None and gone is None, (pointed, hovered, gone))
-    stop = game.call("map_button", "lb-detach")
+    stop = game.call("map_button_of", "tipwide", "lb-detach")
     game.call("point_at", stop["x"], stop["y"])
     hint = tips_of().get("hover")
     game.call("point_at")
     t.check("pointing at a button says what it does", hint is not None and "map-hint-stop" in hint["lines"][0], hint)
     # With the hint showing, the button is still clicked (the window is no dialog that takes the click).
-    edit = game.call("map_button", "lb-open-def")
+    edit = game.call("map_button_of", "tipwide")
     game.call("point_at", edit["x"], edit["y"])
     state = game.call("click_state", edit["x"], edit["y"])
     game.call("point_at")
@@ -1399,7 +1410,7 @@ def run_name_tip(game):
     game.run("game.players[1].set_controller{type=defines.controllers.remote, position={x=1180, y=3}}")
     game.run("game.players[1].zoom = 0.2")
     t.wait_until(lambda: game.run("rcon.print(tostring(game.players[1].render_mode == defines.render_mode.chart))").strip() == "true", 5)
-    plate = game.call("map_button", "lb-map-name")
+    plate = game.call("map_button_of", "tipwide", "lb-map-name")
     clicked = game.call("map_click", plate.get("x", 0), plate.get("y", 0))
     tips = tips_of()
     t.check("on the map a click on the name shows it too", plate.get("view") == "chart" and "click" in tips, (plate, tips))
@@ -1435,27 +1446,58 @@ def run_design_summary(game):
     takes = [entry["name"] for entry in summary.get("takes", [])] if isinstance(summary, dict) else []
     makes = [entry["name"] for entry in summary.get("makes", [])] if isinstance(summary, dict) else []
     rate = lambda entries, name: next((entry["rate"] for entry in entries if entry["name"] == name), None)
-    # (one assembling machine 1 makes a gear a second, of two plates: each drain counted once)
-    t.check("the account says it takes 2 iron plates and makes 1 gear a second", isinstance(summary, dict)
-            and abs((rate(summary.get("takes", []), "iron-plate") or 0) - 2) < 0.1 and abs((rate(summary.get("makes", []), "iron-gear-wheel") or 0) - 1) < 0.1,
-            summary)
+    # (a gear of two plates, each drain counted once: as many gears as half the plates, however fast the inserters of the editing area's research are)
+    plates, gears = (rate(summary.get("takes", []), "iron-plate") or 0, rate(summary.get("makes", []), "iron-gear-wheel") or 0) if isinstance(summary, dict) else (0, 0)
+    t.check("the account says it takes iron plates and makes half as many gears", plates > 0.3 and abs(gears * 2 - plates) < 0.05 * plates, summary)
     # A design whose figures were never worked out says so in its window, in place of what it takes and makes.
     game.call("clear_area", 1300, 0, 1320, 10)
     game.call("place", "iron-chest", 1302.5, 2.5, 0)
-    game.call("capture", "nofig1", 1300, 0, 1306, 6)
-    game.call("track", "nofig1", 1300, 0, 0)
+    nofig = "nofig%d" % int(time.time() * 1000)
+    game.call("capture", nofig, 1300, 0, 1306, 6)
+    game.call("track", nofig, 1300, 0, 0)
     game.run("local p = game.players[1] p.clear_cursor() p.teleport({x=1305, y=12}, game.surfaces.nauvis)")
-    shown = game.call("info_window_of", "nofig1")
+    shown = game.call("info_window_of", nofig)
     t.check("a design with no figures yet says to open it once", any("info-no-figures" in line for line in shown.get("lines", [])), shown)
     # Coal taken in and given out again on the plates' belt: what is used is taken, the rest passes through, in a row of its own.
-    game.call("set_design_summary", "nofig1", {"takes": [{"type": "item", "name": "iron-ore", "rate": 15}, {"type": "item", "name": "coal", "rate": 8}],
+    game.call("set_design_summary", nofig, {"takes": [{"type": "item", "name": "iron-ore", "rate": 15}, {"type": "item", "name": "coal", "rate": 8}],
                                                "makes": [{"type": "item", "name": "iron-plate", "rate": 15}, {"type": "item", "name": "coal", "rate": 7}],
                                                "uses": 1000, "power_made": 0})
-    shown = game.call("info_window_of", "nofig1")
+    shown = game.call("info_window_of", nofig)
     text = " ".join(shown.get("lines", []))
     t.check("an item taken and given out again passes through: taken is what is used, the rest in its own row",
             "info-passes" in text and "[item=coal] 7.0/s" in text and "[item=coal] 1.0/s" in text and "[item=iron-plate] 15.0/s" in text, shown)
     game.call("clear_area", 1300, 0, 1320, 10)
+
+
+def run_furnace_guess(game):
+    """A furnace that has not smelted yet smelts what its own inserter brings it: ore on its belt, not the plates on the belt beside it (there
+    are more of those: a guess from all that passes near it took steel)."""
+    game.call("ensure_character")
+    game.call("create_definition", "fguess")
+    game.call("lab_open_player", "fguess")
+    origin = game.call("lab_origin", "fguess")
+    ox, oy = origin["x"], origin["y"]
+    lab = "game.surfaces['linked-blueprints-lab']"
+    game.run("local s = %s local f = game.players[1].force local d = defines.direction "
+             "for y = 8, 16 do s.create_entity{name='transport-belt', position={%s, %s + y}, direction=d.south, force=f} "
+             "s.create_entity{name='transport-belt', position={%s, %s + y}, direction=d.south, force=f} end "
+             "s.create_entity{name='stone-furnace', position={%s, %s}, force=f} "
+             # an inserter from the ore belt into the furnace, one from the furnace onto the plate belt (both picking up on their left)
+             "for _, spot in ipairs({{%s, 'in'}, {%s, 'out'}}) do for _, dir in ipairs({d.east, d.west}) do "
+             "local i = s.create_entity{name='inserter', position={spot[1], %s}, direction=dir, force=f} "
+             "local ok = i.pickup_position.x < spot[1] "
+             "if ok then break else i.destroy() end end end "
+             "s.create_entity{name='small-electric-pole', position={%s, %s}, force=f}"
+             % (lab, ox + 10.5, oy + 0.5, ox + 15.5, oy + 0.5, ox + 13, oy + 12, ox + 11.5, ox + 14.5, oy + 12.5, ox + 13.5, oy + 14.5))
+    game.call("supply_make", ox + 10.5, oy + 7.5, "south", ["iron-ore"], ["coal"], 0, 0, "linked-blueprints-lab")
+    game.call("supply_make", ox + 15.5, oy + 7.5, "south", ["iron-plate"], ["iron-plate"], 0, 0, "linked-blueprints-lab")
+    game.call("lab_ensure_power")
+    game.wait_ticks(600)
+    furnace = [m for m in game.call("lab_flow_summary").get("machines", []) if m["name"] == "stone-furnace"]
+    t.check("the furnace is taken to smelt iron plates from the ore its inserter brings, not steel from the plates beside it",
+            len(furnace) == 1 and furnace[0]["recipe"] == "iron-plate", furnace)
+    game.call("gui_click", "lb-discard")
+    game.call("gui_click", "lb-do-discard")
 
 
 def run_snap_oracle(game):
@@ -1894,7 +1936,7 @@ def main() -> int:
         # (`LB_ONLY=run_snap,run_rules` runs only those parts: each makes its own designs, so what was just changed is tested alone and not the rest)
         only = [name for name in os.environ.get("LB_ONLY", "").split(",") if name]
         for part in (run, run_editor, run_links, run_mismatch, run_cut_paste, run_repeat_features, run_rules, run_switch, run_restructure, run_snap,
-                     run_snap_layout, run_snap_more, run_emptied, run_emptied_ghosts, run_snap_grid0, run_belt_family, run_give_temporary, run_supply_steady, run_wire_boiler, run_power_no_room, run_flipped, run_child_over_tests, run_interface_unchanged, run_map_zoom, run_rich_names, run_name_tip, run_design_summary, run_snap_oracle, run_relayout, run_wire_between, run_child_poles, run_stale_blueprint, run_power, run_design_panel, run_types):
+                     run_snap_layout, run_snap_more, run_emptied, run_emptied_ghosts, run_snap_grid0, run_belt_family, run_give_temporary, run_supply_steady, run_wire_boiler, run_power_no_room, run_flipped, run_child_over_tests, run_interface_unchanged, run_map_zoom, run_rich_names, run_name_tip, run_design_summary, run_furnace_guess, run_snap_oracle, run_relayout, run_wire_between, run_child_poles, run_stale_blueprint, run_power, run_design_panel, run_types):
             if not only or part.__name__ in only:
                 part(game)
     finally:

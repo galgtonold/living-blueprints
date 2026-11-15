@@ -1038,6 +1038,10 @@ local ASYNC_PARTS = 1500
 -- Opens a design in the editing area and shows its panel. With `may_wait`, a very large design opens over a few seconds, the panel following
 -- when it is open (gui.opened); the answer is then whether the opening was started.
 local function open_for_editing(player, id, may_wait)
+  -- (a renaming left open in an earlier edit does not go on in this one: the name field opens with its pencil only)
+  if storage.lb.renaming_meta then
+    storage.lb.renaming_meta[player.index] = nil
+  end
   if may_wait then
     local definition = library.read(id)
     local parts = 0

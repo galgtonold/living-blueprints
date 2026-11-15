@@ -1424,6 +1424,13 @@ function flow_graph.guess_recipes(built, options)
   if not ok then
     return nil
   end
+  return flow_graph.guess_from(built, solution)
+end
+
+-- The recipes of the furnaces that have none, from a solving of the graph (see guess_recipes): what can reach each furnace is what its own inserters
+-- pick up, where they pick it up; only a furnace with no inserter that feeds it is guessed from all that passes near it. (From all that passed near
+-- it, the last furnaces of a row took the plates on the belt beside them, more of them than the ore left, for what they smelt: steel.)
+function flow_graph.guess_from(built, solution)
   local present = {} -- tile key -> item -> rate
   for _, segment in ipairs(built.list) do
     for lane, name in ipairs({ "left", "right" }) do
@@ -1443,10 +1450,23 @@ function flow_graph.guess_recipes(built, options)
     local ok_categories, categories = pcall(function() return entity.prototype.crafting_categories end)
     if ok_categories and categories then
       local nearby = {}
-      for x = math.floor(entity.position.x) - 3, math.floor(entity.position.x) + 3 do
-        for y = math.floor(entity.position.y) - 3, math.floor(entity.position.y) + 3 do
-          for item, rate in pairs(present[tile_key(x + 0.5, y + 0.5)] or {}) do
+      local fed = false
+      for _, inserter in pairs(entity.surface.find_entities_filtered({ type = "inserter", position = entity.position, radius = 6 })) do
+        local ok_target, target = pcall(function() return inserter.drop_target end)
+        if ok_target and target and target.valid and target.unit_number == entity.unit_number then
+          fed = true
+          local at = inserter.pickup_position
+          for item, rate in pairs(present[tile_key(at.x, at.y)] or {}) do
             nearby[item] = (nearby[item] or 0) + rate
+          end
+        end
+      end
+      if not fed then
+        for x = math.floor(entity.position.x) - 3, math.floor(entity.position.x) + 3 do
+          for y = math.floor(entity.position.y) - 3, math.floor(entity.position.y) + 3 do
+            for item, rate in pairs(present[tile_key(x + 0.5, y + 0.5)] or {}) do
+              nearby[item] = (nearby[item] or 0) + rate
+            end
           end
         end
       end
@@ -1521,6 +1541,7 @@ function flow_graph.reader(surface, area, options)
     local part = builder.count > 0 and math.min(1, (builder.phase - 1) / builder.count) or 0
     return guessed and (0.5 + 0.5 * part) or (0.5 * part)
   end
+  local guessing -- (the solving the furnaces' recipes are guessed from, in slices as the main one: in one go it held the game up)
   function reader.step(budget)
     reader.steps = reader.steps + 1
     if not builder.step(budget) then
@@ -1528,12 +1549,26 @@ function flow_graph.reader(surface, area, options)
     end
     local built = builder.result
     if not guessed then
-      guessed = true
-      local chosen = flow_graph.guess_recipes(built, options)
-      if chosen then
-        builder = flow_graph.builder(surface, area, chosen)
-        return false
+      if #built.pending > 0 then
+        if not guessing then
+          local ok, job = pcall(flow.job, built.graph, options)
+          guessing = ok and job or false
+        end
+        if guessing then
+          local ok, done = pcall(guessing.run, guessing, budget == math.huge and math.huge or budget)
+          if ok and not done then
+            return false
+          end
+          guessed = true
+          local chosen = ok and guessing.result and flow_graph.guess_from(built, guessing.result) or nil
+          guessing = nil
+          if chosen then
+            builder = flow_graph.builder(surface, area, chosen)
+            return false
+          end
+        end
       end
+      guessed = true
     end
     local nodes = 0
     for _ in pairs(built.graph.nodes) do
