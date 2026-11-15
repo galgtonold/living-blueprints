@@ -543,6 +543,19 @@ local function wire_fluids(surface, force, machines, report, ctx, budget)
       local prototype = machine.get_fluid_box_prototype(index)
       prototype = prototype and (prototype.production_type and prototype or prototype[1])
       local kind = prototype and prototype.production_type
+      -- (boilers side by side pass their water on to each other: one infinity pipe for the row of them, not one each)
+      local segment
+      if machine.type == "boiler" and kind == "input" then
+        pcall(function()
+          segment = machine.get_fluid_segment_id(index)
+        end)
+        ctx.segments = ctx.segments or {}
+      end
+      if segment and ctx.segments[segment] then
+        ok = false
+      elseif segment then
+        ctx.segments[segment] = true
+      end
       if ok and fluid and (kind == "input" or kind == "output") then
         -- Pipes already leading away from any of the connections come first: a connection left open next to them
         -- is an alternative place for the same pipe, not one more to supply or drain.
@@ -692,6 +705,10 @@ local function scan(player, ctx)
         elseif entity.type == "furnace" then
           bare[#bare + 1] = entity
         end
+      end
+      -- A boiler (and a heat exchanger) has no recipe, but water in and steam out: it gets its infinity pipes like a machine.
+      if entity.type == "boiler" then
+        machines[#machines + 1] = entity
       end
     end
   end

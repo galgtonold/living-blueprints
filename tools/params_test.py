@@ -1096,6 +1096,53 @@ def run_supply_steady(game):
     game.call("clear_area", 600, 70, 640, 80)
 
 
+def run_wire_boiler(game):
+    """Connect inputs and outputs gives a boiler water and takes its steam away: on the boiler itself, at the end of a pipe from it, once for a row."""
+    game.call("ensure_character")
+    lab = "game.surfaces['linked-blueprints-lab']"
+
+    def fresh(name):
+        game.call("create_definition", name)
+        game.call("lab_open_player", name)
+        origin = game.call("lab_origin", name)
+        return origin["x"], origin["y"]
+
+    def pipes():
+        return game.run("local out = {} for _, e in pairs(%s.find_entities_filtered{name={'infinity-pipe','lb-infinity-pipe-h'}}) do "
+                        "local f = e.get_infinity_pipe_filter() out[#out + 1] = f and f.name or 'drain' end table.sort(out) rcon.print(table.concat(out, ','))" % lab).strip()
+
+    def done():
+        game.call("gui_click", "lb-discard")
+        game.call("gui_click", "lb-do-discard")
+
+    ox, oy = fresh("wboil1")
+    game.run("%s.create_entity{name='boiler', position={%s, %s}, force=game.players[1].force}" % (lab, ox + 10.5, oy + 10))
+    report = game.call("wire_run")
+    t.check("a boiler alone gets water in and its steam taken away", report["fluid_inputs"] == 1 and report["fluid_outputs"] == 1
+            and pipes() == "drain,water", (report, pipes()))
+    done()
+    # A pipe from the boiler's water connection: the infinity pipe goes at its far end.
+    ox, oy = fresh("wboil2")
+    game.run("local s = %s local b = s.create_entity{name='boiler', position={%s, %s}, force=game.players[1].force} "
+             "local c = b.get_fluid_box_pipe_connections(1)[1] local tp = c.target_position local dx, dy = tp.x - b.position.x, tp.y - b.position.y "
+             "local ux, uy = (dx > 0.5 and 1 or dx < -0.5 and -1 or 0), (dy > 0.5 and 1 or dy < -0.5 and -1 or 0) "
+             "for k = 0, 2 do s.create_entity{name='pipe', position={tp.x + ux * k, tp.y + uy * k}, force=game.players[1].force} end" % (lab, ox + 10.5, oy + 10))
+    report = game.call("wire_run")
+    far = game.run("local n = 0 for _, e in pairs(%s.find_entities_filtered{name={'infinity-pipe','lb-infinity-pipe-h'}}) do "
+                   "local f = e.get_infinity_pipe_filter() if f and f.name == 'water' and #%s.find_entities_filtered{name='boiler', position=e.position, radius=2.2} == 0 then n = n + 1 end end "
+                   "rcon.print(tostring(n))" % (lab, lab)).strip()
+    t.check("with a pipe from the boiler, the water goes in at the pipe's far end", report["fluid_inputs"] == 1 and far == "1", (report, pipes(), far))
+    done()
+    # Two boilers side by side pass the water on: one water pipe for both.
+    ox, oy = fresh("wboil3")
+    game.run("local s = %s s.create_entity{name='boiler', position={%s, %s}, force=game.players[1].force} "
+             "s.create_entity{name='boiler', position={%s, %s}, force=game.players[1].force}" % (lab, ox + 10.5, oy + 10, ox + 13.5, oy + 10))
+    report = game.call("wire_run")
+    t.check("two boilers in a row get one water pipe (and each its steam taken away)", pipes().count("water") == 1 and pipes().count("drain") == 2,
+            (report, pipes()))
+    done()
+
+
 def run_snap_oracle(game):
     """What the game really does with a snapped blueprint, measured: the grid is anchored at the design's own origin (its zero), and in absolute
     snapping the origin lies `rx`, `ry` into a cell of the world's grid. The grid drawn in the editing area is made from this."""
@@ -1495,7 +1542,7 @@ def main() -> int:
         # (`LB_ONLY=run_snap,run_rules` runs only those parts: each makes its own designs, so what was just changed is tested alone and not the rest)
         only = [name for name in os.environ.get("LB_ONLY", "").split(",") if name]
         for part in (run, run_editor, run_links, run_mismatch, run_cut_paste, run_repeat_features, run_rules, run_switch, run_restructure, run_snap,
-                     run_snap_layout, run_snap_more, run_emptied, run_emptied_ghosts, run_snap_grid0, run_belt_family, run_give_temporary, run_supply_steady, run_snap_oracle, run_relayout, run_wire_between, run_child_poles, run_stale_blueprint, run_power, run_design_panel, run_types):
+                     run_snap_layout, run_snap_more, run_emptied, run_emptied_ghosts, run_snap_grid0, run_belt_family, run_give_temporary, run_supply_steady, run_wire_boiler, run_snap_oracle, run_relayout, run_wire_between, run_child_poles, run_stale_blueprint, run_power, run_design_panel, run_types):
             if not only or part.__name__ in only:
                 part(game)
     finally:
