@@ -202,6 +202,13 @@ function api.lab_flow_summary()
   return json({ summary = open and open.flow_summary or false, supplies = supplies })
 end
 
+-- (for tests) sets the account kept of a design's figures.
+function api.set_design_summary(definition_id, summary)
+  storage.lb.summaries = storage.lb.summaries or {}
+  storage.lb.summaries[definition_id] = summary
+  return json({ ok = true })
+end
+
 -- (for tests) the account kept of a design's figures (see lab_flow.lua), or nothing.
 function api.design_summary(definition_id)
   return json(storage.lb.summaries and storage.lb.summaries[definition_id] or {})

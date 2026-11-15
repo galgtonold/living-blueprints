@@ -1447,6 +1447,14 @@ def run_design_summary(game):
     game.run("local p = game.players[1] p.clear_cursor() p.teleport({x=1305, y=12}, game.surfaces.nauvis)")
     shown = game.call("info_window_of", "nofig1")
     t.check("a design with no figures yet says to open it once", any("info-no-figures" in line for line in shown.get("lines", [])), shown)
+    # Coal taken in and given out again on the plates' belt: what is used is taken, the rest passes through, in a row of its own.
+    game.call("set_design_summary", "nofig1", {"takes": [{"type": "item", "name": "iron-ore", "rate": 15}, {"type": "item", "name": "coal", "rate": 8}],
+                                               "makes": [{"type": "item", "name": "iron-plate", "rate": 15}, {"type": "item", "name": "coal", "rate": 7}],
+                                               "uses": 1000, "power_made": 0})
+    shown = game.call("info_window_of", "nofig1")
+    text = " ".join(shown.get("lines", []))
+    t.check("an item taken and given out again passes through: taken is what is used, the rest in its own row",
+            "info-passes" in text and "[item=coal] 7.0/s" in text and "[item=coal] 1.0/s" in text and "[item=iron-plate] 15.0/s" in text, shown)
     game.call("clear_area", 1300, 0, 1320, 10)
 
 

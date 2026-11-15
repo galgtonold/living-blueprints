@@ -415,11 +415,38 @@ local function info_sections(definitions, instance)
       end
       return out
     end
-    if #summary.makes > 0 then
-      sections[#sections + 1] = { key = "info-makes", cells = cells(summary.makes) }
+    -- What is taken in and given out again (coal on the belt the plates leave by, say) passes through: what is taken of it is what is used, and what
+    -- goes out of it unused has a row of its own.
+    local made_of = {}
+    for _, entry in ipairs(summary.makes) do
+      made_of[entry.type .. ":" .. entry.name] = entry.rate
     end
-    if #summary.takes > 0 then
-      sections[#sections + 1] = { key = "info-takes", cells = cells(summary.takes) }
+    local takes, makes, passes, through_of = {}, {}, {}, {}
+    for _, entry in ipairs(summary.takes) do
+      local key = entry.type .. ":" .. entry.name
+      local through = math.min(entry.rate, made_of[key] or 0)
+      if through > 0.05 then
+        through_of[key] = through
+        passes[#passes + 1] = { type = entry.type, name = entry.name, rate = through }
+      end
+      if entry.rate - through > 0.05 or entry.rate == 0 then
+        takes[#takes + 1] = { type = entry.type, name = entry.name, rate = entry.rate - through }
+      end
+    end
+    for _, entry in ipairs(summary.makes) do
+      local rest = entry.rate - (through_of[entry.type .. ":" .. entry.name] or 0)
+      if rest > 0.05 then
+        makes[#makes + 1] = { type = entry.type, name = entry.name, rate = rest }
+      end
+    end
+    if #makes > 0 then
+      sections[#sections + 1] = { key = "info-makes", cells = cells(makes) }
+    end
+    if #takes > 0 then
+      sections[#sections + 1] = { key = "info-takes", cells = cells(takes) }
+    end
+    if #passes > 0 then
+      sections[#sections + 1] = { key = "info-passes", cells = cells(passes) }
     end
     if (summary.uses or 0) > 0 or (summary.power_made or 0) > 0 then
       local power = { { "lb-map.info-uses", watts(summary.uses or 0) } }
