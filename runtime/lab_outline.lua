@@ -320,8 +320,8 @@ local RAIL_TYPES = { "straight-rail", "curved-rail-a", "curved-rail-b", "half-di
   "train-stop", "rail-signal", "rail-chain-signal", "elevated-straight-rail", "elevated-curved-rail-a", "elevated-curved-rail-b", "elevated-half-diagonal-rail", "rail-ramp", "rail-support" }
 
 -- The copies around are real ghosts of the design, built from a blueprint of its parts (recipes, directions, wires and all), on a force of their own
--- (lb-preview, at peace with the editor's force but no friend of it): saving, the box and the wiring only look at the editor's force, and building over them is allowed (a ghost of
--- another force is no obstacle). At most this many parts in all.
+-- (lb-preview, a friend of the editor's force so that it sees them): saving and the blueprints made there leave them out,
+-- the box and the wiring look past them, and building over them is allowed (a ghost of another force is no obstacle). At most this many parts in all.
 local GHOST_LIMIT = 2400
 local PREVIEW_FORCE = "lb-preview"
 shared.PREVIEW_FORCE = PREVIEW_FORCE
@@ -333,11 +333,12 @@ local function preview_force()
     -- (every recipe known, so the ghosts of machines keep theirs)
     pcall(function() force.research_all_technologies() end)
   end
-  -- Not a friend of the editor's force (a friend's ghosts are taken into blueprints made there, the design's own when it is saved), only at peace.
+  -- A friend of the editor's force: a player sees only the ghosts of their own force and its friends. (A friend's ghosts are also taken into a
+  -- blueprint made there: world.capture and the blueprints a player makes in the editing area leave them out again, see world.strip_preview.)
   local editor = shared.editor_force()
   pcall(function()
-    force.set_friend(editor, false)
-    editor.set_friend(force, false)
+    force.set_friend(editor, true)
+    editor.set_friend(force, true)
     force.set_cease_fire(editor, true)
     editor.set_cease_fire(force, true)
   end)
@@ -525,10 +526,7 @@ local function draw_snap(lab_surface, box, snap, origin, rails, armed, parts)
       line({ x = left - w, y = ay + l * h }, { x = right + w, y = ay + l * h }, edge and GRID_FAINT or GRID_COLOR, edge)
     end
   end
-  -- (the origin, where the grid is anchored)
-  line({ x = origin.x - 0.5, y = origin.y }, { x = origin.x + 0.5, y = origin.y }, GRID_COLOR)
-  line({ x = origin.x, y = origin.y - 0.5 }, { x = origin.x, y = origin.y + 0.5 }, GRID_COLOR)
-  -- Where the next copies stand. When they do not overlap, the copies all round are drawn as ghosts (the icon of each part on its footprint), so it
+  -- Where the next copies stand. When they do not overlap, the copies all round are drawn as ghosts, so it
   -- can be seen how the copies fit together; when they overlap, the footprints of the next ones (east, south, south-east) and the overlap in red.
   local overlapping = w < width or h < height
   local drawn_ghosts = false

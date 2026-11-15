@@ -509,6 +509,21 @@ function api.lab_snap_state(refresh)
     actions = actions, buttons = places, ghosts = ghosts })
 end
 
+-- A blueprint of the whole editing area, as the player's blueprint tool makes it there (with what on_player_setup_blueprint does to it): how many
+-- parts it had, how many ghost copies of the snapping grid were taken out, and how many are left (for tests).
+function api.lab_copy_area()
+  local player = game.players[1]
+  local lab_surface, area = lab.editing_area(player)
+  local inventory = game.create_inventory(1)
+  inventory[1].set_stack({ name = "blueprint", count = 1 })
+  local mapping = inventory[1].create_blueprint({ surface = lab_surface, force = player.force, area = area })
+  local before = inventory[1].is_blueprint_setup() and #inventory[1].get_blueprint_entities() or 0
+  local removed = world.strip_preview(inventory[1], mapping)
+  local after = inventory[1].is_blueprint_setup() and #inventory[1].get_blueprint_entities() or 0
+  inventory.destroy()
+  return json({ before = before, removed = removed, after = after, friend = game.forces["lb-preview"] ~= nil and player.force.get_friend("lb-preview") })
+end
+
 -- Presses a button of the grid (the way a click on it in the editing area does).
 function api.lab_snap_press(action, axis, delta, x, y)
   gui.click(game.players[1], { name = action, tags = { axis = axis, delta = delta, x = x, y = y }, valid = true })

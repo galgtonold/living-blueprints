@@ -19,6 +19,7 @@ local expand = require("core.expand")
 local perf = require("runtime.perf")
 local wire = require("runtime.wire")
 local sharing = require("runtime.sharing")
+local world = require("runtime.world")
 -- (every handler registered below is timed when profiling is on, see runtime/perf.lua)
 local script = perf.timed(script)
 
@@ -1049,6 +1050,8 @@ script.on_event(defines.events.on_player_setup_blueprint, function(event)
     lab.tag_copied_children(player, stack, event.mapping)
     -- (and what each supply, infinity pipe, pump and drill is set to)
     supply.tag_blueprint(stack, event.mapping)
+    -- (last, as it numbers the parts anew: the ghost copies the snapping grid shows are taken out)
+    world.strip_preview(stack, event.mapping.get())
   end
 end)
 

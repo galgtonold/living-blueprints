@@ -842,6 +842,9 @@ def run_snap_layout(game):
     free = game.run("rcon.print(tostring(game.surfaces['linked-blueprints-lab'].can_place_entity{name='stone-furnace', position={%s, %s}, force=game.players[1].force, "
                     "build_check_type=defines.build_check_type.manual}))" % (origin["x"] + 16.5, origin["y"] + 10.5)).strip()
     t.check("building where a ghost copy stands is allowed", free == "true", free)
+    copied = game.call("lab_copy_area")
+    t.check("the ghost copies are seen by the player (their force is a friend)", copied["friend"] is True, copied)
+    t.check("a blueprint made in the editing area leaves the ghost copies out", copied["removed"] == 16 and copied["after"] == copied["before"] - 16, copied)
     # A pole: its ghost copies are not wired to the design's own pole.
     game.call("lab_place", "snp2", "small-electric-pole", 12.5, 12.5, 0)
     game.wait_ticks(5)

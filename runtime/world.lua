@@ -17,6 +17,47 @@ local function scratch()
   return stack
 end
 
+-- The force of the ghost copies the snapping grid shows around a design in the editing area (see lab_outline.lua). It is a friend of the editor's
+-- force, so its ghosts are taken into blueprints made there; they are left out again.
+local PREVIEW = "lb-preview"
+
+-- Takes the ghost copies out of a blueprint made just now (`mapping`: the blueprint's entity numbers to what they were made from), with their wires.
+function world.strip_preview(stack, mapping)
+  if not (stack and stack.valid_for_read and stack.is_blueprint_setup() and mapping) then
+    return 0
+  end
+  local entities = stack.get_blueprint_entities() or {}
+  local renumber, kept = {}, {}
+  for _, entity in ipairs(entities) do
+    local source = mapping[entity.entity_number]
+    if not (source and source.valid and source.force.name == PREVIEW) then
+      kept[#kept + 1] = entity
+      renumber[entity.entity_number] = #kept
+    end
+  end
+  if #kept == #entities then
+    return 0
+  end
+  for _, entity in ipairs(kept) do
+    entity.entity_number = renumber[entity.entity_number]
+    if entity.wires then
+      local wires = {}
+      for _, wire in ipairs(entity.wires) do
+        if renumber[wire[1]] and renumber[wire[3]] then
+          wires[#wires + 1] = { renumber[wire[1]], wire[2], renumber[wire[3]], wire[4] }
+        end
+      end
+      entity.wires = #wires > 0 and wires or nil
+    end
+  end
+  if #kept > 0 then
+    stack.set_blueprint_entities(kept)
+  else
+    stack.clear_blueprint()
+  end
+  return #entities - #kept
+end
+
 -- Captures every entity in the area. Returns a list of
 -- {state = element state (absolute position), tags = entity tags, world = LuaEntity}.
 -- With skip_ghosts, ghosts are left out (sync reads them with scan_ghosts instead).
@@ -45,7 +86,9 @@ function world.capture(surface, force, area, skip_ghosts)
   for _, entity in ipairs(stack.get_blueprint_entities() or {}) do
     local world_entity = mapping[entity.entity_number]
     local is_ghost = world_entity and world_entity.valid and world_entity.type == "entity-ghost"
-    if not (skip_ghosts and is_ghost) then
+    -- (the ghost copies the snapping grid shows around a design are no part of anything: see world.strip_preview)
+    local preview = world_entity and world_entity.valid and world_entity.force.name == PREVIEW
+    if not (skip_ghosts and is_ghost) and not preview then
       captured[#captured + 1] = {
         state = state.from_blueprint_entity(entity),
         tags = entity.tags or {},
