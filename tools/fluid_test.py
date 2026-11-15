@@ -128,7 +128,7 @@ def main() -> int:
                         "local function walk(e) if e.type=='label' then out[#out+1]=tostring(type(e.caption)=='table' and e.caption[1]..'|'..tostring(e.caption[2]) or e.caption) end "
                         "for _, c in pairs(e.children) do walk(c) end end walk(f) rcon.print(table.concat(out, ' ## '))")
         t.check("the analysis window opens", text.strip() != "none", text)
-        t.check("it lists a group for the circuit machine that has nowhere to put its circuits", "nowhere to go" in text, text)
+        t.check("it lists a group for the circuit machine that has nowhere to put its circuits", "[item=electronic-circuit] stuck" in text, text)
         game.run("local f=game.players[1].gui.screen['lb-dashboard'] if f then f.destroy() end")
         # An inserter swapped for another kind is a change the figures follow at once (they are dimmed, and worked out again), not after the regular check.
         before = report().get("debug", {}).get("last", 0)

@@ -163,45 +163,68 @@ function lab.machine_efficiency_lines(machine)
     end
     return table.concat(text)
   end
-  -- (short lines: the machines stand close, and a line is not wider than a machine)
+  -- One line under the share, at most: what the machine waits for (an arrow in) or what cannot leave it (an arrow out), and, when the trouble is
+  -- further off, the item at the bottom of it after a dot. Where that is, a line drawn from the machine shows (see show); the words of the old
+  -- overlay ("waits for ... held up by ... root cause: ...") ran over three or four lines and over the machines beside it.
+  local IN, OUT = "[img=utility/left_arrow]", "[img=utility/right_arrow]"
   local lines = { percent .. "%" }
-  local function add(...)
-    for _, line in ipairs({ ... }) do
-      lines[#lines + 1] = line
+  local diagnosis = machine.diagnosis
+  local fine = diagnosis and (diagnosis.kind == "demand" or diagnosis.kind == "surplus")
+  if percent < 100 and fine then
+    -- (it does as much as is used of what it makes: nothing to fix)
+    lines[2] = "as used"
+  elseif percent < 100 then
+    local text
+    local root = diagnosis and diagnosis.root
+    if diagnosis and diagnosis.kind == "stuck" then
+      text = OUT .. icons(diagnosis.items) .. " stuck"
+    elseif diagnosis and diagnosis.kind == "lane_full" then
+      text = OUT .. icons(diagnosis.root) .. " full"
+      root = nil
+    elseif diagnosis and diagnosis.kind == "no_taker" then
+      text = OUT .. icon .. " unused"
+    elseif diagnosis and (diagnosis.kind == "output_dead_end" or diagnosis.kind == "consumer_blocked") then
+      text = OUT .. icon
+    elseif diagnosis and diagnosis.kind == "supplier_blocked" then
+      text = IN .. icon
+    elseif kind == "input" then
+      text = IN .. icon
+    elseif kind == "output" then
+      text = OUT .. icon
     end
+    -- (the item at the bottom of it, when it is another one: the gears wait, and copper fills their belt)
+    local bottom = machine.cause_item and not machine.cause_direct and machine.cause_item or (root and root[1])
+    -- (a cause named by a recipe, a machine too slow by itself, has no item to show)
+    if text and bottom and bottom ~= name and (prototypes.item[bottom] or prototypes.fluid[bottom]) then
+      text = text .. " · " .. icons({ bottom })
+    end
+    lines[2] = text
+  end
+  local color = percent >= 95 and { r = 0.55, g = 1, b = 0.55 } or fine and { r = 0.6, g = 0.8, b = 1 }
+    or percent >= 50 and { r = 1, g = 0.9, b = 0.4 } or { r = 1, g = 0.55, b = 0.45 }
+  return lines, color, percent
+end
+
+-- Where the trouble of a machine is, to draw a line to: the machines at the bottom of it (see root_cause.lua), or the ends of belts its products
+-- pile up at (from the diagnosis). Positions { x, y }; none for a machine that is fine or whose trouble is in itself.
+function lab.machine_trouble_places(machine)
+  if not machine.recipe or (machine.max or 0) <= 0 or (machine.crafts or 0) >= machine.max * 0.95 then
+    return {}
   end
   local diagnosis = machine.diagnosis
-  if percent < 100 and diagnosis and diagnosis.kind == "stuck" then
-    -- (the root of it: the item is put where it cannot go on)
-    add(icons(diagnosis.items), "has nowhere", "to go")
-  elseif percent < 100 and diagnosis and diagnosis.kind == "lane_full" then
-    add("output lane", "full of", icons(diagnosis.root))
-  elseif percent < 100 and diagnosis and diagnosis.kind == "output_dead_end" then
-    add("backed up by", icons(diagnosis.root or diagnosis.items))
-  elseif percent < 100 and diagnosis and diagnosis.kind == "consumer_blocked" then
-    add(icon .. " cannot", "leave: held", "up by " .. icons(diagnosis.root))
-  elseif percent < 100 and diagnosis and diagnosis.kind == "surplus" then
-    add("makes more", icon, "than taken")
-  elseif percent < 100 and diagnosis and diagnosis.kind == "no_taker" then
-    add("nothing takes", icon)
-  elseif percent < 100 and diagnosis and diagnosis.kind == "supplier_blocked" then
-    if diagnosis.root then
-      add("waits for " .. icon, "held up by", icons(diagnosis.root))
-    else
-      add("waits for " .. icon, "makers blocked")
+  if diagnosis and (diagnosis.kind == "demand" or diagnosis.kind == "surplus") then
+    return {}
+  end
+  local places = {}
+  for _, place in ipairs(machine.cause_at or {}) do
+    places[#places + 1] = place
+  end
+  if #places == 0 then
+    for _, place in pairs(diagnosis and diagnosis.at or {}) do
+      places[#places + 1] = place
     end
-  elseif percent < 100 and kind == "input" then
-    add("waits for", icon)
-  elseif percent < 100 and kind == "output" then
-    add(icon .. " cannot", "leave")
   end
-  -- (what is at the bottom of it, for a machine that is held back by others that are held back themselves)
-  if percent < 100 and machine.cause_item and not machine.cause_direct then
-    local words = ({ supply = "too little", short = "too slow", lane = "lane full", blocked = "no outlet" })[machine.cause_kind] or ""
-    add("root cause:", (prototypes.fluid[machine.cause_item] and "[fluid=" or "[item=") .. machine.cause_item .. "] " .. words)
-  end
-  local color = percent >= 95 and { r = 0.55, g = 1, b = 0.55 } or percent >= 50 and { r = 1, g = 0.9, b = 0.4 } or { r = 1, g = 0.55, b = 0.45 }
-  return lines, color, percent
+  return places
 end
 
 -- The same as one text: { "", "62%", "reason" } (the reason in several lines separated by line breaks), and its colour.
@@ -312,7 +335,8 @@ local function show(player, open, surface, result)
       local lines, color = lab.machine_efficiency_lines(machine)
       if lines then
         -- (on the machine's upper part, not above it: above, a figure was taken for the machine to the north of it)
-        machine_labels[#machine_labels + 1] = { x = machine.x, y = machine.y - (machine.height or 3) / 2 + 0.35, lines = lines, color = color }
+        machine_labels[#machine_labels + 1] = { x = machine.x, y = machine.y - (machine.height or 3) / 2 + 0.35, lines = lines, color = color,
+          from = { x = machine.x, y = machine.y }, places = lab.machine_trouble_places(machine) }
       end
     end
   end
@@ -358,6 +382,9 @@ local function show(player, open, surface, result)
   end
   for _, label in ipairs(machine_labels) do
     parts[#parts + 1] = "m:" .. label.x .. "," .. label.y .. "," .. table.concat(label.lines, "|")
+    for _, place in ipairs(label.places or {}) do
+      parts[#parts + 1] = ">" .. place.x .. "," .. place.y
+    end
   end
   for _, label in ipairs(power_labels) do
     parts[#parts + 1] = "p:" .. label.x .. "," .. label.y .. "," .. table.concat(label.lines, "|")
@@ -393,6 +420,21 @@ local function show(player, open, surface, result)
     end
   end
   for _, label in ipairs(machine_labels) do
+    -- A thin dashed line from the machine to where its trouble is (the machines at the bottom of it, or the end of a belt that fills up), in the
+    -- colour of its figure: where it comes from is seen, not read.
+    for _, place in ipairs(label.places or {}) do
+      local c = label.color
+      local faint = { r = c.r * 0.7, g = c.g * 0.7, b = c.b * 0.7, a = 0.7 }
+      open.flow_marks[#open.flow_marks + 1] = rendering.draw_line({
+        color = faint, width = 2, gap_length = 0.25, dash_length = 0.4, from = label.from, to = place, surface = surface,
+        forces = { shared.EDITOR_FORCE },
+      })
+      open.flow_mark_colors[#open.flow_marks] = faint
+      open.flow_marks[#open.flow_marks + 1] = rendering.draw_circle({
+        color = faint, radius = 0.35, width = 2, filled = false, target = place, surface = surface, forces = { shared.EDITOR_FORCE },
+      })
+      open.flow_mark_colors[#open.flow_marks] = faint
+    end
     -- (a line each: a line break in one text is not drawn)
     for index, line in ipairs(label.lines) do
       open.flow_marks[#open.flow_marks + 1] = rendering.draw_text({

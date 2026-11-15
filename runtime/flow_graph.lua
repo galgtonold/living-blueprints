@@ -1634,11 +1634,15 @@ local function diagnose(built, solution)
     end
     return {}
   end
-  local readers, producers_of = {}, {}
+  local readers, writers, producers_of = {}, {}, {}
   for id, node in pairs(graph.nodes) do
     for _, edge in ipairs(inputs_of(node)) do
       readers[edge] = readers[edge] or {}
       readers[edge][#readers[edge] + 1] = node
+    end
+    for _, edge in ipairs(outputs_of(node)) do
+      writers[edge] = writers[edge] or {}
+      writers[edge][#writers[edge] + 1] = node
     end
     if node.kind == "drop" and node.spec.machine and graph.machines[node.spec.machine] then
       for item in pairs(graph.machines[node.spec.machine].outputs) do
@@ -1652,6 +1656,53 @@ local function diagnose(built, solution)
     local machine = graph.machines[machine_id]
     return result and machine and result.limited_by == "output:" .. item and result.crafts < machine.max * 0.95
   end
+  -- Where each lane edge of a belt is (the tile of its segment), to point at a belt that is full or ends where nothing takes anything.
+  local place_of = {}
+  for _, segment in ipairs(built.list or {}) do
+    for lane = 1, 2 do
+      local ok, edge = pcall(built.out_edge, segment, lane)
+      if ok and edge then
+        place_of[edge] = { x = segment.x, y = segment.y }
+      end
+    end
+  end
+  -- The machines that can bring a machine an item: going back along the lanes it takes from (belts, and inserters straight from another machine),
+  -- the machines that put the item on them, and whether a supply does. Only these count as its makers, not every machine of the design that makes the
+  -- item (the gear machine of the red science counted for the transport belts of the green, and its trouble was taken for theirs).
+  local function upstream(id, item)
+    local seen, stack, makers, supplied = {}, {}, {}, false
+    for _, node in pairs(graph.nodes) do
+      if node.kind == "tap" and node.spec.machine == id then
+        stack[#stack + 1] = node.spec.from
+      end
+    end
+    while #stack > 0 do
+      local edge = table.remove(stack)
+      if edge and not seen[edge] then
+        seen[edge] = true
+        for _, node in ipairs(writers[edge] or {}) do
+          if node.kind == "drop" and node.spec.machine ~= id and graph.machines[node.spec.machine]
+              and graph.machines[node.spec.machine].outputs[item] and (not node.spec.only or node.spec.only[item]) then
+            makers[node.spec.machine] = true
+          elseif node.kind == "source" and node.spec.items and node.spec.items[item] then
+            supplied = true
+          end
+          for _, input in ipairs(inputs_of(node)) do
+            stack[#stack + 1] = input
+          end
+        end
+      end
+    end
+    return makers, supplied
+  end
+  local function ids(set)
+    local list = {}
+    for key in pairs(set) do
+      list[#list + 1] = key
+    end
+    table.sort(list)
+    return list
+  end
   local diagnosis = {}
   local function under(id)
     local result, machine = solution.machines[id], graph.machines[id]
@@ -1660,6 +1711,7 @@ local function diagnose(built, solution)
   -- Follows the lanes an item is put on by a machine to where they end: is there a dead end, does a machine take the item on the way, and what piles up.
   local function trace(id, item)
     local seen, stack, takes, dead, piled, fluid_end, takers = {}, {}, false, false, {}, false, {}
+    local drained, ends = false, {}
     for _, node in pairs(graph.nodes) do
       if node.kind == "drop" and node.spec.machine == id and (not node.spec.only or node.spec.only[item]) then
         stack[#stack + 1] = node.spec.to
@@ -1674,8 +1726,14 @@ local function diagnose(built, solution)
             takes = true
             takers[node.spec.machine] = true
           end
+          if node.kind == "sink" and node.spec.drain == true then
+            drained = true
+          end
           if node.kind == "sink" and node.spec.drain == false then
             dead = true
+            if place_of[edge] then
+              ends[#ends + 1] = place_of[edge]
+            end
             fluid_end = fluid_end or node.spec.fluid == true
             for other in pairs(solution.lanes[edge] and solution.lanes[edge].up_to or {}) do
               piled[other] = true
@@ -1687,7 +1745,7 @@ local function diagnose(built, solution)
         end
       end
     end
-    return dead, takes, piled, fluid_end, seen, takers
+    return dead, takes, piled, fluid_end, seen, takers, drained, ends
   end
   local function sorted(set)
     local list = {}
@@ -1718,7 +1776,16 @@ local function diagnose(built, solution)
         end
       end
       if next(mine) then
-        diagnosis[id] = { kind = "stuck", items = sorted(mine), item = sorted(mine)[1], root = sorted(mine), fluid = fluid_stuck }
+        local at = {}
+        for item in pairs(mine) do
+          local _, _, _, _, _, _, _, ends = trace(id, item)
+          for _, place in ipairs(ends) do
+            if #at < 3 then
+              at[#at + 1] = place
+            end
+          end
+        end
+        diagnosis[id] = { kind = "stuck", items = sorted(mine), item = sorted(mine)[1], root = sorted(mine), fluid = fluid_stuck, at = at }
       end
     end
   end
@@ -1766,6 +1833,39 @@ local function diagnose(built, solution)
       end
     end
   end
+  -- A machine that does only as much as is used of what it makes: every product goes to machines that work at full speed (or that do only as much as is
+  -- used themselves), and none to a drain (which would take any amount). Nothing is wrong with it: faster, it would only fill its belts (the
+  -- transport belts of the green science, made at 42% because the science takes no more, were said to be held up).
+  for _ = 1, 8 do
+    local changed = false
+    for id in pairs(solution.machines) do
+      local machine = graph.machines[id]
+      if machine and under(id) and not diagnosis[id] then
+        local fine, any = true, false
+        for item in pairs(machine.outputs) do
+          local _, _, _, _, _, takers, drained = trace(id, item)
+          if drained then
+            fine = false
+          end
+          for taker in pairs(takers) do
+            if taker ~= id then
+              any = true
+              if under(taker) and not (diagnosis[taker] and diagnosis[taker].kind == "demand") then
+                fine = false
+              end
+            end
+          end
+        end
+        if fine and any then
+          diagnosis[id] = { kind = "demand", item = sorted(machine.outputs)[1] }
+          changed = true
+        end
+      end
+    end
+    if not changed then
+      break
+    end
+  end
   -- Pass 2, what depends on them, a few rounds (a chain of machines): a machine that waits for an item whose makers are held up themselves, and a
   -- machine that cannot get rid of an item because every machine that takes it is held up.
   for _ = 1, 5 do
@@ -1788,7 +1888,7 @@ local function diagnose(built, solution)
           end
         end
         if count > 0 and all then
-          diagnosis[id] = { kind = "consumer_blocked", item = item, root = sorted(roots) }
+          diagnosis[id] = { kind = "consumer_blocked", item = item, root = sorted(roots), links = ids(takers) }
         elseif count > 0 and none_held then
           -- (the machines that take it work as they can: it makes more than they use)
           diagnosis[id] = { kind = "surplus", item = item, root = { item } }
@@ -1813,10 +1913,11 @@ local function diagnose(built, solution)
           end
         end
         local makers, held, root = 0, 0, nil
-        for maker in pairs(producers_of[item] or {}) do
+        local connected = upstream(id, item)
+        for maker in pairs(connected) do
           if maker ~= id then
             makers = makers + 1
-            if diagnosis[maker] then
+            if diagnosis[maker] and diagnosis[maker].kind ~= "demand" then
               held = held + 1
               root = root or diagnosis[maker].root
             elseif blocked(maker, item) then
@@ -1825,9 +1926,9 @@ local function diagnose(built, solution)
           end
         end
         if clog_root then
-          diagnosis[id] = { kind = "supplier_blocked", item = item, producers = held, root = clog_root }
+          diagnosis[id] = { kind = "supplier_blocked", item = item, producers = held, root = clog_root, links = ids(connected) }
         elseif makers > 0 and held == makers then
-          diagnosis[id] = { kind = "supplier_blocked", item = item, producers = held, root = root }
+          diagnosis[id] = { kind = "supplier_blocked", item = item, producers = held, root = root, links = ids(connected) }
         end
       end
     end
@@ -1836,7 +1937,7 @@ local function diagnose(built, solution)
   for id, result in pairs(solution.machines) do
     local kind, item = tostring(result.limited_by or ""):match("^(%a+):(.+)$")
     if graph.machines[id] and under(id) and not diagnosis[id] and kind == "output" then
-      local dead, _, piled, is_fluid = trace(id, item)
+      local dead, _, piled, is_fluid, _, _, _, ends = trace(id, item)
       if dead then
         local culprits = {}
         for other in pairs(piled) do
@@ -1845,7 +1946,7 @@ local function diagnose(built, solution)
           end
         end
         local all = next(culprits) and culprits or next(piled) and piled or next(stuck_items) and stuck_items or { [item] = true }
-        diagnosis[id] = { kind = "output_dead_end", item = item, items = sorted(piled), root = sorted(all), fluid = is_fluid }
+        diagnosis[id] = { kind = "output_dead_end", item = item, items = sorted(piled), root = sorted(all), fluid = is_fluid, at = { ends[1], ends[2] } }
       end
     end
   end
@@ -1910,7 +2011,7 @@ function flow_graph.finish(built, solution, light)
   for _, machine in pairs(built.machines) do
     local result = solution.machines[machine.id]
     if machine.entity.valid then
-    machines[#machines + 1] = { name = machine.entity.name, recipe = machine.recipe, x = machine.entity.position.x, y = machine.entity.position.y,
+    machines[#machines + 1] = { id = machine.id, name = machine.entity.name, recipe = machine.recipe, x = machine.entity.position.x, y = machine.entity.position.y,
       crafts = result and math.floor(result.crafts * 1000 + 0.5) / 1000 or 0, max = result and math.floor(result.max * 1000 + 0.5) / 1000 or 0,
       limited_by = result and result.limited_by or nil, height = machine.entity.prototype.tile_height or 1,
       diagnosis = diagnosis[machine.id] }

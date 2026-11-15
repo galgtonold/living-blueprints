@@ -1677,6 +1677,25 @@ def run_science_wiring(game):
     copper = [s for s in supplies if "copper-plate" in s["left"] + s["right"]]
     t.check("only the belt that brings copper gets copper, not the one the gears are put on", len(copper) == 1, (report, supplies))
     t.check("wired up, every red and green science machine works all the time", bool(full), science())
+    # The machines below full speed are the ones that make only as much as is used (the transport belts at 42%: the green science takes no more).
+    below = [m for m in summary().get("machines", []) if m["max"] > 0 and m["crafts"] < m["max"] * 0.95]
+    t.check("the machines below full speed do as much as is used, and nothing is said to hold them up",
+            below and all(m.get("diagnosis", {}).get("kind") == "demand" for m in below), below)
+    # As it was wired before: copper also on the belt the gears are put on. The red science waits for gears, the gear machine at the bottom of it
+    # (copper fills its belt), and a line goes from each to it; the green science side, which has nothing to do with that belt, is not touched.
+    origin = game.call("lab_origin", did)
+    gear_belt = [m for m in summary()["machines"] if m["recipe"] == "iron-gear-wheel" and m["y"] < 6][0]
+    game.call("supply_make", origin["x"] + 8.5, origin["y"] + 3.5, "south", ["copper-plate"], ["copper-plate"], 0, 0, "linked-blueprints-lab")
+    red_held = lambda: [m for m in summary()["machines"] if m["recipe"] == "automation-science-pack" and m["crafts"] < m["max"] * 0.5]
+    wait_for(lambda: len(red_held()) == 9, 120)
+    red = red_held()
+    pointed = [m for m in red if any(abs(p["x"] - (gear_belt["x"] + origin["x"])) < 0.6 and abs(p["y"] - (gear_belt["y"] + origin["y"])) < 0.6
+                                     for p in (m.get("cause_at") or []))]
+    t.check("with copper on the gear belt, every red science machine points at the gear machine",
+            len(red) == 9 and len(pointed) == 9, (gear_belt, red[:2]))
+    green_side = [m for m in summary()["machines"] if m["recipe"] in ("transport-belt", "inserter", "logistic-science-pack")]
+    t.check("and nothing on the green science side is said to be held up by copper",
+            not any("copper-plate" in str(m.get("diagnosis")) + str(m.get("cause_item")) for m in green_side), green_side)
     # (for looking into it: SCI_LUA names a script whose `lua = """..."""` draws the editing area, see the session's notes)
     if os.environ.get("SCI_LUA"):
         lua = open(os.environ["SCI_LUA"]).read().split('lua = """')[1].split('"""')[0]

@@ -203,7 +203,9 @@ function api.lab_flow_summary()
   local machines = {}
   for _, machine in ipairs(open and open.flow_report and open.flow_report.machines or {}) do
     machines[#machines + 1] = { name = machine.name, x = machine.x - open.origin.x, y = machine.y - open.origin.y, recipe = machine.recipe,
-      crafts = machine.crafts, max = machine.max, limited_by = machine.limited_by }
+      crafts = machine.crafts, max = machine.max, limited_by = machine.limited_by, diagnosis = machine.diagnosis or {},
+      cause_kind = machine.cause_kind, cause_item = machine.cause_item, cause_at = machine.cause_at or {},
+      lines = lab.machine_efficiency_lines(machine) or {} }
   end
   return json({ summary = open and open.flow_summary or false, supplies = supplies, machines = machines })
 end

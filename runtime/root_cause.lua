@@ -1,6 +1,7 @@
 -- Which problem is at the bottom of a machine's shortfall. A machine says what holds it back right now (an ingredient that is missing, a product that
--- cannot leave); the ingredient is short because its makers are held back themselves, and they by what they wait for. This follows those links, by
--- the recipes of the design (who makes an item, who takes it), until it reaches something that has no cause further down: an item nothing in the
+-- cannot leave); the ingredient is short because its makers are held back themselves, and they by what they wait for. This follows those links (the
+-- machines that really bring it or take it, as the diagnosis of the figures found them by the belts; by the recipes of the design only where it named
+-- none), until it reaches something that has no cause further down: an item nothing in the
 -- design makes (it comes from outside and is not enough), makers that all work at full speed (and are too few), a lane that is full, a product
 -- that has nowhere to go. A machine that waits for a held-back maker has that maker's cause as its own, and every machine on the way adds to the
 -- loss of the cause: the problem with the biggest loss is the one whose fixing brings the most.
@@ -17,15 +18,22 @@ end
 --   causes: a list { kind, item, lost, count, direct, machines = { entry } }, the one that loses most first; kind is "supply" (an item that comes from
 --           outside and is not enough), "short" (the machines making it are too few), "lane" (a lane full of it) or "blocked" (it has nowhere to go);
 --   entries: every machine with a recipe { machine, fraction, lost, causes = { key = cause }, direct }.
--- and sets machine.cause_kind / machine.cause_item / machine.cause_direct on the machines held back, for the overlay.
+-- and sets machine.cause_kind / machine.cause_item / machine.cause_direct on the machines held back, and machine.cause_at (the machines at the bottom
+-- of it, { x, y } each, not the machine itself) for the overlay. A machine that does only as much as is used of what it makes (diagnosis "demand") is
+-- not held back.
 function root_cause.resolve(machines)
-  local makers, takers, entries = {}, {}, {}
+  local makers, takers, entries, by_id = {}, {}, {}, {}
   for _, machine in ipairs(machines or {}) do
     local recipe = machine.recipe and prototypes.recipe[machine.recipe]
     if recipe and (machine.max or 0) > 0 then
       local fraction = math.min(1, (machine.crafts or 0) / machine.max)
-      local entry = { machine = machine, fraction = fraction, lost = 1 - fraction, held = fraction < HELD, causes = {}, edges = {} }
+      local demand = machine.diagnosis and machine.diagnosis.kind == "demand"
+      local entry = { machine = machine, fraction = fraction, lost = 1 - fraction, held = fraction < HELD and not demand, causes = {}, edges = {},
+        sources = {} }
       entries[#entries + 1] = entry
+      if machine.id then
+        by_id[machine.id] = entry
+      end
       for _, product in ipairs(recipe.products or {}) do
         add(makers, product.name, entry)
       end
@@ -49,6 +57,21 @@ function root_cause.resolve(machines)
   local function terminal(entry, kind, item)
     entry.direct = true
     entry.causes[kind .. ":" .. item] = { kind = kind, item = item }
+    entry.sources[entry] = true
+  end
+  -- The machines the diagnosis says this one depends on (by the belts), when it names them.
+  local function linked(entry)
+    local links = entry.machine.diagnosis and entry.machine.diagnosis.links
+    if not links then
+      return nil
+    end
+    local list = {}
+    for _, id in ipairs(links) do
+      if by_id[id] and by_id[id] ~= entry then
+        list[#list + 1] = by_id[id]
+      end
+    end
+    return list
   end
   -- The machines that have their cause in themselves or in what is not part of the design, and the links of the others.
   for _, entry in ipairs(entries) do
@@ -61,7 +84,7 @@ function root_cause.resolve(machines)
       if lane_item then
         terminal(entry, "lane", lane_item)
       elseif kind == "input" then
-        local all, held = others(makers[item], entry)
+        local all, held = others(linked(entry) or makers[item], entry)
         if #all == 0 then
           terminal(entry, "supply", item)
         elseif #held == 0 then
@@ -70,7 +93,7 @@ function root_cause.resolve(machines)
           entry.edges = held
         end
       elseif kind == "output" then
-        local all, held = others(takers[item], entry)
+        local all, held = others(linked(entry) or takers[item], entry)
         if #all == 0 or #held == 0 then
           terminal(entry, "blocked", item)
         else
@@ -90,6 +113,12 @@ function root_cause.resolve(machines)
         for key, cause in pairs(edge.causes) do
           if not entry.causes[key] then
             entry.causes[key] = cause
+            changed = true
+          end
+        end
+        for source in pairs(edge.sources) do
+          if not entry.sources[source] then
+            entry.sources[source] = true
             changed = true
           end
         end
@@ -126,8 +155,30 @@ function root_cause.resolve(machines)
       end
       local first = entry.causes[keys[1]]
       entry.machine.cause_kind, entry.machine.cause_item, entry.machine.cause_direct = first.kind, first.item, entry.direct or false
+      local at = {}
+      for source in pairs(entry.sources) do
+        if source ~= entry then
+          at[#at + 1] = { x = source.machine.x, y = source.machine.y }
+        end
+      end
+      local mx, my = entry.machine.x or 0, entry.machine.y or 0
+      table.sort(at, function(a, b)
+        local da, db = (a.x - mx) ^ 2 + (a.y - my) ^ 2, (b.x - mx) ^ 2 + (b.y - my) ^ 2
+        if da ~= db then
+          return da < db
+        end
+        if a.x ~= b.x then
+          return a.x < b.x
+        end
+        return a.y < b.y
+      end)
+      -- (the nearest few are enough to point at)
+      while #at > 3 do
+        table.remove(at)
+      end
+      entry.machine.cause_at = at
     else
-      entry.machine.cause_kind, entry.machine.cause_item, entry.machine.cause_direct = nil, nil, nil
+      entry.machine.cause_kind, entry.machine.cause_item, entry.machine.cause_direct, entry.machine.cause_at = nil, nil, nil, nil
     end
   end
   local causes = {}
