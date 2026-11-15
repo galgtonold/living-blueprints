@@ -346,6 +346,11 @@ local function give(player, parts)
   end
   local design = library.read(parts[1])
   player.cursor_stack.label = design and design.name or parts[1]
+  -- (in the hand only, as a blueprint taken from the library is: put away with Q it is gone, not one more blueprint in the inventory. The design is
+  -- in the mod's list and the library.)
+  pcall(function()
+    player.cursor_stack_temporary = true
+  end)
   say(player, { "lb.msg-given", design and design.name or parts[1] })
 end
 

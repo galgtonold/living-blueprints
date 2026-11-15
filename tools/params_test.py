@@ -1064,6 +1064,22 @@ def run_belt_family(game):
             expanded == ["express-splitter", "express-transport-belt", "express-transport-belt", "express-underground-belt"], (saved, expanded))
 
 
+def run_give_temporary(game):
+    """A design put in the hand from the mod's list is gone when put away (Q), as a blueprint from the library is: no copy in the inventory."""
+    game.call("ensure_character")
+    game.call("clear_area", 700, 50, 720, 60)
+    game.call("place", "iron-chest", 702.5, 52.5, 0)
+    game.call("place", "transport-belt", 704.5, 52.5, 0)
+    game.call("capture", "giv1", 700, 50, 706, 56)
+    game.call("clear_area", 700, 50, 720, 60)
+    game.run("local p = game.players[1] p.clear_cursor() p.get_main_inventory().clear()")
+    game.call("give", "giv1")
+    held = game.run("local p = game.players[1] rcon.print(tostring(p.cursor_stack.valid_for_read and p.cursor_stack.name) .. ' ' .. tostring(p.cursor_stack_temporary))").strip()
+    game.run("game.players[1].clear_cursor()")
+    left = game.run("rcon.print(tostring(game.players[1].get_main_inventory().get_item_count('blueprint')))").strip()
+    t.check("the design is in the hand, and put away it leaves no blueprint in the inventory", held == "blueprint true" and left == "0", (held, left))
+
+
 def run_snap_oracle(game):
     """What the game really does with a snapped blueprint, measured: the grid is anchored at the design's own origin (its zero), and in absolute
     snapping the origin lies `rx`, `ry` into a cell of the world's grid. The grid drawn in the editing area is made from this."""
@@ -1463,7 +1479,7 @@ def main() -> int:
         # (`LB_ONLY=run_snap,run_rules` runs only those parts: each makes its own designs, so what was just changed is tested alone and not the rest)
         only = [name for name in os.environ.get("LB_ONLY", "").split(",") if name]
         for part in (run, run_editor, run_links, run_mismatch, run_cut_paste, run_repeat_features, run_rules, run_switch, run_restructure, run_snap,
-                     run_snap_layout, run_snap_more, run_emptied, run_emptied_ghosts, run_snap_grid0, run_belt_family, run_snap_oracle, run_relayout, run_wire_between, run_child_poles, run_stale_blueprint, run_power, run_design_panel, run_types):
+                     run_snap_layout, run_snap_more, run_emptied, run_emptied_ghosts, run_snap_grid0, run_belt_family, run_give_temporary, run_snap_oracle, run_relayout, run_wire_between, run_child_poles, run_stale_blueprint, run_power, run_design_panel, run_types):
             if not only or part.__name__ in only:
                 part(game)
     finally:

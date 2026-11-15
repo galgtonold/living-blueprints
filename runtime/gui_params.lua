@@ -1892,6 +1892,10 @@ function gui.params_click(player, element)
     if param and param.default and open then
       open.arm_design = { definition = param.default, param = param.id }
       player.cursor_stack.set_stack(library.stack(param.default))
+      -- (gone when put away, not left in the inventory)
+      pcall(function()
+        player.cursor_stack_temporary = true
+      end)
       player.print({ "", { "lb.prefix" }, " ", { "lb.design-place-armed" } })
     end
   elseif name == "lb-pm-count-new" then
