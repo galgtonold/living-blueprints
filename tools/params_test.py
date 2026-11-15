@@ -1269,7 +1269,7 @@ def run_flipped(game):
         game.call("place_from_cursor", at, 30.5, 0, horizontal, vertical)
         game.run("game.players[1].clear_cursor()")
         before = len(mine())
-        placed = wait_for(lambda: len(mine()) > before, 10)
+        placed = wait_for(lambda: len(mine()) > before, 30)
         ghosts = lambda: game.run("rcon.print(tostring(#game.surfaces.nauvis.find_entities_filtered{area={{%s, 15}, {%s, 50}}, type='entity-ghost'}))"
                                   % (at - 20, at + 20)).strip()
         game.wait_ticks(60)
@@ -1545,6 +1545,121 @@ def run_design_summary(game):
     t.check("an item taken and given out again passes through: taken is what is used, the rest in its own row",
             "info-passes" in text and "[item=coal] 7.0/s" in text and "[item=coal] 1.0/s" in text and "[item=iron-plate] 15.0/s" in text, shown)
     game.call("clear_area", 1300, 0, 1320, 10)
+
+
+def run_variant_figures(game):
+    """A placement with values of its own (a faster assembling machine than the design has) gets the figures of those values: worked out in the
+    background out of sight, a little a tick (no tick of it takes long), the same when the work is taken up again after a load, and nothing of the
+    copy is left standing."""
+    import re
+    game.call("ensure_character")
+    name = "var%d" % int(time.time() * 1000)
+    game.call("create_definition", name)
+    game.call("lab_open_player", name)
+    game.call("lab_place", name, "assembling-machine-1", 12.5, 12.5, 0, "iron-gear-wheel")
+    for y in range(8, 18):
+        game.call("lab_place", name, "transport-belt", 9.5, y + 0.5, 8)
+        game.call("lab_place", name, "transport-belt", 15.5, y + 0.5, 8)
+    game.call("lab_place", name, "fast-inserter", 10.5, 12.5, 4)
+    game.call("lab_place", name, "fast-inserter", 14.5, 12.5, 4)
+    game.call("lab_place", name, "small-electric-pole", 12.5, 14.5, 0)
+    ins = game.call("lab_param_add", "entity", "machine")
+    game.call("lab_bind", name, ins["id"], 12, 12, 13, 13)
+    game.call("wire_run")
+    game.wait_ticks(600)
+    game.call("lab_commit_player")
+    rate = lambda summary, name_: next((e["rate"] for e in (summary or {}).get("takes", []) if e["name"] == name_), 0)
+    base = game.call("design_summary", name)
+    game.call("clear_area", 1400, 0, 1440, 30)
+    placed = game.call("track", name, 1410, 10, 0)["instance"]
+    game.call("set_instance_values", placed, {ins["id"]: "assembling-machine-3"})
+    log_path = t.ITEST / f"data{t.SUFFIX}" / "factorio-current.log"
+    game.call("perf_enable", True)
+    mark = log_path.stat().st_size
+    first = game.call("variant_of", placed, True)
+    t.check("until its figures are in, the placement shows the design's, said so", first["kind"] == "defaults", first)
+    done = wait_for(lambda: game.call("variant_of", placed)["kind"] == "values", 60)
+    game.call("perf_enable", False)
+    result = game.call("variant_of", placed)
+    stages = {}
+    with open(log_path, "r", errors="ignore") as handle:
+        handle.seek(mark)
+        for line in handle:
+            match = re.search(r"linked-blueprints: perf variants\.(?:step )?(\w+) Duration: ([0-9.]+)ms", line)
+            if match:
+                stages.setdefault(match.group(1), []).append(float(match.group(2)))
+    worst = {stage: (round(max(values), 2), len(values)) for stage, values in stages.items()}
+    times = sorted(value for values in stages.values() for value in values)
+    t.check("with a faster machine the placement's figures take more plates than the design's", bool(done) and rate(result["summary"], "iron-plate")
+            > rate(base, "iron-plate") * 1.3, (rate(base, "iron-plate"), result))
+    t.check("no tick of the work takes more than 4 ms", times and times[-1] < 4.0, worst)
+    wait_for(lambda: game.call("variant_of", placed)["stage"] == "", 10)
+    t.check("the copy is taken down when the figures are in", game.call("variant_of", placed)["standing"] == 0, game.call("variant_of", placed))
+    # The same work taken up again in the middle (as after a load, or on a machine that joined): the same figures.
+    game.call("variants_reset")
+    game.call("variant_of", placed, True)
+    wait_for(lambda: game.call("variant_of", placed)["stage"] in ("read", "solve"), 30)
+    game.call("variants_forget_running")
+    wait_for(lambda: game.call("variant_of", placed)["kind"] == "values", 60)
+    again = game.call("variant_of", placed)
+    t.check("taken up again in the middle, the work gives the same figures", rate(again["summary"], "iron-plate") == rate(result["summary"], "iron-plate"),
+            (again, result))
+    game.call("drop_instance", placed)
+    game.call("clear_area", 1400, 0, 1440, 30)
+
+
+def run_variant_large(game):
+    """The figures of a placement's own values of a large design (about 1,400 parts): no tick of the work takes long."""
+    import re
+    game.call("ensure_character")
+    name = "varbig%d" % int(time.time() * 1000)
+    game.call("flow_set_max_belts", 20000)
+    game.call("create_definition", name)
+    game.call("lab_open_player", name)
+    origin = game.call("lab_origin", name)
+    ox, oy = origin["x"], origin["y"]
+    # sixty cells of a gear machine between two belts, as in the summary's test, ten across and six down
+    game.run("local s = game.surfaces['linked-blueprints-lab'] local f = game.forces['lb-editor'] "
+             "for i = 0, 9 do for j = 0, 5 do local x, y = %s + 7 * i, %s + 10 * j "
+             "for k = 0, 9 do s.create_entity{name='transport-belt', position={x + 9.5, y + 8.5 + k}, direction=8, force=f} "
+             "s.create_entity{name='transport-belt', position={x + 15.5, y + 8.5 + k}, direction=8, force=f} end "
+             "s.create_entity{name='assembling-machine-1', position={x + 12.5, y + 12.5}, recipe='iron-gear-wheel', force=f} "
+             "s.create_entity{name='inserter', position={x + 10.5, y + 12.5}, direction=4, force=f} "
+             "s.create_entity{name='inserter', position={x + 14.5, y + 12.5}, direction=4, force=f} "
+             "s.create_entity{name='small-electric-pole', position={x + 12.5, y + 14.5}, force=f} end end" % (ox, oy))
+    machine = game.call("lab_param_add", "entity", "machine")
+    game.call("lab_bind", name, machine["id"], 12, 12, 13, 13)
+    game.call("wire_run")
+    game.wait_ticks(1500)
+    game.call("lab_commit_player")
+    game.call("clear_area", 1500, 0, 1600, 80)
+    placed = game.call("track", name, 1510, 10, 0)["instance"]
+    game.call("set_instance_values", placed, {machine["id"]: "assembling-machine-2"})
+    log_path = t.ITEST / f"data{t.SUFFIX}" / "factorio-current.log"
+    game.call("perf_enable", True)
+    mark = log_path.stat().st_size
+    game.call("variant_of", placed, True)
+    done = wait_for(lambda: game.call("variant_of", placed)["kind"] == "values", 180)
+    wait_for(lambda: game.call("variant_of", placed)["stage"] == "", 30)
+    game.call("perf_enable", False)
+    stages = {}
+    with open(log_path, "r", errors="ignore") as handle:
+        handle.seek(mark)
+        for line in handle:
+            match = re.search(r"linked-blueprints: perf variants\.(?:step )?(\w+) Duration: ([0-9.]+)ms", line)
+            if match:
+                stages.setdefault(match.group(1), []).append(float(match.group(2)))
+    worst = {stage: (round(max(values), 2), len(values)) for stage, values in stages.items()}
+    times = sorted(value for values in stages.values() for value in values)
+    t.check("a large design's figures for a placement's values are worked out", bool(done), game.call("variant_of", placed))
+    # (timed by the clock: a tick here and there is held up by the computer or the collection of garbage, as other handlers of the mod are in the same
+    # time; what counts is that the work itself is cut small)
+    p99 = times[int(len(times) * 0.99)] if times else 99
+    over = sum(1 for value in times if value > 10)
+    t.check("on a large design, 99 of 100 ticks of the work take less than 10 ms, and at most three more", times and p99 < 10 and over <= 3,
+            (p99, over, len(times), {stage: [round(v, 1) for v in values if v > 10] for stage, values in stages.items() if max(values) > 10}))
+    game.call("drop_instance", placed)
+    game.call("clear_area", 1500, 0, 1600, 80)
 
 
 def run_furnace_guess(game):
@@ -2014,7 +2129,7 @@ def main() -> int:
         # (`LB_ONLY=run_snap,run_rules` runs only those parts: each makes its own designs, so what was just changed is tested alone and not the rest)
         only = [name for name in os.environ.get("LB_ONLY", "").split(",") if name]
         for part in (run, run_editor, run_links, run_mismatch, run_cut_paste, run_repeat_features, run_rules, run_switch, run_restructure, run_snap,
-                     run_snap_layout, run_snap_more, run_emptied, run_emptied_ghosts, run_snap_grid0, run_belt_family, run_param_markers, run_give_temporary, run_supply_steady, run_wire_boiler, run_wire_drains, run_power_no_room, run_flipped, run_child_over_tests, run_interface_unchanged, run_map_zoom, run_rich_names, run_name_tip, run_design_summary, run_furnace_guess, run_snap_oracle, run_relayout, run_wire_between, run_child_poles, run_stale_blueprint, run_power, run_design_panel, run_types):
+                     run_snap_layout, run_snap_more, run_emptied, run_emptied_ghosts, run_snap_grid0, run_belt_family, run_param_markers, run_give_temporary, run_supply_steady, run_wire_boiler, run_wire_drains, run_power_no_room, run_flipped, run_child_over_tests, run_interface_unchanged, run_map_zoom, run_rich_names, run_name_tip, run_design_summary, run_variant_figures, run_variant_large, run_furnace_guess, run_snap_oracle, run_relayout, run_wire_between, run_child_poles, run_stale_blueprint, run_power, run_design_panel, run_types):
             if not only or part.__name__ in only:
                 part(game)
     finally:

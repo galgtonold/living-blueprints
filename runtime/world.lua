@@ -403,6 +403,40 @@ function world.apply_settings(surface, force, definition_id, element_id, element
   return ok
 end
 
+-- Builds one element as a real building with its settings, telling no one (no mod hears of it, nothing is tracked): for the copies of designs the
+-- mod builds out of sight to work out their figures (see variants.lua). Returns the entity or nil.
+function world.build_quietly(surface, force, element_state)
+  local stack = scratch()
+  if not pcall(stack.set_blueprint_entities, { state.to_blueprint_entity(element_state, 1, {}) }) then
+    return nil
+  end
+  storage.lb.suppress_tracking = true
+  local ok, result = pcall(function()
+    return stack.build_blueprint({ surface = surface, force = force, position = element_state.position, build_mode = defines.build_mode.forced,
+      raise_built = false })
+  end)
+  storage.lb.suppress_tracking = false
+  local built
+  for _, ghost in pairs(ok and result or {}) do
+    if ghost.valid and ghost.type == "entity-ghost" then
+      local _, revived = ghost.revive({ raise_revive = false })
+      built = built or revived
+    elseif ghost.valid then
+      built = built or ghost
+    end
+  end
+  -- (a drill with no ore under it, or a pump away from water, is refused as a plan: it is put there as it is, without its settings)
+  if not built then
+    local made
+    pcall(function()
+      made = surface.create_entity({ name = element_state.name, position = element_state.position, direction = element_state.direction,
+        force = force, raise_built = false })
+    end)
+    built = made
+  end
+  return built
+end
+
 -- Builds one element as a real entity. Returns true, or false and a reason.
 function world.build_element(surface, force, definition_id, element_id, element_state, as_real, mode)
   ensure_chunk(surface, element_state.position)

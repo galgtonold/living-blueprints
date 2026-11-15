@@ -1298,6 +1298,11 @@ function flow_graph.builder(surface, area, chosen)
   end
   local builder = { phase = 1, steps = 0, count = #phases }
   function builder.step(budget)
+    -- (done already: the reader asks again while the furnaces' recipes are guessed over several slices)
+    if builder.phase > #phases then
+      builder.result = result
+      return true
+    end
     builder.steps = builder.steps + 1
     if phases[builder.phase](budget or math.huge) then
       builder.phase = builder.phase + 1
@@ -1540,6 +1545,10 @@ function flow_graph.reader(surface, area, options)
   function reader.progress()
     local part = builder.count > 0 and math.min(1, (builder.phase - 1) / builder.count) or 0
     return guessed and (0.5 + 0.5 * part) or (0.5 * part)
+  end
+  -- (which phase of the reading is next, for timing it: see variants.lua)
+  function reader.phase()
+    return (guessed and "again " or "") .. (guessing and "guessing" or tostring(builder.phase))
   end
   local guessing -- (the solving the furnaces' recipes are guessed from, in slices as the main one: in one go it held the game up)
   function reader.step(budget)
@@ -1844,32 +1853,38 @@ local function diagnose(built, solution)
 end
 
 -- The answer in tiles and machines, from the graph and what the solver found.
-function flow_graph.finish(built, solution)
+-- `light`: only what an account of the design needs (the figures at its supplies and drains, its machines' crafts, its fluid drains), not every tile,
+-- the caps at the ends of belts or why each machine does less than it could (see variants.lua: a copy worked out in the background).
+function flow_graph.finish(built, solution, light)
   local tiles = {}
   for _, segment in ipairs(built.list) do
+    if light and segment.entity.name ~= SUPPLY then
+      goto next_segment
+    end
     local entry = {}
     for lane, name in ipairs({ "left", "right" }) do
       local lane_result = solution.lanes[segment.shown and segment.shown[lane] or built.out_edge(segment, lane)]
       entry[name] = lane_result and { flow = rounded(lane_result.flow), up_to = rounded(lane_result.up_to) } or { flow = {}, up_to = {} }
     end
     tiles[tile_key(segment.x, segment.y)] = entry
+    ::next_segment::
   end
   -- What could arrive at the end of a belt is never more than all the machines make of it: a splitter hands the whole of "what could" to each of its
   -- outputs (either may get it all), and the two lanes of a belt would each claim a full lane. Items that a supply provides are left as they are.
   local supplied, producible = {}, {}
-  for _, node in pairs(built.graph.nodes) do
+  for _, node in pairs(light and {} or built.graph.nodes) do
     if node.kind == "source" then
       for name in pairs(node.spec.items or {}) do
         supplied[name] = true
       end
     end
   end
-  for _, machine in pairs(built.graph.machines) do
+  for _, machine in pairs(light and {} or built.graph.machines) do
     for name, count in pairs(machine.outputs) do
       producible[name] = (producible[name] or 0) + machine.max * machine.bonus * count
     end
   end
-  for _, segment in ipairs(built.ends) do
+  for _, segment in ipairs(light and {} or built.ends) do
     local entry = tiles[tile_key(segment.x, segment.y)]
     if entry then
       for name, cap in pairs(producible) do
@@ -1887,7 +1902,10 @@ function flow_graph.finish(built, solution)
     ends[#ends + 1] = { key = tile_key(segment.x, segment.y), x = segment.x, y = segment.y, direction = segment.direction }
   end
   local machines = {}
-  local ok_diagnosis, diagnosis = pcall(diagnose, built, solution)
+  local ok_diagnosis, diagnosis = false, nil
+  if not light then
+    ok_diagnosis, diagnosis = pcall(diagnose, built, solution)
+  end
   diagnosis = ok_diagnosis and diagnosis or {}
   for _, machine in pairs(built.machines) do
     local result = solution.machines[machine.id]

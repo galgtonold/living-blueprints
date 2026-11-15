@@ -23,6 +23,7 @@ local canonical = require("core.canonical")
 local expand_core = require("core.expand")
 local map = require("runtime.map")
 local richname = require("runtime.richname")
+local variants = require("runtime.variants")
 local map_actions = require("runtime.map_actions")
 local console = require("runtime.commands")
 local gui = require("runtime.gui")
@@ -211,6 +212,35 @@ end
 function api.set_design_summary(definition_id, summary)
   storage.lb.summaries = storage.lb.summaries or {}
   storage.lb.summaries[definition_id] = summary
+  return json({ ok = true })
+end
+
+-- (for tests) a placement is given values of its own ({ [param id] = value }), as its values window does.
+function api.set_instance_values(instance_id, values)
+  local instance = instances.get(instance_id)
+  instance.params = values
+  return json({ ok = true })
+end
+
+-- (for tests) the figures of a placement with values of its own (see variants.lua): asks for them, says what the job does.
+function api.variant_of(instance_id, ask)
+  local instance = instances.get(instance_id)
+  if ask then
+    variants.want(instance, true)
+  end
+  local summary, kind = variants.summary_for(instance)
+  local status = variants.status()
+  status.kind, status.summary = kind, summary or {}
+  return json(status)
+end
+
+function api.variants_reset()
+  variants.reset()
+  return json({ ok = true })
+end
+
+function api.variants_forget_running()
+  variants.forget_running()
   return json({ ok = true })
 end
 
@@ -2873,6 +2903,12 @@ function api.crafted_import(kind)
   inventory.destroy()
   local created, reason = exchange.import(text, {})
   return json({ created = created and #created or 0, reason = reason })
+end
+
+-- Drops one placement (for tests that leave no placement behind them for the next to wait on).
+function api.drop_instance(instance_id)
+  instances.remove(instance_id)
+  return json({ ok = true })
 end
 
 -- Drops every placement (for tests that then remove the designs they placed).

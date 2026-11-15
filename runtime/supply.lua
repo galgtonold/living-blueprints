@@ -59,6 +59,21 @@ local function settings()
   return storage.lb.supply_settings
 end
 
+-- A supply that is never served (one of a copy built out of sight to work out its figures, see variants.lua): what it is set to is kept, it is
+-- only off the list of those served every tick; `forget` drops its settings too, when it goes.
+function supply.idle(entity)
+  if entity and entity.valid and entity.unit_number then
+    registry()[entity.unit_number] = nil
+  end
+end
+
+function supply.forget(entity)
+  if entity and entity.valid and entity.unit_number then
+    registry()[entity.unit_number] = nil
+    settings()[entity.unit_number] = nil
+  end
+end
+
 -- Remembers a supply or an infinity pipe so it is served every few ticks.
 function supply.register(entity)
   if not (entity and entity.valid) then

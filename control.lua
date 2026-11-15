@@ -20,6 +20,8 @@ local perf = require("runtime.perf")
 local wire = require("runtime.wire")
 local sharing = require("runtime.sharing")
 local world = require("runtime.world")
+local variants = require("runtime.variants")
+variants.connect(lab, require("runtime.lab_shared"))
 -- (every handler registered below is timed when profiling is on, see runtime/perf.lua)
 local script = perf.timed(script)
 
@@ -757,6 +759,8 @@ script.on_event(defines.events.on_tick, function(event)
       gui.wired(result.player, result.report)
     end
     perf.measure("lab.background_research", lab.background_research)
+    -- (the figures of placements with values of their own, a little a tick, see runtime/variants.lua)
+    variants.tick(event.tick)
   end
   local mining = storage.lb and storage.lb.quick_mining
   if mining and next(mining) then

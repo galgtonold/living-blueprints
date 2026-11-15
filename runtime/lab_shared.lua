@@ -252,6 +252,7 @@ local function make_test_part(lab_surface, force, origin, part)
       end
     end
   end)
+  return entity
 end
 
 -- The hand protocol. A tool of the mod (the selection tool, the binding tool) goes into the hand through hold_tool, which remembers what

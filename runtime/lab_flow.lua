@@ -275,6 +275,9 @@ local function flow_summary(surface, area, result, power)
   return { takes = list(takes), makes = list(makes), uses = uses, power_made = made, tick = game.tick }
 end
 
+-- (also for the figures of a placement's own values, worked out out of sight: see variants.lua)
+lab.flow_summary = flow_summary
+
 local function show(player, open, surface, result)
   -- (kept for the tests, which read the figures instead of the drawn text)
   open.flow_report = { fluid_ends = result.fluid_ends or {}, machines = result.machines or {} }

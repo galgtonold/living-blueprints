@@ -8,6 +8,7 @@ local library = require("runtime.library")
 local instances = require("runtime.instances")
 local world = require("runtime.world")
 local richname = require("runtime.richname")
+local variants = require("runtime.variants")
 
 local map = {}
 
@@ -401,7 +402,11 @@ local function info_sections(definitions, instance)
   if #instance.conflicts > 0 then
     notes[#notes + 1] = { "lb-map.info-conflicts", #instance.conflicts }
   end
-  local summary = storage.lb.summaries and storage.lb.summaries[instance.definition]
+  -- (a placement with values of its own has the figures of those values, worked out out of sight; until they are in, the design's are shown, said so)
+  local summary, kind = variants.summary_for(instance)
+  if summary and kind == "defaults" then
+    notes[#notes + 1] = { "lb-map.info-default-figures" }
+  end
   if summary then
     local function cells(list)
       local out = {}

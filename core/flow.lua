@@ -1585,7 +1585,10 @@ end
 -- Parts of a graph that share no lane and no machine do not affect each other, and a round costs as much as the graph is big: so each is solved on
 -- its own (a part of ten nodes is not gone through again for every round of a part of a thousand), and the answers are put together. The parts
 -- keep the order they were declared in, so each gives what it would give in the whole graph.
-local function components(graph)
+-- The parts of a graph that nothing joins (see components), worked out a piece at a time: `step(count)` goes through about `count` nodes and says
+-- whether it is done, then `parts` is the answer, the same as components gives. (In one go it held a tick up for tens of milliseconds in a large
+-- design.)
+local function components_stepper(graph)
   local parent = {}
   local function find(key)
     local root = key
@@ -1605,44 +1608,86 @@ local function components(graph)
       parent[rb] = ra
     end
   end
-  for _, id in ipairs(graph.order) do
-    local node = graph.nodes[id]
-    local ins, outs = node_edges(node)
-    local key = "n:" .. id
-    parent[key] = parent[key] or key
-    for _, edge in ipairs(ins) do join(key, "e:" .. edge) end
-    for _, edge in ipairs(outs) do join(key, "e:" .. edge) end
-    if node.spec.machine then
-      join(key, "m:" .. node.spec.machine)
-    end
-  end
+  local stepper = { parts = nil }
+  local phase, cursor = "check", 1
   local parts, index = {}, {}
-  for _, id in ipairs(graph.order) do
-    local root = find("n:" .. id)
-    if not index[root] then
-      index[root] = #parts + 1
-      parts[#parts + 1] = { ids = {}, machines = {} }
+  local order = graph.order
+  function stepper.step(count)
+    local done = 0
+    while done < count do
+      if phase == "check" then
+        local id = order[cursor]
+        if id == nil then
+          phase, cursor = "join", 1
+        else
+          local node = graph.nodes[id]
+          if node and (node.kind == "tap" or node.kind == "drop") and not graph.machines[node.spec.machine] then
+            error("node " .. id .. " refers to machine " .. tostring(node.spec.machine) .. ", which is not declared")
+          end
+          cursor = cursor + 1
+        end
+      elseif phase == "join" then
+        local id = order[cursor]
+        if id == nil then
+          phase, cursor = "collect", 1
+        else
+          local node = graph.nodes[id]
+          local ins, outs = node_edges(node)
+          local key = "n:" .. id
+          parent[key] = parent[key] or key
+          for _, edge in ipairs(ins) do join(key, "e:" .. edge) end
+          for _, edge in ipairs(outs) do join(key, "e:" .. edge) end
+          if node.spec.machine then
+            join(key, "m:" .. node.spec.machine)
+          end
+          cursor = cursor + 1
+        end
+      elseif phase == "collect" then
+        local id = order[cursor]
+        if id == nil then
+          phase = "machines"
+        else
+          local root = find("n:" .. id)
+          if not index[root] then
+            index[root] = #parts + 1
+            parts[#parts + 1] = { ids = {}, machines = {} }
+          end
+          local part = parts[index[root]]
+          part.ids[#part.ids + 1] = id
+          cursor = cursor + 1
+        end
+      else
+        local machine_ids = {}
+        for id in pairs(graph.machines) do
+          machine_ids[#machine_ids + 1] = id
+        end
+        table.sort(machine_ids)
+        for _, id in ipairs(machine_ids) do
+          local key = "m:" .. id
+          local part
+          if parent[key] then
+            part = parts[index[find(key)]]
+          else
+            part = { ids = {}, machines = {} } -- (a machine nothing is joined to)
+            parts[#parts + 1] = part
+          end
+          part.machines[#part.machines + 1] = id
+        end
+        stepper.parts = parts
+        return true
+      end
+      done = done + 1
     end
-    local part = parts[index[root]]
-    part.ids[#part.ids + 1] = id
+    return false
   end
-  local machine_ids = {}
-  for id in pairs(graph.machines) do
-    machine_ids[#machine_ids + 1] = id
-  end
-  table.sort(machine_ids)
-  for _, id in ipairs(machine_ids) do
-    local key = "m:" .. id
-    local part
-    if parent[key] then
-      part = parts[index[find(key)]]
-    else
-      part = { ids = {}, machines = {} } -- (a machine nothing is joined to)
-      parts[#parts + 1] = part
-    end
-    part.machines[#part.machines + 1] = id
-  end
-  return parts
+  return stepper
+end
+
+-- The parts of a graph that nothing joins: { { ids = node ids, machines = machine ids }, ... }.
+local function components(graph)
+  local stepper = components_stepper(graph)
+  stepper.step(math.huge)
+  return stepper.parts
 end
 
 -- A text that says what a part is made of (the same text for the same part, however its tables were built).
@@ -1703,16 +1748,26 @@ end
 -- the same steps every time, so a job taken to the same number of slices from the same graph is in the same state (the game has no coroutines to
 -- keep, and a joining player must be able to catch up). `options.cache` keeps what each part gave, by what it is made of; a part found there
 -- counts the units it took when it was worked out, so the cache changes the time it takes and nothing else.
+-- How many nodes the splitting into parts goes through for one unit of work (it is far lighter than solving a node).
+local SPLIT_PER_UNIT = 10
+
 function flow.job(graph, options)
-  for id, node in pairs(graph.nodes) do
-    if (node.kind == "tap" or node.kind == "drop") and not graph.machines[node.spec.machine] then
-      error("node " .. id .. " refers to machine " .. tostring(node.spec.machine) .. ", which is not declared")
-    end
-  end
   options = options or {}
   local meter = { total = 0 }
   local own = setmetatable({ meter = meter }, { __index = options })
-  local parts = options.whole and { false } or components(graph)
+  -- (the parts are found in the first slices, a piece a slice: see components_stepper; a node that names a machine not declared is an error there)
+  local parts = nil
+  local splitting = nil
+  if options.whole then
+    for id, node in pairs(graph.nodes) do
+      if (node.kind == "tap" or node.kind == "drop") and not graph.machines[node.spec.machine] then
+        error("node " .. id .. " refers to machine " .. tostring(node.spec.machine) .. ", which is not declared")
+      end
+    end
+    parts = { false }
+  else
+    splitting = components_stepper(graph)
+  end
   local cache = options.cache
   if cache then
     cache.old, cache.new = cache.last or {}, {}
@@ -1759,6 +1814,16 @@ function flow.job(graph, options)
 
   function job:run(slice)
     local started = meter.total
+    if not parts then
+      -- (the splitting counts no units: the cuts of the solving fall where they would, however the splitting was cut up)
+      if not splitting.step(slice == math.huge and math.huge or math.max(1, slice) * SPLIT_PER_UNIT) then
+        return false
+      end
+      parts, splitting = splitting.parts, nil
+      if slice ~= math.huge then
+        return false
+      end
+    end
     while true do
       if replaying then
         -- (a part found in the cache goes through the same steps, at the units each took when it was worked out: the cuts fall where they would)
