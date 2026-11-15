@@ -423,10 +423,12 @@ local function plan_lanes(line, report)
       entries[#entries + 1] = entry
     end
   end
+  -- (each start of the line gets a supply of its own, see place_supply: a lane carries that many lanes' worth)
+  local starts = math.max(1, #line.starts)
   for lane = 1, 2 do
-    if load[lane] > capacity + 1e-6 then
+    if load[lane] > capacity * starts + 1e-6 then
       report.skipped[#report.skipped + 1] = string.format("a lane of the belt carries %.1f items a second, the machines "
-        .. "on it want %.1f: they cannot all work all the time", capacity, load[lane])
+        .. "on it want %.1f: they cannot all work all the time", capacity * starts, load[lane])
       break
     end
   end

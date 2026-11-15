@@ -1403,6 +1403,15 @@ def run_name_tip(game):
     clicked = game.call("map_click", plate.get("x", 0), plate.get("y", 0))
     tips = tips_of()
     t.check("on the map a click on the name shows it too", plate.get("view") == "chart" and "click" in tips, (plate, tips))
+    # A click on the same name closes it again; a click anywhere else closes it too.
+    game.call("map_click_input", plate["x"], plate["y"])
+    again = tips_of()
+    game.call("map_click_input", plate["x"], plate["y"])
+    reopened = tips_of()
+    game.call("map_click_input", plate["x"] + 200, plate["y"] + 200)
+    elsewhere = tips_of()
+    t.check("a click on the same name closes the window, a click elsewhere too", "click" not in again and "click" in reopened and "click" not in elsewhere,
+            (again, reopened, elsewhere))
     game.run("local p = game.players[1] p.zoom = 1 p.set_controller{type=defines.controllers.character, character=p.character}")
     game.call("clear_area", 1160, 0, 1220, 12)
 

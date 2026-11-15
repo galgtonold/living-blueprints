@@ -521,6 +521,17 @@ function map.show_info(player, instance_id, kind, hint)
   return true
 end
 
+-- A click anywhere closes the window that a click on a name opened. Which placement it was for is kept for the tick, so that a click on that same
+-- name closes it rather than opening it again (the click on the name comes to map.show_info after this).
+function map.close_clicked_info(player, tick)
+  local shown = storage.lb.map_info and storage.lb.map_info[player.index]
+  if shown and shown.kind == "click" then
+    map.hide_info(player, "click")
+    storage.lb.info_closed = storage.lb.info_closed or {}
+    storage.lb.info_closed[player.index] = { instance = shown.instance, tick = tick }
+  end
+end
+
 -- Windows shown by a click go after a few seconds.
 function map.expire_info(tick)
   for index, shown in pairs(storage.lb.map_info or {}) do

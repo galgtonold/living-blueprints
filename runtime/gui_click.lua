@@ -957,6 +957,12 @@ HANDLERS["lb-do-unlink"] = on_do_unlink
 
 -- A click on the name of a placement, on the map or in the game view: its full name, for a few seconds.
 HANDLERS["lb-map-name"] = function(player, element, tags)
+  -- (the click that closed this placement's window, a moment ago: it stays closed)
+  local closed = storage.lb.info_closed and storage.lb.info_closed[player.index]
+  if closed and closed.instance == tags.instance and game.tick - closed.tick <= 10 then
+    storage.lb.info_closed[player.index] = nil
+    return
+  end
   map.show_info(player, tags.instance, "click")
 end
 

@@ -254,6 +254,8 @@ end)
 script.on_event("lb-map-click", function(event)
   local player = game.get_player(event.player_index)
   if player and player.valid then
+    -- (any click closes the window a click on a placement's name opened; a click on that same name again leaves it closed, see map.show_info)
+    map.close_clicked_info(player, event.tick)
     -- A click on a button is the button's: the building under it is let go of, so that the game does not open its window with the same click.
     if map_actions.claims(player, event.cursor_position) then
       player.selected = nil

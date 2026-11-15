@@ -3078,6 +3078,14 @@ function api.gui_click(name, tags, right)
 end
 
 -- Test stand-in for a click on the map at a world position; lists the buttons drawn there.
+-- (for tests) a click on the map as the click input brings it: it first closes the window a click on a name opened (see map.close_clicked_info).
+function api.map_click_input(x, y)
+  local player = game.players[1]
+  map.close_clicked_info(player, game.tick)
+  local pressed = map_actions.click(player, { x = x, y = y }, gui.click)
+  return json({ pressed = pressed })
+end
+
 function api.map_click(x, y)
   local player = game.players[1]
   local button = map.button_at(player, { x = x, y = y })
