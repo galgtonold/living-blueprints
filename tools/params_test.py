@@ -983,6 +983,15 @@ def run_emptied(game):
     # The game's undo builds a part of the first again: it is tracked again.
     back = game.call("undo_part_back", "transport-belt", 714.5, 2.5)
     t.check("the undo of a removed part brings the placement back", back["restored"] == whole, back)
+    # Parts left waiting for a removal that was called off, while what the design wants stands there: they wait no more.
+    game.call("clear_area", 700, 0, 760, 12)
+    game.call("place", "iron-chest", 742.5, 2.5, 0)
+    game.call("place", "transport-belt", 744.5, 2.5, 0)
+    standing = game.call("track", "emp1", 740, 0, 0)["instance"]
+    game.call("mark_all_pending", standing)
+    game.call("sync_instance", standing)
+    t.check("parts waiting for a removal, where the design's part stands already, wait no more", game.call("instance", standing)["pending"] == 0,
+            game.call("instance", standing))
     game.call("clear_area", 700, 0, 760, 12)
 
 

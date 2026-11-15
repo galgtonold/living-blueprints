@@ -183,8 +183,22 @@ function api.instance(instance_id)
   for _, item in ipairs(instance.conflicts) do
     conflicts[#conflicts + 1] = { element = item.element_id, reason = item.reason }
   end
+  local pending = 0
+  for _ in pairs(instance.pending or {}) do
+    pending = pending + 1
+  end
   return json({ id = instance.id, definition = instance.definition, anchor = instance.anchor,
-    rotation = instance.rotation, conflicts = conflicts, local_changes = instance.local_changes or {} })
+    rotation = instance.rotation, conflicts = conflicts, local_changes = instance.local_changes or {}, pending = pending })
+end
+
+-- (for tests) marks every part of a placement as waiting for its old part to be removed, as a removal that was called off leaves them.
+function api.mark_all_pending(instance_id)
+  local instance = instances.get(instance_id)
+  instance.pending = instance.pending or {}
+  for element_id in pairs(instance.base) do
+    instance.pending[element_id] = true
+  end
+  return json({ ok = true })
 end
 
 -- Edits a definition the way a lab commit would: add, remove or replace an element.

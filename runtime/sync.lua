@@ -429,6 +429,19 @@ function sync.instance(instance_id, definitions)
   -- only then is the new element built.
   instance.pending = instance.pending or {}
   local pending_failures = {}
+  -- (a state as it is compared: whether it is a ghost or built does not count)
+  local function same_state(a, b)
+    local function plain(state_value)
+      local copy = {}
+      for key, value in pairs(state_value) do
+        if key ~= "ghost" then
+          copy[key] = value
+        end
+      end
+      return canonical.of(copy)
+    end
+    return plain(a) == plain(b)
+  end
   for element_id in pairs(instance.pending) do
     local wanted = master[element_id]
     -- The design went back to what stands there: the waiting removal is called off, not carried out.
@@ -441,6 +454,10 @@ function sync.instance(instance_id, definitions)
       world.apply_settings(surface, force, instance.definition, element_id, wanted)
     elseif not wanted then
       instance.pending[element_id] = nil
+    elseif locals[element_id] and same_state(locals[element_id], wanted) then
+      -- What the design wants stands there already (the removal was called off, or taken back): nothing is waiting any more.
+      instance.pending[element_id] = nil
+      instance.base[element_id] = wanted
     elseif not locals[element_id] and not world.occupied(surface, master[element_id])
         and not world.removal_pending(surface, force, master[element_id]) then
       -- The replacement is a ghost to build, like any other new part.
