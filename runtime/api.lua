@@ -2997,7 +2997,8 @@ function api.merge_part_state()
   local session = storage.lb.merge_part and storage.lb.merge_part[1]
   local buttons = 0
   for _, button in ipairs(storage.lb.map_buttons and storage.lb.map_buttons[1] or {}) do
-    if button.action == "lb-merge-part-open" then
+    -- (those of the game view: the map has its own of each, see map.lua)
+    if button.action == "lb-merge-part-open" and button.view ~= "chart" then
       buttons = buttons + 1
     end
   end
@@ -3094,10 +3095,12 @@ end
 -- The first button drawn on the map for the joined player, as its centre.
 function api.map_button(action)
   map.refresh()
+  -- (the one of the view the player looks at: the map has its own, larger when zoomed out, see map.lua)
+  local view = game.players[1].render_mode == defines.render_mode.chart and "chart" or "game"
   for _, button in ipairs(storage.lb.map_buttons and storage.lb.map_buttons[1] or {}) do
-    if button.action == action then
+    if button.action == action and (button.view == nil or button.view == view) then
       return json({ x = (button.left + button.right) / 2, y = (button.top + button.bottom) / 2,
-        surface_index = button.surface_index })
+        surface_index = button.surface_index, width = button.right - button.left, view = button.view })
     end
   end
   return json({})

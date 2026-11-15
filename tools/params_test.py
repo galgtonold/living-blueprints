@@ -1275,6 +1275,30 @@ def run_interface_unchanged(game):
     t.check("and closing it asks nothing", game.call("lab_state")["open"] is False, game.call("lab_state"))
 
 
+def run_map_zoom(game):
+    """On the map zoomed out the labels and buttons of placements are drawn larger, so they stay readable and clickable; zoomed in, the game
+    view's are used."""
+    game.call("ensure_character")
+    game.call("clear_area", 1000, 0, 1020, 10)
+    game.call("place", "iron-chest", 1002.5, 2.5, 0)
+    game.call("place", "transport-belt", 1004.5, 2.5, 0)
+    game.call("capture", "mzm1", 1000, 0, 1006, 6)
+    game.call("track", "mzm1", 1000, 0, 0)
+    game.run("game.players[1].set_controller{type=defines.controllers.remote, position={x=1003, y=3}}")
+    game.run("game.players[1].zoom = 0.1")
+    game.wait_ticks(40)
+    far = game.call("map_button", "lb-open-def")
+    found = game.call("click_state", far.get("x", 0), far.get("y", 0))
+    t.check("on the map zoomed out, the buttons are its own, larger ones, and a click there finds them",
+            far.get("view") == "chart" and far.get("width", 0) > 3 and found["button"] == "lb-open-def", (far, found))
+    game.run("game.players[1].zoom = 1")
+    game.wait_ticks(40)
+    near = game.call("map_button", "lb-open-def")
+    t.check("zoomed in, the game view's buttons are used, at their own size", near.get("view") == "game" and abs(near.get("width", 0) - 0.9) < 0.01, near)
+    game.run("local p = game.players[1] p.set_controller{type=defines.controllers.character, character=p.character}")
+    game.call("clear_area", 1000, 0, 1020, 10)
+
+
 def run_snap_oracle(game):
     """What the game really does with a snapped blueprint, measured: the grid is anchored at the design's own origin (its zero), and in absolute
     snapping the origin lies `rx`, `ry` into a cell of the world's grid. The grid drawn in the editing area is made from this."""
@@ -1711,7 +1735,7 @@ def main() -> int:
         # (`LB_ONLY=run_snap,run_rules` runs only those parts: each makes its own designs, so what was just changed is tested alone and not the rest)
         only = [name for name in os.environ.get("LB_ONLY", "").split(",") if name]
         for part in (run, run_editor, run_links, run_mismatch, run_cut_paste, run_repeat_features, run_rules, run_switch, run_restructure, run_snap,
-                     run_snap_layout, run_snap_more, run_emptied, run_emptied_ghosts, run_snap_grid0, run_belt_family, run_give_temporary, run_supply_steady, run_wire_boiler, run_power_no_room, run_flipped, run_child_over_tests, run_interface_unchanged, run_snap_oracle, run_relayout, run_wire_between, run_child_poles, run_stale_blueprint, run_power, run_design_panel, run_types):
+                     run_snap_layout, run_snap_more, run_emptied, run_emptied_ghosts, run_snap_grid0, run_belt_family, run_give_temporary, run_supply_steady, run_wire_boiler, run_power_no_room, run_flipped, run_child_over_tests, run_interface_unchanged, run_map_zoom, run_snap_oracle, run_relayout, run_wire_between, run_child_poles, run_stale_blueprint, run_power, run_design_panel, run_types):
             if not only or part.__name__ in only:
                 part(game)
     finally:
