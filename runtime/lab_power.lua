@@ -177,7 +177,22 @@ function lab.power_figures(lab_surface, area, machines)
     for index = 1, boiler.fluids_count do
       local ok, box = pcall(boiler.get_fluid_box_prototype, index)
       box = ok and box and (box.production_type and box or box[1])
-      local segment = box and box.production_type == "output" and segment_of(boiler, index)
+      -- (the steam outlet of a boiler is a segment of no one: where its steam goes is found through its connection, the engine or pipe it joins)
+      local segment
+      if box and box.production_type == "output" then
+        segment = segment_of(boiler, index)
+        if not segment then
+          local ok_connections, connections = pcall(boiler.get_fluid_box_pipe_connections, index)
+          for _, connection in ipairs(ok_connections and connections or {}) do
+            local target = connection.target
+            if not segment and target and target.valid then
+              for target_index = 1, target.fluids_count do
+                segment = segment or segment_of(target, target_index)
+              end
+            end
+          end
+        end
+      end
       if segment then
         local active = 0
         pcall(function()

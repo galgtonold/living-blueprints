@@ -1379,6 +1379,28 @@ def run_power(game):
             len(power["groups"]) == 1 and 890000 < power["groups"][0]["makes"] < 910000 and power["generators"][0]["percent"] == 100, power)
     game.call("gui_click", "lb-discard")
     game.call("gui_click", "lb-do-discard")
+    # A boiler with two steam engines on its steam: they make what the boiler heats, as much of the time as it runs.
+    game.wait_ticks(30)
+    game.call("create_definition", "pwr4")
+    game.call("lab_open_player", "pwr4")
+    origin = game.call("lab_origin", "pwr4")
+    bx, by = origin["x"] + 45.5, origin["y"] + 45
+    game.run("local s = %s local f = game.players[1].force local d = defines.direction "
+             "s.create_entity{name='boiler', position={%s, %s}, direction=d.south, force=f} "
+             "s.create_entity{name='steam-engine', position={%s, %s}, direction=d.north, force=f} "
+             "s.create_entity{name='steam-engine', position={%s, %s}, direction=d.north, force=f} "
+             "s.create_entity{name='small-electric-pole', position={%s, %s}, force=f}" % (lab, bx, by, bx, by + 3.5, bx, by + 8.5, bx + 2, by + 6))
+    game.call("lab_ensure_power")
+    boiler = [{"name": "boiler", "x": bx, "y": by, "crafts": 1, "max": 1}]
+    power = game.call("lab_power", boiler)
+    t.check("steam engines fed by a boiler that runs all the time make what it heats (1.8 MW for two)",
+            len(power["groups"]) == 1 and 1790000 < power["groups"][0]["makes"] < 1810000
+            and [g["percent"] for g in power["generators"]] == [100, 100], power)
+    half = game.call("lab_power", [{"name": "boiler", "x": bx, "y": by, "crafts": 0.5, "max": 1}])
+    t.check("and half as much when it runs half the time", 890000 < half["groups"][0]["makes"] < 910000
+            and [g["percent"] for g in half["generators"]] == [50, 50], half)
+    game.call("gui_click", "lb-discard")
+    game.call("gui_click", "lb-do-discard")
 
 
 def run_design_panel(game):

@@ -988,11 +988,12 @@ end
 -- Whether the machines in the editing area of a design are getting electricity.
 -- (for tests) the power figures of the open edit: each group with an interface (what it uses and makes) and how much each generator runs, with the
 -- flow figures' machines when there are some; and what the generators really give now.
-function api.lab_power()
+function api.lab_power(machines)
   local player = game.players[1]
   local lab_surface, area = lab.editing_area(player)
   local open = storage.lb.lab.open[player.index]
-  local figures = lab.power_figures(lab_surface, area, open and open.flow_report and open.flow_report.machines)
+  -- (`machines`: the flow figures' machines to go by instead of the edit's, { name, x, y, crafts, max } each)
+  local figures = lab.power_figures(lab_surface, area, machines or (open and open.flow_report and open.flow_report.machines))
   local generated = 0
   for _, generator in pairs(lab_surface.find_entities_filtered({ area = area, type = "generator" })) do
     generated = generated + (generator.energy_generated_last_tick or 0) * 60
