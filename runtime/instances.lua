@@ -336,6 +336,8 @@ function instances.resolve_pending()
       if surface then
         created[#created + 1] = instances.register(definitions, cluster.definition, surface, cluster.force,
           cluster.anchor, cluster.rotation)
+        -- (made from what was just put down: it stands in the world, so taking all of it away again lets go of it, see sync.instance)
+        created[#created].seen = true
         owners[#created] = cluster.player_index
       end
     end

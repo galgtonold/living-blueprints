@@ -1086,6 +1086,12 @@ for _, removed in ipairs({ defines.events.on_player_mined_entity, defines.events
   end)
 end
 
+-- A ghost taken away (the deconstruction planner, Alt+D, or by hand) is a change in the world like a building mined: the placement it was part of is
+-- checked again, and let go of when nothing of it is left.
+script.on_event(defines.events.on_pre_ghost_deconstructed, function(event)
+  mark_changed(event.ghost)
+end)
+
 -- Undoing the placing of a design (Ctrl+Z) forgets the placement and its map box (see runtime/undo.lua).
 script.on_event(defines.events.on_undo_applied, function(event)
   -- A marker of the window's own actions (a placement unlinked, a design deleted): taken away again, and what it stands for taken back.

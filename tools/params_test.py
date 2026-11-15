@@ -961,6 +961,30 @@ def run_emptied(game):
     game.call("clear_area", 700, 0, 760, 12)
 
 
+def run_emptied_ghosts(game):
+    """A blueprint put down as ghosts and taken away again with the deconstruction planner (Alt+D): the placement is let go of by itself."""
+    game.call("ensure_character")
+    game.call("clear_area", 700, 20, 760, 40)
+    game.call("place", "iron-chest", 702.5, 22.5, 0)
+    game.call("place", "transport-belt", 704.5, 22.5, 0)
+    game.call("capture", "emp2", 700, 20, 706, 26)
+    game.call("clear_area", 700, 20, 760, 40)
+    count = lambda: len([i for i in game.call("instances") if i["definition"] == "emp2"])
+    # (dry ground to put it on: the spot is water in the test world)
+    game.run("local t = {} for x = 715, 745 do for y = 18, 40 do t[#t+1] = {name='grass-1', position={x, y}} end end game.surfaces.nauvis.set_tiles(t)")
+    game.run("local p = game.players[1] p.clear_cursor() p.get_main_inventory().clear() p.teleport({x=725, y=34})")
+    game.call("give", "emp2")
+    game.call("place_from_cursor", 730.5, 30.5, 0)
+    game.run("game.players[1].clear_cursor()")
+    t.check("the blueprint put down as ghosts is a placement", bool(wait_for(lambda: count() == 1, 10)), game.call("instances"))
+    game.run("local p = game.players[1] for _, g in pairs(game.surfaces.nauvis.find_entities_filtered{area={{720, 20}, {745, 40}}, type='entity-ghost'}) do "
+             "g.order_deconstruction(p.force, p) end")
+    left = game.run("rcon.print(tostring(#game.surfaces.nauvis.find_entities_filtered{area={{720, 20}, {745, 40}}, type='entity-ghost'}))").strip()
+    t.check("taking the ghosts away (as Alt+D does) lets go of the placement by itself", left == "0" and bool(wait_for(lambda: count() == 0, 15)),
+            (left, game.call("instances")))
+    game.call("clear_area", 700, 20, 760, 40)
+
+
 def run_snap_oracle(game):
     """What the game really does with a snapped blueprint, measured: the grid is anchored at the design's own origin (its zero), and in absolute
     snapping the origin lies `rx`, `ry` into a cell of the world's grid. The grid drawn in the editing area is made from this."""
@@ -1358,7 +1382,7 @@ def main() -> int:
         # (`LB_ONLY=run_snap,run_rules` runs only those parts: each makes its own designs, so what was just changed is tested alone and not the rest)
         only = [name for name in os.environ.get("LB_ONLY", "").split(",") if name]
         for part in (run, run_editor, run_links, run_mismatch, run_cut_paste, run_repeat_features, run_rules, run_switch, run_restructure, run_snap,
-                     run_snap_layout, run_snap_more, run_emptied, run_snap_oracle, run_relayout, run_wire_between, run_child_poles, run_stale_blueprint, run_power, run_design_panel, run_types):
+                     run_snap_layout, run_snap_more, run_emptied, run_emptied_ghosts, run_snap_oracle, run_relayout, run_wire_between, run_child_poles, run_stale_blueprint, run_power, run_design_panel, run_types):
             if not only or part.__name__ in only:
                 part(game)
     finally:

@@ -209,7 +209,7 @@ function gui.build_capture(player, area)
   -- The area the design was made from is its first placement, so later changes reach it.
   local origin = { x = math.floor(area.left_top.x), y = math.floor(area.left_top.y) }
   if not tracked then
-    instances.register(library.read_all(), id, player.surface, player.force.name, origin, 0)
+    instances.register(library.read_all(), id, player.surface, player.force.name, origin, 0).seen = true
   end
   map.refresh()
   open_for_editing(player, id, true)

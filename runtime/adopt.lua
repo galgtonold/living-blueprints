@@ -236,7 +236,7 @@ function adopt.resolve(tick)
           end
         elseif next(definition.elements) then
           local origin = { x = area.left_top.x, y = area.left_top.y }
-          instances.register(library.read_all(), id, surface, group.force, origin, 0)
+          instances.register(library.read_all(), id, surface, group.force, origin, 0).seen = true
           made = made + 1
           if player then
             player.print({ "", { "lb.prefix" }, " ", { "lb.msg-adopted", name } })
