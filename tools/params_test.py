@@ -814,6 +814,38 @@ def run_snap(game):
     t.check("leaving the editing takes the entities under the buttons away", hits() == 0, hits())
 
 
+def run_snap_layout(game):
+    """The buttons that set the cell stay in one row above the box's top left, and the copies around are drawn as ghosts when they do not overlap."""
+    game.call("ensure_character")
+    game.call("create_definition", "snp2")
+    game.call("lab_open_player", "snp2")
+    game.call("lab_place", "snp2", "assembling-machine-1", 10.5, 10.5, 0, "iron-gear-wheel")
+    game.call("lab_place", "snp2", "transport-belt", 14.5, 10.5, 0)
+    game.wait_ticks(30)
+    game.call("lab_snap_state", True)
+    game.call("lab_snap_press", "lb-snap-on")
+    state = game.call("lab_snap_state", True)
+
+    def place(state, action, axis=None, delta=None):
+        return next(((b["left"], b["top"]) for b in state["buttons"] if b["action"] == action and b.get("axis") == axis and b.get("delta") == delta), None)
+    wider = place(state, "lb-snap-size", "x", 1)
+    row = {place(state, "lb-snap-size", "x", -1)[1], wider[1], place(state, "lb-snap-size", "y", 1)[1], place(state, "lb-snap-fit")[1],
+           place(state, "lb-snap-corner")[1]}
+    t.check("W, H, Fit and Set corner are in one row above the box's top left",
+            len(row) == 1 and row.pop() < state["box"]["top"] and abs(wider[0] - state["box"]["left"]) < 3, state["buttons"])
+    t.check("copies that do not overlap are drawn as ghosts all round (8 copies of 2 parts)", state["ghosts"] == 16, state["ghosts"])
+    game.call("lab_snap_press", "lb-snap-size", "x", 1)
+    game.call("lab_snap_press", "lb-snap-size", "x", 1)
+    state = game.call("lab_snap_state", True)
+    t.check("W+ stays where it was after the cell grew, so it can be clicked again", place(state, "lb-snap-size", "x", 1) == wider,
+            (place(state, "lb-snap-size", "x", 1), wider))
+    game.call("lab_snap_press", "lb-snap-size", "y", -1)
+    state = game.call("lab_snap_state", True)
+    t.check("copies that overlap get no ghosts", state["ghosts"] == 0, state["ghosts"])
+    game.call("gui_click", "lb-discard")
+    game.call("gui_click", "lb-do-discard")
+
+
 def run_snap_oracle(game):
     """What the game really does with a snapped blueprint, measured: the grid is anchored at the design's own origin (its zero), and in absolute
     snapping the origin lies `rx`, `ry` into a cell of the world's grid. The grid drawn in the editing area is made from this."""
@@ -1211,7 +1243,7 @@ def main() -> int:
         # (`LB_ONLY=run_snap,run_rules` runs only those parts: each makes its own designs, so what was just changed is tested alone and not the rest)
         only = [name for name in os.environ.get("LB_ONLY", "").split(",") if name]
         for part in (run, run_editor, run_links, run_mismatch, run_cut_paste, run_repeat_features, run_rules, run_switch, run_restructure, run_snap,
-                     run_snap_oracle, run_relayout, run_wire_between, run_child_poles, run_stale_blueprint, run_power, run_design_panel, run_types):
+                     run_snap_layout, run_snap_oracle, run_relayout, run_wire_between, run_child_poles, run_stale_blueprint, run_power, run_design_panel, run_types):
             if not only or part.__name__ in only:
                 part(game)
     finally:

@@ -491,13 +491,22 @@ function api.lab_snap_state(refresh)
   end
   local open = storage.lb.lab.open[player.index]
   local box = open and lab.footprint(open)
-  local actions = {}
+  local actions, places = {}, {}
   for _, button in ipairs(storage.lb.snap_buttons and storage.lb.snap_buttons[player.index] or {}) do
     actions[#actions + 1] = button.action
+    places[#places + 1] = { action = button.action, axis = button.tags and button.tags.axis, delta = button.tags and button.tags.delta,
+      left = button.left - open.origin.x, top = button.top - open.origin.y }
+  end
+  -- (the icons of the ghost copies are the sprites of the drawing)
+  local ghosts = 0
+  for _, object in ipairs(open and open.snap_draw or {}) do
+    if object.valid and object.object_name == "LuaRenderObject" and object.type == "sprite" then
+      ghosts = ghosts + 1
+    end
   end
   return json({ box = box and { left = box.left - open.origin.x, top = box.top - open.origin.y, right = box.right - open.origin.x,
     bottom = box.bottom - open.origin.y } or nil, snap = open and open.meta and open.meta.snap, objects = open and open.snap_draw and #open.snap_draw or 0,
-    actions = actions })
+    actions = actions, buttons = places, ghosts = ghosts })
 end
 
 -- Presses a button of the grid (the way a click on it in the editing area does).

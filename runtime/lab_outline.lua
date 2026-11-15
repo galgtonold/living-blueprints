@@ -318,18 +318,48 @@ end
 local RAIL_TYPES = { "straight-rail", "curved-rail-a", "curved-rail-b", "half-diagonal-rail", "legacy-straight-rail", "legacy-curved-rail",
   "train-stop", "rail-signal", "rail-chain-signal", "elevated-straight-rail", "elevated-curved-rail-a", "elevated-curved-rail-b", "elevated-half-diagonal-rail", "rail-ramp", "rail-support" }
 
-local function snap_key(box, snap, rails)
+-- The ghost copies: a faint blue footprint and the part's icon, at most this many parts drawn in all.
+local GHOST_LIMIT = 2400
+local GHOST_FILL = { r = 0.07, g = 0.11, b = 0.17, a = 0.15 } -- (premultiplied: the colour is scaled by the alpha)
+local GHOST_TINT = { r = 0.7, g = 0.78, b = 0.9, a = 0.8 }
+-- (the icons of these turn the way the part faces: which way a belt runs or an inserter takes matters where copies meet)
+local TURNED = { ["transport-belt"] = true, ["underground-belt"] = true, splitter = true, inserter = true, loader = true, ["loader-1x1"] = true,
+  ["lane-splitter"] = true, ["pipe-to-ground"] = true, ["linked-belt"] = true }
+
+-- The parts of the design as the ghost copies show them: {name, left, top, right, bottom, orientation}, in map tiles.
+local function snap_parts(lab_surface, origin)
+  local whole = shared.area_at(origin)
+  local parts = {}
+  for _, entity in pairs(lab_surface.find_entities({ whole.left_top, whole.right_bottom })) do
+    local name = entity.type == "entity-ghost" and entity.ghost_name or entity.name
+    local kind = entity.type == "entity-ghost" and entity.ghost_type or entity.type
+    if entity.valid and kind ~= "character" and kind ~= "item-entity" and kind ~= "fish" and not TEST_SET[name] and name:sub(1, 7) ~= "lb-hit-" then
+      -- (in whole tiles, as the box is: a pole's own box is a fraction of its tile)
+      local box = entity.bounding_box
+      local turned = TURNED[kind] and entity.direction and entity.direction / 16 or nil
+      -- (an inserter faces where it takes from: the arrow shows where it puts down, as the game's own arrow does)
+      if turned and kind == "inserter" then
+        turned = (turned + 0.5) % 1
+      end
+      parts[#parts + 1] = { name = name, left = math.floor(box.left_top.x + 1e-6), top = math.floor(box.left_top.y + 1e-6),
+        right = math.ceil(box.right_bottom.x - 1e-6), bottom = math.ceil(box.right_bottom.y - 1e-6), orientation = turned }
+    end
+  end
+  return parts
+end
+
+local function snap_key(box, snap, rails, count)
   if not box then
     return ""
   end
-  local text = box.left .. ":" .. box.top .. ":" .. box.right .. ":" .. box.bottom .. (rails and "r" or "")
+  local text = box.left .. ":" .. box.top .. ":" .. box.right .. ":" .. box.bottom .. (rails and "r" or "") .. "#" .. tostring(count)
   if snap then
     text = text .. "|" .. snap.x .. ":" .. snap.y .. ":" .. tostring(snap.absolute) .. ":" .. tostring(snap.rx) .. ":" .. tostring(snap.ry)
   end
   return text
 end
 
-local function draw_snap(lab_surface, box, snap, origin, rails, armed)
+local function draw_snap(lab_surface, box, snap, origin, rails, armed, parts)
   local objects, buttons = {}, {}
   local forces = { shared.EDITOR_FORCE }
   local function line(from, to, color, dashed)
@@ -389,9 +419,45 @@ local function draw_snap(lab_surface, box, snap, origin, rails, armed)
   -- (the origin, where the grid is anchored)
   line({ x = origin.x - 0.5, y = origin.y }, { x = origin.x + 0.5, y = origin.y }, GRID_COLOR)
   line({ x = origin.x, y = origin.y - 0.5 }, { x = origin.x, y = origin.y + 0.5 }, GRID_COLOR)
-  -- Where the next copies stand (east, south, south-east): their footprints, and what lies between or over the first one.
-  for _, step in ipairs({ { 1, 0 }, { 0, 1 }, { 1, 1 } }) do
-    rectangle(box.left + step[1] * w, box.top + step[2] * h, box.right + step[1] * w, box.bottom + step[2] * h, GRID_FAINT, false, 1)
+  -- Where the next copies stand. When they do not overlap, the copies all round are drawn as ghosts (the icon of each part on its footprint), so it
+  -- can be seen how the copies fit together; when they overlap, the footprints of the next ones (east, south, south-east) and the overlap in red.
+  local overlapping = w < width or h < height
+  local drawn_ghosts = false
+  if not overlapping and parts and #parts > 0 then
+    local steps = { { -1, -1 }, { 0, -1 }, { 1, -1 }, { -1, 0 }, { 1, 0 }, { -1, 1 }, { 0, 1 }, { 1, 1 } }
+    -- (a large design gets its copies east, south and south-east only, or none: the drawings are many)
+    if #parts * 8 > GHOST_LIMIT then
+      steps = { { 1, 0 }, { 0, 1 }, { 1, 1 } }
+    end
+    if #parts * #steps <= GHOST_LIMIT then
+      drawn_ghosts = true
+      for _, step in ipairs(steps) do
+        local dx, dy = step[1] * w, step[2] * h
+        rectangle(box.left + dx, box.top + dy, box.right + dx, box.bottom + dy, GRID_FAINT, false, 1)
+        for _, part in ipairs(parts) do
+          rectangle(part.left + dx, part.top + dy, part.right + dx, part.bottom + dy, GHOST_FILL, true)
+          local size = math.min(part.right - part.left, part.bottom - part.top)
+          local centre = { x = (part.left + part.right) / 2 + dx, y = (part.top + part.bottom) / 2 + dy }
+          objects[#objects + 1] = rendering.draw_sprite({ sprite = "entity/" .. part.name, surface = lab_surface, forces = forces,
+            target = centre, x_scale = size * 0.75, y_scale = size * 0.75, tint = GHOST_TINT })
+          -- (a small arrow the way a belt runs or an inserter puts down)
+          if part.orientation then
+            local angle = part.orientation * 2 * math.pi
+            local ux, uy = math.sin(angle), -math.cos(angle)
+            local tip = { x = centre.x + ux * 0.4, y = centre.y + uy * 0.4 }
+            local base_a = { x = centre.x + ux * 0.1 - uy * 0.2, y = centre.y + uy * 0.1 + ux * 0.2 }
+            local base_b = { x = centre.x + ux * 0.1 + uy * 0.2, y = centre.y + uy * 0.1 - ux * 0.2 }
+            objects[#objects + 1] = rendering.draw_polygon({ color = { r = 0.9, g = 0.9, b = 0.9, a = 0.9 }, vertices = { tip, base_a, base_b },
+              surface = lab_surface, forces = forces })
+          end
+        end
+      end
+    end
+  end
+  if not drawn_ghosts then
+    for _, step in ipairs({ { 1, 0 }, { 0, 1 }, { 1, 1 } }) do
+      rectangle(box.left + step[1] * w, box.top + step[2] * h, box.right + step[1] * w, box.bottom + step[2] * h, GRID_FAINT, false, 1)
+    end
   end
   if w < width then
     rectangle(box.left + w, box.top, box.right, box.bottom, { r = 1, g = 0.2, b = 0.15, a = 0.25 }, true)
@@ -403,14 +469,16 @@ local function draw_snap(lab_surface, box, snap, origin, rails, armed)
   elseif h > height then
     rectangle(box.left, box.bottom, box.right, box.top + h, { r = 0.3, g = 0.6, b = 1, a = 0.2 }, true)
   end
-  -- The size of the grid is set at the edges of the home cell: width at its right, height at its left.
-  local middle_y = top + h / 2
-  local x = left + w + 0.3
-  x = button(x, middle_y, "W-", "lb-snap-size", { axis = "x", delta = -1 }) + 0.15
-  button(x, middle_y, "W+", "lb-snap-size", { axis = "x", delta = 1 })
-  local x2 = left - 0.3
-  button(x2 - 1.1, middle_y, "H+", "lb-snap-size", { axis = "y", delta = 1 })
-  button(x2 - 2.25, middle_y, "H-", "lb-snap-size", { axis = "y", delta = -1 })
+  -- The cell (its size, where its corner is) is set with one row of buttons above the box's top left corner: they stay where they are whatever the
+  -- size of the cell, so one of them can be clicked again and again. (Above the headings of designs inside that start at the top of the box.)
+  local row_y = box.top - 2.1
+  local x = box.left
+  x = button(x, row_y, "W-", "lb-snap-size", { axis = "x", delta = -1 }) + 0.15
+  x = button(x, row_y, "W+", "lb-snap-size", { axis = "x", delta = 1 }) + 0.45
+  x = button(x, row_y, "H-", "lb-snap-size", { axis = "y", delta = -1 }) + 0.15
+  x = button(x, row_y, "H+", "lb-snap-size", { axis = "y", delta = 1 }) + 0.45
+  x = button(x, row_y, "Fit", "lb-snap-fit", {}) + 0.15
+  button(x, row_y, armed and "click the corner…" or "Set corner", "lb-snap-corner", {})
   -- The line under the box: its size, the grid, and the buttons for the grid.
   local caption = width .. "×" .. height .. " · cell " .. w .. "×" .. h .. (snap.absolute and " · abs" or " · rel")
   -- Rails, signals and train stops sit on a grid of two tiles: odd sizes or offsets shift the copies by one.
@@ -419,8 +487,6 @@ local function draw_snap(lab_surface, box, snap, origin, rails, armed)
   end
   text(box.left, label_y, caption)
   local bx = box.left + #caption * 0.19 + 0.6
-  bx = button(bx, label_y, "Fit", "lb-snap-fit", {}) + 0.15
-  bx = button(bx, label_y, armed and "click the corner…" or "Set corner", "lb-snap-corner", {}) + 0.15
   bx = button(bx, label_y, snap.absolute and "relative" or "absolute", "lb-snap-mode", {}) + 0.15
   button(bx, label_y, "Snap off", "lb-snap-off", {})
   return objects, buttons
@@ -642,10 +708,12 @@ function lab.update_outlines()
         local whole_area = shared.area_at(session.origin)
         local rails = snap ~= nil and lab_surface.count_entities_filtered({ area = { whole_area.left_top, whole_area.right_bottom }, type = RAIL_TYPES }) > 0
         local armed = storage.lb.snap_corner and storage.lb.snap_corner[index] or false
-        local wanted = snap_key(session.box, snap, rails) .. (armed and "a" or "")
+        -- (the ghost copies show the parts: drawn again when their number changed)
+        local wanted = snap_key(session.box, snap, rails, snap and session.outline_count) .. (armed and "a" or "")
         if wanted ~= session.snap_key then
           clear_snap(session)
-          local objects, buttons = draw_snap(lab_surface, session.box, snap, session.origin, rails, armed)
+          local parts = snap and snap_parts(lab_surface, session.origin) or nil
+          local objects, buttons = draw_snap(lab_surface, session.box, snap, session.origin, rails, armed, parts)
           session.snap_draw, session.snap_key = objects, wanted
           storage.lb.snap_buttons = storage.lb.snap_buttons or {}
           for _, other in ipairs(lab.participants(session.definition)) do
