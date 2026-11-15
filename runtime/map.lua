@@ -87,29 +87,19 @@ function map.in_map(player)
   return mode == defines.render_mode.chart or mode == defines.render_mode.chart_zoomed_in
 end
 
--- On the map (zoomed out past the rendered world) the names are drawn at one size on the screen, as the game draws the names of players; the
--- plates under them and the buttons can only have a size in the world, which is worked out for the zoom in steps of a quarter (see
--- map.check_zoom): for the smallest zoom of the step, so the name always fits its plate. Sizes on the screen, in pixels:
-local CHART_TEXT_SCALE = 1.2
+-- On the map (zoomed out past the rendered world) the names, their plates and the buttons have one size in the world, as the map's own things:
+-- they are as large as they read well at the closest zoom of the map, and shrink with everything else as the map is zoomed out. (Drawn at one size
+-- on the screen they grew against the boxes of the designs.) Sizes in pixels at that zoom:
+local CHART_ZOOM = 0.25
+local CHART_TEXT_SCALE = 1.2 -- (as a text of this scale is on the screen; in the world it is that over the zoom)
 local CHART_CHAR_PX = 9      -- (about the width of a letter of the name at that scale)
 local CHART_LINE_PX = 22
 local CHART_PAD_PX = 5
 local CHART_BUTTON_PX = 22
-local ZOOM_STEP = 1.25
 
--- The smallest zoom of the step a zoom is in (a power of ZOOM_STEP below 0.5), or nil when the map is not that far out.
-local function zoom_step_for(zoom)
-  if not zoom or zoom >= 0.5 then
-    return nil
-  end
-  local steps = math.floor(math.log(0.5 / zoom) / math.log(ZOOM_STEP) + 1e-9)
-  return 0.5 / ZOOM_STEP ^ (steps + 1)
-end
-
--- Tiles per pixel of the map's drawings for a player (for the smallest zoom of the step the map is at).
-local function chart_tiles_per_pixel(player)
-  local zoom = storage.lb.map_zoom and storage.lb.map_zoom[player.index] or 0.25
-  return 1 / (32 * zoom)
+-- Tiles per pixel of the map's drawings.
+local function chart_tiles_per_pixel()
+  return 1 / (32 * CHART_ZOOM)
 end
 
 -- Draws every placement for one player who has the overlay on.
@@ -189,11 +179,11 @@ local function draw_placements(player, definitions)
           end
         end
 
-        -- The map: the name at one size on the screen, inside the box at its top left corner, and the buttons after it; down the left side, turned,
-        -- for a box much taller than wide. The way is the box's shape alone. Zoomed out until they no longer fit the box, the buttons are shown
-        -- without the name, and then nothing but the box: never outside it, where they would lie over other placements.
+        -- The map: the name inside the box at its top left corner, and the buttons after it; down the left side, turned, for a box much taller
+        -- than wide. The way is the box's shape alone. A box too small for the name shows the buttons alone, and one too small for those nothing but
+        -- itself: never anything outside it, where it would lie over other placements.
         do
-          local px = chart_tiles_per_pixel(player)
+          local px = chart_tiles_per_pixel()
           local pad, button_size = CHART_PAD_PX * px, CHART_BUTTON_PX * px
           local text_length = label_length * CHART_CHAR_PX * px
           local buttons_length = #buttons * (button_size + pad)
@@ -222,7 +212,7 @@ local function draw_placements(player, definitions)
               local x, y = at(offset, thickness / 2)
               draw_for(player, rendering.draw_text, {
                 text = label_text, surface = surface, target = { x = x, y = y }, color = conflicts and LABEL_AMBER or LABEL_TEXT,
-                scale = CHART_TEXT_SCALE, scale_with_zoom = true, alignment = "left", vertical_alignment = "middle",
+                scale = CHART_TEXT_SCALE / CHART_ZOOM, alignment = "left", vertical_alignment = "middle",
                 -- (turned a quarter clockwise, read from the top down)
                 orientation = turned and 0.25 or 0,
               }, nil, false, true)
@@ -251,7 +241,7 @@ local function draw_placements(player, definitions)
             -- A small button at the ring's corner opens the merge of this conflict; it is there also where nothing
             -- stands to be clicked. (Larger on a map zoomed out, as the buttons of the label.)
             local reach = math.max(box.right - box.left, box.bottom - box.top) / 2 + 0.2
-            for _, view in ipairs({ { mode = "game", f = 1 }, { mode = "chart", f = CHART_BUTTON_PX * chart_tiles_per_pixel(player) / 0.9 } }) do
+            for _, view in ipairs({ { mode = "game", f = 1 }, { mode = "chart", f = CHART_BUTTON_PX * chart_tiles_per_pixel() / 0.9 } }) do
               local size = 0.9 * view.f
               local cx, cy = element.position.x + reach * 0.75 + size / 2, element.position.y - reach * 0.75 - size / 2
               draw_for(player, rendering.draw_sprite, {
@@ -356,26 +346,5 @@ function map.refresh()
   hits.sync("map", flat, "neutral")
 end
 
--- Called a few times a second: a player looking at the map who zoomed in or out by a step has the plates and buttons drawn again at the size
--- for that zoom (see zoom_step_for).
-function map.check_zoom()
-  local changed = false
-  storage.lb.map_zoom = storage.lb.map_zoom or {}
-  for _, player in pairs(game.connected_players) do
-    if player.render_mode == defines.render_mode.chart and map.enabled(player) then
-      local ok, zoom = pcall(function()
-        return player.zoom
-      end)
-      local step = zoom_step_for(ok and zoom or nil)
-      if step and storage.lb.map_zoom[player.index] ~= step then
-        storage.lb.map_zoom[player.index] = step
-        changed = true
-      end
-    end
-  end
-  if changed then
-    map.refresh()
-  end
-end
 
 return map

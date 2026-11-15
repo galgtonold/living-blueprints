@@ -1288,7 +1288,7 @@ def run_map_zoom(game):
     game.run("game.players[1].zoom = 0.1")
     game.wait_ticks(40)
     far = game.call("map_button", "lb-open-def")
-    t.check("on the map zoomed out so far that the small design's box cannot hold its buttons, it shows none (nothing outside the box)",
+    t.check("on the map, the small design's box cannot hold its buttons: it shows none (nothing outside the box)",
             not far, far)
     game.run("game.players[1].zoom = 1")
     game.wait_ticks(40)
@@ -1318,11 +1318,11 @@ def run_map_zoom(game):
     t.check("a tall design's are inside its box, down its left side", tall.get("view") == "chart" and 1100 < tall["x"] < 1106 and tall["y"] > 25, tall)
     found = game.call("click_state", wide["x"], wide["y"])
     t.check("and a click on one finds it", found["button"] == "lb-open-def", found)
-    # Zoomed out further, the plates keep their size on the screen while the boxes shrink: what no longer fits is left out, never moved out of the box.
+    # Zoomed out further, the labels and buttons shrink with the map: they stay where they are, inside the boxes.
     game.run("game.players[1].zoom = 0.05")
     game.wait_ticks(40)
     wide_far, tall_far = game.call("map_button_of", "mzwide"), game.call("map_button_of", "mztall")
-    t.check("zoomed out further, the buttons that no longer fit are left out, not moved", not wide_far and not tall_far, (wide_far, tall_far))
+    t.check("zoomed out further, the buttons stay where they are, inside the boxes", wide_far == wide and tall_far == tall, (wide_far, tall_far))
     game.run("local p = game.players[1] p.zoom = 1 p.set_controller{type=defines.controllers.character, character=p.character}")
 
 

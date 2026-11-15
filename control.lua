@@ -1317,8 +1317,6 @@ end)
 -- (the figures at the belt ends follow a change within a fraction of a second)
 script.on_nth_tick(15, function()
   gui.flush_deferred_refresh()
-  -- (the labels and buttons on the map follow its zoom, see runtime/map.lua)
-  map.check_zoom()
   for _, player in pairs(game.connected_players) do
     if lab.open_for(player) then
       lab.refresh_flow(player)
