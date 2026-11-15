@@ -250,14 +250,15 @@ def main() -> int:
         stood = game.run("rcon.print(#game.surfaces['linked-blueprints-lab'].find_entities_filtered{name='lb-supply', area={{%s, %s}, {%s, %s}}})"
                          % (hx - 3, hy - 3, hx + 8, hy + 6)).strip()
         t.check("a belt line in the margin above the design is wired up", int(stood) >= 1 and margin_wired.get("inputs", 0) >= 1, (stood, margin_wired))
-        # A pole added later in the margin gets its power source when wiring up as well.
+        # A pole added later in the margin, with a lamp on it, gets its interface when wiring up as well (a pole with nothing on it gets none).
         px, py = ox + 90, oy - 25
         game.run("local s = game.surfaces['linked-blueprints-lab'] "
-                 "s.create_entity{name='medium-electric-pole', position={x=%s, y=%s}, force=game.players[1].force}" % (px + 0.5, py + 0.5))
+                 "s.create_entity{name='medium-electric-pole', position={x=%s, y=%s}, force=game.players[1].force} "
+                 "s.create_entity{name='small-lamp', position={x=%s, y=%s}, force=game.players[1].force}" % (px + 0.5, py + 0.5, px + 1.5, py + 1.5))
         game.call("wire_run")
         powered = game.run("rcon.print(#game.surfaces['linked-blueprints-lab'].find_entities_filtered{name='electric-energy-interface', area={{%s, %s}, {%s, %s}}})"
                            % (px - 5, py - 5, px + 6, py + 6)).strip()
-        t.check("a pole in the margin gets a power source when wiring up", int(powered) >= 1, powered)
+        t.check("a pole in the margin with a lamp on it gets an interface when wiring up", int(powered) >= 1, powered)
         # Two items needed from one belt get a chest each, one on each side of the belt; what a machine of the design
         # makes (cable for the circuits) is not asked for.
         def circuits_row(bx, by, with_cable_maker):

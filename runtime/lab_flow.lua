@@ -49,6 +49,8 @@ end
 local SIGNATURE_TYPES = {
   "transport-belt", "underground-belt", "splitter", "loader", "loader-1x1", "linked-belt", "inserter", "assembling-machine", "furnace",
   "infinity-pipe", "infinity-container",
+  -- (and what the power figures over the interfaces count: see lab_power.lua)
+  "generator", "boiler", "solar-panel", "burner-generator", "electric-pole", "electric-energy-interface", "beacon", "mining-drill",
 }
 local function signature(surface, area)
   local box = { { area.left_top.x, area.left_top.y }, { area.right_bottom.x, area.right_bottom.y } }
@@ -249,8 +251,39 @@ local function show(player, open, surface, result)
     for _, machine in ipairs(result.machines or {}) do
       local lines, color = lab.machine_efficiency_lines(machine)
       if lines then
-        machine_labels[#machine_labels + 1] = { x = machine.x, y = machine.y - (machine.height or 3) / 2 - 0.3 - 0.32 * #lines, lines = lines, color = color }
+        -- (on the machine's upper part, not above it: above, a figure was taken for the machine to the north of it)
+        machine_labels[#machine_labels + 1] = { x = machine.x, y = machine.y - (machine.height or 3) / 2 + 0.35, lines = lines, color = color }
       end
+    end
+  end
+  -- Over each interface of a group of poles: what the group uses and makes (see lab_power.lua), and on each generator how much of the time it runs.
+  local _, power_area = lab.editing_area(player)
+  local ok_power, power = pcall(lab.power_figures, surface, power_area, result.machines)
+  power = ok_power and power or { groups = {}, generators = {} }
+  open.flow_report.power = power
+  local power_labels = {}
+  for _, group in ipairs(power.groups) do
+    local lines = {}
+    local function line(word, value, most)
+      if most > 0 then
+        local text = word .. " " .. lab.watts(value)
+        if value < most * 0.995 then
+          text = text .. " (up to " .. lab.watts(most) .. ")"
+        end
+        lines[#lines + 1] = text
+      end
+    end
+    line("makes", group.makes, group.makes_max)
+    line("uses", group.uses, group.uses_max)
+    if #lines > 0 then
+      power_labels[#power_labels + 1] = { x = group.x, y = group.y - 1.3 - 0.4 * (#lines - 1), lines = lines }
+    end
+  end
+  if storage.lb.efficiency_view and storage.lb.efficiency_view[player.index] then
+    for _, generator in ipairs(power.generators) do
+      local percent = generator.percent
+      local color = percent >= 95 and { r = 0.55, g = 1, b = 0.55 } or percent >= 50 and { r = 1, g = 0.9, b = 0.4 } or { r = 1, g = 0.55, b = 0.45 }
+      machine_labels[#machine_labels + 1] = { x = generator.x, y = generator.top + 0.35, lines = { percent .. "%" }, color = color }
     end
   end
   local parts = {}
@@ -259,6 +292,9 @@ local function show(player, open, surface, result)
   end
   for _, label in ipairs(machine_labels) do
     parts[#parts + 1] = "m:" .. label.x .. "," .. label.y .. "," .. table.concat(label.lines, "|")
+  end
+  for _, label in ipairs(power_labels) do
+    parts[#parts + 1] = "p:" .. label.x .. "," .. label.y .. "," .. table.concat(label.lines, "|")
   end
   local too_large = result.too_large
   if too_large then
@@ -298,6 +334,15 @@ local function show(player, open, surface, result)
         forces = { shared.EDITOR_FORCE }, use_rich_text = true,
       })
       open.flow_mark_colors[#open.flow_marks] = label.color
+    end
+  end
+  for _, label in ipairs(power_labels) do
+    for index, line in ipairs(label.lines) do
+      open.flow_marks[#open.flow_marks + 1] = rendering.draw_text({
+        text = line, surface = surface, target = { x = label.x, y = label.y + (index - 1) * 0.4 }, color = ARRIVING, scale = 0.9,
+        alignment = "center", forces = { shared.EDITOR_FORCE },
+      })
+      open.flow_mark_colors[#open.flow_marks] = ARRIVING
     end
   end
   for _, label in ipairs(labels) do

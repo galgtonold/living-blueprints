@@ -1320,28 +1320,43 @@ def run_child_poles(game):
 
 
 def run_power(game):
-    """The poles of a design in the editing area have power when the design makes none."""
+    """Each group of poles with something on it that uses or makes power gets one interface: it gives what is missing and takes what is made."""
     game.call("ensure_character")
     game.call("create_definition", "pwr1")
     game.call("lab_open_player", "pwr1")
     game.call("lab_place", "pwr1", "small-electric-pole", 10.5, 10.5, 0)
     game.call("lab_place", "pwr1", "assembling-machine-1", 13.5, 10.5, 0, "iron-gear-wheel")
     sources = lambda name, design: [e for e in game.call("lab_entities", design) if e["name"] == name and not e["ghost"]]
-    t.check("poles with nothing making power get a source", game.call("lab_ensure_power")["placed"] == 1
+    t.check("poles with a machine get an interface", game.call("lab_ensure_power")["placed"] == 1
             and len(sources("electric-energy-interface", "pwr1")) == 1, sources("electric-energy-interface", "pwr1"))
-    t.check("one source is enough for the group of poles", game.call("lab_ensure_power")["placed"] == 0)
+    t.check("one interface is enough for the group of poles", game.call("lab_ensure_power")["placed"] == 0)
     game.call("lab_place", "pwr1", "small-electric-pole", 60.5, 10.5, 0)
-    t.check("a group of poles apart from the first gets its own", game.call("lab_ensure_power")["placed"] == 1
+    t.check("a group of poles with nothing on it gets none", game.call("lab_ensure_power")["placed"] == 0)
+    game.call("lab_place", "pwr1", "small-lamp", 61.5, 11.5, 0)
+    t.check("with a lamp on it, it gets its own", game.call("lab_ensure_power")["placed"] == 1
             and len(sources("electric-energy-interface", "pwr1")) == 2, sources("electric-energy-interface", "pwr1"))
     t.check("the machine is powered", bool(wait_for(lambda: game.call("lab_machine_powered", "pwr1")["powered"])))
+    power = game.call("lab_power")
+    machine = [g for g in power["groups"] if abs(g["x"] - game.call("lab_origin", "pwr1")["x"] - 10) < 6]
+    t.check("the group of the idle machine uses what it draws standing, up to it working",
+            len(machine) == 1 and 2000 < machine[0]["uses"] < 3000 and 75000 < machine[0]["uses_max"] < 80000 and machine[0]["makes_max"] == 0, power)
     game.call("gui_click", "lb-discard")
     game.call("gui_click", "lb-do-discard")
+    # Steam engines on a group of poles: the interface takes what they make, so they run at full (with steam to make it from).
     game.call("create_definition", "pwr2")
     game.call("lab_open_player", "pwr2")
-    game.call("lab_place", "pwr2", "small-electric-pole", 10.5, 10.5, 0)
-    game.call("lab_place", "pwr2", "solar-panel", 13.5, 10.5, 0)
-    t.check("poles that have a generator in their group get no source", game.call("lab_ensure_power")["placed"] == 0
-            and not sources("electric-energy-interface", "pwr2"), sources("electric-energy-interface", "pwr2"))
+    origin = game.call("lab_origin", "pwr2")
+    lab = "game.surfaces['linked-blueprints-lab']"
+    game.run("local s = %s local f = game.players[1].force local e = s.create_entity{name='steam-engine', position={%s, %s}, force=f} "
+             "local c = e.get_fluid_box_pipe_connections(1)[1] local p = s.create_entity{name='infinity-pipe', position=c.target_position, force=f} "
+             "p.set_infinity_pipe_filter({name='steam', percentage=1, temperature=165}) "
+             "s.create_entity{name='small-electric-pole', position={%s, %s}, force=f}" % (lab, origin["x"] + 20.5, origin["y"] + 20.5, origin["x"] + 22.5, origin["y"] + 20.5))
+    t.check("a group of poles with a generator gets an interface too", game.call("lab_ensure_power")["placed"] == 1)
+    made = wait_for(lambda: game.call("lab_power")["generated"] > 800000, 10)
+    power = game.call("lab_power")
+    t.check("the steam engine runs at full: the interface takes what it makes", bool(made) and power["generated"] > 800000, power)
+    t.check("and the figures say what it makes, and that it runs all the time",
+            len(power["groups"]) == 1 and 890000 < power["groups"][0]["makes"] < 910000 and power["generators"][0]["percent"] == 100, power)
     game.call("gui_click", "lb-discard")
     game.call("gui_click", "lb-do-discard")
 

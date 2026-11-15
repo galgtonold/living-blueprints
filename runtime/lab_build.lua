@@ -469,18 +469,6 @@ end
 -- ---------------------------------------------------------------------------------------------------------------------
 -- Power for the poles of the design
 
--- What makes electricity: a network with one of these has its own power.
-local PRODUCER_TYPES = { "generator", "solar-panel", "burner-generator", "fusion-generator", "electric-energy-interface" }
--- The power a source put in by the editing area gives (watts).
-local SOURCE_POWER = 200e6
-
-local function network_of(entity)
-  local ok, id = pcall(function()
-    return entity.electric_network_id
-  end)
-  return ok and id or nil
-end
-
 -- A free place for the source where a pole's supply area reaches, as far from the middle of the design as there is room.
 local function source_spot(lab_surface, force, pole, centre, limits)
   local ok, reach = pcall(function()
@@ -516,20 +504,20 @@ function lab.ensure_power(player)
   end
   local lab_surface = surface()
   local size = shared.size_at(open.origin)
-  -- (the poles and sources count over the margin around the design square too: parts stand there as well)
+  -- (the poles and the parts count over the margin around the design square too: parts stand there as well)
   local area = shared.area_at(open.origin)
-  local poles = lab_surface.find_entities_filtered({ area = area, type = "electric-pole", force = player.force })
+  -- Every group of poles with something on it that uses or makes power gets one interface (see lab_power.lua); a group of poles alone none.
+  local groups = lab.power_groups(lab_surface, area)
+  local poles = {}
+  for _, entry in pairs(groups) do
+    for _, pole in ipairs(entry.poles) do
+      poles[#poles + 1] = pole
+    end
+  end
   if #poles == 0 then
     return 0
   end
-  local powered = {}
-  for _, producer in ipairs(lab_surface.find_entities_filtered({ area = area, type = PRODUCER_TYPES, force = player.force })) do
-    local id = network_of(producer)
-    if id then
-      powered[id] = true
-    end
-  end
-  -- The middle of the poles, to put the source toward the edge of the design.
+  -- The middle of the poles, to put the interface toward the edge of the design.
   local centre = { x = 0, y = 0 }
   for _, pole in ipairs(poles) do
     centre.x, centre.y = centre.x + pole.position.x / #poles, centre.y + pole.position.y / #poles
@@ -537,23 +525,22 @@ function lab.ensure_power(player)
   local limits = { left = open.origin.x + 2, right = open.origin.x + size - 2, top = open.origin.y + 2, bottom = open.origin.y + size - 2 }
   local wide = { left = area.left_top.x + 2, right = area.right_bottom.x - 2, top = area.left_top.y + 2, bottom = area.right_bottom.y - 2 }
   local placed = 0
-  for _, pole in ipairs(poles) do
-    local id = network_of(pole)
-    if id and not powered[id] then
-      -- (inside the design square when there is room, else beside a pole that stands in the margin)
-      local spot = source_spot(lab_surface, player.force, pole, centre, limits)
-        or source_spot(lab_surface, player.force, pole, centre, wide)
-      if spot then
-        local source = lab_surface.create_entity({ name = "electric-energy-interface", position = spot, force = player.force,
-          raise_built = false })
-        if source and source.valid then
-          pcall(function()
-            local per_tick = SOURCE_POWER / 60
-            source.power_production = per_tick
-            source.electric_buffer_size = per_tick * 60
-          end)
-          powered[id] = true
-          placed = placed + 1
+  for _, entry in pairs(groups) do
+    if entry.members > 0 and not entry.interface then
+      for _, pole in ipairs(entry.poles) do
+        if not entry.interface then
+          -- (inside the design square when there is room, else beside a pole that stands in the margin)
+          local spot = source_spot(lab_surface, player.force, pole, centre, limits)
+            or source_spot(lab_surface, player.force, pole, centre, wide)
+          if spot then
+            local interface = lab_surface.create_entity({ name = "electric-energy-interface", position = spot, force = player.force,
+              raise_built = false })
+            if interface and interface.valid then
+              lab.grid_setup(interface)
+              entry.interface = interface
+              placed = placed + 1
+            end
+          end
         end
       end
     end

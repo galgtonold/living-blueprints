@@ -986,6 +986,21 @@ function api.lab_cut_paste(definition_id, x1, y1, x2, y2, dx, dy, cut)
 end
 
 -- Whether the machines in the editing area of a design are getting electricity.
+-- (for tests) the power figures of the open edit: each group with an interface (what it uses and makes) and how much each generator runs, with the
+-- flow figures' machines when there are some; and what the generators really give now.
+function api.lab_power()
+  local player = game.players[1]
+  local lab_surface, area = lab.editing_area(player)
+  local open = storage.lb.lab.open[player.index]
+  local figures = lab.power_figures(lab_surface, area, open and open.flow_report and open.flow_report.machines)
+  local generated = 0
+  for _, generator in pairs(lab_surface.find_entities_filtered({ area = area, type = "generator" })) do
+    generated = generated + (generator.energy_generated_last_tick or 0) * 60
+  end
+  figures.generated = generated
+  return json(figures)
+end
+
 function api.lab_machine_powered(definition_id)
   local origin = lab.origin_of(definition_id)
   for _, entity in pairs(game.surfaces["linked-blueprints-lab"].find_entities_filtered({ type = "assembling-machine",

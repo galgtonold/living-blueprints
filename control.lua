@@ -1312,6 +1312,10 @@ script.on_nth_tick(15, function()
 end)
 
 script.on_nth_tick(60, function()
+  -- The interfaces of the editing area give and take power: each second they are brought back to half full (see runtime/lab_power.lua).
+  if storage.lb and storage.lb.lab and next(storage.lb.lab.open or {}) then
+    lab.keep_grids()
+  end
   -- A blueprint cannot be placed on ground that is still black: the map around a player who holds one is generated and charted, a wide area, and
   -- again when the player (or the map view) has moved to another chunk. The generation goes on in the background.
   for _, player in pairs(game.connected_players) do
