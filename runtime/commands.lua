@@ -351,7 +351,6 @@ local function give(player, parts)
   pcall(function()
     player.cursor_stack_temporary = true
   end)
-  say(player, { "lb.msg-given", design and design.name or parts[1] })
 end
 
 local handlers = {

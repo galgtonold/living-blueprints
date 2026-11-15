@@ -457,10 +457,12 @@ local function serve_belt(entry, tick)
       end
       -- At the very start of the tile, every tick: inserting "at the back" leaves a gap now and then, and the fastest belt
       -- then carries only three quarters of what it can.
-      for _ = 1, 2 do
-        if (rate <= 0 or entry.tokens[lane] >= count) and line.can_insert_at(0) then
+      -- The whole tile is kept full, not only its start: with one item on it at a time, the tile stood empty for a tick whenever that one left
+      -- and its contents (shown when the supply is hovered) blinked several times a second.
+      for _, at in ipairs({ 0, 0.25, 0.5, 0.75, 0 }) do
+        if (rate <= 0 or entry.tokens[lane] >= count) and line.can_insert_at(at) then
           entry.turn[lane] = entry.turn[lane] % #items + 1
-          line.insert_at(0, { name = items[entry.turn[lane]], count = count }, count)
+          line.insert_at(at, { name = items[entry.turn[lane]], count = count }, count)
           entry.emitted = entry.emitted or { {}, {} }
           entry.emitted[lane][items[entry.turn[lane]]] = (entry.emitted[lane][items[entry.turn[lane]]] or 0) + count
           if rate > 0 then
@@ -502,7 +504,13 @@ function supply.tick(tick)
       registry()[unit] = nil
       settings()[unit] = nil
     elseif entity.name == NAME then
+      -- (for tests: what stands on the supply's tile before and after it is served, see api.supply_trace)
+      local trace = storage.lb.supply_trace
+      local before = trace and trace.unit == unit and entity.get_transport_line(1).get_item_count() .. "/" .. entity.get_transport_line(2).get_item_count()
       serve_belt(entry, tick)
+      if before and #trace.counts < trace.ticks then
+        trace.counts[#trace.counts + 1] = before .. ">" .. entity.get_transport_line(1).get_item_count() .. "/" .. entity.get_transport_line(2).get_item_count()
+      end
     elseif entity.type == "offshore-pump" then
       local fluid = supply.pump_fluid(entity)
       if fluid then

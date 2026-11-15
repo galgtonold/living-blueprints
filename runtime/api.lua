@@ -1886,6 +1886,18 @@ function api.supply_make(x, y, direction, left, right, rate_left, rate_right, su
   return json({ placed = entity ~= nil })
 end
 
+-- (for tests) records, for some ticks, how many items stand on each lane of the supply at a spot after it was served; read with read = true.
+function api.supply_trace(x, y, ticks, surface_name, read)
+  if read then
+    local trace = storage.lb.supply_trace
+    storage.lb.supply_trace = nil
+    return json(trace and trace.counts or {})
+  end
+  local entity = game.surfaces[surface_name or "nauvis"].find_entities_filtered({ name = "lb-supply", position = { x, y }, radius = 0.6 })[1]
+  storage.lb.supply_trace = entity and { unit = entity.unit_number, ticks = ticks, counts = {} } or nil
+  return json({ found = entity ~= nil })
+end
+
 -- What the supply at a spot has put on its belt (see supply.emitted).
 function api.supply_emitted(x, y, reset)
   local entity = game.surfaces.nauvis.find_entities_filtered({ name = "lb-supply", position = { x, y }, radius = 0.5 })[1]
