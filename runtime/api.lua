@@ -132,6 +132,28 @@ function api.click_state(x, y)
     resolution = player.display_resolution, scale = player.display_scale })
 end
 
+-- (for tests) what pointing the mouse at a spot of the map's drawings does (the entity under it, as the game would select it), or at nothing.
+function api.point_at(x, y)
+  local player = game.players[1]
+  local pointed = x and player.surface.find_entities_filtered({ position = { x, y }, radius = 0.8, name = { "lb-hit-one", "lb-hit-half" } })[1] or nil
+  map.hover(player, pointed)
+  return json({ pointed = pointed ~= nil })
+end
+
+-- (for tests) the panels with a full name the player sees: by kind (click, hover), the text and the view it is drawn in.
+function api.name_tips()
+  local out = {}
+  for _, kind in ipairs({ "click", "hover" }) do
+    local objects = storage.lb.name_tips and storage.lb.name_tips["1:" .. kind] or {}
+    for _, object in ipairs(objects) do
+      if object.valid and object.type == "text" then
+        out[kind] = { text = object.text, view = object.render_mode }
+      end
+    end
+  end
+  return json(out)
+end
+
 -- (for tests) the parts' names of a design expanded with values for its parameters ({ [param id] = value }).
 function api.expanded_names(definition_id, values)
   local list = {}

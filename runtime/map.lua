@@ -158,6 +158,14 @@ local function draw_placements(player, definitions)
           list[#list + 1] = { surface_index = surface.index, left = cx - size / 2, top = cy - size / 2, right = cx + size / 2, bottom = cy + size / 2,
             action = button.action, tags = button.tags, view = view }
         end
+        -- The name's own place: a click there shows the full name (on the map, where a long name is drawn small or shortened, that is the way to read
+        -- it); in the game view an invisible entity under it lets pointing at it show the name as well (see map.hover).
+        local function name_area(l, t, r, b, view)
+          local list = storage.lb.map_buttons[player.index] or {}
+          storage.lb.map_buttons[player.index] = list
+          list[#list + 1] = { surface_index = surface.index, left = l, top = t, right = r, bottom = b, action = "lb-map-name",
+            tags = { instance = instance.id, view = view }, view = view }
+        end
         local function plate(l, t, r, b, game_only, chart_only)
           draw_for(player, rendering.draw_rectangle, {
             color = { r = 0.05, g = 0.05, b = 0.05, a = 0.7 }, filled = true,
@@ -171,6 +179,8 @@ local function draw_placements(player, definitions)
           local width = math.max(3, label_length * 0.19 + 1)
           local label_y = top - 0.8
           plate(left, label_y - 0.5, left + width, label_y + 0.5, true, false)
+          -- (the plate is a place to click, and to point at: the full name is shown, see map.show_name)
+          name_area(left, label_y - 0.5, left + width, label_y + 0.5, "game")
           draw_for(player, rendering.draw_text, {
             text = label_text, surface = surface, target = { x = left + 0.35, y = label_y },
             color = conflicts and LABEL_AMBER or LABEL_TEXT, scale = 1.15, alignment = "left", vertical_alignment = "middle", use_rich_text = true,
@@ -227,6 +237,12 @@ local function draw_placements(player, definitions)
             local offset = pad
             if with_name then
               local x, y = at(offset, thickness / 2)
+              local x2, y2 = at(offset + text_length, thickness / 2)
+              if turned then
+                name_area(left, y, left + thickness, y2, "chart")
+              else
+                name_area(x, top, x2, top + thickness, "chart")
+              end
               draw_for(player, rendering.draw_text, {
                 text = chart_text, surface = surface, target = { x = x, y = y }, color = conflicts and LABEL_AMBER or LABEL_TEXT,
                 scale = CHART_TEXT_SCALE / CHART_ZOOM * text_scale, alignment = "left", vertical_alignment = "middle", use_rich_text = true,
@@ -328,6 +344,70 @@ function map.tile_box_for(definitions, instance, placed)
     return nil
   end
   return left, top, right, bottom
+end
+
+-- The full name of a placement's design in a small panel just above its box, for one player: in the view it was asked from (the game view, or the
+-- map). With `seconds` it goes by itself; without, it stays until map.hide_name (the one shown while the mouse points at the name).
+local TIP_KEYS = { click = true, hover = true }
+
+function map.hide_name(player, kind)
+  storage.lb.name_tips = storage.lb.name_tips or {}
+  local key = player.index .. ":" .. kind
+  for _, object in ipairs(storage.lb.name_tips[key] or {}) do
+    if object.valid then
+      object.destroy()
+    end
+  end
+  storage.lb.name_tips[key] = nil
+end
+
+function map.show_name(player, instance_id, view, kind, seconds)
+  kind = TIP_KEYS[kind] and kind or "click"
+  map.hide_name(player, kind)
+  local instance = instances.get(instance_id)
+  local definitions = library.read_all()
+  local definition = instance and definitions[instance.definition]
+  local surface = instance and game.surfaces[instance.surface_index]
+  if not (definition and surface) then
+    return false
+  end
+  local left, top = map.tile_box_for(definitions, instance)
+  if not left then
+    return false
+  end
+  local chart = view == "chart"
+  -- (on the map at the map's size, see CHART_ZOOM; in the game view as its labels, a little higher than the name)
+  local unit = 1 / (32 * CHART_ZOOM)
+  local scale = chart and (CHART_TEXT_SCALE / CHART_ZOOM) or 1.15
+  local pad = chart and CHART_PAD_PX * unit or 0.35
+  local width = chart and (richname.width(definition.name) * CHART_CHAR_PX * unit + 2 * pad) or (richname.width(definition.name) * 0.19 + 2 * pad)
+  local height = chart and (CHART_LINE_PX * unit + 2 * pad) or 1
+  local bottom = chart and top or top - 1.4
+  local objects = {}
+  local mode = chart and "chart" or "game"
+  objects[#objects + 1] = rendering.draw_rectangle({ color = { r = 0.12, g = 0.12, b = 0.12, a = 0.95 }, filled = true,
+    left_top = { x = left, y = bottom - height }, right_bottom = { x = left + width, y = bottom }, surface = surface, players = { player },
+    render_mode = mode, time_to_live = seconds and seconds * 60 or nil })
+  objects[#objects + 1] = rendering.draw_text({ text = definition.name, surface = surface, players = { player }, render_mode = mode,
+    target = { x = left + pad, y = bottom - height / 2 }, color = LABEL_TEXT, scale = scale, alignment = "left",
+    vertical_alignment = "middle", use_rich_text = true, time_to_live = seconds and seconds * 60 or nil })
+  storage.lb.name_tips = storage.lb.name_tips or {}
+  storage.lb.name_tips[player.index .. ":" .. kind] = objects
+  return true
+end
+
+-- The mouse points at something else in the game view: when it is the name of a placement (the invisible entity under it), its full name is shown
+-- while it does; otherwise the one shown so is taken away.
+function map.hover(player, pointed)
+  local selected = pointed or player.selected
+  if selected and selected.valid and selected.name:sub(1, 7) == "lb-hit-" then
+    local button = map.button_at(player, selected.position)
+    if button and button.action == "lb-map-name" then
+      map.show_name(player, button.tags.instance, "game", "hover")
+      return
+    end
+  end
+  map.hide_name(player, "hover")
 end
 
 -- Map tags the mod made in an earlier version are removed; the names are drawn as part of each placement now.

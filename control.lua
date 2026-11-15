@@ -375,6 +375,11 @@ local function still_held(player_index, tick)
 end
 
 script.on_event(defines.events.on_selected_entity_changed, function(event)
+  -- (pointing at the name of a placement shows its full name: see runtime/map.lua)
+  local pointing = game.get_player(event.player_index)
+  if pointing and pointing.valid and storage.lb then
+    map.hover(pointing)
+  end
   local mining = storage.lb and storage.lb.quick_mining
   if mining and mining[event.player_index] and still_held(event.player_index, event.tick) then
     quick_mine(game.get_player(event.player_index))

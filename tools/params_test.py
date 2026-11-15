@@ -1358,6 +1358,43 @@ def run_rich_names(game):
     game.run("local p = game.players[1] p.zoom = 1 p.set_controller{type=defines.controllers.character, character=p.character}")
 
 
+def run_name_tip(game):
+    """The full name of a placement: shown for a few seconds by a click on its name (in the game view and on the map), and while the mouse points
+    at the name in the game view."""
+    game.call("ensure_character")
+    game.call("clear_area", 1160, 0, 1220, 12)
+    game.run("local s = game.surfaces.nauvis local f = game.forces.player for x = 0, 39 do "
+             "s.create_entity{name='transport-belt', position={1160.5 + x, 0.5}, direction=defines.direction.east, force=f} "
+             "s.create_entity{name='transport-belt', position={1160.5 + x, 5.5}, direction=defines.direction.east, force=f} end")
+    game.call("capture", "tipwide", 1160, 0, 1200, 6)
+    game.call("rename", "tipwide", "[item=iron-plate] Name shown in full")
+    game.call("track", "tipwide", 1160, 0, 0)
+    game.run("local p = game.players[1] p.clear_cursor() p.teleport({x=1180, y=20}, game.surfaces.nauvis)")
+    game.call("clear_hand")
+    plate = game.call("map_button", "lb-map-name")
+    clicked = game.call("map_click", plate.get("x", 0), plate.get("y", 0))
+    tips = game.call("name_tips")
+    t.check("a click on a placement's name in the game view shows its full name", clicked.get("pressed") and tips.get("click", {}).get("view") == "game"
+            and "Name shown in full" in tips["click"]["text"], (plate, clicked, tips))
+    # Pointing at the name (the invisible entity under it) shows it while pointing.
+    game.wait_ticks(10)
+    pointed = game.call("point_at", plate["x"], plate["y"])
+    hovered = game.call("name_tips").get("hover")
+    game.call("point_at")
+    gone = game.call("name_tips").get("hover")
+    t.check("pointing at the name shows it, and it goes when the mouse leaves", pointed["pointed"] and hovered is not None and gone is None, (pointed, hovered, gone))
+    # On the map zoomed out, a click on the name shows it too.
+    game.run("game.players[1].set_controller{type=defines.controllers.remote, position={x=1180, y=3}}")
+    game.run("game.players[1].zoom = 0.2")
+    t.wait_until(lambda: game.run("rcon.print(tostring(game.players[1].render_mode == defines.render_mode.chart))").strip() == "true", 5)
+    plate = game.call("map_button", "lb-map-name")
+    clicked = game.call("map_click", plate.get("x", 0), plate.get("y", 0))
+    tips = game.call("name_tips")
+    t.check("on the map a click on the name shows it in full", plate.get("view") == "chart" and tips.get("click", {}).get("view") == "chart", (plate, tips))
+    game.run("local p = game.players[1] p.zoom = 1 p.set_controller{type=defines.controllers.character, character=p.character}")
+    game.call("clear_area", 1160, 0, 1220, 12)
+
+
 def run_snap_oracle(game):
     """What the game really does with a snapped blueprint, measured: the grid is anchored at the design's own origin (its zero), and in absolute
     snapping the origin lies `rx`, `ry` into a cell of the world's grid. The grid drawn in the editing area is made from this."""
@@ -1794,7 +1831,7 @@ def main() -> int:
         # (`LB_ONLY=run_snap,run_rules` runs only those parts: each makes its own designs, so what was just changed is tested alone and not the rest)
         only = [name for name in os.environ.get("LB_ONLY", "").split(",") if name]
         for part in (run, run_editor, run_links, run_mismatch, run_cut_paste, run_repeat_features, run_rules, run_switch, run_restructure, run_snap,
-                     run_snap_layout, run_snap_more, run_emptied, run_emptied_ghosts, run_snap_grid0, run_belt_family, run_give_temporary, run_supply_steady, run_wire_boiler, run_power_no_room, run_flipped, run_child_over_tests, run_interface_unchanged, run_map_zoom, run_rich_names, run_snap_oracle, run_relayout, run_wire_between, run_child_poles, run_stale_blueprint, run_power, run_design_panel, run_types):
+                     run_snap_layout, run_snap_more, run_emptied, run_emptied_ghosts, run_snap_grid0, run_belt_family, run_give_temporary, run_supply_steady, run_wire_boiler, run_power_no_room, run_flipped, run_child_over_tests, run_interface_unchanged, run_map_zoom, run_rich_names, run_name_tip, run_snap_oracle, run_relayout, run_wire_between, run_child_poles, run_stale_blueprint, run_power, run_design_panel, run_types):
             if not only or part.__name__ in only:
                 part(game)
     finally:

@@ -955,6 +955,11 @@ local function on_do_unlink(player, element, tags, name)
 end
 HANDLERS["lb-do-unlink"] = on_do_unlink
 
+-- A click on the name of a placement, on the map or in the game view: its full name, for a few seconds.
+HANDLERS["lb-map-name"] = function(player, element, tags)
+  map.show_name(player, tags.instance, tags.view, "click", 3)
+end
+
 local function on_meta_name_edit(player, element, tags, name)
   storage.lb.renaming_meta = storage.lb.renaming_meta or {}
   storage.lb.renaming_meta[player.index] = true
