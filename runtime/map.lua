@@ -190,39 +190,48 @@ local function draw_placements(player, definitions)
         end
 
         -- The map: the name at one size on the screen, inside the box at its top left corner, and the buttons after it; down the left side, turned,
-        -- for a box much taller than wide; above the box when it is too small to hold them.
+        -- for a box much taller than wide. The way is the box's shape alone. Zoomed out until they no longer fit the box, the buttons are shown
+        -- without the name, and then nothing but the box: never outside it, where they would lie over other placements.
         do
           local px = chart_tiles_per_pixel(player)
           local pad, button_size = CHART_PAD_PX * px, CHART_BUTTON_PX * px
           local text_length = label_length * CHART_CHAR_PX * px
-          local length = pad + text_length + pad + #buttons * (button_size + pad)
+          local buttons_length = #buttons * (button_size + pad)
           local thickness = CHART_LINE_PX * px + 2 * pad
           local box_width, box_height = right - left, bottom - top
-          local color = conflicts and LABEL_AMBER or LABEL_TEXT
-          local function text_at(x, y, orientation)
-            draw_for(player, rendering.draw_text, {
-              text = label_text, surface = surface, target = { x = x, y = y }, color = color, scale = CHART_TEXT_SCALE, scale_with_zoom = true,
-              alignment = "left", vertical_alignment = "middle", orientation = orientation,
-            }, nil, false, true)
-          end
-          if box_height > box_width * 1.5 and length <= box_height and thickness <= box_width then
-            -- (turned a quarter clockwise, read from the top down)
-            plate(left, top, left + thickness, top + length, false, true)
-            text_at(left + thickness / 2, top + pad, 0.25)
-            local y = top + pad + text_length + pad
-            for _, button in ipairs(buttons) do
-              add_button(button, left + thickness / 2, y + button_size / 2, button_size, false, true, "chart")
-              y = y + button_size + pad
+          local turned = box_height > box_width * 1.5
+          local along, across = turned and box_height or box_width, turned and box_width or box_height
+          local with_name = pad + text_length + pad + buttons_length <= along
+          local shown = across >= thickness and (with_name or pad + buttons_length <= along)
+          if shown then
+            local length = pad + (with_name and text_length + pad or 0) + buttons_length
+            -- (positions along the label: from the corner, across the box or down it)
+            local function at(offset, middle)
+              if turned then
+                return left + middle, top + offset
+              end
+              return left + offset, top + middle
             end
-          else
-            local inside = length <= box_width and thickness <= box_height
-            local plate_top = inside and top or top - thickness
-            plate(left, plate_top, left + length, plate_top + thickness, false, true)
-            text_at(left + pad, plate_top + thickness / 2, 0)
-            local x = left + pad + text_length + pad
+            if turned then
+              plate(left, top, left + thickness, top + length, false, true)
+            else
+              plate(left, top, left + length, top + thickness, false, true)
+            end
+            local offset = pad
+            if with_name then
+              local x, y = at(offset, thickness / 2)
+              draw_for(player, rendering.draw_text, {
+                text = label_text, surface = surface, target = { x = x, y = y }, color = conflicts and LABEL_AMBER or LABEL_TEXT,
+                scale = CHART_TEXT_SCALE, scale_with_zoom = true, alignment = "left", vertical_alignment = "middle",
+                -- (turned a quarter clockwise, read from the top down)
+                orientation = turned and 0.25 or 0,
+              }, nil, false, true)
+              offset = offset + text_length + pad
+            end
             for _, button in ipairs(buttons) do
-              add_button(button, x + button_size / 2, plate_top + thickness / 2, button_size, false, true, "chart")
-              x = x + button_size + pad
+              local x, y = at(offset + button_size / 2, thickness / 2)
+              add_button(button, x, y, button_size, false, true, "chart")
+              offset = offset + button_size + pad
             end
           end
         end
