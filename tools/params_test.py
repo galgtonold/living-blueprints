@@ -1172,6 +1172,51 @@ def run_power_no_room(game):
     game.call("gui_click", "lb-do-discard")
 
 
+def run_flipped(game):
+    """A blueprint flipped before it is placed (left to right, or top to bottom) is one placement, flipped: every part stays, nothing is in
+    conflict, and a part the design gains is built flipped (a chemical plant mirrored)."""
+    game.call("ensure_character")
+    game.run("local t = {} for x = 840, 960 do for y = 0, 60 do t[#t+1] = {name='grass-1', position={x, y}} end end game.surfaces.nauvis.set_tiles(t)")
+    game.call("clear_area", 840, 0, 960, 60)
+    game.run("local s = game.surfaces.nauvis local f = game.forces.player local d = defines.direction "
+             "s.create_entity{name='boiler', position={852.5, 5}, direction=d.east, force=f} "
+             "s.create_entity{name='steam-engine', position={858.5, 10.5}, direction=d.east, force=f} "
+             "s.create_entity{name='inserter', position={850.5, 12.5}, direction=d.east, force=f} "
+             "s.create_entity{name='transport-belt', position={849.5, 12.5}, direction=d.south, force=f} "
+             "local sp = s.create_entity{name='splitter', position={851.5, 16}, direction=d.east, force=f} sp.splitter_output_priority = 'left' "
+             "s.create_entity{name='underground-belt', position={849.5, 18.5}, direction=d.east, type='input', force=f} "
+             "local c = s.create_entity{name='chemical-plant', position={855.5, 16.5}, direction=d.north, force=f} c.set_recipe('sulfuric-acid')")
+    game.call("capture", "flip1", 845, 0, 865, 22)
+    game.call("clear_area", 840, 0, 960, 60)
+    mine = lambda: [i for i in game.call("instances") if i["definition"] == "flip1"]
+    for label, horizontal, vertical, at in (("left to right", True, False, 890.5), ("top to bottom", False, True, 930.5)):
+        game.run("local p = game.players[1] p.clear_cursor() p.get_main_inventory().clear() p.teleport({x=%s, y=52}, game.surfaces.nauvis)" % at)
+        game.call("give", "flip1")
+        game.call("place_from_cursor", at, 30.5, 0, horizontal, vertical)
+        game.run("game.players[1].clear_cursor()")
+        before = len(mine())
+        placed = wait_for(lambda: len(mine()) > before, 10)
+        ghosts = lambda: game.run("rcon.print(tostring(#game.surfaces.nauvis.find_entities_filtered{area={{%s, 15}, {%s, 50}}, type='entity-ghost'}))"
+                                  % (at - 20, at + 20)).strip()
+        game.wait_ticks(60)
+        instance = game.call("instance", mine()[-1]["id"]) if placed else {}
+        # (seven parts, and the one the design gained in the round before)
+        t.check("flipped %s: one placement, flipped, with every part still there" % label,
+                bool(placed) and instance.get("mirror") is True and ghosts() == ("7" if horizontal else "8"), (instance, ghosts()))
+        plan = game.call("sync_instance", instance["id"]) if placed else {}
+        t.check("flipped %s: nothing in conflict" % label, placed and len(game.call("instance", instance["id"])["conflicts"]) == 0,
+                (plan, game.call("instance", instance["id"]) if placed else None))
+        # The design gains a chemical plant: the placement builds it flipped, mirrored as the game flips it.
+        game.call("edit_definition", "flip1", {"op": "add", "element_id": "added_" + str(horizontal), "name": "chemical-plant", "x": 16.5,
+                                               "y": 3.5, "direction": 0, "settings": {"recipe": "sulfuric-acid"}})
+        game.call("sync_instance", instance["id"])
+        plants = game.run("local o = {} for _, g in pairs(game.surfaces.nauvis.find_entities_filtered{area={{%s, 10}, {%s, 50}}, ghost_name='chemical-plant'}) do "
+                          "o[#o+1] = tostring(g.mirroring) end table.sort(o) rcon.print(table.concat(o, ','))" % (at - 25, at + 25)).strip()
+        t.check("flipped %s: a part the design gains is built mirrored, as the rest" % label,
+                plants.count("true") >= 2 and "false" not in plants, plants)
+    game.call("clear_area", 840, 0, 960, 60)
+
+
 def run_snap_oracle(game):
     """What the game really does with a snapped blueprint, measured: the grid is anchored at the design's own origin (its zero), and in absolute
     snapping the origin lies `rx`, `ry` into a cell of the world's grid. The grid drawn in the editing area is made from this."""
@@ -1608,7 +1653,7 @@ def main() -> int:
         # (`LB_ONLY=run_snap,run_rules` runs only those parts: each makes its own designs, so what was just changed is tested alone and not the rest)
         only = [name for name in os.environ.get("LB_ONLY", "").split(",") if name]
         for part in (run, run_editor, run_links, run_mismatch, run_cut_paste, run_repeat_features, run_rules, run_switch, run_restructure, run_snap,
-                     run_snap_layout, run_snap_more, run_emptied, run_emptied_ghosts, run_snap_grid0, run_belt_family, run_give_temporary, run_supply_steady, run_wire_boiler, run_power_no_room, run_snap_oracle, run_relayout, run_wire_between, run_child_poles, run_stale_blueprint, run_power, run_design_panel, run_types):
+                     run_snap_layout, run_snap_more, run_emptied, run_emptied_ghosts, run_snap_grid0, run_belt_family, run_give_temporary, run_supply_steady, run_wire_boiler, run_power_no_room, run_flipped, run_snap_oracle, run_relayout, run_wire_between, run_child_poles, run_stale_blueprint, run_power, run_design_panel, run_types):
             if not only or part.__name__ in only:
                 part(game)
     finally:

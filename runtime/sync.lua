@@ -242,19 +242,15 @@ local function design_tiles(definitions, definition_id, transform, active, resul
   end
   active[definition_id] = true
   for _, tile in ipairs(definition.tiles or {}) do
-    local rotated = expand.rotate_position({ x = tile.x + 0.5, y = tile.y + 0.5 }, transform.rotation)
+    local rotated = expand.transform_position({ x = tile.x + 0.5, y = tile.y + 0.5 }, transform)
     result[#result + 1] = { name = tile.name, x = rotated.x + transform.position.x, y = rotated.y + transform.position.y }
   end
   -- The designs inside are the ones the parameter values make of them (those left out lay no tiles).
   local values = params.values(definition, transform.params, definitions)
   for _, entry in ipairs(expand.child_links(definitions, definition, values, false, active)) do
-    local link = entry.link
-    local offset = expand.rotate_position(link.position, transform.rotation)
-    design_tiles(definitions, entry.child_id, {
-      position = { x = offset.x + transform.position.x, y = offset.y + transform.position.y },
-      rotation = ((link.rotation or 0) + transform.rotation) % 4,
-      params = entry.overrides,
-    }, active, result)
+    local child = expand.child_transform(entry.link, transform)
+    child.params = entry.overrides
+    design_tiles(definitions, entry.child_id, child, active, result)
   end
   active[definition_id] = nil
   return result
@@ -327,7 +323,7 @@ function sync.lay_foundation_for(instance, element_state)
     return
   end
   local tiles = design_tiles(library.read_all(), instance.definition,
-    { position = instance.anchor, rotation = instance.rotation }, {}, {})
+    instances.transform(instance), {}, {})
   lay_foundation(surface, force, tiles, element_state)
 end
 

@@ -188,7 +188,7 @@ function api.instance(instance_id)
     pending = pending + 1
   end
   return json({ id = instance.id, definition = instance.definition, anchor = instance.anchor,
-    rotation = instance.rotation, conflicts = conflicts, local_changes = instance.local_changes or {}, pending = pending })
+    rotation = instance.rotation, mirror = instance.mirror or false, conflicts = conflicts, local_changes = instance.local_changes or {}, pending = pending })
 end
 
 -- (for tests) marks every part of a placement as waiting for its old part to be removed, as a removal that was called off leaves them.
@@ -745,16 +745,19 @@ function api.pre_build(x, y, direction)
   return json({ ok = true })
 end
 
-function api.place_from_cursor(x, y, direction)
+function api.place_from_cursor(x, y, direction, flip_horizontal, flip_vertical)
   local player = game.players[1]
   -- The pre-build event only comes from real input, so it is fed to the handlers here.
-  local event = { player_index = 1, position = { x = x, y = y }, direction = direction or 0, tick = game.tick }
+  local event = { player_index = 1, position = { x = x, y = y }, direction = direction or 0, tick = game.tick,
+    flip_horizontal = flip_horizontal or false, flip_vertical = flip_vertical or false }
   adopt.begin(event)
   -- What a pasted part carries is noted as in the real event; the direct builds stay out (the test builds them itself).
   lab.pre_build(event, true)
   local built = player.build_from_cursor({
     position = { x = x, y = y },
     direction = direction or defines.direction.north,
+    flip_horizontal = flip_horizontal or nil,
+    flip_vertical = flip_vertical or nil,
   })
   return json({ built = built })
 end

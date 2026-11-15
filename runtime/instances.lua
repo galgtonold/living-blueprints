@@ -35,10 +35,10 @@ function instances.sorted()
   return list
 end
 
--- Where and how a placement stands, as the expansion of its design wants it: position, rotation and the values of its
--- parameters that differ from the defaults.
+-- Where and how a placement stands, as the expansion of its design wants it: position, rotation, whether it was flipped (see core/expand.lua) and
+-- the values of its parameters that differ from the defaults.
 function instances.transform(instance)
-  return { position = instance.anchor, rotation = instance.rotation, params = instance.params }
+  return { position = instance.anchor, rotation = instance.rotation, mirror = instance.mirror, params = instance.params }
 end
 
 function instances.of_definition(definition_id)
@@ -55,10 +55,10 @@ function instances.of_definition(definition_id)
 end
 
 -- Creates an instance whose base is the definition's current expansion.
-function instances.register(definitions, definition_id, surface, force_name, anchor, rotation)
+function instances.register(definitions, definition_id, surface, force_name, anchor, rotation, mirror)
   local id = storage.lb.next_instance
   storage.lb.next_instance = id + 1
-  local base = expand.instance_elements(definitions, definition_id, { position = anchor, rotation = rotation })
+  local base = expand.instance_elements(definitions, definition_id, { position = anchor, rotation = rotation, mirror = mirror or nil })
   local instance = {
     id = id,
     definition = definition_id,
@@ -66,6 +66,8 @@ function instances.register(definitions, definition_id, surface, force_name, anc
     force = force_name,
     anchor = { x = anchor.x, y = anchor.y },
     rotation = rotation,
+    -- (placed from a flipped blueprint: see core/expand.lua)
+    mirror = mirror or nil,
     base = base,
     conflicts = {},
   }
@@ -77,15 +79,16 @@ end
 
 -- A placement the player stopped tracking is remembered, so tagged ghosts built later
 -- (by robots, say) are not tracked again.
-local function placement_key(definition_id, surface_index, anchor, rotation)
-  return string.format("%s|%d|%g|%g|%d", definition_id, surface_index, anchor.x, anchor.y, rotation)
+local function placement_key(definition_id, surface_index, anchor, rotation, mirror)
+  return string.format("%s|%d|%g|%g|%d", definition_id, surface_index, anchor.x, anchor.y, rotation) .. (mirror and "|m" or "")
 end
+instances.placement_key = placement_key
 
 -- Takes a placement back that was removed (a copy of it as it was).
 function instances.restore(copy)
   registry()[copy.id] = copy
   if storage.lb.detached then
-    storage.lb.detached[placement_key(copy.definition, copy.surface_index, copy.anchor, copy.rotation)] = nil
+    storage.lb.detached[placement_key(copy.definition, copy.surface_index, copy.anchor, copy.rotation, copy.mirror)] = nil
   end
 end
 
@@ -94,7 +97,7 @@ function instances.remove(instance_id)
   if instance then
     storage.lb.detached = storage.lb.detached or {}
     storage.lb.detached[placement_key(instance.definition, instance.surface_index, instance.anchor,
-      instance.rotation)] = true
+      instance.rotation, instance.mirror)] = true
   end
   registry()[instance_id] = nil
 end
@@ -155,14 +158,14 @@ function instances.discard(instance_id)
   registry()[instance_id] = nil
 end
 
-function instances.is_detached(definition_id, surface_index, anchor, rotation)
+function instances.is_detached(definition_id, surface_index, anchor, rotation, mirror)
   local detached = storage.lb.detached or {}
-  return detached[placement_key(definition_id, surface_index, anchor, rotation)] == true
+  return detached[placement_key(definition_id, surface_index, anchor, rotation, mirror)] == true
 end
 
-function instances.find(definition_id, anchor, rotation, surface_index)
+function instances.find(definition_id, anchor, rotation, surface_index, mirror)
   for _, instance in pairs(registry()) do
-    if instance.definition == definition_id and instance.rotation == rotation
+    if instance.definition == definition_id and instance.rotation == rotation and (instance.mirror or false) == (mirror or false)
       and (surface_index == nil or instance.surface_index == surface_index)
       and math.abs(instance.anchor.x - anchor.x) < 0.01 and math.abs(instance.anchor.y - anchor.y) < 0.01 then
       return instance
@@ -223,24 +226,29 @@ function instances.cluster(definitions, pending, skip)
       assigned[index] = true
     end
     if local_state and not assigned[index] then
-      local best_rotation, best_members, best_anchor = nil, nil, nil
-      for rotation = 0, 3 do
-        local rotated = expand.rotate_position(local_state.position, rotation)
-        local anchor = { x = entry.position.x - rotated.x, y = entry.position.y - rotated.y }
-        local members = {}
-        for other_index, other in ipairs(pending) do
-          local other_state = element_state(other.definition, other.element_id)
-          if other_state and not assigned[other_index] and other.definition == entry.definition then
-            local other_rotated = expand.rotate_position(other_state.position, rotation)
-            local other_anchor = { x = other.position.x - other_rotated.x, y = other.position.y - other_rotated.y }
-            local expected_direction = expand.placed_direction(other_state, rotation)
-            if same_point(other_anchor, anchor) and expected_direction == other.direction then
-              members[#members + 1] = other_index
+      -- (turned four ways, and flipped as well: a flipped blueprint is a flip left to right and a turn, see core/expand.lua. Unflipped first, so a
+      -- design that looks the same flipped is taken as it is.)
+      local best_rotation, best_members, best_anchor, best_mirror = nil, nil, nil, nil
+      for _, mirror in ipairs({ false, true }) do
+        for rotation = 0, 3 do
+          local transform = { rotation = rotation, mirror = mirror }
+          local rotated = expand.transform_position(local_state.position, transform)
+          local anchor = { x = entry.position.x - rotated.x, y = entry.position.y - rotated.y }
+          local members = {}
+          for other_index, other in ipairs(pending) do
+            local other_state = element_state(other.definition, other.element_id)
+            if other_state and not assigned[other_index] and other.definition == entry.definition then
+              local other_rotated = expand.transform_position(other_state.position, transform)
+              local other_anchor = { x = other.position.x - other_rotated.x, y = other.position.y - other_rotated.y }
+              local expected_direction = expand.placed_direction(other_state, rotation, mirror)
+              if same_point(other_anchor, anchor) and expected_direction == other.direction then
+                members[#members + 1] = other_index
+              end
             end
           end
-        end
-        if not best_members or #members > #best_members then
-          best_rotation, best_members, best_anchor = rotation, members, anchor
+          if not best_members or #members > #best_members then
+            best_rotation, best_members, best_anchor, best_mirror = rotation, members, anchor, mirror
+          end
         end
       end
 
@@ -252,6 +260,7 @@ function instances.cluster(definitions, pending, skip)
           definition = entry.definition,
           anchor = best_anchor,
           rotation = best_rotation,
+          mirror = best_mirror or nil,
           surface_index = entry.surface_index,
           force = entry.force,
           player_index = entry.player_index,
@@ -326,16 +335,15 @@ function instances.resolve_pending()
     -- The player placing the design again on purpose is a new decision: it is tracked.
     -- Robots rebuilding a stopped placement are not.
     if cluster.player_index and instances.is_detached(cluster.definition, cluster.surface_index,
-      cluster.anchor, cluster.rotation) then
-      storage.lb.detached[string.format("%s|%d|%g|%g|%d", cluster.definition, cluster.surface_index,
-        cluster.anchor.x, cluster.anchor.y, cluster.rotation)] = nil
+      cluster.anchor, cluster.rotation, cluster.mirror) then
+      storage.lb.detached[placement_key(cluster.definition, cluster.surface_index, cluster.anchor, cluster.rotation, cluster.mirror)] = nil
     end
-    if not instances.find(cluster.definition, cluster.anchor, cluster.rotation, cluster.surface_index)
-      and not instances.is_detached(cluster.definition, cluster.surface_index, cluster.anchor, cluster.rotation) then
+    if not instances.find(cluster.definition, cluster.anchor, cluster.rotation, cluster.surface_index, cluster.mirror)
+      and not instances.is_detached(cluster.definition, cluster.surface_index, cluster.anchor, cluster.rotation, cluster.mirror) then
       local surface = game.surfaces[cluster.surface_index]
       if surface then
         created[#created + 1] = instances.register(definitions, cluster.definition, surface, cluster.force,
-          cluster.anchor, cluster.rotation)
+          cluster.anchor, cluster.rotation, cluster.mirror)
         -- (made from what was just put down: it stands in the world, so taking all of it away again lets go of it, see sync.instance)
         created[#created].seen = true
         owners[#created] = cluster.player_index

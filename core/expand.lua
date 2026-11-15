@@ -34,24 +34,78 @@ expand.is_rotatable = function()
   return true
 end
 
--- The direction a part has once its placement is turned. A part that cannot turn (a chest,
--- a pole) keeps its direction: the game reports it as 0 whatever the placement.
-function expand.placed_direction(state, quarter_turns)
+-- How many of the sixteen directions a part tells apart: a steam engine looks the same both ways along its length, and the game reports it in the
+-- first of the two (8 for those, 16 for the rest). The runtime replaces this with a check against the game's prototypes.
+expand.direction_count = function()
+  return 16
+end
+
+-- Whether a part keeps a mirrored state of its own when its placement is flipped (a crafting machine, an inserter: the game's `mirror`). The runtime
+-- replaces this with a check against the game's prototypes.
+expand.can_mirror = function()
+  return false
+end
+
+-- A placement can be flipped as well as turned (the player flips a blueprint before placing it): flipped left to right first, then turned. A flip
+-- top to bottom is the same as one left to right and a half turn.
+local function mirror_position(position)
+  return { x = -position.x, y = position.y }
+end
+
+-- Where a position of a design lies in a placement turned (and flipped) so, before the placement's own position is added.
+function expand.transform_position(position, transform)
+  return rotate_position(transform.mirror and mirror_position(position) or position, transform.rotation or 0)
+end
+
+-- The transform of a design inside, from its link and the transform of the design it is in: flipped as that one is, and turned by its link the
+-- other way when it is (a flip turns a turn round).
+function expand.child_transform(link, transform)
+  local offset = expand.transform_position(link.position, transform)
+  local turn = transform.mirror and ((transform.rotation or 0) - (link.rotation or 0)) or ((transform.rotation or 0) + (link.rotation or 0))
+  return { position = { x = offset.x + transform.position.x, y = offset.y + transform.position.y }, rotation = turn % 4, mirror = transform.mirror }
+end
+
+-- The direction a part has once its placement is turned (and flipped). A part that cannot turn (a chest, a pole) keeps its direction: the game
+-- reports it as 0 whatever the placement.
+function expand.placed_direction(state, quarter_turns, mirror)
   if not expand.is_rotatable(state.name) then
     return state.direction
   end
-  return rotate_direction(state.direction, quarter_turns)
+  local direction = state.direction or 0
+  if mirror then
+    direction = (DIRECTIONS - direction) % DIRECTIONS
+  end
+  return rotate_direction(direction, quarter_turns) % expand.direction_count(state.name)
 end
 
--- Apply a transform {position = {x, y}, rotation = quarter turns} to a state.
+-- The settings of a part in a flipped placement: what is on its left is on its right (a splitter's priorities), and a part that keeps a mirrored
+-- state of its own has it the other way.
+local function mirror_settings(state)
+  local settings = {}
+  for key, value in pairs(state.settings or {}) do
+    settings[key] = value
+  end
+  local other = { left = "right", right = "left" }
+  for _, key in ipairs({ "output_priority", "input_priority" }) do
+    if other[settings[key]] then
+      settings[key] = other[settings[key]]
+    end
+  end
+  if expand.can_mirror(state.name) then
+    settings.mirror = not settings.mirror or nil
+  end
+  return settings
+end
+
+-- Apply a transform {position = {x, y}, rotation = quarter turns, mirror = flipped or not} to a state.
 local function transform_state(state, transform)
-  local rotated = rotate_position(state.position, transform.rotation)
+  local placed = expand.transform_position(state.position, transform)
   return {
     name = state.name,
     quality = state.quality,
-    direction = expand.placed_direction(state, transform.rotation),
-    position = { x = rotated.x + transform.position.x, y = rotated.y + transform.position.y },
-    settings = state.settings,
+    direction = expand.placed_direction(state, transform.rotation or 0, transform.mirror),
+    position = { x = placed.x + transform.position.x, y = placed.y + transform.position.y },
+    settings = transform.mirror and mirror_settings(state) or state.settings,
   }
 end
 

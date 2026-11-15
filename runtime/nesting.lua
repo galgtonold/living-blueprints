@@ -148,6 +148,21 @@ function nesting.resolve_lab_placements()
         outcomes[#outcomes + 1] = { player_index = cluster.player_index, ok = ok, message = message }
         goto next_cluster
       end
+      -- A design inside is placed turned, not flipped: a flipped one is refused (its ghosts taken away) rather than put in the wrong way round.
+      if cluster.mirror then
+        for _, member in ipairs(cluster.members) do
+          local placed = pending[member].entity
+          if placed and placed.valid and placed.type == "entity-ghost" then
+            placed.destroy()
+          end
+        end
+        message = { "lb.reason-flipped" }
+        if player then
+          player.print({ "", { "lb.prefix" }, " ", message }, { color = { r = 0.98, g = 0.66, b = 0.22 } })
+        end
+        outcomes[#outcomes + 1] = { player_index = cluster.player_index, ok = false, message = message }
+        goto next_cluster
+      end
       -- The link is held in the editing session and only applied on Save, so Cancel drops it.
       local origin = lab.origin_of(parent)
       local added = lab.add_pending_link(player, cluster.definition,

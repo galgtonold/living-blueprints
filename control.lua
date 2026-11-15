@@ -34,6 +34,19 @@ expand.is_rotatable = function(name)
   return true
 end
 
+-- A steam engine or turbine looks the same both ways along its length: the game reports it in the first of the two directions (see core/expand.lua).
+expand.direction_count = function(name)
+  local prototype = prototypes.entity[name]
+  return prototype and prototype.type == "generator" and 8 or 16
+end
+
+-- What keeps a mirrored state of its own when a blueprint is flipped (the game's `mirror`): crafting machines and inserters, measured in the game.
+local MIRRORING = { ["assembling-machine"] = true, furnace = true, ["rocket-silo"] = true, inserter = true }
+expand.can_mirror = function(name)
+  local prototype = prototypes.entity[name]
+  return prototype ~= nil and MIRRORING[prototype.type] == true
+end
+
 -- Changes in the world (a building placed, mined or destroyed) queue the placements they touch for a
 -- check, so a conflict appears and goes away without anyone pressing Recheck.
 local function mark_changed(entity)
