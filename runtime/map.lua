@@ -94,14 +94,11 @@ local function draw_placements(player, definitions)
     local definition = definitions[instance.definition]
     -- Each drawing belongs to its own surface, so it is drawn whatever surface the player is on.
     if surface and definition then
+      -- The box is the placement's parts in whole tiles, as tight as the orange box of the editing area (two placements side by side touch, not
+      -- overlap).
       local placed = expand.instance_elements(definitions, instance.definition, instances.transform(instance))
-      local left, top, right, bottom = math.huge, math.huge, -math.huge, -math.huge
-      for _, element_state in pairs(placed) do
-        local box = element_box(element_state)
-        left, top = math.min(left, box.left), math.min(top, box.top)
-        right, bottom = math.max(right, box.right), math.max(bottom, box.bottom)
-      end
-      if left < math.huge then
+      local left, top, right, bottom = map.tile_box_for(definitions, instance, placed)
+      if left then
         -- A placement waiting for a part to be removed is not up to date either.
         local waiting = instance.pending and next(instance.pending) ~= nil
         local conflicts = #instance.conflicts > 0
@@ -110,8 +107,8 @@ local function draw_placements(player, definitions)
           color = color,
           width = 2,
           filled = false,
-          left_top = { x = left - 0.3, y = top - 0.3 },
-          right_bottom = { x = right + 0.3, y = bottom + 0.3 },
+          left_top = { x = left, y = top },
+          right_bottom = { x = right, y = bottom },
           surface = surface,
         })
         -- The label is drawn in the game view and on the map, in world units, so it grows and shrinks with
@@ -119,7 +116,7 @@ local function draw_placements(player, definitions)
         -- The name starts at the box's left edge, with the buttons on the same row right after it.
         local shown_name = #definition.name > 28 and (definition.name:sub(1, 27) .. "…") or definition.name
         local width = math.max(3, #shown_name * 0.19 + 1 + (conflicts and 5 or 0))
-        local label_x, label_y = left - 0.3 + width / 2, top - 1.1
+        local label_x, label_y = left + width / 2, top - 0.8
         draw_for(player, rendering.draw_rectangle, {
           color = { r = 0.05, g = 0.05, b = 0.05, a = 0.7 },
           filled = true,
@@ -239,8 +236,8 @@ end
 
 -- The box a design covers as the game counts it for a blueprint: the collision boxes of its parts rounded out to whole tiles (the same measure as the orange
 -- box of the editing area), as left, top, right, bottom; nil when it has no parts.
-function map.tile_box_for(definitions, instance)
-  local placed = expand.instance_elements(definitions, instance.definition, instances.transform(instance))
+function map.tile_box_for(definitions, instance, placed)
+  placed = placed or expand.instance_elements(definitions, instance.definition, instances.transform(instance))
   local left, top, right, bottom = math.huge, math.huge, -math.huge, -math.huge
   for _, element_state in pairs(placed) do
     local half_x, half_y = world.half_extents(element_state)

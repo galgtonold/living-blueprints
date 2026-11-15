@@ -1052,8 +1052,16 @@ HANDLERS["lb-snap-mode"] = function(player)
   end)
 end
 HANDLERS["lb-snap-size"] = function(player, element, tags)
+  local open = storage.lb.lab.open[player.index]
+  local box = open and lab.footprint(open)
   snap_change(player, function(snap)
+    -- (a cell that starts at the design's corner still does with its new size: the offset is kept to a cell's width, so it moves when that changes)
+    local aligned = box and snap.x and snap.y and (open.origin.x - box.left - (snap.rx or 0)) % snap.x == 0
+      and (open.origin.y - box.top - (snap.ry or 0)) % snap.y == 0
     snap[tags.axis] = math.max(1, (snap[tags.axis] or 1) + tags.delta)
+    if aligned then
+      lab.align_snap(open, snap, box)
+    end
   end)
 end
 

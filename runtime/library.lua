@@ -198,6 +198,34 @@ function library.stack(definition_id)
   return inventory[1]
 end
 
+-- Where a design with a grid starts in its blueprint: the top left corner of its parts (in whole tiles, as the orange box of the editing area) is the
+-- blueprint's 0, 0, so the game's grid cell lies around the parts as the editing area shows it (the game draws the cell from the blueprint's 0, 0),
+-- and the blueprint's position on the grid is 0, 0 when the cell starts at the design's corner. Even, when the design has rails (they lie on a grid of
+-- two tiles).
+local RAIL_TYPES = { ["straight-rail"] = true, ["curved-rail-a"] = true, ["curved-rail-b"] = true, ["half-diagonal-rail"] = true,
+  ["legacy-straight-rail"] = true, ["legacy-curved-rail"] = true, ["elevated-straight-rail"] = true, ["elevated-curved-rail-a"] = true,
+  ["elevated-curved-rail-b"] = true, ["elevated-half-diagonal-rail"] = true, ["rail-ramp"] = true, ["rail-support"] = true, ["train-stop"] = true,
+  ["rail-signal"] = true, ["rail-chain-signal"] = true }
+
+local function grid_corner(elements)
+  local left, top, rails = math.huge, math.huge, false
+  for _, element_state in pairs(elements) do
+    local half_x, half_y = world.half_extents(element_state)
+    left = math.min(left, math.floor(element_state.position.x - half_x + 1e-6))
+    top = math.min(top, math.floor(element_state.position.y - half_y + 1e-6))
+    local prototype = prototypes.entity[element_state.name]
+    rails = rails or (prototype ~= nil and RAIL_TYPES[prototype.type] == true)
+  end
+  if left == math.huge then
+    return { x = 0, y = 0 }
+  end
+  if rails then
+    left, top = left - left % 2, top - top % 2
+  end
+  return { x = left, y = top }
+end
+library.grid_corner = grid_corner
+
 -- Rebuilds one mirror from the expanded elements. Skips definitions whose
 -- expansion fails (for example a link to a missing definition).
 local function refresh_mirror(definition_id, editing, overrides)
@@ -236,6 +264,9 @@ local function refresh_mirror(definition_id, editing, overrides)
     return
   end
 
+  -- (a design with a grid starts at its corner in the blueprint players get, see grid_corner; the one the editing area is built from is as it is)
+  local snapped = stored.snap and stored.snap.x and stored.snap.y and stored.snap.x > 0 and stored.snap.y > 0
+  local corner = (snapped and not editing) and grid_corner(elements) or { x = 0, y = 0 }
   local entities, number_of = {}, {}
   for index, element_id in ipairs(ids) do
     number_of[element_id] = index
@@ -245,6 +276,7 @@ local function refresh_mirror(definition_id, editing, overrides)
       -- How many parts the whole design had, so a copy of one part is told from an older copy of the whole.
       lb_total = #ids + #(stored.trains or {}),
     })
+    entities[index].position = { x = entities[index].position.x - corner.x, y = entities[index].position.y - corner.y }
   end
   -- The design's trains come along in its blueprint (the placement itself never builds or compares them).
   for _, train in ipairs(stored.trains or {}) do
@@ -259,6 +291,9 @@ local function refresh_mirror(definition_id, editing, overrides)
       for key, number in pairs(train.stock_connections) do
         train_entity.stock_connections[key] = #ids + number
       end
+    end
+    if train_entity.position then
+      train_entity.position = { x = train_entity.position.x - corner.x, y = train_entity.position.y - corner.y }
     end
     entities[#entities + 1] = train_entity
   end
@@ -285,7 +320,7 @@ local function refresh_mirror(definition_id, editing, overrides)
     if #(stored.tiles or {}) > 0 then
       local tiles = {}
       for _, tile in ipairs(stored.tiles) do
-        tiles[#tiles + 1] = { name = tile.name, position = { x = tile.x, y = tile.y } }
+        tiles[#tiles + 1] = { name = tile.name, position = { x = tile.x - corner.x, y = tile.y - corner.y } }
       end
       stack.set_blueprint_tiles(tiles)
     end
@@ -309,8 +344,9 @@ local function refresh_mirror(definition_id, editing, overrides)
     if snap and snap.x and snap.y and snap.x > 0 and snap.y > 0 then
       stack.blueprint_snap_to_grid = { x = snap.x, y = snap.y }
       stack.blueprint_absolute_snapping = snap.absolute and true or false
+      -- (the design's origin lies rx, ry into a cell; the blueprint's 0, 0 is the corner, that much further on)
       if snap.absolute then
-        stack.blueprint_position_relative_to_grid = { x = snap.rx or 0, y = snap.ry or 0 }
+        stack.blueprint_position_relative_to_grid = { x = ((snap.rx or 0) + corner.x) % snap.x, y = ((snap.ry or 0) + corner.y) % snap.y }
       end
     else
       stack.blueprint_snap_to_grid = nil
@@ -702,6 +738,14 @@ function library.take_native_settings(player)
   if snap and snap.absolute then
     local rel = stack.blueprint_position_relative_to_grid
     snap.rx, snap.ry = rel and rel.x or 0, rel and rel.y or 0
+    -- (the blueprint starts at the design's corner, see grid_corner: its position on the grid is turned back into the design's origin's)
+    local ok, elements = pcall(expand.local_elements, definitions(), design)
+    local entity = entities[1]
+    local element = ok and elements and elements[entity.tags.lb_el]
+    if element then
+      local corner_x, corner_y = element.position.x - entity.position.x, element.position.y - entity.position.y
+      snap.rx, snap.ry = (snap.rx - corner_x) % snap.x, (snap.ry - corner_y) % snap.y
+    end
   end
   meta.snap = snap or false
   library.set_meta(design, meta)

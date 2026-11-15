@@ -873,6 +873,11 @@ def run_snap_layout(game):
     snap, box = state["snap"], state["box"]
     t.check("Fit aligns the cells with the box", snap["absolute"] is True and snap["x"] == 6 and snap["y"] == 3
             and snap["rx"] == (-box["left"]) % 6 and snap["ry"] == (-box["top"]) % 3, (snap, box))
+    game.call("lab_snap_press", "lb-snap-size", "x", 1)
+    game.call("lab_snap_press", "lb-snap-size", "y", 1)
+    snap = game.call("lab_snap_state", True)["snap"]
+    t.check("and a cell made larger after Fit still starts at the box's corner", snap["x"] == 7 and snap["y"] == 4
+            and snap["rx"] == (-box["left"]) % 7 and snap["ry"] == (-box["top"]) % 4, (snap, box))
     saved = game.call("lab_commit_player")
     t.check("saving keeps only the design's own parts, not the ghost copies", len(game.call("definition", "snp2")["elements"]) == 2,
             (saved, game.call("definition", "snp2")))
@@ -911,6 +916,22 @@ def run_snap_more(game):
     opened = game.run("rcon.print(tostring(game.players[1].opened_gui_type == defines.gui_type.entity))").strip()
     t.check("Set corner takes a click on a building, and the building's window does not stay open",
             state["snap"]["x"] == 6 and state["snap"]["y"] == 2 and opened == "false", (state["snap"], opened))
+    game.call("lab_snap_press", "lb-snap-fit")
+    game.call("lab_snap_press", "lb-snap-corner")
+    game.call("gui_click", "lb-discard")
+    game.call("gui_click", "lb-do-discard")
+    game.call("lab_open_player", "snp3")
+    game.call("lab_place", "snp3", "assembling-machine-1", 10.5, 10.5, 0, "iron-gear-wheel")
+    game.call("lab_place", "snp3", "transport-belt", 14.5, 10.5, 0)
+    game.wait_ticks(10)
+    game.call("lab_snap_state", True)
+    game.call("lab_snap_press", "lb-snap-on")
+    origin = game.call("lab_origin", "snp3")
+    ox, oy = origin["x"], origin["y"]
+    game.call("lab_snap_press", "lb-snap-corner")
+    game.call("map_click", ox + 14.5, oy + 10.5)
+    t.check("Set corner left waiting in an edit that was left does not carry over to the next one",
+            game.call("lab_snap_state", True)["snap"]["y"] == 2, game.call("lab_snap_state", True)["snap"])
     game.call("lab_snap_press", "lb-snap-fit")
     # A belt put on the east copy's belt ghost is the design's part: the box takes it in, and the cell, which fitted, grows with the design.
     game.run("local p = game.players[1] p.cursor_stack.set_stack{name='transport-belt', count=10}")
@@ -985,12 +1006,40 @@ def run_emptied_ghosts(game):
     game.call("clear_area", 700, 20, 760, 40)
 
 
+def run_snap_grid0(game):
+    """A design with a grid starts at its corner in its blueprint (position on the grid 0, 0 after Fit); placements have tight boxes on the map."""
+    game.call("ensure_character")
+    game.call("clear_area", 800, 0, 830, 12)
+    game.call("place", "assembling-machine-1", 805.5, 5.5, 0, "iron-gear-wheel")
+    game.call("place", "transport-belt", 809.5, 5.5, 0)
+    game.call("capture", "sg0", 800, 0, 815, 10)       # the parts' box is 4..10 by 4..7 in the design
+    game.call("clear_area", 800, 0, 830, 12)
+    game.call("snap_set", "sg0", False)
+    plain = game.call("blueprint_grid", "sg0")
+    t.check("without a grid the blueprint is as the design is", plain["start"] == {"x": 4, "y": 4}, plain)
+    game.call("snap_set", "sg0", {"x": 6, "y": 3, "absolute": True, "rx": (-4) % 6, "ry": (-4) % 3})
+    fitted = game.call("blueprint_grid", "sg0")
+    t.check("with a grid fitted to it, the blueprint starts at the design's corner and its position on the grid is 0, 0",
+            fitted["start"] == {"x": 0, "y": 0} and fitted["relative"] == {"x": 0, "y": 0}, fitted)
+    game.call("snap_set", "sg0", {"x": 6, "y": 3, "absolute": False})
+    relative = game.call("blueprint_grid", "sg0")
+    t.check("in relative snapping too (the game draws the cell from the blueprint's 0, 0)", relative["start"] == {"x": 0, "y": 0}, relative)
+    game.call("snap_set", "sg0", False)
+    placed = game.call("track", "sg0", 900, 0, 0)["instance"]
+    outlines = game.call("map_outlines", placed)
+    tile = outlines["tile"]
+    t.check("a placement's box on the map is its parts in whole tiles, with no room around them",
+            tile == {"left": 904, "top": 4, "right": 910, "bottom": 7} and tile in outlines["boxes"], outlines)
+
+
 def run_snap_oracle(game):
     """What the game really does with a snapped blueprint, measured: the grid is anchored at the design's own origin (its zero), and in absolute
     snapping the origin lies `rx`, `ry` into a cell of the world's grid. The grid drawn in the editing area is made from this."""
     game.call("ensure_character")
     game.run("game.players[1].teleport({x=620, y=30})")
     game.run("game.surfaces.nauvis.request_to_generate_chunks({x=580, y=20}, 5) game.surfaces.nauvis.force_generate_chunk_requests()")
+    # (dry ground where the copies land: the test world has water there)
+    game.run("local t = {} for x = 545, 640 do for y = 0, 60 do t[#t+1] = {name='grass-1', position={x, y}} end end game.surfaces.nauvis.set_tiles(t)")
     game.call("clear_area", 530, 0, 545, 10)
     game.call("place", "assembling-machine-1", 535.5, 5.5, 0, "iron-gear-wheel")
     game.call("place", "transport-belt", 539.5, 5.5, 0)
@@ -1382,7 +1431,7 @@ def main() -> int:
         # (`LB_ONLY=run_snap,run_rules` runs only those parts: each makes its own designs, so what was just changed is tested alone and not the rest)
         only = [name for name in os.environ.get("LB_ONLY", "").split(",") if name]
         for part in (run, run_editor, run_links, run_mismatch, run_cut_paste, run_repeat_features, run_rules, run_switch, run_restructure, run_snap,
-                     run_snap_layout, run_snap_more, run_emptied, run_emptied_ghosts, run_snap_oracle, run_relayout, run_wire_between, run_child_poles, run_stale_blueprint, run_power, run_design_panel, run_types):
+                     run_snap_layout, run_snap_more, run_emptied, run_emptied_ghosts, run_snap_grid0, run_snap_oracle, run_relayout, run_wire_between, run_child_poles, run_stale_blueprint, run_power, run_design_panel, run_types):
             if not only or part.__name__ in only:
                 part(game)
     finally:

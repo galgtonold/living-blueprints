@@ -11,6 +11,10 @@ local function release_drawings(session, index)
   if storage.lb.snap_buttons then
     storage.lb.snap_buttons[index] = nil
   end
+  -- (a "Set corner" still waiting for its click ends with the edit: the next edit would start with it waiting, and its button would call it off)
+  if storage.lb.snap_corner then
+    storage.lb.snap_corner[index] = nil
+  end
   for _, object in ipairs(session.edge or {}) do
     if object.valid then
       object.destroy()

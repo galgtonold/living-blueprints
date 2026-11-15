@@ -121,6 +121,39 @@ function api.undo_part_back(name, x, y)
   return json({ restored = copy and copy.id or false })
 end
 
+-- (for tests) the outlines drawn on the map for placements (rectangles of width 2), and the tile box of one placement.
+function api.map_outlines(instance_id)
+  local boxes = {}
+  for _, object in pairs(storage.lb.render or {}) do
+    if object.valid and object.type == "rectangle" and object.width == 2 then
+      local lt, rb = object.left_top.position, object.right_bottom.position
+      boxes[#boxes + 1] = { left = lt.x, top = lt.y, right = rb.x, bottom = rb.y }
+    end
+  end
+  local instance = instances.get(instance_id)
+  local left, top, right, bottom
+  if instance then
+    left, top, right, bottom = map.tile_box_for(library.read_all(), instance)
+  end
+  return json({ boxes = boxes, tile = left and { left = left, top = top, right = right, bottom = bottom } or false })
+end
+
+-- (for tests) the grid of a design's blueprint: its size, its position on the grid, and where its parts start (the top left of their boxes).
+function api.blueprint_grid(definition_id)
+  local stack = library.stack(definition_id)
+  if not (stack and stack.valid_for_read and stack.is_blueprint_setup()) then
+    return json({ error = "no blueprint" })
+  end
+  local left, top = math.huge, math.huge
+  for _, entity in ipairs(stack.get_blueprint_entities() or {}) do
+    local half_x, half_y = world.half_extents(entity)
+    left, top = math.min(left, math.floor(entity.position.x - half_x + 1e-6)), math.min(top, math.floor(entity.position.y - half_y + 1e-6))
+  end
+  local rel = stack.blueprint_position_relative_to_grid
+  return json({ grid = stack.blueprint_snap_to_grid or false, absolute = stack.blueprint_absolute_snapping, relative = rel or false,
+    start = { x = left, y = top } })
+end
+
 function api.instance(instance_id)
   local instance = instances.get(instance_id)
   if not instance then

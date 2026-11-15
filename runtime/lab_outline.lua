@@ -638,7 +638,20 @@ local function draw_snap(lab_surface, box, snap, origin, rails, armed, parts)
   x = button(box.left, mode_y, snap.absolute and "Make relative" or "Make absolute", "lb-snap-mode", {}) + 0.45
   button(x, mode_y, "Snap off", "lb-snap-off", {})
   -- The line under the box: its size and the grid's.
-  local caption = width .. "×" .. height .. " · cell " .. w .. "×" .. h .. (snap.absolute and " · abs" or " · rel")
+  local caption = width .. "×" .. height .. " · cell " .. w .. "×" .. h .. " · rel"
+  if snap.absolute then
+    -- Absolute snapping: where the map's grid has its cell, marked at its corner (the cell the design's top left corner lies in), and the
+    -- blueprint's position on that grid, as the game's blueprint window shows it (0, 0 when the cell starts at the design's corner: see Fit).
+    local corner_x, corner_y = left, top
+    local marker = { r = 0.3, g = 0.9, b = 1, a = 1 }
+    objects[#objects + 1] = rendering.draw_line({ color = marker, width = 4, from = { x = corner_x, y = corner_y }, to = { x = corner_x + math.min(1.5, w), y = corner_y },
+      surface = lab_surface, forces = forces })
+    objects[#objects + 1] = rendering.draw_line({ color = marker, width = 4, from = { x = corner_x, y = corner_y }, to = { x = corner_x, y = corner_y + math.min(1.5, h) },
+      surface = lab_surface, forces = forces })
+    objects[#objects + 1] = rendering.draw_circle({ color = marker, radius = 0.18, filled = true, target = { x = corner_x, y = corner_y },
+      surface = lab_surface, forces = forces })
+    caption = width .. "×" .. height .. " · cell " .. w .. "×" .. h .. " · abs, grid position " .. ((box.left - corner_x) % w) .. "," .. ((box.top - corner_y) % h)
+  end
   -- Rails, signals and train stops sit on a grid of two tiles: odd sizes or offsets shift the copies by one.
   if rails and (w % 2 == 1 or h % 2 == 1 or rx % 2 == 1 or ry % 2 == 1) then
     caption = caption .. " · ⚠ rails need even sizes and offsets"
