@@ -602,12 +602,14 @@ def main() -> int:
         tracked = len(game.call("instances"))
         game.call("clear_hand")
         stop_hit = game.call("map_click", stop_button["x"], stop_button["y"])
-        t.check("a click on Stop tracking untracks at once and offers to take it back",
+        queued = game.call("undo_queue_state")
+        t.check("a click on Stop tracking untracks at once, with no bar of its own: the game's undo (Ctrl+Z) takes it back",
                 stop_hit["action"] == "lb-detach" and stop_hit["hit"] is True
-                and game.run("rcon.print(game.players[1].gui.top['lb-undo-bar'] and 1 or 0)").strip() == "1"
-                and len(game.call("instances")) == tracked - 1, (stop_hit, tracked, len(game.call("instances"))))
-        game.call("gui_click", "lb-undo-do")
-        t.check("Undo brings the placement back", len(game.call("instances")) == tracked)
+                and game.run("rcon.print(game.players[1].gui.top['lb-undo-bar'] and 1 or 0)").strip() == "0"
+                and queued.get("tag") is not None
+                and len(game.call("instances")) == tracked - 1, (stop_hit, queued, tracked, len(game.call("instances"))))
+        game.call("undo_queue_apply")
+        t.check("Ctrl+Z brings the placement back", len(game.call("instances")) == tracked)
         game.run("game.players[1].set_controller{type=defines.controllers.character, "
                  "character=game.players[1].character}")
         t.wait_until(lambda: "x" in game.call("map_button", "lb-open-def"), 4)

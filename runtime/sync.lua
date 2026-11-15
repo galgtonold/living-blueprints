@@ -400,6 +400,14 @@ function sync.instance(instance_id, definitions)
   adopt_new_ids(instance, master, master_sigs)
   local locals, world_entities, extras = match_locals(instance.base, master, entries)
   stage("matching")
+  -- Everything that was built from it is gone (removed, not destroyed: what is destroyed leaves a ghost) and nothing is waiting: there is nothing left
+  -- to follow the design. The placement is let go of by the sweep (see control.lua, check_placement); the game's undo brings it back with its parts.
+  -- (Only one that had something in the world once: one of which nothing was seen yet is not empty, only not there yet.)
+  if next(locals) then
+    instance.seen = true
+  elseif instance.seen and next(instance.base or {}) and next(master) and not next(instance.pending or {}) then
+    return { actions = {}, conflicts = {}, base_updates = {}, local_changes = {}, emptied = true, done = 0 }
+  end
 
   -- A part marked for removal by an earlier replacement, which the design now wants again exactly as it
   -- stands there, is kept: the removal is called off. Found by place, since a part swapped and swapped back

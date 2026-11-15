@@ -1095,6 +1095,11 @@ script.on_event(defines.events.on_undo_applied, function(event)
     if player and player.valid and action.type == "removed-entity" and action.target and lab.open_for(player) then
       lab.rebind_after_undo(player, action.target)
     end
+    -- A part of a placement that was let go of because everything of it was removed, built again: the placement is tracked again.
+    if action.type == "removed-entity" and action.target and action.surface_index
+        and instances.restore_emptied(action.surface_index, action.target) then
+      map.refresh()
+    end
     local id = action.tags and action.tags["lb-undo"]
     if id then
       local surface = action.surface_index and game.surfaces[action.surface_index]
@@ -1267,6 +1272,10 @@ local function check_placement(id, definitions, what)
   if not ok then
     log("linked-blueprints: " .. what .. " failed for " .. id .. ": " .. tostring(plan))
     return nil
+  end
+  if plan and plan.emptied then
+    instances.let_go_emptied(id)
+    map.refresh()
   end
   return plan
 end

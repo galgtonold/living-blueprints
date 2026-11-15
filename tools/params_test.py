@@ -933,6 +933,34 @@ def run_snap_more(game):
     game.call("gui_click", "lb-do-discard")
 
 
+def run_emptied(game):
+    """A placement of which everything was removed is no longer tracked; one with a part left is; the game's undo of a part brings it back."""
+    game.call("ensure_character")
+    game.call("clear_area", 700, 0, 760, 12)
+    game.call("place", "iron-chest", 702.5, 2.5, 0)
+    game.call("place", "transport-belt", 704.5, 2.5, 0)
+    game.call("capture", "emp1", 700, 0, 706, 6)
+    game.call("clear_area", 700, 0, 760, 12)
+    # (built, then tracked: as a placed blueprint that was built)
+    for x in (710, 730):
+        game.call("place", "iron-chest", x + 2.5, 2.5, 0)
+        game.call("place", "transport-belt", x + 4.5, 2.5, 0)
+    whole = game.call("track", "emp1", 710, 0, 0)["instance"]
+    partly = game.call("track", "emp1", 730, 0, 0)["instance"]
+    t.check("both placements are tracked", game.call("check_placement", whole)["tracked"] and game.call("check_placement", partly)["tracked"])
+    # Everything of the first is removed, one part of the second.
+    game.call("clear_area", 710, 0, 720, 12)
+    game.run("for _, e in pairs(game.surfaces.nauvis.find_entities_filtered{position={732.5, 2.5}, radius=0.3}) do e.destroy() end")
+    emptied = game.call("check_placement", whole)
+    kept = game.call("check_placement", partly)
+    t.check("a placement with nothing left of it is no longer tracked", emptied["emptied"] and not emptied["tracked"], emptied)
+    t.check("one with a part left still is (a local change)", not kept["emptied"] and kept["tracked"], kept)
+    # The game's undo builds a part of the first again: it is tracked again.
+    back = game.call("undo_part_back", "transport-belt", 714.5, 2.5)
+    t.check("the undo of a removed part brings the placement back", back["restored"] == whole, back)
+    game.call("clear_area", 700, 0, 760, 12)
+
+
 def run_snap_oracle(game):
     """What the game really does with a snapped blueprint, measured: the grid is anchored at the design's own origin (its zero), and in absolute
     snapping the origin lies `rx`, `ry` into a cell of the world's grid. The grid drawn in the editing area is made from this."""
@@ -1330,7 +1358,7 @@ def main() -> int:
         # (`LB_ONLY=run_snap,run_rules` runs only those parts: each makes its own designs, so what was just changed is tested alone and not the rest)
         only = [name for name in os.environ.get("LB_ONLY", "").split(",") if name]
         for part in (run, run_editor, run_links, run_mismatch, run_cut_paste, run_repeat_features, run_rules, run_switch, run_restructure, run_snap,
-                     run_snap_layout, run_snap_more, run_snap_oracle, run_relayout, run_wire_between, run_child_poles, run_stale_blueprint, run_power, run_design_panel, run_types):
+                     run_snap_layout, run_snap_more, run_emptied, run_snap_oracle, run_relayout, run_wire_between, run_child_poles, run_stale_blueprint, run_power, run_design_panel, run_types):
             if not only or part.__name__ in only:
                 part(game)
     finally:

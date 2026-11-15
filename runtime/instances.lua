@@ -99,6 +99,56 @@ function instances.remove(instance_id)
   registry()[instance_id] = nil
 end
 
+-- Everything built from a placement was removed: it is forgotten (placing the design there again is a new placement), and kept aside, the last few,
+-- for the game's undo that brings its parts back (see instances.restore_emptied).
+local EMPTIED_KEPT = 20
+
+local function copy_of(value)
+  if type(value) ~= "table" then
+    return value
+  end
+  local result = {}
+  for key, item in pairs(value) do
+    result[key] = copy_of(item)
+  end
+  return result
+end
+
+function instances.let_go_emptied(instance_id)
+  local instance = registry()[instance_id]
+  if not instance then
+    return
+  end
+  storage.lb.emptied = storage.lb.emptied or {}
+  table.insert(storage.lb.emptied, copy_of(instance))
+  if #storage.lb.emptied > EMPTIED_KEPT then
+    table.remove(storage.lb.emptied, 1)
+  end
+  registry()[instance_id] = nil
+end
+
+-- A part the game's undo built again (`target`: its name and position): the emptied placement it was part of is tracked again. Returns it, or nil.
+function instances.restore_emptied(surface_index, target)
+  local list = storage.lb.emptied
+  if not (list and target and target.name and target.position) then
+    return nil
+  end
+  for index = #list, 1, -1 do
+    local copy = list[index]
+    if copy.surface_index == surface_index and not registry()[copy.id] then
+      for _, element_state in pairs(copy.base or {}) do
+        if element_state.name == target.name and math.abs(element_state.position.x - target.position.x) < 0.01
+            and math.abs(element_state.position.y - target.position.y) < 0.01 then
+          table.remove(list, index)
+          registry()[copy.id] = copy
+          return copy
+        end
+      end
+    end
+  end
+  return nil
+end
+
 -- Forgets a placement without remembering it as detached: its buildings are gone (undone), so the same design can be
 -- placed in the same spot again and tracked as new.
 function instances.discard(instance_id)

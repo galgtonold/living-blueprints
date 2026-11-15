@@ -105,6 +105,22 @@ function api.sync_instance(instance_id)
   return json(summarise(plan))
 end
 
+-- Checks one placement as the sweep does (control.lua, check_placement): one with nothing left of it is let go of. And brings an emptied placement
+-- back as the game's undo of one of its parts does (for tests).
+function api.check_placement(instance_id)
+  local plan = sync.instance(instance_id, library.read_all())
+  if plan and plan.emptied then
+    instances.let_go_emptied(instance_id)
+    map.refresh()
+  end
+  return json({ emptied = plan and plan.emptied or false, tracked = instances.get(instance_id) ~= nil })
+end
+
+function api.undo_part_back(name, x, y)
+  local copy = instances.restore_emptied(game.surfaces.nauvis.index, { name = name, position = { x = x, y = y } })
+  return json({ restored = copy and copy.id or false })
+end
+
 function api.instance(instance_id)
   local instance = instances.get(instance_id)
   if not instance then
