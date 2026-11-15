@@ -5,6 +5,7 @@ local ICON, entity_caption, tool_button, decision_row, sorted_definitions, place
 local placed_inside, conflict_count = shared.placed_inside, shared.conflict_count
 local folders = require("runtime.folders")
 local sharing = require("runtime.sharing")
+local richname = require("runtime.richname")
 
 -- Tab: designs. Each design is a card with its name, its status, and what it contains.
 
@@ -56,10 +57,8 @@ local function short(name, limit)
   if type(name) ~= "string" then
     return name
   end
-  if #name <= limit then
-    return name
-  end
-  return name:sub(1, limit - 1) .. "…"
+  -- (an icon in the name, [item=...], is kept whole: cut in two it showed as its text)
+  return richname.shorten(name, limit)
 end
 
 -- A small status icon at the size of a line of text (Factorio's own icons are drawn large by default).

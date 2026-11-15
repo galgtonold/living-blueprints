@@ -854,7 +854,7 @@ local MARKER_COLORS = {
   { r = 0.30, g = 0.75, b = 1.00 }, { r = 1.00, g = 0.62, b = 0.20 }, { r = 0.45, g = 0.90, b = 0.35 }, { r = 0.95, g = 0.40, b = 0.85 },
   { r = 1.00, g = 0.90, b = 0.25 }, { r = 0.60, g = 0.55, b = 1.00 }, { r = 0.25, g = 0.90, b = 0.80 }, { r = 1.00, g = 0.40, b = 0.40 },
 }
-local MARKER_FILL = 0.16
+local MARKER_FILL = 0.38
 
 -- The parts bound to parameters are tinted, a colour for each set of parameters they follow, and parts of one set that touch form a group named
 -- once, above it: a column of belts bound to one parameter has one name, not one on each belt.

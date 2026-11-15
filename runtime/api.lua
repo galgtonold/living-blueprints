@@ -1113,6 +1113,28 @@ end
 -- Whether the machines in the editing area of a design are getting electricity.
 -- (for tests) the power figures of the open edit: each group with an interface (what it uses and makes) and how much each generator runs, with the
 -- flow figures' machines when there are some; and what the generators really give now.
+-- The open edit is named `name`: what the editing panel shows for it.
+function api.banner_name(name)
+  local player = game.players[1]
+  local meta = lab.meta(player)
+  meta.name = name
+  if storage.lb.renaming_meta then
+    storage.lb.renaming_meta[player.index] = nil
+  end
+  gui.build_banner(player)
+  local shown = {}
+  local function walk(element)
+    if element.type == "label" and type(element.caption) == "string" then
+      shown[#shown + 1] = element.caption
+    end
+    for _, child in pairs(element.children) do
+      walk(child)
+    end
+  end
+  walk(player.gui.screen["lb-banner"])
+  return json({ labels = shown })
+end
+
 -- The parameter markers of the open edit: { texts = names drawn, tinted = parts tinted }.
 function api.param_markers()
   return json(lab.marker_summary(game.players[1]))

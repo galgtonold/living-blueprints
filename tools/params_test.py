@@ -1422,6 +1422,10 @@ def run_rich_names(game):
     t.check("an icon counts as two letters", probe["width"] == 2 + 9 + 2, probe)
     t.check("a name is shortened without cutting an icon in two", probe["short"].startswith("[item=iron-plate] Smelter") and "[fluid" not in probe["short"]
             and len(probe["short"]) < len("[item=iron-plate] Smelter [fluid=water]"), probe)
+    labels = game.call("banner_name", "[item=stone-furnace] Smelter array of many cells")["labels"]
+    named = [label for label in labels if "Smelter" in label]
+    t.check("the name in the editing panel keeps its icon whole when shortened",
+            len(named) == 1 and named[0].startswith("[item=stone-furnace] Smelter") and named[0].endswith("…"), labels)
     game.call("gui_click", "lb-discard")
     game.call("gui_click", "lb-do-discard")
     # A tall design with a name longer than its box: the map shows it (smaller, or shortened), and the buttons.
