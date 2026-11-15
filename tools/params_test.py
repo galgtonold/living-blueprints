@@ -1662,6 +1662,29 @@ def run_variant_large(game):
     game.call("clear_area", 1500, 0, 1600, 80)
 
 
+def run_science_wiring(game):
+    """The red and green science design from the playtest, wired up: the belt a gear machine puts its gears on before it joins the red science
+    belt from the side gets no supply (copper on it kept every gear off), and every science machine then works all the time."""
+    game.call("ensure_character")
+    text = open(os.path.join(os.path.dirname(__file__), "fixtures", "science_red_green.txt")).read().strip()
+    did = game.call("import_text", text, {})["ids"][-1]
+    game.call("lab_open_player", did)
+    report = game.call("wire_run")
+    summary = lambda: game.call("lab_flow_summary")
+    science = lambda: [m for m in summary().get("machines", []) if m["recipe"] in ("automation-science-pack", "logistic-science-pack")]
+    full = wait_for(lambda: len(science()) == 19 and all(m["crafts"] >= m["max"] - 1e-3 for m in science()), 120)
+    supplies = summary().get("supplies", [])
+    copper = [s for s in supplies if "copper-plate" in s["left"] + s["right"]]
+    t.check("only the belt that brings copper gets copper, not the one the gears are put on", len(copper) == 1, (report, supplies))
+    t.check("wired up, every red and green science machine works all the time", bool(full), science())
+    # (for looking into it: SCI_LUA names a script whose `lua = """..."""` draws the editing area, see the session's notes)
+    if os.environ.get("SCI_LUA"):
+        lua = open(os.environ["SCI_LUA"]).read().split('lua = """')[1].split('"""')[0]
+        print("DUMP\n" + game.rcon.command("/sc __linked-blueprints__ " + lua.replace("\n", " ")).replace("#", "\n"))
+    game.call("gui_click", "lb-discard")
+    game.call("gui_click", "lb-do-discard")
+
+
 def run_furnace_guess(game):
     """A furnace that has not smelted yet smelts what its own inserter brings it: ore on its belt, not the plates on the belt beside it (there
     are more of those: a guess from all that passes near it took steel)."""
@@ -2129,7 +2152,7 @@ def main() -> int:
         # (`LB_ONLY=run_snap,run_rules` runs only those parts: each makes its own designs, so what was just changed is tested alone and not the rest)
         only = [name for name in os.environ.get("LB_ONLY", "").split(",") if name]
         for part in (run, run_editor, run_links, run_mismatch, run_cut_paste, run_repeat_features, run_rules, run_switch, run_restructure, run_snap,
-                     run_snap_layout, run_snap_more, run_emptied, run_emptied_ghosts, run_snap_grid0, run_belt_family, run_param_markers, run_give_temporary, run_supply_steady, run_wire_boiler, run_wire_drains, run_power_no_room, run_flipped, run_child_over_tests, run_interface_unchanged, run_map_zoom, run_rich_names, run_name_tip, run_design_summary, run_variant_figures, run_variant_large, run_furnace_guess, run_snap_oracle, run_relayout, run_wire_between, run_child_poles, run_stale_blueprint, run_power, run_design_panel, run_types):
+                     run_snap_layout, run_snap_more, run_emptied, run_emptied_ghosts, run_snap_grid0, run_belt_family, run_param_markers, run_give_temporary, run_supply_steady, run_wire_boiler, run_wire_drains, run_power_no_room, run_flipped, run_child_over_tests, run_interface_unchanged, run_map_zoom, run_rich_names, run_name_tip, run_design_summary, run_variant_figures, run_variant_large, run_science_wiring, run_furnace_guess, run_snap_oracle, run_relayout, run_wire_between, run_child_poles, run_stale_blueprint, run_power, run_design_panel, run_types):
             if not only or part.__name__ in only:
                 part(game)
     finally:

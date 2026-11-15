@@ -246,14 +246,53 @@ local function tiles_of(belt)
   return { { x = belt.position.x - side.x, y = belt.position.y - side.y }, { x = belt.position.x + side.x, y = belt.position.y + side.y } }
 end
 
+-- The lanes a supply at a start must leave free, going along the belt from the start until it joins another belt from the side (or ends, or
+-- reaches a splitter): a lane that a machine's inserter puts its items on along the way carries those (gears put on the belt that is to bring
+-- the copper too got the copper on both lanes, and no gear ever got on). Returns { [lane] = true } and whether the stretch then joins another
+-- belt from the side: both its lanes go onto one lane there, so with anything put on it, the whole stretch is that item's.
+local function stretch_lanes(start, dropped_lanes)
+  local blocked, sideloads = {}, false
+  local belt, steps, seen = start, 0, {}
+  while belt and belt.valid and steps < 2000 and not seen[belt.unit_number] do
+    seen[belt.unit_number] = true
+    steps = steps + 1
+    for lane in pairs(dropped_lanes[belt.unit_number] or {}) do
+      blocked[lane] = true
+    end
+    if belt.type == "splitter" then
+      break
+    end
+    local nextone
+    if belt.type == "underground-belt" and belt.belt_to_ground_type == "input" then
+      nextone = belt.underground_belt_neighbour
+    else
+      nextone = belt.belt_neighbours.outputs[1]
+    end
+    if not (nextone and nextone.valid) then
+      break
+    end
+    -- (a belt that turns carries its lanes on; one met from its side, going straight on, takes the stretch's items onto one of its lanes)
+    if nextone.type == "transport-belt" and nextone.direction ~= belt.direction and nextone.belt_shape == "straight" then
+      sideloads = true
+      break
+    end
+    if nextone.type ~= "transport-belt" and nextone.type ~= "underground-belt" and nextone.direction ~= belt.direction then
+      sideloads = true
+      break
+    end
+    belt = nextone
+  end
+  return blocked, sideloads
+end
+
 -- The supply of a belt line: the belt tile behind its start, set to put the item chosen for each lane on that lane
 -- (a lane with no item would take away what comes in). It adds nothing else to the design; it is a test part. `entries`
 -- says for each item its lane (1 left, 2 right, or both). Returns 1 when it was placed, else 0.
-local function place_supply(surface, force, line, entries, report)
-  local left, right = {}, {}
+local function place_supply(surface, force, line, entries, report, dropped_lanes)
+  local line_left, line_right = {}, {}
   for _, entry in ipairs(entries) do
     for _, lane in ipairs(entry.lanes) do
-      table.insert(lane == 1 and left or right, entry.item)
+      table.insert(lane == 1 and line_left or line_right, entry.item)
     end
   end
   -- A supply already standing behind a start of the line (from an earlier wire-up, maybe for machines that are gone) is set to what the line
@@ -269,7 +308,23 @@ local function place_supply(surface, force, line, entries, report)
   local placed = 0
   for _, start in ipairs(line.starts) do
     local feeder = line.feeders and line.feeders[start.unit_number]
-    if feeder and feeder.valid then
+    -- (what an inserter puts on the start's stretch has its lane: see stretch_lanes)
+    local blocked, sideloads = stretch_lanes(start, dropped_lanes or {})
+    local left, right = line_left, line_right
+    if blocked[1] then
+      left = {}
+    end
+    if blocked[2] then
+      right = {}
+    end
+    if sideloads and next(blocked) or (#left == 0 and #right == 0) then
+      -- Nothing to bring here: a supply from an earlier wiring up goes.
+      if feeder and feeder.valid then
+        supply.forget(feeder)
+        feeder.destroy()
+        report.removed = (report.removed or 0) + 1
+      end
+    elseif feeder and feeder.valid then
       local current = supply.read(feeder)
       if names(current.left) ~= names(left) or names(current.right) ~= names(right) then
         supply.configure(feeder, left, right)
@@ -817,6 +872,8 @@ local function scan(player, ctx)
   -- most of it: a machine fed from two belts does not get everything from both.
   local feeds, feed_order = {}, {}
   local picked_belts, dropped_belts = {}, {}
+  -- belt unit number -> { [lane] = true }: the lanes (of that belt) that a machine's inserter puts its items on
+  local dropped_lanes = {}
   for _, inserter in ipairs(inserters) do
     if inserter.pickup_target and inserter.pickup_target.valid and inserter.pickup_target.unit_number then
       picked_belts[inserter.pickup_target.unit_number] = true
@@ -865,6 +922,12 @@ local function scan(player, ctx)
       if lane and item then
         drops.fixed = drops.fixed or {}
         drops.fixed[lane] = drops.fixed[lane] or item
+      end
+      -- (and the lane of that very belt, which a supply at the start of its stretch keeps free: see place_supply)
+      if lane then
+        local unit = inserter.drop_target.unit_number
+        dropped_lanes[unit] = dropped_lanes[unit] or {}
+        dropped_lanes[unit][lane] = true
       end
     end
   end
@@ -1128,10 +1191,10 @@ local function scan(player, ctx)
       end
       names = sorted_unique(names)
       if #names > 1 then
-        report.inputs = report.inputs + place_supply(surface, force, line, plan_lanes(line, report), report)
+        report.inputs = report.inputs + place_supply(surface, force, line, plan_lanes(line, report), report, dropped_lanes)
       else
         -- One item: it goes on both lanes.
-        report.inputs = report.inputs + place_supply(surface, force, line, { { item = names[1], lanes = { 1, 2 } } }, report)
+        report.inputs = report.inputs + place_supply(surface, force, line, { { item = names[1], lanes = { 1, 2 } } }, report, dropped_lanes)
       end
     end
     -- (an intermediate belt ends where it ends: a drain there would take what the next machine is to use)
