@@ -6,6 +6,7 @@ local hits = require("runtime.hits")
 local expand = require("core.expand")
 local library = require("runtime.library")
 local instances = require("runtime.instances")
+local world = require("runtime.world")
 
 local map = {}
 
@@ -229,6 +230,23 @@ function map.box_for(definitions, instance)
     local box = element_box(element_state)
     left, top = math.min(left, box.left), math.min(top, box.top)
     right, bottom = math.max(right, box.right), math.max(bottom, box.bottom)
+  end
+  if left == math.huge then
+    return nil
+  end
+  return left, top, right, bottom
+end
+
+-- The box a design covers as the game counts it for a blueprint: the collision boxes of its parts rounded out to whole tiles (the same measure as the orange
+-- box of the editing area), as left, top, right, bottom; nil when it has no parts.
+function map.tile_box_for(definitions, instance)
+  local placed = expand.instance_elements(definitions, instance.definition, instances.transform(instance))
+  local left, top, right, bottom = math.huge, math.huge, -math.huge, -math.huge
+  for _, element_state in pairs(placed) do
+    local half_x, half_y = world.half_extents(element_state)
+    local x, y = element_state.position.x, element_state.position.y
+    left, top = math.min(left, math.floor(x - half_x + 1e-6)), math.min(top, math.floor(y - half_y + 1e-6))
+    right, bottom = math.max(right, math.ceil(x + half_x - 1e-6)), math.max(bottom, math.ceil(y + half_y - 1e-6))
   end
   if left == math.huge then
     return nil

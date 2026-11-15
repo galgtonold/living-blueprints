@@ -983,6 +983,23 @@ function api.main_window_diff()
   return json({ counts = { #one, #two }, differences = out })
 end
 
+-- The wires a design stores (between its own parts and parts of designs inside it) and where its poles stand (for looking at what is connected).
+function api.definition_wires(definition_id)
+  local definition = library.read(definition_id)
+  local poles = {}
+  for id, state in pairs(definition and definition.elements or {}) do
+    if state.name:find("pole") or state.name:find("substation") then
+      poles[#poles + 1] = { id = id, name = state.name, x = state.position.x, y = state.position.y }
+    end
+  end
+  local links = {}
+  for id, link in pairs(definition and definition.children or {}) do
+    links[#links + 1] = { id = id, definition = link.definition, x = link.position.x, y = link.position.y, loop = link.loop and link.loop.index }
+  end
+  table.sort(links, function(a, b) return a.id < b.id end)
+  return json({ wires = definition and definition.wires or {}, poles = poles, links = links })
+end
+
 -- The conflicts of a placement with the states each side has (design, world, base) and where they are (for looking at what a conflict is).
 function api.conflict_states(instance_id)
   local instance = instances.get(instance_id)

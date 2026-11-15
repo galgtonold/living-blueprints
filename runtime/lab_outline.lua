@@ -89,6 +89,10 @@ local function draw_outline(lab_surface, player, box)
   return edge, key
 end
 
+-- The box of a design inside is the box of its parts as the game counts it (whole tiles, as the orange box is), drawn a little way inside that, so that a
+-- design inside that fills the whole design does not lie on the orange line, and the copies of a repeated design stay apart. (Negative: inside.)
+local OUT = -0.2
+
 -- The boxes of the child designs inside the design being edited, saved ones and those waiting for Save,
 -- with the name of each, as {name, left, top, right, bottom}.
 local function child_boxes(session)
@@ -100,7 +104,7 @@ local function child_boxes(session)
       return
     end
     local anchor = { x = session.origin.x + link.position.x, y = session.origin.y + link.position.y }
-    local left, top, right, bottom = map.box_for(definitions, { definition = link.definition, anchor = anchor,
+    local left, top, right, bottom = map.tile_box_for(definitions, { definition = link.definition, anchor = anchor,
       rotation = link.rotation or 0 })
     if left then
       -- A design a parameter picks says so: which parameter, after its name.
@@ -115,7 +119,7 @@ local function child_boxes(session)
           driver_name = param.name
         end
       end
-      local box = { name = driver_name and (child.name .. "  ← " .. driver_name) or child.name, definition = link.definition, left = left - 0.3, top = top - 0.3, right = right + 0.3, bottom = bottom + 0.3,
+      local box = { name = driver_name and (child.name .. "  ← " .. driver_name) or child.name, definition = link.definition, left = left - OUT, top = top - OUT, right = right + OUT, bottom = bottom + OUT,
         link = saved_id, pending = pending_id, members = { { link = saved_id, pending = pending_id } }, driven = driver_name ~= nil }
       local loop = link.loop
       -- (the rows of a grid of copies are one object too)
@@ -183,7 +187,7 @@ local function draw_children(lab_surface, player, boxes)
       local function between(from, to, low, high)
         local seen, lines = {}, {}
         for _, part in ipairs(box.parts) do
-          for _, value in ipairs({ part[from] + 0.3, part[to] - 0.3 }) do
+          for _, value in ipairs({ part[from] + OUT, part[to] - OUT }) do
             local key = math.floor(value * 10 + 0.5)
             if value > low + 0.05 and value < high - 0.05 and not seen[key] then
               seen[key] = true
@@ -201,11 +205,11 @@ local function draw_children(lab_surface, player, boxes)
         spec.from, spec.to = from, to
         objects[#objects + 1] = rendering.draw_line(spec)
       end
-      for _, x in ipairs(between("left", "right", box.left + 0.3, box.right - 0.3)) do
-        line({ x = x, y = box.top + 0.3 }, { x = x, y = box.bottom - 0.3 })
+      for _, x in ipairs(between("left", "right", box.left + OUT, box.right - OUT)) do
+        line({ x = x, y = box.top + OUT }, { x = x, y = box.bottom - OUT })
       end
-      for _, y in ipairs(between("top", "bottom", box.top + 0.3, box.bottom - 0.3)) do
-        line({ x = box.left + 0.3, y = y }, { x = box.right - 0.3, y = y })
+      for _, y in ipairs(between("top", "bottom", box.top + OUT, box.bottom - OUT)) do
+        line({ x = box.left + OUT, y = y }, { x = box.right - OUT, y = y })
       end
     end
     local title = box.label or box.name
@@ -248,7 +252,7 @@ local function draw_children(lab_surface, player, boxes)
       x_scale = 32 / 17 * size, y_scale = 32 / 17 * size, surface = lab_surface, forces = { shared.EDITOR_FORCE },
     })
     objects[#objects + 1] = rendering.draw_sprite({
-      sprite = "utility/rename_icon", target = { x = edit_x + size / 2, y = box.top - 1 },
+      sprite = "lb-pencil-white", target = { x = edit_x + size / 2, y = box.top - 1 },
       x_scale = 0.5, y_scale = 0.5, surface = lab_surface, forces = { shared.EDITOR_FORCE },
     })
     list[#list + 1] = { surface_index = lab_surface.index, left = edit_x, top = box.top - 1 - size / 2, right = edit_x + size,
@@ -432,6 +436,98 @@ local function clear_snap(session)
 end
 shared.clear_snap = clear_snap
 
+-- Poles of the designs inside are joined to the poles near them, as the game joins a pole that is built: a design inside has its poles where it has them,
+-- and the copies of a repeated one, or the poles of the design itself, are reached from them. (Without this the connections made before a pole of a
+-- design inside was moved would be gone, and none made again.) Only poles of designs inside are looked at: the design's own are as its maker left them.
+-- A pole is joined to the nearest pole it can reach that it is not joined to already, one wire for each pair of networks.
+local POLE_TYPES = { "electric-pole" }
+
+local function connect_child_poles(session, lab_surface)
+  local area = shared.area_at(session.origin)
+  local box = { area.left_top, area.right_bottom }
+  local poles = {}
+  for _, pole in pairs(lab_surface.find_entities_filtered({ area = box, type = POLE_TYPES })) do
+    poles[#poles + 1] = pole
+  end
+  for _, ghost in pairs(lab_surface.find_entities_filtered({ area = box, type = "entity-ghost", ghost_type = "electric-pole" })) do
+    poles[#poles + 1] = ghost
+  end
+  if #poles == 0 then
+    return
+  end
+  local function connector_of(pole)
+    local ok, connector = pcall(function()
+      return pole.get_wire_connector(defines.wire_connector_id.pole_copper, true)
+    end)
+    return ok and connector or nil
+  end
+  local function reach_of(pole)
+    local ok, reach = pcall(function()
+      local prototype = pole.type == "entity-ghost" and pole.ghost_prototype or pole.prototype
+      return prototype.get_max_wire_distance(pole.quality)
+    end)
+    return ok and reach or 7.5
+  end
+  -- The networks the poles are in now (by the wires between them), to join no two that are one already.
+  local component, next_component = {}, 0
+  local function key_of(pole)
+    return pole.unit_number or (pole.position.x .. ":" .. pole.position.y)
+  end
+  local function flood(pole)
+    local stack = { pole }
+    next_component = next_component + 1
+    while #stack > 0 do
+      local current = table.remove(stack)
+      local key = key_of(current)
+      if not component[key] then
+        component[key] = next_component
+        local connector = connector_of(current)
+        for _, connection in ipairs(connector and connector.connections or {}) do
+          local owner = connection.target and connection.target.owner
+          if owner and owner.valid then
+            stack[#stack + 1] = owner
+          end
+        end
+      end
+    end
+  end
+  for _, pole in ipairs(poles) do
+    flood(pole)
+  end
+  local open = session
+  for _, pole in ipairs(poles) do
+    if lab.is_child_part(open, pole) then
+      local own = connector_of(pole)
+      local reach = reach_of(pole)
+      local best, best_distance
+      for _, other in ipairs(poles) do
+        if other ~= pole and component[key_of(other)] ~= component[key_of(pole)] then
+          local dx, dy = other.position.x - pole.position.x, other.position.y - pole.position.y
+          local distance = math.sqrt(dx * dx + dy * dy)
+          if distance <= math.min(reach, reach_of(other)) and (not best_distance or distance < best_distance) then
+            best, best_distance = other, distance
+          end
+        end
+      end
+      local target = best and connector_of(best)
+      if own and target then
+        local ok = pcall(function()
+          own.connect_to(target, false, defines.wire_origin.script)
+        end)
+        if ok then
+          -- (the two networks are one now)
+          local from, to = component[key_of(best)], component[key_of(pole)]
+          for key, id in pairs(component) do
+            if id == from then
+              component[key] = to
+            end
+          end
+        end
+      end
+    end
+  end
+end
+
 local function clear_children(session, player_index)
   if player_index and storage.lb.lab_buttons then
     storage.lb.lab_buttons[player_index] = nil
@@ -575,6 +671,7 @@ function lab.update_outlines()
       if child_key and child_key ~= session.child_key then
         clear_children(session, index)
         session.child_draw, session.child_key = draw_children(lab_surface, player, boxes), child_key
+        pcall(connect_child_poles, session, lab_surface)
         -- (the buttons on the boxes are the edit's: every player in it clicks the same ones)
         storage.lb.lab_buttons = storage.lb.lab_buttons or {}
         local buttons = storage.lb.lab_buttons[index]

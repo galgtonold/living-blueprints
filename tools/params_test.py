@@ -939,6 +939,28 @@ def run_stale_blueprint(game):
     t.check("a placed blueprint that is out of date makes one placement, not one for each part where the design no longer has it", len(made) == 1, made)
 
 
+def run_child_poles(game):
+    """The poles of two copies of a design inside are joined in the editing area, as the game joins poles that are built near each other."""
+    game.call("ensure_character")
+    game.call("create_definition", "cpparent")
+    game.call("lab_open_player", "cpparent")
+    game.call("lab_place_child", "cpparent", "wchild", 20, 20)
+    wait_for(lambda: game.call("lab_pending_now")["pending"] >= 1)
+    game.call("lab_place_child", "cpparent", "wchild", 24, 20)
+    wait_for(lambda: game.call("lab_pending_now")["pending"] >= 2)
+    game.call("lab_snap_state", True)
+    game.wait_ticks(20)
+    game.call("lab_snap_state", True)
+    origin = game.call("lab_origin", "cpparent")
+    wires = game.run("local s = game.surfaces['linked-blueprints-lab'] local n = 0 "
+                     "for _, e in pairs(s.find_entities_filtered{area={{%s, %s}, {%s, %s}}, type={'electric-pole', 'entity-ghost'}}) do "
+                     "local ok, c = pcall(function() return e.get_wire_connector(defines.wire_connector_id.pole_copper, true).connection_count end) if ok then n = n + c end end rcon.print(n)"
+                     % (origin["x"], origin["y"], origin["x"] + 80, origin["y"] + 80)).strip()
+    t.check("the poles of two copies of a design inside are joined by a wire", wires.isdigit() and int(wires) >= 2, wires)
+    game.call("gui_click", "lb-discard")
+    game.call("gui_click", "lb-do-discard")
+
+
 def run_power(game):
     """The poles of a design in the editing area have power when the design makes none."""
     game.call("ensure_character")
@@ -1172,6 +1194,7 @@ def main() -> int:
         run_snap_oracle(game)
         run_relayout(game)
         run_wire_between(game)
+        run_child_poles(game)
         run_stale_blueprint(game)
         run_power(game)
         run_design_panel(game)
