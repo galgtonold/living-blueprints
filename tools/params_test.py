@@ -1152,6 +1152,46 @@ def run_wire_boiler(game):
     done()
 
 
+def run_wire_drains(game):
+    """Connect inputs and outputs drains a belt where what machines made ends up, not one that an inserter tops up from another belt (an ore
+    belt so got a drain at its end, on one side of a smelter array only); and a belt of made items split in two gets a drain at each end."""
+    game.call("ensure_character")
+    lab = "game.surfaces['linked-blueprints-lab']"
+
+    def fresh(name):
+        game.call("create_definition", name)
+        game.call("lab_open_player", name)
+        origin = game.call("lab_origin", name)
+        return origin["x"], origin["y"]
+
+    def done():
+        game.call("gui_click", "lb-discard")
+        game.call("gui_click", "lb-do-discard")
+
+    def build(parts):
+        game.run("local s = %s local f = game.players[1].force for _, p in ipairs({%s}) do "
+                 "s.create_entity{name=p[1], position={p[2], p[3]}, direction=p[4], force=f, recipe=p[5]} end"
+                 % (lab, ",".join("{'%s', %s, %s, %d%s}" % (n, x, y, d, (", '%s'" % r) if r else "") for n, x, y, d, r in parts)))
+
+    # An ore belt going down past a furnace, topped up by an inserter from a short belt beside it
+    ox, oy = fresh("wdrain1")
+    parts = [("transport-belt", ox + 3.5, oy + y + 0.5, 8, None) for y in range(3, 12)]
+    parts += [("transport-belt", ox + x + 0.5, oy + 5.5, 12, None) for x in range(5, 9)]
+    parts += [("inserter", ox + 4.5, oy + 5.5, 4, None), ("stone-furnace", ox + 1, oy + 8, 0, None), ("inserter", ox + 2.5, oy + 7.5, 4, None)]
+    build(parts)
+    report = game.call("wire_run")
+    t.check("a belt an inserter tops up from another belt gets no drain at its end", report["outputs"] == 0, report)
+    done()
+    # Gears put on a belt that a splitter parts in two, each half ending on its own
+    ox, oy = fresh("wdrain2")
+    build([("assembling-machine-1", ox + 20.5, oy + 5.5, 0, "iron-gear-wheel"), ("inserter", ox + 20.5, oy + 7.5, 0, None),
+           ("transport-belt", ox + 20.5, oy + 8.5, 8, None), ("transport-belt", ox + 20.5, oy + 9.5, 8, None), ("splitter", ox + 21, oy + 10.5, 8, None),
+           ("transport-belt", ox + 20.5, oy + 11.5, 8, None), ("transport-belt", ox + 21.5, oy + 11.5, 8, None)])
+    report = game.call("wire_run")
+    t.check("a belt of made items parted by a splitter gets a drain at both its ends", report["outputs"] == 2, report)
+    done()
+
+
 def run_power_no_room(game):
     """A group of poles with no free spot for its interface is said when wiring up: its buildings would get no power."""
     game.call("ensure_character")
@@ -1936,7 +1976,7 @@ def main() -> int:
         # (`LB_ONLY=run_snap,run_rules` runs only those parts: each makes its own designs, so what was just changed is tested alone and not the rest)
         only = [name for name in os.environ.get("LB_ONLY", "").split(",") if name]
         for part in (run, run_editor, run_links, run_mismatch, run_cut_paste, run_repeat_features, run_rules, run_switch, run_restructure, run_snap,
-                     run_snap_layout, run_snap_more, run_emptied, run_emptied_ghosts, run_snap_grid0, run_belt_family, run_give_temporary, run_supply_steady, run_wire_boiler, run_power_no_room, run_flipped, run_child_over_tests, run_interface_unchanged, run_map_zoom, run_rich_names, run_name_tip, run_design_summary, run_furnace_guess, run_snap_oracle, run_relayout, run_wire_between, run_child_poles, run_stale_blueprint, run_power, run_design_panel, run_types):
+                     run_snap_layout, run_snap_more, run_emptied, run_emptied_ghosts, run_snap_grid0, run_belt_family, run_give_temporary, run_supply_steady, run_wire_boiler, run_wire_drains, run_power_no_room, run_flipped, run_child_over_tests, run_interface_unchanged, run_map_zoom, run_rich_names, run_name_tip, run_design_summary, run_furnace_guess, run_snap_oracle, run_relayout, run_wire_between, run_child_poles, run_stale_blueprint, run_power, run_design_panel, run_types):
             if not only or part.__name__ in only:
                 part(game)
     finally:

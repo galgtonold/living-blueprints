@@ -851,8 +851,15 @@ local function scan(player, ctx)
       end
     end
     local drops = line_of(inserter.drop_target)
+    -- (an inserter that moves items from one belt to another makes nothing: the belt it puts them on is no output for that, unless what it moves
+    -- is what machines made; an ore belt topped up from another belt so got a drain at one of its ends)
+    if drops and picks and not (picks.products and next(picks.products)) then
+      drops = nil
+    end
     if drops then
       drops.producers = true
+      drops.drop_belts = drops.drop_belts or {}
+      drops.drop_belts[#drops.drop_belts + 1] = inserter.drop_target
       -- What an inserter puts on a lane of the belt is fixed there: no supply is to put another item on that lane (see plan_lanes).
       local lane, item = drop_lane(inserter), item_dropped(inserter, recipe_of)
       if lane and item then
@@ -1025,7 +1032,49 @@ local function scan(player, ctx)
     local drops = line_of(target)
     if drops then
       drops.producers = true
+      drops.drop_belts = drops.drop_belts or {}
+      drops.drop_belts[#drops.drop_belts + 1] = target
     end
+  end
+  -- The ends of a line that what machines put on it reaches, going along the belts from where they put it (a line split in two by a splitter whose
+  -- belts end apart has an end on each side: both are drained).
+  local function reached_ends(line)
+    local is_end = {}
+    for _, belt in ipairs(line.ends) do
+      is_end[belt.unit_number] = true
+    end
+    local seen, found, queue = {}, {}, {}
+    for _, belt in ipairs(line.drop_belts or {}) do
+      if belt.valid and line.set[belt.unit_number] then
+        queue[#queue + 1] = belt
+      end
+    end
+    local index = 1
+    while queue[index] do
+      local belt = queue[index]
+      index = index + 1
+      if not seen[belt.unit_number] then
+        seen[belt.unit_number] = true
+        if is_end[belt.unit_number] then
+          found[#found + 1] = belt
+        end
+        for _, other in ipairs(belt.belt_neighbours.outputs) do
+          if line.set[other.unit_number] then
+            queue[#queue + 1] = other
+          end
+        end
+        if belt.type == "underground-belt" and belt.belt_to_ground_type == "input" then
+          local exit = belt.underground_belt_neighbour
+          if exit and line.set[exit.unit_number] then
+            queue[#queue + 1] = exit
+          end
+        end
+      end
+    end
+    table.sort(found, function(a, b)
+      return a.unit_number < b.unit_number
+    end)
+    return found
   end
 
   local ordered = {}
@@ -1086,8 +1135,18 @@ local function scan(player, ctx)
       end
     end
     -- (an intermediate belt ends where it ends: a drain there would take what the next machine is to use)
-    if line.producers and not line.intermediate and #line.ends > 0 then
-      local placed, reason = place_drain(surface, force, line.ends[1], report)
+    local reached = line.producers and not line.intermediate and reached_ends(line) or {}
+    if #reached > 1 then
+      for _, belt in ipairs(reached) do
+        local placed, reason = place_drain(surface, force, belt, report)
+        if placed then
+          report.outputs = report.outputs + 1
+        elseif reason then
+          report.skipped[#report.skipped + 1] = "an output was not placed: " .. reason
+        end
+      end
+    elseif line.producers and not line.intermediate and #line.ends > 0 then
+      local placed, reason = place_drain(surface, force, reached[1] or line.ends[1], report)
       if placed then
         report.outputs = report.outputs + 1
       elseif reason then
