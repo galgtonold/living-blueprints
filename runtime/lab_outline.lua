@@ -1,6 +1,7 @@
 local shared = require("runtime.lab_shared")
 local perf = require("runtime.perf")
 local hits = require("runtime.hits")
+local richname = require("runtime.richname")
 local library, map, lab, MARGIN, state_root = shared.library, shared.map, shared.lab, shared.MARGIN, shared.state_root
 local TEST_SET, surface = shared.TEST_SET, shared.surface
 local size_at = shared.size_at
@@ -214,8 +215,8 @@ local function draw_children(lab_surface, player, boxes)
       end
     end
     local title = box.label or box.name
-    local shown = #title > 28 and (title:sub(1, 27) .. "…") or title
-    local width = math.max(3, #shown * 0.19 + 1)
+    local shown = richname.shorten(title, 28)
+    local width = math.max(3, richname.width(shown) * 0.19 + 1)
     objects[#objects + 1] = rendering.draw_rectangle({
       -- (blue when a design parameter decides which design stands here)
       color = box.driven and { r = 0.1, g = 0.3, b = 0.7, a = 0.9 } or { r = 0.05, g = 0.05, b = 0.05, a = 0.7 }, filled = true,
@@ -224,7 +225,7 @@ local function draw_children(lab_surface, player, boxes)
     })
     objects[#objects + 1] = rendering.draw_text({
       -- In world units, as on the map: the text grows and shrinks with the zoom like the buildings do.
-      text = shown, color = { r = 1, g = 1, b = 1 }, scale = 1.15,
+      text = shown, color = { r = 1, g = 1, b = 1 }, scale = 1.15, use_rich_text = true,
       target = { x = box.left + 0.35, y = box.top - 1 }, alignment = "left", vertical_alignment = "middle",
       surface = lab_surface, forces = { shared.EDITOR_FORCE },
     })

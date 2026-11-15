@@ -7,6 +7,7 @@ local expand = require("core.expand")
 local library = require("runtime.library")
 local instances = require("runtime.instances")
 local world = require("runtime.world")
+local richname = require("runtime.richname")
 
 local map = {}
 
@@ -96,6 +97,8 @@ local CHART_CHAR_PX = 9      -- (about the width of a letter of the name at that
 local CHART_LINE_PX = 22
 local CHART_PAD_PX = 5
 local CHART_BUTTON_PX = 22
+-- (a name is drawn no smaller than this share of its size; shorter, beyond that)
+local MIN_TEXT_SCALE = 0.55
 
 -- Tiles per pixel of the map's drawings.
 local function chart_tiles_per_pixel()
@@ -127,12 +130,12 @@ local function draw_placements(player, definitions)
           surface = surface,
         })
         -- The buttons of a placement: open the design, its values (a design with parameters), stop tracking it.
-        local shown_name = #definition.name > 28 and (definition.name:sub(1, 27) .. "…") or definition.name
+        local shown_name = richname.shorten(definition.name, 28)
         local label_text = conflicts and (#instance.conflicts == 1
             and { "lb-map.map-conflicts-one", shown_name }
             or { "lb-map.map-conflicts-many", shown_name, #instance.conflicts })
           or { "lb-map.map-name", shown_name }
-        local label_length = #shown_name + (conflicts and 12 or 0)
+        local label_length = richname.width(shown_name) + (conflicts and 12 or 0)
         local buttons = {
           { sprite = "lb-pencil-white", action = "lb-open-def", tags = { definition = instance.definition } },
         }
@@ -170,7 +173,7 @@ local function draw_placements(player, definitions)
           plate(left, label_y - 0.5, left + width, label_y + 0.5, true, false)
           draw_for(player, rendering.draw_text, {
             text = label_text, surface = surface, target = { x = left + 0.35, y = label_y },
-            color = conflicts and LABEL_AMBER or LABEL_TEXT, scale = 1.15, alignment = "left", vertical_alignment = "middle",
+            color = conflicts and LABEL_AMBER or LABEL_TEXT, scale = 1.15, alignment = "left", vertical_alignment = "middle", use_rich_text = true,
           }, nil, true, false)
           local x = left + width + 0.3
           for _, button in ipairs(buttons) do
@@ -191,7 +194,21 @@ local function draw_placements(player, definitions)
           local box_width, box_height = right - left, bottom - top
           local turned = box_height > box_width * 1.5
           local along, across = turned and box_height or box_width, turned and box_width or box_height
-          local with_name = pad + text_length + pad + buttons_length <= along
+          -- A name longer than the room left beside the buttons is drawn smaller, down to a little over half its size, and beyond that shortened.
+          local room = along - pad - pad - buttons_length
+          local text_scale, chart_text = 1, label_text
+          if text_length > room and room > 0 then
+            text_scale = math.max(MIN_TEXT_SCALE, room / text_length)
+            if text_length * text_scale > room then
+              local letters = math.floor(room / (CHART_CHAR_PX * px * text_scale))
+              local short = richname.shorten(shown_name, letters - (conflicts and 12 or 0))
+              chart_text = letters - (conflicts and 12 or 0) >= 4 and (conflicts and (#instance.conflicts == 1
+                  and { "lb-map.map-conflicts-one", short } or { "lb-map.map-conflicts-many", short, #instance.conflicts })
+                or { "lb-map.map-name", short }) or nil
+            end
+            text_length = math.min(text_length * text_scale, room)
+          end
+          local with_name = chart_text ~= nil and room > 0
           local shown = across >= thickness and (with_name or pad + buttons_length <= along)
           if shown then
             local length = pad + (with_name and text_length + pad or 0) + buttons_length
@@ -211,8 +228,8 @@ local function draw_placements(player, definitions)
             if with_name then
               local x, y = at(offset, thickness / 2)
               draw_for(player, rendering.draw_text, {
-                text = label_text, surface = surface, target = { x = x, y = y }, color = conflicts and LABEL_AMBER or LABEL_TEXT,
-                scale = CHART_TEXT_SCALE / CHART_ZOOM, alignment = "left", vertical_alignment = "middle",
+                text = chart_text, surface = surface, target = { x = x, y = y }, color = conflicts and LABEL_AMBER or LABEL_TEXT,
+                scale = CHART_TEXT_SCALE / CHART_ZOOM * text_scale, alignment = "left", vertical_alignment = "middle", use_rich_text = true,
                 -- (turned a quarter clockwise, read from the top down)
                 orientation = turned and 0.25 or 0,
               }, nil, false, true)

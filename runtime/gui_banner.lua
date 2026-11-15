@@ -156,7 +156,8 @@ function gui.build_banner(player)
   name_row.style.vertical_align = "center"
   name_row.style.horizontally_stretchable = true
   if renaming then
-    local name_field = name_row.add({ type = "textfield", name = "lb-meta-name", text = meta.name or "" })
+    -- (with the game's icon button, as in its own blueprint window: icons go into the name as rich text)
+    local name_field = name_row.add({ type = "textfield", name = "lb-meta-name", text = meta.name or "", icon_selector = true })
     name_field.style.horizontally_stretchable = true
     name_field.focus()
     name_field.select_all()

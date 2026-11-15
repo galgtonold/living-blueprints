@@ -378,7 +378,7 @@ function gui.build_folder_picker(player, target, path)
   create.style.vertical_align = "center"
   create.style.top_margin = 8
   create.style.horizontally_stretchable = true
-  local name = create.add({ type = "textfield", name = "lb-fp-name", tooltip = { "lb.folder-new-hint" } })
+  local name = create.add({ type = "textfield", name = "lb-fp-name", tooltip = { "lb.folder-new-hint" }, icon_selector = true })
   name.style.horizontally_stretchable = true
   name.style.maximal_width = 0
   name.style.height = 28
@@ -404,7 +404,8 @@ function gui.build_folder_edit(player, target)
   inner.style.minimal_width = 440
   local name = editing and target.path or ""
   inner.add({ type = "label", caption = { "lb.folder-name" }, style = "caption_label" })
-  local field = inner.add({ type = "textfield", name = "lb-fe-name", text = name, tooltip = editing and { "lb.folder-rename-hint" } or nil })
+  local field = inner.add({ type = "textfield", name = "lb-fe-name", text = name, tooltip = editing and { "lb.folder-rename-hint" } or nil,
+    icon_selector = true })
   field.style.horizontally_stretchable = true
   field.style.maximal_width = 0
   field.style.bottom_margin = 8

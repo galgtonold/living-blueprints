@@ -1326,6 +1326,38 @@ def run_map_zoom(game):
     game.run("local p = game.players[1] p.zoom = 1 p.set_controller{type=defines.controllers.character, character=p.character}")
 
 
+def run_rich_names(game):
+    """Names with icons: the name field has the game's icon button, an icon counts as two letters, a long name is shortened without cutting a tag,
+    and on the map a name too long for its box is drawn smaller or shortened, not left out."""
+    game.call("ensure_character")
+    game.call("create_definition", "rich1")
+    game.call("lab_open_player", "rich1")
+    game.call("gui_click", "lb-meta-name-edit")
+    probe = game.call("richname_probe", "[item=iron-plate] Smelter [fluid=water]", 12)
+    t.check("the design's name field has the icon button", probe["field_icons"] is True, probe)
+    t.check("an icon counts as two letters", probe["width"] == 2 + 9 + 2, probe)
+    t.check("a name is shortened without cutting an icon in two", probe["short"].startswith("[item=iron-plate] Smelter") and "[fluid" not in probe["short"]
+            and len(probe["short"]) < len("[item=iron-plate] Smelter [fluid=water]"), probe)
+    game.call("gui_click", "lb-discard")
+    game.call("gui_click", "lb-do-discard")
+    # A tall design with a name longer than its box: the map shows it (smaller, or shortened), and the buttons.
+    game.call("clear_area", 1040, 0, 1100, 60)
+    game.run("local s = game.surfaces.nauvis local f = game.forces.player for y = 0, 29 do "
+             "s.create_entity{name='transport-belt', position={1040.5, 0.5 + y}, force=f} s.create_entity{name='transport-belt', position={1045.5, 0.5 + y}, force=f} end")
+    game.call("capture", "richtall", 1040, 0, 1046, 30)
+    game.call("clear_area", 1040, 0, 1100, 60)
+    game.call("rename", "richtall", "[item=iron-plate] A rather long name for a narrow design")
+    game.call("track", "richtall", 1140, 0, 0)
+    game.run("game.players[1].set_controller{type=defines.controllers.remote, position={x=1143, y=15}}")
+    game.run("game.players[1].zoom = 0.2")
+    game.wait_ticks(20)
+    texts = game.run("local o = {} for _, r in pairs(rendering.get_all_objects('linked-blueprints')) do if r.type == 'text' and r.render_mode == 'chart' "
+                     "and r.surface.name == 'nauvis' and r.target.position.x > 1139 and r.target.position.x < 1147 then "
+                     "o[#o+1] = serpent.line(r.text) end end rcon.print(table.concat(o, ' || '))").strip()
+    t.check("a name too long for its box is still on the map (smaller or shortened), with its icon", "iron-plate" in texts, texts)
+    game.run("local p = game.players[1] p.zoom = 1 p.set_controller{type=defines.controllers.character, character=p.character}")
+
+
 def run_snap_oracle(game):
     """What the game really does with a snapped blueprint, measured: the grid is anchored at the design's own origin (its zero), and in absolute
     snapping the origin lies `rx`, `ry` into a cell of the world's grid. The grid drawn in the editing area is made from this."""
@@ -1762,7 +1794,7 @@ def main() -> int:
         # (`LB_ONLY=run_snap,run_rules` runs only those parts: each makes its own designs, so what was just changed is tested alone and not the rest)
         only = [name for name in os.environ.get("LB_ONLY", "").split(",") if name]
         for part in (run, run_editor, run_links, run_mismatch, run_cut_paste, run_repeat_features, run_rules, run_switch, run_restructure, run_snap,
-                     run_snap_layout, run_snap_more, run_emptied, run_emptied_ghosts, run_snap_grid0, run_belt_family, run_give_temporary, run_supply_steady, run_wire_boiler, run_power_no_room, run_flipped, run_child_over_tests, run_interface_unchanged, run_map_zoom, run_snap_oracle, run_relayout, run_wire_between, run_child_poles, run_stale_blueprint, run_power, run_design_panel, run_types):
+                     run_snap_layout, run_snap_more, run_emptied, run_emptied_ghosts, run_snap_grid0, run_belt_family, run_give_temporary, run_supply_steady, run_wire_boiler, run_power_no_room, run_flipped, run_child_over_tests, run_interface_unchanged, run_map_zoom, run_rich_names, run_snap_oracle, run_relayout, run_wire_between, run_child_poles, run_stale_blueprint, run_power, run_design_panel, run_types):
             if not only or part.__name__ in only:
                 part(game)
     finally:

@@ -22,6 +22,7 @@ local world = require("runtime.world")
 local canonical = require("core.canonical")
 local expand_core = require("core.expand")
 local map = require("runtime.map")
+local richname = require("runtime.richname")
 local map_actions = require("runtime.map_actions")
 local console = require("runtime.commands")
 local gui = require("runtime.gui")
@@ -893,6 +894,26 @@ function api.lab_state()
 end
 
 -- For tests and pictures: the folder and the note of a design.
+-- (for tests) how a name with icons is measured and shortened (see richname.lua), and whether the editing panel's name field has the icon button.
+function api.richname_probe(name, limit)
+  local field
+  for _, child in pairs(game.players[1].gui.screen.children) do
+    local function find(element)
+      if element.name == "lb-meta-name" then
+        return element
+      end
+      for _, inner in pairs(element.children) do
+        local found = find(inner)
+        if found then
+          return found
+        end
+      end
+    end
+    field = field or find(child)
+  end
+  return json({ width = richname.width(name), short = richname.shorten(name, limit), field_icons = field and field.icon_selector or false })
+end
+
 function api.design_meta(definition_id, group, description)
   library.set_meta(definition_id, { group = group, description = description })
   return json({ ok = true })
