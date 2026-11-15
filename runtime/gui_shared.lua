@@ -262,6 +262,10 @@ function shared.offer_undo(player, text, kind, data, queue_only)
 end
 
 gui.offer_undo = shared.offer_undo
+-- (a message of the mod in the chat, in the colour of a warning or an error: see shared.print)
+gui.print_message = function(...)
+  return shared.print(...)
+end
 function shared.close_undo_bar(player)
   local frame = player.gui.top[UNDO_BAR]
   if frame then
@@ -398,7 +402,7 @@ function shared.undo_from_queue(player, id)
     end
   end
   if changed or not shared.restore(player, entry.kind, entry.data) then
-    player.print({ "", { "lb.prefix" }, " ", { "lb.undo-stale" } })
+    shared.warn(player, { "lb.undo-stale" })
     return
   end
   map.refresh()
@@ -432,14 +436,38 @@ function shared.filler(parent)
   return filler
 end
 
+-- Messages that say something was done only in part, or not at all for a reason the player should look at: in the colour of a warning. (Failures,
+-- see FAILS, are in the colour of an error.) Both are light enough to read on the chat's dark background.
+local WARNS = {
+  ["msg-resolved-some"] = true, ["msg-repeat-some"] = true, ["msg-import-blocked"] = true, ["capture-too-big"] = true,
+  ["reason-someone-else"] = true, ["reason-not-owner"] = true, ["undo-stale"] = true, ["bind-nothing"] = true,
+}
+
+-- Prints a message of the mod in the chat: { "lb.prefix", text }, in the colour of `tone` ("warn", "error") when given.
+function shared.print(player, text, tone)
+  local message = { "", { "lb.prefix" }, " ", text }
+  if tone and shared.TONE[tone] then
+    player.print(message, { color = shared.TONE[tone] })
+  else
+    player.print(message)
+  end
+end
+
+-- A warning in the chat, a plain text or a localised one.
+function shared.warn(player, text)
+  shared.print(player, text, "warn")
+end
+
 local function say(player, key, ...)
   if FAILS[key] ~= nil then
     fail(player, key, ...)
     if not FAILS[key] then
       return
     end
+    shared.print(player, { "lb." .. key, ... }, "error")
+    return
   end
-  player.print({ "", { "lb.prefix" }, " ", { "lb." .. key, ... } })
+  shared.print(player, { "lb." .. key, ... }, WARNS[key] and "warn" or nil)
 end
 
 -- Makes a window the one Escape closes. Only the top window is closed by Escape, so

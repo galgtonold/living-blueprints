@@ -664,8 +664,12 @@ local function scan(player, ctx)
   end
   local force = player.force
   local stage = perf.stages("wiring up")
-  -- Poles that nothing powers get a source, here and only here.
-  lab.ensure_power(player)
+  -- Every group of poles with something on it gets an interface, here and only here; one with no room for it is said.
+  local _, missing = lab.ensure_power(player)
+  for _, group in ipairs(missing or {}) do
+    report.skipped[#report.skipped + 1] = string.format("No room for a power interface (2x2) where the poles near %d, %d reach: "
+      .. "the %d building(s) on them get no power. Leave a free spot beside one of the poles.", group.x, group.y, group.members)
+  end
   stage("powering poles")
 
   -- A supply or drain with no belt left beside it (the belts it served were removed with a design that was taken out) is of no use and would

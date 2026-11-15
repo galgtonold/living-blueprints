@@ -26,7 +26,7 @@ function tool.bind(player, area, release)
     gui.offer_undo(player, { release and "lb.undo-param-released" or "lb.undo-param-bound" }, "params", before, true)
   end
   if done == 0 and skipped == 0 then
-    player.print({ "", { "lb.prefix" }, " ", { "lb.bind-nothing" } })
+    gui.print_message(player, { "lb.bind-nothing" }, "warn")
   elseif release then
     player.print({ "", { "lb.prefix" }, " ", { "lb.bind-released", done } })
   else

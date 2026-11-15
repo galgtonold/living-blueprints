@@ -524,7 +524,7 @@ function lab.ensure_power(player)
   end
   local limits = { left = open.origin.x + 2, right = open.origin.x + size - 2, top = open.origin.y + 2, bottom = open.origin.y + size - 2 }
   local wide = { left = area.left_top.x + 2, right = area.right_bottom.x - 2, top = area.left_top.y + 2, bottom = area.right_bottom.y - 2 }
-  local placed = 0
+  local placed, missing = 0, {}
   for _, entry in pairs(groups) do
     if entry.members > 0 and not entry.interface then
       for _, pole in ipairs(entry.poles) do
@@ -543,9 +543,14 @@ function lab.ensure_power(player)
           end
         end
       end
+      -- (no free 2 x 2 spot where any pole of the group reaches: the group stays without power, which is said)
+      if not entry.interface and entry.poles[1] then
+        local pole = entry.poles[1].position
+        missing[#missing + 1] = { x = math.floor(pole.x - open.origin.x), y = math.floor(pole.y - open.origin.y), members = entry.members }
+      end
     end
   end
-  return placed
+  return placed, missing
 end
 
 -- Something was built in the editing area, but just beyond where it reaches (the player builds on the floor around it, which is ground too): the

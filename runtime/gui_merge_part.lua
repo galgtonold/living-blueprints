@@ -454,7 +454,7 @@ function gui.merge_part_apply(player, advance)
       local result = commands.resolve_element(session.instance, element_id, choice)
       -- (a choice that could not be carried out says why, instead of nothing happening)
       if result and not result.ok then
-        player.print({ "", { "lb.prefix" }, " ", { "lb." .. (result.key or "msg-could-not-build"), result.detail or "" } })
+        shared.print(player, { "lb." .. (result.key or "msg-could-not-build"), result.detail or "" }, "error")
       end
     end
   end

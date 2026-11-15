@@ -1143,6 +1143,26 @@ def run_wire_boiler(game):
     done()
 
 
+def run_power_no_room(game):
+    """A group of poles with no free spot for its interface is said when wiring up: its buildings would get no power."""
+    game.call("ensure_character")
+    game.call("create_definition", "pwr3")
+    game.call("lab_open_player", "pwr3")
+    origin = game.call("lab_origin", "pwr3")
+    ox, oy = origin["x"], origin["y"]
+    # a small pole with a lamp, every other tile around it walled up
+    game.run("local s = game.surfaces['linked-blueprints-lab'] local f = game.players[1].force "
+             "s.create_entity{name='small-electric-pole', position={%s, %s}, force=f} s.create_entity{name='small-lamp', position={%s, %s}, force=f} "
+             "for x = %d, %d do for y = %d, %d do if not ((x == %d and y == %d) or (x == %d and y == %d)) then "
+             "s.create_entity{name='stone-wall', position={x + 0.5, y + 0.5}, force=f} end end end"
+             % (ox + 30.5, oy + 30.5, ox + 31.5, oy + 30.5, ox + 25, ox + 35, oy + 25, oy + 35, ox + 30, oy + 30, ox + 31, oy + 30))
+    report = game.call("wire_run")
+    said = [reason for reason in report["skipped"] if "No room for a power interface" in reason]
+    t.check("wiring up says when a group of poles has no room for its interface", len(said) == 1 and "30, 30" in said[0], report["skipped"])
+    game.call("gui_click", "lb-discard")
+    game.call("gui_click", "lb-do-discard")
+
+
 def run_snap_oracle(game):
     """What the game really does with a snapped blueprint, measured: the grid is anchored at the design's own origin (its zero), and in absolute
     snapping the origin lies `rx`, `ry` into a cell of the world's grid. The grid drawn in the editing area is made from this."""
@@ -1557,7 +1577,7 @@ def main() -> int:
         # (`LB_ONLY=run_snap,run_rules` runs only those parts: each makes its own designs, so what was just changed is tested alone and not the rest)
         only = [name for name in os.environ.get("LB_ONLY", "").split(",") if name]
         for part in (run, run_editor, run_links, run_mismatch, run_cut_paste, run_repeat_features, run_rules, run_switch, run_restructure, run_snap,
-                     run_snap_layout, run_snap_more, run_emptied, run_emptied_ghosts, run_snap_grid0, run_belt_family, run_give_temporary, run_supply_steady, run_wire_boiler, run_snap_oracle, run_relayout, run_wire_between, run_child_poles, run_stale_blueprint, run_power, run_design_panel, run_types):
+                     run_snap_layout, run_snap_more, run_emptied, run_emptied_ghosts, run_snap_grid0, run_belt_family, run_give_temporary, run_supply_steady, run_wire_boiler, run_power_no_room, run_snap_oracle, run_relayout, run_wire_between, run_child_poles, run_stale_blueprint, run_power, run_design_panel, run_types):
             if not only or part.__name__ in only:
                 part(game)
     finally:

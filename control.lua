@@ -175,7 +175,7 @@ script.on_event(defines.events.on_gui_click, function(event)
     local ok, err = pcall(gui.click, player, event.element)
     if not ok then
       log("linked-blueprints: click failed: " .. tostring(err))
-      player.print({ "", { "lb.prefix" }, " ", { "lb.msg-click-failed" } })
+      gui.print_message(player, { "lb.msg-click-failed" }, "error")
     end
     gui.click_button = nil
   end

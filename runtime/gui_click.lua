@@ -256,8 +256,9 @@ local function after_wire(player, report)
     say(player, "msg-text", string.format("%d supplies that were already there are set to what the machines need now",
       report.reconfigured))
   end
+  -- (what could not be done: in the colour of a warning)
   for _, reason in ipairs(report.skipped) do
-    say(player, "msg-text", reason)
+    shared.warn(player, reason)
   end
   -- The inserters that are too slow are ringed in red where they stand.
   lab.mark_slow(player, report.slow or {})

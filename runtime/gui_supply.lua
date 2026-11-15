@@ -236,7 +236,7 @@ function gui.object_changed(player, element)
     local ok, reason = supply.set_drill_resource(entity, element.elem_value)
     if not ok then
       -- A drill of ore does not work a spring of fluid, nor the other way round.
-      player.print({ "lb.drill-wrong-resource", { "entity-name." .. entity.name } })
+      shared.warn(player, { "lb.drill-wrong-resource", { "entity-name." .. entity.name } })
       element.elem_value = supply.drill_resource(entity)
     end
     return
