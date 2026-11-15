@@ -738,6 +738,11 @@ function lab.update_outlines()
       lab.clear_slow_marks(index)
     end
   end
+  -- (ghost copies of the snapping grid drawn before their force was the editor's friend are made seen, once)
+  if not storage.lb.preview_friend and game.forces[PREVIEW_FORCE] then
+    storage.lb.preview_friend = true
+    preview_force()
+  end
   -- (players editing the same design share one session, which is looked after once)
   local seen = {}
   -- (designs inside were drawn again since the last time: see lab.draw_child_plan)
