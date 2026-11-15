@@ -199,9 +199,9 @@ local function read_test_part(entity, origin)
     data.rate = shared.supply.pipe_rate(entity)
     data.fluid = shared.supply.pipe_fluid(entity)
   elseif entity.name == "electric-energy-interface" then
-    data.buffer = entity.electric_buffer_size
-    data.production = entity.power_production
-    data.usage = entity.power_usage
+    -- (the interface of a group of poles gives and takes, kept half full: see lab_power.lua. What it holds changes all the time and is no setting;
+    -- only where it stands counts)
+    data.grid = true
   elseif entity.name == "heat-interface" then
     data.heat = entity.get_heat_setting()
   elseif entity.type == "loader" then
@@ -242,9 +242,8 @@ local function make_test_part(lab_surface, force, origin, part)
         entity.set_infinity_pipe_filter(data.filter)
       end
     elseif part.name == "electric-energy-interface" then
-      entity.electric_buffer_size = data.buffer or entity.electric_buffer_size
-      entity.power_production = data.production or 0
-      entity.power_usage = data.usage or 0
+      -- (one saved by an earlier version, as a source of power, is set up as the interface it is now)
+      shared.lab.grid_setup(entity)
     elseif part.name == "heat-interface" and data.heat then
       entity.set_heat_setting(data.heat)
     elseif entity.type == "loader" then

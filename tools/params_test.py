@@ -1256,6 +1256,25 @@ def run_child_over_tests(game):
     game.call("gui_click", "lb-do-discard")
 
 
+def run_interface_unchanged(game):
+    """A design saved with a power interface (one of an earlier version, a 200 MW source) is not changed by being opened: closing asks nothing."""
+    game.call("ensure_character")
+    game.call("create_definition", "ifc1")
+    game.call("lab_open_player", "ifc1")
+    origin = game.call("lab_origin", "ifc1")
+    game.call("lab_place", "ifc1", "small-electric-pole", 10.5, 10.5, 0)
+    game.call("lab_place", "ifc1", "small-lamp", 11.5, 10.5, 0)
+    game.run("local i = game.surfaces['linked-blueprints-lab'].create_entity{name='electric-energy-interface', position={%s, %s}, force=game.players[1].force} "
+             "i.power_production = 200e6 / 60 i.electric_buffer_size = 200e6" % (origin["x"] + 13, origin["y"] + 10))
+    game.call("lab_commit_player")
+    game.call("lab_open_player", "ifc1")
+    game.wait_ticks(130)
+    changes = game.call("lab_changes")
+    t.check("opened and left alone (the interface adjusted each second), the design has no changes", changes["changes"] is False, changes)
+    game.call("gui_click", "lb-discard")
+    t.check("and closing it asks nothing", game.call("lab_state")["open"] is False, game.call("lab_state"))
+
+
 def run_snap_oracle(game):
     """What the game really does with a snapped blueprint, measured: the grid is anchored at the design's own origin (its zero), and in absolute
     snapping the origin lies `rx`, `ry` into a cell of the world's grid. The grid drawn in the editing area is made from this."""
@@ -1692,7 +1711,7 @@ def main() -> int:
         # (`LB_ONLY=run_snap,run_rules` runs only those parts: each makes its own designs, so what was just changed is tested alone and not the rest)
         only = [name for name in os.environ.get("LB_ONLY", "").split(",") if name]
         for part in (run, run_editor, run_links, run_mismatch, run_cut_paste, run_repeat_features, run_rules, run_switch, run_restructure, run_snap,
-                     run_snap_layout, run_snap_more, run_emptied, run_emptied_ghosts, run_snap_grid0, run_belt_family, run_give_temporary, run_supply_steady, run_wire_boiler, run_power_no_room, run_flipped, run_child_over_tests, run_snap_oracle, run_relayout, run_wire_between, run_child_poles, run_stale_blueprint, run_power, run_design_panel, run_types):
+                     run_snap_layout, run_snap_more, run_emptied, run_emptied_ghosts, run_snap_grid0, run_belt_family, run_give_temporary, run_supply_steady, run_wire_boiler, run_power_no_room, run_flipped, run_child_over_tests, run_interface_unchanged, run_snap_oracle, run_relayout, run_wire_between, run_child_poles, run_stale_blueprint, run_power, run_design_panel, run_types):
             if not only or part.__name__ in only:
                 part(game)
     finally:
