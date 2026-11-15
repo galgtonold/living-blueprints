@@ -1021,6 +1021,7 @@ script.on_event(defines.events.on_built_entity, function(event)
   mark_changed(event.entity)
   -- Editing has unlimited items: what a build used is given back.
   if event.entity and event.entity.valid and event.entity.surface.name == lab.surface_name() then
+    lab.note_built(builder_away)
     lab.apply_pasted(event.entity, event.tick)
     local built = event.entity
     local pasted_tags = tags_of(event.entity, event.tags)

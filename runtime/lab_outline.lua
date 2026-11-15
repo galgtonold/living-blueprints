@@ -796,6 +796,15 @@ function lab.mark_slow(player, inserters)
   storage.lb.slow_marks[player.index] = marks
 end
 
+-- Something was built in the editing area: the box (and the grid's ghost copies) is looked at again at the next round. Their number alone does not
+-- tell: a building put on a ghost takes the ghost's place.
+function lab.note_built(player)
+  local session = player and state_root().open[player.index]
+  if session then
+    session.outline_recheck = game.tick
+  end
+end
+
 -- Keeps every open editing outline around what is placed in it. Called on a timer.
 function lab.update_outlines()
   local stage = perf.stages("outlines")

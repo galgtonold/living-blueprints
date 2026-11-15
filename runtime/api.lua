@@ -524,6 +524,22 @@ function api.lab_copy_area()
   return json({ before = before, removed = removed, after = after, friend = game.forces["lb-preview"] ~= nil and player.force.get_friend("lb-preview") })
 end
 
+-- A ghost copy of the snapping grid at a spot is built as the game builds one a player puts a building on: revived in place (the number of entities
+-- stays the same), made the player's, and what on_built_entity does in the editing area (for tests).
+function api.lab_build_on_ghost(x, y)
+  local player = game.players[1]
+  local ghost = game.surfaces["linked-blueprints-lab"].find_entities_filtered({ position = { x, y }, radius = 0.2, type = "entity-ghost", force = "lb-preview" })[1]
+  if not ghost then
+    return json({ built = false })
+  end
+  local _, entity = ghost.revive({ raise_revive = false })
+  if entity then
+    entity.force = player.force
+    lab.note_built(player)
+  end
+  return json({ built = entity ~= nil })
+end
+
 -- Presses a button of the grid (the way a click on it in the editing area does).
 function api.lab_snap_press(action, axis, delta, x, y)
   gui.click(game.players[1], { name = action, tags = { axis = axis, delta = delta, x = x, y = y }, valid = true })

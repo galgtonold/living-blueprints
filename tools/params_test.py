@@ -922,6 +922,13 @@ def run_snap_more(game):
                      % (lab, ox + 20.5, oy + 10.5)).strip()
     t.check("a belt put on a ghost copy belongs to the design", force == game.run("rcon.print(game.players[1].force.name)").strip(), force)
     t.check("the box takes it in and the cell grows with the design", state["box"]["right"] == 21 and state["snap"]["x"] == 12, state)
+    # A building put on a ghost takes the ghost's place: the number of entities stays the same, and still the box and the cell follow.
+    game.call("lab_snap_state", True)
+    game.call("lab_snap_state", True)
+    built = game.call("lab_build_on_ghost", ox + 14.5, oy + 13.5)
+    state = game.call("lab_snap_state", True)
+    t.check("a building that takes a ghost copy's place is seen at once (box and cell)", built["built"] and state["box"]["bottom"] == 14
+            and state["snap"]["y"] == 5, (built, state["box"], state["snap"]))
     game.call("gui_click", "lb-discard")
     game.call("gui_click", "lb-do-discard")
 
