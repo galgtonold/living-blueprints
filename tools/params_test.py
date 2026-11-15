@@ -1295,8 +1295,29 @@ def run_map_zoom(game):
     game.wait_ticks(40)
     near = game.call("map_button", "lb-open-def")
     t.check("zoomed in, the game view's buttons are used, at their own size", near.get("view") == "game" and abs(near.get("width", 0) - 0.9) < 0.01, near)
+    # A wide design (40 by 6) has its name and buttons inside its box, along the top; a tall one (6 by 40) down its left side.
     game.run("local p = game.players[1] p.set_controller{type=defines.controllers.character, character=p.character}")
     game.call("clear_area", 1000, 0, 1020, 10)
+    game.call("clear_area", 1040, 0, 1100, 60)
+    game.run("local s = game.surfaces.nauvis local f = game.forces.player for x = 0, 39 do "
+             "s.create_entity{name='transport-belt', position={1040.5 + x, 0.5}, direction=defines.direction.east, force=f} "
+             "s.create_entity{name='transport-belt', position={1040.5 + x, 5.5}, direction=defines.direction.east, force=f} end")
+    game.call("capture", "mzwide", 1040, 0, 1080, 6)
+    game.call("clear_area", 1040, 0, 1100, 60)
+    game.run("local s = game.surfaces.nauvis local f = game.forces.player for y = 0, 39 do "
+             "s.create_entity{name='transport-belt', position={1040.5, 0.5 + y}, force=f} s.create_entity{name='transport-belt', position={1045.5, 0.5 + y}, force=f} end")
+    game.call("capture", "mztall", 1040, 0, 1046, 40)
+    game.call("clear_area", 1040, 0, 1100, 60)
+    game.call("track", "mzwide", 1100, 0, 0)
+    game.call("track", "mztall", 1100, 20, 0)
+    game.run("game.players[1].set_controller{type=defines.controllers.remote, position={x=1120, y=20}}")
+    game.run("game.players[1].zoom = 0.25")
+    game.wait_ticks(40)
+    wide = game.call("map_button_of", "mzwide")
+    tall = game.call("map_button_of", "mztall")
+    t.check("a wide design's buttons are inside its box, on a row along the top", wide.get("view") == "chart" and 1100 < wide["x"] < 1140 and 0 < wide["y"] < 6, wide)
+    t.check("a tall design's are inside its box, down its left side", tall.get("view") == "chart" and 1100 < tall["x"] < 1106 and tall["y"] > 25, tall)
+    game.run("local p = game.players[1] p.zoom = 1 p.set_controller{type=defines.controllers.character, character=p.character}")
 
 
 def run_snap_oracle(game):

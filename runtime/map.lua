@@ -87,19 +87,29 @@ function map.in_map(player)
   return mode == defines.render_mode.chart or mode == defines.render_mode.chart_zoomed_in
 end
 
--- How much larger the labels and buttons are drawn on the map than in the game view: on a map zoomed out they keep about the size they have on the
--- screen at half zoom, so the names stay readable and the buttons clickable. In steps (a factor of 1.5 each), so that they are drawn again only
--- when the zoom changed by as much (see map.check_zoom).
-local function factor_for(zoom)
+-- On the map (zoomed out past the rendered world) the names are drawn at one size on the screen, as the game draws the names of players; the
+-- plates under them and the buttons can only have a size in the world, which is worked out for the zoom in steps of a quarter (see
+-- map.check_zoom): for the smallest zoom of the step, so the name always fits its plate. Sizes on the screen, in pixels:
+local CHART_TEXT_SCALE = 1.2
+local CHART_CHAR_PX = 9      -- (about the width of a letter of the name at that scale)
+local CHART_LINE_PX = 22
+local CHART_PAD_PX = 5
+local CHART_BUTTON_PX = 22
+local ZOOM_STEP = 1.25
+
+-- The smallest zoom of the step a zoom is in (a power of ZOOM_STEP below 0.5), or nil when the map is not that far out.
+local function zoom_step_for(zoom)
   if not zoom or zoom >= 0.5 then
-    return 1
+    return nil
   end
-  local steps = math.ceil(math.log(0.5 / zoom) / math.log(1.5) - 1e-9)
-  return 1.5 ^ steps
+  local steps = math.floor(math.log(0.5 / zoom) / math.log(ZOOM_STEP) + 1e-9)
+  return 0.5 / ZOOM_STEP ^ (steps + 1)
 end
 
-local function map_factor(player)
-  return storage.lb.map_factor and storage.lb.map_factor[player.index] or 1
+-- Tiles per pixel of the map's drawings for a player (for the smallest zoom of the step the map is at).
+local function chart_tiles_per_pixel(player)
+  local zoom = storage.lb.map_zoom and storage.lb.map_zoom[player.index] or 0.25
+  return 1 / (32 * zoom)
 end
 
 -- Draws every placement for one player who has the overlay on.
@@ -126,64 +136,94 @@ local function draw_placements(player, definitions)
           right_bottom = { x = right, y = bottom },
           surface = surface,
         })
-        -- The label and the buttons, once for the game view (in world units: they grow and shrink with the zoom like the buildings) and once for
-        -- the map, larger as the map is zoomed out (see map_factor), so the name stays readable and the buttons stay a size to click. Each view has
-        -- its own buttons to click (see map.button_at).
+        -- The buttons of a placement: open the design, its values (a design with parameters), stop tracking it.
         local shown_name = #definition.name > 28 and (definition.name:sub(1, 27) .. "…") or definition.name
-        for _, view in ipairs({ { mode = "game", f = 1 }, { mode = "chart", f = map_factor(player) } }) do
-          local f = view.f
-          local game_only, chart_only = view.mode == "game", view.mode == "chart"
-          -- The name starts at the box's left edge, with the buttons on the same row right after it.
-          local width = math.max(3, #shown_name * 0.19 + 1 + (conflicts and 5 or 0)) * f
-          local label_x, label_y = left + width / 2, top - 0.8 * f
+        local label_text = conflicts and (#instance.conflicts == 1
+            and { "lb-map.map-conflicts-one", shown_name }
+            or { "lb-map.map-conflicts-many", shown_name, #instance.conflicts })
+          or { "lb-map.map-name", shown_name }
+        local label_length = #shown_name + (conflicts and 12 or 0)
+        local buttons = {
+          { sprite = "lb-pencil-white", action = "lb-open-def", tags = { definition = instance.definition } },
+        }
+        if definition.params and #definition.params > 0 then
+          buttons[#buttons + 1] = { sprite = "item/selector-combinator", action = "lb-pp-open", tags = { instance = instance.id }, scale = 0.4 }
+        end
+        buttons[#buttons + 1] = { sprite = "utility/close", action = "lb-detach", tags = { instance = instance.id } }
+        local function add_button(button, cx, cy, size, game_only, chart_only, view)
+          -- The face of a native button, as a sprite (rectangles are always drawn on top of sprites).
+          draw_for(player, rendering.draw_sprite, {
+            sprite = "lb-button-face-dark", surface = surface, target = { x = cx, y = cy },
+            x_scale = 32 / 17 * size, y_scale = 32 / 17 * size,
+          }, nil, game_only, chart_only)
+          draw_for(player, rendering.draw_sprite, {
+            sprite = button.sprite, surface = surface, target = { x = cx, y = cy },
+            x_scale = (button.scale or 0.5) * size / 0.9, y_scale = (button.scale or 0.5) * size / 0.9,
+          }, nil, game_only, chart_only)
+          local list = storage.lb.map_buttons[player.index] or {}
+          storage.lb.map_buttons[player.index] = list
+          list[#list + 1] = { surface_index = surface.index, left = cx - size / 2, top = cy - size / 2, right = cx + size / 2, bottom = cy + size / 2,
+            action = button.action, tags = button.tags, view = view }
+        end
+        local function plate(l, t, r, b, game_only, chart_only)
           draw_for(player, rendering.draw_rectangle, {
-            color = { r = 0.05, g = 0.05, b = 0.05, a = 0.7 },
-            filled = true,
-            left_top = { x = label_x - width / 2, y = label_y - 0.5 * f },
-            right_bottom = { x = label_x + width / 2, y = label_y + 0.5 * f },
-            surface = surface,
+            color = { r = 0.05, g = 0.05, b = 0.05, a = 0.7 }, filled = true,
+            left_top = { x = l, y = t }, right_bottom = { x = r, y = b }, surface = surface,
           }, nil, game_only, chart_only)
+        end
+
+        -- The game view: the name on a plate above the box, in world units (it grows and shrinks with the zoom like the buildings), the buttons
+        -- after it on the same row.
+        do
+          local width = math.max(3, label_length * 0.19 + 1)
+          local label_y = top - 0.8
+          plate(left, label_y - 0.5, left + width, label_y + 0.5, true, false)
           draw_for(player, rendering.draw_text, {
-            text = conflicts and (#instance.conflicts == 1
-                and { "lb-map.map-conflicts-one", shown_name }
-                or { "lb-map.map-conflicts-many", shown_name, #instance.conflicts })
-              or { "lb-map.map-name", shown_name },
-            surface = surface,
-            -- Left aligned, starting at the plate's left edge, just above the placement's own left edge.
-            target = { x = label_x - width / 2 + 0.35 * f, y = label_y },
-            color = conflicts and LABEL_AMBER or LABEL_TEXT,
-            scale = 1.15 * f,
-            alignment = "left",
-            -- Centred on the plate's middle, so the plate and the text line up.
-            vertical_alignment = "middle",
-          }, nil, game_only, chart_only)
-          -- The buttons sit on the name's row, just after it; a click on one is found by its place (see map.button_at).
-          local buttons = {
-            { sprite = "lb-pencil-white", width = 0.9, action = "lb-open-def", tags = { definition = instance.definition } },
-          }
-          -- A design with parameters has its values changed from here.
-          if definition.params and #definition.params > 0 then
-            buttons[#buttons + 1] = { sprite = "item/selector-combinator", width = 0.9, action = "lb-pp-open", tags = { instance = instance.id }, scale = 0.4 }
-          end
-          buttons[#buttons + 1] = { sprite = "utility/close", width = 0.9, action = "lb-detach", tags = { instance = instance.id } }
-          local button_left, button_y = label_x + width / 2 + 0.3 * f, label_y
+            text = label_text, surface = surface, target = { x = left + 0.35, y = label_y },
+            color = conflicts and LABEL_AMBER or LABEL_TEXT, scale = 1.15, alignment = "left", vertical_alignment = "middle",
+          }, nil, true, false)
+          local x = left + width + 0.3
           for _, button in ipairs(buttons) do
-            local size = button.width * f
-            local l, t, r, b = button_left, button_y - size / 2, button_left + size, button_y + size / 2
-            -- The face of a native button, as a sprite (rectangles are always drawn on top of sprites).
-            draw_for(player, rendering.draw_sprite, {
-              sprite = "lb-button-face-dark", surface = surface, target = { x = (l + r) / 2, y = button_y },
-              x_scale = 32 / 17 * size, y_scale = 32 / 17 * size,
-            }, nil, game_only, chart_only)
-            draw_for(player, rendering.draw_sprite, {
-              sprite = button.sprite, surface = surface, target = { x = (l + r) / 2, y = button_y },
-              x_scale = (button.scale or 0.5) * f, y_scale = (button.scale or 0.5) * f,
-            }, nil, game_only, chart_only)
-            local list = storage.lb.map_buttons[player.index] or {}
-            storage.lb.map_buttons[player.index] = list
-            list[#list + 1] = { surface_index = surface.index, left = l, top = t, right = r, bottom = b,
-              action = button.action, tags = button.tags, view = view.mode }
-            button_left = r + 0.3 * f
+            add_button(button, x + 0.45, label_y, 0.9, true, false, "game")
+            x = x + 1.2
+          end
+        end
+
+        -- The map: the name at one size on the screen, inside the box at its top left corner, and the buttons after it; down the left side, turned,
+        -- for a box much taller than wide; above the box when it is too small to hold them.
+        do
+          local px = chart_tiles_per_pixel(player)
+          local pad, button_size = CHART_PAD_PX * px, CHART_BUTTON_PX * px
+          local text_length = label_length * CHART_CHAR_PX * px
+          local length = pad + text_length + pad + #buttons * (button_size + pad)
+          local thickness = CHART_LINE_PX * px + 2 * pad
+          local box_width, box_height = right - left, bottom - top
+          local color = conflicts and LABEL_AMBER or LABEL_TEXT
+          local function text_at(x, y, orientation)
+            draw_for(player, rendering.draw_text, {
+              text = label_text, surface = surface, target = { x = x, y = y }, color = color, scale = CHART_TEXT_SCALE, scale_with_zoom = true,
+              alignment = "left", vertical_alignment = "middle", orientation = orientation,
+            }, nil, false, true)
+          end
+          if box_height > box_width * 1.5 and length <= box_height and thickness <= box_width then
+            -- (turned a quarter clockwise, read from the top down)
+            plate(left, top, left + thickness, top + length, false, true)
+            text_at(left + thickness / 2, top + pad, 0.25)
+            local y = top + pad + text_length + pad
+            for _, button in ipairs(buttons) do
+              add_button(button, left + thickness / 2, y + button_size / 2, button_size, false, true, "chart")
+              y = y + button_size + pad
+            end
+          else
+            local inside = length <= box_width and thickness <= box_height
+            local plate_top = inside and top or top - thickness
+            plate(left, plate_top, left + length, plate_top + thickness, false, true)
+            text_at(left + pad, plate_top + thickness / 2, 0)
+            local x = left + pad + text_length + pad
+            for _, button in ipairs(buttons) do
+              add_button(button, x + button_size / 2, plate_top + thickness / 2, button_size, false, true, "chart")
+              x = x + button_size + pad
+            end
           end
         end
         for _, item in ipairs(instance.conflicts) do
@@ -202,7 +242,7 @@ local function draw_placements(player, definitions)
             -- A small button at the ring's corner opens the merge of this conflict; it is there also where nothing
             -- stands to be clicked. (Larger on a map zoomed out, as the buttons of the label.)
             local reach = math.max(box.right - box.left, box.bottom - box.top) / 2 + 0.2
-            for _, view in ipairs({ { mode = "game", f = 1 }, { mode = "chart", f = map_factor(player) } }) do
+            for _, view in ipairs({ { mode = "game", f = 1 }, { mode = "chart", f = CHART_BUTTON_PX * chart_tiles_per_pixel(player) / 0.9 } }) do
               local size = 0.9 * view.f
               local cx, cy = element.position.x + reach * 0.75 + size / 2, element.position.y - reach * 0.75 - size / 2
               draw_for(player, rendering.draw_sprite, {
@@ -307,19 +347,19 @@ function map.refresh()
   hits.sync("map", flat, "neutral")
 end
 
--- Called a few times a second: a player looking at the map who zoomed in or out by a step has the labels and buttons drawn again at the size
--- for that zoom (see factor_for).
+-- Called a few times a second: a player looking at the map who zoomed in or out by a step has the plates and buttons drawn again at the size
+-- for that zoom (see zoom_step_for).
 function map.check_zoom()
   local changed = false
-  storage.lb.map_factor = storage.lb.map_factor or {}
+  storage.lb.map_zoom = storage.lb.map_zoom or {}
   for _, player in pairs(game.connected_players) do
     if player.render_mode == defines.render_mode.chart and map.enabled(player) then
       local ok, zoom = pcall(function()
         return player.zoom
       end)
-      local factor = factor_for(ok and zoom or nil)
-      if storage.lb.map_factor[player.index] ~= factor then
-        storage.lb.map_factor[player.index] = factor
+      local step = zoom_step_for(ok and zoom or nil)
+      if step and storage.lb.map_zoom[player.index] ~= step then
+        storage.lb.map_zoom[player.index] = step
         changed = true
       end
     end

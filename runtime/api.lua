@@ -3106,6 +3106,18 @@ function api.map_button(action)
   return json({})
 end
 
+-- (for tests) the "open the design" button of the placement of a design, in the view the player looks at.
+function api.map_button_of(definition_id)
+  map.refresh()
+  local view = game.players[1].render_mode == defines.render_mode.chart and "chart" or "game"
+  for _, button in ipairs(storage.lb.map_buttons and storage.lb.map_buttons[1] or {}) do
+    if button.action == "lb-open-def" and button.tags.definition == definition_id and (button.view == nil or button.view == view) then
+      return json({ x = (button.left + button.right) / 2, y = (button.top + button.bottom) / 2, view = button.view })
+    end
+  end
+  return json({})
+end
+
 -- Runs a chat command as the joined player, so its output appears in their chat.
 function api.command(name, text)
   console.dispatch(name, game.players[1], text or "")
