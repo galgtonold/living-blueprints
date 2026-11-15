@@ -140,18 +140,23 @@ function api.point_at(x, y)
   return json({ pointed = pointed ~= nil })
 end
 
--- (for tests) the panels with a full name the player sees: by kind (click, hover), the text and the view it is drawn in.
+-- (for tests) the window about a placement the player sees (see map.show_info): how it was asked for, and its lines as text.
 function api.name_tips()
-  local out = {}
-  for _, kind in ipairs({ "click", "hover" }) do
-    local objects = storage.lb.name_tips and storage.lb.name_tips["1:" .. kind] or {}
-    for _, object in ipairs(objects) do
-      if object.valid and object.type == "text" then
-        out[kind] = { text = object.text, view = object.render_mode }
-      end
-    end
+  local frame = game.players[1].gui.screen["lb-map-info"]
+  local shown = storage.lb.map_info and storage.lb.map_info[1]
+  if not (frame and shown) then
+    return json({})
   end
-  return json(out)
+  local lines = {}
+  for _, child in ipairs(frame.children) do
+    lines[#lines + 1] = serpent.line(child.caption)
+  end
+  return json({ [shown.kind] = { lines = lines } })
+end
+
+-- (for tests) the account kept of a design's figures (see lab_flow.lua), or nothing.
+function api.design_summary(definition_id)
+  return json(storage.lb.summaries and storage.lb.summaries[definition_id] or {})
 end
 
 -- (for tests) the parts' names of a design expanded with values for its parameters ({ [param id] = value }).

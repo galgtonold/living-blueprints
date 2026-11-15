@@ -218,6 +218,69 @@ function lab.machine_efficiency_text(machine)
 end
 
 -- Draws the answer at the belt ends.
+-- A short account of a design from its figures, kept to be shown on the map (see map.show_info): what it takes in (what the supplies put on, the
+-- fluids the infinity pipes give), what it gives out (what arrives at the drains and at the ends of belts, and at the drains of fluids), each a
+-- second, and what power it uses and makes.
+local function flow_summary(surface, area, result, power)
+  local takes, makes = {}, {}
+  local function add(into, kind, name, rate)
+    if rate and rate > 0.0005 then
+      local key = kind .. ":" .. name
+      into[key] = into[key] or { type = kind, name = name, rate = 0 }
+      into[key].rate = into[key].rate + rate
+    end
+  end
+  local box = { area.left_top, area.right_bottom }
+  for _, entity in pairs(surface.find_entities_filtered({ area = box, name = "lb-supply" })) do
+    local tile = result.tiles[math.floor(entity.position.x) .. "," .. math.floor(entity.position.y)]
+    local settings = shared.supply.read(entity)
+    for lane, side in ipairs({ "left", "right" }) do
+      local lane_result = tile and tile[side]
+      for name, rate in pairs(lane_result and lane_result.flow or {}) do
+        add(#(settings[side] or {}) > 0 and takes or makes, prototypes.fluid[name] and "fluid" or "item", name, rate)
+      end
+    end
+  end
+  for _, tip in ipairs(result.ends or {}) do
+    local tile = result.tiles[tip.key]
+    for _, side in ipairs({ "left", "right" }) do
+      for name, rate in pairs(tile and tile[side].flow or {}) do
+        add(makes, "item", name, rate)
+      end
+    end
+  end
+  for _, drain in ipairs(result.fluid_ends or {}) do
+    add(makes, "fluid", drain.fluid, drain.flow)
+  end
+  -- (the fluids the infinity pipes give: what the machines take of them is not worked out by itself, the fluid alone is named)
+  for _, pipe in pairs(surface.find_entities_filtered({ area = box, name = { "infinity-pipe", "lb-infinity-pipe-h" } })) do
+    local fluid = shared.supply.pipe_fluid(pipe)
+    if fluid then
+      local key = "fluid:" .. fluid
+      takes[key] = takes[key] or { type = "fluid", name = fluid, rate = 0 }
+    end
+  end
+  local function list(map)
+    local out = {}
+    for _, entry in pairs(map) do
+      entry.rate = math.floor(entry.rate * 100 + 0.5) / 100
+      out[#out + 1] = entry
+    end
+    table.sort(out, function(a, b)
+      if a.rate ~= b.rate then
+        return a.rate > b.rate
+      end
+      return a.name < b.name
+    end)
+    return out
+  end
+  local uses, made = 0, 0
+  for _, group in ipairs(power and power.groups or {}) do
+    uses, made = uses + group.uses, made + group.makes
+  end
+  return { takes = list(takes), makes = list(makes), uses = uses, power_made = made, tick = game.tick }
+end
+
 local function show(player, open, surface, result)
   -- (kept for the tests, which read the figures instead of the drawn text)
   open.flow_report = { fluid_ends = result.fluid_ends or {}, machines = result.machines or {} }
@@ -261,6 +324,15 @@ local function show(player, open, surface, result)
   local ok_power, power = pcall(lab.power_figures, surface, power_area, result.machines)
   power = ok_power and power or { groups = {}, generators = {} }
   open.flow_report.power = power
+  -- (kept for the map, see map.show_info: for the design as it is saved, so only when nothing was changed since; Save keeps it too)
+  local ok_summary, summary = pcall(flow_summary, surface, power_area, result, power)
+  if ok_summary and summary then
+    open.flow_summary = summary
+    if not lab.has_changes(player) then
+      storage.lb.summaries = storage.lb.summaries or {}
+      storage.lb.summaries[open.definition] = summary
+    end
+  end
   local power_labels = {}
   for _, group in ipairs(power.groups) do
     local lines = {}

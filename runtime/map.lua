@@ -346,68 +346,200 @@ function map.tile_box_for(definitions, instance, placed)
   return left, top, right, bottom
 end
 
--- The full name of a placement's design in a small panel just above its box, for one player: in the view it was asked from (the game view, or the
--- map). With `seconds` it goes by itself; without, it stays until map.hide_name (the one shown while the mouse points at the name).
-local TIP_KEYS = { click = true, hover = true }
+-- What a placement is, in a small window beside its name: the full name, what the design takes in and gives out each second and its power (as its
+-- figures had it the last time they were worked out in the editing area, see lab_flow.lua), and its machines. Shown while the mouse points at the
+-- name in the game view, and for a few seconds after a click on the name (there and on the map). Pointing at one of the buttons beside the name says
+-- what it does.
+local INFO = "lb-map-info"
+local INFO_SECONDS = 5
+local HINTS = { ["lb-open-def"] = "map-hint-edit", ["lb-pp-open"] = "map-hint-values", ["lb-detach"] = "map-hint-stop",
+  ["lb-merge-part-open"] = "map-hint-merge" }
+-- What counts as a machine for the account (what works, not what carries).
+local MACHINE_TYPES = { ["assembling-machine"] = true, furnace = true, ["mining-drill"] = true, ["rocket-silo"] = true, lab = true, boiler = true,
+  generator = true, reactor = true, ["solar-panel"] = true, beacon = true }
 
-function map.hide_name(player, kind)
-  storage.lb.name_tips = storage.lb.name_tips or {}
-  local key = player.index .. ":" .. kind
-  for _, object in ipairs(storage.lb.name_tips[key] or {}) do
-    if object.valid then
-      object.destroy()
+function map.hide_info(player, kind)
+  storage.lb.map_info = storage.lb.map_info or {}
+  local shown = storage.lb.map_info[player.index]
+  if shown and (kind == nil or shown.kind == kind) then
+    local frame = player.gui.screen[INFO]
+    if frame then
+      frame.destroy()
     end
+    storage.lb.map_info[player.index] = nil
   end
-  storage.lb.name_tips[key] = nil
 end
 
-function map.show_name(player, instance_id, view, kind, seconds)
-  kind = TIP_KEYS[kind] and kind or "click"
-  map.hide_name(player, kind)
+-- Where a position of the world is on the player's screen, in pixels (the view is centred on the player, or on the place looked at from afar).
+local function screen_at(player, position)
+  local resolution, zoom = player.display_resolution, player.zoom or 1
+  local centre = player.position
+  return { x = resolution.width / 2 + (position.x - centre.x) * 32 * zoom, y = resolution.height / 2 + (position.y - centre.y) * 32 * zoom }
+end
+
+local function rate_text(rate)
+  if rate >= 100 then
+    return string.format("%d", math.floor(rate + 0.5))
+  elseif rate >= 10 then
+    return string.format("%.1f", rate)
+  end
+  return string.format("%.2f", rate)
+end
+
+local function watts(value)
+  if value >= 1e9 then
+    return string.format("%.2f GW", value / 1e9)
+  elseif value >= 1e6 then
+    return string.format("%.2f MW", value / 1e6)
+  elseif value >= 1e3 then
+    return string.format("%.1f kW", value / 1e3)
+  end
+  return string.format("%d W", math.floor(value + 0.5))
+end
+
+-- The lines of the account of a design: localised captions, one a line.
+local function info_lines(definitions, instance)
+  local definition = definitions[instance.definition]
+  local lines = {}
+  if #instance.conflicts > 0 then
+    lines[#lines + 1] = { "lb-map.info-conflicts", #instance.conflicts }
+  end
+  local summary = storage.lb.summaries and storage.lb.summaries[instance.definition]
+  if summary then
+    local function items(list)
+      local parts = {}
+      for index, entry in ipairs(list) do
+        if index > 8 then
+          parts[#parts + 1] = "…"
+          break
+        end
+        local icon = "[" .. entry.type .. "=" .. entry.name .. "]"
+        parts[#parts + 1] = entry.rate > 0 and (icon .. " " .. rate_text(entry.rate) .. "/s") or icon
+      end
+      return table.concat(parts, "   ")
+    end
+    if #summary.makes > 0 then
+      lines[#lines + 1] = { "lb-map.info-makes", items(summary.makes) }
+    end
+    if #summary.takes > 0 then
+      lines[#lines + 1] = { "lb-map.info-takes", items(summary.takes) }
+    end
+    if (summary.uses or 0) > 0 or (summary.power_made or 0) > 0 then
+      lines[#lines + 1] = (summary.power_made or 0) > 0 and { "lb-map.info-power-both", watts(summary.uses or 0), watts(summary.power_made) }
+        or { "lb-map.info-power", watts(summary.uses) }
+    end
+  else
+    lines[#lines + 1] = { "lb-map.info-no-figures" }
+  end
+  -- The machines, by kind and recipe, the most first.
+  local ok, elements = pcall(expand.local_elements, definitions, instance.definition, instance.params)
+  local counts, order = {}, {}
+  for _, element_state in pairs(ok and elements or {}) do
+    local prototype = prototypes.entity[element_state.name]
+    if prototype and MACHINE_TYPES[prototype.type] then
+      local recipe = element_state.settings and element_state.settings.recipe
+      local key = element_state.name .. "|" .. tostring(recipe)
+      if not counts[key] then
+        counts[key] = { name = element_state.name, recipe = recipe, count = 0 }
+        order[#order + 1] = key
+      end
+      counts[key].count = counts[key].count + 1
+    end
+  end
+  table.sort(order, function(x, y)
+    if counts[x].count ~= counts[y].count then
+      return counts[x].count > counts[y].count
+    end
+    return x < y
+  end)
+  local parts = {}
+  for index, key in ipairs(order) do
+    if index > 6 then
+      parts[#parts + 1] = "…"
+      break
+    end
+    local entry = counts[key]
+    parts[#parts + 1] = entry.count .. "× [entity=" .. entry.name .. "]" .. (entry.recipe and prototypes.recipe[entry.recipe] and (" [recipe=" .. entry.recipe .. "]") or "")
+  end
+  if #parts > 0 then
+    lines[#lines + 1] = { "lb-map.info-machines", table.concat(parts, "   ") }
+  end
+  return lines
+end
+
+-- Shows the window for a placement (`kind`: "hover" while pointed at, "click" for a few seconds), or a hint for one of its buttons (`hint`).
+function map.show_info(player, instance_id, kind, hint)
   local instance = instances.get(instance_id)
   local definitions = library.read_all()
   local definition = instance and definitions[instance.definition]
-  local surface = instance and game.surfaces[instance.surface_index]
-  if not (definition and surface) then
+  if not definition then
     return false
   end
-  local left, top = map.tile_box_for(definitions, instance)
+  local left, top, _, _ = map.tile_box_for(definitions, instance)
   if not left then
     return false
   end
-  local chart = view == "chart"
-  -- (on the map at the map's size, see CHART_ZOOM; in the game view as its labels, a little higher than the name)
-  local unit = 1 / (32 * CHART_ZOOM)
-  local scale = chart and (CHART_TEXT_SCALE / CHART_ZOOM) or 1.15
-  local pad = chart and CHART_PAD_PX * unit or 0.35
-  local width = chart and (richname.width(definition.name) * CHART_CHAR_PX * unit + 2 * pad) or (richname.width(definition.name) * 0.19 + 2 * pad)
-  local height = chart and (CHART_LINE_PX * unit + 2 * pad) or 1
-  local bottom = chart and top or top - 1.4
-  local objects = {}
-  local mode = chart and "chart" or "game"
-  objects[#objects + 1] = rendering.draw_rectangle({ color = { r = 0.12, g = 0.12, b = 0.12, a = 0.95 }, filled = true,
-    left_top = { x = left, y = bottom - height }, right_bottom = { x = left + width, y = bottom }, surface = surface, players = { player },
-    render_mode = mode, time_to_live = seconds and seconds * 60 or nil })
-  objects[#objects + 1] = rendering.draw_text({ text = definition.name, surface = surface, players = { player }, render_mode = mode,
-    target = { x = left + pad, y = bottom - height / 2 }, color = LABEL_TEXT, scale = scale, alignment = "left",
-    vertical_alignment = "middle", use_rich_text = true, time_to_live = seconds and seconds * 60 or nil })
-  storage.lb.name_tips = storage.lb.name_tips or {}
-  storage.lb.name_tips[player.index .. ":" .. kind] = objects
+  map.hide_info(player)
+  local frame = player.gui.screen.add({ type = "frame", name = INFO, direction = "vertical", style = "tooltip_frame" })
+  frame.ignored_by_interaction = true
+  if hint then
+    frame.add({ type = "label", caption = { "lb-map." .. hint } })
+  else
+    local title = frame.add({ type = "label", caption = definition.name })
+    title.style.font = "default-bold"
+    for _, line in ipairs(info_lines(definitions, instance)) do
+      frame.add({ type = "label", caption = line })
+    end
+  end
+  -- (just below the name, in the game view a little below its plate; kept on the screen)
+  local at = screen_at(player, { x = left, y = top + (player.render_mode == defines.render_mode.chart and 4 or 0.4) })
+  local resolution = player.display_resolution
+  frame.location = { x = math.max(0, math.min(at.x, resolution.width - 400)), y = math.max(0, math.min(at.y, resolution.height - 200)) }
+  storage.lb.map_info = storage.lb.map_info or {}
+  storage.lb.map_info[player.index] = { kind = kind, until_tick = kind == "click" and game.tick + INFO_SECONDS * 60 or nil, instance = instance_id }
   return true
 end
 
--- The mouse points at something else in the game view: when it is the name of a placement (the invisible entity under it), its full name is shown
--- while it does; otherwise the one shown so is taken away.
+-- Windows shown by a click go after a few seconds.
+function map.expire_info(tick)
+  for index, shown in pairs(storage.lb.map_info or {}) do
+    if shown.until_tick and tick >= shown.until_tick then
+      local player = game.get_player(index)
+      if player and player.valid then
+        map.hide_info(player, "click")
+      else
+        storage.lb.map_info[index] = nil
+      end
+    end
+  end
+end
+
+-- The mouse points at something else in the game view: when it is the name of a placement or one of its buttons (the invisible entity under it), the
+-- window or the hint is shown while it does; otherwise the one shown so is taken away.
 function map.hover(player, pointed)
   local selected = pointed or player.selected
   if selected and selected.valid and selected.name:sub(1, 7) == "lb-hit-" then
     local button = map.button_at(player, selected.position)
     if button and button.action == "lb-map-name" then
-      map.show_name(player, button.tags.instance, "game", "hover")
+      map.show_info(player, button.tags.instance, "hover")
+      return
+    elseif button and HINTS[button.action] and button.tags and button.tags.instance then
+      map.show_info(player, button.tags.instance, "hover", HINTS[button.action])
+      return
+    elseif button and button.action == "lb-open-def" then
+      -- (the button that opens the design carries the design, not the placement: the hint alone)
+      map.hide_info(player, "hover")
+      local frame = player.gui.screen.add({ type = "frame", name = INFO, direction = "vertical", style = "tooltip_frame" })
+      frame.ignored_by_interaction = true
+      frame.add({ type = "label", caption = { "lb-map.map-hint-edit" } })
+      local at = screen_at(player, { x = button.left, y = button.bottom + 0.3 })
+      frame.location = { x = math.max(0, at.x), y = math.max(0, at.y) }
+      storage.lb.map_info = storage.lb.map_info or {}
+      storage.lb.map_info[player.index] = { kind = "hover" }
       return
     end
   end
-  map.hide_name(player, "hover")
+  map.hide_info(player, "hover")
 end
 
 -- Map tags the mod made in an earlier version are removed; the names are drawn as part of each placement now.

@@ -1320,8 +1320,10 @@ script.on_nth_tick(7, function()
 end)
 
 -- (the figures at the belt ends follow a change within a fraction of a second)
-script.on_nth_tick(15, function()
+script.on_nth_tick(15, function(event)
   gui.flush_deferred_refresh()
+  -- (the window a click on a placement's name opened goes after a few seconds, see runtime/map.lua)
+  map.expire_info(event.tick)
   for _, player in pairs(game.connected_players) do
     if lab.open_for(player) then
       lab.refresh_flow(player)

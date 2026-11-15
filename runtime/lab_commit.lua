@@ -328,6 +328,11 @@ local function stage_close(player, ctx)
   if storage.lb.fresh_designs then
     storage.lb.fresh_designs[ctx.definition.id] = nil -- (saved: it is kept from now on)
   end
+  -- (what the design takes and makes, as the figures of this edit had it: shown on the map, see map.show_info)
+  if open.flow_summary then
+    storage.lb.summaries = storage.lb.summaries or {}
+    storage.lb.summaries[ctx.definition.id] = open.flow_summary
+  end
   local summary = sync.definition_changed(ctx.definition.id)
   summary.ignored_child_entities = ctx.ignored_child_entities
   summary.released_bindings = ctx.released

@@ -1362,6 +1362,7 @@ def run_name_tip(game):
     """The full name of a placement: shown for a few seconds by a click on its name (in the game view and on the map), and while the mouse points
     at the name in the game view."""
     game.call("ensure_character")
+    tips_of = lambda: (lambda r: r if isinstance(r, dict) else {})(game.call("name_tips"))
     game.call("clear_area", 1160, 0, 1220, 12)
     game.run("local s = game.surfaces.nauvis local f = game.forces.player for x = 0, 39 do "
              "s.create_entity{name='transport-belt', position={1160.5 + x, 0.5}, direction=defines.direction.east, force=f} "
@@ -1373,26 +1374,52 @@ def run_name_tip(game):
     game.call("clear_hand")
     plate = game.call("map_button", "lb-map-name")
     clicked = game.call("map_click", plate.get("x", 0), plate.get("y", 0))
-    tips = game.call("name_tips")
-    t.check("a click on a placement's name in the game view shows its full name", clicked.get("pressed") and tips.get("click", {}).get("view") == "game"
-            and "Name shown in full" in tips["click"]["text"], (plate, clicked, tips))
+    tips = tips_of()
+    t.check("a click on a placement's name in the game view shows a window with its full name and an account of it", clicked.get("pressed")
+            and "click" in tips and "Name shown in full" in tips["click"]["lines"][0] and len(tips["click"]["lines"]) >= 2, (plate, clicked, tips))
     # Pointing at the name (the invisible entity under it) shows it while pointing.
     game.wait_ticks(10)
     pointed = game.call("point_at", plate["x"], plate["y"])
-    hovered = game.call("name_tips").get("hover")
+    hovered = tips_of().get("hover")
     game.call("point_at")
-    gone = game.call("name_tips").get("hover")
+    gone = tips_of().get("hover")
     t.check("pointing at the name shows it, and it goes when the mouse leaves", pointed["pointed"] and hovered is not None and gone is None, (pointed, hovered, gone))
+    stop = game.call("map_button", "lb-detach")
+    game.call("point_at", stop["x"], stop["y"])
+    hint = tips_of().get("hover")
+    game.call("point_at")
+    t.check("pointing at a button says what it does", hint is not None and "map-hint-stop" in hint["lines"][0], hint)
     # On the map zoomed out, a click on the name shows it too.
     game.run("game.players[1].set_controller{type=defines.controllers.remote, position={x=1180, y=3}}")
     game.run("game.players[1].zoom = 0.2")
     t.wait_until(lambda: game.run("rcon.print(tostring(game.players[1].render_mode == defines.render_mode.chart))").strip() == "true", 5)
     plate = game.call("map_button", "lb-map-name")
     clicked = game.call("map_click", plate.get("x", 0), plate.get("y", 0))
-    tips = game.call("name_tips")
-    t.check("on the map a click on the name shows it in full", plate.get("view") == "chart" and tips.get("click", {}).get("view") == "chart", (plate, tips))
+    tips = tips_of()
+    t.check("on the map a click on the name shows it too", plate.get("view") == "chart" and "click" in tips, (plate, tips))
     game.run("local p = game.players[1] p.zoom = 1 p.set_controller{type=defines.controllers.character, character=p.character}")
     game.call("clear_area", 1160, 0, 1220, 12)
+
+
+def run_design_summary(game):
+    """Saving a design keeps a short account of its figures for the map: what it takes in and gives out, each a second."""
+    game.call("ensure_character")
+    game.call("create_definition", "sum1")
+    game.call("lab_open_player", "sum1")
+    game.call("lab_place", "sum1", "assembling-machine-1", 12.5, 12.5, 0, "iron-gear-wheel")
+    for y in range(8, 18):
+        game.call("lab_place", "sum1", "transport-belt", 9.5, y + 0.5, 8)
+        game.call("lab_place", "sum1", "transport-belt", 15.5, y + 0.5, 8)
+    game.call("lab_place", "sum1", "inserter", 10.5, 12.5, 4)
+    game.call("lab_place", "sum1", "inserter", 14.5, 12.5, 4)
+    game.call("lab_place", "sum1", "small-electric-pole", 12.5, 14.5, 0)
+    game.call("wire_run")
+    game.wait_ticks(600)
+    game.call("lab_commit_player")
+    summary = game.call("design_summary", "sum1")
+    takes = [entry["name"] for entry in summary.get("takes", [])] if isinstance(summary, dict) else []
+    makes = [entry["name"] for entry in summary.get("makes", [])] if isinstance(summary, dict) else []
+    t.check("the account says it takes iron plates and makes gears", "iron-plate" in takes and "iron-gear-wheel" in makes, summary)
 
 
 def run_snap_oracle(game):
@@ -1831,7 +1858,7 @@ def main() -> int:
         # (`LB_ONLY=run_snap,run_rules` runs only those parts: each makes its own designs, so what was just changed is tested alone and not the rest)
         only = [name for name in os.environ.get("LB_ONLY", "").split(",") if name]
         for part in (run, run_editor, run_links, run_mismatch, run_cut_paste, run_repeat_features, run_rules, run_switch, run_restructure, run_snap,
-                     run_snap_layout, run_snap_more, run_emptied, run_emptied_ghosts, run_snap_grid0, run_belt_family, run_give_temporary, run_supply_steady, run_wire_boiler, run_power_no_room, run_flipped, run_child_over_tests, run_interface_unchanged, run_map_zoom, run_rich_names, run_name_tip, run_snap_oracle, run_relayout, run_wire_between, run_child_poles, run_stale_blueprint, run_power, run_design_panel, run_types):
+                     run_snap_layout, run_snap_more, run_emptied, run_emptied_ghosts, run_snap_grid0, run_belt_family, run_give_temporary, run_supply_steady, run_wire_boiler, run_power_no_room, run_flipped, run_child_over_tests, run_interface_unchanged, run_map_zoom, run_rich_names, run_name_tip, run_design_summary, run_snap_oracle, run_relayout, run_wire_between, run_child_poles, run_stale_blueprint, run_power, run_design_panel, run_types):
             if not only or part.__name__ in only:
                 part(game)
     finally:
