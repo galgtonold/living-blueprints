@@ -1217,6 +1217,45 @@ def run_flipped(game):
     game.call("clear_area", 840, 0, 960, 60)
 
 
+def run_child_over_tests(game):
+    """Copies of a repeated design inside drawn where the editing area's test parts stand (supplies, here) take their place: every part stands."""
+    game.call("ensure_character")
+    game.call("clear_area", 960, 0, 980, 10)
+    game.call("place", "iron-chest", 962.5, 2.5, 0)
+    game.call("place", "transport-belt", 963.5, 2.5, 0)
+    game.call("capture", "ovt1", 960, 0, 966, 6)
+    game.call("clear_area", 960, 0, 980, 10)
+    game.call("create_definition", "ovt2")
+    game.call("lab_open_player", "ovt2")
+    origin = game.call("lab_origin", "ovt2")
+    ox, oy = origin["x"], origin["y"]
+    lab = "game.surfaces['linked-blueprints-lab']"
+    game.call("lab_place_child", "ovt2", "ovt1", 20, 20)
+    wait_for(lambda: game.call("lab_pending_now")["pending"] >= 1)
+    first = game.call("pending_link_ids")[0]
+    # a row of supplies east of it (it stands at 19.5 to 20.5, on row 20.5), where the copies will go
+    for x in range(21, 31):
+        game.call("supply_make", ox + x + 0.5, oy + 20.5, "east", ["iron-plate"], [], 0, 0, "linked-blueprints-lab")
+
+    def set_text(element, text):
+        game.run("local function find(e) if e.name == '%s' then return e end for _, c in pairs(e.children) do local f = find(c) if f then return f end end end "
+                 "find(game.players[1].gui.screen['lb-repeat']).text = '%s'" % (element, text))
+    game.call("gui_click", "lb-loop-set", {"pending": first, "direction": "east"})
+    set_text("lb-repeat-count", "3")
+    game.call("gui_click", "lb-repeat-apply", {"pending": first, "direction": "east"})
+    game.wait_ticks(30)
+
+    def count(name):
+        # (built, not a ghost waiting for the room)
+        return int(game.run("local n = 0 for _, e in pairs(%s.find_entities_filtered{area={{%s, %s}, {%s, %s}}}) do "
+                            "if e.name == '%s' then n = n + 1 end end rcon.print(tostring(n))"
+                            % (lab, ox + 18, oy + 18, ox + 40, oy + 26, name)).strip())
+    t.check("every copy stands built, whole, where supplies were (three chests, three belts)", count("iron-chest") == 3 and count("transport-belt") == 3,
+            (count("iron-chest"), count("transport-belt"), count("lb-supply")))
+    game.call("gui_click", "lb-discard")
+    game.call("gui_click", "lb-do-discard")
+
+
 def run_snap_oracle(game):
     """What the game really does with a snapped blueprint, measured: the grid is anchored at the design's own origin (its zero), and in absolute
     snapping the origin lies `rx`, `ry` into a cell of the world's grid. The grid drawn in the editing area is made from this."""
@@ -1653,7 +1692,7 @@ def main() -> int:
         # (`LB_ONLY=run_snap,run_rules` runs only those parts: each makes its own designs, so what was just changed is tested alone and not the rest)
         only = [name for name in os.environ.get("LB_ONLY", "").split(",") if name]
         for part in (run, run_editor, run_links, run_mismatch, run_cut_paste, run_repeat_features, run_rules, run_switch, run_restructure, run_snap,
-                     run_snap_layout, run_snap_more, run_emptied, run_emptied_ghosts, run_snap_grid0, run_belt_family, run_give_temporary, run_supply_steady, run_wire_boiler, run_power_no_room, run_flipped, run_snap_oracle, run_relayout, run_wire_between, run_child_poles, run_stale_blueprint, run_power, run_design_panel, run_types):
+                     run_snap_layout, run_snap_more, run_emptied, run_emptied_ghosts, run_snap_grid0, run_belt_family, run_give_temporary, run_supply_steady, run_wire_boiler, run_power_no_room, run_flipped, run_child_over_tests, run_snap_oracle, run_relayout, run_wire_between, run_child_poles, run_stale_blueprint, run_power, run_design_panel, run_types):
             if not only or part.__name__ in only:
                 part(game)
     finally:

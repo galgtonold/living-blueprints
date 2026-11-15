@@ -365,6 +365,21 @@ function lab.draw_child_plan(player, child_id, anchor, rotation, key, overrides)
     return
   end
   local centre = expand.rotate_position({ x = (left + right) / 2, y = (top + bottom) / 2 }, rotation)
+  -- The design's parts go before the editing area's test parts (supplies, infinity pipes and chests, power interfaces, loaders): one in the way is
+  -- taken away, so that every part of the design stands (wiring up puts what is needed back). Other buildings are left: the plan is built over them
+  -- as the game builds a blueprint.
+  local lab_surface = player.surface
+  for _, element_state in pairs(contents) do
+    local at = expand.rotate_position(element_state.position, rotation)
+    local half_x, half_y = world.half_extents({ name = element_state.name, direction = expand.placed_direction(element_state, rotation) })
+    local x, y = anchor.x + at.x, anchor.y + at.y
+    for _, found in pairs(lab_surface.find_entities_filtered({ area = { { x - half_x + 0.05, y - half_y + 0.05 }, { x + half_x - 0.05, y + half_y - 0.05 } } })) do
+      local name = found.type == "entity-ghost" and found.ghost_name or found.name
+      if found.valid and TEST_SET[name] and found.force.name ~= "lb-preview" then
+        found.destroy()
+      end
+    end
+  end
   storage.lb.suppress_tracking = true
   local child_stack = overrides and library.stack_with_values(child_id, overrides) or library.stack(child_id)
   if not child_stack then
