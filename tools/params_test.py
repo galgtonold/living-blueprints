@@ -1912,6 +1912,25 @@ def run_too_few_makers(game):
     game.call("gui_click", "lb-do-discard")
 
 
+def run_blue_engines(game):
+    """The blue science blueprint from the playtest: the science machines wait for engines, whose two makers work at full speed. Their inserters
+    could carry many times what they use, so it is not the inserters: there are too few engine makers, and how many more it takes is said."""
+    game.call("ensure_character")
+    text = open(os.path.join(os.path.dirname(__file__), "fixtures", "blue_science.txt")).read().strip()
+    did = game.call("import_text", text, {"copies": True})["ids"][-1]
+    game.call("lab_open_player", did)
+    game.call("wire_run")
+    summary = lambda: game.call("lab_flow_summary")
+    waiting = lambda: [m for m in summary().get("machines", []) if m["recipe"] == "chemical-science-pack" and m["crafts"] < m["max"] * 0.95]
+    kinds = lambda: sorted(set((m.get("diagnosis") or {}).get("kind") if isinstance(m.get("diagnosis"), dict) else None for m in waiting()))
+    wait_for(lambda: waiting() and kinds() == ["short"], 120)
+    found = waiting()
+    t.check("the blue science that waits for engines is told there are too few engine makers, not that its inserters are slow",
+            found and kinds() == ["short"] and all(m["diagnosis"]["more"] == 18 for m in found), (kinds(), found[:1]))
+    game.call("gui_click", "lb-discard")
+    game.call("gui_click", "lb-do-discard")
+
+
 def run_output_inserter(game):
     """A gear machine fed by a fast inserter and emptied by a plain one (no research): the inserter that takes the gears out is what is too slow. It
     is said so, with the line to that inserter, not to the machine."""
@@ -2435,7 +2454,7 @@ def main() -> int:
         # (`LB_ONLY=run_snap,run_rules` runs only those parts: each makes its own designs, so what was just changed is tested alone and not the rest)
         only = [name for name in os.environ.get("LB_ONLY", "").split(",") if name]
         for part in (run, run_editor, run_links, run_mismatch, run_cut_paste, run_repeat_features, run_rules, run_switch, run_restructure, run_snap,
-                     run_snap_layout, run_snap_more, run_emptied, run_emptied_ghosts, run_snap_grid0, run_belt_family, run_param_markers, run_give_temporary, run_supply_steady, run_wire_boiler, run_wire_drains, run_power_no_room, run_flipped, run_child_over_tests, run_interface_unchanged, run_map_zoom, run_rich_names, run_name_tip, run_design_summary, run_variant_figures, run_variant_large, run_science_wiring, run_steel_guess, run_build_stutter, run_science_inserters, run_green_inserter, run_too_few_makers, run_output_inserter, run_research_follows_game, run_furnace_guess, run_snap_oracle, run_relayout, run_wire_between, run_child_poles, run_stale_blueprint, run_power, run_design_panel, run_types):
+                     run_snap_layout, run_snap_more, run_emptied, run_emptied_ghosts, run_snap_grid0, run_belt_family, run_param_markers, run_give_temporary, run_supply_steady, run_wire_boiler, run_wire_drains, run_power_no_room, run_flipped, run_child_over_tests, run_interface_unchanged, run_map_zoom, run_rich_names, run_name_tip, run_design_summary, run_variant_figures, run_variant_large, run_science_wiring, run_steel_guess, run_build_stutter, run_science_inserters, run_green_inserter, run_too_few_makers, run_blue_engines, run_output_inserter, run_research_follows_game, run_furnace_guess, run_snap_oracle, run_relayout, run_wire_between, run_child_poles, run_stale_blueprint, run_power, run_design_panel, run_types):
             if not only or part.__name__ in only:
                 part(game)
     finally:

@@ -1983,6 +1983,7 @@ local function diagnose(built, solution)
     local kind, item = tostring(result.limited_by or ""):match("^(%a+):(.+)$")
     if graph.machines[id] and under(id) and not diagnosis[id] and kind == "input" then
       local at, name, passing = {}, nil, false
+      local carried, counted = 0, {}
       for _, node in pairs(graph.nodes) do
         -- (only inserters whose lane carries the item: not the one that hands the machine something else, gears from the machine beside it)
         local before = node.kind == "tap" and solution.lanes[node.spec.from]
@@ -2001,9 +2002,19 @@ local function diagnose(built, solution)
             at[#at + 1] = node.spec.at
           end
           name = name or node.spec.inserter
+          -- (each inserter once: it has a tap on each lane)
+          local group = node.spec.group or (node.spec.at.x .. "," .. node.spec.at.y)
+          if not counted[group] then
+            counted[group] = true
+            carried = carried + (node.spec.rate or math.huge)
+          end
         end
       end
-      if passing and #at > 0 then
+      -- (and only when they cannot carry what the machine needs at full speed: the blue science, whose inserters could bring twenty times the
+      -- engines it uses, waited because there were too few engines, which could be seen further along the belt only as what could arrive)
+      local machine = graph.machines[id]
+      local needed = machine.max * (machine.inputs[item] or 0)
+      if passing and #at > 0 and carried < needed * 0.98 then
         diagnosis[id] = { kind = "inserter", item = item, at = at, inserter = name }
       end
     end
@@ -2087,6 +2098,7 @@ local function diagnose(built, solution)
       end
       if starved then
         local at, name = {}, nil
+        local carried, counted = 0, {}
         for _, node in pairs(graph.nodes) do
           if node.kind == "drop" and node.spec.machine == id and node.spec.at and (not node.spec.only or node.spec.only[item]) and room_after(node) then
             local known = false
@@ -2097,9 +2109,16 @@ local function diagnose(built, solution)
               at[#at + 1] = node.spec.at
             end
             name = name or node.spec.inserter
+            local group = node.spec.group or (node.spec.at.x .. "," .. node.spec.at.y)
+            if not counted[group] then
+              counted[group] = true
+              carried = carried + (node.spec.rate or math.huge)
+            end
           end
         end
-        if #at > 0 then
+        local machine = graph.machines[id]
+        local made = machine.max * (machine.outputs[item] or 0) * (machine.bonus or 1)
+        if #at > 0 and carried < made * 0.98 then
           diagnosis[id] = { kind = "inserter", out = true, item = item, at = at, inserter = name }
         end
       end
