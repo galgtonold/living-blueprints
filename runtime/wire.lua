@@ -77,7 +77,7 @@ local function belt_lines(belts)
       local vector = VECTOR[belt.direction]
       local behind
       for step = 1, vector and (belt.prototype.max_underground_distance or 5) or 0 do
-        behind = belt.surface.find_entities_filtered({ name = supply.NAME, limit = 1, direction = belt.direction,
+        behind = belt.surface.find_entities_filtered({ name = supply.NAMES, limit = 1, direction = belt.direction,
           position = { belt.position.x - vector.x * step, belt.position.y - vector.y * step } })[1]
         if behind then
           break
@@ -93,7 +93,7 @@ local function belt_lines(belts)
     -- set again to what the line needs now.
     local fed = 0
     for _, other in ipairs(neighbours.inputs) do
-      if other.name == supply.NAME then
+      if supply.is_supply(other.name) then
         line.feeder = line.feeder or other
         line.feeders = line.feeders or {}
         line.feeders[belt.unit_number] = other
@@ -360,19 +360,21 @@ local function place_supply(surface, force, line, entries, report, dropped_lanes
         local here = 0
         for _, tile in ipairs(tiles_of(start)) do
           local at = { x = tile.x - vector.x, y = tile.y - vector.y }
+          -- (the exit of an underground that comes from the next copy: an underground supply goes where the entrance would, the first free
+          -- tile within reach, and looks like one; the belt it passes under is left as it is)
+          local name, kind = supply.NAME, nil
           if start.type == "underground-belt" and not start.underground_belt_neighbour then
-            -- (the exit of an underground that comes from the next copy: the supply goes where the entrance would, the first free tile
-            -- within reach; the belt it passes under is left as it is)
+            name, kind = supply.UNDERGROUND, "input"
             for step = 1, start.prototype.max_underground_distance or 5 do
               local spot = { x = tile.x - vector.x * step, y = tile.y - vector.y * step }
-              if free(surface, supply.NAME, spot, start.direction, force) then
+              if free(surface, name, spot, start.direction, force) then
                 at = spot
                 break
               end
             end
           end
-          if free(surface, supply.NAME, at, start.direction, force) then
-            local entity = surface.create_entity({ name = supply.NAME, position = at, direction = start.direction, force = force,
+          if free(surface, name, at, start.direction, force) then
+            local entity = surface.create_entity({ name = name, position = at, direction = start.direction, force = force, type = kind,
               raise_built = false })
             if entity then
               supply.configure(entity, left, right)
@@ -406,14 +408,16 @@ local function place_drain(surface, force, belt, report)
     -- (after an underground entrance with no exit, a drain from an earlier wiring up is kept: the game does not count it as what the belt leads
     -- to; and a new one goes on the first free tile within reach, as the exit would)
     local standing
+    local name, kind = supply.NAME, nil
     if belt.type == "underground-belt" then
+      name, kind = supply.UNDERGROUND, "output"
       for step = 1, belt.prototype.max_underground_distance or 5 do
         local spot = { x = tile.x + vector.x * step, y = tile.y + vector.y * step }
-        standing = surface.find_entities_filtered({ name = supply.NAME, limit = 1, position = spot, direction = belt.direction })[1]
+        standing = surface.find_entities_filtered({ name = supply.NAMES, limit = 1, position = spot, direction = belt.direction })[1]
         if standing then
           break
         end
-        if free(surface, supply.NAME, spot, belt.direction, force) then
+        if free(surface, name, spot, belt.direction, force) then
           at = spot
           break
         end
@@ -422,8 +426,8 @@ local function place_drain(surface, force, belt, report)
     if standing then
       supply.configure(standing, {}, {})
       placed = placed + 1
-    elseif free(surface, supply.NAME, at, belt.direction, force) then
-      local entity = surface.create_entity({ name = supply.NAME, position = at, direction = belt.direction, force = force,
+    elseif free(surface, name, at, belt.direction, force) then
+      local entity = surface.create_entity({ name = name, position = at, direction = belt.direction, force = force, type = kind,
         raise_built = false })
       if entity then
         supply.configure(entity, {}, {})
@@ -772,11 +776,11 @@ local function scan(player, ctx)
 
   -- A supply or drain with no belt left beside it (the belts it served were removed with a design that was taken out) is of no use and would
   -- only be saved with the design: it is taken away, and wiring up places what the design needs now.
-  for _, part in ipairs(surface.find_entities_filtered({ name = supply.NAME, area = area })) do
+  for _, part in ipairs(surface.find_entities_filtered({ name = supply.NAMES, area = area })) do
     -- (a supply is a belt tile itself: it does not count as a belt beside it)
     local served = false
     for _, other in ipairs(surface.find_entities_filtered({ type = { "transport-belt", "underground-belt", "splitter" }, position = part.position, radius = 1.6 })) do
-      served = served or other.name ~= supply.NAME
+      served = served or not supply.is_supply(other.name)
     end
     if not served then
       part.destroy()
@@ -1200,7 +1204,7 @@ local function scan(player, ctx)
     end
   end
   report.feeds = #feed_order
-  report.existing = surface.count_entities_filtered({ name = supply.NAME, area = area })
+  report.existing = surface.count_entities_filtered({ name = supply.NAMES, area = area })
   for _, line in ipairs(ordered) do
     -- A start whose items only reach belts that machines put items on is not a place for a supply (a belt that starts with nothing
     -- feeding it to make another a side-load, say).

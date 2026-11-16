@@ -189,7 +189,7 @@ function api.lab_flow_summary()
   local lab_surface, area = lab.editing_area(player)
   local supplies = {}
   local tiles = open and open.flow_report and open.flow_report.tiles
-  for _, entity in pairs(lab_surface and lab_surface.find_entities_filtered({ area = area, name = "lb-supply" }) or {}) do
+  for _, entity in pairs(lab_surface and lab_surface.find_entities_filtered({ area = area, name = supply.NAMES }) or {}) do
     local settings = supply.read(entity)
     local names = {}
     for _, side in ipairs({ "left", "right" }) do
@@ -1929,7 +1929,7 @@ end
 function api.object_window_set(surface_name, x, y, first, second)
   local player = game.players[1]
   local surface = game.surfaces[surface_name]
-  local entity = surface.find_entities_filtered({ name = { "lb-supply", "infinity-pipe", "lb-infinity-pipe-h" }, position = { x, y }, radius = 0.6 })[1]
+  local entity = surface.find_entities_filtered({ name = { "lb-supply", "lb-supply-underground", "infinity-pipe", "lb-infinity-pipe-h" }, position = { x, y }, radius = 0.6 })[1]
     or surface.find_entities_filtered({ type = { "offshore-pump", "mining-drill" }, position = { x, y }, radius = 0.6 })[1]
   gui.open_object_window(player, entity)
   local function window()
@@ -1941,7 +1941,7 @@ function api.object_window_set(surface_name, x, y, first, second)
     button.elem_value = value
     gui.object_changed(player, button)
   end
-  if entity.name == "lb-supply" then
+  if supply.is_supply(entity.name) then
     -- `first` and `second` are an item or several joined with "+": "both:" in front puts them on both lanes, otherwise `second` is the other lane.
     local function items(text)
       local out = {}
@@ -2104,16 +2104,16 @@ end
 function api.object_rate_set(surface_name, x, y, rate)
   local player = game.players[1]
   local surface = game.surfaces[surface_name]
-  local entity = surface.find_entities_filtered({ name = { "lb-supply", "infinity-pipe", "lb-infinity-pipe-h" }, position = { x, y }, radius = 0.6 })[1]
+  local entity = surface.find_entities_filtered({ name = { "lb-supply", "lb-supply-underground", "infinity-pipe", "lb-infinity-pipe-h" }, position = { x, y }, radius = 0.6 })[1]
     or surface.find_entities_filtered({ type = "offshore-pump", position = { x, y }, radius = 0.6 })[1]
   gui.open_object_window(player, entity)
   local frame = player.gui.screen["lb-supply-window"] or player.gui.screen["lb-pipe-window"]
-  local name = entity.name == "lb-supply" and "lb-supply-LR" or (entity.type == "offshore-pump" and "lb-pump-rate" or "lb-pipe-rate")
+  local name = supply.is_supply(entity.name) and "lb-supply-LR" or (entity.type == "offshore-pump" and "lb-pump-rate" or "lb-pipe-rate")
   local field = find_named(frame, name)[1]
   field.text = tostring(rate)
   gui.meta_text_changed(player, field)
   local now
-  if entity.name == "lb-supply" then
+  if supply.is_supply(entity.name) then
     now = supply.read(entity).rate.left
   elseif entity.type == "offshore-pump" then
     now = supply.pump_rate(entity)
@@ -2745,7 +2745,7 @@ function api.wire_state_run(what)
     for _, entity in pairs(surface.find_entities_filtered({ area = area })) do
       local ok, recipe = pcall(function() return entity.get_recipe() end)
       local keep = entity.type == "transport-belt" or entity.type == "inserter" or (ok and recipe)
-      if entity.name == "lb-supply" then
+      if supply.is_supply(entity.name) then
         -- Left standing, set to something no machine here needs (what an earlier wire-up for other machines left).
         if next(supply.read(entity).left) then
           supply.configure(entity, { "copper-plate" }, { "copper-plate" })

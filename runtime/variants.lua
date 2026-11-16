@@ -264,7 +264,7 @@ local function clear_step(target)
   local found = target.find_entities_filtered({ limit = CLEAR_PER_TICK })
   for _, entity in ipairs(found) do
     if entity.valid then
-      if entity.name == "lb-supply" or supply.is_pipe(entity.name) then
+      if supply.is_supply(entity.name) or supply.is_pipe(entity.name) then
         supply.forget(entity)
       end
       entity.destroy({ raise_destroy = false })
@@ -397,7 +397,7 @@ local function step()
     local last = math.min(#tests, job.index + TESTS_PER_TICK - 1)
     for number = job.index, last do
       local entity = lab_shared.make_test_part(target, force, { x = 0, y = 0 }, tests[number])
-      if entity and entity.valid and (entity.name == "lb-supply" or supply.is_pipe(entity.name)) then
+      if entity and entity.valid and (supply.is_supply(entity.name) or supply.is_pipe(entity.name)) then
         supply.idle(entity)
       end
     end

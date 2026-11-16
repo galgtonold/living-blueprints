@@ -23,6 +23,13 @@ local PIPE = "infinity-pipe"
 -- The infinity pipe joins front and back only (see data.lua): this one runs north to south, the other east to west.
 local PIPE_H = "lb-infinity-pipe-h"
 supply.NAME = NAME
+-- The underground supply (see data.lua): a supply too, served the same way.
+local UNDERGROUND = "lb-supply-underground"
+supply.UNDERGROUND = UNDERGROUND
+supply.NAMES = { NAME, UNDERGROUND }
+function supply.is_supply(name)
+  return name == NAME or name == UNDERGROUND
+end
 supply.PIPE = PIPE
 supply.PIPE_H = PIPE_H
 
@@ -79,7 +86,7 @@ function supply.register(entity)
   if not (entity and entity.valid) then
     return
   end
-  if entity.name == NAME or supply.is_pipe(entity.name) then
+  if supply.is_supply(entity.name) or supply.is_pipe(entity.name) then
     registry()[entity.unit_number] = { entity = entity, turn = { 0, 0 } }
   elseif entity.surface.name == LAB_SURFACE and (entity.type == "offshore-pump" or entity.type == "mining-drill") then
     -- Pumps and drills of the editing area start with water, or with the ground their kind of drill works on.
@@ -366,7 +373,7 @@ function supply.settings_of(entity)
   if not (entity and entity.valid) then
     return nil
   end
-  if entity.name == NAME then
+  if supply.is_supply(entity.name) then
     local read = supply.read(entity)
     local function names(list)
       local out = {}
@@ -389,7 +396,7 @@ function supply.apply_settings(entity, data)
   if not (entity and entity.valid and type(data) == "table") then
     return false
   end
-  if data.kind == "belt" and entity.name == NAME then
+  if data.kind == "belt" and supply.is_supply(entity.name) then
     return supply.configure(entity, data.left, data.right, data.stack, data.rate)
   elseif data.kind == "pipe" and supply.is_pipe(entity.name) then
     supply.set_pipe_fluid(entity, data.fluid, data.rate)
@@ -429,7 +436,7 @@ function supply.paste(source, destination)
   if destination.surface.name ~= LAB_SURFACE then
     return false
   end
-  if source.name == NAME and destination.name == NAME or (supply.is_pipe(source.name) and supply.is_pipe(destination.name)) then
+  if supply.is_supply(source.name) and supply.is_supply(destination.name) or (supply.is_pipe(source.name) and supply.is_pipe(destination.name)) then
     return supply.apply_settings(destination, supply.settings_of(source))
   elseif source.type == "mining-drill" and destination.type == "mining-drill" then
     local name = supply.drill_resource(source)
@@ -485,11 +492,12 @@ function supply.coupled(entity, tick)
     return held
   end
   entry.coupled_at = tick
-  local exit = underground_along(entity, 1, "output")
+  local as = entity.name == UNDERGROUND and entity.belt_to_ground_type or nil
+  local exit = as ~= "output" and underground_along(entity, 1, "output")
   if exit then
     entry.coupled = { entity = exit, kind = "feeds" }
   else
-    local entrance = underground_along(entity, -1, "input")
+    local entrance = as ~= "input" and underground_along(entity, -1, "input") or nil
     entry.coupled = entrance and { entity = entrance, kind = "drains" } or nil
   end
   return entry.coupled
@@ -579,7 +587,7 @@ function supply.tick(tick)
     if not entity.valid then
       registry()[unit] = nil
       settings()[unit] = nil
-    elseif entity.name == NAME then
+    elseif supply.is_supply(entity.name) then
       -- (for tests: what stands on the supply's tile before and after it is served, see api.supply_trace)
       local trace = storage.lb.supply_trace
       local before = trace and trace.unit == unit and entity.get_transport_line(1).get_item_count() .. "/" .. entity.get_transport_line(2).get_item_count()

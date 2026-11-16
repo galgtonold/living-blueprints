@@ -130,7 +130,7 @@ local function draw_connections(player, instance, definition, surface)
     local placed = expand.transform_position({ x = part.x, y = part.y }, transform)
     local at = { x = placed.x + transform.position.x, y = placed.y + transform.position.y }
     local data = type(part.data) == "table" and part.data or {}
-    if part.name == "lb-supply" then
+    if supply.is_supply(part.name) then
       local lanes = type(data.supply) == "table" and data.supply or {}
       -- (each lane carries up to three items; a lane with none takes away what comes in)
       local function items(list)

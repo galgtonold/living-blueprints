@@ -102,13 +102,13 @@ function gui.open_object_window(player, entity)
   if not (entity and entity.valid) then
     return
   end
-  local name = entity.name == supply.NAME and SUPPLY_WINDOW or PIPE_WINDOW
+  local name = supply.is_supply(entity.name) and SUPPLY_WINDOW or PIPE_WINDOW
   local frame = player.gui.screen.add({ type = "frame", name = name, direction = "vertical" })
   frame.auto_center = true
   title_bar(frame, { "entity-name." .. entity.name })
   open_window(player, frame)
   local body = entity_frame(frame, entity)
-  if entity.name == supply.NAME then
+  if supply.is_supply(entity.name) then
     local items = supply.read(entity)
     local function names(list)
       local out = {}

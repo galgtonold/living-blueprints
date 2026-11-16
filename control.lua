@@ -291,7 +291,7 @@ script.on_event("lb-open-object", function(event)
   local player = game.get_player(event.player_index)
   local selected = player and player.selected
   local in_lab = player and player.valid and lab.open_for(player) and player.surface.name == lab.surface_name()
-  if selected and selected.valid and (selected.name == supply.NAME or supply.is_pipe(selected.name)
+  if selected and selected.valid and (supply.is_supply(selected.name) or supply.is_pipe(selected.name)
       or (in_lab and selected.type == "offshore-pump")) then
     -- Opened on the next tick: the game's own handling of the same key would close it again at once.
     storage.lb.object_request = storage.lb.object_request or {}

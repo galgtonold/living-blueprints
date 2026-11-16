@@ -290,6 +290,50 @@ do
   data:extend({ supply, item })
 end
 
+-- The underground supply: the same, for where the other half of an underground belt would be in the next copy of a tiled design. Built as
+-- an entrance it feeds the design's underground exit that has no entrance, as if the items came up from below; built as an exit it takes away
+-- what goes down the design's entrance that has no exit (see runtime/supply.lua). It looks like the underground it stands in for, tinted as
+-- the supply, and never pairs with the design's own undergrounds (it is of a kind of its own).
+do
+  local base = data.raw["underground-belt"]["turbo-underground-belt"] or data.raw["underground-belt"]["express-underground-belt"]
+    or data.raw["underground-belt"]["underground-belt"]
+  local tunnel = table.deepcopy(base)
+  tunnel.name = "lb-supply-underground"
+  tunnel.minable = { mining_time = 0.1, result = "lb-supply-underground" }
+  tunnel.placeable_by = { item = "lb-supply-underground", count = 1 }
+  tunnel.localised_name = { "entity-name.lb-supply-underground" }
+  tunnel.localised_description = { "entity-description.lb-supply-underground" }
+  tunnel.fast_replaceable_group = nil
+  tunnel.next_upgrade = nil
+  tunnel.max_distance = 1
+
+  local blue = { r = 0.55, g = 0.8, b = 1 }
+  local function tint(node)
+    if type(node) ~= "table" then
+      return
+    end
+    if node.filename and not (node.draw_as_shadow or node.draw_as_light) then
+      node.tint = blue
+    end
+    for _, child in pairs(node) do
+      tint(child)
+    end
+  end
+  tint(tunnel.belt_animation_set)
+  tint(tunnel.structure)
+
+  local item = table.deepcopy(data.raw.item["underground-belt"])
+  item.name = "lb-supply-underground"
+  item.place_result = "lb-supply-underground"
+  item.hidden = true
+  item.hidden_in_factoriopedia = true
+  item.localised_name = { "entity-name.lb-supply-underground" }
+  item.localised_description = { "entity-description.lb-supply-underground" }
+  item.icons = { { icon = item.icon, icon_size = item.icon_size, tint = blue } }
+  item.icon = nil
+  data:extend({ tunnel, item })
+end
+
 -- The key that opens the window of an object (F, or what the player set): in the editing area it opens the window of
 -- a supply or an infinity pipe, which have none of their own.
 data:extend({

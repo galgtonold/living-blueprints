@@ -922,7 +922,51 @@ local function split_fractions(vector, limits, capacities, spec, potential)
 end
 
 -- Forward: what flows on every lane, for these machine rates. `potential` leaves out the limits other branches put on a splitter's output.
-local function forward(graph, order, crafts, accept, potential, feedback, before, ent, totals, produced)
+-- What the machines after each lane take of what it carries, as solved: what the taps take, added up going back against the flow (at a splitter
+-- both sides, at a merge or join shared by what each input brings, at a drop less what the machine puts on itself).
+local function used_after(graph, order, lanes, tap_take)
+  local used = {}
+  for index = #order, 1, -1 do
+    local id = order[index]
+    local node = graph.nodes[id]
+    local spec, kind = node.spec, node.kind
+    if kind == "tap" then
+      used[spec.from] = plus(used[spec.to] or {}, tap_take[id] or {})
+    elseif kind == "pass" then
+      used[spec.from] = used[spec.to] or {}
+    elseif kind == "drop" then
+      local after, into, out = used[spec.to] or {}, lanes[spec.from] or {}, lanes[spec.to] or {}
+      local before = {}
+      for item, rate in pairs(after) do
+        local own = math.max(0, (out[item] or 0) - (into[item] or 0))
+        if rate - own > EPSILON then
+          before[item] = rate - own
+        end
+      end
+      used[spec.from] = before
+    elseif kind == "splitter" then
+      used[spec.from] = plus(used[spec.to[1]] or {}, used[spec.to[2]] or {})
+    elseif kind == "merge" or kind == "join" then
+      local a, b = kind == "merge" and spec.main or spec.a, kind == "merge" and spec.side or spec.b
+      local after, from_a, from_b = used[spec.to] or {}, lanes[a] or {}, lanes[b] or {}
+      local share_a, share_b = {}, {}
+      for item, rate in pairs(after) do
+        local fa, fb = from_a[item] or 0, from_b[item] or 0
+        if fa + fb > EPSILON then
+          share_a[item], share_b[item] = rate * fa / (fa + fb), rate * fb / (fa + fb)
+        end
+      end
+      used[a], used[b] = share_a, share_b
+    end
+  end
+  return used
+end
+
+-- `actual` (with `potential` true): { lanes = the lanes as solved, used = what the machines after each lane take of it (see used_after) }. Then
+-- what could reach a lane at most is worked out as the flow with all that is not used sent there: at a splitter each side could get what
+-- arrives less what the machines on the other side really take (they take what they take, however the rest is sent; what only runs on to an
+-- end there could come this way instead), and never less than it gets.
+local function forward(graph, order, crafts, accept, potential, feedback, before, ent, totals, produced, actual)
   local lanes = {}
   for edge in pairs(feedback) do
     lanes[edge] = before and before[edge] or {}
@@ -1107,6 +1151,21 @@ local function forward(graph, order, crafts, accept, potential, feedback, before
         local s1, s2 = split_fractions(arriving, { limits_of(spec.to[1]), limits_of(spec.to[2]) },
           { capacity_of(spec.to[1]), capacity_of(spec.to[2]) }, spec, potential)
         outs = { scaled(arriving, s1), scaled(arriving, s2) }
+      end
+      if potential == true and actual then
+        for side = 1, 2 do
+          local mine = actual.lanes[spec.to[side]] or {}
+          local other, other_use = actual.lanes[spec.to[3 - side]] or {}, actual.used[spec.to[3 - side]] or {}
+          local limited = {}
+          for item, rate in pairs(outs[side]) do
+            local held = math.min(other[item] or 0, other_use[item] or 0)
+            local could = math.max(mine[item] or 0, (arriving[item] or 0) - held)
+            if math.min(rate, could) > EPSILON then
+              limited[item] = math.min(rate, could)
+            end
+          end
+          outs[side] = limited
+        end
       end
       lanes[spec.to[1]], lanes[spec.to[2]] = outs[1], outs[2]
       if not potential and total(arriving) - total(outs[1]) - total(outs[2]) > 1e-6 then
@@ -1743,6 +1802,7 @@ local function solve_one(graph, options, prepared)
   end
 
   local solved, up_to, up_rounds, up_done = false, nil, 0, false
+  local actual
   local result, assemble
 
   -- The answer put together a few hundred lanes and nodes a step (in one go it held a tick up for milliseconds in a large part): the figures of
@@ -1848,11 +1908,12 @@ local function solve_one(graph, options, prepared)
       -- pass a step until it no longer changes (up to a hundred: in one go they held a tick up for fifteen milliseconds).
       charge()
       if not up_to then
-        up_to = forward(graph, order, crafts, accept, true, feedback, nil)
+        actual = actual or { lanes = lanes, used = used_after(graph, order, lanes, tap_take or {}) }
+        up_to = forward(graph, order, crafts, accept, true, feedback, nil, nil, nil, nil, actual)
         up_done = not next(feedback)
         return false
       end
-      local again = forward(graph, order, crafts, accept, true, feedback, up_to)
+      local again = forward(graph, order, crafts, accept, true, feedback, up_to, nil, nil, nil, actual)
       local shift = lanes_change(again, up_to)
       up_to = again
       budget = budget - 0.5

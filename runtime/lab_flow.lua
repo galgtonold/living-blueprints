@@ -58,7 +58,7 @@ local function signature(surface, area)
   -- (the hand sizes of the editing area's research count too: the inserters move more or less with them)
   local force = shared.editor_force()
   local hands = force and (tostring(force.inserter_stack_size_bonus) .. "," .. tostring(force.bulk_inserter_capacity_bonus)) or ""
-  local supplies = surface.find_entities_filtered({ area = box, name = "lb-supply" })
+  local supplies = surface.find_entities_filtered({ area = box, name = shared.supply.NAMES })
   if #found + #supplies > 4000 then
     return tostring(#found + #supplies) .. "|" .. hands
   end
@@ -275,7 +275,7 @@ local function flow_summary(surface, area, result, power)
     end
   end
   local box = { area.left_top, area.right_bottom }
-  for _, entity in pairs(surface.find_entities_filtered({ area = box, name = "lb-supply" })) do
+  for _, entity in pairs(surface.find_entities_filtered({ area = box, name = shared.supply.NAMES })) do
     local tile = result.tiles[math.floor(entity.position.x) .. "," .. math.floor(entity.position.y)]
     local settings = shared.supply.read(entity)
     for lane, side in ipairs({ "left", "right" }) do

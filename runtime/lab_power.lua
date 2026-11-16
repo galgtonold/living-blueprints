@@ -71,13 +71,8 @@ function lab.grid_setup(interface)
   storage.lb.grids[interface.unit_number] = true
 end
 
--- The interfaces of the open edits are brought back to half full (what they gave or took since is made good). An interface put in by an
--- earlier version (a source that made power) becomes one of these.
--- (the power an interface of an earlier version made: 200 MW)
-local OLD_SOURCE_POWER = 200e6
-
+-- The interfaces of the open edits are brought back to half full (what they gave or took since is made good).
 function lab.keep_grids()
-  local source_power = OLD_SOURCE_POWER
   storage.lb.grids = storage.lb.grids or {}
   local lab_surface = game.surfaces[lab.surface_name()]
   if not lab_surface then
@@ -89,16 +84,14 @@ function lab.keep_grids()
       seen[open] = true
       local area = shared.area_at(open.origin)
       for _, interface in pairs(lab_surface.find_entities_filtered({ area = area, name = INTERFACE, force = editor_force_name() })) do
-        local ours = storage.lb.grids[interface.unit_number]
-        if not ours and math.abs((interface.power_production or 0) - source_power / 60) < 1 then
+        -- Every interface in the editing area is the rest of the world to its group: also one that came in a pasted or imported blueprint, or
+        -- back with an undo (as the blueprint had it: often empty, and then every machine of the group stood still), is set up as one.
+        if not storage.lb.grids[interface.unit_number] then
           lab.grid_setup(interface)
-          ours = true
         end
-        if ours then
-          pcall(function()
-            interface.energy = GRID_BUFFER / 2
-          end)
-        end
+        pcall(function()
+          interface.energy = GRID_BUFFER / 2
+        end)
       end
     end
   end

@@ -85,15 +85,19 @@ def main() -> int:
                  f"s.create_entity{{name='inserter', position={{x={ox + 35.5},y={yb - 5}}}, force=f, direction=0}} "
                  f"s.create_entity{{name='small-electric-pole', position={{x={ox + 36.5},y={yb - 1}}}, force=f}}")
         wired = game.call("wire_run")
-        behind = game.run(f"local e=game.surfaces['{LAB}'].find_entities_filtered{{name='lb-supply', position={{x={ox + 29.5},y={y}}}}}[1] "
-                          "rcon.print(e and tostring(e.direction) or 'none')").strip()
-        t.check("wiring up puts a supply behind the exit with no entrance, facing the same way", behind == str(EAST), (behind, wired))
+        behind = game.run(f"local e=game.surfaces['{LAB}'].find_entities_filtered{{name='lb-supply-underground', position={{x={ox + 29.5},y={y}}}}}[1] "
+                          "rcon.print(e and (tostring(e.direction) .. ' ' .. e.belt_to_ground_type) or 'none')").strip()
+        t.check("wiring up puts an underground supply behind the exit with no entrance: an entrance, facing the same way", behind == f"{EAST} input", (behind, wired))
         t.check("with iron plates for the gear machine", "iron-plate" in wired.get("items", []), wired)
-        after = game.run(f"local e=game.surfaces['{LAB}'].find_entities_filtered{{name='lb-supply', position={{x={ox + 41.5},y={yb}}}}}[1] "
-                         "rcon.print(e and 'drain' or 'none')").strip()
-        t.check("and a drain after the entrance with no exit that the gears go down", after == "drain", (after, wired))
+        after = game.run(f"local e=game.surfaces['{LAB}'].find_entities_filtered{{name='lb-supply-underground', position={{x={ox + 41.5},y={yb}}}}}[1] "
+                         "rcon.print(e and e.belt_to_ground_type == 'output' and 'drain' or 'none')").strip()
+        t.check("and a drain after the entrance with no exit that the gears go down: an underground exit", after == "drain", (after, wired))
+        game.wait_ticks(600)
+        piled = game.run(f"local s=game.surfaces['{LAB}'] local n = 0 for _, b in pairs(s.find_entities_filtered{{area={{{{{ox + 31},{yb - 0.5}}},{{{ox + 41},{yb + 0.5}}}}}, type={{'transport-belt','underground-belt'}}}}) do "
+                         "for i = 1, b.get_max_transport_line_index() do n = n + b.get_transport_line(i).get_item_count() end end rcon.print(tostring(n))").strip()
+        t.check("the gears do not pile up on their belt", int(piled) < 20, piled)
         again = game.call("wire_run")
-        count = game.run(f"rcon.print(tostring(#game.surfaces['{LAB}'].find_entities_filtered{{name='lb-supply', area={{{{{ox + 20},{y - 3}}},{{{ox + 50},{yb + 3}}}}}}}))").strip()
+        count = game.run(f"rcon.print(tostring(#game.surfaces['{LAB}'].find_entities_filtered{{name={{'lb-supply','lb-supply-underground'}}, area={{{{{ox + 20},{y - 3}}},{{{ox + 50},{yb + 3}}}}}}}))").strip()
         t.check("wiring up again keeps the two and adds none", count == "2", (count, again))
         game.call("gui_click", "lb-discard")
         game.call("gui_click", "lb-do-discard")
@@ -113,6 +117,14 @@ def main() -> int:
                  f"s.create_entity{{name='wooden-chest', position={{x={ox + 30.5},y={oy + 36.5}}}, force=f}} "
                  f"s.create_entity{{name='small-electric-pole', position={{x={ox + 31.5},y={oy + 31.5}}}, force=f}}")
         game.call("wire_run")
+        # a power interface that comes as a blueprint has it (empty, never set up by the editor) is the group's power all the same
+        game.run(f"local s=game.surfaces['{LAB}'] for _, e in pairs(s.find_entities_filtered{{name='electric-energy-interface', area={{{{{ox},{oy}}},{{{ox + 60},{oy + 60}}}}}}}) do e.destroy() end "
+                 f"local e=s.create_entity{{name='electric-energy-interface', position={{x={ox + 33},y={oy + 31}}}, force=game.players[1].force}} "
+                 "e.electric_buffer_size = 0 e.power_production = 0")
+        game.wait_ticks(130)
+        energy = game.run(f"local e=game.surfaces['{LAB}'].find_entities_filtered{{name='electric-energy-interface', position={{x={ox + 33},y={oy + 31}}}, radius=1}}[1] "
+                          "rcon.print(e and tostring(e.energy) or 'none')").strip()
+        t.check("a power interface the editor did not set up itself (from a blueprint, or an undo) is kept charged", energy not in ("none", "0") and float(energy) > 1e6, energy)
         game.call("flow_refresh_now")
 
         def report():

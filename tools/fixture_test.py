@@ -70,6 +70,19 @@ def main() -> int:
         circuit_ends = [e for e in ends if "electronic-circuit" in e.get("arriving", "") or "electronic-circuit" in e.get("up_to", "")]
         t.check("the end of the output belt shows what is made, and no more than the machines make at most",
                 circuit_ends and "10/s" in circuit_ends[0]["up_to"] and "10/s" in circuit_ends[0]["arriving"], circuit_ends)
+        game.call("gui_click", "lb-discard")
+        game.call("gui_click", "lb-do-discard")
+
+        # What could still arrive at the end of a belt that splits to several rows of machines is what the supply brings less what all of them
+        # take: 7.5 a second of circuits and of plastic on their lanes, 18 machines that take 3 of each, so 4.5 at every end (each row's end
+        # counted as if the others took nothing came to 6.5, and the end past the splitters to the whole 7.5).
+        game.call("research_restore", snapshot)
+        load(game, "red_circuit_loop.txt")
+        ends = game.call("lab_flow_summary").get("ends", [])
+        circuit_ends = [e for e in ends if "electronic-circuit" in (e.get("up_to") or "")]
+        t.check("every end of the circuit and plastic belt could get at most what the machines leave: 4.5 a second",
+                len(circuit_ends) >= 3 and all("[item=electronic-circuit] 4.5/s" in e["up_to"] and "[item=plastic-bar] 4.5/s" in e["up_to"] for e in circuit_ends),
+                circuit_ends)
         # Wiring up from the top bar is in the game's undo queue: what it added goes again.
         game.call("import_text", (FIXTURES / "circuit_belt_loop.txt").read_text().strip())
         design = game.call("designs_overview")[-1]["id"]

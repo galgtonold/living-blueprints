@@ -12,6 +12,8 @@ local supply = require("runtime.supply")
 local flow_graph = {}
 
 local SUPPLY = "lb-supply"
+-- (the supplies: the belt tile, and the underground one that stands in for the other half of an underground belt, see supply.lua)
+local IS_SUPPLY = { ["lb-supply"] = true, ["lb-supply-underground"] = true }
 local CRAFTERS = { ["assembling-machine"] = true, furnace = true }
 local CHESTS = { container = true, ["logistic-container"] = true, ["infinity-container"] = true }
 local BELT_TYPES = { ["transport-belt"] = true, ["underground-belt"] = true, splitter = true, ["linked-belt"] = true }
@@ -68,7 +70,7 @@ function flow_graph.inserter_rate(inserter)
   local hand = math.max(1, (override and override > 0) and override
     or (1 + ((big and inserter.force.bulk_inserter_capacity_bonus or inserter.force.inserter_stack_size_bonus) or 0)))
   local function belt_end(target)
-    return target and target.valid and (BELT_TYPES[target.type] ~= nil or target.name == SUPPLY)
+    return target and target.valid and (BELT_TYPES[target.type] ~= nil or IS_SUPPLY[target.name])
   end
   local takes_belt, drops_belt = belt_end(inserter.pickup_target), belt_end(inserter.drop_target)
   local scenario = (takes_belt and drops_belt) and "both" or drops_belt and "to_belt" or takes_belt and "from_belt" or "direct"
@@ -107,12 +109,12 @@ local function tile_key(x, y)
 end
 
 local function is_belt_like(entity)
-  return entity.name == SUPPLY or BELT_TYPES[entity.type] ~= nil
+  return IS_SUPPLY[entity.name] or BELT_TYPES[entity.type] ~= nil
 end
 
 -- The items a second one lane of a belt of this kind carries.
 local function lane_capacity(entity)
-  if entity.name == SUPPLY then
+  if IS_SUPPLY[entity.name] then
     -- A supply puts on and takes off whatever is asked of it, as fast as the belt next to it moves.
     return 1e6
   end
@@ -228,7 +230,7 @@ function flow_graph.builder(surface, area, chosen)
         fluid_entities[#fluid_entities + 1] = entity
       elseif entity.type == "pipe" or entity.type == "pipe-to-ground" or entity.type == "pump" or entity.type == "storage-tank" or entity.type == "valve" then
         -- (these only carry fluid: what they join is what counts)
-      elseif CHESTS[entity.type] and entity.name ~= SUPPLY then
+      elseif CHESTS[entity.type] and not IS_SUPPLY[entity.name] then
         chests[#chests + 1] = entity
       elseif entity.type == "inserter" then
         inserters[#inserters + 1] = entity
@@ -251,6 +253,28 @@ function flow_graph.builder(surface, area, chosen)
     -- Where a segment's items go: the exit of an underground belt for its entrance, anything else the tile ahead.
     target_of = function(segment)
       local entity = segment.entity
+      if IS_SUPPLY[entity.name] then
+        -- A supply behind an underground exit that has no entrance feeds that exit, whatever lies between (see supply.coupled). The underground
+        -- supply built as an entrance feeds only such an exit, and built as an exit (a drain) leads nowhere.
+        local forward = vector(segment.direction)
+        local tunnel = entity.type == "underground-belt"
+        if not (tunnel and entity.belt_to_ground_type == "output") then
+          for step = 1, 10 do
+            local other = by_tile[tile_key(segment.x + forward[1] * step, segment.y + forward[2] * step)]
+            if other and other.entity.type == "underground-belt" and not IS_SUPPLY[other.entity.name] and other.direction == segment.direction then
+              if other.entity.belt_to_ground_type == "output" and not other.entity.underground_belt_neighbour
+                  and step <= (other.entity.prototype.max_underground_distance or 5) then
+                return other
+              end
+              break
+            end
+          end
+        end
+        if tunnel then
+          return nil
+        end
+        return by_tile[tile_key(segment.x + forward[1], segment.y + forward[2])]
+      end
       if entity.type == "underground-belt" and entity.belt_to_ground_type == "input" then
         -- (The game does not say which exit an entrance is paired with: it is the first underground of the same kind ahead that is not
         -- another entrance facing the same way, within the reach of the belt.)
@@ -268,7 +292,7 @@ function flow_graph.builder(surface, area, chosen)
         -- (no exit: a supply after the entrance, within its reach and facing the same way, takes what goes down, see supply.coupled)
         for step = 1, reach do
           local after = by_tile[tile_key(segment.x + forward[1] * step, segment.y + forward[2] * step)]
-          if after and after.entity.name == SUPPLY and after.direction == segment.direction then
+          if after and IS_SUPPLY[after.entity.name] and after.direction == segment.direction then
             return after
           end
         end
@@ -283,19 +307,6 @@ function flow_graph.builder(surface, area, chosen)
         return nil
       end
       local forward = vector(segment.direction)
-      if entity.name == SUPPLY then
-        -- A supply behind an underground exit that has no entrance feeds that exit, whatever lies between (see supply.coupled).
-        for step = 1, 10 do
-          local other = by_tile[tile_key(segment.x + forward[1] * step, segment.y + forward[2] * step)]
-          if other and other.entity.type == "underground-belt" and other.direction == segment.direction then
-            if other.entity.belt_to_ground_type == "output" and not other.entity.underground_belt_neighbour
-                and step <= (other.entity.prototype.max_underground_distance or 5) then
-              return other
-            end
-            break
-          end
-        end
-      end
       return by_tile[tile_key(segment.x + forward[1], segment.y + forward[2])]
     end
 
@@ -319,7 +330,7 @@ function flow_graph.builder(surface, area, chosen)
           -- (or from a supply right behind it, facing the same way, when it has no entrance: see supply.coupled)
           if (segment.entity.type == "underground-belt" and segment.entity.belt_to_ground_type == "input" and turned == 0)
               or segment.entity.type == "linked-belt"
-              or (segment.entity.name == SUPPLY and turned == 0 and entity.type == "underground-belt" and not entity.underground_belt_neighbour) then
+              or (IS_SUPPLY[segment.entity.name] and turned == 0 and entity.type == "underground-belt" and not entity.underground_belt_neighbour) then
             target.feeders[#target.feeders + 1] = segment
             read[segment.id] = true
           elseif turned == 4 or turned == 12 then
@@ -627,7 +638,7 @@ function flow_graph.builder(surface, area, chosen)
       for item in pairs(graph.machines[entry.id].outputs) do item_names[item] = true end
     end
     for _, segment in ipairs(list) do
-      if segment.entity.name == SUPPLY then
+      if IS_SUPPLY[segment.entity.name] then
         local settings = supply.read(segment.entity)
         for _, side in ipairs({ settings.left, settings.right }) do
           for _, item in ipairs(side) do item_names[item.name] = true end
@@ -683,7 +694,7 @@ function flow_graph.builder(surface, area, chosen)
       local found, seen, queue = {}, { [start.id] = true }, { start }
       while #queue > 0 do
         local segment = table.remove(queue)
-        if segment.entity.name == SUPPLY then
+        if IS_SUPPLY[segment.entity.name] then
           local settings = supply.read(segment.entity)
           for _, side in ipairs({ settings.left, settings.right }) do
             for _, item in ipairs(side) do found[item.name] = true end
@@ -893,7 +904,7 @@ function flow_graph.builder(surface, area, chosen)
           local spot = inserter.drop_position
           local segment = by_tile[tile_key(spot.x, spot.y)]
           local is_drain = false
-          if segment and segment.entity.name == SUPPLY then
+          if segment and IS_SUPPLY[segment.entity.name] then
             local settings = supply.read(segment.entity)
             is_drain = #settings.left == 0 and #settings.right == 0
           end
@@ -913,7 +924,7 @@ function flow_graph.builder(surface, area, chosen)
                   only = filtered(inserter, entry.gives), at = { x = inserter.position.x, y = inserter.position.y }, inserter = inserter.name }
               end
             end
-          elseif segment and segment.entity.name == SUPPLY then
+          elseif segment and IS_SUPPLY[segment.entity.name] then
             note("an inserter at a supply at " .. spot.x .. "," .. spot.y .. " is not counted")
           elseif segment then
             for _, entry in ipairs(from_store) do
@@ -989,7 +1000,7 @@ function flow_graph.builder(surface, area, chosen)
         local spot = drill.drop_position
         if is_belt_like(drop) then
           local segment = by_tile[tile_key(spot.x, spot.y)]
-          if segment and segment.entity.name ~= SUPPLY then
+          if segment and not IS_SUPPLY[segment.entity.name] then
             local forward = vector(segment.direction)
             local lateral = (spot.x - segment.x) * forward[2] + (spot.y - segment.y) * -forward[1]
             segment.drops[#segment.drops + 1] = { machine = entry.id, lane = lateral > 0.001 and 1 or 2 }
@@ -1174,7 +1185,7 @@ function flow_graph.builder(surface, area, chosen)
         for lane = 1, 2 do
           local here = incoming(segment, lane)
           local out = edge(out_edge(segment, lane), segment.capacity)
-          if entity.name == SUPPLY then
+          if IS_SUPPLY[entity.name] then
             local chosen, _, rate = items_of(entity, lane)
             if #chosen == 0 then
               segment.shown = segment.shown or {}
@@ -1293,7 +1304,7 @@ function flow_graph.builder(surface, area, chosen)
       cursor = cursor + 1
       spent = spent + 1
       -- A supply that puts something on every lane is a start, not an end.
-      if not read[segment.id] and (segment.entity.name ~= SUPPLY or segment.shown) then
+      if not read[segment.id] and (not IS_SUPPLY[segment.entity.name] or segment.shown) then
         ends[#ends + 1] = segment
         -- A belt that simply ends is a dead end: nothing takes its items, the belt fills up and what arrives overflows to wherever else there
         -- is room. Only a supply tile at the end (a drain, as Wire up places) takes everything. `open_ends` lists the ends where a drain
@@ -1305,7 +1316,7 @@ function flow_graph.builder(surface, area, chosen)
             free = false
           end
         end
-        if free and segment.entity.name ~= SUPPLY then
+        if free and not IS_SUPPLY[segment.entity.name] then
           open_ends[#open_ends + 1] = { x = segment.x + forward[1], y = segment.y + forward[2], direction = segment.direction }
         end
         for lane = 1, 2 do
@@ -2348,7 +2359,7 @@ end
 function flow_graph.finish(built, solution, light, diagnosed)
   local tiles = {}
   for _, segment in ipairs(built.list) do
-    if light and segment.entity.name ~= SUPPLY then
+    if light and not IS_SUPPLY[segment.entity.name] then
       goto next_segment
     end
     local entry = {}
@@ -2391,7 +2402,7 @@ function flow_graph.finish(built, solution, light, diagnosed)
   for _, segment in ipairs(built.ends) do
     -- (whether it ends in a drain, a supply with nothing chosen: the end of any other belt is a dead end, said so even when nothing could arrive)
     ends[#ends + 1] = { key = tile_key(segment.x, segment.y), x = segment.x, y = segment.y, direction = segment.direction,
-      drain = segment.entity.valid and segment.entity.name == SUPPLY or nil }
+      drain = segment.entity.valid and IS_SUPPLY[segment.entity.name] or nil }
   end
   local machines = {}
   local ok_diagnosis, diagnosis, links_of = false, nil, nil
