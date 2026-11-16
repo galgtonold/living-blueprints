@@ -61,7 +61,11 @@ local function mark_changed(entity)
     storage.lb.changed = changed
   end
   if #changed < 200 then
-    changed[#changed + 1] = { surface_index = entity.surface.index, x = entity.position.x, y = entity.position.y }
+    -- (with the tiles it covers: a machine put partly over a part of a placement is a conflict with it, though its middle is beside it)
+    local box = entity.bounding_box
+    changed[#changed + 1] = { surface_index = entity.surface.index, x = entity.position.x, y = entity.position.y,
+      left = math.floor(box.left_top.x + 1e-3), top = math.floor(box.left_top.y + 1e-3),
+      right = math.ceil(box.right_bottom.x - 1e-3) - 1, bottom = math.ceil(box.right_bottom.y - 1e-3) - 1 }
   end
 end
 
@@ -1183,20 +1187,38 @@ script.on_nth_tick(RESOLVE_INTERVAL, function()
   local changed = storage.lb.changed
   if changed and #changed > 0 then
     storage.lb.changed = nil
-    local definitions = library.read_all()
+    -- (only read, so the stored designs as they are, not copies of them all: copying took milliseconds each time)
+    local definitions = library.peek_all()
     local queue = storage.lb.sweep or {}
     local queued = {}
     for _, id in ipairs(queue) do
       queued[id] = true
     end
+    -- (and each touched placement notes when it was last built on: the sweep waits until that stops, see SWEEP_HOLD)
+    storage.lb.sweep_hold = storage.lb.sweep_hold or {}
     for _, instance in ipairs(instances.sorted()) do
-      if not queued[instance.id] then
+      do
         local left, top, right, bottom = map.box_for(definitions, instance)
+        local tiles
         for _, spot in ipairs(left and changed or {}) do
           if spot.surface_index == instance.surface_index and spot.x >= left - 1 and spot.x <= right + 1
             and spot.y >= top - 1 and spot.y <= bottom + 1 then
-            queue[#queue + 1] = instance.id
-            break
+            -- (and on a tile one of its parts covers: what is built beside its parts is no conflict with it)
+            tiles = tiles or map.tiles_for(definitions, instance)
+            local hit = false
+            for tx = spot.left or math.floor(spot.x), spot.right or math.floor(spot.x) do
+              for ty = spot.top or math.floor(spot.y), spot.bottom or math.floor(spot.y) do
+                hit = hit or tiles[tx .. "," .. ty] == true
+              end
+            end
+            if hit then
+              storage.lb.sweep_hold[instance.id] = game.tick
+              if not queued[instance.id] then
+                queue[#queue + 1] = instance.id
+                queued[instance.id] = true
+              end
+              break
+            end
           end
         end
       end
@@ -1458,17 +1480,41 @@ local function shown_state(id)
   return #instance.conflicts .. "/" .. waiting
 end
 
+-- How long a placement that is being built on waits after the last change on it before it is checked (see the sweep): checking a large one takes
+-- tens of milliseconds, and it was checked again every half second while the player ran along it building its belts.
+local SWEEP_HOLD = 120
+
 script.on_nth_tick(SWEEP_STEP, function()
   local queue = storage.lb.sweep
   if not queue or #queue == 0 then
     return
   end
+  -- (the placements still being built on are passed over and stay in the queue; when every one waits, nothing is read)
+  local hold = storage.lb.sweep_hold or {}
+  local ready = false
+  for _, id in ipairs(queue) do
+    if not (hold[id] and game.tick - hold[id] < SWEEP_HOLD) then
+      ready = true
+      break
+    end
+  end
+  if not ready then
+    return
+  end
   local definitions = library.read_all()
-  for _ = 1, PER_STEP do
+  local waiting = {}
+  local done = 0
+  while done < PER_STEP do
     local id = table.remove(queue, 1)
     if not id then
       break
     end
+    if hold[id] and game.tick - hold[id] < SWEEP_HOLD then
+      waiting[#waiting + 1] = id
+      goto next_id
+    end
+    hold[id] = nil
+    done = done + 1
     local before = shown_state(id)
     local checked = instances.get(id)
     if checked then
@@ -1478,6 +1524,10 @@ script.on_nth_tick(SWEEP_STEP, function()
     if (result and #result.actions > 0) or shown_state(id) ~= before then
       storage.lb.sweep_changed = true
     end
+    ::next_id::
+  end
+  for _, id in ipairs(waiting) do
+    queue[#queue + 1] = id
   end
   if #queue == 0 then
     -- The map is redrawn only when the sweep changed something it shows; an unchanged base

@@ -316,7 +316,69 @@ function map.button_at(player, position)
 end
 
 -- The box that a placement covers on the map, as left, top, right, bottom; nil when it has no parts.
+-- The boxes of the placements, kept until the placement or its design changes (by the design's version, which a change of a design inside it raises
+-- too): working each out again expanded the whole design, for every placement of the map, every half second while the player built anywhere, and
+-- held the game up. Not saved; it only saves work.
+local box_cache = {}
+
+local function box_key(definitions, instance)
+  local definition = definitions[instance.definition]
+  local parts = { tostring(definition and definition.version), instance.anchor.x, instance.anchor.y, tostring(instance.rotation),
+    tostring(instance.mirror) }
+  if instance.params and next(instance.params) then
+    local ids = {}
+    for id in pairs(instance.params) do
+      ids[#ids + 1] = id
+    end
+    table.sort(ids)
+    for _, id in ipairs(ids) do
+      local value = instance.params[id]
+      parts[#parts + 1] = id .. "=" .. (type(value) == "table" and serpent.line(value, { comment = false, sortkeys = true }) or tostring(value))
+    end
+  end
+  return table.concat(parts, "|")
+end
+
 function map.box_for(definitions, instance)
+  local key = box_key(definitions, instance)
+  local cached = box_cache[instance.id]
+  if cached and cached.key == key then
+    if not cached.left then
+      return nil
+    end
+    return cached.left, cached.top, cached.right, cached.bottom
+  end
+  local left, top, right, bottom = map.box_worked_out(definitions, instance)
+  box_cache[instance.id] = { key = key, left = left, top = top, right = right, bottom = bottom }
+  return left, top, right, bottom
+end
+
+-- The tiles a placement's parts cover ("x,y" -> true), kept as its box is: a change elsewhere (a belt built beside it) cannot be a conflict with it,
+-- and checking the whole placement again for each belt built along a large one held the game up for tens of milliseconds every few ticks.
+local tiles_cache = {}
+
+function map.tiles_for(definitions, instance)
+  local key = box_key(definitions, instance)
+  local cached = tiles_cache[instance.id]
+  if cached and cached.key == key then
+    return cached.tiles
+  end
+  local tiles = {}
+  local ok, placed = pcall(expand.instance_elements, definitions, instance.definition, instances.transform(instance))
+  for _, element_state in pairs(ok and placed or {}) do
+    local half_x, half_y = world.half_extents(element_state)
+    local x, y = element_state.position.x, element_state.position.y
+    for tx = math.floor(x - half_x + 1e-6), math.ceil(x + half_x - 1e-6) - 1 do
+      for ty = math.floor(y - half_y + 1e-6), math.ceil(y + half_y - 1e-6) - 1 do
+        tiles[tx .. "," .. ty] = true
+      end
+    end
+  end
+  tiles_cache[instance.id] = { key = key, tiles = tiles }
+  return tiles
+end
+
+function map.box_worked_out(definitions, instance)
   local placed = expand.instance_elements(definitions, instance.definition, instances.transform(instance))
   local left, top, right, bottom = math.huge, math.huge, -math.huge, -math.huge
   for _, element_state in pairs(placed) do
