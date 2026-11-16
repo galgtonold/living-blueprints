@@ -238,12 +238,47 @@ end
 
 -- Returns the buildings made directly here (those that need ore or water), so a blueprint placed in the
 -- editing area is taken whole: they raise no build event of their own.
+-- In the editing area an inserter is built over another (a long-handed one over a fast one, say), which the game does not do by itself: the one
+-- standing there is mined into the hand's inventory first, so the new one takes its place.
+local function replace_inserter(player, event)
+  local name
+  local stack = player.cursor_stack
+  if stack and stack.valid_for_read then
+    local result = stack.prototype.place_result
+    name = result and result.type == "inserter" and result.name
+  elseif player.cursor_ghost then
+    local ghost = player.cursor_ghost
+    local item = prototypes.item[type(ghost.name) == "table" and ghost.name.name or ghost.name]
+    local result = item and item.place_result
+    name = result and result.type == "inserter" and result.name
+  end
+  if not name then
+    return
+  end
+  local x, y = math.floor(event.position.x) + 0.5, math.floor(event.position.y) + 0.5
+  for _, found in pairs(player.surface.find_entities_filtered({ position = { x, y }, type = "inserter" })) do
+    if found.valid and found.name ~= name then
+      if not player.mine_entity(found, true) and found.valid then
+        found.destroy({ raise_destroy = true })
+      end
+    end
+  end
+  for _, found in pairs(player.surface.find_entities_filtered({ position = { x, y }, ghost_type = "inserter" })) do
+    if found.valid and found.ghost_name ~= name then
+      found.destroy({ raise_destroy = true })
+    end
+  end
+end
+
 function lab.pre_build(event, remember_only)
   local made = {}
   local player = game.get_player(event.player_index)
   if not (player and player.valid and state_root().open[event.player_index]
       and player.surface.name == lab.surface_name()) then
     return made
+  end
+  if not lab.held_blueprint(player) then
+    replace_inserter(player, event)
   end
   local entities = lab.held_blueprint(player)
   if entities then

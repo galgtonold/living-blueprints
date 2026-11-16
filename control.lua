@@ -257,9 +257,16 @@ script.on_event(defines.events.on_gui_leave, function(event)
   highlight_icon(event, false)
 end)
 
+-- A window of the game itself is open (the technology tree, the inventory, a building's window): the map behind it is not to be clicked or pointed
+-- at through it. (The mod's own windows, which the game calls custom, are no such window.)
+local function game_window_open(player)
+  local kind = player.opened_gui_type
+  return kind ~= nil and kind ~= defines.gui_type.none and kind ~= defines.gui_type.custom
+end
+
 script.on_event("lb-map-click", function(event)
   local player = game.get_player(event.player_index)
-  if player and player.valid then
+  if player and player.valid and not game_window_open(player) then
     -- (any click closes the window a click on a placement's name opened; a click on that same name again leaves it closed, see map.show_info)
     map.close_clicked_info(player, event.tick)
     -- A click on a button is the button's: the building under it is let go of, so that the game does not open its window with the same click.
@@ -385,7 +392,7 @@ end
 script.on_event(defines.events.on_selected_entity_changed, function(event)
   -- (pointing at the name of a placement shows its full name: see runtime/map.lua)
   local pointing = game.get_player(event.player_index)
-  if pointing and pointing.valid and storage.lb then
+  if pointing and pointing.valid and storage.lb and not game_window_open(pointing) then
     map.hover(pointing)
   end
   local mining = storage.lb and storage.lb.quick_mining

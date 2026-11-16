@@ -6,6 +6,7 @@ along it need, and a drain after such an entrance: neither half of the undergrou
 
 Usage: python tools/underground_supply_test.py
 """
+import pathlib
 import sys
 
 import integration_test as t
@@ -134,6 +135,48 @@ def main() -> int:
         machine = [m for m in report()["machines"] if m.get("recipe") == "copper-cable"]
         t.check("a machine fed from a requester chest is not short of what the chest asks for",
                 machine and machine[0].get("cause_kind") not in ("supply", "short") and machine[0]["crafts"] > 0, machine)
+        game.call("gui_click", "lb-discard")
+        game.call("gui_click", "lb-do-discard")
+
+        # ---- the editing area: an inserter built over another takes its place
+        game.call("create_definition", "ug_inserter")
+        game.call("lab_open_player", "ug_inserter")
+        game.wait_ticks(60)
+        o = game.call("lab_origin", "ug_inserter")
+        ox, oy = o["x"], o["y"]
+        game.run(f"local s=game.surfaces['{LAB}'] s.create_entity{{name='fast-inserter', position={{x={ox + 40.5},y={oy + 40.5}}}, force=game.players[1].force, direction=0}}")
+        game.run("game.players[1].cursor_stack.set_stack({name='long-handed-inserter', count=10})")
+        game.call("place_from_cursor", ox + 40.5, oy + 40.5, 0)
+        now = game.run(f"local e=game.surfaces['{LAB}'].find_entities_filtered{{type='inserter', position={{x={ox + 40.5},y={oy + 40.5}}}}} "
+                       "local out = {} for _, i in pairs(e) do out[#out+1] = i.name end rcon.print(table.concat(out, ','))").strip()
+        t.check("in the editing area a long-handed inserter built over a fast one takes its place", now == "long-handed-inserter", now)
+        game.run("game.players[1].clear_cursor()")
+        game.call("gui_click", "lb-discard")
+        game.call("gui_click", "lb-do-discard")
+
+        # ---- a grid of snapping one tile narrower than the design: the copies interlock, and are shown, with nothing red where they share nothing
+        pipes = game.call("import_text", (pathlib.Path(__file__).with_name("fixtures") / "pipe_column.txt").read_text().strip())["ids"][-1]
+        game.call("lab_open_player", pipes)
+        game.wait_ticks(60)
+        box = game.call("lab_snap_state", True)["box"]
+        width, height = box["right"] - box["left"], box["bottom"] - box["top"]
+        game.call("lab_snap", width - 1, height, False)
+        state = game.call("lab_snap_state", True)
+        t.check("with a cell one tile narrower than the design the copies around are still shown as ghosts", state["ghosts"] > 0, state["ghosts"])
+        red = game.run("local n = 0 for _, o in pairs(rendering.get_all_objects('linked-blueprints')) do "
+                       "if o.type == 'rectangle' and o.filled and o.color.r > 0.4 and o.color.g < 0.2 then n = n + 1 end end rcon.print(tostring(n))").strip()
+        t.check("and nothing is marked red where the copies share nothing", red == "0", red)
+        game.call("lab_commit_player")
+        game.wait_ticks(30)
+        game.call("create_definition", "ug_row")
+        game.call("lab_open_player", "ug_row")
+        game.wait_ticks(60)
+        game.call("lab_place_child", "ug_row", pipes, 10, 10)
+        t.wait_until(lambda: game.call("lab_pending_now")["pending"] >= 1, 10)
+        game.call("lab_loop", "east", 3, 0)
+        spots = [p["x"] for p in game.call("lab_pending_now")["positions"]]
+        t.check("repeated inside another design, the copies are a cell apart (the cell of its snapping)",
+                len(spots) == 3 and spots[1] - spots[0] == width - 1 and spots[2] - spots[1] == width - 1, spots)
         game.call("gui_click", "lb-discard")
         game.call("gui_click", "lb-do-discard")
     finally:

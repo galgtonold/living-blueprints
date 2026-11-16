@@ -157,13 +157,29 @@ function lab.set_loop(player, ref, direction, count, gap, rows, row_gap, row_dir
   }
   local min_x, max_x = math.min(corners[1].x, corners[2].x), math.max(corners[1].x, corners[2].x)
   local min_y, max_y = math.min(corners[1].y, corners[2].y), math.max(corners[1].y, corners[2].y)
-  local pitch = math.max(1, math.ceil(step_direction.x ~= 0 and (max_x - min_x) or (max_y - min_y)) + (gap or 0))
+  -- (a design with a grid of snapping set is repeated a cell apart, as the game lays it when it is placed snapped: a cell smaller than the design lets
+  -- copies fit into one another; turned a quarter, its cell is turned too)
+  local snap = library.peek(child_id) and library.peek(child_id).snap
+  local cell_x, cell_y
+  if snap and (snap.x or 0) > 0 and (snap.y or 0) > 0 then
+    cell_x, cell_y = snap.x, snap.y
+    if rotation % 2 == 1 then
+      cell_x, cell_y = cell_y, cell_x
+    end
+  end
+  local function along(vector)
+    if vector.x ~= 0 then
+      return cell_x or math.ceil(max_x - min_x)
+    end
+    return cell_y or math.ceil(max_y - min_y)
+  end
+  local pitch = math.max(1, along(step_direction) + (gap or 0))
   -- The rows follow one another a quarter turn on from the direction of the copies (east: rows go south).
   -- (the one chosen, when it is across the direction of the copies; else the quarter turn on)
   local across = (direction == "east" or direction == "west") and { south = true, north = true } or { east = true, west = true }
   row_direction = (row_direction and across[row_direction]) and row_direction or ROW_DIRECTION[direction]
   local row_vector = DIRECTIONS[row_direction]
-  local row_pitch = math.max(1, math.ceil(row_vector.x ~= 0 and (max_x - min_x) or (max_y - min_y)) + (row_gap or 0))
+  local row_pitch = math.max(1, along(row_vector) + (row_gap or 0))
   local grid_id
   if rows > 1 then
     grid_id = old_grid

@@ -367,7 +367,7 @@ local function snap_parts(lab_surface, origin)
 end
 
 -- Builds the copies of the parts in the box at the given steps (cells away) as ghosts of the preview force; they are added to `objects`.
-local function ghost_copies(lab_surface, box, steps, w, h, objects)
+local function ghost_copies(lab_surface, box, steps, w, h, objects, conflicts)
   local inventory = storage.lb.preview_inventory
   if not (inventory and inventory.valid) then
     inventory = game.create_inventory(1)
@@ -402,21 +402,35 @@ local function ghost_copies(lab_surface, box, steps, w, h, objects)
       raise_built = false })
     return ok and built or {}
   end
+  -- (a ghost on the very same part, the same building turned the same way at the same place, is a copy that overlaps its neighbour where both
+  -- have that part: no conflict, it is only not drawn twice; on anything else it is a conflict, and the place is kept to be marked red)
+  local function same_part(ghost, found)
+    local name = found.type == "entity-ghost" and found.ghost_name or found.name
+    return name == ghost.ghost_name and found.direction == ghost.direction and math.abs(found.position.x - ghost.position.x) < 0.01
+      and math.abs(found.position.y - ghost.position.y) < 0.01
+  end
   local function drop_blocked(built)
     for _, ghost in pairs(built) do
       if ghost.valid then
         local box = ghost.bounding_box
         local area = { { box.left_top.x + 0.05, box.left_top.y + 0.05 }, { box.right_bottom.x - 0.05, box.right_bottom.y - 0.05 } }
-        local blocked = false
+        local blocked, clash = false, false
         for _, found in pairs(lab_surface.find_entities_filtered({ area = area })) do
           if found.valid and found.force.name ~= PREVIEW_FORCE and found.name:sub(1, 7) ~= "lb-hit-" and found.type ~= "character" then
             blocked = true
+            local name = found.type == "entity-ghost" and found.ghost_name or found.name
+            if not TEST_SET[name] and not same_part(ghost, found) then
+              clash = true
+            end
             if found.to_be_deconstructed() then
               pcall(function() found.cancel_deconstruction(force) end)
             end
           end
         end
         if blocked then
+          if clash and conflicts then
+            conflicts[#conflicts + 1] = { left = box.left_top.x, top = box.left_top.y, right = box.right_bottom.x, bottom = box.right_bottom.y }
+          end
           ghost.destroy()
         end
       end
@@ -593,9 +607,10 @@ local function draw_snap(lab_surface, box, snap, origin, rails, armed, parts)
   end
   -- Where the next copies stand. When they do not overlap, the copies all round are drawn as ghosts, so it
   -- can be seen how the copies fit together; when they overlap, the footprints of the next ones (east, south, south-east) and the overlap in red.
-  local overlapping = w < width or h < height
+  -- (copies that overlap are drawn too: where both have the same part there is no conflict, and only what would collide is marked red)
   local drawn_ghosts = false
-  if not overlapping and parts and parts > 0 then
+  local conflicts = {}
+  if parts and parts > 0 then
     local steps = { { -1, -1 }, { 0, -1 }, { 1, -1 }, { -1, 0 }, { 1, 0 }, { -1, 1 }, { 0, 1 }, { 1, 1 } }
     -- (a large design gets its copies east, south and south-east only, or none: the ghosts are many)
     if parts * 8 > GHOST_LIMIT then
@@ -606,7 +621,7 @@ local function draw_snap(lab_surface, box, snap, origin, rails, armed, parts)
       for _, step in ipairs(steps) do
         rectangle(box.left + step[1] * w, box.top + step[2] * h, box.right + step[1] * w, box.bottom + step[2] * h, GRID_FAINT, false, 1)
       end
-      ghost_copies(lab_surface, box, steps, w, h, objects)
+      ghost_copies(lab_surface, box, steps, w, h, objects, conflicts)
     end
   end
   if not drawn_ghosts then
@@ -614,12 +629,17 @@ local function draw_snap(lab_surface, box, snap, origin, rails, armed, parts)
       rectangle(box.left + step[1] * w, box.top + step[2] * h, box.right + step[1] * w, box.bottom + step[2] * h, GRID_FAINT, false, 1)
     end
   end
-  if w < width then
+  -- Where copies would collide: those places red. (With no ghosts drawn, a large design, the strip the copies share is, as it may.)
+  for _, place in ipairs(conflicts) do
+    rectangle(place.left, place.top, place.right, place.bottom, { r = 0.5, g = 0.08, b = 0.06, a = 0.5 }, true)
+    rectangle(place.left, place.top, place.right, place.bottom, { r = 1, g = 0.25, b = 0.2, a = 1 }, false, 2)
+  end
+  if w < width and not drawn_ghosts then
     rectangle(box.left + w, box.top, box.right, box.bottom, { r = 0.25, g = 0.05, b = 0.04, a = 0.25 }, true)
   elseif w > width then
     rectangle(box.right, box.top, box.left + w, box.bottom, { r = 0.06, g = 0.12, b = 0.2, a = 0.2 }, true)
   end
-  if h < height then
+  if h < height and not drawn_ghosts then
     rectangle(box.left, box.top + h, box.right, box.bottom, { r = 0.25, g = 0.05, b = 0.04, a = 0.25 }, true)
   elseif h > height then
     rectangle(box.left, box.bottom, box.right, box.top + h, { r = 0.06, g = 0.12, b = 0.2, a = 0.2 }, true)

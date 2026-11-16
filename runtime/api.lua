@@ -1010,8 +1010,8 @@ function api.lab_entities(definition_id)
     area = { left_top = { x = origin.x - 0.5, y = origin.y - 0.5 },
              right_bottom = { x = origin.x + 140, y = origin.y + 140 } },
   })) do
-    -- (the entities under the buttons are no part of what is built)
-    if entity.type ~= "character" and entity.name:sub(1, 7) ~= "lb-hit-" then
+    -- (the entities under the buttons are no part of what is built, nor the ghost copies around the design that show its grid)
+    if entity.type ~= "character" and entity.name:sub(1, 7) ~= "lb-hit-" and entity.force.name ~= "lb-preview" then
       local is_ghost = entity.type == "entity-ghost"
       local recipe = not is_ghost and entity.type == "assembling-machine" and entity.get_recipe()
       list[#list + 1] = { name = is_ghost and entity.ghost_name or entity.name, x = entity.position.x - origin.x,

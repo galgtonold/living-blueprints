@@ -871,7 +871,7 @@ def run_snap_layout(game):
     while game.call("lab_snap_state", True)["snap"]["y"] >= 3:
         game.call("lab_snap_press", "lb-snap-size", "y", -1)
     state = game.call("lab_snap_state", True)
-    t.check("copies that overlap get no ghosts", state["ghosts"] == 0, state["ghosts"])
+    t.check("copies that overlap are shown as ghosts too (only what would collide is marked)", state["ghosts"] > 0, state["ghosts"])
     # Fit in absolute snapping puts a cell's corner at the box's corner: the cell lines (origin - rx + k * w) run along its left and top side.
     game.call("lab_snap_press", "lb-snap-mode")
     game.call("lab_snap_press", "lb-snap-fit")
