@@ -10,6 +10,7 @@ local world = require("runtime.world")
 local richname = require("runtime.richname")
 local variants = require("runtime.variants")
 local supply = require("runtime.supply")
+local production = require("runtime.production")
 
 local map = {}
 
@@ -124,8 +125,43 @@ local function connection_icon(player, surface, at, sprite)
     y_scale = CONNECTION_SCALE * 0.8, only_in_alt_mode = true }, nil, true)
 end
 
+-- What reaches a drain of the design, as the editor worked it out (see lab_flow.flow_summary), read for this placement (copper ore where the
+-- drills stand on copper, see production.translation): a list of sprite paths, nil when it is not known. Worked out once a placement.
+local function drain_items_of(instance)
+  local summary = variants.summary_for(instance)
+  if not (summary and summary.drains and #summary.drains > 0) then
+    return nil
+  end
+  local flows = { produced = {}, consumed = {} }
+  for _, entry in ipairs(summary.makes or {}) do
+    flows.produced[entry.type .. "/" .. entry.name] = entry.rate
+  end
+  for _, entry in ipairs(summary.takes or {}) do
+    flows.consumed[entry.type .. "/" .. entry.name] = entry.rate
+  end
+  local translation = production.translation(instance, flows)
+  return function(x, y)
+    for _, drain in ipairs(summary.drains) do
+      if math.abs(drain.x - x) < 0.01 and math.abs(drain.y - y) < 0.01 then
+        local sprites = {}
+        for _, entry in ipairs(drain.items or {}) do
+          local key = entry.type .. "/" .. entry.name
+          local to = translation and translation.map[key]
+          sprites[#sprites + 1] = (to and to.key or key)
+          if #sprites >= 3 then
+            break
+          end
+        end
+        return #sprites > 0 and sprites or nil
+      end
+    end
+    return nil
+  end
+end
+
 local function draw_connections(player, instance, definition, surface)
   local transform = instances.transform(instance)
+  local drained
   for _, part in ipairs(definition.tests or {}) do
     local placed = expand.transform_position({ x = part.x, y = part.y }, transform)
     local at = { x = placed.x + transform.position.x, y = placed.y + transform.position.y }
@@ -160,7 +196,17 @@ local function draw_connections(player, instance, definition, surface)
         end
       end
       if #left == 0 and #right == 0 then
-        connection_icon(player, surface, at, "utility/export")
+        -- A drain: what the design gives out there, when the editor worked it out; else an arrow out.
+        drained = drained == nil and (drain_items_of(instance) or false) or drained
+        local sprites = drained and drained(part.x, part.y)
+        if sprites then
+          for number, sprite in ipairs(sprites) do
+            local along = (number - (#sprites + 1) / 2) * 0.45
+            connection_icon(player, surface, { x = at.x + forward[1] * along, y = at.y + forward[2] * along }, sprite)
+          end
+        else
+          connection_icon(player, surface, at, "utility/export")
+        end
       elseif table.concat(left, ",") == table.concat(right, ",") then
         row(left, 0)
       else
@@ -169,7 +215,13 @@ local function draw_connections(player, instance, definition, surface)
       end
     elseif supply.is_pipe(part.name) then
       local fluid = data.fluid or (type(data.filter) == "table" and data.filter.name) or nil
-      connection_icon(player, surface, at, fluid and ("fluid/" .. fluid) or "utility/export")
+      local sprite = fluid and ("fluid/" .. fluid)
+      if not sprite then
+        drained = drained == nil and (drain_items_of(instance) or false) or drained
+        local sprites = drained and drained(part.x, part.y)
+        sprite = sprites and sprites[1] or "utility/export"
+      end
+      connection_icon(player, surface, at, sprite)
     end
   end
 end

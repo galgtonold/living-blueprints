@@ -956,6 +956,10 @@ local function design_card(parent, entry, chosen, factor, suffix)
   local top = text.add({ type = "flow", direction = "horizontal" })
   top.add({ type = "label", caption = short(entry.name, 24), tooltip = entry.name, style = "caption_label" })
   muted(top.add({ type = "label", caption = "×" .. entry.count }))
+  if entry.label then
+    -- (these placements work on something else than the design was worked out with: their figures are read for that, see production.translation)
+    top.add({ type = "label", caption = { "lb.production-on", entry.label }, tooltip = { "lb.production-on-tooltip" } }).style.left_margin = 4
+  end
   muted(text.add({ type = "label", caption = { "lb.production-design-line", tostring(entry.figures.machines * entry.count),
     power_text(entry.figures.power * entry.count) } }))
   if entry.source == "full" then

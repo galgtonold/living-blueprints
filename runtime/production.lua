@@ -60,6 +60,201 @@ local function flows_of_figures(figures)
   return produced, consumed, {}
 end
 
+-- What a placement really works on, where its design leaves that to the world: the ore under its drills, and what its furnaces smelt (a furnace's
+-- recipe comes from what it is given). The design's figures were worked out with what the editor had (iron ore under the drills, say); a placement
+-- on copper gives copper. `production.translation(instance, flows)` says how to read the design's figures (its flows, see production.totals) for this placement: { [item key] =
+-- { key = the item it is here, factor = how much of it for one of the design's } }, and a few words for it (`label`), or nil when nothing differs.
+-- Read from the world each time (the GUI is part of the game's state: a cache kept outside of it could differ between players).
+local MINER_TYPES = { ["mining-drill"] = true }
+local LOOKED_AT = 12 -- (drills and furnaces a placement is looked at for: enough to tell what most of them do)
+
+local resource_of_item -- item name -> resource prototype that gives it
+local function resources_by_item()
+  if not resource_of_item then
+    resource_of_item = {}
+    for _, prototype in pairs(prototypes.get_entity_filtered({ { filter = "type", type = "resource" } })) do
+      local mineable = prototype.mineable_properties
+      local product = mineable and mineable.products and mineable.products[1]
+      if product and not resource_of_item[product.name] then
+        resource_of_item[product.name] = prototype
+      end
+    end
+  end
+  return resource_of_item
+end
+
+local function key_of(entry)
+  return (entry.type or "item") .. "/" .. entry.name
+end
+
+-- The most common of a list of names (nil for none; ties go to the name first in order, so every player reads the same).
+local function most_common(names)
+  local count, best, best_count = {}, nil, 0
+  for _, name in ipairs(names) do
+    count[name] = (count[name] or 0) + 1
+  end
+  local sorted = {}
+  for name in pairs(count) do
+    sorted[#sorted + 1] = name
+  end
+  table.sort(sorted)
+  for _, name in ipairs(sorted) do
+    if count[name] > best_count then
+      best, best_count = name, count[name]
+    end
+  end
+  return best
+end
+
+-- The items of the design's flows (taken in and given out): name -> { type, name }.
+local function flow_items(flows)
+  local items = {}
+  for _, list in ipairs({ flows.produced or {}, flows.consumed or {} }) do
+    for key in pairs(list) do
+      local type_name, name = key:match("^(%w+)/(.+)$")
+      if name then
+        items[name] = { type = type_name, name = name }
+      end
+    end
+  end
+  return items
+end
+
+function production.translation(instance, flows)
+  local surface = game.surfaces[instance.surface_index]
+  if not (surface and instance.base) then
+    return nil
+  end
+  local drills, furnaces = {}, {}
+  local ids = {}
+  for element_id in pairs(instance.base) do
+    ids[#ids + 1] = element_id
+  end
+  table.sort(ids)
+  for _, element_id in ipairs(ids) do
+    local state = instance.base[element_id]
+    local prototype = prototypes.entity[state.name]
+    if prototype and MINER_TYPES[prototype.type] and #drills < LOOKED_AT then
+      -- (built or a ghost: the ore is read under it either way)
+      local radius = math.max(0.4, (prototype.mining_drill_radius or 1) - 0.1)
+      local ores = surface.find_entities_filtered({ type = "resource", area = { { state.position.x - radius, state.position.y - radius },
+        { state.position.x + radius, state.position.y + radius } } })
+      local names = {}
+      for _, ore in pairs(ores) do
+        names[#names + 1] = ore.name
+      end
+      local ore = most_common(names)
+      if ore then
+        drills[#drills + 1] = ore
+      end
+    elseif prototype and prototype.type == "furnace" and #furnaces < LOOKED_AT then
+      local found = surface.find_entities_filtered({ name = state.name, position = state.position, limit = 1 })[1]
+      if found then
+        local ok, recipe = pcall(function()
+          local current = found.get_recipe()
+          if current then
+            return current.name
+          end
+          local previous = found.previous_recipe
+          return previous and (previous.name and (type(previous.name) == "table" and previous.name.name or previous.name)) or nil
+        end)
+        if ok and recipe and prototypes.recipe[recipe] then
+          furnaces[#furnaces + 1] = recipe
+        end
+      end
+    end
+  end
+  if #drills == 0 and #furnaces == 0 then
+    return nil
+  end
+  local items = flow_items(flows)
+  local map, words = {}, {}
+  local function put(from, to, factor)
+    if from ~= to and not map[from] then
+      map[from] = { key = to, factor = factor }
+    end
+  end
+  -- Drills: the one ore of the design's figures that a resource gives, against the ore most of the placement's drills stand on.
+  local world_ore = most_common(drills)
+  if world_ore then
+    local by_item = resources_by_item()
+    local design_ores = {}
+    for name, entry in pairs(items) do
+      if by_item[name] and entry.type ~= "fluid" then
+        design_ores[#design_ores + 1] = name
+      end
+    end
+    table.sort(design_ores)
+    local world = prototypes.entity[world_ore]
+    local product = world and world.mineable_properties.products and world.mineable_properties.products[1]
+    if #design_ores == 1 and product and product.name ~= design_ores[1] then
+      local design = by_item[design_ores[1]]
+      -- (an ore that takes longer to mine gives less)
+      local factor = (design.mineable_properties.mining_time or 1) / (world.mineable_properties.mining_time or 1)
+      put("item/" .. design_ores[1], key_of(product), factor)
+      words[#words + 1] = "[item=" .. product.name .. "]"
+    end
+  end
+  -- Furnaces: the one smelting recipe of the design's figures (its product among them), against the recipe most of the placement's furnaces have.
+  local world_recipe = most_common(furnaces)
+  if world_recipe then
+    local design_recipe
+    local candidates = {}
+    for name, recipe in pairs(prototypes.recipe) do
+      if recipe.category == prototypes.recipe[world_recipe].category and recipe.products[1] and items[recipe.products[1].name] then
+        candidates[#candidates + 1] = name
+      end
+    end
+    table.sort(candidates)
+    if #candidates == 1 then
+      design_recipe = candidates[1]
+    end
+    if design_recipe and design_recipe ~= world_recipe then
+      local design, world = prototypes.recipe[design_recipe], prototypes.recipe[world_recipe]
+      local function per_second(recipe, list, index)
+        local entry = recipe[list][index]
+        return entry and ((entry.amount or ((entry.amount_min or 0) + (entry.amount_max or 0)) / 2) * (entry.probability or 1)) / math.max(recipe.energy, 1e-6)
+      end
+      for _, list in ipairs({ "products", "ingredients" }) do
+        for index = 1, math.min(#design[list], #world[list]) do
+          local from, to = design[list][index], world[list][index]
+          local rate_from, rate_to = per_second(design, list, index), per_second(world, list, index)
+          if rate_from and rate_to and rate_from > 0 then
+            put(key_of(from), key_of(to), rate_to / rate_from)
+          end
+        end
+      end
+      words[#words + 1] = "[recipe=" .. world_recipe .. "]"
+    end
+  end
+  if not next(map) then
+    return nil
+  end
+  return { map = map, label = table.concat(words, " ") }
+end
+
+-- The flows of a design read for a placement through its translation.
+function production.translate_flows(flows, translation)
+  if not translation then
+    return flows
+  end
+  local function each(list)
+    local out = {}
+    for key, rate in pairs(list) do
+      local to = translation.map[key]
+      local target = to and to.key or key
+      out[target] = (out[target] or 0) + rate * (to and to.factor or 1)
+    end
+    return out
+  end
+  local unknown = {}
+  for key in pairs(flows.unknown or {}) do
+    local to = translation.map[key]
+    unknown[to and to.key or key] = true
+  end
+  return { produced = each(flows.produced), consumed = each(flows.consumed), unknown = unknown }
+end
+
 -- Totals over every placement: what all of them give out (produced) and take in (consumed) per item or fluid per second, the items taken in at an
 -- unknown rate, machines, the most electric power (watts), the placements with conflicts, and one entry per placed design (a placement with its own
 -- values is an entry of its own): { key, id, name, count, figures (its machines), flows = { produced, consumed, unknown }, source = "editor" or
@@ -74,9 +269,9 @@ function production.totals()
       local summary = variants.summary_for(instance)
       local measured = summary and (#(summary.takes or {}) + #(summary.makes or {})) > 0
       -- A placement with its own parameter values is a design of its own for the figures.
-      local key = instance.definition .. (instance.params and canonical.of(instance.params) or "") .. (measured and "|editor" or "|full")
-      local entry = per_design[key]
-      if not entry then
+      local base_key = instance.definition .. (instance.params and canonical.of(instance.params) or "") .. (measured and "|editor" or "|full")
+      local design = per_design[base_key]
+      if not design then
         local ok, elements = pcall(expand.local_elements, definitions, instance.definition, instance.params)
         local figures = ok and rates.of_elements(elements) or { produced = {}, consumed = {}, machines = 0, power = 0, parts = {} }
         local produced, consumed, unknown
@@ -85,9 +280,18 @@ function production.totals()
         else
           produced, consumed, unknown = flows_of_figures(figures)
         end
-        entry = { key = key, id = instance.definition, name = definition.name, count = 0, figures = figures,
-          flows = { produced = produced, consumed = consumed, unknown = unknown }, source = measured and "editor" or "full" }
-        per_design[key] = entry
+        design = { figures = figures, flows = { produced = produced, consumed = consumed, unknown = unknown }, source = measured and "editor" or "full" }
+        per_design[base_key] = design
+      end
+      -- (and one whose drills stand on another ore, or whose furnaces smelt something else, than the design was worked out with: see
+      -- production.translation)
+      local translation = production.translation(instance, design.flows)
+      local key = base_key .. (translation and ("|" .. translation.label) or "")
+      local entry = per_design[key .. "|entry"]
+      if not entry then
+        entry = { key = key, id = instance.definition, name = definition.name, count = 0, figures = design.figures,
+          flows = production.translate_flows(design.flows, translation), source = design.source, label = translation and translation.label or nil }
+        per_design[key .. "|entry"] = entry
         result.designs[#result.designs + 1] = entry
       end
       entry.count = entry.count + 1

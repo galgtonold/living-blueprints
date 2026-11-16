@@ -179,6 +179,42 @@ def main() -> int:
                 len(spots) == 3 and spots[1] - spots[0] == width - 1 and spots[2] - spots[1] == width - 1, spots)
         game.call("gui_click", "lb-discard")
         game.call("gui_click", "lb-do-discard")
+
+        # ---- a miner worked out on iron ore, placed on copper ore: its figures, and what its drain shows in Alt mode, are copper
+        game.call("create_definition", "ug_miner")
+        game.call("lab_open_player", "ug_miner")
+        game.wait_ticks(60)
+        o = game.call("lab_origin", "ug_miner")
+        ox, oy = o["x"], o["y"]
+        game.run(f"local s=game.surfaces['{LAB}'] local f=game.players[1].force "
+                 f"s.create_entity{{name='electric-mining-drill', position={{x={ox + 31.5},y={oy + 31.5}}}, force=f, direction=8, raise_built=true}} "
+                 f"for x = 30, 35 do s.create_entity{{name='transport-belt', position={{x={ox}+x+0.5,y={oy + 33.5}}}, force=f, direction={EAST}}} end")
+        game.call("wire_run")
+        game.wait_ticks(120)
+        game.call("flow_refresh_now")
+
+        def report():
+            r = game.call("flow_last_report")
+            return r if isinstance(r, dict) else {}
+        t.wait_until(lambda: report().get("debug") and not report()["debug"].get("job") and report()["debug"].get("last"), 120)
+        summary = game.call("lab_flow_summary").get("summary") or {}
+        t.check("the miner's figures in the editing area give iron ore at its drain",
+                any(m["name"] == "iron-ore" for m in summary.get("makes", [])) and any(d["items"] for d in summary.get("drains", [])), summary)
+        game.call("lab_commit_player")
+        game.wait_ticks(30)
+        game.run("game.players[1].teleport({x=300, y=-30}, 'nauvis')")
+        game.run("local s = game.surfaces.nauvis s.request_to_generate_chunks({x=300, y=0}, 2) s.force_generate_chunk_requests()")
+        game.call("clear_area", 270, -20, 330, 20)
+        game.run("local s = game.surfaces.nauvis for _, r in pairs(s.find_entities_filtered{area={{270,-20},{330,20}}, type='resource'}) do r.destroy() end "
+                 "for x = 280, 320 do for y = -10, 10 do s.create_entity{name='copper-ore', position={x+0.5, y+0.5}, amount=5000} end end")
+        game.call("give", "ug_miner")
+        game.call("place_from_cursor", 300.5, 0.5, 0)
+        game.wait_ticks(60)
+        made = game.call("production")["produced"]
+        t.check("placed on copper ore, the production counts copper ore, not iron ore", "item/copper-ore" in made and "item/iron-ore" not in made, made)
+        marks = game.call("map_connection_marks", "ug_miner", None)
+        sprites = [m["sprite"] for m in marks]
+        t.check("and its drain shows copper ore in Alt mode", "item/copper-ore" in sprites and "item/iron-ore" not in sprites, marks)
     finally:
         rcon.close()
         t.stop_server()

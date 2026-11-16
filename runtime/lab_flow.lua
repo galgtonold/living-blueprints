@@ -265,7 +265,11 @@ end
 -- A short account of a design from its figures, kept to be shown on the map (see map.show_info): what it takes in (what the supplies put on, the
 -- fluids the infinity pipes give), what it gives out (what arrives at the drains of items and of fluids), each a second, and what power it uses and
 -- makes.
-local function flow_summary(surface, area, result, power)
+-- `origin`: where the design's own zero is (the editing area's corner; a copy for the figures of other values is built at 0, 0). Each drain is noted
+-- there too, with what reaches it (`drains`: { x, y, items = { { type, name, rate } } }), for the markers of a placement in Alt mode (see map.lua).
+local function flow_summary(surface, area, result, power, origin)
+  origin = origin or { x = 0, y = 0 }
+  local drains = {}
   local takes, makes = {}, {}
   local function add(into, kind, name, rate)
     if rate and rate > 0.0005 then
@@ -278,17 +282,36 @@ local function flow_summary(surface, area, result, power)
   for _, entity in pairs(surface.find_entities_filtered({ area = box, name = shared.supply.NAMES })) do
     local tile = result.tiles[math.floor(entity.position.x) .. "," .. math.floor(entity.position.y)]
     local settings = shared.supply.read(entity)
+    local drained = {}
     for lane, side in ipairs({ "left", "right" }) do
       local lane_result = tile and tile[side]
       for name, rate in pairs(lane_result and lane_result.flow or {}) do
-        add(#(settings[side] or {}) > 0 and takes or makes, prototypes.fluid[name] and "fluid" or "item", name, rate)
+        local kind = prototypes.fluid[name] and "fluid" or "item"
+        add(#(settings[side] or {}) > 0 and takes or makes, kind, name, rate)
+        if #(settings[side] or {}) == 0 and rate > 0.0005 then
+          drained[name] = drained[name] or { type = kind, name = name, rate = 0 }
+          drained[name].rate = drained[name].rate + rate
+        end
       end
+    end
+    if #(settings.left or {}) == 0 and #(settings.right or {}) == 0 then
+      local items = {}
+      for _, entry in pairs(drained) do
+        items[#items + 1] = entry
+      end
+      table.sort(items, function(a, b)
+        return a.rate > b.rate or (a.rate == b.rate and a.name < b.name)
+      end)
+      drains[#drains + 1] = { x = entity.position.x - origin.x, y = entity.position.y - origin.y, items = items }
     end
   end
   -- (what the design gives out is what its drains take: a belt that ends with no drain gives nothing out, what reaches its end only piles up there;
   -- and a drain at the end of a belt is counted once, above)
   for _, drain in ipairs(result.fluid_ends or {}) do
     add(makes, "fluid", drain.fluid, drain.flow)
+    if drain.x and drain.y then
+      drains[#drains + 1] = { x = drain.x - origin.x, y = drain.y - origin.y, items = { { type = "fluid", name = drain.fluid, rate = drain.flow or 0 } } }
+    end
   end
   -- (the fluids the infinity pipes give: what the machines take of them is not worked out by itself, the fluid alone is named)
   for _, pipe in pairs(surface.find_entities_filtered({ area = box, name = { "infinity-pipe", "lb-infinity-pipe-h" } })) do
@@ -316,7 +339,7 @@ local function flow_summary(surface, area, result, power)
   for _, group in ipairs(power and power.groups or {}) do
     uses, made = uses + group.uses, made + group.makes
   end
-  return { takes = list(takes), makes = list(makes), uses = uses, power_made = made, tick = game.tick }
+  return { takes = list(takes), makes = list(makes), uses = uses, power_made = made, tick = game.tick, drains = drains }
 end
 
 -- (also for the figures of a placement's own values, worked out out of sight: see variants.lua)
@@ -368,7 +391,7 @@ local function show(player, open, surface, result)
   open.flow_report.power = power
   -- (kept for the map, see map.show_info, for the design as it is saved: by Save, or when the edit is left with nothing changed, see
   -- lab.keep_flow_summary. Whether anything was changed is not asked here: reading the whole area for it took a sixth of a second.)
-  local ok_summary, summary = pcall(flow_summary, surface, power_area, result, power)
+  local ok_summary, summary = pcall(flow_summary, surface, power_area, result, power, open.origin)
   if ok_summary and summary then
     open.flow_summary = summary
   end

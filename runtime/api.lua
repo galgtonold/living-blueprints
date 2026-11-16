@@ -1897,9 +1897,12 @@ end
 -- Gives a design these test parts (as the lab keeps them), draws the placements again and says what is drawn in Alt mode in the game view: each
 -- sprite and where it is (the connection markers, see map.lua).
 function api.map_connection_marks(definition_id, tests)
-  local definition = library.read(definition_id)
-  definition.tests = tests
-  library.write(definition)
+  -- (no test parts given: the design keeps its own)
+  if tests ~= nil then
+    local definition = library.read(definition_id)
+    definition.tests = tests
+    library.write(definition)
+  end
   map.refresh()
   local marks = {}
   for _, object in pairs(storage.lb.render or {}) do
