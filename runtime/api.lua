@@ -955,7 +955,8 @@ function api.flow_last_report()
     report.failed = state.flow_failed
   end
   if state then
-    report.debug = { job = state.flow_job ~= nil, last = state.flow_last, count = state.flow_count, wait = state.flow_wait, tick = game.tick, stale = state.flow_stale }
+    report.debug = { job = state.flow_job ~= nil, last = state.flow_last, count = state.flow_count, wait = state.flow_wait, tick = game.tick, stale = state.flow_stale,
+      parts = state.flow_last_parts, units = state.flow_last_units }
   end
   return json(report)
 end
@@ -2253,6 +2254,15 @@ end
 function api.flow_set_max_belts(belts)
   storage.lb.flow_max_belts_override = belts > 0 and belts or nil
   return json({ ok = true })
+end
+
+-- Sets one of the mod's map settings (a setting can only be changed by the mod that made it, not from the console), and says what it is now.
+function api.set_map_setting(name, value)
+  if not (type(name) == "string" and name:sub(1, 3) == "lb-" and settings.global[name]) then
+    return json({ error = "no such setting" })
+  end
+  settings.global[name] = { value = value }
+  return json({ value = settings.global[name].value })
 end
 
 function api.flow_set_units(units)

@@ -279,7 +279,7 @@ local function resume(job, target)
   local reads = 0
   while reads < job.reads and not reader.early do
     reads = reads + 1
-    if reader.step(READ_UNITS) then
+    if reader.step(READ_UNITS, UNITS_PER_TICK) then
       break
     end
   end
@@ -432,7 +432,7 @@ local function step()
       local reader = running.reader
       local finished = reader.early ~= nil
       if not finished then
-        local ok, done = pcall(reader.step, READ_UNITS)
+        local ok, done = pcall(reader.step, READ_UNITS, UNITS_PER_TICK)
         job.reads = job.reads + 1
         if not ok then
           -- (it could not be read: the figures stay those of the defaults)

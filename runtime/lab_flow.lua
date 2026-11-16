@@ -113,13 +113,14 @@ local solve_caches = {}
 -- number of slices, so that every machine finishes on the same tick.
 local running = {}
 
--- How much of the reading of the world is done in a slice: belt tiles, machines, inserters (a unit of reading is worth some forty of solving: with
--- the slice of the solving, a phase of it held a large design's tick up for a sixtieth of a second). The same number for a job's replay.
-local READ_UNITS = 25
+-- How much of the reading of the world is done in a slice: belt tiles, machines, inserters, one for every forty units of the solving's slice (a unit of
+-- reading is worth some forty of solving: with the slice of the solving, a phase of it held a large design's tick up for a sixtieth of a second).
+-- The same number for a job's replay.
+local READ_PER_SOLVE = 40
 -- How much the collection of garbage is moved on after a slice of the solving, in KB (see lab.flow_step).
 local GC_STEP_KB = 1024
 local function read_units(job)
-  return math.min(job.slice, READ_UNITS)
+  return math.max(1, math.min(job.slice, math.floor(job.slice / READ_PER_SOLVE)))
 end
 
 local function units_per_tick()
@@ -709,7 +710,7 @@ end
 local function resume_reader(player, job, surface, area)
   local reader = flow_graph.reader(surface, area_box(area), solve_options(player))
   for _ = 1, job.reads do
-    if reader.early or reader.step(read_units(job)) then
+    if reader.early or reader.step(read_units(job), job.slice) then
       break
     end
   end
@@ -799,7 +800,7 @@ function lab.flow_step()
         if not finished then
           -- (timed by the phase of the reading, when timing is on: see runtime/perf.lua)
           local label = storage.lb.perf and reader.phase and ("lab.read " .. reader.phase()) or "lab.read"
-          stepped, finished = perf.measure(label, pcall, reader.step, read_units(job))
+          stepped, finished = perf.measure(label, pcall, reader.step, read_units(job), job.slice)
           job.reads = job.reads + 1
         end
         if not stepped then

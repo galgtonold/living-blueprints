@@ -1659,7 +1659,9 @@ function flow_graph.reader(surface, area, options)
   function reader.phase()
     return (guessed and "again " or "") .. (guessing and "guessing" or tostring(builder.phase))
   end
-  function reader.step(budget)
+-- `solve_budget`: the units of the solving the furnaces are guessed from that a step may do (as the main solving has a tick; the budget of the
+  -- reading is worth some forty of them, and with it the guessing of a smelter array took thirty seconds).
+  function reader.step(budget, solve_budget)
     reader.steps = reader.steps + 1
     if not builder.step(budget) then
       return false
@@ -1672,7 +1674,7 @@ function flow_graph.reader(surface, area, options)
           guessing = ok and job or false
         end
         if guessing then
-          local ok, done = pcall(guessing.run, guessing, budget == math.huge and math.huge or budget)
+          local ok, done = pcall(guessing.run, guessing, budget == math.huge and math.huge or (solve_budget or budget))
           if ok and not done then
             return false
           end
