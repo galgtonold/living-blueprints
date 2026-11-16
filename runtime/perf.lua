@@ -13,10 +13,13 @@ function perf.wrap(name, fn)
     if not enabled() then
       return fn(...)
     end
+    -- (with how much the Lua memory grew in it, in KB: what it made, less what the collection of garbage freed while it ran, which then is a large
+    -- fall; the collection runs in whichever handler makes enough, and its time counts there)
+    local memory = collectgarbage("count")
     local profiler = helpers.create_profiler()
     local a, b, c = fn(...)
     profiler.stop()
-    log({ "", "linked-blueprints: perf ", name, " ", profiler })
+    log({ "", "linked-blueprints: perf ", name, " ", profiler, " mem ", string.format("%.1f", collectgarbage("count") - memory) })
     return a, b, c
   end
 end

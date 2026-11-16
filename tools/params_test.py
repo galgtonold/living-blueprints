@@ -1615,6 +1615,63 @@ def run_variant_figures(game):
     game.call("clear_area", 1400, 0, 1440, 30)
 
 
+def run_spike_probe(game):
+    """(a measurement, run only when asked: SPIKE_OUT=file LB_ONLY=run_spike_probe, and SPIKE_BALLAST=n for a large heap) The small background figures
+    job ten times over, every handler timed with how the Lua memory changed in it, written to SPIKE_OUT: to tell slow ticks of the mod's own work from
+    the collection of garbage (a large fall in memory) and from the computer holding the game up (neither)."""
+    if not os.environ.get("SPIKE_OUT"):
+        return
+    import re
+    game.call("ensure_character")
+    name = "spk%d" % int(time.time() * 1000)
+    game.call("create_definition", name)
+    game.call("lab_open_player", name)
+    game.call("lab_place", name, "assembling-machine-1", 12.5, 12.5, 0, "iron-gear-wheel")
+    for y in range(8, 18):
+        game.call("lab_place", name, "transport-belt", 9.5, y + 0.5, 8)
+        game.call("lab_place", name, "transport-belt", 15.5, y + 0.5, 8)
+    game.call("lab_place", name, "fast-inserter", 10.5, 12.5, 4)
+    game.call("lab_place", name, "fast-inserter", 14.5, 12.5, 4)
+    game.call("lab_place", name, "small-electric-pole", 12.5, 14.5, 0)
+    machine = game.call("lab_param_add", "entity", "machine")
+    game.call("lab_bind", name, machine["id"], 12, 12, 13, 13)
+    game.call("wire_run")
+    game.wait_ticks(600)
+    game.call("lab_commit_player")
+    game.call("clear_area", 1400, 0, 1440, 30)
+    placed = game.call("track", name, 1410, 10, 0)["instance"]
+    game.call("set_instance_values", placed, {machine["id"]: "assembling-machine-3"})
+    # (SPIKE_BALLAST: so many small tables kept in the mod's storage, as a large library and base would have)
+    ballast = int(os.environ.get("SPIKE_BALLAST", "0"))
+    game.rcon.command("/sc __linked-blueprints__ local b = {} for i = 1, %d do local e = {} for j = 1, 20 do e[j] = {x = j, y = i} end b[i] = e end storage.lb.spike_ballast = b "
+                      "rcon.print(string.format('%%.0f', collectgarbage('count')))" % ballast)
+    print("HEAP", game.rcon.command("/sc __linked-blueprints__ rcon.print(string.format('%.0f', collectgarbage('count')))").strip())
+    log_path = t.ITEST / f"data{t.SUFFIX}" / "factorio-current.log"
+    game.call("perf_enable", True)
+    mark = log_path.stat().st_size
+    for _ in range(10):
+        game.call("variants_reset")
+        game.call("variant_of", placed, True)
+        wait_for(lambda: game.call("variant_of", placed)["kind"] == "values", 60)
+        wait_for(lambda: game.call("variant_of", placed)["stage"] == "", 10)
+    game.call("perf_enable", False)
+    rows = []
+    with open(log_path, "r", errors="ignore") as handle:
+        handle.seek(mark)
+        for line in handle:
+            match = re.search(r"linked-blueprints: perf (.+?) Duration: ([0-9.]+)ms mem (-?[0-9.]+)", line)
+            if match:
+                rows.append((match.group(1), float(match.group(2)), float(match.group(3))))
+    out = os.environ.get("SPIKE_OUT")
+    if out:
+        with open(out, "w") as handle:
+            for row in rows:
+                handle.write("%s|%.3f|%.1f" % row + chr(10))
+    print("ROWS", len(rows))
+    game.rcon.command("/sc __linked-blueprints__ storage.lb.spike_ballast = nil")
+    game.call("drop_instance", placed)
+
+
 def run_variant_large(game):
     """The figures of a placement's own values of a large design (about 1,400 parts): no tick of the work takes long."""
     import re
@@ -2455,7 +2512,7 @@ def main() -> int:
         # (`LB_ONLY=run_snap,run_rules` runs only those parts: each makes its own designs, so what was just changed is tested alone and not the rest)
         only = [name for name in os.environ.get("LB_ONLY", "").split(",") if name]
         for part in (run, run_editor, run_links, run_mismatch, run_cut_paste, run_repeat_features, run_rules, run_switch, run_restructure, run_snap,
-                     run_snap_layout, run_snap_more, run_emptied, run_emptied_ghosts, run_snap_grid0, run_belt_family, run_param_markers, run_give_temporary, run_supply_steady, run_wire_boiler, run_wire_drains, run_power_no_room, run_flipped, run_child_over_tests, run_interface_unchanged, run_map_zoom, run_rich_names, run_name_tip, run_design_summary, run_variant_figures, run_variant_large, run_science_wiring, run_steel_guess, run_build_stutter, run_science_inserters, run_green_inserter, run_too_few_makers, run_blue_engines, run_output_inserter, run_research_follows_game, run_furnace_guess, run_snap_oracle, run_relayout, run_wire_between, run_child_poles, run_stale_blueprint, run_power, run_design_panel, run_types):
+                     run_snap_layout, run_snap_more, run_emptied, run_emptied_ghosts, run_snap_grid0, run_belt_family, run_param_markers, run_give_temporary, run_supply_steady, run_wire_boiler, run_wire_drains, run_power_no_room, run_flipped, run_child_over_tests, run_interface_unchanged, run_map_zoom, run_rich_names, run_name_tip, run_design_summary, run_variant_figures, run_spike_probe, run_variant_large, run_science_wiring, run_steel_guess, run_build_stutter, run_science_inserters, run_green_inserter, run_too_few_makers, run_blue_engines, run_output_inserter, run_research_follows_game, run_furnace_guess, run_snap_oracle, run_relayout, run_wire_between, run_child_poles, run_stale_blueprint, run_power, run_design_panel, run_types):
             if not only or part.__name__ in only:
                 part(game)
     finally:
