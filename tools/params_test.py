@@ -1810,6 +1810,36 @@ def run_build_stutter(game):
     game.call("clear_area", x0 - 20, y0 - 20, x0 + 40, y0 + 80)
 
 
+def run_science_inserters(game):
+    """The red and green science with plain hands (no research): the red science waits for gears, as the gear machine that makes them gets its iron
+    too slowly by its one inserter. The gear machine is said to be held up by that inserter, and each red science machine's line goes to it, not to
+    a gear machine of the green science."""
+    game.call("ensure_character")
+    research = game.call("research_snapshot")
+    game.call("research_set", dict(research.get("settings") or {}, inserter=0))
+    text = open(os.path.join(os.path.dirname(__file__), "fixtures", "science_red_green.txt")).read().strip()
+    did = game.call("import_text", text, {"copies": True})["ids"][-1]
+    game.call("lab_open_player", did)
+    game.call("wire_run")
+    origin = game.call("lab_origin", did)
+    summary = lambda: game.call("lab_flow_summary")
+    gear = lambda: [m for m in summary().get("machines", []) if m["recipe"] == "iron-gear-wheel" and m["y"] < 6]
+    wait_for(lambda: gear() and isinstance(gear()[0].get("diagnosis"), dict) and gear()[0]["diagnosis"].get("kind") == "inserter", 180)
+    found = gear()[0] if gear() else {}
+    diagnosis = found.get("diagnosis") if isinstance(found.get("diagnosis"), dict) else {}
+    t.check("the gear machine of the red science is held up by its inserter, which brings the iron too slowly", diagnosis.get("kind") == "inserter"
+            and diagnosis.get("at"), found)
+    inserters = diagnosis.get("at") or []
+    red = [m for m in summary().get("machines", []) if m["recipe"] == "automation-science-pack" and m["crafts"] < m["max"] * 0.95]
+    pointed = [m for m in red if m.get("cause_at") and all(any(abs(p["x"] - q["x"]) < 0.1 and abs(p["y"] - q["y"]) < 0.1 for q in inserters)
+                                                           for p in m["cause_at"])]
+    t.check("and every red science machine that waits points at that inserter", red and len(pointed) == len(red),
+            (inserters, [(m["x"], m["y"], m.get("cause_at"), m["lines"]) for m in red[:3]]))
+    game.call("research_restore", research)
+    game.call("gui_click", "lb-discard")
+    game.call("gui_click", "lb-do-discard")
+
+
 def run_research_follows_game(game):
     """The editing area has the hand sizes the game has researched, not the largest there are (a design whose inserters were too slow in the game
     worked there); one set in the research window is kept."""
@@ -2302,7 +2332,7 @@ def main() -> int:
         # (`LB_ONLY=run_snap,run_rules` runs only those parts: each makes its own designs, so what was just changed is tested alone and not the rest)
         only = [name for name in os.environ.get("LB_ONLY", "").split(",") if name]
         for part in (run, run_editor, run_links, run_mismatch, run_cut_paste, run_repeat_features, run_rules, run_switch, run_restructure, run_snap,
-                     run_snap_layout, run_snap_more, run_emptied, run_emptied_ghosts, run_snap_grid0, run_belt_family, run_param_markers, run_give_temporary, run_supply_steady, run_wire_boiler, run_wire_drains, run_power_no_room, run_flipped, run_child_over_tests, run_interface_unchanged, run_map_zoom, run_rich_names, run_name_tip, run_design_summary, run_variant_figures, run_variant_large, run_science_wiring, run_steel_guess, run_build_stutter, run_research_follows_game, run_furnace_guess, run_snap_oracle, run_relayout, run_wire_between, run_child_poles, run_stale_blueprint, run_power, run_design_panel, run_types):
+                     run_snap_layout, run_snap_more, run_emptied, run_emptied_ghosts, run_snap_grid0, run_belt_family, run_param_markers, run_give_temporary, run_supply_steady, run_wire_boiler, run_wire_drains, run_power_no_room, run_flipped, run_child_over_tests, run_interface_unchanged, run_map_zoom, run_rich_names, run_name_tip, run_design_summary, run_variant_figures, run_variant_large, run_science_wiring, run_steel_guess, run_build_stutter, run_science_inserters, run_research_follows_game, run_furnace_guess, run_snap_oracle, run_relayout, run_wire_between, run_child_poles, run_stale_blueprint, run_power, run_design_panel, run_types):
             if not only or part.__name__ in only:
                 part(game)
     finally:

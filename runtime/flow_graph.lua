@@ -845,7 +845,7 @@ function flow_graph.builder(surface, area, chosen)
               assign_fuel(drop, entry, arriving_items)
               if #entry.takes > 0 then
                 segment.taps[#segment.taps + 1] = { machine = entry.id, rate = rate, group = group, near_lane = 3 - lane_far_from(inserter, segment),
-                  only = filtered(inserter, entry.takes) }
+                  only = filtered(inserter, entry.takes), at = { x = inserter.position.x, y = inserter.position.y }, inserter = inserter.name }
               end
             end
           end
@@ -1115,7 +1115,8 @@ function flow_graph.builder(surface, area, chosen)
         local target = index == #steps and to or edge(new_id("e"), segment.capacity)
         graph[step[1] == "drop" and "drop" or "tap"](graph, new_id(step[1]),
           { from = current, to = target, machine = step[2].machine, rate = step[2].rate, group = step[2].group, only = step[2].only,
-            near = step[1] == "tap" and step[2].near_lane == lane or nil })
+            near = step[1] == "tap" and step[2].near_lane == lane or nil, at = step[1] == "tap" and step[2].at or nil,
+            inserter = step[1] == "tap" and step[2].inserter or nil })
         current = target
       end
       if #steps == 0 then
@@ -1912,6 +1913,45 @@ local function diagnose(built, solution)
       end
     end
   end
+  -- The machines each held-back machine really depends on, whatever is said of it: the makers that bring it what it waits for (by its belts and
+  -- inserters), or the takers of what cannot leave it. The overlay points along these (see root_cause.lua); without them it went by the recipes of the
+  -- whole design, and pointed at a machine of another part of it.
+  local links_of = {}
+  for id, result in pairs(solution.machines) do
+    if graph.machines[id] and under(id) then
+      local kind, item = tostring(result.limited_by or ""):match("^(%a+):(.+)$")
+      if kind == "input" then
+        links_of[id] = ids(upstream(id, item))
+      elseif kind == "output" then
+        local _, _, _, _, _, takers = trace(id, item)
+        takers[id] = nil
+        links_of[id] = ids(takers)
+      end
+    end
+  end
+  -- A machine that waits for an item that passes it by on the belt it takes from: its inserters are what is too slow (more of it is there than
+  -- they bring), not the machines that make it.
+  for id, result in pairs(solution.machines) do
+    local kind, item = tostring(result.limited_by or ""):match("^(%a+):(.+)$")
+    if graph.machines[id] and under(id) and not diagnosis[id] and kind == "input" then
+      local at, name, passing = {}, nil, false
+      for _, node in pairs(graph.nodes) do
+        if node.kind == "tap" and node.spec.machine == id and node.spec.at and (not node.spec.only or node.spec.only[item]) then
+          local after = solution.lanes[node.spec.to]
+          if after and (after.flow or {})[item] and after.flow[item] > 0.01 then
+            passing = true
+          end
+          if #at < 3 then
+            at[#at + 1] = node.spec.at
+          end
+          name = name or node.spec.inserter
+        end
+      end
+      if passing and #at > 0 then
+        diagnosis[id] = { kind = "inserter", item = item, at = at, inserter = name }
+      end
+    end
+  end
   -- A machine that does only as much as is used of what it makes: every product goes to machines that work at full speed (or that do only as much as is
   -- used themselves), and none to a drain (which would take any amount). Nothing is wrong with it: faster, it would only fill its belts (the
   -- transport belts of the green science, made at 42% because the science takes no more, were said to be held up).
@@ -2029,7 +2069,7 @@ local function diagnose(built, solution)
       end
     end
   end
-  return diagnosis
+  return diagnosis, links_of
 end
 
 -- The answer in tiles and machines, from the graph and what the solver found.
@@ -2082,10 +2122,11 @@ function flow_graph.finish(built, solution, light)
     ends[#ends + 1] = { key = tile_key(segment.x, segment.y), x = segment.x, y = segment.y, direction = segment.direction }
   end
   local machines = {}
-  local ok_diagnosis, diagnosis = false, nil
+  local ok_diagnosis, diagnosis, links_of = false, nil, nil
   if not light then
-    ok_diagnosis, diagnosis = pcall(diagnose, built, solution)
+    ok_diagnosis, diagnosis, links_of = pcall(diagnose, built, solution)
   end
+  links_of = ok_diagnosis and links_of or {}
   diagnosis = ok_diagnosis and diagnosis or {}
   for _, machine in pairs(built.machines) do
     local result = solution.machines[machine.id]
@@ -2093,7 +2134,7 @@ function flow_graph.finish(built, solution, light)
     machines[#machines + 1] = { id = machine.id, name = machine.entity.name, recipe = machine.recipe, x = machine.entity.position.x, y = machine.entity.position.y,
       crafts = result and math.floor(result.crafts * 1000 + 0.5) / 1000 or 0, max = result and math.floor(result.max * 1000 + 0.5) / 1000 or 0,
       limited_by = result and result.limited_by or nil, height = machine.entity.prototype.tile_height or 1,
-      diagnosis = diagnosis[machine.id] }
+      diagnosis = diagnosis[machine.id], links = links_of[machine.id] }
     end
   end
   -- The fluid that arrives at each drain (an infinity pipe with no fluid chosen), as the figure at the end of a belt: what really arrives and what could

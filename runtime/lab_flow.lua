@@ -181,6 +181,10 @@ function lab.machine_efficiency_lines(machine)
     elseif diagnosis and diagnosis.kind == "lane_full" then
       text = OUT .. icons(diagnosis.root) .. " full"
       root = nil
+    elseif diagnosis and diagnosis.kind == "inserter" then
+      -- (the item is there on the belt; the inserters that take it are too slow: the inserter is shown, and the line goes to it)
+      text = IN .. icon .. " [entity=" .. (diagnosis.inserter or "inserter") .. "]"
+      root = nil
     elseif diagnosis and diagnosis.kind == "no_taker" then
       text = OUT .. icon .. " unused"
     elseif diagnosis and (diagnosis.kind == "output_dead_end" or diagnosis.kind == "consumer_blocked") then

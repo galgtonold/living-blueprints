@@ -61,7 +61,7 @@ function root_cause.resolve(machines)
   end
   -- The machines the diagnosis says this one depends on (by the belts), when it names them.
   local function linked(entry)
-    local links = entry.machine.diagnosis and entry.machine.diagnosis.links
+    local links = entry.machine.links or (entry.machine.diagnosis and entry.machine.diagnosis.links)
     if not links then
       return nil
     end
@@ -83,6 +83,9 @@ function root_cause.resolve(machines)
         and ((diagnosis.root and diagnosis.root[1]) or (diagnosis.items and diagnosis.items[1]) or diagnosis.item)
       if lane_item then
         terminal(entry, "lane", lane_item)
+      elseif diagnosis and diagnosis.kind == "inserter" then
+        -- (its own inserters bring the item too slowly: the cause is at the machine)
+        terminal(entry, "inserter", diagnosis.item)
       elseif kind == "input" then
         local all, held = others(linked(entry) or makers[item], entry)
         if #all == 0 then
@@ -158,7 +161,15 @@ function root_cause.resolve(machines)
       local at = {}
       for source in pairs(entry.sources) do
         if source ~= entry then
-          at[#at + 1] = { x = source.machine.x, y = source.machine.y }
+          local diagnosis = source.machine.diagnosis
+          if diagnosis and diagnosis.kind == "inserter" and diagnosis.at and #diagnosis.at > 0 then
+            -- (at the bottom of it are the inserters of that machine, too slow: the line goes to them, not to the machine)
+            for _, place in ipairs(diagnosis.at) do
+              at[#at + 1] = { x = place.x, y = place.y }
+            end
+          else
+            at[#at + 1] = { x = source.machine.x, y = source.machine.y }
+          end
         end
       end
       local mx, my = entry.machine.x or 0, entry.machine.y or 0
