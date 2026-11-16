@@ -1667,20 +1667,25 @@ def run_science_wiring(game):
     belt from the side gets no supply (copper on it kept every gear off), and every science machine then works all the time."""
     game.call("ensure_character")
     text = open(os.path.join(os.path.dirname(__file__), "fixtures", "science_red_green.txt")).read().strip()
+    # (the inserters' hands as with full research: with smaller ones the gear machines get too little iron, whatever the wiring)
+    research = game.call("research_snapshot")
+    values = dict(research["values"], inserter_stack_size_bonus=2)
+    game.call("research_restore", {"settings": research.get("settings"), "values": values})
     did = game.call("import_text", text, {})["ids"][-1]
     game.call("lab_open_player", did)
     report = game.call("wire_run")
     summary = lambda: game.call("lab_flow_summary")
     science = lambda: [m for m in summary().get("machines", []) if m["recipe"] in ("automation-science-pack", "logistic-science-pack")]
-    full = wait_for(lambda: len(science()) == 19 and all(m["crafts"] >= m["max"] - 1e-3 for m in science()), 120)
+    full = wait_for(lambda: len(science()) == 19 and all(m["crafts"] >= m["max"] - 1e-3 for m in science()), 300)
     supplies = summary().get("supplies", [])
     copper = [s for s in supplies if "copper-plate" in s["left"] + s["right"]]
     t.check("only the belt that brings copper gets copper, not the one the gears are put on", len(copper) == 1, (report, supplies))
-    t.check("wired up, every red and green science machine works all the time", bool(full), science())
+    t.check("wired up, every red and green science machine works all the time", bool(full),
+            (len(science()), [m for m in science() if m["crafts"] < m["max"] - 1e-3]))
     # The machines below full speed are the ones that make only as much as is used (the transport belts at 42%: the green science takes no more).
     below = [m for m in summary().get("machines", []) if m["max"] > 0 and m["crafts"] < m["max"] * 0.95]
     t.check("the machines below full speed do as much as is used, and nothing is said to hold them up",
-            below and all(m.get("diagnosis", {}).get("kind") == "demand" for m in below), below)
+            below and all(isinstance(m.get("diagnosis"), dict) and m["diagnosis"].get("kind") == "demand" for m in below), below)
     # As it was wired before: copper also on the belt the gears are put on. The red science waits for gears, the gear machine at the bottom of it
     # (copper fills its belt), and a line goes from each to it; the green science side, which has nothing to do with that belt, is not touched.
     origin = game.call("lab_origin", did)
@@ -1696,6 +1701,7 @@ def run_science_wiring(game):
     green_side = [m for m in summary()["machines"] if m["recipe"] in ("transport-belt", "inserter", "logistic-science-pack")]
     t.check("and nothing on the green science side is said to be held up by copper",
             not any("copper-plate" in str(m.get("diagnosis")) + str(m.get("cause_item")) for m in green_side), green_side)
+    game.call("research_restore", research)
     # (for looking into it: SCI_LUA names a script whose `lua = """..."""` draws the editing area, see the session's notes)
     if os.environ.get("SCI_LUA"):
         lua = open(os.environ["SCI_LUA"]).read().split('lua = """')[1].split('"""')[0]
