@@ -2042,18 +2042,46 @@ local function diagnoser(built, solution)
                 end
               end
               table.sort(others)
-              return #others > 0 and others or { mine or own }
+              -- (and where the machine puts onto that lane: the line of the machine status goes there, to the belt, not to the machines along it)
+              return #others > 0 and others or { mine or own }, node.spec.at
             end
           end
         end
       end
       return nil
     end
+    -- (an inserter that hands a machine's product straight to another machine moves it over a lane as fast as it swings, see flow_graph.prepare: that
+    -- lane full is the inserter too slow, not a belt that is full)
+    local function hands_full(id)
+      local at, name, item = {}, nil, nil
+      for _, node in ipairs(nodes_of[id] or {}) do
+        if node.kind == "drop" and node.spec.machine == id and node.spec.at and tostring(node.spec.to):sub(1, 4) == "hand" then
+          local lane, edge = solution.lanes[node.spec.to], graph.edges[node.spec.to]
+          local total = 0
+          for _, flow in pairs(lane and lane.flow or {}) do
+            total = total + flow
+          end
+          if edge and edge.capacity and edge.capacity > 0 and total >= edge.capacity * 0.9 then
+            if #at < 3 then
+              at[#at + 1] = node.spec.at
+            end
+            name = name or node.spec.inserter
+            item = item or (lane and next(lane.flow or {}))
+          end
+        end
+      end
+      return #at > 0 and { at = at, inserter = name, item = item } or nil
+    end
     for id in pairs(solution.machines) do
       if graph.machines[id] and under(id) and not diagnosis[id] then
-        local full = lane_full(id)
-        if full then
-          diagnosis[id] = { kind = "lane_full", item = full[1], items = full, root = full }
+        local full, put_at = lane_full(id)
+        local hands = full and hands_full(id)
+        local result = solution.machines[id]
+        local kind = tostring(result and result.limited_by or ""):match("^(%a+):")
+        if hands and kind == "output" then
+          diagnosis[id] = { kind = "inserter", out = true, item = hands.item or full[1], at = hands.at, inserter = hands.inserter }
+        elseif full then
+          diagnosis[id] = { kind = "lane_full", item = full[1], items = full, root = full, at = put_at and { put_at } or nil }
         end
       end
     end
@@ -2102,6 +2130,10 @@ local function diagnoser(built, solution)
             -- (more of it there than the inserter takes: passing on, or piling up where the belt ends, as at the last machine of a main belt)
             local after = solution.lanes[node.spec.to]
             if after and ((((after.flow or {})[item]) or 0) > 0.01 or (((after.up_to or {})[item]) or 0) > 0.01) then
+              passing = true
+            end
+            -- (handed straight from another machine: all it brings is taken, and the inserter swinging as fast as it can is the sign instead)
+            if tostring(node.spec.from):sub(1, 4) == "hand" and node.spec.rate and ((before.flow or {})[item] or 0) >= node.spec.rate * 0.9 then
               passing = true
             end
             local known = false

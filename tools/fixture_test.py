@@ -83,6 +83,31 @@ def main() -> int:
         t.check("every end of the circuit and plastic belt could get at most what the machines leave: 4.5 a second",
                 len(circuit_ends) >= 3 and all("[item=electronic-circuit] 4.5/s" in e["up_to"] and "[item=plastic-bar] 4.5/s" in e["up_to"] for e in circuit_ends),
                 circuit_ends)
+        game.call("gui_click", "lb-discard")
+        game.call("gui_click", "lb-do-discard")
+
+        # Cable machines that hand their cable straight to circuit machines: the inserters between them are what is too slow (they swing as fast as
+        # they can), on both sides, and the lines go to them, not to the cable machines.
+        load(game, "cable_inserters.txt")
+        machines = game.call("lab_flow_summary").get("machines", [])
+        circuits = [m for m in machines if m["recipe"] == "electronic-circuit"]
+        cables = [m for m in machines if m["recipe"] == "copper-cable"]
+        t.check("circuit machines fed cable straight from the cable machines are held up by those inserters",
+                circuits and all(m.get("cause_kind") == "inserter" and m.get("cause_item") == "copper-cable" for m in circuits), circuits)
+        t.check("and the cable machines by their inserters that hand the cable over, not by a full belt",
+                cables and all(m.get("cause_kind") == "inserter" for m in cables), cables)
+        game.call("gui_click", "lb-discard")
+        game.call("gui_click", "lb-do-discard")
+
+        # A row of circuit machines whose output belt fills up at the last of them: that machine, and the cable machine held up by it, point at the
+        # belt where the circuits are put on, not at a machine.
+        load(game, "circuit_full_lane.txt")
+        machines = game.call("lab_flow_summary").get("machines", [])
+        last = [m for m in machines if m["recipe"] == "electronic-circuit" and m["crafts"] < m["max"] * 0.9]
+        places = game.call("lab_machine_places", [m["x"] for m in last], [m["y"] for m in last]) if last else []
+        t.check("the circuit machine whose output belt is full points at the belt, where it puts the circuits on",
+                last and places and all(abs(p["y"] - m["y"]) >= 1.5 and abs(p["x"] - m["x"]) < 1.5 for m, ps in zip(last, places) for p in ps),
+                (last, places))
         # Wiring up from the top bar is in the game's undo queue: what it added goes again.
         game.call("import_text", (FIXTURES / "circuit_belt_loop.txt").read_text().strip())
         design = game.call("designs_overview")[-1]["id"]

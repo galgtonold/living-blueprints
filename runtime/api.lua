@@ -183,6 +183,27 @@ end
 
 -- (for tests) the account of the open edit's figures as they are now, and what each supply of it does: per lane, what it is set to and what its tile
 -- carries.
+-- (for tests) where the lines of the machine status go from the machines at these places of the open edit (relative to its corner): a list of places
+-- for each, in the same frame.
+function api.lab_machine_places(xs, ys)
+  local open = storage.lb.lab.open[1]
+  local out = {}
+  for index = 1, #xs do
+    local found
+    for _, machine in ipairs(open and open.flow_report and open.flow_report.machines or {}) do
+      if math.abs(machine.x - open.origin.x - xs[index]) < 0.01 and math.abs(machine.y - open.origin.y - ys[index]) < 0.01 then
+        found = machine
+      end
+    end
+    local places = {}
+    for _, place in ipairs(found and lab.machine_trouble_places(found) or {}) do
+      places[#places + 1] = { x = place.x - open.origin.x, y = place.y - open.origin.y }
+    end
+    out[#out + 1] = places
+  end
+  return json(out)
+end
+
 function api.lab_flow_summary()
   local player = game.players[1]
   local open = storage.lb.lab.open[player.index]

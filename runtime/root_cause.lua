@@ -162,8 +162,8 @@ function root_cause.resolve(machines)
       for source in pairs(entry.sources) do
         if source ~= entry then
           local diagnosis = source.machine.diagnosis
-          if diagnosis and diagnosis.kind == "inserter" and diagnosis.at and #diagnosis.at > 0 then
-            -- (at the bottom of it are the inserters of that machine, too slow: the line goes to them, not to the machine)
+          if diagnosis and (diagnosis.kind == "inserter" or diagnosis.kind == "lane_full") and diagnosis.at and #diagnosis.at > 0 then
+            -- (at the bottom of it are the inserters of that machine, too slow, or the full belt it puts on: the line goes there, not to the machine)
             for _, place in ipairs(diagnosis.at) do
               at[#at + 1] = { x = place.x, y = place.y }
             end
