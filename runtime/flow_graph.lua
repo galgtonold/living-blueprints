@@ -1942,8 +1942,9 @@ local function diagnose(built, solution)
         local before = node.kind == "tap" and solution.lanes[node.spec.from]
         local carries = before and (((before.flow or {})[item] or 0) > 0.001 or ((before.up_to or {})[item] or 0) > 0.001)
         if node.kind == "tap" and node.spec.machine == id and node.spec.at and (not node.spec.only or node.spec.only[item]) and carries then
+          -- (more of it there than the inserter takes: passing on, or piling up where the belt ends, as at the last machine of a main belt)
           local after = solution.lanes[node.spec.to]
-          if after and (after.flow or {})[item] and after.flow[item] > 0.01 then
+          if after and ((((after.flow or {})[item]) or 0) > 0.01 or (((after.up_to or {})[item]) or 0) > 0.01) then
             passing = true
           end
           local known = false
