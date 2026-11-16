@@ -237,6 +237,13 @@ function lab.machine_trouble_places(machine)
     return {}
   end
   local places = {}
+  -- (a machine whose own output lane is full points at that belt, where it puts onto it, whatever else holds things up further on)
+  if diagnosis and diagnosis.kind == "lane_full" and diagnosis.at and #diagnosis.at > 0 then
+    for _, place in ipairs(diagnosis.at) do
+      places[#places + 1] = place
+    end
+    return places
+  end
   for _, place in ipairs(machine.cause_at or {}) do
     places[#places + 1] = place
   end
@@ -541,22 +548,53 @@ local function set_progress(player, value)
   end
 end
 
--- The stretch of the bar each stage of the work has: the wait before it starts (0 to 0.1), the reading of the design (to 0.4), and the solving.
-local function show_reading(player, job, reader, open)
-  if job.changed then
-    -- (by the steps the last reading took, when there is one: the phases of the reading are of very different lengths)
-    local expected = open and open.flow_last_reads
-    local done = expected and expected > 0 and math.min(0.98, job.reads / expected) or reader.progress()
-    set_progress(player, 0.1 + 0.3 * done)
-  end
-end
-
-local function show_progress(player, job, units, expected)
+-- How far the work is, on the bar. After the wait before it starts (0 to 0.1), by the ticks of work done (reading the design, solving, working out
+-- what holds the machines back: one step a tick each) against the ticks the last working-out of this edit took (see below for the solving), so that it moves evenly whatever the
+-- stages take; towards the end it slows down rather than stand still or jump. The first time, with nothing to go by, each stage has a stretch of
+-- its own (reading to 0.3, solving to 0.8, the rest to 0.98), gone through by what is known of it. It never goes back.
+local STRETCH = { read = { 0.1, 0.3 }, solve = { 0.3, 0.8 }, finish = { 0.8, 0.98 } }
+local function job_progress(player, open, job, stage, fraction)
   if not job.changed then
     return
   end
+  -- (the solving counted by its units of work against the last time's, not by its ticks: a part found in the cache counts the units it took when it
+  -- was worked out but is gone through at once, and by ticks the bar crept along and then jumped to the end)
+  local last = open and open.flow_last_parts
+  local expected = last and (last.reads + last.solve + last.finish)
+  local done = 0
+  if last then
+    local solved = stage == "read" and 0 or stage == "solve" and math.max(0, math.min(1, fraction or 0)) or 1
+    done = math.min(job.reads or 0, last.reads) + solved * last.solve + (job.finish_steps or 0)
+  end
+  local value
+  if expected and expected > 10 then
+    local share = done / expected
+    if share > 0.9 then
+      -- (past nine tenths of what it took last time: the rest goes ever more slowly, as it would take longer this time)
+      share = 0.9 + 0.08 * (1 - 1 / (1 + (done - 0.9 * expected) / (0.1 * expected)))
+    end
+    value = 0.1 + 0.88 * share
+  else
+    local stretch = STRETCH[stage]
+    value = stretch[1] + (stretch[2] - stretch[1]) * math.max(0, math.min(1, fraction or 0))
+  end
+  if job.shown and value < job.shown then
+    value = job.shown
+  end
+  job.shown = value
+  set_progress(player, value)
+end
+
+local function show_reading(player, job, reader, open)
+  -- (by the steps the last reading took, when there is one: the phases of the reading are of very different lengths)
+  local expected = open and open.flow_last_reads
+  local done = expected and expected > 0 and math.min(0.98, job.reads / expected) or reader.progress()
+  job_progress(player, open, job, "read", done)
+end
+
+local function show_progress(player, job, units, expected, open)
   local done = expected and expected > 0 and math.min(1, units / expected) or (1 - 1 / (1 + job.yields / 100))
-  set_progress(player, 0.4 + 0.57 * done)
+  job_progress(player, open, job, "solve", done)
 end
 
 -- What is done with an answer (or a failure to find one).
@@ -782,7 +820,7 @@ function lab.flow_step()
               conclude(player, open, surface, true, reader.early)
             else
               open.flow_job = { graph = reader.built.graph, slice = job.slice, yields = 0, reads = job.reads, count = job.count, signature = job.signature,
-                changed = job.changed }
+                changed = job.changed, shown = job.shown }
               running[index] = { job = open.flow_job, built = reader.built }
             end
           end
@@ -807,8 +845,8 @@ function lab.flow_step()
         collectgarbage("step", GC_STEP_KB)
         if not done_now then
           job.yields = job.yields + 1
-          if job.yields % 5 == 0 then
-            show_progress(player, job, entry.work:units(), open.flow_last_units)
+          if job.yields % 2 == 0 then
+            show_progress(player, job, entry.work:units(), open.flow_last_units, open)
           end
         else
           -- Solved: what holds each machine back is worked out on the next ticks, a stage at a time (see flow_graph.finisher), and the figures are
@@ -828,8 +866,13 @@ function lab.flow_step()
         end
         local finished = not entry.finisher or perf.measure("lab.finish", entry.finisher.step)
         job.finish_steps = job.finish_steps + 1
+        job_progress(player, open, job, "finish", 1 - 1 / (1 + job.finish_steps / 12))
         if finished then
           open.flow_done = { tick = game.tick, yields = job.yields }
+          -- (the ticks it all took, for the bar of the next time: see job_progress)
+          if job.changed then
+            open.flow_last_parts = { reads = job.reads or 0, solve = job.yields or 0, finish = job.finish_steps }
+          end
           local surface, area = lab.editing_area(player)
           stop_job(index, open)
           -- (a design changed since the job began has an answer that no longer fits: it is left, and the next look starts a new job)

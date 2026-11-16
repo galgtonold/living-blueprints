@@ -135,6 +135,14 @@ def main() -> int:
         machine = [m for m in report()["machines"] if m.get("recipe") == "copper-cable"]
         t.check("a machine fed from a requester chest is not short of what the chest asks for",
                 machine and machine[0].get("cause_kind") not in ("supply", "short") and machine[0]["crafts"] > 0, machine)
+        # The bar of the figures, worked out again after a change: it never goes back, and ends full.
+        game.run(f"game.surfaces['{LAB}'].create_entity{{name='wooden-chest', position={{x={ox + 20.5},y={oy + 20.5}}}, force=game.players[1].force}}")
+        game.call("progress_log", True)
+        game.call("flow_refresh_now")
+        t.wait_until(lambda: (report().get("debug") or {}).get("job"), 30)
+        t.wait_until(lambda: not report()["debug"].get("job"), 120)
+        log = [value for _, value in game.call("progress_log")]
+        t.check("the bar of the figures only goes forward and ends full", log and log[-1] == 1 and all(b >= a for a, b in zip(log, log[1:])), log)
         game.call("gui_click", "lb-discard")
         game.call("gui_click", "lb-do-discard")
 
