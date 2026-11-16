@@ -1219,7 +1219,7 @@ script.on_nth_tick(RESOLVE_INTERVAL, function()
   perf.measure("30: update_blueprints", library.update_blueprints)
   -- Alerts fade after a few seconds, so those that still hold are raised again.
   if game.tick % (RESOLVE_INTERVAL * 2) == 0 then
-    alerts.refresh()
+    perf.measure("30: alerts", alerts.refresh)
   end
   -- The panel lists the children waiting to be added; it is drawn again when that list changed.
   for _, player in pairs(game.connected_players) do
@@ -1227,7 +1227,7 @@ script.on_nth_tick(RESOLVE_INTERVAL, function()
       perf.measure("30: prune_links", lab.prune_links, player)
     end
     if lab.take_dirty(player.index) then
-      gui.build_banner(player)
+      perf.measure("30: banner", gui.build_banner, player)
     end
   end
   -- Placements touched by recent changes are queued for the sweep, which checks them a few at a time.
@@ -1237,7 +1237,7 @@ script.on_nth_tick(RESOLVE_INTERVAL, function()
   perf.measure("30: update_outlines", lab.update_outlines)
   local made, owners = perf.measure("30: resolve_pending", instances.resolve_pending)
   if #made > 0 then
-    map.refresh()
+    perf.measure("30: map refresh", map.refresh)
     -- A design with parameters asks for their values when it is placed.
     for index, instance in ipairs(made) do
       local owner = owners[index] and game.get_player(owners[index])
@@ -1247,7 +1247,7 @@ script.on_nth_tick(RESOLVE_INTERVAL, function()
     end
   end
   -- (the drills of a pasted blueprint, once the game has placed the rest of it)
-  local pasted_drills, pasting_index = lab.finish_paste(game.tick)
+  local pasted_drills, pasting_index = perf.measure("30: finish_paste", lab.finish_paste, game.tick)
   if #pasted_drills > 0 then
     local group = storage.lb.adopt and storage.lb.adopt[pasting_index]
     storage.lb.finish_debug = { made = #pasted_drills, tick = game.tick, index = pasting_index, group_tick = group and group.tick, parts = group and #group.parts }
@@ -1455,23 +1455,22 @@ end)
 
 -- A placement that shows conflicts is looked at again every few seconds: a conflict often settles by itself
 -- (a part moved into a sub-design, a removal that has happened), and it should not wait for the full sweep.
-script.on_nth_tick(300, function()
-  local definitions = nil
-  local changed = false
+-- The placements in conflict are looked at again now and then (what was in the way may be gone): they are put in the sweep's queue, which checks a few
+-- at a time. (Checked all at once here, a few large ones held one tick up for tens of milliseconds every five seconds.) Every half minute only: what
+-- is removed from a part's tile makes its placement be checked at once (see queue_changed); this is for what goes unnoticed.
+script.on_nth_tick(1800, function()
+  local queue = storage.lb.sweep or {}
+  local queued = {}
+  for _, id in ipairs(queue) do
+    queued[id] = true
+  end
   for _, instance in ipairs(instances.sorted()) do
-    if #instance.conflicts > 0 then
-      definitions = definitions or library.read_all()
-      local before = #instance.conflicts
-      local plan = check_placement(instance.id, definitions, "conflict re-check")
-      if plan and ((plan.done or #plan.actions) > 0 or #instance.conflicts ~= before) then
-        changed = true
-      end
+    if #instance.conflicts > 0 and not queued[instance.id] then
+      queue[#queue + 1] = instance.id
+      queued[instance.id] = true
     end
   end
-  if changed then
-    map.refresh()
-    gui.refresh_open()
-  end
+  storage.lb.sweep = queue
 end)
 
 -- What the map and the windows show about a placement: its conflicts and waiting parts.

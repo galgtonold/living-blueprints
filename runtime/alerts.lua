@@ -29,8 +29,10 @@ end
 
 -- Raises an alert for every placement with a conflict, for every player. Called on a timer.
 function alerts.refresh()
-  local definitions = library.read_all()
-  for _, instance in ipairs(instances.sorted()) do
+  -- (the designs only read, not copied: copying every design each second held the tick up in a large library; and the placements in the order
+  -- they are kept, not sorted)
+  local definitions = library.peek_all()
+  for _, instance in pairs(storage.lb.instances or {}) do
     local definition = definitions[instance.definition]
     local surface = game.surfaces[instance.surface_index]
     if definition and surface and #instance.conflicts > 0 then
