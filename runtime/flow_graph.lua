@@ -861,7 +861,8 @@ function flow_graph.builder(surface, area, chosen)
             -- (what an inserter puts straight on a drain is taken away)
             for _, entry in ipairs(from_store) do
               if #entry.gives > 0 then
-                segment.drops[#segment.drops + 1] = { machine = entry.id, rate = rate, lane = 1, group = group, only = filtered(inserter, entry.gives) }
+                segment.drops[#segment.drops + 1] = { machine = entry.id, rate = rate, lane = 1, group = group, only = filtered(inserter, entry.gives),
+                  at = { x = inserter.position.x, y = inserter.position.y }, inserter = inserter.name }
               end
             end
           elseif segment and segment.splitter then
@@ -869,7 +870,7 @@ function flow_graph.builder(surface, area, chosen)
             for _, entry in ipairs(from_store) do
               if #entry.gives > 0 then
                 segment.drops[#segment.drops + 1] = { machine = entry.id, rate = rate, lane = lane_far_from(inserter, segment, true), group = group,
-                  only = filtered(inserter, entry.gives) }
+                  only = filtered(inserter, entry.gives), at = { x = inserter.position.x, y = inserter.position.y }, inserter = inserter.name }
               end
             end
           elseif segment and segment.entity.name == SUPPLY then
@@ -878,7 +879,7 @@ function flow_graph.builder(surface, area, chosen)
             for _, entry in ipairs(from_store) do
               if #entry.gives > 0 then
                 segment.drops[#segment.drops + 1] = { machine = entry.id, rate = rate, lane = lane_far_from(inserter, segment, true), group = group,
-                  only = filtered(inserter, entry.gives) }
+                  only = filtered(inserter, entry.gives), at = { x = inserter.position.x, y = inserter.position.y }, inserter = inserter.name }
               end
             end
           end
@@ -904,9 +905,11 @@ function flow_graph.builder(surface, area, chosen)
               if shared then
                 local start, between, rest = edge(new_id("hand"), rate), edge(new_id("hand"), rate), edge(new_id("hand"), rate)
                 graph:source(new_id("hand_empty"), { out = start, items = {} })
-                graph:drop(new_id("hand_drop"), { from = start, to = between, machine = from.id, rate = rate, group = group, only = only })
-                graph:tap(new_id("hand_tap"), { from = between, to = rest, machine = to.id, rate = rate, group = group })
-                graph:sink(new_id("hand_end"), { from = rest, drain = false })
+                local at = { x = inserter.position.x, y = inserter.position.y }
+                graph:drop(new_id("hand_drop"), { from = start, to = between, machine = from.id, rate = rate, group = group, only = only, at = at,
+                  inserter = inserter.name })
+                graph:tap(new_id("hand_tap"), { from = between, to = rest, machine = to.id, rate = rate, group = group, at = at, inserter = inserter.name })
+                graph:sink(new_id("hand_end"), { from = rest, drain = false, hand = true })
               end
             end
           end
@@ -968,7 +971,7 @@ function flow_graph.builder(surface, area, chosen)
               graph:source(new_id("hand_empty"), { out = start, items = {} })
               graph:drop(new_id("hand_drop"), { from = start, to = between, machine = entry.id, only = only })
               graph:tap(new_id("hand_tap"), { from = between, to = rest, machine = to.id })
-              graph:sink(new_id("hand_end"), { from = rest, drain = false })
+              graph:sink(new_id("hand_end"), { from = rest, drain = false, hand = true })
             end
           end
         end
@@ -1041,7 +1044,7 @@ function flow_graph.builder(surface, area, chosen)
               graph:source(new_id("bot_empty"), { out = start, items = {} })
               graph:drop(new_id("bot_drop"), { from = start, to = between, machine = from_id })
               graph:tap(new_id("bot_tap"), { from = between, to = rest, machine = to_id })
-              graph:sink(new_id("bot_end"), { from = rest, drain = false })
+              graph:sink(new_id("bot_end"), { from = rest, drain = false, hand = true })
             end
           end
         end
@@ -1115,8 +1118,7 @@ function flow_graph.builder(surface, area, chosen)
         local target = index == #steps and to or edge(new_id("e"), segment.capacity)
         graph[step[1] == "drop" and "drop" or "tap"](graph, new_id(step[1]),
           { from = current, to = target, machine = step[2].machine, rate = step[2].rate, group = step[2].group, only = step[2].only,
-            near = step[1] == "tap" and step[2].near_lane == lane or nil, at = step[1] == "tap" and step[2].at or nil,
-            inserter = step[1] == "tap" and step[2].inserter or nil })
+            near = step[1] == "tap" and step[2].near_lane == lane or nil, at = step[2].at, inserter = step[2].inserter })
         current = target
       end
       if #steps == 0 then
@@ -1809,7 +1811,7 @@ local function diagnose(built, solution)
           if node.kind == "sink" and node.spec.drain == true then
             drained = true
           end
-          if node.kind == "sink" and node.spec.drain == false then
+          if node.kind == "sink" and node.spec.drain == false and not node.spec.hand then
             dead = true
             if place_of[edge] then
               ends[#ends + 1] = place_of[edge]
@@ -1936,12 +1938,19 @@ local function diagnose(built, solution)
     if graph.machines[id] and under(id) and not diagnosis[id] and kind == "input" then
       local at, name, passing = {}, nil, false
       for _, node in pairs(graph.nodes) do
-        if node.kind == "tap" and node.spec.machine == id and node.spec.at and (not node.spec.only or node.spec.only[item]) then
+        -- (only inserters whose lane carries the item: not the one that hands the machine something else, gears from the machine beside it)
+        local before = node.kind == "tap" and solution.lanes[node.spec.from]
+        local carries = before and (((before.flow or {})[item] or 0) > 0.001 or ((before.up_to or {})[item] or 0) > 0.001)
+        if node.kind == "tap" and node.spec.machine == id and node.spec.at and (not node.spec.only or node.spec.only[item]) and carries then
           local after = solution.lanes[node.spec.to]
           if after and (after.flow or {})[item] and after.flow[item] > 0.01 then
             passing = true
           end
-          if #at < 3 then
+          local known = false
+          for _, place in ipairs(at) do
+            known = known or (place.x == node.spec.at.x and place.y == node.spec.at.y)
+          end
+          if not known and #at < 3 then
             at[#at + 1] = node.spec.at
           end
           name = name or node.spec.inserter
@@ -1969,7 +1978,13 @@ local function diagnose(built, solution)
           for taker in pairs(takers) do
             if taker ~= id then
               any = true
-              if under(taker) and not (diagnosis[taker] and diagnosis[taker].kind == "demand") then
+              -- (a taker that waits for something else, inserters for the green science say, takes no more of this however much is made: the
+              -- transport belts made beside them were said to be held up by the end of their belt)
+              local taker_kind, taker_item = tostring(solution.machines[taker] and solution.machines[taker].limited_by or ""):match("^(%a+):(.+)$")
+              local held_out = diagnosis[taker] and (diagnosis[taker].kind == "stuck" or diagnosis[taker].kind == "lane_full"
+                or diagnosis[taker].kind == "output_dead_end" or diagnosis[taker].kind == "consumer_blocked")
+              local elsewhere = taker_kind == "input" and taker_item ~= item and not held_out
+              if under(taker) and not (diagnosis[taker] and diagnosis[taker].kind == "demand") and not elsewhere then
                 fine = false
               end
             end
@@ -1983,6 +1998,64 @@ local function diagnose(built, solution)
     end
     if not changed then
       break
+    end
+  end
+  -- A machine that cannot get rid of what it makes, while machines it goes to wait for just that: what is between them is too slow, the inserters
+  -- that take it out of the machine (it was put on the machine itself, which was not at full speed either).
+  local function waits_for(taker, item)
+    local result = solution.machines[taker]
+    -- (a taker whose own products cannot leave, its lane full of circuits say, is not short of this, whatever the solving says it waits for)
+    local known = diagnosis[taker] and diagnosis[taker].kind
+    return result and result.limited_by == "input:" .. item and under(taker)
+      and not (known == "demand" or known == "stuck" or known == "lane_full" or known == "output_dead_end" or known == "consumer_blocked")
+  end
+  -- (the lane the inserter puts it on has room: a lane full of something else is what holds it up then, not the inserter)
+  local function room_after(node)
+    local lane, edge = solution.lanes[node.spec.to], graph.edges[node.spec.to]
+    local capacity = edge and edge.capacity
+    if not (lane and capacity and capacity > 0 and capacity < 1e5) then
+      return true
+    end
+    local total = 0
+    for _, flow in pairs(lane.flow or {}) do
+      total = total + flow
+    end
+    return total < capacity * 0.8
+  end
+  for id, result in pairs(solution.machines) do
+    local kind, item = tostring(result.limited_by or ""):match("^(%a+):(.+)$")
+    if graph.machines[id] and under(id) and not diagnosis[id] and kind == "output" then
+      -- (or it goes to a drain, which would take any amount: the belt is not full, that was looked at before, so the inserters are what is slow)
+      local dead, _, piled, _, _, takers, drained = trace(id, item)
+      local starved = drained
+      -- (its way ends where other items pile up: the belt is clogged with those, which is the trouble, not the inserter; copper put on the gears' belt)
+      for other in pairs(dead and piled or {}) do
+        if other ~= item then
+          starved = false
+          takers = {}
+        end
+      end
+      for taker in pairs(takers) do
+        starved = starved or (taker ~= id and waits_for(taker, item))
+      end
+      if starved then
+        local at, name = {}, nil
+        for _, node in pairs(graph.nodes) do
+          if node.kind == "drop" and node.spec.machine == id and node.spec.at and (not node.spec.only or node.spec.only[item]) and room_after(node) then
+            local known = false
+            for _, place in ipairs(at) do
+              known = known or (place.x == node.spec.at.x and place.y == node.spec.at.y)
+            end
+            if not known and #at < 3 then
+              at[#at + 1] = node.spec.at
+            end
+            name = name or node.spec.inserter
+          end
+        end
+        if #at > 0 then
+          diagnosis[id] = { kind = "inserter", out = true, item = item, at = at, inserter = name }
+        end
+      end
     end
   end
   -- Pass 2, what depends on them, a few rounds (a chain of machines): a machine that waits for an item whose makers are held up themselves, and a
@@ -2119,7 +2192,9 @@ function flow_graph.finish(built, solution, light)
   end
   local ends = {}
   for _, segment in ipairs(built.ends) do
-    ends[#ends + 1] = { key = tile_key(segment.x, segment.y), x = segment.x, y = segment.y, direction = segment.direction }
+    -- (whether it ends in a drain, a supply with nothing chosen: the end of any other belt is a dead end, said so even when nothing could arrive)
+    ends[#ends + 1] = { key = tile_key(segment.x, segment.y), x = segment.x, y = segment.y, direction = segment.direction,
+      drain = segment.entity.valid and segment.entity.name == SUPPLY or nil }
   end
   local machines = {}
   local ok_diagnosis, diagnosis, links_of = false, nil, nil

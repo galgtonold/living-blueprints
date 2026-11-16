@@ -183,7 +183,9 @@ function lab.machine_efficiency_lines(machine)
       root = nil
     elseif diagnosis and diagnosis.kind == "inserter" then
       -- (the item is there on the belt; the inserters that take it are too slow: the inserter is shown, and the line goes to it)
-      text = IN .. icon .. " [entity=" .. (diagnosis.inserter or "inserter") .. "]"
+      -- (or the ones that take its product out: the arrow says which way)
+      local item_icon = icons({ diagnosis.item })
+      text = (diagnosis.out and OUT or IN) .. (item_icon ~= "" and item_icon or icon) .. " [entity=" .. (diagnosis.inserter or "inserter") .. "]"
       root = nil
     elseif diagnosis and diagnosis.kind == "no_taker" then
       text = OUT .. icon .. " unused"
@@ -318,9 +320,9 @@ local function show(player, open, surface, result)
       if result.approximate and arriving ~= "" then
         arriving = "~ " .. arriving
       end
-      if arriving ~= "" or up_to ~= "" then
+      if arriving ~= "" or up_to ~= "" or not tip.drain then
         local forward = ({ [0] = { 0, -1 }, [4] = { 1, 0 }, [8] = { 0, 1 }, [12] = { -1, 0 } })[tip.direction % 16] or { 0, 0 }
-        labels[#labels + 1] = { x = tip.x + forward[1] * 1.6, y = tip.y + forward[2] * 1.6, arriving = arriving, up_to = up_to }
+        labels[#labels + 1] = { x = tip.x + forward[1] * 1.6, y = tip.y + forward[2] * 1.6, arriving = arriving, up_to = up_to, drain = tip.drain }
       end
     end
   end
@@ -458,7 +460,8 @@ local function show(player, open, surface, result)
     end
   end
   for _, label in ipairs(labels) do
-    local dead = label.arriving == ""
+    -- (a drain that nothing reaches is no dead end: it only shows what could arrive)
+    local dead = label.arriving == "" and not label.drain
     local same = label.up_to == label.arriving
     open.flow_marks[#open.flow_marks + 1] = rendering.draw_text({
       text = dead and { "lb.flow-dead-end" } or label.arriving, surface = surface, target = { x = label.x, y = label.y - 0.35 },

@@ -1703,7 +1703,7 @@ def run_science_wiring(game):
     pointed = [m for m in red if any(abs(p["x"] - (gear_belt["x"] + origin["x"])) < 0.6 and abs(p["y"] - (gear_belt["y"] + origin["y"])) < 0.6
                                      for p in (m.get("cause_at") or []))]
     t.check("with copper on the gear belt, every red science machine points at the gear machine",
-            len(red) == 9 and len(pointed) == 9, (gear_belt, red[:2]))
+            len(red) == 9 and len(pointed) == 9, ([m for m in summary()["machines"] if m["recipe"] == "iron-gear-wheel" and m["y"] < 6], red[:1]))
     green_side = [m for m in summary()["machines"] if m["recipe"] in ("transport-belt", "inserter", "logistic-science-pack")]
     t.check("and nothing on the green science side is said to be held up by copper",
             not any("copper-plate" in str(m.get("diagnosis")) + str(m.get("cause_item")) for m in green_side), green_side)
@@ -1840,6 +1840,50 @@ def run_science_inserters(game):
                                                            for p in m["cause_at"])]
     t.check("and every red science machine that waits points at that inserter", red and len(pointed) == len(red),
             (inserters, [(m["x"], m["y"], m.get("cause_at"), m["lines"]) for m in red[:3]]))
+    # The transport belts are made only as fast as the green science takes them (it waits for inserters): no line to the end of their belt.
+    belts = [m for m in summary()["machines"] if m["recipe"] == "transport-belt"]
+    t.check("the transport belt machine does as much as is used, with no line to the end of its belt", belts and isinstance(belts[0].get("diagnosis"), dict)
+            and belts[0]["diagnosis"].get("kind") == "demand" and not belts[0].get("cause_at"), belts)
+    # The green science waits for inserters, made by a machine whose iron inserter is too slow: that inserter alone, not the one handing it gears.
+    maker = [m for m in summary()["machines"] if m["recipe"] == "inserter"]
+    maker_diagnosis = maker[0].get("diagnosis") if maker and isinstance(maker[0].get("diagnosis"), dict) else {}
+    t.check("the inserter machine is held up by its iron inserter, and only that one is pointed at", maker_diagnosis.get("kind") == "inserter"
+            and maker_diagnosis.get("item") == "iron-plate" and len(maker_diagnosis.get("at") or []) == 1, maker)
+    # The belt the green science takes from ends with nothing arriving and nothing that could: still a dead end, said so.
+    ends = summary().get("ends", [])
+    t.check("the end of the green science belt is a dead end, though nothing could arrive there", any(not e["drain"] and e["arriving"] == ""
+            and e["up_to"] == "" for e in ends), ends)
+    game.call("research_restore", research)
+    game.call("gui_click", "lb-discard")
+    game.call("gui_click", "lb-do-discard")
+
+
+def run_output_inserter(game):
+    """A gear machine fed by a fast inserter and emptied by a plain one (no research): the inserter that takes the gears out is what is too slow. It
+    is said so, with the line to that inserter, not to the machine."""
+    game.call("ensure_character")
+    research = game.call("research_snapshot")
+    game.call("research_set", dict(research.get("settings") or {}, inserter=0))
+    name = "outins%d" % int(time.time() * 1000)
+    game.call("create_definition", name)
+    game.call("lab_open_player", name)
+    game.call("lab_place", name, "assembling-machine-1", 12.5, 12.5, 0, "iron-gear-wheel")
+    for y in range(8, 18):
+        game.call("lab_place", name, "transport-belt", 9.5, y + 0.5, 8)
+        game.call("lab_place", name, "transport-belt", 15.5, y + 0.5, 8)
+    game.call("lab_place", name, "inserter", 10.5, 12.5, 4)
+    game.call("lab_place", name, "fast-inserter", 14.5, 12.5, 4)
+    game.call("lab_place", name, "small-electric-pole", 12.5, 14.5, 0)
+    game.call("wire_run")
+    origin = game.call("lab_origin", name)
+    gear = lambda: [m for m in game.call("lab_flow_summary").get("machines", []) if m["recipe"] == "iron-gear-wheel"]
+    wait_for(lambda: gear() and isinstance(gear()[0].get("diagnosis"), dict) and gear()[0]["diagnosis"].get("kind") == "inserter", 60)
+    found = gear()[0] if gear() else {}
+    diagnosis = found.get("diagnosis") if isinstance(found.get("diagnosis"), dict) else {}
+    at = diagnosis.get("at") or []
+    t.check("the inserter that takes the gears out is said to be too slow, and the line goes to it", diagnosis.get("kind") == "inserter"
+            and diagnosis.get("out") and len(at) == 1 and abs(at[0]["x"] - (origin["x"] + 10.5)) < 0.1 and abs(at[0]["y"] - (origin["y"] + 12.5)) < 0.1,
+            (found, origin))
     game.call("research_restore", research)
     game.call("gui_click", "lb-discard")
     game.call("gui_click", "lb-do-discard")
@@ -2337,7 +2381,7 @@ def main() -> int:
         # (`LB_ONLY=run_snap,run_rules` runs only those parts: each makes its own designs, so what was just changed is tested alone and not the rest)
         only = [name for name in os.environ.get("LB_ONLY", "").split(",") if name]
         for part in (run, run_editor, run_links, run_mismatch, run_cut_paste, run_repeat_features, run_rules, run_switch, run_restructure, run_snap,
-                     run_snap_layout, run_snap_more, run_emptied, run_emptied_ghosts, run_snap_grid0, run_belt_family, run_param_markers, run_give_temporary, run_supply_steady, run_wire_boiler, run_wire_drains, run_power_no_room, run_flipped, run_child_over_tests, run_interface_unchanged, run_map_zoom, run_rich_names, run_name_tip, run_design_summary, run_variant_figures, run_variant_large, run_science_wiring, run_steel_guess, run_build_stutter, run_science_inserters, run_research_follows_game, run_furnace_guess, run_snap_oracle, run_relayout, run_wire_between, run_child_poles, run_stale_blueprint, run_power, run_design_panel, run_types):
+                     run_snap_layout, run_snap_more, run_emptied, run_emptied_ghosts, run_snap_grid0, run_belt_family, run_param_markers, run_give_temporary, run_supply_steady, run_wire_boiler, run_wire_drains, run_power_no_room, run_flipped, run_child_over_tests, run_interface_unchanged, run_map_zoom, run_rich_names, run_name_tip, run_design_summary, run_variant_figures, run_variant_large, run_science_wiring, run_steel_guess, run_build_stutter, run_science_inserters, run_output_inserter, run_research_follows_game, run_furnace_guess, run_snap_oracle, run_relayout, run_wire_between, run_child_poles, run_stale_blueprint, run_power, run_design_panel, run_types):
             if not only or part.__name__ in only:
                 part(game)
     finally:

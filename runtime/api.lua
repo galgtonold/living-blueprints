@@ -207,7 +207,12 @@ function api.lab_flow_summary()
       cause_kind = machine.cause_kind, cause_item = machine.cause_item, cause_at = machine.cause_at or {},
       lines = lab.machine_efficiency_lines(machine) or {} }
   end
-  return json({ summary = open and open.flow_summary or false, supplies = supplies, machines = machines })
+  -- (the labels at the belt ends: what arrives, what could, and whether it ends in a drain)
+  local ends = {}
+  for _, label in ipairs(open and open.flow_report and open.flow_report.ends or {}) do
+    ends[#ends + 1] = { x = label.x - open.origin.x, y = label.y - open.origin.y, arriving = label.arriving, up_to = label.up_to, drain = label.drain or false }
+  end
+  return json({ summary = open and open.flow_summary or false, supplies = supplies, machines = machines, ends = ends })
 end
 
 -- (for tests) sets the account kept of a design's figures.
