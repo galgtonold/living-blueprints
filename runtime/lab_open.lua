@@ -135,6 +135,10 @@ local function stage_prepare(player, ctx)
   -- (The test stand-in, which is no real player, stays on its own force.)
   if player.index > 0 then
     research_everything(editor)
+    -- (the hands, belt stacks and mining productivity as the game has them, unless set in the research window)
+    if lab.apply_research_settings then
+      lab.apply_research_settings(editor, game.forces[ctx.original_force])
+    end
     timer.stop()
     log({ "", "linked-blueprints: opening, researching: ", timer })
     timer.reset()

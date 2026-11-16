@@ -1670,8 +1670,8 @@ def run_science_wiring(game):
     text = open(os.path.join(os.path.dirname(__file__), "fixtures", "science_red_green.txt")).read().strip()
     # (the inserters' hands as with full research: with smaller ones the gear machines get too little iron, whatever the wiring)
     research = game.call("research_snapshot")
-    values = dict(research["values"], inserter_stack_size_bonus=2)
-    game.call("research_restore", {"settings": research.get("settings"), "values": values})
+    # (set as the research window keeps it: opening the editing area takes the rest from the game)
+    game.call("research_set", dict(research.get("settings") or {}, inserter=2))
     did = game.call("import_text", text, {"copies": True})["ids"][-1]
     game.call("lab_open_player", did)
     report = game.call("wire_run")
@@ -1808,6 +1808,31 @@ def run_build_stutter(game):
     game.run("game.players[1].clear_cursor()")
     game.call("drop_instance", placed["id"])
     game.call("clear_area", x0 - 20, y0 - 20, x0 + 40, y0 + 80)
+
+
+def run_research_follows_game(game):
+    """The editing area has the hand sizes the game has researched, not the largest there are (a design whose inserters were too slow in the game
+    worked there); one set in the research window is kept."""
+    game.call("ensure_character")
+    research = game.call("research_snapshot")
+    before = game.run("rcon.print(tostring(game.forces.player.inserter_stack_size_bonus))").strip()
+    hand = lambda: game.run("rcon.print(tostring(game.forces['lb-editor'].inserter_stack_size_bonus))").strip()
+    game.call("research_set", {})
+    game.run("game.forces.player.inserter_stack_size_bonus = 1")
+    game.call("create_definition", "rsgame")
+    game.call("lab_open_player", "rsgame")
+    from_game = hand()
+    game.call("gui_click", "lb-discard")
+    game.call("gui_click", "lb-do-discard")
+    game.call("research_set", {"inserter": 3})
+    game.call("lab_open_player", "rsgame")
+    set_by_hand = hand()
+    game.call("gui_click", "lb-discard")
+    game.call("gui_click", "lb-do-discard")
+    t.check("the editing area has the game's hand size, and the one set in the research window when there is one",
+            from_game == "1" and set_by_hand == "3", (from_game, set_by_hand))
+    game.run("game.forces.player.inserter_stack_size_bonus = %s" % before)
+    game.call("research_restore", research)
 
 
 def run_furnace_guess(game):
@@ -2277,7 +2302,7 @@ def main() -> int:
         # (`LB_ONLY=run_snap,run_rules` runs only those parts: each makes its own designs, so what was just changed is tested alone and not the rest)
         only = [name for name in os.environ.get("LB_ONLY", "").split(",") if name]
         for part in (run, run_editor, run_links, run_mismatch, run_cut_paste, run_repeat_features, run_rules, run_switch, run_restructure, run_snap,
-                     run_snap_layout, run_snap_more, run_emptied, run_emptied_ghosts, run_snap_grid0, run_belt_family, run_param_markers, run_give_temporary, run_supply_steady, run_wire_boiler, run_wire_drains, run_power_no_room, run_flipped, run_child_over_tests, run_interface_unchanged, run_map_zoom, run_rich_names, run_name_tip, run_design_summary, run_variant_figures, run_variant_large, run_science_wiring, run_steel_guess, run_build_stutter, run_furnace_guess, run_snap_oracle, run_relayout, run_wire_between, run_child_poles, run_stale_blueprint, run_power, run_design_panel, run_types):
+                     run_snap_layout, run_snap_more, run_emptied, run_emptied_ghosts, run_snap_grid0, run_belt_family, run_param_markers, run_give_temporary, run_supply_steady, run_wire_boiler, run_wire_drains, run_power_no_room, run_flipped, run_child_over_tests, run_interface_unchanged, run_map_zoom, run_rich_names, run_name_tip, run_design_summary, run_variant_figures, run_variant_large, run_science_wiring, run_steel_guess, run_build_stutter, run_research_follows_game, run_furnace_guess, run_snap_oracle, run_relayout, run_wire_between, run_child_poles, run_stale_blueprint, run_power, run_design_panel, run_types):
             if not only or part.__name__ in only:
                 part(game)
     finally:

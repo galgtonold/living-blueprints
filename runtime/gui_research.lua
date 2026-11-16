@@ -25,15 +25,16 @@ local function current(force, row)
   return ok and value or 0
 end
 
--- The values the player set (the others stay as the force has them), put on the force.
-function lab.apply_research_settings(force)
-  local set = storage.lb and storage.lb.research
-  if not set then
-    return
-  end
+-- The values the player set, put on the force; the others are those of the game (`game_force`, the player's own force), when it is given. The
+-- editing force has every technology researched, so that every building can be placed, and with it the largest hands: a design whose inserters
+-- were too slow in the game worked in the editing area. What the game has is what a design is tried with unless the player sets otherwise.
+function lab.apply_research_settings(force, game_force)
+  local set = storage.lb and storage.lb.research or {}
   for _, row in ipairs(ROWS) do
     if set[row.key] ~= nil then
       pcall(function() force[row.property] = set[row.key] end)
+    elseif game_force and game_force.valid then
+      pcall(function() force[row.property] = game_force[row.property] end)
     end
   end
 end
