@@ -444,23 +444,84 @@ function supply.paste(source, destination)
   return false
 end
 
+-- A supply can stand where an underground belt of a tiled design comes from, or goes to, in the next copy: right behind an underground exit that
+-- has no entrance, facing the same way, it puts its items into that exit as if they came up from below; right after an underground entrance that
+-- has no exit, facing the same way, it takes away what goes down there. Then neither half of the underground has to be part of the design.
+-- Looked for again every second (what stands around changes when the player builds).
+local DIRECTION_VECTOR = { [0] = { 0, -1 }, [4] = { 1, 0 }, [8] = { 0, 1 }, [12] = { -1, 0 } }
+local COUPLE_TICKS = 60
+-- The underground of that kind (output ahead, `sign` 1; input behind, -1) the supply stands in for the other half of: the first underground
+-- facing the same way along the line, if it has no other half and the supply is within its reach, as the other half would be. (What lies
+-- between, a belt the underground passes under, does not matter.)
+local SEARCH = 10
+local function underground_along(entity, sign, kind)
+  local vector = DIRECTION_VECTOR[entity.direction]
+  if not vector then
+    return nil
+  end
+  for step = 1, SEARCH do
+    local found = entity.surface.find_entities_filtered({ type = "underground-belt", direction = entity.direction, limit = 1,
+      position = { entity.position.x + vector[1] * step * sign, entity.position.y + vector[2] * step * sign } })[1]
+    if found then
+      local reach = found.prototype.max_underground_distance or 5
+      if found.belt_to_ground_type == kind and not found.underground_belt_neighbour and step <= reach then
+        return found
+      end
+      return nil
+    end
+  end
+  return nil
+end
+supply.underground_along = underground_along
+
+function supply.coupled(entity, tick)
+  local entry = registry()[entity.unit_number]
+  if not entry then
+    return nil
+  end
+  tick = tick or game.tick
+  local held = entry.coupled
+  if entry.coupled_at and tick - entry.coupled_at < COUPLE_TICKS and (not held or (held.entity.valid and not held.entity.underground_belt_neighbour)) then
+    return held
+  end
+  entry.coupled_at = tick
+  local exit = underground_along(entity, 1, "output")
+  if exit then
+    entry.coupled = { entity = exit, kind = "feeds" }
+  else
+    local entrance = underground_along(entity, -1, "input")
+    entry.coupled = entrance and { entity = entrance, kind = "drains" } or nil
+  end
+  return entry.coupled
+end
+
 local function serve_belt(entry, tick)
   local entity = entry.entity
   local stored = settings()[entity.unit_number] or {}
+  local coupled = supply.coupled(entity, tick)
   local elapsed = tick - (entry.last or tick)
   entry.last = tick
   entry.tokens = entry.tokens or { 0, 0 }
   for lane, side in ipairs({ "left", "right" }) do
-    local line = entity.get_transport_line(lane)
+    -- (feeding an exit: its lane is the one filled, the same side as the supply's own, as both face the same way)
+    local line = (coupled and coupled.kind == "feeds") and coupled.entity.get_transport_line(lane) or entity.get_transport_line(lane)
     local items = stored[side] or {}
     if #items == 0 then
-      -- No item chosen: this lane takes away what comes in (and counts it: what arrives at the end of a belt, by lane and item).
-      if line.get_item_count() > 0 then
-        entry.removed = entry.removed or { {}, {} }
-        for _, stack in pairs(line.get_contents()) do
-          entry.removed[lane][stack.name] = (entry.removed[lane][stack.name] or 0) + stack.count
+      -- No item chosen: this lane takes away what comes in (and counts it: what arrives at the end of a belt, by lane and item); after an
+      -- entrance, what has gone down it on this side too (the part above ground and the part below).
+      local lines = { line }
+      if coupled and coupled.kind == "drains" then
+        lines[#lines + 1] = coupled.entity.get_transport_line(lane)
+        lines[#lines + 1] = coupled.entity.get_transport_line(lane + 2)
+      end
+      for _, each in ipairs(lines) do
+        if each.get_item_count() > 0 then
+          entry.removed = entry.removed or { {}, {} }
+          for _, stack in pairs(each.get_contents()) do
+            entry.removed[lane][stack.name] = (entry.removed[lane][stack.name] or 0) + stack.count
+          end
+          each.clear()
         end
-        line.clear()
       end
     else
       local count = stack_of(stored.stack and stored.stack[side])

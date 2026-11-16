@@ -32,7 +32,13 @@ def main() -> int:
         game.run(f"game.players[1].teleport({{x={o['x'] + 26}, y={o['y'] + 6}}}, 'linked-blueprints-lab')")
         game.rcon.command("/c game.players[1].zoom = 0.9")
         game.call("gui_click", "lb-efficiency")
-        time.sleep(8)
+        game.call("flow_refresh_now")
+        # (until the figures are worked out: done a slice a tick, they take a while on a large design)
+        def report():
+            r = game.call("flow_last_report")
+            return r if isinstance(r, dict) else {}
+        t.wait_until(lambda: report().get("machines") and not (report().get("debug") or {}).get("job"), 240)
+        game.wait_ticks(60)
         shots.mark(game, "report-01-overlay")
         game.call("gui_click", "lb-dashboard-open")
         for index, tab in enumerate(("summary", "machines", "items"), 1):

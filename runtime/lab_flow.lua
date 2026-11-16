@@ -143,6 +143,8 @@ end
 -- The figures drawn are shown dimmed while they are out of date (the design was changed and the new ones are not worked out yet), and in their own
 -- colours again when they are current.
 local DIM_ALPHA = 0.3
+-- The dark edge under the lines to a machine's trouble (premultiplied: half see-through black).
+local EDGE = { r = 0, g = 0, b = 0, a = 0.6 }
 local function set_stale(open, stale)
   if (open.flow_stale or false) == stale then
     return
@@ -441,18 +443,22 @@ local function show(player, open, surface, result)
   for _, label in ipairs(machine_labels) do
     -- A thin dashed line from the machine to where its trouble is (the machines at the bottom of it, or the end of a belt that fills up), in the
     -- colour of its figure: where it comes from is seen, not read.
+    -- (each drawn twice: a dark edge under the coloured line, so that it reads on the dark floor of the editing area as on belts and machines)
     for _, place in ipairs(label.places or {}) do
       local c = label.color
-      local faint = { r = c.r * 0.7, g = c.g * 0.7, b = c.b * 0.7, a = 0.7 }
-      open.flow_marks[#open.flow_marks + 1] = rendering.draw_line({
-        color = faint, width = 2, gap_length = 0.25, dash_length = 0.4, from = label.from, to = place, surface = surface,
-        forces = { shared.EDITOR_FORCE },
-      })
-      open.flow_mark_colors[#open.flow_marks] = faint
-      open.flow_marks[#open.flow_marks + 1] = rendering.draw_circle({
-        color = faint, radius = 0.35, width = 2, filled = false, target = place, surface = surface, forces = { shared.EDITOR_FORCE },
-      })
-      open.flow_mark_colors[#open.flow_marks] = faint
+      local bright = { r = c.r, g = c.g, b = c.b, a = 1 }
+      local function mark(object, color)
+        open.flow_marks[#open.flow_marks + 1] = object
+        open.flow_mark_colors[#open.flow_marks] = color
+      end
+      mark(rendering.draw_line({ color = EDGE, width = 6, gap_length = 0.2, dash_length = 0.5, from = label.from, to = place, surface = surface,
+        forces = { shared.EDITOR_FORCE } }), EDGE)
+      mark(rendering.draw_line({ color = bright, width = 3, gap_length = 0.2, dash_length = 0.5, from = label.from, to = place, surface = surface,
+        forces = { shared.EDITOR_FORCE } }), bright)
+      mark(rendering.draw_circle({ color = EDGE, radius = 0.42, width = 6, filled = false, target = place, surface = surface,
+        forces = { shared.EDITOR_FORCE } }), EDGE)
+      mark(rendering.draw_circle({ color = bright, radius = 0.42, width = 3, filled = false, target = place, surface = surface,
+        forces = { shared.EDITOR_FORCE } }), bright)
     end
     -- (a line each: a line break in one text is not drawn)
     for index, line in ipairs(label.lines) do

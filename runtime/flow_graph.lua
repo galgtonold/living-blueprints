@@ -265,6 +265,13 @@ function flow_graph.builder(surface, area, chosen)
             return nil
           end
         end
+        -- (no exit: a supply after the entrance, within its reach and facing the same way, takes what goes down, see supply.coupled)
+        for step = 1, reach do
+          local after = by_tile[tile_key(segment.x + forward[1] * step, segment.y + forward[2] * step)]
+          if after and after.entity.name == SUPPLY and after.direction == segment.direction then
+            return after
+          end
+        end
         return nil
       end
       if entity.type == "linked-belt" and entity.linked_belt_type == "input" then
@@ -276,6 +283,19 @@ function flow_graph.builder(surface, area, chosen)
         return nil
       end
       local forward = vector(segment.direction)
+      if entity.name == SUPPLY then
+        -- A supply behind an underground exit that has no entrance feeds that exit, whatever lies between (see supply.coupled).
+        for step = 1, 10 do
+          local other = by_tile[tile_key(segment.x + forward[1] * step, segment.y + forward[2] * step)]
+          if other and other.entity.type == "underground-belt" and other.direction == segment.direction then
+            if other.entity.belt_to_ground_type == "output" and not other.entity.underground_belt_neighbour
+                and step <= (other.entity.prototype.max_underground_distance or 5) then
+              return other
+            end
+            break
+          end
+        end
+      end
       return by_tile[tile_key(segment.x + forward[1], segment.y + forward[2])]
     end
 
@@ -296,8 +316,10 @@ function flow_graph.builder(surface, area, chosen)
           or (entity.type == "linked-belt" and entity.linked_belt_type == "output")
         if exit then
           -- An underground exit takes from its entrance only (a linked belt's, from its pair, whichever way that faces).
+          -- (or from a supply right behind it, facing the same way, when it has no entrance: see supply.coupled)
           if (segment.entity.type == "underground-belt" and segment.entity.belt_to_ground_type == "input" and turned == 0)
-              or segment.entity.type == "linked-belt" then
+              or segment.entity.type == "linked-belt"
+              or (segment.entity.name == SUPPLY and turned == 0 and entity.type == "underground-belt" and not entity.underground_belt_neighbour) then
             target.feeders[#target.feeders + 1] = segment
             read[segment.id] = true
           elseif turned == 4 or turned == 12 then
@@ -765,13 +787,31 @@ function flow_graph.builder(surface, area, chosen)
           filters[filter.name] = filter
         end
       end
+      -- A requester (or buffer) chest always has what it asks for, and a provider chest is always emptied: the logistic network around the
+      -- design is taken to keep up, so that only the inserters at the chest can hold a machine back, never what the robots bring.
+      local mode
+      if chest.type == "logistic-container" then
+        pcall(function()
+          mode = chest.prototype.logistic_mode
+        end)
+      end
+      local asks = {}
+      if mode == "requester" or mode == "buffer" then
+        pcall(function()
+          for _, filter in pairs(chest.get_requester_point().filters or {}) do
+            asks[filter.name] = true
+          end
+        end)
+      end
+      local provides = mode == "passive-provider" or mode == "active-provider" or mode == "storage"
       local entries = {}
       for item in pairs(chest_items[chest.unit_number]) do
         local id = "c" .. chest.unit_number .. "_" .. item
         local filter = filters[item]
         local makes = filter and (filter.mode == "exactly" or filter.mode == "at-least") and (filter.count or 0) > 0
+        makes = makes or asks[item] or false
         local voids = filter and (filter.mode == "at-most" or (filter.mode == "exactly" and (filter.count or 0) == 0))
-        voids = voids or (not has_exit[chest.unit_number] and chest.type ~= "logistic-container")
+        voids = voids or provides or (not has_exit[chest.unit_number] and chest.type ~= "logistic-container")
         graph:machine(id, { inputs = (not makes) and { [item] = 1 } or {}, outputs = (not voids) and { [item] = 1 } or {}, time = 1e-3, store = true })
         entries[#entries + 1] = { id = id, takes = (not makes) and { item } or {}, gives = (not voids) and { item } or {} }
       end
@@ -1031,25 +1071,10 @@ function flow_graph.builder(surface, area, chosen)
         end
       end
     end
-    if #requesters > 0 then
-      note("robots are counted as taking what the requester chests ask for from the provider chests at once, as if one network with enough robots")
+    if #requesters > 0 or #providers > 0 then
+      note("requester chests are counted as always having what they ask for, and provider chests as always emptied by the robots")
     end
-    for _, requester in ipairs(requesters) do
-      for item in pairs(requester.items) do
-        for _, provider in ipairs(providers) do
-          if provider ~= requester.chest then
-            local from_id, to_id = "c" .. provider.unit_number .. "_" .. item, "c" .. requester.chest.unit_number .. "_" .. item
-            if graph.machines[from_id] and graph.machines[to_id] then
-              local start, between, rest = edge(new_id("bot"), math.huge), edge(new_id("bot"), math.huge), edge(new_id("bot"), math.huge)
-              graph:source(new_id("bot_empty"), { out = start, items = {} })
-              graph:drop(new_id("bot_drop"), { from = start, to = between, machine = from_id })
-              graph:tap(new_id("bot_tap"), { from = between, to = rest, machine = to_id })
-              graph:sink(new_id("bot_end"), { from = rest, drain = false, hand = true })
-            end
-          end
-        end
-      end
-    end
+    -- (no robots are carried between the chests of the design itself: a requester already has all it asks for)
 
     stage("robots")
     return true

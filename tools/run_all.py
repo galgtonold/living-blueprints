@@ -53,6 +53,7 @@ SUITES = [
     "fluid_test",
     "fixture_test",
     "wire_lane_test",
+    "underground_supply_test",
 ]
 
 
@@ -83,6 +84,8 @@ AFFECTS = {
     "core/params.lua": ["params_test"],
     "runtime/parametrize.lua": ["params_test"],
     "runtime/adopt.lua": ["ux_test", "nested_player_test", "player_test", "dropped_items_test"],
+    "runtime/supply.lua": ["underground_supply_test", "fixture_test", "flow_test"],
+    "runtime/wire.lua": ["underground_supply_test", "wire_lane_test", "fixture_test"],
     "runtime/sync.lua": ["integration_test", "ux_test", "resave_test", "nested_player_test", "subpart_test", "foundation_test"],
 }
 MOD_FILES = ["control.lua", "data.lua", "settings.lua", "info.json", "locale/en/locale.cfg"]
