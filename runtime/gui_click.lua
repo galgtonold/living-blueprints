@@ -1454,6 +1454,22 @@ PREFIX_HANDLERS[#PREFIX_HANDLERS + 1] = { "lb-prod-unit-", function(player, elem
     gui.build(player)
 end }
 
+-- A design on the right of the production tab: only what it makes and uses is shown, and a second click (or "Show all") shows all again.
+local function production_filter(player, key)
+  storage.lb.prod_filter = storage.lb.prod_filter or {}
+  local filters = storage.lb.prod_filter
+  filters[player.index] = key and filters[player.index] ~= key and key or nil
+  storage.lb.tabs = storage.lb.tabs or {}
+  storage.lb.tabs[player.index] = 3
+  gui.build(player)
+end
+PREFIX_HANDLERS[#PREFIX_HANDLERS + 1] = { "lb-prod-design-", function(player, element, tags, name)
+    production_filter(player, tags.key)
+end }
+HANDLERS["lb-prod-show-all"] = function(player)
+  production_filter(player, nil)
+end
+
 PREFIX_HANDLERS[#PREFIX_HANDLERS + 1] = { "lb-picker-item-", function(player, element, tags, name)
     ghost_in_hand(player, tags.item)
     gui.close_picker(player)

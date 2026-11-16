@@ -144,6 +144,9 @@ end
 -- The same figures from the parts of a design (element states with their settings), without any building: what a
 -- placement of the design makes, needs and draws once built. Returns gross production and consumption per item or
 -- fluid (per second), the machine count, the most electric power in watts, and the parts counted by name.
+local NOT_CONSUMERS = { ["electric-energy-interface"] = true, accumulator = true, ["solar-panel"] = true, generator = true,
+  ["burner-generator"] = true, ["lightning-attractor"] = true, ["fusion-generator"] = true }
+
 function rates.of_elements(elements)
   local produced, consumed, parts = {}, {}, {}
   local machines, power = 0, 0
@@ -165,13 +168,21 @@ function rates.of_elements(elements)
         end
       end
       local ok_power, watts = pcall(function()
-        if prototype.electric_energy_source_prototype == nil then
+        -- (what makes or stores power is no use of it: an interface of the editing area reports an endless draw)
+        if prototype.electric_energy_source_prototype == nil or NOT_CONSUMERS[prototype.type] then
           return 0
         end
         return (prototype.get_max_energy_usage() or 0) * 60 * math.max(0.2, 1 + consumption)
       end)
-      power = power + (ok_power and watts or 0)
+      -- (and a figure that is not finite is none)
+      if ok_power and watts == watts and watts < 1e15 then
+        power = power + watts
+      end
       local recipe_name = element_state.settings and element_state.settings.recipe
+      -- (a machine with no recipe set is a machine too: a furnace gets its recipe from what it is given)
+      if CRAFTERS[prototype.type] and not (recipe_name and prototypes.recipe[recipe_name]) then
+        machines = machines + 1
+      end
       if recipe_name and CRAFTERS[prototype.type] then
         local recipe = prototypes.recipe[recipe_name]
         if recipe and recipe.energy and recipe.energy > 0 then

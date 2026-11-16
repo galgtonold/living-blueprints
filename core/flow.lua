@@ -1107,19 +1107,25 @@ local function prepare(graph, options, prepared)
     prepared.graph, prepared.chains = graph, {}
     return false
   end
-  if not (options and options.compact == false) then
-    local contracted, chains = contract(graph, prepared.feedback)
-    prepared.graph, prepared.chains = contracted, chains
-    if #chains > 0 then
-      local kept = {}
-      for _, id in ipairs(prepared.order) do
-        if contracted.nodes[id] then
-          kept[#kept + 1] = id
+  if not prepared.contracted then
+    prepared.contracted = true
+    if not (options and options.compact == false) then
+      local contracted, chains = contract(graph, prepared.feedback)
+      prepared.graph, prepared.chains = contracted, chains
+      if #chains > 0 then
+        local kept = {}
+        for _, id in ipairs(prepared.order) do
+          if contracted.nodes[id] then
+            kept[#kept + 1] = id
+          end
         end
+        prepared.order = kept
       end
-      prepared.order = kept
     end
+    return false
   end
+  -- (which items can reach each lane: the first round wants it, and it held that tick up for eight milliseconds in a large part)
+  reach_of(prepared.graph)
   return true
 end
 

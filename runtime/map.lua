@@ -109,7 +109,7 @@ end
 
 -- Draws every placement for one player who has the overlay on.
 -- Where a placement wants to be connected, shown in Alt mode: the supplies of its design (what goes on each lane of the belt there: one item, or
--- two side by side for a belt with an item on each lane), its drains (an arrow out), the fluids its infinity pipes bring and the power interfaces,
+-- two side by side for a belt with an item on each lane), its drains (an arrow out) and the fluids its infinity pipes bring (not power: the game marks what has none),
 -- each at its spot in the world, turned and flipped as the placement is. Wiring a placement up is then a matter of bringing to each what it shows.
 local CONNECTION_VECTOR = { [0] = { 0, -1 }, [4] = { 1, 0 }, [8] = { 0, 1 }, [12] = { -1, 0 } }
 local CONNECTION_SCALE = 0.5
@@ -170,8 +170,6 @@ local function draw_connections(player, instance, definition, surface)
     elseif supply.is_pipe(part.name) then
       local fluid = data.fluid or (type(data.filter) == "table" and data.filter.name) or nil
       connection_icon(player, surface, at, fluid and ("fluid/" .. fluid) or "utility/export")
-    elseif part.name == "electric-energy-interface" then
-      connection_icon(player, surface, at, "utility/electricity_icon")
     end
   end
 end

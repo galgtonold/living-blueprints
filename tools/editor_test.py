@@ -784,6 +784,15 @@ def main() -> int:
         shown = game.run("local function find(e, n) if e.name == n then return e end for _, c in pairs(e.children) do local r = find(c, n) if r then return r end end end "
                          "local b = find(game.players[1].gui.screen['lb-frame'], 'lb-prod-unit-hour') rcon.print(b and tostring(b.toggled) or 'none')").strip()
         t.check("the production tab is built and shows the chosen unit", shown == "true", shown)
+        # A design chosen on the right shows only its own items, and the button above the lists shows all again.
+        find = ("local function find(e, n) if e.name == n then return e end for _, c in pairs(e.children) do local r = find(c, n) if r then return r end "
+                "end end local f = game.players[1].gui.screen['lb-frame'] ")
+        game.call("gui_click", "lb-prod-design-prod_cell|full", {"key": "prod_cell|full"})
+        chosen = game.run(find + "local b = find(f, 'lb-prod-design-prod_cell|full') rcon.print(tostring(b and b.toggled) .. ' ' .. tostring(find(f, 'lb-prod-show-all') ~= nil))").strip()
+        t.check("choosing a design in the production tab shows only its items, with a button to show all", chosen == "true true", chosen)
+        game.call("gui_click", "lb-prod-show-all")
+        cleared = game.run(find + "rcon.print(tostring(find(f, 'lb-prod-show-all') ~= nil))").strip()
+        t.check("and the button shows all again", cleared == "false", cleared)
         game.call("gui_click", "lb-close")
 
         # ---- dependencies: what a design contains, what contains it, who makes what it needs
