@@ -21,6 +21,8 @@ def main() -> int:
     verbose = "--verbose" in argv
     lua = LuaRuntime(unpack_returned_tuples=True)
     lua.execute("package.path = package.path .. ';%s/?.lua'" % ROOT.as_posix())
+    if os.environ.get("FLOW_NO_PROBE"):
+        lua.execute("FLOW_NO_PROBE = true")
     solve = lua.eval("function(path) local g = dofile(path) local flow = require('core.flow') local t = os.clock() "
                      "local r = flow.solve(g, { work = 80000 }) local out = {} "
                      "for id, m in pairs(r.machines) do local w = g.where and g.where[id] "

@@ -25,7 +25,10 @@ def load(game, name):
     game.call("wire_run")
     time.sleep(10)
     game.call("flow_refresh_now")
-    time.sleep(5)
+    # (until the figures are worked out: done a slice a tick, they take longer on a large design than a fixed wait)
+    t.wait_until(lambda: report(game).get("machines") and not (report(game).get("debug") or {}).get("job"), 180)
+    game.wait_ticks(60)
+    t.wait_until(lambda: report(game).get("machines") and not (report(game).get("debug") or {}).get("job"), 180)
     return design
 
 

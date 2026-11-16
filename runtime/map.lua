@@ -9,6 +9,7 @@ local instances = require("runtime.instances")
 local world = require("runtime.world")
 local richname = require("runtime.richname")
 local variants = require("runtime.variants")
+local supply = require("runtime.supply")
 
 local map = {}
 
@@ -107,6 +108,74 @@ local function chart_tiles_per_pixel()
 end
 
 -- Draws every placement for one player who has the overlay on.
+-- Where a placement wants to be connected, shown in Alt mode: the supplies of its design (what goes on each lane of the belt there: one item, or
+-- two side by side for a belt with an item on each lane), its drains (an arrow out), the fluids its infinity pipes bring and the power interfaces,
+-- each at its spot in the world, turned and flipped as the placement is. Wiring a placement up is then a matter of bringing to each what it shows.
+local CONNECTION_VECTOR = { [0] = { 0, -1 }, [4] = { 1, 0 }, [8] = { 0, 1 }, [12] = { -1, 0 } }
+local CONNECTION_SCALE = 0.5
+
+local function connection_icon(player, surface, at, sprite)
+  if not helpers.is_valid_sprite_path(sprite) then
+    return
+  end
+  draw_for(player, rendering.draw_sprite, { sprite = "utility/entity_info_dark_background", target = at, surface = surface, x_scale = CONNECTION_SCALE,
+    y_scale = CONNECTION_SCALE, only_in_alt_mode = true }, nil, true)
+  draw_for(player, rendering.draw_sprite, { sprite = sprite, target = at, surface = surface, x_scale = CONNECTION_SCALE * 0.8,
+    y_scale = CONNECTION_SCALE * 0.8, only_in_alt_mode = true }, nil, true)
+end
+
+local function draw_connections(player, instance, definition, surface)
+  local transform = instances.transform(instance)
+  for _, part in ipairs(definition.tests or {}) do
+    local placed = expand.transform_position({ x = part.x, y = part.y }, transform)
+    local at = { x = placed.x + transform.position.x, y = placed.y + transform.position.y }
+    local data = type(part.data) == "table" and part.data or {}
+    if part.name == "lb-supply" then
+      local lanes = type(data.supply) == "table" and data.supply or {}
+      -- (each lane carries up to three items; a lane with none takes away what comes in)
+      local function items(list)
+        local names = {}
+        for _, entry in ipairs(type(list) == "table" and list or {}) do
+          local name = type(entry) == "table" and entry.name or entry
+          if type(name) == "string" then
+            names[#names + 1] = name
+          end
+        end
+        return names
+      end
+      local left, right = items(lanes.left), items(lanes.right)
+      -- (a flipped placement has its belts' lanes the other way round)
+      if transform.mirror then
+        left, right = right, left
+      end
+      local direction = expand.placed_direction({ name = "transport-belt", direction = part.direction or 0 }, transform.rotation or 0, transform.mirror)
+      local forward = CONNECTION_VECTOR[(direction or 0) % 16] or { 0, -1 }
+      -- (the left lane is on the left of the way the belt goes; the items of a lane one after the other along it)
+      local side = { forward[2], -forward[1] }
+      local function row(names, offset)
+        for number, name in ipairs(names) do
+          local along = (number - (#names + 1) / 2) * 0.45
+          connection_icon(player, surface, { x = at.x + side[1] * offset + forward[1] * along, y = at.y + side[2] * offset + forward[2] * along },
+            "item/" .. name)
+        end
+      end
+      if #left == 0 and #right == 0 then
+        connection_icon(player, surface, at, "utility/export")
+      elseif table.concat(left, ",") == table.concat(right, ",") then
+        row(left, 0)
+      else
+        row(left, 0.25)
+        row(right, -0.25)
+      end
+    elseif supply.is_pipe(part.name) then
+      local fluid = data.fluid or (type(data.filter) == "table" and data.filter.name) or nil
+      connection_icon(player, surface, at, fluid and ("fluid/" .. fluid) or "utility/export")
+    elseif part.name == "electric-energy-interface" then
+      connection_icon(player, surface, at, "utility/electricity_icon")
+    end
+  end
+end
+
 local function draw_placements(player, definitions)
   for _, instance in ipairs(instances.sorted()) do
     local surface = game.surfaces[instance.surface_index]
@@ -130,6 +199,7 @@ local function draw_placements(player, definitions)
           right_bottom = { x = right, y = bottom },
           surface = surface,
         })
+        draw_connections(player, instance, definition, surface)
         -- The buttons of a placement: open the design, its values (a design with parameters), stop tracking it.
         local shown_name = richname.shorten(definition.name, 28)
         local label_text = conflicts and (#instance.conflicts == 1

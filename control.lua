@@ -1183,6 +1183,7 @@ local function queue_changed()
   end
   -- (and each touched placement notes when it was last built on: the sweep waits until that stops, see SWEEP_HOLD)
   storage.lb.sweep_hold = storage.lb.sweep_hold or {}
+  storage.lb.sweep_region = storage.lb.sweep_region or {}
   -- (all of them, in the order they are kept: sorting them for this held the tick up in a base with many)
   for _, instance in pairs(storage.lb.instances or {}) do
     do
@@ -1205,7 +1206,19 @@ local function queue_changed()
               queue[#queue + 1] = instance.id
               queued[instance.id] = true
             end
-            break
+            -- (the area changed in it, which is all its check looks at: see sync.instance; false when it is to be checked whole)
+            local regions = storage.lb.sweep_region
+            if regions[instance.id] ~= false then
+              local box = regions[instance.id]
+              local left2, top2 = (spot.left or math.floor(spot.x)) - 1, (spot.top or math.floor(spot.y)) - 1
+              local right2, bottom2 = (spot.right or math.floor(spot.x)) + 2, (spot.bottom or math.floor(spot.y)) + 2
+              if box then
+                box.left, box.top = math.min(box.left, left2), math.min(box.top, top2)
+                box.right, box.bottom = math.max(box.right, right2), math.max(box.bottom, bottom2)
+              else
+                regions[instance.id] = { left = left2, top = top2, right = right2, bottom = bottom2 }
+              end
+            end
           end
         end
       end
@@ -1318,16 +1331,19 @@ script.on_nth_tick(SYNC_INTERVAL, function()
     return
   end
   local queue = {}
+  storage.lb.sweep_region = storage.lb.sweep_region or {}
   for _, instance in ipairs(instances.sorted()) do
     queue[#queue + 1] = instance.id
+    -- (checked whole: this is for what went unnoticed)
+    storage.lb.sweep_region[instance.id] = false
   end
   storage.lb.sweep = queue
 end)
 
 -- Checks one placement. Protected: one bad placement must not stop a sweep for everyone, so a failure is
 -- logged and the plan is nil.
-local function check_placement(id, definitions, what)
-  local ok, plan = pcall(sync.instance, id, definitions)
+local function check_placement(id, definitions, what, region)
+  local ok, plan = pcall(sync.instance, id, definitions, region)
   if not ok then
     log("linked-blueprints: " .. what .. " failed for " .. id .. ": " .. tostring(plan))
     return nil
@@ -1468,6 +1484,8 @@ script.on_nth_tick(1800, function()
     if #instance.conflicts > 0 and not queued[instance.id] then
       queue[#queue + 1] = instance.id
       queued[instance.id] = true
+      storage.lb.sweep_region = storage.lb.sweep_region or {}
+      storage.lb.sweep_region[instance.id] = false
     end
   end
   storage.lb.sweep = queue
@@ -1526,7 +1544,11 @@ script.on_nth_tick(SWEEP_STEP, function()
     if checked then
       checked.checked_tick = game.tick
     end
-    local result = check_placement(id, definitions, "sweep")
+    -- (only the area built on since its last check, when that is all that changed: see queue_changed)
+    local regions = storage.lb.sweep_region or {}
+    local region = regions[id] or nil
+    regions[id] = nil
+    local result = check_placement(id, definitions, "sweep", region)
     if (result and #result.actions > 0) or shown_state(id) ~= before then
       storage.lb.sweep_changed = true
     end

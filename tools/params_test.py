@@ -1989,6 +1989,61 @@ def run_blue_engines(game):
     game.call("gui_click", "lb-do-discard")
 
 
+def run_slow_design(game):
+    """The design from the playtest that held the game up when its figures were worked out (opened, the machine status on, changed twice): no tick
+    of the mod's work takes long. BENCH_OUT=file writes every timed handler to it (name|ms|KB)."""
+    import re
+    import collections
+    game.call("ensure_character")
+    text = open(os.path.join(os.path.dirname(__file__), "fixtures", "slowdown.txt")).read().strip()
+    did = game.call("import_text", text, {"copies": True})["ids"][-1]
+    log_path = t.ITEST / f"data{t.SUFFIX}" / "factorio-current.log"
+    game.call("perf_enable", True)
+    mark = log_path.stat().st_size
+    game.call("lab_open_player", did)
+    if os.environ.get("BENCH_DUMP"):
+        # (the graph written for working on the solver away from the game: script-output/slowdown.lua)
+        game.call("lab_flow_dump", "slowdown.lua")
+        return
+    report = lambda: game.call("flow_last_report")
+    done = lambda: report().get("machines") and not (report().get("debug") or {}).get("job")
+    game.call("gui_click", "lb-efficiency")
+    wait_for(done, 300)
+    origin = game.call("lab_origin", did)
+    for k in range(2):
+        # (a belt put down beside it, and later taken away: the figures are worked out again each time)
+        game.run("local s = game.surfaces['linked-blueprints-lab'] local b = s.find_entities_filtered{position={%s, %s}, name='transport-belt'}[1] "
+                 "if b then b.destroy() else s.create_entity{name='transport-belt', position={%s, %s}, force='lb-editor'} end"
+                 % (origin["x"] - 3.5, origin["y"] - 3.5, origin["x"] - 3.5, origin["y"] - 3.5))
+        game.wait_ticks(120)
+        wait_for(done, 300)
+    game.call("perf_enable", False)
+    rows = []
+    with open(log_path, "r", errors="ignore") as handle:
+        handle.seek(mark)
+        for line in handle:
+            match = re.search(r"linked-blueprints: perf (.+?) Duration: ([0-9.]+)ms(?: mem (-?[0-9.]+))?", line)
+            if match:
+                rows.append((match.group(1), float(match.group(2)), float(match.group(3) or 0)))
+    if os.environ.get("BENCH_OUT"):
+        with open(os.environ["BENCH_OUT"], "w") as handle:
+            for row in rows:
+                handle.write("%s|%.3f|%.1f" % row + chr(10))
+    worst = collections.defaultdict(float)
+    for name, ms, _ in rows:
+        worst[name] = max(worst[name], ms)
+    top = sorted(worst.items(), key=lambda kv: -kv[1])[:10]
+    print("BENCH", [(n, round(v, 1)) for n, v in top])
+    # (timed by the clock: the collection of garbage still ends in a larger step now and then, and the computer holds the game up at times)
+    work = [ms for name, ms, _ in rows if name.startswith("lab.")]
+    over = sum(1 for ms in work if ms > 10)
+    t.check("working out the figures of the slow design, at most one tick in a hundred takes more than 10 ms, and none more than 50",
+            work and over <= len(work) / 100 and max(work) < 50, (over, len(work), top))
+    game.call("gui_click", "lb-efficiency")
+    game.call("gui_click", "lb-discard")
+    game.call("gui_click", "lb-do-discard")
+
+
 def run_output_inserter(game):
     """A gear machine fed by a fast inserter and emptied by a plain one (no research): the inserter that takes the gears out is what is too slow. It
     is said so, with the line to that inserter, not to the machine."""
@@ -2512,7 +2567,7 @@ def main() -> int:
         # (`LB_ONLY=run_snap,run_rules` runs only those parts: each makes its own designs, so what was just changed is tested alone and not the rest)
         only = [name for name in os.environ.get("LB_ONLY", "").split(",") if name]
         for part in (run, run_editor, run_links, run_mismatch, run_cut_paste, run_repeat_features, run_rules, run_switch, run_restructure, run_snap,
-                     run_snap_layout, run_snap_more, run_emptied, run_emptied_ghosts, run_snap_grid0, run_belt_family, run_param_markers, run_give_temporary, run_supply_steady, run_wire_boiler, run_wire_drains, run_power_no_room, run_flipped, run_child_over_tests, run_interface_unchanged, run_map_zoom, run_rich_names, run_name_tip, run_design_summary, run_variant_figures, run_spike_probe, run_variant_large, run_science_wiring, run_steel_guess, run_build_stutter, run_science_inserters, run_green_inserter, run_too_few_makers, run_blue_engines, run_output_inserter, run_research_follows_game, run_furnace_guess, run_snap_oracle, run_relayout, run_wire_between, run_child_poles, run_stale_blueprint, run_power, run_design_panel, run_types):
+                     run_snap_layout, run_snap_more, run_emptied, run_emptied_ghosts, run_snap_grid0, run_belt_family, run_param_markers, run_give_temporary, run_supply_steady, run_wire_boiler, run_wire_drains, run_power_no_room, run_flipped, run_child_over_tests, run_interface_unchanged, run_map_zoom, run_rich_names, run_name_tip, run_design_summary, run_variant_figures, run_spike_probe, run_variant_large, run_science_wiring, run_steel_guess, run_build_stutter, run_science_inserters, run_green_inserter, run_too_few_makers, run_blue_engines, run_slow_design, run_output_inserter, run_research_follows_game, run_furnace_guess, run_snap_oracle, run_relayout, run_wire_between, run_child_poles, run_stale_blueprint, run_power, run_design_panel, run_types):
             if not only or part.__name__ in only:
                 part(game)
     finally:

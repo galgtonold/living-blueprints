@@ -19,7 +19,7 @@ data:extend({
     type = "int-setting",
     name = "lb-flow-units-per-tick",
     setting_type = "runtime-global",
-    default_value = 300,
+    default_value = 1000,
     minimum_value = 0,
     maximum_value = 100000,
     order = "d",

@@ -113,6 +113,15 @@ local solve_caches = {}
 -- number of slices, so that every machine finishes on the same tick.
 local running = {}
 
+-- How much of the reading of the world is done in a slice: belt tiles, machines, inserters (a unit of reading is worth some forty of solving: with
+-- the slice of the solving, a phase of it held a large design's tick up for a sixtieth of a second). The same number for a job's replay.
+local READ_UNITS = 25
+-- How much the collection of garbage is moved on after a slice of the solving, in KB (see lab.flow_step).
+local GC_STEP_KB = 1024
+local function read_units(job)
+  return math.min(job.slice, READ_UNITS)
+end
+
 local function units_per_tick()
   -- (tests set their own, as a script cannot change a setting)
   if storage.lb and storage.lb.flow_units_override then
@@ -128,7 +137,7 @@ local function solve_options(player)
   local setting = settings.global["lb-flow-max-belts"]
   -- (a belt tile is about six parts of the graph; reading a design of many belts takes tenths of a second, once, when building has paused)
   local belts = (storage.lb and storage.lb.flow_max_belts_override) or (setting and setting.value) or 500
-  return { work = 500000, max_nodes = 6 * belts, cache = solve_caches[player.index] }
+  return { work = 100000, max_nodes = 6 * belts, cache = solve_caches[player.index] }
 end
 
 -- The figures drawn are shown dimmed while they are out of date (the design was changed and the new ones are not worked out yet), and in their own
@@ -633,7 +642,7 @@ end
 local function resume_reader(player, job, surface, area)
   local reader = flow_graph.reader(surface, area_box(area), solve_options(player))
   for _ = 1, job.reads do
-    if reader.early or reader.step(job.slice) then
+    if reader.early or reader.step(read_units(job)) then
       break
     end
   end
@@ -650,7 +659,20 @@ local function resume_job(player, job)
       break
     end
   end
-  return { job = job, work = work }
+  local entry = { job = job, work = work }
+  if job.solved then
+    -- (the slice the solving ended on, and the steps of the finishing that were done: see lab.flow_step)
+    work:run(job.slice)
+    local surface, area = lab.editing_area(player)
+    entry.built = surface and flow_graph.prepare(surface, area_box(area), solve_options(player)).built
+    entry.finisher = entry.built and flow_graph.finisher(entry.built, work.result) or nil
+    for _ = 1, job.finish_steps or 0 do
+      if not entry.finisher or entry.finisher.step() then
+        break
+      end
+    end
+  end
+  return entry
 end
 
 -- The figures are worked out again at once (what is drawn over them changed, not the design).
@@ -708,7 +730,9 @@ function lab.flow_step()
         else
         local stepped, finished = true, reader.early ~= nil
         if not finished then
-          stepped, finished = pcall(reader.step, job.slice)
+          -- (timed by the phase of the reading, when timing is on: see runtime/perf.lua)
+          local label = storage.lb.perf and reader.phase and ("lab.read " .. reader.phase()) or "lab.read"
+          stepped, finished = perf.measure(label, pcall, reader.step, read_units(job))
           job.reads = job.reads + 1
         end
         if not stepped then
@@ -743,33 +767,46 @@ function lab.flow_step()
       if not (entry and entry.job == job and entry.work) then
         local built = entry and entry.job == job and entry.built or nil
         entry = resume_job(player, job)
-        entry.built = built
+        -- (the graph read before, when there is one; a replay of a job being finished has made its own)
+        entry.built = built or entry.built
         running[index] = entry
       end
-      local first = job.yields == 0 and perf.stages("first solving slice")
-      local done_now = entry.work:run(job.slice)
-      if first then
-        first("slice")
-      end
-      if not done_now then
-        job.yields = job.yields + 1
-        if job.yields % 5 == 0 then
-          show_progress(player, job, entry.work:units(), open.flow_last_units)
+      if not job.solved then
+        local done_now = perf.measure(job.yields == 0 and "lab.solve first" or "lab.solve", entry.work.run, entry.work, job.slice)
+        -- (the collection of garbage is given a little work each tick: the solving makes many small tables, and left to itself the collection
+        -- ended in one large step of tens of milliseconds every so often; it is the same work, spread out. It touches nothing of the game.)
+        collectgarbage("step", GC_STEP_KB)
+        if not done_now then
+          job.yields = job.yields + 1
+          if job.yields % 5 == 0 then
+            show_progress(player, job, entry.work:units(), open.flow_last_units)
+          end
+        else
+          -- Solved: what holds each machine back is worked out on the next ticks, a stage at a time (see flow_graph.finisher), and the figures are
+          -- shown when that is done. (In the tick the solving ended it held the game up for a third of a second in a design of fifty machines.)
+          open.flow_last_units = entry.work:units()
+          job.solved, job.finish_steps = true, 0
         end
       else
-        open.flow_last_units = entry.work:units()
-        open.flow_done = { tick = game.tick, yields = job.yields }
-        local surface, area = lab.editing_area(player)
-        stop_job(index, open)
-        -- (a design changed since the job began has an answer that no longer fits: it is left, and the next look starts a new job)
-        local unchanged = surface and area and surface.count_entities_filtered({ area = area_box(area) }) == job.count and signature(surface, area) == job.signature
-        if unchanged then
+        if not entry.finisher then
+          local surface, area = lab.editing_area(player)
           local built = entry.built
-          if not built then
+          if not built and surface then
             built = flow_graph.prepare(surface, area_box(area), solve_options(player)).built
           end
-          if built then
-            conclude(player, open, surface, true, flow_graph.finish(built, entry.work.result))
+          entry.built = built
+          entry.finisher = built and flow_graph.finisher(built, entry.work.result) or nil
+        end
+        local finished = not entry.finisher or perf.measure("lab.finish", entry.finisher.step)
+        job.finish_steps = job.finish_steps + 1
+        if finished then
+          open.flow_done = { tick = game.tick, yields = job.yields }
+          local surface, area = lab.editing_area(player)
+          stop_job(index, open)
+          -- (a design changed since the job began has an answer that no longer fits: it is left, and the next look starts a new job)
+          local unchanged = surface and area and surface.count_entities_filtered({ area = area_box(area) }) == job.count and signature(surface, area) == job.signature
+          if unchanged and entry.finisher and entry.finisher.result then
+            perf.measure("lab.conclude", conclude, player, open, surface, true, entry.finisher.result)
           end
         end
       end

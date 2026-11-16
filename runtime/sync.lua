@@ -328,7 +328,10 @@ function sync.lay_foundation_for(instance, element_state)
 end
 
 -- Applies one instance. Returns the plan that was executed.
-function sync.instance(instance_id, definitions)
+-- `region` ({ left, top, right, bottom }, optional): only the parts of the placement in it are looked at, and only what stands there; what is known of
+-- the others stays as it is. For a check after the player built or removed something there: checking all of a large placement for each change held the
+-- tick up for twenty milliseconds. Only while the design is the one last checked (a changed design is checked whole).
+function sync.instance(instance_id, definitions, region)
   -- (how many things sync did to the world: what is built, ordered removed or changed; a placement that only waits does none)
   local done = 0
   local instance = instances.get(instance_id)
@@ -357,7 +360,13 @@ function sync.instance(instance_id, definitions)
   local master_key = canonical.of({ instance.definition, instance.params or {}, transform, library.epoch() })
   local cached = master_cache[instance.id]
   local master, master_sigs
-  if cached and cached.key == master_key then
+  -- (a check of a region only while what the design makes of the placement is the one worked out before: when anything changed, the parts may
+  -- have other ids, which only a check of all of it brings over; the design's version alone did not show it when parts became a design inside)
+  local unchanged = cached and cached.key == master_key
+  if not unchanged then
+    region = nil
+  end
+  if unchanged then
     master, master_sigs = cached.master, cached.sigs
   else
     master = expand.instance_elements(definitions, instance.definition, transform)
@@ -366,7 +375,9 @@ function sync.instance(instance_id, definitions)
   end
   stage("expanding the design")
   local tiles = design_tiles(definitions, instance.definition, transform, {}, {})
-  sync_tiles(instance, surface, force, tiles)
+  if not region then
+    sync_tiles(instance, surface, force, tiles)
+  end
   local function build(element_id, target)
     lay_foundation(surface, force, tiles, target)
     return world.build_element(surface, force, instance.definition, element_id, target)
@@ -376,6 +387,33 @@ function sync.instance(instance_id, definitions)
     local p = element_state.position
     area.left_top.x, area.left_top.y = math.min(area.left_top.x, p.x - MARGIN), math.min(area.left_top.y, p.y - MARGIN)
     area.right_bottom.x, area.right_bottom.y = math.max(area.right_bottom.x, p.x + MARGIN), math.max(area.right_bottom.y, p.y + MARGIN)
+  end
+  -- The part of it looked at: all of it, or the parts that reach into the region (with what stands in the region).
+  local full_master, full_base = master, instance.base
+  local function inside(state)
+    if not region then
+      return true
+    end
+    local hx, hy = world.half_extents(state)
+    local p = state.position
+    return p.x + hx > region.left and p.x - hx < region.right and p.y + hy > region.top and p.y - hy < region.bottom
+  end
+  local base_view = instance.base
+  if region then
+    local kept_master, kept_base = {}, {}
+    for element_id, state in pairs(master) do
+      if inside(state) then
+        kept_master[element_id] = state
+      end
+    end
+    for element_id, state in pairs(instance.base) do
+      if inside(state) then
+        kept_base[element_id] = state
+      end
+    end
+    master, base_view = kept_master, kept_base
+    -- (what stands in the region, and a little around it: a part that reaches into it from outside is read whole)
+    area = { left_top = { x = region.left - MARGIN, y = region.top - MARGIN }, right_bottom = { x = region.right + MARGIN, y = region.bottom + MARGIN } }
   end
 
   -- A design with no parts and nothing built from it has nothing to look at (the area would be infinite).
@@ -393,15 +431,20 @@ function sync.instance(instance_id, definitions)
   end
 
   stage("reading the world")
-  adopt_new_ids(instance, master, master_sigs)
-  local locals, world_entities, extras = match_locals(instance.base, master, entries)
+  -- (parts the design gave new ids: only when the design changed, which is checked whole)
+  if not region then
+    adopt_new_ids(instance, master, master_sigs)
+    -- (which gives the placement a new base: the one looked at is that one)
+    base_view, full_base = instance.base, instance.base
+  end
+  local locals, world_entities, extras = match_locals(base_view, master, entries)
   stage("matching")
   -- Everything that was built from it is gone (removed, not destroyed: what is destroyed leaves a ghost) and nothing is waiting: there is nothing left
   -- to follow the design. The placement is let go of by the sweep (see control.lua, check_placement); the game's undo brings it back with its parts.
   -- (Only one that had something in the world once: one of which nothing was seen yet is not empty, only not there yet.)
   if next(locals) then
     instance.seen = true
-  elseif instance.seen and next(instance.base or {}) and next(master) and not next(instance.pending or {}) then
+  elseif not region and instance.seen and next(instance.base or {}) and next(master) and not next(instance.pending or {}) then
     return { actions = {}, conflicts = {}, base_updates = {}, local_changes = {}, emptied = true, done = 0 }
   end
 
@@ -440,6 +483,10 @@ function sync.instance(instance_id, definitions)
   end
   for element_id in pairs(instance.pending) do
     local wanted = master[element_id]
+    if region and not wanted and full_master[element_id] then
+      -- (a waiting part outside the region: left for its own check)
+      goto next_pending
+    end
     -- The design went back to what stands there: the waiting removal is called off, not carried out.
     local marked = wanted and marked_at(surface, force, wanted)
     if marked and marked.valid and marked.direction == (wanted.direction or defines.direction.north) then
@@ -470,6 +517,7 @@ function sync.instance(instance_id, definitions)
         }
       end
     end
+    ::next_pending::
   end
 
   -- A part whose replacement is waiting is not planned again: it is built by the pending step
@@ -485,7 +533,7 @@ function sync.instance(instance_id, definitions)
   end
   stage("pending")
   local plan = diff.plan({
-    base = base_signatures(without_pending(instance.base)),
+    base = base_signatures(without_pending(base_view)),
     locals = without_pending(locals),
     extras = extras,
     master = without_pending(master),
@@ -602,7 +650,7 @@ function sync.instance(instance_id, definitions)
   end
 
   for element_id, value in pairs(plan.base_updates) do
-    if not conflicted[element_id] and not instance.pending[element_id] then
+    if not conflicted[element_id] and not instance.pending[element_id] and (not region or base_view[element_id] or master[element_id]) then
       if value == false then
         new_base[element_id] = nil
       elseif master[element_id] then
@@ -645,21 +693,58 @@ function sync.instance(instance_id, definitions)
   end
   stage("applying")
   instance.base = new_base
-  -- The design's circuit wires are connected between the parts that stand there (buildings or their ghosts).
+  -- The design's circuit wires are connected between the parts that stand there (buildings or their ghosts): in a region, those that end in it.
   local ok_wires, wires = pcall(expand.local_wires, definitions, instance.definition, instance.params)
   if ok_wires then
-    wires = world.with_child_pole_wires(master, wires)
+    wires = world.with_child_pole_wires(full_master, wires)
+  end
+  if ok_wires and region then
+    local touching = {}
+    for _, wire in ipairs(wires) do
+      if master[wire.a] or master[wire.b] then
+        touching[#touching + 1] = wire
+      end
+    end
+    wires = touching
   end
   if ok_wires and #wires > 0 then
     local placed_states = {}
-    for element_id, element_state in pairs(master) do
+    for element_id, element_state in pairs(full_master) do
       placed_states[element_id] = element_state
     end
     world.connect_wires(surface, force, wires, placed_states)
   end
   stage("wires")
-  instance.conflicts = plan.conflicts
-  instance.local_changes = plan.local_changes
+  if region then
+    -- What is known of the parts outside the region stays: their conflicts and changes are kept, those of the region are the new ones.
+    local function outside(element_id)
+      local state = element_id and (full_master[element_id] or full_base[element_id])
+      return not (state and inside(state))
+    end
+    local conflicts, changes = {}, {}
+    for _, item in ipairs(instance.conflicts or {}) do
+      if outside(item.element_id) then
+        conflicts[#conflicts + 1] = item
+      end
+    end
+    for _, item in ipairs(plan.conflicts) do
+      conflicts[#conflicts + 1] = item
+    end
+    for _, element_id in ipairs(instance.local_changes or {}) do
+      if outside(element_id) then
+        changes[#changes + 1] = element_id
+      end
+    end
+    for _, element_id in ipairs(plan.local_changes) do
+      changes[#changes + 1] = element_id
+    end
+    table.sort(changes)
+    instance.conflicts = conflicts
+    instance.local_changes = changes
+  else
+    instance.conflicts = plan.conflicts
+    instance.local_changes = plan.local_changes
+  end
   instance.synced_version = library.peek(instance.definition).version
   plan.done = done
   return plan

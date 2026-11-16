@@ -289,6 +289,28 @@ def main() -> int:
         raced = game.call("map_click_race", False)
         t.check("a map click alone is let through", raced["pressed"] == 1, raced)
 
+        # In Alt mode a placement shows what to bring to each of its connections: the items of each supply lane, side by side for a mixed belt,
+        # a drain as an arrow out, the fluid of an infinity pipe and the power interface.
+        tests = [
+            {"name": "lb-supply", "x": 0.5, "y": 2.5, "direction": 4,
+             "data": {"supply": {"left": [{"name": "iron-plate"}], "right": [{"name": "iron-plate"}]}}},
+            {"name": "lb-supply", "x": 2.5, "y": 2.5, "direction": 4,
+             "data": {"supply": {"left": [{"name": "iron-plate"}], "right": [{"name": "copper-plate"}]}}},
+            {"name": "lb-supply", "x": 4.5, "y": 2.5, "direction": 4, "data": {"supply": {"left": [], "right": []}}},
+            {"name": "infinity-pipe", "x": 6.5, "y": 2.5, "direction": 0, "data": {"fluid": "water"}},
+            {"name": "electric-energy-interface", "x": 8.5, "y": 2.5, "direction": 0, "data": {"grid": True}},
+        ]
+        marks = game.call("map_connection_marks", "gcell", tests)
+        sprites = [m["sprite"] for m in marks]
+        t.check("a supply of one item shows that item once", sprites.count("item/iron-plate") == 2, marks)
+        copper = [m for m in marks if m["sprite"] == "item/copper-plate"]
+        mixed = copper + [m for m in marks if m["sprite"] == "item/iron-plate" and copper and abs(m["x"] - copper[0]["x"]) < 0.01]
+        t.check("a mixed supply shows both items side by side (left lane north of a belt going east)",
+                len(mixed) == 2 and mixed[0]["y"] > mixed[1]["y"] and abs(mixed[0]["x"] - mixed[1]["x"]) < 0.01, marks)
+        t.check("a drain, a fluid and power are shown",
+                "utility/export" in sprites and "fluid/water" in sprites and "utility/electricity_icon" in sprites, marks)
+        game.call("map_connection_marks", "gcell", [])
+
         # Undoing the placing of a design forgets the placement.
         undone = game.call("undo_instance", 1)
         t.check("undoing a placement removes its buildings and forgets it",

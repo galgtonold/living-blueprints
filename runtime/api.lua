@@ -14,6 +14,7 @@ local wire = require("runtime.wire")
 local root_cause = require("runtime.root_cause")
 local supply = require("runtime.supply")
 local flow_graph = require("runtime.flow_graph")
+local flow_core_debug = require("core.flow")
 local flow_validation = require("runtime.flow_validation")
 local exchange = require("runtime.exchange")
 local sharing = require("runtime.sharing")
@@ -906,6 +907,23 @@ function api.root_causes(machines)
     list[#list + 1] = { kind = cause.kind, item = cause.item, lost = cause.lost, count = cause.count }
   end
   return json(list)
+end
+
+-- (for tests) the figures of the open design worked out in one go: how many machines have a diagnosis, by kind.
+function api.debug_diagnose()
+  local player = game.players[1]
+  local surface, area = lab.editing_area(player)
+  local prepared = flow_graph.prepare(surface, { { area.left_top.x, area.left_top.y }, { area.right_bottom.x, area.right_bottom.y } }, {})
+  local solution = flow_core_debug.solve(prepared.built.graph, {})
+  local diagnosis = flow_graph.diagnose(prepared.built, solution)
+  local kinds, under = {}, 0
+  for _, d in pairs(diagnosis) do
+    kinds[d.kind] = (kinds[d.kind] or 0) + 1
+  end
+  for id, result in pairs(solution.machines) do
+    if result.crafts < (prepared.built.graph.machines[id].max * 0.95) then under = under + 1 end
+  end
+  return json({ kinds = kinds, under = under })
 end
 
 function api.flow_last_report()
@@ -1876,6 +1894,27 @@ function api.lab_clear_items()
 end
 
 -- Test hooks for the supply: places one with items for the lanes, and lists what the supplies in an area are set to.
+-- Gives a design these test parts (as the lab keeps them), draws the placements again and says what is drawn in Alt mode in the game view: each
+-- sprite and where it is (the connection markers, see map.lua).
+function api.map_connection_marks(definition_id, tests)
+  local definition = library.read(definition_id)
+  definition.tests = tests
+  library.write(definition)
+  map.refresh()
+  local marks = {}
+  for _, object in pairs(storage.lb.render or {}) do
+    if object.valid and object.type == "sprite" and object.only_in_alt_mode and object.render_mode == "game"
+      and object.sprite ~= "utility/entity_info_dark_background" then
+      local at = object.target.position
+      marks[#marks + 1] = { sprite = object.sprite, x = at.x, y = at.y }
+    end
+  end
+  table.sort(marks, function(a, b)
+    return a.x < b.x or (a.x == b.x and (a.y < b.y or (a.y == b.y and a.sprite < b.sprite)))
+  end)
+  return json(marks)
+end
+
 function api.supply_place(surface_name, x, y, direction, left, right)
   local surface = game.surfaces[surface_name]
   local entity = surface.create_entity({ name = "lb-supply", position = { x = x, y = y }, direction = direction,
@@ -2218,6 +2257,13 @@ function api.fv_build(text, index, x, y)
   built.externals = flow_validation.externals(built.area)
   built.powered = flow_validation.power(built.area)
   return json(built)
+end
+
+-- (for tools/flow_offline.py and the like) the graph of the open editing area, as Lua source, to script-output/NAME.
+function api.lab_flow_dump(name)
+  local surface, area = lab.editing_area(game.players[1])
+  helpers.write_file(name or "lab_flow_dump.lua", flow_graph.dump(surface, { { area.left_top.x, area.left_top.y }, { area.right_bottom.x, area.right_bottom.y } }), false)
+  return json({ ok = true })
 end
 
 function api.fv_dump(x1, y1, x2, y2)

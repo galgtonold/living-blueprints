@@ -25,7 +25,8 @@ local BUILD_PER_TICK = 6
 local CLEAR_PER_TICK = 80
 local TESTS_PER_TICK = 10
 local WIRES_PER_TICK = 30
-local UNITS_PER_TICK = 60
+-- (about a node handled once each: a pass over the graph costs as many as it has nodes, so this is a few passes of a large one)
+local UNITS_PER_TICK = 300
 -- (the reading: about as many belt tiles or machines a tick)
 local READ_UNITS = 15
 -- How often the placements are looked through for values whose figures are missing, in ticks.
@@ -211,7 +212,7 @@ local function solve_options()
   local belts = (storage.lb and storage.lb.flow_max_belts_override) or (setting and setting.value) or 500
   -- (no cache of the parts' answers, as the editing area has: its key is a copy of each part in text, and making it held the ticks up longer
   -- than the solving it saved)
-  return { work = 500000, max_nodes = 6 * belts }
+  return { work = 100000, max_nodes = 6 * belts }
 end
 
 -- Begins the job for the first wanted values: the parts to build, in a fixed order, and where.
@@ -458,6 +459,8 @@ local function step()
       job.stage = "solve"
     elseif job.stage == "solve" then
       local ok, done = pcall(running.work.run, running.work, UNITS_PER_TICK)
+      -- (and the collection of garbage moved on a little, as for the editing area's figures: see lab_flow.lua)
+      collectgarbage("step", 1024)
       if not ok then
         failed(state, job)
         return
