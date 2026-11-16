@@ -324,7 +324,7 @@ local box_cache = {}
 local function box_key(definitions, instance)
   local definition = definitions[instance.definition]
   -- (the design itself too: placement numbers start again when the placements are cleared, and a new one must not get an old one's box)
-  local parts = { tostring(instance.definition), tostring(definition and definition.version), tostring(instance.surface_index), instance.anchor.x,
+  local parts = { tostring(instance.definition), tostring(definition and definition.version), tostring(library.epoch()), tostring(instance.surface_index), instance.anchor.x,
     instance.anchor.y, tostring(instance.rotation), tostring(instance.mirror) }
   if instance.params and next(instance.params) then
     local ids = {}
@@ -340,9 +340,39 @@ local function box_key(definitions, instance)
   return table.concat(parts, "|")
 end
 
+-- Whether a kept box still fits the placement, by its fields (making the key's text for every placement each time cost more than the box saved, in a
+-- base with many): the design, its version, where and how the placement stands, and its values (the same table as when the box was made, else by text).
+local function still_fits(cached, definitions, instance)
+  local definition = definitions[instance.definition]
+  -- (the library's epoch too: it changes with every change of a design, where a design's version does not, a capture over it say)
+  if not (cached and cached.definition == instance.definition and cached.version == (definition and definition.version) and cached.epoch == library.epoch()
+      and cached.surface == instance.surface_index and cached.x == instance.anchor.x and cached.y == instance.anchor.y
+      and cached.rotation == instance.rotation and cached.mirror == instance.mirror) then
+    return false
+  end
+  -- (a placement with no values of its own, most: nothing more to compare; values may be changed in their table, so those are compared as text)
+  if cached.params == nil and instance.params == nil then
+    return true
+  end
+  return cached.key == box_key(definitions, instance)
+end
+
+local function remember_fields(entry, definitions, instance)
+  local definition = definitions[instance.definition]
+  entry.definition, entry.version, entry.surface, entry.epoch = instance.definition, definition and definition.version, instance.surface_index, library.epoch()
+  entry.x, entry.y, entry.rotation, entry.mirror, entry.params = instance.anchor.x, instance.anchor.y, instance.rotation, instance.mirror, instance.params
+  return entry
+end
+
 function map.box_for(definitions, instance)
-  local key = box_key(definitions, instance)
   local cached = box_cache[instance.id]
+  if still_fits(cached, definitions, instance) then
+    if not cached.left then
+      return nil
+    end
+    return cached.left, cached.top, cached.right, cached.bottom
+  end
+  local key = box_key(definitions, instance)
   if cached and cached.key == key then
     if not cached.left then
       return nil
@@ -350,7 +380,7 @@ function map.box_for(definitions, instance)
     return cached.left, cached.top, cached.right, cached.bottom
   end
   local left, top, right, bottom = map.box_worked_out(definitions, instance)
-  box_cache[instance.id] = { key = key, left = left, top = top, right = right, bottom = bottom }
+  box_cache[instance.id] = remember_fields({ key = key, left = left, top = top, right = right, bottom = bottom }, definitions, instance)
   return left, top, right, bottom
 end
 
@@ -359,11 +389,11 @@ end
 local tiles_cache = {}
 
 function map.tiles_for(definitions, instance)
-  local key = box_key(definitions, instance)
   local cached = tiles_cache[instance.id]
-  if cached and cached.key == key then
+  if still_fits(cached, definitions, instance) then
     return cached.tiles
   end
+  local key = box_key(definitions, instance)
   local tiles = {}
   local ok, placed = pcall(expand.instance_elements, definitions, instance.definition, instances.transform(instance))
   for _, element_state in pairs(ok and placed or {}) do
@@ -375,7 +405,7 @@ function map.tiles_for(definitions, instance)
       end
     end
   end
-  tiles_cache[instance.id] = { key = key, tiles = tiles }
+  tiles_cache[instance.id] = remember_fields({ key = key, tiles = tiles }, definitions, instance)
   return tiles
 end
 

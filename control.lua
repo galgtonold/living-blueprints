@@ -1167,6 +1167,53 @@ for _, event_name in ipairs({ "on_player_rotated_entity", "on_player_flipped_ent
   end
 end
 
+-- Placements touched by recent changes (on the tiles of their parts) are queued for the sweep, which checks them a few at a time.
+local function queue_changed()
+  local changed = storage.lb.changed
+  if not (changed and #changed > 0) then
+    return
+  end
+  storage.lb.changed = nil
+  -- (only read, so the stored designs as they are, not copies of them all: copying took milliseconds each time)
+  local definitions = library.peek_all()
+  local queue = storage.lb.sweep or {}
+  local queued = {}
+  for _, id in ipairs(queue) do
+    queued[id] = true
+  end
+  -- (and each touched placement notes when it was last built on: the sweep waits until that stops, see SWEEP_HOLD)
+  storage.lb.sweep_hold = storage.lb.sweep_hold or {}
+  -- (all of them, in the order they are kept: sorting them for this held the tick up in a base with many)
+  for _, instance in pairs(storage.lb.instances or {}) do
+    do
+      local left, top, right, bottom = map.box_for(definitions, instance)
+      local tiles
+      for _, spot in ipairs(left and changed or {}) do
+        if spot.surface_index == instance.surface_index and spot.x >= left - 1 and spot.x <= right + 1
+          and spot.y >= top - 1 and spot.y <= bottom + 1 then
+          -- (and on a tile one of its parts covers: what is built beside its parts is no conflict with it)
+          tiles = tiles or map.tiles_for(definitions, instance)
+          local hit = false
+          for tx = spot.left or math.floor(spot.x), spot.right or math.floor(spot.x) do
+            for ty = spot.top or math.floor(spot.y), spot.bottom or math.floor(spot.y) do
+              hit = hit or tiles[tx .. "," .. ty] == true
+            end
+          end
+          if hit then
+            storage.lb.sweep_hold[instance.id] = game.tick
+            if not queued[instance.id] then
+              queue[#queue + 1] = instance.id
+              queued[instance.id] = true
+            end
+            break
+          end
+        end
+      end
+    end
+  end
+  storage.lb.sweep = queue
+end
+
 -- Groups recent placements into instances once their entities are all reported.
 script.on_nth_tick(RESOLVE_INTERVAL, function()
   perf.measure("30: update_blueprints", library.update_blueprints)
@@ -1184,47 +1231,7 @@ script.on_nth_tick(RESOLVE_INTERVAL, function()
     end
   end
   -- Placements touched by recent changes are queued for the sweep, which checks them a few at a time.
-  local changed = storage.lb.changed
-  if changed and #changed > 0 then
-    storage.lb.changed = nil
-    -- (only read, so the stored designs as they are, not copies of them all: copying took milliseconds each time)
-    local definitions = library.peek_all()
-    local queue = storage.lb.sweep or {}
-    local queued = {}
-    for _, id in ipairs(queue) do
-      queued[id] = true
-    end
-    -- (and each touched placement notes when it was last built on: the sweep waits until that stops, see SWEEP_HOLD)
-    storage.lb.sweep_hold = storage.lb.sweep_hold or {}
-    for _, instance in ipairs(instances.sorted()) do
-      do
-        local left, top, right, bottom = map.box_for(definitions, instance)
-        local tiles
-        for _, spot in ipairs(left and changed or {}) do
-          if spot.surface_index == instance.surface_index and spot.x >= left - 1 and spot.x <= right + 1
-            and spot.y >= top - 1 and spot.y <= bottom + 1 then
-            -- (and on a tile one of its parts covers: what is built beside its parts is no conflict with it)
-            tiles = tiles or map.tiles_for(definitions, instance)
-            local hit = false
-            for tx = spot.left or math.floor(spot.x), spot.right or math.floor(spot.x) do
-              for ty = spot.top or math.floor(spot.y), spot.bottom or math.floor(spot.y) do
-                hit = hit or tiles[tx .. "," .. ty] == true
-              end
-            end
-            if hit then
-              storage.lb.sweep_hold[instance.id] = game.tick
-              if not queued[instance.id] then
-                queue[#queue + 1] = instance.id
-                queued[instance.id] = true
-              end
-              break
-            end
-          end
-        end
-      end
-    end
-    storage.lb.sweep = queue
-  end
+  perf.measure("30: changed", queue_changed)
   -- The orange box around an editing area follows what is placed in it. Kept in this handler, since
   -- Factorio keeps one handler per interval.
   perf.measure("30: update_outlines", lab.update_outlines)
