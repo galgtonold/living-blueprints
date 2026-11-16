@@ -1671,7 +1671,7 @@ def run_science_wiring(game):
     research = game.call("research_snapshot")
     values = dict(research["values"], inserter_stack_size_bonus=2)
     game.call("research_restore", {"settings": research.get("settings"), "values": values})
-    did = game.call("import_text", text, {})["ids"][-1]
+    did = game.call("import_text", text, {"copies": True})["ids"][-1]
     game.call("lab_open_player", did)
     report = game.call("wire_run")
     summary = lambda: game.call("lab_flow_summary")
@@ -1703,6 +1703,31 @@ def run_science_wiring(game):
             not any("copper-plate" in str(m.get("diagnosis")) + str(m.get("cause_item")) for m in green_side), green_side)
     game.call("research_restore", research)
     # (for looking into it: SCI_LUA names a script whose `lua = """..."""` draws the editing area, see the session's notes)
+    if os.environ.get("SCI_LUA"):
+        lua = open(os.environ["SCI_LUA"]).read().split('lua = """')[1].split('"""')[0]
+        print("DUMP\n" + game.rcon.command("/sc __linked-blueprints__ " + lua.replace("\n", " ")).replace("#", "\n"))
+    game.call("gui_click", "lb-discard")
+    game.call("gui_click", "lb-do-discard")
+
+
+def run_steel_guess(game):
+    """The steel smelter from the playtest: one row of furnaces smelts ore into plates and puts them on the middle belt, the other takes them from
+    there for steel. The furnaces have smelted nothing yet; the steel row is still taken to smelt steel (its plates are known only once the plate
+    row has its recipe, so the guess goes in rounds), and every furnace works. The design comes in by an exported string with its supplies set."""
+    game.call("ensure_character")
+    text = open(os.path.join(os.path.dirname(__file__), "fixtures", "steel_smelter.txt")).read().strip()
+    did = game.call("import_text", text, {"copies": True})["ids"][-1]
+    game.call("lab_open_player", did)
+    summary = lambda: game.call("lab_flow_summary")
+    supplies = summary().get("supplies", [])
+    t.check("imported from a string, the design's supplies keep their items", any("coal" in s["left"] + s["right"] for s in supplies)
+            and any("iron-ore" in s["left"] + s["right"] for s in supplies), supplies)
+    furnaces = lambda: [m for m in summary().get("machines", []) if "furnace" in m["name"]]
+    wait_for(lambda: len(furnaces()) == 48, 180)
+    recipes = sorted(set((m["x"], m["recipe"]) for m in furnaces()))
+    t.check("one row smelts iron plates, the other steel from them", recipes == [(5, "steel-plate"), (10, "iron-plate")], recipes)
+    t.check("and every furnace works all the time", len(furnaces()) == 48 and all(m["crafts"] >= m["max"] - 1e-3 for m in furnaces()),
+            [m for m in furnaces() if m["crafts"] < m["max"] - 1e-3][:4])
     if os.environ.get("SCI_LUA"):
         lua = open(os.environ["SCI_LUA"]).read().split('lua = """')[1].split('"""')[0]
         print("DUMP\n" + game.rcon.command("/sc __linked-blueprints__ " + lua.replace("\n", " ")).replace("#", "\n"))
@@ -2177,7 +2202,7 @@ def main() -> int:
         # (`LB_ONLY=run_snap,run_rules` runs only those parts: each makes its own designs, so what was just changed is tested alone and not the rest)
         only = [name for name in os.environ.get("LB_ONLY", "").split(",") if name]
         for part in (run, run_editor, run_links, run_mismatch, run_cut_paste, run_repeat_features, run_rules, run_switch, run_restructure, run_snap,
-                     run_snap_layout, run_snap_more, run_emptied, run_emptied_ghosts, run_snap_grid0, run_belt_family, run_param_markers, run_give_temporary, run_supply_steady, run_wire_boiler, run_wire_drains, run_power_no_room, run_flipped, run_child_over_tests, run_interface_unchanged, run_map_zoom, run_rich_names, run_name_tip, run_design_summary, run_variant_figures, run_variant_large, run_science_wiring, run_furnace_guess, run_snap_oracle, run_relayout, run_wire_between, run_child_poles, run_stale_blueprint, run_power, run_design_panel, run_types):
+                     run_snap_layout, run_snap_more, run_emptied, run_emptied_ghosts, run_snap_grid0, run_belt_family, run_param_markers, run_give_temporary, run_supply_steady, run_wire_boiler, run_wire_drains, run_power_no_room, run_flipped, run_child_over_tests, run_interface_unchanged, run_map_zoom, run_rich_names, run_name_tip, run_design_summary, run_variant_figures, run_variant_large, run_science_wiring, run_steel_guess, run_furnace_guess, run_snap_oracle, run_relayout, run_wire_between, run_child_poles, run_stale_blueprint, run_power, run_design_panel, run_types):
             if not only or part.__name__ in only:
                 part(game)
     finally:

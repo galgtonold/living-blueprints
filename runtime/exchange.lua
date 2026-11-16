@@ -279,6 +279,30 @@ local function plain_table(value)
   return type(value) == "table" and value or nil
 end
 
+-- Settings of a test part as plain data (what a supply puts on each lane, an infinity chest's filters, the heat of a heat interface): tables of plain
+-- values, not deep and not large; anything else is left out. They are only ever set on the part inside a pcall (see make_test_part), so a shape that
+-- does not fit does no harm; left out altogether, an imported design's supplies came without their items.
+local function plain_copy(value, depth)
+  local kind = type(value)
+  if kind == "string" or kind == "number" or kind == "boolean" then
+    return value
+  end
+  if kind ~= "table" or depth > 4 then
+    return nil
+  end
+  local copy, count = {}, 0
+  for key, inner in pairs(value) do
+    count = count + 1
+    if count > 64 then
+      break
+    end
+    if type(key) == "string" or type(key) == "number" then
+      copy[key] = plain_copy(inner, depth + 1)
+    end
+  end
+  return copy
+end
+
 -- Shapes the parameters, conditions and loops of a design are read in (core/expand.lua, core/params.lua): anything that does not have the shape
 -- is left out, since the expansion of a design runs on every placement and would raise an error on it.
 local function is_scalar(value)
@@ -533,7 +557,9 @@ local function sanitize_meta(meta)
     if type(part) ~= "table" or type(part.x) ~= "number" or type(part.y) ~= "number" then
       return nil
     end
-    clean.tests[#clean.tests + 1] = scalars(part)
+    local kept = scalars(part)
+    kept.data = type(part.data) == "table" and plain_copy(part.data, 1) or nil
+    clean.tests[#clean.tests + 1] = kept
   end
   if type(meta.params) == "table" then
     local params = {}

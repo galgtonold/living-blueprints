@@ -1436,17 +1436,79 @@ end
 -- pick up, where they pick it up; only a furnace with no inserter that feeds it is guessed from all that passes near it. (From all that passed near
 -- it, the last furnaces of a row took the plates on the belt beside them, more of them than the ore left, for what they smelt: steel.)
 function flow_graph.guess_from(built, solution)
+  -- What the machines with a recipe put on the lanes, all the way along them (not only what the solving lets flow: plates that have nowhere to go yet,
+  -- as the furnaces that are to take them have no recipe, flow nowhere, and a furnace beside their belt would never be seen to get them).
+  local graph = built.graph
+  local readers, put = {}, {}
+  local function outputs_of(node)
+    local spec = node.spec
+    if node.kind == "source" then
+      return { spec.out }
+    elseif node.kind == "splitter" then
+      return { spec.to[1], spec.to[2] }
+    elseif node.kind == "tap" or node.kind == "drop" or node.kind == "pass" or node.kind == "merge" or node.kind == "join" then
+      return { spec.to }
+    end
+    return {}
+  end
+  local function inputs_of(node)
+    local spec = node.spec
+    if node.kind == "sink" or node.kind == "tap" or node.kind == "drop" or node.kind == "pass" or node.kind == "splitter" then
+      return { spec.from }
+    elseif node.kind == "merge" then
+      return { spec.main, spec.side }
+    elseif node.kind == "join" then
+      return { spec.a, spec.b }
+    end
+    return {}
+  end
+  for _, node in pairs(graph.nodes) do
+    for _, edge in ipairs(inputs_of(node)) do
+      readers[edge] = readers[edge] or {}
+      readers[edge][#readers[edge] + 1] = node
+    end
+  end
+  for _, node in pairs(graph.nodes) do
+    local machine = node.kind == "drop" and graph.machines[node.spec.machine]
+    if machine then
+      local stack, seen = { node.spec.to }, {}
+      while #stack > 0 do
+        local edge = table.remove(stack)
+        if edge and not seen[edge] then
+          seen[edge] = true
+          put[edge] = put[edge] or {}
+          for item in pairs(machine.outputs or {}) do
+            if not node.spec.only or node.spec.only[item] then
+              put[edge][item] = true
+            end
+          end
+          for _, reader_node in ipairs(readers[edge] or {}) do
+            for _, out in ipairs(outputs_of(reader_node)) do
+              stack[#stack + 1] = out
+            end
+          end
+        end
+      end
+    end
+  end
   local present = {} -- tile key -> item -> rate
   for _, segment in ipairs(built.list) do
     for lane, name in ipairs({ "left", "right" }) do
-      local result = solution.lanes[segment.shown and segment.shown[lane] or built.out_edge(segment, lane)]
+      local edge = segment.shown and segment.shown[lane] or built.out_edge(segment, lane)
+      local result = solution.lanes[edge]
+      local here = present[tile_key(segment.x, segment.y)] or {}
       if result then
-        local here = present[tile_key(segment.x, segment.y)] or {}
         for item, rate in pairs(result.up_to or {}) do
           here[item] = (here[item] or 0) + rate
         end
-        present[tile_key(segment.x, segment.y)] = here
       end
+      -- (put there by a machine but not flowing: counted as a little, so that what does flow still comes first)
+      for item in pairs(put[edge] or {}) do
+        if not here[item] or here[item] <= 0 then
+          here[item] = 0.001
+        end
+      end
+      present[tile_key(segment.x, segment.y)] = here
     end
   end
   local chosen = {}
@@ -1525,6 +1587,9 @@ end
 -- The reading of an area for solving, in steps (`reader.step(budget)` until it says true, then `reader.built`, or `reader.early` when there is
 -- nothing to solve because the design is too large). The same as `prepare`, which is this in one go. A furnace that has not smelted yet is
 -- guessed from a solving of the first graph, which is one stretch of work (it happens only for furnaces without a recipe).
+-- How many rounds of guessing furnace recipes there are at most (a chain of furnaces, each smelting what the one before makes).
+local GUESS_ROUNDS = 3
+
 function flow_graph.reader(surface, area, options)
   local reader = { steps = 0 }
   local belts_found = 0
@@ -1541,6 +1606,11 @@ function flow_graph.reader(surface, area, options)
     end
   end
   local builder, guessed = flow_graph.builder(surface, area), false
+  -- The furnaces' recipes are guessed in rounds: a furnace that smelts what other furnaces of the design make (steel from the plates of the row
+  -- beside it) can only be told once those have a recipe and their plates are seen on its belt. Each round solves the design with what is known
+  -- so far; it goes on while a round finds new ones, up to a few.
+  local guessing -- (the solving the furnaces' recipes are guessed from, in slices as the main one: in one go it held the game up)
+  local known, rounds = {}, 0
   -- How far the reading is, 0 to 1 (the phases of the builder; a second pass comes when recipes were guessed).
   function reader.progress()
     local part = builder.count > 0 and math.min(1, (builder.phase - 1) / builder.count) or 0
@@ -1550,7 +1620,6 @@ function flow_graph.reader(surface, area, options)
   function reader.phase()
     return (guessed and "again " or "") .. (guessing and "guessing" or tostring(builder.phase))
   end
-  local guessing -- (the solving the furnaces' recipes are guessed from, in slices as the main one: in one go it held the game up)
   function reader.step(budget)
     reader.steps = reader.steps + 1
     if not builder.step(budget) then
@@ -1568,11 +1637,21 @@ function flow_graph.reader(surface, area, options)
           if ok and not done then
             return false
           end
-          guessed = true
           local chosen = ok and guessing.result and flow_graph.guess_from(built, guessing.result) or nil
           guessing = nil
-          if chosen then
-            builder = flow_graph.builder(surface, area, chosen)
+          rounds = rounds + 1
+          local added = false
+          for unit, recipe in pairs(chosen or {}) do
+            if not known[unit] then
+              known[unit], added = recipe, true
+            end
+          end
+          if added then
+            -- (read again with what is known; a further round only when furnaces are still left without a recipe)
+            builder = flow_graph.builder(surface, area, known)
+            if rounds >= GUESS_ROUNDS then
+              guessed = true
+            end
             return false
           end
         end

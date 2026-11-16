@@ -217,15 +217,16 @@ local function read_test_part(entity, origin)
 end
 
 local function make_test_part(lab_surface, force, origin, part)
+  -- (settings that are not a table, from an imported string, are none)
+  local data = type(part.data) == "table" and part.data or {}
   -- A part of a mod or expansion that is not loaded now (a loader, say) is left out, not an error.
   local ok, entity = pcall(lab_surface.create_entity, { name = part.name, position = { x = origin.x + part.x, y = origin.y + part.y },
     direction = part.direction, force = force, raise_built = false,
-    type = part.data and part.data.loader_type or nil })
+    type = data.loader_type })
   if not (ok and entity) then
     return
   end
   pcall(function()
-    local data = part.data or {}
     if part.name == "infinity-chest" then
       entity.infinity_container_filters = data.filters or {}
       entity.remove_unfiltered_items = data.remove_unfiltered or false
