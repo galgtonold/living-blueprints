@@ -115,160 +115,247 @@ local function node_edges(node)
 end
 
 -- The nodes in the order the items meet them. A loop is cut open at one lane per turn (a "feedback" lane): the order is as if that lane were
--- read before it is written, and the solver repeats until what it gets back equals what it put in. Returns the order and the set of
--- feedback lanes.
-local function ordered(graph)
+-- read before it is written, and the solver repeats until what it gets back equals what it put in. Worked out in steps: `step(count)` goes
+-- through about `count` nodes and says whether it is done, then `order` and `feedback` (the set of feedback lanes) are the answer. (In one go it
+-- held a tick up for several milliseconds in a large part.)
+local function ordered_stepper(graph)
+  local self = {}
+  local nodes, order = graph.nodes, graph.order
   local writer, readers = {}, {}
-  for _, id in ipairs(graph.order) do
-    local ins, outs = node_edges(graph.nodes[id])
-    for _, edge in ipairs(outs) do
-      assert(writer[edge] == nil, "lane " .. edge .. " is written by two nodes: use a merge")
-      writer[edge] = id
-    end
-    for _, edge in ipairs(ins) do
-      assert(readers[edge] == nil, "lane " .. edge .. " is read by two nodes: use a splitter")
-      readers[edge] = id
-    end
-    for _, edge in ipairs(ins) do
-      graph.edges[edge] = graph.edges[edge] or { id = edge, capacity = graph.default_capacity }
-    end
-    for _, edge in ipairs(outs) do
-      graph.edges[edge] = graph.edges[edge] or { id = edge, capacity = graph.default_capacity }
-    end
-  end
-  local waiting, result, queue, done, feedback = {}, {}, {}, {}, {}
-  for _, id in ipairs(graph.order) do
-    local ins = node_edges(graph.nodes[id])
-    local count = 0
-    for _, edge in ipairs(ins) do
-      if writer[edge] then
-        count = count + 1
-      end
-    end
-    waiting[id] = count
-    if count == 0 then
-      queue[#queue + 1] = id
-    end
-  end
-  local cursor = 1
-  while #result < #graph.order do
-    if #queue == 0 then
-      -- Only loops are left: open the first node that is still waiting, at the lanes it is waiting for.
-      while done[graph.order[cursor]] or waiting[graph.order[cursor]] == 0 do
-        cursor = cursor + 1
-      end
-      local cut = graph.order[cursor]
-      for _, edge in ipairs((node_edges(graph.nodes[cut]))) do
-        if writer[edge] and not done[writer[edge]] then
-          feedback[edge] = true
+  local waiting, result, done, feedback = {}, {}, {}, {}
+  -- (a queue with a head and a tail: taking the first of a list moved all the others each time)
+  local queue, head, tail = {}, 1, 0
+  local stage, cursor, scan = "index", 1, 1
+  function self.step(count)
+    if stage == "index" then
+      local last = math.min(#order, cursor + count - 1)
+      for number = cursor, last do
+        local id = order[number]
+        local ins, outs = node_edges(nodes[id])
+        for _, edge in ipairs(outs) do
+          assert(writer[edge] == nil, "lane " .. edge .. " is written by two nodes: use a merge")
+          writer[edge] = id
+        end
+        for _, edge in ipairs(ins) do
+          assert(readers[edge] == nil, "lane " .. edge .. " is read by two nodes: use a splitter")
+          readers[edge] = id
+        end
+        for _, edge in ipairs(ins) do
+          graph.edges[edge] = graph.edges[edge] or { id = edge, capacity = graph.default_capacity }
+        end
+        for _, edge in ipairs(outs) do
+          graph.edges[edge] = graph.edges[edge] or { id = edge, capacity = graph.default_capacity }
         end
       end
-      waiting[cut] = 0
-      queue[#queue + 1] = cut
+      cursor = last + 1
+      if cursor > #order then
+        stage, cursor = "count", 1
+      end
+      return false
+    elseif stage == "count" then
+      local last = math.min(#order, cursor + count - 1)
+      for number = cursor, last do
+        local id = order[number]
+        local ins = node_edges(nodes[id])
+        local waits = 0
+        for _, edge in ipairs(ins) do
+          if writer[edge] then
+            waits = waits + 1
+          end
+        end
+        waiting[id] = waits
+        if waits == 0 then
+          tail = tail + 1
+          queue[tail] = id
+        end
+      end
+      cursor = last + 1
+      if cursor > #order then
+        stage = "sort"
+      end
+      return false
     end
-    local id = table.remove(queue, 1)
-    done[id] = true
-    result[#result + 1] = id
-    local _, outs = node_edges(graph.nodes[id])
-    for _, edge in ipairs(outs) do
-      local next_id = readers[edge]
-      if next_id then
-        if not done[next_id] and not feedback[edge] then
-          waiting[next_id] = waiting[next_id] - 1
-          if waiting[next_id] == 0 then
-            queue[#queue + 1] = next_id
+    local steps = 0
+    while #result < #order and steps < count do
+      steps = steps + 1
+      if head > tail then
+        -- Only loops are left: open the first node that is still waiting, at the lanes it is waiting for.
+        while done[order[scan]] or waiting[order[scan]] == 0 do
+          scan = scan + 1
+        end
+        local cut = order[scan]
+        for _, edge in ipairs((node_edges(nodes[cut]))) do
+          if writer[edge] and not done[writer[edge]] then
+            feedback[edge] = true
+          end
+        end
+        waiting[cut] = 0
+        tail = tail + 1
+        queue[tail] = cut
+      end
+      local id = queue[head]
+      head = head + 1
+      done[id] = true
+      result[#result + 1] = id
+      local _, outs = node_edges(nodes[id])
+      for _, edge in ipairs(outs) do
+        local next_id = readers[edge]
+        if next_id then
+          if not done[next_id] and not feedback[edge] then
+            waiting[next_id] = waiting[next_id] - 1
+            if waiting[next_id] == 0 then
+              tail = tail + 1
+              queue[tail] = next_id
+            end
           end
         end
       end
     end
+    if #result >= #order then
+      self.order, self.feedback = result, feedback
+      return true
+    end
+    return false
   end
-  return result, feedback
+  return self
+end
+
+local function ordered(graph)
+  local stepper = ordered_stepper(graph)
+  while not stepper.step(math.huge) do
+  end
+  return stepper.order, stepper.feedback
 end
 
 -- Chains of plain pass-through nodes (a belt tile after belt tile) do nothing but carry a lane on, so each chain is replaced by one pass node
 -- with the smallest capacity of the chain; the lanes in between are given their figures afterwards (the same flow, and what could reach them).
--- Returns the smaller graph and the chains: { from = edge, edges = { the lanes the chain wrote, in order } }.
-local function contract(graph, feedback)
-  local writer = {}
-  for _, id in ipairs(graph.order) do
-    local _, outs = node_edges(graph.nodes[id])
-    for _, edge in ipairs(outs) do
-      writer[edge] = id
-    end
-  end
-  local reader = {}
-  for _, id in ipairs(graph.order) do
-    local ins = node_edges(graph.nodes[id])
-    for _, edge in ipairs(ins) do
-      reader[edge] = id
-    end
-  end
+-- In steps as ordered_stepper; then `graph` is the smaller graph and `chains` the chains: { from = edge, edges = { the lanes the chain wrote, in
+-- order } }.
+local function contract_stepper(graph, feedback)
+  local self = {}
+  local nodes, order = graph.nodes, graph.order
+  local writer, reader = {}, {}
+  local starts, absorbed, chains, replacement = {}, {}, {}, {}
+  local smaller
+  local stage, cursor = "index", 1
   local function is_pass(id)
-    return id and graph.nodes[id].kind == "pass"
+    return id and nodes[id].kind == "pass"
   end
-  local starts, absorbed, chains = {}, {}, {}
-  for _, id in ipairs(graph.order) do
-    if is_pass(id) and not is_pass(writer[graph.nodes[id].spec.from]) then
-      starts[id] = true
-    end
-  end
-  local replacement = {}
-  for _, id in ipairs(graph.order) do
-    if starts[id] then
-      local chain = { from = graph.nodes[id].spec.from, edges = {}, first = id }
-      local current = id
-      local capacity = INF
-      while true do
-        local spec = graph.nodes[current].spec
-        chain.edges[#chain.edges + 1] = spec.to
-        capacity = math.min(capacity, graph.edges[spec.to] and graph.edges[spec.to].capacity or graph.default_capacity)
-        if current ~= id then
-          absorbed[current] = true
+  function self.step(count)
+    local last = math.min(#order, cursor + count - 1)
+    if stage == "index" then
+      for number = cursor, last do
+        local id = order[number]
+        local ins, outs = node_edges(nodes[id])
+        for _, edge in ipairs(outs) do
+          writer[edge] = id
         end
-        local following = reader[spec.to]
-        if is_pass(following) and not starts[following] and not absorbed[following] and following ~= id and not feedback[spec.to] then
-          current = following
+        for _, edge in ipairs(ins) do
+          reader[edge] = id
+        end
+      end
+      cursor = last + 1
+      if cursor > #order then
+        stage, cursor = "starts", 1
+      end
+      return false
+    elseif stage == "starts" then
+      for number = cursor, last do
+        local id = order[number]
+        if is_pass(id) and not is_pass(writer[nodes[id].spec.from]) then
+          starts[id] = true
+        end
+      end
+      cursor = last + 1
+      if cursor > #order then
+        stage, cursor = "chains", 1
+      end
+      return false
+    elseif stage == "chains" then
+      -- (a long chain is gone along to its end in one step, and counts for what it went through)
+      local steps = 0
+      while cursor <= #order and steps < count do
+        local id = order[cursor]
+        cursor = cursor + 1
+        steps = steps + 1
+        if starts[id] then
+          local chain = { from = nodes[id].spec.from, edges = {}, first = id }
+          local current = id
+          local capacity = INF
+          while true do
+            local spec = nodes[current].spec
+            chain.edges[#chain.edges + 1] = spec.to
+            capacity = math.min(capacity, graph.edges[spec.to] and graph.edges[spec.to].capacity or graph.default_capacity)
+            if current ~= id then
+              absorbed[current] = true
+            end
+            steps = steps + 1
+            local following = reader[spec.to]
+            if is_pass(following) and not starts[following] and not absorbed[following] and following ~= id and not feedback[spec.to] then
+              current = following
+            else
+              break
+            end
+          end
+          if #chain.edges > 1 then
+            chain.last = current
+            chain.capacity = capacity
+            chains[#chains + 1] = chain
+            replacement[id] = chain
+          end
+        end
+      end
+      if cursor > #order then
+        if #chains == 0 then
+          self.graph, self.chains = graph, {}
+          return true
+        end
+        smaller = setmetatable({ nodes = {}, order = {}, edges = {}, machines = graph.machines, default_capacity = graph.default_capacity },
+          getmetatable(graph))
+        local removed = {}
+        for _, chain in ipairs(chains) do
+          for index = 1, #chain.edges - 1 do
+            removed[chain.edges[index]] = true
+          end
+        end
+        for id, edge in pairs(graph.edges) do
+          if not removed[id] then
+            smaller.edges[id] = edge
+          end
+        end
+        stage, cursor = "build", 1
+      end
+      return false
+    end
+    for number = cursor, last do
+      local id = order[number]
+      if not absorbed[id] then
+        local chain = replacement[id]
+        if chain then
+          local final = nodes[chain.last].spec
+          smaller.nodes[id] = { kind = "pass", id = id, spec = { from = chain.from, to = final.to, where = nodes[id].spec.where } }
+          smaller.edges[final.to] = { id = final.to, capacity = chain.capacity }
         else
-          break
+          smaller.nodes[id] = nodes[id]
         end
-      end
-      if #chain.edges > 1 then
-        chain.last = current
-        chain.capacity = capacity
-        chains[#chains + 1] = chain
-        replacement[id] = chain
+        smaller.order[#smaller.order + 1] = id
       end
     end
-  end
-  if #chains == 0 then
-    return graph, {}
-  end
-  local smaller = setmetatable({ nodes = {}, order = {}, edges = {}, machines = graph.machines, default_capacity = graph.default_capacity }, getmetatable(graph))
-  local removed = {}
-  for _, chain in ipairs(chains) do
-    for index = 1, #chain.edges - 1 do
-      removed[chain.edges[index]] = true
+    cursor = last + 1
+    if cursor > #order then
+      self.graph, self.chains = smaller, chains
+      return true
     end
+    return false
   end
-  for id, edge in pairs(graph.edges) do
-    if not removed[id] then
-      smaller.edges[id] = edge
-    end
+  return self
+end
+
+local function contract(graph, feedback)
+  local stepper = contract_stepper(graph, feedback)
+  while not stepper.step(math.huge) do
   end
-  for _, id in ipairs(graph.order) do
-    if not absorbed[id] then
-      local chain = replacement[id]
-      if chain then
-        local last = graph.nodes[chain.last].spec
-        smaller.nodes[id] = { kind = "pass", id = id, spec = { from = chain.from, to = last.to, where = graph.nodes[id].spec.where } }
-        smaller.edges[last.to] = { id = last.to, capacity = chain.capacity }
-      else
-        smaller.nodes[id] = graph.nodes[id]
-      end
-      smaller.order[#smaller.order + 1] = id
-    end
-  end
-  return smaller, chains
+  return stepper.graph, stepper.chains
 end
 
 -- Vectors: item -> rate.
@@ -587,10 +674,9 @@ end
 
 -- The items that can ever be on each lane: what the sources put on, what the machines place (through the drops that take them), carried on by
 -- everything between. A superset is fine; the backward pass only needs limits for items that can really be there. Kept with the graph.
-local function reach_of(graph)
-  if graph.reach then
-    return graph.reach
-  end
+-- In steps as ordered_stepper (it goes through the nodes again until nothing changes, `count` nodes a step); `reach_of` does it in one go.
+local function reach_stepper(graph)
+  local self = {}
   local reach = {}
   local function add(edge, item)
     reach[edge] = reach[edge] or {}
@@ -600,10 +686,14 @@ local function reach_of(graph)
     end
     return false
   end
-  local changed = true
-  while changed do
-    changed = false
-    for _, id in ipairs(graph.order) do
+  local changed, cursor = false, 1
+  function self.step(count)
+    if graph.reach then
+      return true
+    end
+    local last = math.min(#graph.order, cursor + count - 1)
+    for number = cursor, last do
+      local id = graph.order[number]
       local node = graph.nodes[id]
       local spec = node.spec
       if node.kind == "source" then
@@ -628,9 +718,25 @@ local function reach_of(graph)
         end
       end
     end
+    cursor = last + 1
+    if cursor > #graph.order then
+      -- (a whole round through the nodes: done when it changed nothing, else once more)
+      if not changed then
+        graph.reach = reach
+        return true
+      end
+      changed, cursor = false, 1
+    end
+    return false
   end
-  graph.reach = reach
-  return reach
+  return self
+end
+
+local function reach_of(graph)
+  local stepper = reach_stepper(graph)
+  while not stepper.step(math.huge) do
+  end
+  return graph.reach
 end
 
 -- Backward: for every lane, the most of each item the nodes after it could take away or hold (a limit only where there is one). `before` is the
@@ -1100,33 +1206,51 @@ end
 -- crafts themselves, and every machine's balance (what it took and what it put out against its crafts) is checked.
 -- The order of a graph and the graph contracted, as solve_one works on them: in two steps (`prepare(graph, options, prepared)` does the next and
 -- says whether both are done), so that a large part has them on ticks of their own (see flow.job).
-local function prepare(graph, options, prepared)
+-- (the nodes a step of the preparing goes through: about a millisecond)
+local PREPARE_NODES = 400
+
+local function prepare(graph, options, prepared, count)
+  count = count or math.huge
   if not prepared.order then
     -- (the order of the parts is worked out on the whole graph and kept for the smaller one, so that contracting changes no answer)
-    prepared.order, prepared.feedback = ordered(graph)
-    prepared.graph, prepared.chains = graph, {}
-    return false
-  end
-  if not prepared.contracted then
-    prepared.contracted = true
-    if not (options and options.compact == false) then
-      local contracted, chains = contract(graph, prepared.feedback)
-      prepared.graph, prepared.chains = contracted, chains
-      if #chains > 0 then
-        local kept = {}
-        for _, id in ipairs(prepared.order) do
-          if contracted.nodes[id] then
-            kept[#kept + 1] = id
-          end
-        end
-        prepared.order = kept
-      end
+    prepared.orderer = prepared.orderer or ordered_stepper(graph)
+    if prepared.orderer.step(count) then
+      prepared.order, prepared.feedback = prepared.orderer.order, prepared.orderer.feedback
+      prepared.graph, prepared.chains = graph, {}
+      prepared.orderer = nil
     end
     return false
   end
-  -- (which items can reach each lane: the first round wants it, and it held that tick up for eight milliseconds in a large part)
-  reach_of(prepared.graph)
-  return true
+  if not prepared.contracted then
+    if options and options.compact == false then
+      prepared.contracted = true
+      return false
+    end
+    prepared.contractor = prepared.contractor or contract_stepper(graph, prepared.feedback)
+    if not prepared.contractor.step(count) then
+      return false
+    end
+    local contracted, chains = prepared.contractor.graph, prepared.contractor.chains
+    prepared.contractor, prepared.contracted = nil, true
+    prepared.graph, prepared.chains = contracted, chains
+    if #chains > 0 then
+      local kept = {}
+      for _, id in ipairs(prepared.order) do
+        if contracted.nodes[id] then
+          kept[#kept + 1] = id
+        end
+      end
+      prepared.order = kept
+    end
+    return false
+  end
+  -- (which items can reach each lane: the first round wants it, and it held that tick up for milliseconds in a large part)
+  prepared.reacher = prepared.reacher or reach_stepper(prepared.graph)
+  if prepared.reacher.step(count) then
+    prepared.reacher = nil
+    return true
+  end
+  return false
 end
 
 local function solve_one(graph, options, prepared)
@@ -1618,82 +1742,134 @@ local function solve_one(graph, options, prepared)
     return false
   end
 
-  -- What could reach each lane at most (the grey figures), once the crafts are settled: a pass through the graph, and around a feedback loop one
-  -- pass a step until it no longer changes (up to a hundred: in one go they held a tick up for fifteen milliseconds).
-  local solved, up_to, up_rounds = false, nil, 0
+  local solved, up_to, up_rounds, up_done = false, nil, 0, false
+  local result, assemble
+
+  -- The answer put together a few hundred lanes and nodes a step (in one go it held a tick up for milliseconds in a large part): the figures of
+  -- each lane, the lanes inside the contracted chains, what went astray, and each machine. Each step is charged for what it went through, so that
+  -- the steps fall on ticks of their own as the rounds do.
+  local RESULT_ITEMS = 400
+  local function assembler()
+    if not settled then
+      notes[#notes + 1] = { kind = "unsettled" }
+    end
+    result = { lanes = {}, machines = {}, notes = notes, iterations = iterations, lost = {} }
+    local stage, key, index = "lanes", nil, 1
+    local self = {}
+    function self.step(count)
+      local went = 0
+      while went < count do
+        if stage == "lanes" then
+          local id, edge = next(graph.edges, key)
+          if id == nil then
+            stage, index = "chains", 1
+          else
+            key = id
+            local arriving = lanes[id] or {}
+            local possible = up_to[id] or {}
+            result.lanes[id] = { flow = arriving, total = total(arriving), up_to = possible, up_to_total = total(possible), capacity = edge.capacity }
+            went = went + 1
+          end
+        elseif stage == "chains" then
+          -- The lanes inside a contracted chain carry what the chain carries; what could reach them is found by going along the chain.
+          local chain = chains[index]
+          if chain == nil then
+            stage, key = "nodes", nil
+          else
+            index = index + 1
+            local last = result.lanes[chain.edges[#chain.edges]]
+            local possible = result.lanes[chain.from] and result.lanes[chain.from].up_to or {}
+            for position = 1, #chain.edges - 1 do
+              local edge = original.edges[chain.edges[position]] or { capacity = original.default_capacity }
+              possible = scaled(possible, fraction_through(possible, nil, edge.capacity))
+              result.lanes[chain.edges[position]] = { flow = last.flow, total = last.total, up_to = possible, up_to_total = total(possible),
+                capacity = edge.capacity }
+            end
+            -- (and the last lane's capacity is its own)
+            last.capacity = original.edges[chain.edges[#chain.edges]] and original.edges[chain.edges[#chain.edges]].capacity or last.capacity
+            went = went + #chain.edges
+          end
+        elseif stage == "nodes" then
+          -- Where items went in and did not come out, or reached a dead end that cannot hold them, or where a machine took or placed other than
+          -- its crafts say: signs that the answer is only roughly right.
+          local id, node = next(graph.nodes, key)
+          if id == nil then
+            stage, key = "machines", nil
+          else
+            key = id
+            if node.kind == "pass" or node.kind == "join" or node.kind == "merge" or node.kind == "splitter" then
+              local ins, outs = node_edges(node)
+              local into, out = 0, 0
+              for _, edge in ipairs(ins) do into = into + (result.lanes[edge] and result.lanes[edge].total or 0) end
+              for _, edge in ipairs(outs) do out = out + (result.lanes[edge] and result.lanes[edge].total or 0) end
+              if into - out > 1e-6 then
+                result.lost[#result.lost + 1] = { node = id, kind = node.kind, where = node.spec.where, into = into, out = out }
+              end
+            elseif node.kind == "sink" and node.spec.drain == false then
+              local arrived = result.lanes[node.spec.from] and result.lanes[node.spec.from].total or 0
+              if arrived > 1e-6 then
+                result.lost[#result.lost + 1] = { node = id, kind = "dead end", where = node.spec.where, into = arrived, out = 0 }
+              end
+            end
+            went = went + 1
+          end
+        else
+          local id, machine = next(graph.machines, key)
+          if id == nil then
+            return true, went
+          end
+          key = id
+          local by_input = input_limit(machine, crafts[id], taken[id] or {})
+          local by_room = output_limit(machine, crafts[id], placed[id] or {})
+          local tolerance = 1e-5 * math.max(1, machine.max)
+          if by_input < crafts[id] - tolerance or by_room < crafts[id] - tolerance then
+            result.lost[#result.lost + 1] = { node = id, kind = "machine", into = crafts[id], out = math.min(by_input, by_room) }
+          end
+          local reason = "speed"
+          if crafts[id] < machine.max - 1e-6 * math.max(1, machine.max) then
+            reason = why[id] or "speed"
+          end
+          result.machines[id] = { crafts = crafts[id], max = machine.max, limited_by = reason }
+          went = went + 2
+        end
+      end
+      return false, went
+    end
+    return self
+  end
+
   local function step_all()
     if not solved then
       solved = step()
       return false
     end
-    charge()
-    if not up_to then
-      up_to = forward(graph, order, crafts, accept, true, feedback, nil)
-      return not next(feedback)
+    if not up_done then
+      -- What could reach each lane at most (the grey figures), once the crafts are settled: a pass through the graph, and around a feedback loop one
+      -- pass a step until it no longer changes (up to a hundred: in one go they held a tick up for fifteen milliseconds).
+      charge()
+      if not up_to then
+        up_to = forward(graph, order, crafts, accept, true, feedback, nil)
+        up_done = not next(feedback)
+        return false
+      end
+      local again = forward(graph, order, crafts, accept, true, feedback, up_to)
+      local shift = lanes_change(again, up_to)
+      up_to = again
+      budget = budget - 0.5
+      up_rounds = up_rounds + 1
+      up_done = shift < 1e-7 or budget < -40 or up_rounds >= 100
+      return false
     end
-    local again = forward(graph, order, crafts, accept, true, feedback, up_to)
-    local shift = lanes_change(again, up_to)
-    up_to = again
-    budget = budget - 0.5
-    up_rounds = up_rounds + 1
-    return shift < 1e-7 or budget < -40 or up_rounds >= 100
+    assemble = assemble or assembler()
+    local done, went = assemble.step(RESULT_ITEMS)
+    if meter then
+      meter.total = meter.total + math.ceil(went / 2)
+    end
+    return done
   end
 
   local function build_result()
-  if not settled then
-    notes[#notes + 1] = { kind = "unsettled" }
-  end
-  local result = { lanes = {}, machines = {}, notes = notes, iterations = iterations }
-  for id, edge in pairs(graph.edges) do
-    local arriving = lanes[id] or {}
-    local possible = up_to[id] or {}
-    result.lanes[id] = { flow = arriving, total = total(arriving), up_to = possible, up_to_total = total(possible), capacity = edge.capacity }
-  end
-  -- The lanes inside a contracted chain carry what the chain carries; what could reach them is found by going along the chain.
-  for _, chain in ipairs(chains) do
-    local last = result.lanes[chain.edges[#chain.edges]]
-    local possible = result.lanes[chain.from] and result.lanes[chain.from].up_to or {}
-    for index = 1, #chain.edges - 1 do
-      local edge = original.edges[chain.edges[index]] or { capacity = original.default_capacity }
-      possible = scaled(possible, fraction_through(possible, nil, edge.capacity))
-      result.lanes[chain.edges[index]] = { flow = last.flow, total = last.total, up_to = possible, up_to_total = total(possible), capacity = edge.capacity }
-    end
-    -- (and the last lane's capacity is its own)
-    last.capacity = original.edges[chain.edges[#chain.edges]] and original.edges[chain.edges[#chain.edges]].capacity or last.capacity
-  end
-  -- Where items went in and did not come out, or reached a dead end that cannot hold them, or where a machine took or placed other than
-  -- its crafts say: signs that the answer is only roughly right.
-  result.lost = {}
-  for id, node in pairs(graph.nodes) do
-    if node.kind == "pass" or node.kind == "join" or node.kind == "merge" or node.kind == "splitter" then
-      local ins, outs = node_edges(node)
-      local into, out = 0, 0
-      for _, edge in ipairs(ins) do into = into + (result.lanes[edge] and result.lanes[edge].total or 0) end
-      for _, edge in ipairs(outs) do out = out + (result.lanes[edge] and result.lanes[edge].total or 0) end
-      if into - out > 1e-6 then
-        result.lost[#result.lost + 1] = { node = id, kind = node.kind, where = node.spec.where, into = into, out = out }
-      end
-    elseif node.kind == "sink" and node.spec.drain == false then
-      local arrived = result.lanes[node.spec.from] and result.lanes[node.spec.from].total or 0
-      if arrived > 1e-6 then
-        result.lost[#result.lost + 1] = { node = id, kind = "dead end", where = node.spec.where, into = arrived, out = 0 }
-      end
-    end
-  end
-  for id, machine in pairs(graph.machines) do
-    local by_input = input_limit(machine, crafts[id], taken[id] or {})
-    local by_room = output_limit(machine, crafts[id], placed[id] or {})
-    local tolerance = 1e-5 * math.max(1, machine.max)
-    if by_input < crafts[id] - tolerance or by_room < crafts[id] - tolerance then
-      result.lost[#result.lost + 1] = { node = id, kind = "machine", into = crafts[id], out = math.min(by_input, by_room) }
-    end
-    local reason = "speed"
-    if crafts[id] < machine.max - 1e-6 * math.max(1, machine.max) then
-      reason = why[id] or "speed"
-    end
-    result.machines[id] = { crafts = crafts[id], max = machine.max, limited_by = reason }
-  end
-  return result
+    return result
   end
 
   return { step = step_all, result = build_result }
@@ -1866,7 +2042,7 @@ end
 -- keep, and a joining player must be able to catch up). `options.cache` keeps what each part gave, by what it is made of; a part found there
 -- counts the units it took when it was worked out, so the cache changes the time it takes and nothing else.
 -- How many nodes the splitting into parts goes through for one unit of work (it is far lighter than solving a node).
-local SPLIT_PER_UNIT = 10
+local SPLIT_PER_UNIT = 2
 
 function flow.job(graph, options)
   options = options or {}
@@ -1952,7 +2128,7 @@ function flow.job(graph, options)
           replaying, job.index = nil, job.index + 1
         end
       elseif preparing then
-        if prepare(preparing.sub, own, preparing.prepared) then
+        if prepare(preparing.sub, own, preparing.prepared, PREPARE_NODES) then
           task, mark, marks = solve_one(preparing.sub, own, preparing.prepared), meter.total, {}
           preparing = nil
         end
