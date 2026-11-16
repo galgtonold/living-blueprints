@@ -745,6 +745,11 @@ def run_restructure(game):
     """Making the parts of a placed design a design inside it (the same parts under other ids) changes nothing in the world: they are not rebuilt."""
     game.call("ensure_character")
     game.run("game.players[1].teleport({x=544, y=6})")
+    # (the placement the part before left at the same spot goes first: it is checked a moment after the last change on it, and that check fell into
+    # this part's own wait and took buildings it counted)
+    for earlier in game.call("instances"):
+        if earlier["definition"] in ("dsparent", "rsouter"):
+            game.call("drop_instance", earlier["id"])
     game.call("clear_area", 530, 0, 600, 25)
     game.call("place", "assembling-machine-1", 535.5, 5.5, 0, "iron-gear-wheel")
     game.call("place", "transport-belt", 539.5, 5.5, 0)

@@ -323,8 +323,9 @@ local box_cache = {}
 
 local function box_key(definitions, instance)
   local definition = definitions[instance.definition]
-  local parts = { tostring(definition and definition.version), instance.anchor.x, instance.anchor.y, tostring(instance.rotation),
-    tostring(instance.mirror) }
+  -- (the design itself too: placement numbers start again when the placements are cleared, and a new one must not get an old one's box)
+  local parts = { tostring(instance.definition), tostring(definition and definition.version), tostring(instance.surface_index), instance.anchor.x,
+    instance.anchor.y, tostring(instance.rotation), tostring(instance.mirror) }
   if instance.params and next(instance.params) then
     local ids = {}
     for id in pairs(instance.params) do

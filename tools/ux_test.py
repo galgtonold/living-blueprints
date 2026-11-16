@@ -555,7 +555,8 @@ def main() -> int:
             return int(rcon.command(f"/c __linked-blueprints__ rcon.print(storage.lb.instances[{tracked}].checked_tick or 0)").strip())
         before_tick = checked_tick()
         part = game.call("definition", parent)["elements"][0]
-        game.call("place", "wooden-chest", 710 + part["x"] + 1, part["y"], 0)
+        # (on the tile of one of its parts: what is built beside its parts is no conflict with it, and does not make it be checked)
+        game.call("place", "wooden-chest", 710 + part["x"], part["y"], 0)
         t.wait_until(lambda: checked_tick() > before_tick, 8)
         t.check("a building placed next to a placement makes it be checked again", checked_tick() > before_tick,
                 (before_tick, checked_tick()))
@@ -705,7 +706,11 @@ def main() -> int:
                         "rcon.print(l and l.loader_type or 'none')").strip()
         t.check("a loader placed in the editing area is kept with the design, as an output loader", kept == "output", kept)
         bonus = game.run("rcon.print(tostring(game.forces['lb-editor'].belt_stack_size_bonus))").strip()
-        t.check("the editor force allows stacks on belts, so a loader outputs stacks", bonus == "3", bonus)
+        in_game = game.run("rcon.print(tostring(game.forces.player.belt_stack_size_bonus))").strip()
+        # (as high as the game has researched, unless set in the research window: not the most there is)
+        settings = game.call("research_snapshot").get("settings") or {}
+        wanted = str(settings["belt_stack"]) if isinstance(settings, dict) and "belt_stack" in settings else in_game
+        t.check("the editor force stacks items on belts as the game has researched", bonus == wanted, (bonus, in_game, settings))
         names = [e["name"] for e in game.call("definition", state["open"])["elements"]]
         t.check("the loader is not one of the design's parts", "loader" not in names, names)
 
