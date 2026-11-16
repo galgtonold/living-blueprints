@@ -305,10 +305,10 @@ def main() -> int:
         north = supplies(cx - 3, cy - 2)
         south = supplies(cx - 3, cy + 3)
         # Cable is wanted faster (4.5 a second) than the fast inserter brings (2.3): it gets the faster belt, the iron
-        # the other, so each belt brings something different; what the inserters cannot bring is told.
-        t.check("each belt brings its own item and the shortfall is told",
+        # the other, so each belt brings something different. What the inserters cannot bring is the machine status's to say, not wiring's.
+        t.check("each belt brings its own item, and wiring up says nothing of slow inserters",
                 north == "L:copper-cable R:copper-cable" and south == "L:iron-plate R:iron-plate"
-                and any("too slowly" in reason for reason in fed["skipped"]), (north, south, fed["skipped"]))
+                and not any("too slowly" in reason for reason in fed["skipped"]), (north, south, fed["skipped"]))
         # A belt between two machines of the design (the cable maker puts cable on it, the circuit maker takes it) is an intermediate
         # belt: nothing is put on it; the circuit maker's iron goes on its other belt.
         mx, my = ox + 40, oy + 45

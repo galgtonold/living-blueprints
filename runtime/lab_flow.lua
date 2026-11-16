@@ -187,6 +187,10 @@ function lab.machine_efficiency_lines(machine)
       local item_icon = icons({ diagnosis.item })
       text = (diagnosis.out and OUT or IN) .. (item_icon ~= "" and item_icon or icon) .. " [entity=" .. (diagnosis.inserter or "inserter") .. "]"
       root = nil
+    elseif diagnosis and diagnosis.kind == "short" then
+      -- (its makers all work at full speed: there are too few, and how many more of them it takes is said; the line goes to them)
+      text = IN .. icon .. " +" .. tostring(diagnosis.more or 1) .. (diagnosis.maker and (" [entity=" .. diagnosis.maker .. "]") or "")
+      root = nil
     elseif diagnosis and diagnosis.kind == "no_taker" then
       text = OUT .. icon .. " unused"
     elseif diagnosis and (diagnosis.kind == "output_dead_end" or diagnosis.kind == "consumer_blocked") then

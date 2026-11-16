@@ -263,8 +263,10 @@ local function after_wire(player, report)
   for _, reason in ipairs(report.skipped) do
     shared.warn(player, reason)
   end
-  -- The inserters that are too slow are ringed in red where they stand.
-  lab.mark_slow(player, report.slow or {})
+  -- (what holds the machines back once it runs is the machine status's to say, from the figures: pointed to, when something was wired up)
+  if report.inputs + report.outputs + report.fluid_inputs + report.fluid_outputs > 0 or report.reconfigured then
+    say(player, "msg-wired-status")
+  end
 end
 shared.after_wire = after_wire
 

@@ -1786,6 +1786,13 @@ local function diagnose(built, solution)
     return list
   end
   local diagnosis = {}
+  -- Where each machine stands, by its id in the graph.
+  local position_of = {}
+  for _, machine in pairs(built.machines or {}) do
+    if machine.entity and machine.entity.valid then
+      position_of[machine.id] = { x = machine.entity.position.x, y = machine.entity.position.y, name = machine.entity.name }
+    end
+  end
   local function under(id)
     local result, machine = solution.machines[id], graph.machines[id]
     return result and machine and result.crafts < machine.max * 0.95
@@ -1836,6 +1843,45 @@ local function diagnose(built, solution)
     end
     table.sort(list)
     return list
+  end
+  -- A machine waits for an item whose makers all work at full speed: there are too few of them. How many more it takes, of the same kind, for every
+  -- machine they bring it to to have enough (the last military science machine waited for piercing rounds, and nothing said that a second and a
+  -- third machine for them were wanted). nil when they are not all at full speed, or nothing is missing.
+  local function too_few(id, item, makers)
+    local made, each, name, at = 0, 0, nil, {}
+    local takers = {}
+    for maker in pairs(makers) do
+      local machine, result = graph.machines[maker], solution.machines[maker]
+      if not (machine and result) or result.crafts < machine.max * 0.95 then
+        return nil
+      end
+      local per_craft = (machine.outputs[item] or 0) * (machine.bonus or 1)
+      made = made + result.crafts * per_craft
+      each = math.max(each, machine.max * per_craft)
+      local place = position_of[maker]
+      if place then
+        name = name or place.name
+        if #at < 3 then
+          at[#at + 1] = { x = place.x, y = place.y }
+        end
+      end
+      local _, _, _, _, _, reached = trace(maker, item)
+      for taker in pairs(reached) do
+        takers[taker] = true
+      end
+    end
+    takers[id] = true
+    local wanted = 0
+    for taker in pairs(takers) do
+      local machine = graph.machines[taker]
+      if machine and machine.inputs[item] then
+        wanted = wanted + machine.max * machine.inputs[item]
+      end
+    end
+    if each <= 0 or wanted <= made * 1.01 then
+      return nil
+    end
+    return { kind = "short", item = item, links = ids(makers), more = math.ceil((wanted - made) / each - 1e-6), maker = name, at = at }
   end
   -- Pass 1, the root causes: an item that is put on a belt that ends in a dead end and that nothing takes (it can only pile up and fill the belt, however
   -- little the machine could do otherwise), and a machine whose output is limited by a belt that ends in a dead end.
@@ -2122,6 +2168,8 @@ local function diagnose(built, solution)
           diagnosis[id] = { kind = "supplier_blocked", item = item, producers = held, root = clog_root, links = ids(connected) }
         elseif makers > 0 and held == makers then
           diagnosis[id] = { kind = "supplier_blocked", item = item, producers = held, root = root, links = ids(connected) }
+        elseif makers > 0 and held == 0 then
+          diagnosis[id] = too_few(id, item, connected)
         end
       end
     end

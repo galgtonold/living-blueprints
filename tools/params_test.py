@@ -1889,6 +1889,29 @@ def run_green_inserter(game):
     game.call("gui_click", "lb-do-discard")
 
 
+def run_too_few_makers(game):
+    """The military science blueprint from the playtest: the last science machine waits for piercing rounds, whose one maker works at full speed.
+    It is said that there are too few makers and how many more it takes (one), and the line goes to the maker."""
+    game.call("ensure_character")
+    text = open(os.path.join(os.path.dirname(__file__), "fixtures", "military_science.txt")).read().strip()
+    did = game.call("import_text", text, {"copies": True})["ids"][-1]
+    game.call("lab_open_player", did)
+    game.call("wire_run")
+    summary = lambda: game.call("lab_flow_summary")
+    short = lambda: [m for m in summary().get("machines", []) if m["recipe"] == "military-science-pack" and isinstance(m.get("diagnosis"), dict)
+                     and m["diagnosis"].get("kind") == "short"]
+    wait_for(lambda: short(), 120)
+    found = short()[0] if short() else {}
+    maker = [m for m in summary().get("machines", []) if m["recipe"] == "piercing-rounds-magazine"]
+    origin = game.call("lab_origin", did)
+    at = (found.get("diagnosis") or {}).get("at") or []
+    t.check("the last military science machine has too few makers of piercing rounds: one more is wanted, and the line goes to the maker",
+            found and found["diagnosis"]["more"] == 1 and maker and len(at) == 1 and abs(at[0]["x"] - (maker[0]["x"] + origin["x"])) < 0.1
+            and abs(at[0]["y"] - (maker[0]["y"] + origin["y"])) < 0.1 and "+1" in found["lines"][1], (found, maker))
+    game.call("gui_click", "lb-discard")
+    game.call("gui_click", "lb-do-discard")
+
+
 def run_output_inserter(game):
     """A gear machine fed by a fast inserter and emptied by a plain one (no research): the inserter that takes the gears out is what is too slow. It
     is said so, with the line to that inserter, not to the machine."""
@@ -2412,7 +2435,7 @@ def main() -> int:
         # (`LB_ONLY=run_snap,run_rules` runs only those parts: each makes its own designs, so what was just changed is tested alone and not the rest)
         only = [name for name in os.environ.get("LB_ONLY", "").split(",") if name]
         for part in (run, run_editor, run_links, run_mismatch, run_cut_paste, run_repeat_features, run_rules, run_switch, run_restructure, run_snap,
-                     run_snap_layout, run_snap_more, run_emptied, run_emptied_ghosts, run_snap_grid0, run_belt_family, run_param_markers, run_give_temporary, run_supply_steady, run_wire_boiler, run_wire_drains, run_power_no_room, run_flipped, run_child_over_tests, run_interface_unchanged, run_map_zoom, run_rich_names, run_name_tip, run_design_summary, run_variant_figures, run_variant_large, run_science_wiring, run_steel_guess, run_build_stutter, run_science_inserters, run_green_inserter, run_output_inserter, run_research_follows_game, run_furnace_guess, run_snap_oracle, run_relayout, run_wire_between, run_child_poles, run_stale_blueprint, run_power, run_design_panel, run_types):
+                     run_snap_layout, run_snap_more, run_emptied, run_emptied_ghosts, run_snap_grid0, run_belt_family, run_param_markers, run_give_temporary, run_supply_steady, run_wire_boiler, run_wire_drains, run_power_no_room, run_flipped, run_child_over_tests, run_interface_unchanged, run_map_zoom, run_rich_names, run_name_tip, run_design_summary, run_variant_figures, run_variant_large, run_science_wiring, run_steel_guess, run_build_stutter, run_science_inserters, run_green_inserter, run_too_few_makers, run_output_inserter, run_research_follows_game, run_furnace_guess, run_snap_oracle, run_relayout, run_wire_between, run_child_poles, run_stale_blueprint, run_power, run_design_panel, run_types):
             if not only or part.__name__ in only:
                 part(game)
     finally:

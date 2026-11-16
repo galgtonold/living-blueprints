@@ -478,15 +478,7 @@ local function plan_lanes(line, report)
       entries[#entries + 1] = entry
     end
   end
-  -- (each start of the line gets a supply of its own, see place_supply: a lane carries that many lanes' worth)
-  local starts = math.max(1, #line.starts)
-  for lane = 1, 2 do
-    if load[lane] > capacity * starts + 1e-6 then
-      report.skipped[#report.skipped + 1] = string.format("a lane of the belt carries %.1f items a second, the machines "
-        .. "on it want %.1f: they cannot all work all the time", capacity * starts, load[lane])
-      break
-    end
-  end
+  -- (a lane that carries less than its machines want is not told here either: the machine status shows the machines it holds back)
   return entries
 end
 
@@ -1075,13 +1067,8 @@ local function scan(player, ctx)
             break
           end
         end
-        if rest > 1e-6 then
-          report.skipped[#report.skipped + 1] = string.format("the inserters of %s bring %s too slowly: %.2f a second "
-            .. "wanted, %.2f short (ringed in red)", target.name, item.name, item.rate, rest)
-          for _, inserter in ipairs(feed.inserters) do
-            report.slow[inserter.unit_number] = inserter
-          end
-        end
+        -- (what the inserters cannot bring is not told here: the machine status says it from the figures, which see what really arrives, and points at
+        -- the inserter that is too slow; this estimate, made before anything moves, rang inserters that were not the trouble)
       end
     end
   end
