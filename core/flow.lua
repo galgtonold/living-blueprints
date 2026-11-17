@@ -1640,6 +1640,12 @@ local function solve_one(graph, options, prepared)
       local by_input, input_reason = input_limit(machine, offer[id], taken[id] or {})
       value, reason = by_input, input_reason
       wanted[id] = offer[id]
+      -- (when the machine could already place all it makes, the round with the others wanting more cannot give it less room: it is not made, and
+      -- what it would have said is what this round says. A third of the work of the solving, the same answers.)
+      if output_limit(machine, offer[id], placed[id] or {}) >= offer[id] * (1 - 1e-9) then
+        phase = "offer_placed"
+        return false
+      end
       start_round(wanted, offer, "offer_placed")
     elseif phase == "offer_placed" then
       local by_room, room_reason = output_limit(machine, offer[id], placed[id] or {})
@@ -1674,6 +1680,11 @@ local function solve_one(graph, options, prepared)
       start_round(offer, nil, "bisect_taken")
     elseif phase == "bisect_taken" then
       bisect_input = input_limit(machine, offer[id], taken[id] or {})
+      -- (the same: room for all it makes already, the second round is not made)
+      if output_limit(machine, offer[id], placed[id] or {}) >= offer[id] * (1 - 1e-6) then
+        phase = "bisect_placed"
+        return false
+      end
       start_round(wanted, offer, "bisect_placed")
     elseif phase == "bisect_placed" then
       local middle = offer[id]
