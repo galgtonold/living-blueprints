@@ -223,6 +223,47 @@ def main() -> int:
         marks = game.call("map_connection_marks", "ug_miner", None)
         sprites = [m["sprite"] for m in marks]
         t.check("and its drain shows copper ore in Alt mode", "item/copper-ore" in sprites and "item/iron-ore" not in sprites, marks)
+
+        # ---- furnaces worked out on iron ore that smelt copper ore where they are placed: copper plates in the production, and no error on the way
+        game.call("create_definition", "ug_smelt")
+        game.call("lab_open_player", "ug_smelt")
+        game.wait_ticks(60)
+        o = game.call("lab_origin", "ug_smelt")
+        ox, oy = o["x"], o["y"]
+        game.run(f"local s=game.surfaces['{LAB}'] local f=game.players[1].force "
+                 f"for x = 30, 38 do s.create_entity{{name='transport-belt', position={{x={ox}+x+0.5,y={oy + 30.5}}}, force=f, direction={EAST}}} end "
+                 f"s.create_entity{{name='inserter', position={{x={ox + 34.5},y={oy + 31.5}}}, force=f, direction=0}} "
+                 f"s.create_entity{{name='electric-furnace', position={{x={ox + 34.5},y={oy + 33.5}}}, force=f}} "
+                 f"s.create_entity{{name='inserter', position={{x={ox + 34.5},y={oy + 35.5}}}, force=f, direction=0}} "
+                 f"s.create_entity{{name='small-electric-pole', position={{x={ox + 33.5},y={oy + 35.5}}}, force=f}} "
+                 f"for x = 30, 38 do s.create_entity{{name='transport-belt', position={{x={ox}+x+0.5,y={oy + 36.5}}}, force=f, direction={EAST}}} end")
+        game.call("supply_place", LAB, ox + 29.5, oy + 30.5, EAST, ["iron-ore"], ["iron-ore"])
+        game.call("wire_run")
+        game.wait_ticks(300)
+        game.call("flow_refresh_now")
+        t.wait_until(lambda: report().get("debug") and not report()["debug"].get("job") and report()["debug"].get("last"), 120)
+        game.call("lab_commit_player")
+        game.wait_ticks(30)
+        game.run("game.players[1].teleport({x=300, y=60}, 'nauvis')")
+        game.run("local s = game.surfaces.nauvis s.request_to_generate_chunks({x=300, y=60}, 2) s.force_generate_chunk_requests()")
+        game.call("clear_area", 280, 40, 330, 80)
+        game.call("give", "ug_smelt")
+        game.call("place_from_cursor", 300.5, 60.5, 0)
+        game.wait_ticks(30)
+        # (built for real, and given copper ore to smelt)
+        game.run("local s = game.surfaces.nauvis for _, g in pairs(s.find_entities_filtered{area={{280,40},{330,80}}, type='entity-ghost'}) do "
+                 "local name, position, direction, force = g.ghost_name, g.position, g.direction, g.force g.destroy() "
+                 "s.create_entity{name=name, position=position, direction=direction, force=force, raise_built=true} end "
+                 "for _, f in pairs(s.find_entities_filtered{area={{280,40},{330,80}}, type='furnace'}) do f.insert{name='copper-ore', count=20} "
+                 "local i = s.create_entity{name='electric-energy-interface', position={f.position.x + 4, f.position.y + 4}, force='player'} "
+                 "i.electric_buffer_size = 1e9 i.power_production = 1e8 / 60 i.energy = 5e8 "
+                 "s.create_entity{name='substation', position={f.position.x + 4, f.position.y + 1}, force='player'} end")
+        game.wait_ticks(300)
+        made = game.call("production")["produced"]
+        t.check("furnaces that smelt copper ore where they are placed count copper plates, not iron plates",
+                "item/copper-plate" in made and "item/iron-plate" not in made, made)
+        game.call("map_connection_marks", "ug_smelt", None)
+        t.check("and the map is drawn with them without an error", True)
     finally:
         rcon.close()
         t.stop_server()

@@ -120,6 +120,49 @@ local function flow_items(flows)
   return items
 end
 
+-- The categories of a recipe ("smelting"): a recipe of Factorio 2.1 has a list of them, an older one a single one.
+local function categories_of(recipe)
+  local found = {}
+  local ok, one = pcall(function() return recipe.category end)
+  if ok and type(one) == "string" then
+    found[one] = true
+  end
+  local ok_list, list = pcall(function() return recipe.categories end)
+  if ok_list and type(list) == "table" then
+    for key, value in pairs(list) do
+      if type(value) == "string" then
+        found[value] = true
+      elseif type(key) == "string" and value then
+        found[key] = true
+      end
+    end
+  end
+  return found
+end
+
+-- The recipes that share a category with this one (what a furnace that smelts it could smelt instead), sorted. Worked out once for each: the
+-- prototypes do not change while the game runs.
+local same_kind_of = {}
+local function same_kind(recipe_name)
+  local known = same_kind_of[recipe_name]
+  if known then
+    return known
+  end
+  local wanted = categories_of(prototypes.recipe[recipe_name])
+  known = {}
+  for name, recipe in pairs(prototypes.recipe) do
+    for category in pairs(categories_of(recipe)) do
+      if wanted[category] then
+        known[#known + 1] = name
+        break
+      end
+    end
+  end
+  table.sort(known)
+  same_kind_of[recipe_name] = known
+  return known
+end
+
 function production.translation(instance, flows)
   local surface = game.surfaces[instance.surface_index]
   if not (surface and instance.base) then
@@ -200,12 +243,12 @@ function production.translation(instance, flows)
   if world_recipe then
     local design_recipe
     local candidates = {}
-    for name, recipe in pairs(prototypes.recipe) do
-      if recipe.category == prototypes.recipe[world_recipe].category and recipe.products[1] and items[recipe.products[1].name] then
+    for _, name in ipairs(same_kind(world_recipe)) do
+      local recipe = prototypes.recipe[name]
+      if recipe.products[1] and items[recipe.products[1].name] then
         candidates[#candidates + 1] = name
       end
     end
-    table.sort(candidates)
     if #candidates == 1 then
       design_recipe = candidates[1]
     end
