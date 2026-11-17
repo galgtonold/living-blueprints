@@ -79,7 +79,7 @@ function gui.meta_text_changed(player, element)
     storage.lb.design_view = storage.lb.design_view or {}
     storage.lb.design_view[player.index] = storage.lb.design_view[player.index] or {}
     storage.lb.design_view[player.index].text = element.text
-    gui.refresh_design_list(player)
+    gui.refresh_open_tab(player)
   elseif element.name == "lb-picker-search" then
     gui.picker_changed(player, element)
   elseif element.name == "lb-meta-name" then

@@ -330,11 +330,39 @@ local function place_supply(surface, force, line, entries, report, dropped_lanes
     -- (what an inserter puts on the start's stretch has its lane: see stretch_lanes)
     local blocked, sideloads = stretch_lanes(start, dropped_lanes or {})
     local left, right = line_left, line_right
-    if blocked[1] then
-      left = {}
+    -- A lane an inserter puts its product on gets nothing from the supply. What was meant for it goes on the other lane when that one is free and
+    -- empty (the only way left to bring it: one item a side, as the lanes are planned); else it is told that the belt cannot bring it.
+    local function names_of(list)
+      local out = {}
+      for _, item in ipairs(list) do
+        out[#out + 1] = item.name or item
+      end
+      return table.concat(out, ", ")
     end
-    if blocked[2] then
+    local function cannot(list)
+      if #list > 0 then
+        report.skipped[#report.skipped + 1] = "the belt would need " .. names_of(list) .. " as well, but an inserter puts its items on that side "
+          .. "and the other side carries something already: it needs another belt for it"
+      end
+    end
+    if blocked[1] and not blocked[2] then
+      if #right == 0 then
+        right = left
+      else
+        cannot(left)
+      end
+      left = {}
+    elseif blocked[2] and not blocked[1] then
+      if #left == 0 then
+        left = right
+      else
+        cannot(right)
+      end
       right = {}
+    elseif blocked[1] and blocked[2] then
+      cannot(left)
+      cannot(right)
+      left, right = {}, {}
     end
     if sideloads and next(blocked) or (#left == 0 and #right == 0) then
       -- Nothing to bring here: a supply from an earlier wiring up goes.

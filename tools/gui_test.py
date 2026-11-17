@@ -88,7 +88,8 @@ def main() -> int:
         t.check("a refresh that changes nothing leaves the main window as it is", kept["before"] is not None and kept["before"] == kept["after"], kept)
         game.call("create_definition", "refreshcheck")
         changed = game.call("refresh_main_window")
-        t.check("and one after a change builds it again", changed["before"] is not None and changed["before"] != changed["after"], changed)
+        t.check("and one after a change builds it again", changed["before"] is not None and changed["before"] != changed["after"], changed)
+
         game.call("remove_design", "refreshcheck")
 
         state = game.call("gui_overlay", True)
@@ -131,7 +132,8 @@ def main() -> int:
                 visual.get("opened") is True and visual.get("window") is True and visual.get("switches") == 1, visual)
         t.check("its pictures show buildings", all(count > 0 for count in visual["views"][:2]), visual)
         visual = game.call("merge_part_click", 1, True)
-        t.check("the switch moves the choice and the result picture follows", visual.get("window") is True, visual)
+        t.check("the switch moves the choice and the result picture follows", visual.get("window") is True, visual)
+
         t.check("choosing mine, the result picture is the world's: nothing of the design's choice stays in it",
                 visual["views"][2] == visual["views"][1], visual)
         # The pictures zoom in and back out with their buttons, all three together.
@@ -143,7 +145,8 @@ def main() -> int:
         t.check("the zoom button brings the pictures closer", zoom_of() > zoom_before, (zoom_before, zoom_of()))
         game.call("gui_click", "lb-merge-zoom-out")
         t.check("and the other button takes them back out", abs(zoom_of() - zoom_before) < 1e-6, (zoom_before, zoom_of()))
-        # Through the conflicts: a small button for each is drawn, and the window steps from one to the next.
+        # Through the conflicts: a small button for each is drawn, and the window steps from one to the next.
+
         first = game.call("merge_part_state")
         t.check("each conflict has a small button on the map", first.get("buttons") == 2, first)
         game.call("gui_click", "lb-merge-part-next")
@@ -310,6 +313,22 @@ def main() -> int:
         t.check("a drain and a fluid are shown, power is not (the game marks what has none)",
                 "utility/export" in sprites and "fluid/water" in sprites and "utility/electricity_icon" not in sprites, marks)
         game.call("map_connection_marks", "gcell", [])
+
+        # The search of the main window searches what the open tab shows: the items of the production tab, the placements by their design.
+        game.call("gui_select_tab", 3)
+        game.call("gui_click", "lb-prod-unit-minute", {"unit": "minute"})
+        everything = game.call("gui_search", "")
+        geared = game.call("gui_search", "gear")
+        t.check("searching the production tab for gear shows only the gear wheel",
+                geared["items"] == ["item/iron-gear-wheel"] and len(everything["items"]) > 1, (everything, geared))
+        game.call("gui_select_tab", 2)
+        game.call("gui_click", "lb-prod-unit-minute", {"unit": "minute"})
+        game.call("gui_select_tab", 2)
+        none = game.call("gui_search", "no such design")
+        found = game.call("gui_search", "gcell")
+        t.check("searching the placements tab filters the placements by their design", none["cards"] == 0 and found["cards"] >= 1, (none, found))
+        game.call("gui_search", "")
+        game.call("gui_select_tab", 1)
 
         # Undoing the placing of a design forgets the placement.
         undone = game.call("undo_instance", 1)

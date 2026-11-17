@@ -407,6 +407,14 @@ function flow_graph.builder(surface, area, chosen)
         for _, ingredient in pairs(recipe.ingredients) do
           inputs[ingredient.name] = (inputs[ingredient.name] or 0) + ingredient.amount
         end
+        -- (the machine's own productivity, from its modules and beacons, and the force's research for this recipe, which the game adds to it and
+        -- the machine does not report: processing unit productivity, say; together no more than the recipe allows)
+        local bonus = entity.productivity_bonus or 0
+        local ok_research, research = pcall(function() return entity.force.recipes[recipe.name].productivity_bonus end)
+        if ok_research and research then
+          local ok_cap, cap = pcall(function() return recipe.maximum_productivity end)
+          bonus = math.min(bonus + research, (ok_cap and cap) or 3)
+        end
         for _, product in pairs(recipe.products) do
           do
             -- (a product's chance: `probability` before 2.1; in 2.1 an independent roll and a share of one roll it has with other products)
@@ -416,7 +424,6 @@ function flow_graph.builder(surface, area, chosen)
             end
             local amount = (product.amount or ((product.amount_min + product.amount_max) / 2)) * chance
             local ignored = math.min(amount, (product.ignored_by_productivity or 0) * chance)
-            local bonus = entity.productivity_bonus or 0
             outputs[product.name] = (outputs[product.name] or 0) + (amount - ignored) * (1 + bonus) + ignored
           end
         end

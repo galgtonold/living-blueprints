@@ -877,7 +877,10 @@ function lab.flow_step()
             -- (the belt figures and machine figures, without the working out of what holds the machines back)
             local ok, estimate = pcall(flow_graph.finish, entry.built, entry.quick.result, false, { diagnosis = {}, links_of = {} })
             if ok and estimate then
+              -- (only drawn: the report of the figures, which the dashboard and the tests read, keeps the last real one)
+              local kept = open.flow_report
               perf.measure("lab.provisional", show, player, open, surface, estimate, true)
+              open.flow_report = kept
               open.flow_provisional_tick = game.tick
             end
           end

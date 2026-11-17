@@ -51,6 +51,29 @@ def main() -> int:
         supplies = [e for e in entities if e["name"] == "lb-supply"]
         t.check("a supply was placed for the free lane", len(supplies) >= 1, supplies)
         t.check("what the belt cannot carry is told", any("inserter" in line for line in wired.get("skipped", [])), wired)
+        game.call("gui_click", "lb-discard")
+        game.call("gui_click", "lb-do-discard")
+
+        # An inserter puts gears (that nothing here uses) on the north lane; a machine further along takes copper plates. The copper, planned for the
+        # north lane, goes on the south lane, which is free, instead of being left out.
+        game.call("create_definition", "lanes2")
+        game.call("lab_open_player", "lanes2")
+        time.sleep(3)
+        o = game.call("lab_origin", "lanes2")
+        ox, oy = o["x"], o["y"]
+        for x in range(30, 50):
+            put("transport-belt", x + 0.5, 40.5, east)
+        # (the gear machine south of the belt, its inserter dropping north onto the belt: on the far lane, the north one)
+        put("assembling-machine-1", 35.5, 43.5, recipe="iron-gear-wheel")
+        put("inserter", 35.5, 41.5, south)
+        put("assembling-machine-1", 44.5, 37.5, recipe="copper-cable")
+        put("inserter", 44.5, 39.5, south)
+        put("medium-electric-pole", 40.5, 41.5)
+        wired = game.call("wire_run")
+        supplies = game.call("lab_flow_summary").get("supplies", [])
+        feeding = [s for s in supplies if "copper-plate" in (s.get("left") or []) + (s.get("right") or [])]
+        t.check("copper planned for the lane the gears are put on goes on the free lane, the south one",
+                feeding and "copper-plate" in (feeding[0].get("right") or []) and not feeding[0].get("left"), (supplies, wired))
     finally:
         rcon.close()
         t.stop_server()

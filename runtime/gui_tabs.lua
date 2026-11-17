@@ -572,6 +572,26 @@ function gui.refresh_design_list(player)
   end
 end
 
+-- The search of the main window, as typed (lower case), or nil: it filters the open tab (designs by name, placements by the name of their design,
+-- the production by item and design).
+local function search_of(player)
+  local view = storage.lb.design_view and storage.lb.design_view[player.index]
+  local text = view and view.text or ""
+  if text == "" then
+    return nil
+  end
+  return text:lower()
+end
+
+-- Whether a name answers the search (an item's name as the game keeps it, "iron-gear-wheel", answers "gear wheel" too).
+local function answers(search, name)
+  if not search then
+    return true
+  end
+  name = tostring(name or ""):lower()
+  return name:find(search, 1, true) ~= nil or name:gsub("%-", " "):find(search, 1, true) ~= nil
+end
+
 -- Tab: placements. Tracked placements with their conflicts and map options.
 
 -- The part of a placement card that is the same in the tab and in the "Placements here" window:
@@ -664,7 +684,8 @@ local function placements_tab(content, player)
 
   local all = {}
   for _, instance in ipairs(instances.sorted()) do
-    if not filter_name or instance.definition == filter then
+    local definition = library.peek(instance.definition)
+    if (not filter_name or instance.definition == filter) and answers(search_of(player), definition and definition.name) then
       all[#all + 1] = instance
     end
   end
@@ -1027,8 +1048,11 @@ local function production_tab(content, player)
     rows = production.rows(totals)
   end
   local brought, delivered, inside = {}, {}, {}
+  local search = search_of(player)
   for _, row in ipairs(rows) do
-    if row.balance < -EPSILON or row.unknown then
+    if not answers(search, row.name) then
+      -- (left out by the search)
+    elseif row.balance < -EPSILON or row.unknown then
       brought[#brought + 1] = row
     elseif row.balance > EPSILON then
       delivered[#delivered + 1] = row
@@ -1096,7 +1120,33 @@ local function production_tab(content, player)
     return x.name < y.name
   end)
   for _, entry in ipairs(designs) do
-    design_card(right, entry, chosen == entry, factor, suffix)
+    if answers(search, entry.name) or chosen == entry then
+      design_card(right, entry, chosen == entry, factor, suffix)
+    end
+  end
+end
+
+-- The open tab of the main window built again in place (the search changed): the window, and the search field the player types in, stay.
+function gui.refresh_open_tab(player)
+  local frame = player.gui.screen[FRAME]
+  local tabs = frame and shared.find_named(frame, "lb-tabs")[1]
+  if not tabs then
+    return
+  end
+  local index = tabs.selected_tab_index or 1
+  if index == 1 then
+    gui.refresh_design_list(player)
+    return
+  end
+  local content = tabs.tabs[index] and tabs.tabs[index].content
+  if not content then
+    return
+  end
+  content.clear()
+  if index == 2 then
+    placements_tab(content, player)
+  else
+    production_tab(content, player)
   end
 end
 

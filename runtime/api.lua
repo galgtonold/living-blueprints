@@ -3240,6 +3240,38 @@ function api.research_slider(key, value)
   return json({ window = true, found = true, bonus = bonus, shown = find_named(frame, "lb-research-value-" .. key)[1].caption })
 end
 
+-- (for tests) types into the search of the main window as a player does (the game raises no event for a text set by a script), and lists the item
+-- pictures and the placement cards the open tab shows then.
+function api.gui_search(text)
+  local player = game.players[1]
+  local frame = player.gui.screen["lb-frame"]
+  local box = frame and find_named(frame, "lb-design-search")[1]
+  if box then
+    box.text = text
+    gui.meta_text_changed(player, box)
+  end
+  frame = player.gui.screen["lb-frame"]
+  local tabs = frame and find_named(frame, "lb-tabs")[1]
+  local content = tabs and tabs.tabs[tabs.selected_tab_index or 1] and tabs.tabs[tabs.selected_tab_index or 1].content
+  local items, cards = {}, 0
+  local function walk(element)
+    if element.type == "sprite-button" and element.style.name == "transparent_slot" then
+      items[#items + 1] = element.sprite
+    end
+    if element.type == "frame" and element.style.name == "bordered_frame" then
+      cards = cards + 1
+    end
+    for _, child in pairs(element.children) do
+      walk(child)
+    end
+  end
+  if content then
+    walk(content)
+  end
+  table.sort(items)
+  return json({ items = items, cards = cards })
+end
+
 function api.gui_select_tab(index)
   local player = game.players[1]
   local frame = player.gui.screen["lb-frame"]

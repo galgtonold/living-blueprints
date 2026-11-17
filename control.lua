@@ -1008,7 +1008,9 @@ script.on_event(defines.events.on_gui_opened, function(event)
         storage.lb.switching = event.player_index
         gui.open_picker(player)
         storage.lb.switching = nil
-      elseif player.gui.screen["lb-banner"] then
+      else
+        -- (the picker is up already, from a press a moment ago: it takes the character's window's place again, toolbar or not, so that a quick run of
+        -- presses never leaves the character's window standing)
         storage.lb.switching = event.player_index
         player.opened = picker
         storage.lb.switching = nil

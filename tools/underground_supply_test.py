@@ -267,6 +267,25 @@ def main() -> int:
                 "item/copper-plate" in made and "item/iron-plate" not in made, made)
         game.call("map_connection_marks", "ug_smelt", None)
         t.check("and the map is drawn with them without an error", True)
+
+        # ---- research: a recipe productivity technology set in the research window reaches the recipe, and the figures of a machine that makes it
+        game.call("create_definition", "ug_research")
+        game.call("lab_open_player", "ug_research")
+        game.wait_ticks(60)
+        o = game.call("lab_origin", "ug_research")
+        ox, oy = o["x"], o["y"]
+        snapshot = game.call("research_snapshot")
+        game.call("research_set", {"recipe:processing-unit-productivity": 3})
+        bonus = game.run("rcon.print(tostring(game.forces['lb-editor'].recipes['processing-unit'].productivity_bonus))").strip()
+        t.check("processing unit productivity set to level 3 gives its recipe +30% in the editing area", abs(float(bonus) - 0.3) < 1e-6, bonus)
+        game.run(f"local s=game.surfaces['{LAB}'] local a=s.create_entity{{name='assembling-machine-2', position={{x={ox + 30.5},y={oy + 30.5}}}, "
+                 f"force=game.players[1].force, raise_built=true}} a.set_recipe('processing-unit')")
+        game.call("lab_flow_dump", "ug_research.lua")
+        dumped = (t.ITEST / f"data{t.SUFFIX}" / "script-output" / "ug_research.lua").read_text()
+        t.check("and the machine making processing units gives 1.3 of them a craft in the figures", "[\"processing-unit\"]=1.3" in dumped, dumped[:400])
+        game.call("research_restore", snapshot)
+        game.call("gui_click", "lb-discard")
+        game.call("gui_click", "lb-do-discard")
     finally:
         rcon.close()
         t.stop_server()
