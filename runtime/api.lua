@@ -956,7 +956,7 @@ function api.flow_last_report()
   end
   if state then
     report.debug = { job = state.flow_job ~= nil, last = state.flow_last, count = state.flow_count, wait = state.flow_wait, tick = game.tick, stale = state.flow_stale,
-      parts = state.flow_last_parts, units = state.flow_last_units }
+      parts = state.flow_last_parts, units = state.flow_last_units, provisional = state.flow_provisional_tick, done = state.flow_done and state.flow_done.tick }
   end
   return json(report)
 end

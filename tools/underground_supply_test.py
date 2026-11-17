@@ -143,6 +143,9 @@ def main() -> int:
         t.wait_until(lambda: not report()["debug"].get("job"), 120)
         log = [value for _, value in game.call("progress_log")]
         t.check("the bar of the figures only goes forward and ends full", log and log[-1] == 1 and all(b >= a for a, b in zip(log, log[1:])), log)
+        debug = report()["debug"]
+        t.check("after a change, quick provisional figures are drawn before the real ones",
+                debug.get("provisional") and debug.get("done") and debug["provisional"] <= debug["done"], debug)
         game.call("gui_click", "lb-discard")
         game.call("gui_click", "lb-do-discard")
 

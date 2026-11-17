@@ -141,6 +141,14 @@ local function solve_options(player)
   return { work = 100000, max_nodes = 6 * belts, cache = solve_caches[player.index] }
 end
 
+-- The options of the quick estimate shown while the real figures are worked out (see core/flow.lua, options.quick): no cache, so that an estimate
+-- is never taken for the answer of a part.
+local function quick_options(player)
+  local options = solve_options(player)
+  options.cache, options.quick = nil, true
+  return options
+end
+
 -- The figures drawn are shown dimmed while they are out of date (the design was changed and the new ones are not worked out yet), and in their own
 -- colours again when they are current.
 local DIM_ALPHA = 0.3
@@ -353,7 +361,8 @@ end
 -- (also for the figures of a placement's own values, worked out out of sight: see variants.lua)
 lab.flow_summary = flow_summary
 
-local function show(player, open, surface, result)
+-- `provisional`: a quick estimate, shown until the real figures are there (machine figures marked "~", no machine status).
+local function show(player, open, surface, result, provisional)
   -- (kept for the tests, which read the figures instead of the drawn text)
   open.flow_report = { fluid_ends = result.fluid_ends or {}, machines = result.machines or {} }
   root_cause.resolve(result.machines)
@@ -385,6 +394,9 @@ local function show(player, open, surface, result)
   if storage.lb.efficiency_view and storage.lb.efficiency_view[player.index] then
     for _, machine in ipairs(result.machines or {}) do
       local lines, color = lab.machine_efficiency_lines(machine)
+      if lines and provisional then
+        lines = { "~ " .. lines[1] }
+      end
       if lines then
         -- (on the machine's upper part, not above it: above, a figure was taken for the machine to the north of it)
         machine_labels[#machine_labels + 1] = { x = machine.x, y = machine.y - (machine.height or 3) / 2 + 0.35, lines = lines, color = color,
@@ -728,6 +740,15 @@ local function resume_job(player, job)
     end
   end
   local entry = { job = job, work = work }
+  -- (the quick estimate first, when it was not done yet: brought to the same slice)
+  if not job.quick_done then
+    entry.quick = flow_core.job(job.graph, quick_options(player))
+    for _ = 1, job.quick_yields or 0 do
+      if entry.quick:run(job.slice) then
+        break
+      end
+    end
+  end
   if job.solved then
     -- (the slice the solving ended on, and the steps of the finishing that were done: see lab.flow_step)
     work:run(job.slice)
@@ -839,7 +860,30 @@ function lab.flow_step()
         entry.built = built or entry.built
         running[index] = entry
       end
-      if not job.solved then
+      if not job.quick_done then
+        -- First a quick estimate, a few ticks of work, drawn as provisional figures, so that what a change did can be seen at once; the real figures
+        -- replace them when they are worked out. (Only after a change: figures worked out again for nothing new keep what is shown.)
+        if not entry.quick then
+          entry.quick = flow_core.job(job.graph, quick_options(player))
+        end
+        local done_quick = not job.changed or perf.measure("lab.quick", entry.quick.run, entry.quick, job.slice)
+        if not done_quick then
+          job.quick_yields = (job.quick_yields or 0) + 1
+        else
+          job.quick_done = true
+          local surface, area = lab.editing_area(player)
+          local unchanged = surface and area and surface.count_entities_filtered({ area = area_box(area) }) == job.count and signature(surface, area) == job.signature
+          if job.changed and unchanged and entry.built and entry.quick.result then
+            -- (the belt figures and machine figures, without the working out of what holds the machines back)
+            local ok, estimate = pcall(flow_graph.finish, entry.built, entry.quick.result, false, { diagnosis = {}, links_of = {} })
+            if ok and estimate then
+              perf.measure("lab.provisional", show, player, open, surface, estimate, true)
+              open.flow_provisional_tick = game.tick
+            end
+          end
+          entry.quick = nil
+        end
+      elseif not job.solved then
         local done_now = perf.measure(job.yields == 0 and "lab.solve first" or "lab.solve", entry.work.run, entry.work, job.slice)
         -- (the collection of garbage is given a little work each tick: the solving makes many small tables, and left to itself the collection
         -- ended in one large step of tens of milliseconds every so often; it is the same work, spread out. It touches nothing of the game.)

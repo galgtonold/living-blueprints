@@ -1577,6 +1577,17 @@ local function solve_one(graph, options, prepared)
       end
       return false
     elseif phase == "begin" then
+      if options and options.quick then
+        -- A quick estimate (options.quick, see lab_flow.lua: shown while the real figures are worked out): every machine offered all it can do at
+        -- once, each then set to what that round says it could do, and one round at those crafts. Two rounds instead of hundreds; rough.
+        local all = {}
+        for machine_id, m in pairs(graph.machines) do
+          all[machine_id] = m.max
+        end
+        iterations = iterations + 1
+        start_round(all, nil, "quick_after")
+        return false
+      end
       if fixed then
         -- (for checking a state somebody else found, such as one measured in the game: no settling, only the balance of each machine)
         for machine_id in pairs(graph.machines) do crafts[machine_id] = fixed[machine_id] or 0 end
@@ -1701,6 +1712,17 @@ local function solve_one(graph, options, prepared)
       else
         phase = "bisect"
       end
+    elseif phase == "quick_after" then
+      for machine_id, m in pairs(graph.machines) do
+        local by_input, input_reason = input_limit(m, m.max, taken[machine_id] or {})
+        local by_room, room_reason = output_limit(m, m.max, placed[machine_id] or {})
+        crafts[machine_id] = math.min(by_input, by_room)
+        why[machine_id] = by_room < by_input and room_reason or input_reason
+      end
+      iterations = iterations + 1
+      start_round(crafts, nil, "quick_done")
+    elseif phase == "quick_done" then
+      return true
     elseif phase == "sweep_end" then
       if options and options.trace then
         options.trace(sweeps, crafts)
@@ -2200,7 +2222,8 @@ function flow.job(graph, options)
           replaying, job.index = nil, job.index + 1
         end
       elseif preparing then
-        if prepare(preparing.sub, own, preparing.prepared, PREPARE_NODES) then
+        -- (as many nodes as the slice has units, at least a few hundred: a node of the preparing costs about what a unit of the solving does)
+        if prepare(preparing.sub, own, preparing.prepared, math.max(PREPARE_NODES, slice)) then
           task, mark, marks = solve_one(preparing.sub, own, preparing.prepared), meter.total, {}
           preparing = nil
         end
