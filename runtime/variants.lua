@@ -29,6 +29,8 @@ local WIRES_PER_TICK = 30
 local UNITS_PER_TICK = 300
 -- (the reading: about as many belt tiles or machines a tick)
 local READ_UNITS = 15
+-- (the collection of garbage moved on so much a solving tick, in KB)
+local GC_STEP_KB = 64
 -- How often the placements are looked through for values whose figures are missing, in ticks.
 local SCAN_TICKS = 300
 -- How many sets of values are kept (the oldest go first).
@@ -458,9 +460,11 @@ local function step()
       running.work = work
       job.stage = "solve"
     elseif job.stage == "solve" then
-      local ok, done = pcall(running.work.run, running.work, UNITS_PER_TICK)
-      -- (and the collection of garbage moved on a little, as for the editing area's figures: see lab_flow.lua)
-      collectgarbage("step", 1024)
+      local ok, done = perf.measure("solving variants", pcall, running.work.run, running.work, UNITS_PER_TICK)
+      -- (and the collection of garbage moved on a little, as for the editing area's figures: see lab_flow.lua. A small step: this work is small, and
+      -- a step of a megabyte a tick ended a cycle of the collection every few ticks, whose last part cannot be split and took up to 9 ms with a large
+      -- library. Each timed on its own, when timing is on)
+      perf.measure("gc variants", collectgarbage, "step", GC_STEP_KB)
       if not ok then
         failed(state, job)
         return
