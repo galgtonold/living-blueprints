@@ -327,6 +327,63 @@ function diagnose.stepper(built, solution)
     return true
   end
   stages[#stages + 1] = function()
+    -- Pass 0b, the scarcest ingredient: what the whole design could make of each item at full speed, against what all its machines would use of it.
+    -- A machine that waits is told of the ingredient that is shortest in that sense, when it is short at all and shorter than the one the solving
+    -- named (the late purple science makers named the rails, of which the design makes more than it uses, when one furnace maker could not make a
+    -- third of the electric furnaces they need). Only where those makers all work at full speed: then more of them are wanted, and how many is said.
+    local supplied = {}
+    for _, node in pairs(graph.nodes) do
+      if node.kind == "source" then
+        for item, rate in pairs(node.spec.items or {}) do
+          if rate > 0 then
+            supplied[item] = true
+          end
+        end
+      end
+    end
+    local made, used = {}, {}
+    for _, id in ipairs(machine_ids) do
+      local machine = graph.machines[id]
+      if machine then
+        for item, amount in pairs(machine.outputs or {}) do
+          made[item] = (made[item] or 0) + machine.max * amount * (machine.bonus or 1)
+        end
+        for item, amount in pairs(machine.inputs or {}) do
+          used[item] = (used[item] or 0) + machine.max * amount
+        end
+      end
+    end
+    local function share(item)
+      if supplied[item] or not used[item] or used[item] <= 0 then
+        return math.huge
+      end
+      return (made[item] or 0) / used[item]
+    end
+    for _, id in ipairs(machine_ids) do
+      local machine, result = graph.machines[id], solution.machines[id]
+      if machine and under(id) and not diagnosis[id] then
+        local kind, named = tostring(result.limited_by or ""):match("^(%a+):(.+)$")
+        if kind == "input" then
+          local scarcest, lowest = nil, 0.98
+          for _, item in ipairs(sorted(machine.inputs or {})) do
+            local value = share(item)
+            if value < lowest then
+              scarcest, lowest = item, value
+            end
+          end
+          if scarcest and scarcest ~= named and lowest < share(named) * 0.9 then
+            local makers = producers_of[scarcest] or {}
+            local said = too_few(id, scarcest, makers)
+            if said then
+              diagnosis[id] = said
+            end
+          end
+        end
+      end
+    end
+    return true
+  end
+  stages[#stages + 1] = function()
     -- Pass 1, the root causes: an item that is put on a belt that ends in a dead end and that nothing takes (it can only pile up and fill the belt, however
     -- little the machine could do otherwise), and a machine whose output is limited by a belt that ends in a dead end.
     -- (a few machines a step: see CHUNK)
@@ -733,12 +790,29 @@ function diagnose.stepper(built, solution)
         local wanted_on = false
         for taker in pairs(takes and takers or {}) do
           local taker_result = solution.machines[taker]
-          if taker ~= id and taker_result and taker_result.limited_by == "input:" .. item then
+          local said = diagnosis[taker]
+          if taker ~= id and taker_result and taker_result.limited_by == "input:" .. item and not (said and said.item and said.item ~= item) then
             wanted_on = true
+          end
+        end
+        -- (and when every machine that takes it waits for something else that is short, it does as much as is used: the rails piled up because the
+        -- science stood still for its furnaces)
+        local others_short, any_taker = true, false
+        for taker in pairs(takes and takers or {}) do
+          if taker ~= id then
+            any_taker = true
+            local said = diagnosis[taker]
+            -- (each taker works at full speed, or waits for something else that is short: none of them wants more of this)
+            local waits_elsewhere = said and said.item and said.item ~= item and (said.kind == "short" or said.kind == "missing")
+            if not (waits_elsewhere or not under(taker)) then
+              others_short = false
+            end
           end
         end
         if wanted_on then
           diagnosis[id] = { kind = "lane_full", item = item, items = { item }, root = { item } }
+        elseif any_taker and others_short then
+          diagnosis[id] = { kind = "demand", item = item }
         elseif dead then
           local culprits = {}
           for other in pairs(piled) do
@@ -749,6 +823,43 @@ function diagnose.stepper(built, solution)
           local all = next(culprits) and culprits or next(piled) and piled or next(stuck_items) and stuck_items or { [item] = true }
           diagnosis[id] = { kind = "output_dead_end", item = item, items = sorted(piled), root = sorted(all), fluid = is_fluid, at = { ends[1], ends[2] } }
         end
+      end
+    end
+    return true
+  end
+  stages[#stages + 1] = function()
+    -- Last: a machine whose product goes only to machines that do as much as is used (found in the passes above) or that work at full speed does
+    -- as much as is used too (the iron sticks for rail makers that waited for science that waited for its furnaces). Until nothing changes.
+    for _ = 1, 8 do
+      local changed = false
+      for _, id in ipairs(machine_ids) do
+        local result = solution.machines[id]
+        local kind = tostring(result.limited_by or ""):match("^(%a+):")
+        if graph.machines[id] and under(id) and not diagnosis[id] and kind == "output" then
+          local fine, any = true, false
+          for item in pairs(graph.machines[id].outputs) do
+            local _, takes, _, _, _, takers, drained = trace(id, item)
+            if drained then
+              fine = false
+            end
+            for taker in pairs(takes and takers or {}) do
+              if taker ~= id then
+                any = true
+                local said = diagnosis[taker]
+                if under(taker) and not (said and said.kind == "demand") then
+                  fine = false
+                end
+              end
+            end
+          end
+          if fine and any then
+            diagnosis[id] = { kind = "demand", item = sorted(graph.machines[id].outputs)[1] }
+            changed = true
+          end
+        end
+      end
+      if not changed then
+        break
       end
     end
     return true

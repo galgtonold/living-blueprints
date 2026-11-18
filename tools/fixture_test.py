@@ -209,6 +209,18 @@ def main() -> int:
                 and not any("sulfuric" in reason for reason in wired["skipped"]), (fluids, wired["skipped"]))
         game.call("gui_click", "lb-discard")
         game.call("gui_click", "lb-do-discard")
+
+        # ---- purple science with one furnace maker for twelve science makers: the science names the furnaces, not the rails it also waits for; the
+        # rail makers, which make more than is used, are told they do as much as is used, not that their belt ends in a dead end
+        load(game, "purple_science_furnaces.txt")
+        machines = report(game).get("machines", [])
+        waiting = [m for m in machines if m["recipe"] == "production-science-pack" and m["crafts"] < m["max"] * 0.95]
+        t.check("science makers that wait name the electric furnaces", waiting and all((m.get("diagnosis") or {}).get("item") == "electric-furnace"
+                for m in waiting), waiting)
+        rails = [m for m in machines if m["recipe"] == "rail" and m["crafts"] < m["max"] * 0.95]
+        t.check("and the rail makers do as much as is used", rails and all((m.get("diagnosis") or {}).get("kind") == "demand" for m in rails), rails)
+        game.call("gui_click", "lb-discard")
+        game.call("gui_click", "lb-do-discard")
     finally:
         if snapshot:
             game.call("research_restore", snapshot)
