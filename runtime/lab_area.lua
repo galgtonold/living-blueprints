@@ -353,7 +353,7 @@ end
 
 -- Draws a child design as its plan (ghosts) in the editing area, with its own origin at the world position `anchor`
 -- and turned by `rotation` quarter turns, the way the design's own blueprint would be placed.
-function lab.draw_child_plan(player, child_id, anchor, rotation, key, overrides)
+function lab.draw_child_plan(player, child_id, anchor, rotation, key, overrides, part_overrides)
   rotation = rotation or 0
   local ok, contents = pcall(expand.local_elements, library.read_all(), child_id, overrides)
   local left, top, right, bottom = math.huge, math.huge, -math.huge, -math.huge
@@ -421,6 +421,35 @@ function lab.draw_child_plan(player, child_id, anchor, rotation, key, overrides)
         })
       end)
     end
+  end
+  -- What the design containing it changed of its parts (see expand.lua, part_overrides): turned, or made another of the same size, as it was saved.
+  if ok_built and part_overrides and next(part_overrides) then
+    local kept = {}
+    for _, entity in pairs(built or {}) do
+      local tags = entity.valid and entity.tags or nil
+      local changed = tags and tags.lb_el and part_overrides[tags.lb_el]
+      if type(changed) == "table" then
+        local name = entity.type == "entity-ghost" and entity.ghost_name or entity.name
+        local direction = type(changed.direction) == "number" and changed.direction or entity.direction
+        if type(changed.name) == "string" and changed.name ~= name and prototypes.entity[changed.name] then
+          local position, force = entity.position, entity.force
+          entity.destroy()
+          local made = lab_surface.create_entity({ name = "entity-ghost", inner_name = changed.name, position = position, direction = direction,
+            force = force, tags = tags, raise_built = false })
+          if made then
+            kept[#kept + 1] = made
+          end
+        else
+          pcall(function()
+            entity.direction = direction
+          end)
+          kept[#kept + 1] = entity
+        end
+      elseif entity.valid then
+        kept[#kept + 1] = entity
+      end
+    end
+    built = kept
   end
   storage.lb.suppress_tracking = false
   if ok_built and key then

@@ -1290,7 +1290,7 @@ function lab.refresh_children(player)
       open.child_values[fields.key] = key
       lab.remove_child_parts(open, fields.key)
       lab.draw_child_plan(player, fields.definition, { x = open.origin.x + fields.position.x, y = open.origin.y + fields.position.y },
-        fields.rotation or 0, fields.key, overrides)
+        fields.rotation or 0, fields.key, overrides, fields.data and fields.data.part_overrides)
       drawn = drawn + 1
     end
   end
@@ -1305,7 +1305,7 @@ function lab.redraw_inside(open, player, definition_id)
     if fields.position and (fields.definition == definition_id or shared.sync.depends_on(definitions, fields.definition, definition_id)) then
       lab.remove_child_parts(open, fields.key)
       lab.draw_child_plan(player, fields.definition, { x = open.origin.x + fields.position.x, y = open.origin.y + fields.position.y },
-        fields.rotation or 0, fields.key, lab.link_overrides(player, fields.data))
+        fields.rotation or 0, fields.key, lab.link_overrides(player, fields.data), fields.data and fields.data.part_overrides)
     end
   end
 end

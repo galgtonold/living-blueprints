@@ -1677,6 +1677,45 @@ def run_spike_probe(game):
     game.call("drop_instance", placed)
 
 
+def run_part_overrides(game):
+    """A part of a design inside changed in the design that contains it (a belt turned, another made faster): kept when the design is saved and
+    opened again, as a change of the link (the design inside is left as it is)."""
+    lab = "linked-blueprints-lab"
+
+    def belts():
+        return game.run(f"local s = game.surfaces['{lab}'] local out = {{}} for _, b in pairs(s.find_entities_filtered{{type={{'transport-belt'}}}}) do "
+                        "out[#out+1] = b.name .. '@' .. b.position.x .. ',' .. b.position.y .. ':' .. b.direction end table.sort(out) "
+                        "rcon.print(table.concat(out, ' '))").strip()
+    game.call("ensure_character")
+    game.call("clear_area", 1700, 0, 1760, 30)
+    for x in range(1702, 1708):
+        game.call("place", "transport-belt", x + 0.5, 5.5, 4)
+    child = game.call("create_design", "ovchild", 1700, 0, 1710, 8)["id"]
+    game.call("clear_area", 1700, 0, 1760, 30)
+    game.call("place", "wooden-chest", 1700.5, 20.5, 0)
+    parent = game.call("create_design", "ovparent", 1700, 18, 1704, 22)["id"]
+    game.call("clear_area", 1700, 0, 1760, 30)
+    game.call("link", parent, child, 0, 0, 0)
+    game.call("lab_open_player", parent)
+    game.wait_ticks(120)
+    game.run(f"local s = game.surfaces['{lab}'] local list = s.find_entities_filtered{{name='transport-belt'}} "
+             "table.sort(list, function(a, b) return a.position.x < b.position.x end) "
+             "list[1].direction = defines.direction.south "
+             "local p, d = list[2].position, list[2].direction list[2].destroy() "
+             "s.create_entity{name='fast-transport-belt', position=p, direction=d, force=game.players[1].force}")
+    changed = belts()
+    game.call("lab_commit_player")
+    game.wait_ticks(60)
+    game.call("lab_open_player", parent)
+    game.wait_ticks(120)
+    again = belts()
+    t.check("a belt of a design inside, turned and made faster in the design that contains it, stays so when it is saved and opened again",
+            again == changed and "fast-transport-belt" in again and ":8" in again, (changed, again))
+    child_belts = [e["name"] for e in game.call("definition", child)["elements"].values()] if isinstance(game.call("definition", child).get("elements"), dict) else []
+    t.check("and the design inside is left as it was", child_belts == [] or set(child_belts) == {"transport-belt"}, child_belts)
+    game.call("lab_commit_player")
+
+
 def run_variant_large(game):
     """The figures of a placement's own values of a large design (about 1,400 parts): no tick of the work takes long."""
     import re
@@ -2572,7 +2611,7 @@ def main() -> int:
         # (`LB_ONLY=run_snap,run_rules` runs only those parts: each makes its own designs, so what was just changed is tested alone and not the rest)
         only = [name for name in os.environ.get("LB_ONLY", "").split(",") if name]
         for part in (run, run_editor, run_links, run_mismatch, run_cut_paste, run_repeat_features, run_rules, run_switch, run_restructure, run_snap,
-                     run_snap_layout, run_snap_more, run_emptied, run_emptied_ghosts, run_snap_grid0, run_belt_family, run_param_markers, run_give_temporary, run_supply_steady, run_wire_boiler, run_wire_drains, run_power_no_room, run_flipped, run_child_over_tests, run_interface_unchanged, run_map_zoom, run_rich_names, run_name_tip, run_design_summary, run_variant_figures, run_spike_probe, run_variant_large, run_science_wiring, run_steel_guess, run_build_stutter, run_science_inserters, run_green_inserter, run_too_few_makers, run_blue_engines, run_slow_design, run_output_inserter, run_research_follows_game, run_furnace_guess, run_snap_oracle, run_relayout, run_wire_between, run_child_poles, run_stale_blueprint, run_power, run_design_panel, run_types):
+                     run_snap_layout, run_snap_more, run_emptied, run_emptied_ghosts, run_snap_grid0, run_belt_family, run_param_markers, run_give_temporary, run_supply_steady, run_wire_boiler, run_wire_drains, run_power_no_room, run_flipped, run_child_over_tests, run_interface_unchanged, run_map_zoom, run_rich_names, run_name_tip, run_design_summary, run_variant_figures, run_spike_probe, run_variant_large, run_science_wiring, run_steel_guess, run_build_stutter, run_science_inserters, run_green_inserter, run_too_few_makers, run_blue_engines, run_slow_design, run_output_inserter, run_research_follows_game, run_furnace_guess, run_part_overrides, run_snap_oracle, run_relayout, run_wire_between, run_child_poles, run_stale_blueprint, run_power, run_design_panel, run_types):
             if not only or part.__name__ in only:
                 part(game)
     finally:

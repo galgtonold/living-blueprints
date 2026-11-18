@@ -290,7 +290,7 @@ function lab.restore_links(player, keys)
       remove_child_parts(open, key)
       local overrides = lab.link_overrides(player, fields.data)
       lab.draw_child_plan(player, fields.definition, { x = open.origin.x + fields.position.x, y = open.origin.y + fields.position.y },
-        fields.rotation or 0, key, overrides)
+        fields.rotation or 0, key, overrides, fields.data and fields.data.part_overrides)
       open.child_values = open.child_values or {}
       open.child_values[key] = lab.child_values_key(overrides)
       open.seen_links = open.seen_links or {}

@@ -107,19 +107,23 @@ local function stage_prepare(player, ctx)
   local candidate_definitions = looked_at()
   candidate_definitions[definition.id] = definition
   local child_states = {}
-  local expanded_ok, expanded = pcall(expand.local_elements, candidate_definitions, definition.id, nil, true)
+  -- (as the designs inside say by themselves, without what this design changed of their parts: what differs from that now is what it changes)
+  local expanded_ok, expanded = pcall(expand.local_elements, candidate_definitions, definition.id, nil, "base")
   if not expanded_ok then
     return finish(ctx, { problems = { tostring(expanded) } })
   end
   -- (and where each part of a child design stands, by the id it has in this design: "link/part", for the wires that join it to others)
-  local child_ids = {}
+  local child_ids, child_at = {}, {}
   for element_id, element_state in pairs(expanded) do
     if string.find(element_id, "/", 1, true) then
       child_states[#child_states + 1] = element_state
-      child_ids[element_state.name .. "@" .. math.floor(element_state.position.x * 100 + 0.5) .. "," .. math.floor(element_state.position.y * 100 + 0.5)] = element_id
+      local spot = math.floor(element_state.position.x * 100 + 0.5) .. "," .. math.floor(element_state.position.y * 100 + 0.5)
+      child_ids[element_state.name .. "@" .. spot] = element_id
+      -- (and by its spot alone, with what it is: a part made into another, a belt into a faster one, is found there)
+      child_at[spot] = { id = element_id, state = element_state }
     end
   end
-  ctx.child_ids = child_ids
+  ctx.child_ids, ctx.child_at = child_ids, child_at
   ctx.definition, ctx.child_states = definition, child_states
   return true
 end
@@ -138,6 +142,8 @@ local function stage_match(player, ctx)
   local kept_ids = {}
   local child_part_ids = {}
   local reuse_id = reuse_finder(definition.elements)
+  -- (the changes of parts of the designs inside, by link and the part's id there: see below)
+  local part_changes = {}
   for _, entry in ipairs(parts) do
     local local_state = entry.state
     local_state.position = { x = local_state.position.x - open.origin.x, y = local_state.position.y - open.origin.y }
@@ -151,19 +157,33 @@ local function stage_match(player, ctx)
       or (tag_definition ~= nil and tag_definition ~= definition.id)
       or lab.is_child_part(open, entry.world)
     if not from_child and tag_definition == nil then
-      for _, child_state in ipairs(child_states) do
-        if child_state.name == local_state.name and math.abs(child_state.position.x - local_state.position.x) < 0.01
-          and math.abs(child_state.position.y - local_state.position.y) < 0.01 then
-          from_child = true
-          break
-        end
-      end
+      -- (on the spot of a part of a design inside, whatever it is now: a belt made faster there is that part, changed)
+      local spot = math.floor(local_state.position.x * 100 + 0.5) .. "," .. math.floor(local_state.position.y * 100 + 0.5)
+      from_child = ctx.child_at ~= nil and ctx.child_at[spot] ~= nil
     end
     if not inside_outline(local_state.position, size_at(open.origin), shared.lead_at(open.origin)) then
       -- Captured because it overlaps the area, but outside the outline: not part of the design,
       -- and not saved. The warning above already says so.
     elseif from_child then
       ignored_child_entities = ignored_child_entities + 1
+      -- What this design changed of the part (turned it, made it another of the same size): kept as a change of the link to the design inside, and
+      -- applied when the design is built (see expand.lua). Saved, then opened again, the part was as the design inside has it.
+      local spot = math.floor(local_state.position.x * 100 + 0.5) .. "," .. math.floor(local_state.position.y * 100 + 0.5)
+      local base = ctx.child_at and ctx.child_at[spot]
+      if base then
+        local link_id, rest = base.id:match("^([^/]+)/(.+)$")
+        local changed = {}
+        if local_state.name ~= base.state.name then
+          changed.name = local_state.name
+        end
+        if (local_state.direction or 0) ~= (base.state.direction or 0) then
+          changed.direction = local_state.direction or 0
+        end
+        if link_id and next(changed) then
+          part_changes[link_id] = part_changes[link_id] or {}
+          part_changes[link_id][rest] = changed
+        end
+      end
       -- (a wire from a part of a design inside to another part is kept, under that part's id in this design)
       local key = local_state.name .. "@" .. math.floor(local_state.position.x * 100 + 0.5) .. "," .. math.floor(local_state.position.y * 100 + 0.5)
       child_part_ids[entry] = ctx.child_ids and ctx.child_ids[key] or nil
@@ -192,6 +212,10 @@ local function stage_match(player, ctx)
     end
   end
   definition.elements = elements
+  -- The parts of designs inside as this design has them now: what differs from the design inside is kept with its link, what is back as it was goes.
+  for link_id, link in pairs(definition.children or {}) do
+    link.part_overrides = part_changes[link_id]
+  end
   -- The parameters, which parts use them, and what the child designs get from them.
   lab.apply_renames_to(open)
   local edited_params = open.meta and open.meta.params or definition.params or {}
@@ -213,7 +237,7 @@ local function stage_match(player, ctx)
     definition.snap = open.meta.snap
   end
   ctx.ignored_child_entities, ctx.released = ignored_child_entities, released
-  ctx.parts, ctx.child_states, ctx.child_ids = nil, nil, nil
+  ctx.parts, ctx.child_states, ctx.child_ids, ctx.child_at = nil, nil, nil, nil
   return true
 end
 

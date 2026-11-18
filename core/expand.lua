@@ -339,11 +339,19 @@ local function expand_into(definitions, definition_id, active, result, prefix, o
     local link = entry.link
     local child_result = {}
     expand_into(definitions, entry.child_id, active, child_result, "", entry.overrides, edit)
+    -- (what the design containing it changed of a part of the design inside, a belt turned or made faster there: `part_overrides`, by the part's
+    -- id in the design inside, its direction and name as in this design. Left out with `edit` "base": what the design inside says by itself)
+    local part_overrides = edit ~= "base" and link.part_overrides or nil
     for child_element_id, child_state in pairs(child_result) do
       local transformed = transform_state(child_state, {
         position = link.position,
         rotation = link.rotation or 0,
       })
+      local changed = part_overrides and part_overrides[child_element_id]
+      if type(changed) == "table" then
+        transformed.name = type(changed.name) == "string" and changed.name or transformed.name
+        transformed.direction = type(changed.direction) == "number" and changed.direction or transformed.direction
+      end
       result[prefix .. entry.id .. "/" .. child_element_id] = transformed
     end
   end

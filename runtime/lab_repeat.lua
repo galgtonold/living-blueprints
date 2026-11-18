@@ -132,6 +132,8 @@ function lab.set_loop(player, ref, direction, count, gap, rows, row_gap, row_dir
   local carried = lab.link_fields(player, old_members and old_members[1].ref or ref)
   if carried then
     carry = { params = deep(carried.data.params), when = deep(carried.data.when), design_param = carried.data.design_param,
+      -- (and what the design containing it changed of its parts, the same in every copy)
+      part_overrides = deep(carried.data.part_overrides),
       count_param = carried.ref.pending and carried.loop and carried.loop.count_param or carried.data.count_param }
   end
   local loop_count_param = carry and carry.count_param
@@ -220,6 +222,7 @@ function lab.set_loop(player, ref, direction, count, gap, rows, row_gap, row_dir
         local link = open.links[#open.links]
         if carry then
           link.params, link.when, link.design_param = deep(carry.params), deep(carry.when), carry.design_param
+          link.part_overrides = deep(carry.part_overrides)
         end
         link.loop = { id = this_loop, index = copy, count = count, direction = direction, gap = gap or 0,
           step = { x = step_direction.x * pitch, y = step_direction.y * pitch }, count_param = loop_count_param }
@@ -228,7 +231,7 @@ function lab.set_loop(player, ref, direction, count, gap, rows, row_gap, row_dir
             step = { x = row_vector.x * row_pitch, y = row_vector.y * row_pitch }, rows_param = rows_param or nil }
         end
         lab.draw_child_plan(player, child_id, { x = open.origin.x + position.x, y = open.origin.y + position.y }, rotation,
-          "p:" .. link.id)
+          "p:" .. link.id, nil, link.part_overrides)
         added = added + 1
         added_in_row[row] = added_in_row[row] + 1
       end

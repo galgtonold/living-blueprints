@@ -108,7 +108,7 @@ local function meta_of(id, entities)
   for link_id, link in pairs(definition.children or {}) do
     meta.links[#meta.links + 1] = { id = link_id, child = exchange.uuid_of(link.definition),
       x = link.position.x - left, y = link.position.y - top, rotation = link.rotation or 0, loop = link.loop,
-      params = link.params, when = link.when, design_param = link.design_param }
+      params = link.params, when = link.when, design_param = link.design_param, part_overrides = link.part_overrides }
   end
   table.sort(meta.links, function(a, b)
     return a.id < b.id
@@ -553,9 +553,20 @@ local function sanitize_meta(meta)
         end
       end
     end
+    -- (what the design changes of the parts of this one: a direction and a name each, nothing else)
+    local part_overrides
+    if type(link.part_overrides) == "table" then
+      part_overrides = {}
+      for part_id, changed in pairs(link.part_overrides) do
+        if type(part_id) == "string" and type(changed) == "table" then
+          part_overrides[part_id] = { name = type(changed.name) == "string" and changed.name or nil,
+            direction = type(changed.direction) == "number" and changed.direction or nil }
+        end
+      end
+    end
     clean.links[#clean.links + 1] = { id = link.id, child = link.child, x = link.x, y = link.y,
       rotation = type(link.rotation) == "number" and link.rotation or 0, loop = clean_loop(link.loop), params = values,
-      when = when or nil, design_param = type(link.design_param) == "string" and link.design_param or nil }
+      when = when or nil, design_param = type(link.design_param) == "string" and link.design_param or nil, part_overrides = part_overrides }
   end
   for _, part in ipairs(plain_table(meta.tests) or {}) do
     if type(part) ~= "table" or type(part.x) ~= "number" or type(part.y) ~= "number" then
@@ -801,7 +812,7 @@ local function attach(definition, item, resolve)
     if child and child ~= definition.id then
       definition.children[link.id] = { definition = child, rotation = link.rotation,
         position = { x = link.x + item.left, y = link.y + item.top }, loop = link.loop,
-        params = link.params, when = link.when, design_param = link.design_param }
+        params = link.params, when = link.when, design_param = link.design_param, part_overrides = link.part_overrides }
     end
   end
   if item.meta.params then
