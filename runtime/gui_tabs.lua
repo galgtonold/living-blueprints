@@ -20,8 +20,8 @@ end
 
 -- A list inside a shallow frame under a toolbar strip, as the native lists of a window are built.
 local function list_frame(content, toolbar_builder)
-  -- The list sits in a frame of the lighter shade the game's own lists have, not the near black of a deep frame.
-  local shallow = content.add({ type = "frame", style = "inside_shallow_frame", direction = "vertical" })
+  -- The list sits in a dark frame inside the tab's padding, as in the game's production statistics; its rows are lighter panels (see list_row).
+  local shallow = content.add({ type = "frame", style = "deep_frame_in_shallow_frame", direction = "vertical" })
   shallow.style.horizontally_stretchable = true
   shallow.style.padding = 0
   if toolbar_builder then
@@ -46,8 +46,9 @@ end
 
 -- One row of a list: a bordered frame holding what the item is and what can be done with it.
 local function list_row(scroll)
-  local card = scroll.add({ type = "frame", style = "bordered_frame", direction = "vertical" })
+  local card = scroll.add({ type = "frame", style = "inside_shallow_frame", direction = "vertical" })
   card.style.horizontally_stretchable = true
+  card.style.padding = 8
   return card
 end
 
@@ -799,44 +800,12 @@ local function item_name(type_name, name)
   return prototype and prototype.localised_name or name
 end
 
--- Who makes and who uses an item, design by design, as the tooltip of its row: "Made by" and "Used by", each design with what all its
--- placements together make or use.
-local function item_tooltip(row, designs, factor, suffix)
-  local lines = { "[font=default-bold]" .. item_text(row.type, row.name) .. "[/font] ", item_name(row.type, row.name) }
-  for _, side in ipairs({ { "produced", "lb.production-made-by" }, { "consumed", "lb.production-used-by" } }) do
-    local entries = {}
-    for _, entry in ipairs(designs) do
-      local rate = (entry.flows[side[1]][row.key] or 0) * entry.count
-      if rate > EPSILON then
-        entries[#entries + 1] = { name = entry.name, count = entry.count, rate = rate }
-      end
-    end
-    table.sort(entries, function(x, y)
-      return x.rate > y.rate
-    end)
-    if #entries > 0 then
-      lines[#lines + 1] = { "", "\n[font=default-semibold][color=255,230,192]", { side[2] }, "[/color][/font]" }
-      for index, entry in ipairs(entries) do
-        if index > 8 then
-          lines[#lines + 1] = "\n  …"
-          break
-        end
-        lines[#lines + 1] = "\n  " .. entry.name .. (entry.count > 1 and (" ×" .. entry.count) or "") .. "   [font=default-semibold]"
-          .. production_number(entry.rate * factor) .. suffix .. "[/font]"
-      end
-    end
+-- What a placed design makes ("produced") or uses ("consumed") of an item, or of electric power (key "power"), all its placements together, a second.
+local function design_rate(entry, key, side)
+  if key == "power" then
+    return ((side == "produced" and entry.power_made or entry.power_used) or 0) * entry.count
   end
-  -- (a localised string takes at most twenty parts: the lines are nested in groups)
-  local result, group = { "" }, { "" }
-  for _, line in ipairs(lines) do
-    if #group >= 18 then
-      result[#result + 1] = group
-      group = { "" }
-    end
-    group[#group + 1] = line
-  end
-  result[#result + 1] = group
-  return result
+  return (entry.flows[side][key] or 0) * entry.count
 end
 
 -- The fastest belt the force can make, and how many items a second it carries on both lanes (for "how many belts of it").
@@ -855,30 +824,36 @@ local function best_belt(force)
   return best, speed * 60 * 8
 end
 
--- A bar for how much of what is used is made by the placements themselves.
-local function cover_bar(parent, made, used)
-  local fraction = used > EPSILON and math.min(1, made / used) or 1
-  local bar = parent.add({ type = "progressbar", value = fraction,
-    tooltip = { "lb.production-cover", tostring(math.floor(fraction * 100 + 0.5)) } })
-  bar.style.width = 80
-  bar.style.height = 10
-  bar.style.bar_width = 10
-  bar.style.color = fraction >= 0.999 and { r = 0.36, g = 0.75, b = 0.36 } or fraction >= 0.5 and { r = 0.93, g = 0.74, b = 0.26 }
-    or { r = 0.89, g = 0.37, b = 0.31 }
-  return bar
+-- A rate as the tab shows it: in the chosen unit (a second, a minute, an hour), or as full belts of the best belt for an item when belts are
+-- chosen (a fluid stays a second then); electric power always in watts.
+local function amount_text(view, row, rate)
+  if row.type == "power" then
+    return power_text(rate)
+  elseif view.belts and row.type == "item" then
+    local count = rate / view.belt.rate
+    return string.format(count >= 10 and "%.0f" or (count >= 1 and "%.1f" or "%.2f"), count)
+  elseif view.belts then
+    return production_number(rate) .. "/s"
+  end
+  return production_number(rate * view.factor)
 end
 
--- One group of items (what is brought in, what is delivered, what is made and used inside), as a table with a line between the rows.
-local function item_group(parent, title, hint, rows, designs, factor, suffix, net_key, with_cover, belt)
+local function row_name(row)
+  if row.type == "power" then
+    return { "lb.production-power" }
+  end
+  return item_name(row.type, row.name)
+end
+
+local function row_sprite(row)
+  return row.type == "power" and "tooltip-category-electricity" or (row.type .. "/" .. row.name)
+end
+
+-- One group of items (what has to be brought in, what is left over, what is made and used inside): the same columns in each, a click on an item
+-- shows where it is made and used.
+local function item_group(parent, title, hint, rows, view, selected, number)
   if #rows == 0 then
     return
-  end
-  -- (the share made here only when something of it is: a column of "nothing" says nothing)
-  if with_cover then
-    with_cover = false
-    for _, row in ipairs(rows) do
-      with_cover = with_cover or row.produced > EPSILON
-    end
   end
   local head = parent.add({ type = "flow", direction = "horizontal" })
   head.style.vertical_align = "center"
@@ -887,61 +862,56 @@ local function item_group(parent, title, hint, rows, designs, factor, suffix, ne
   muted(head.add({ type = "label", caption = "(" .. #rows .. ")" }))
   shared.filler(head)
   muted(head.add({ type = "label", caption = { hint } }))
-  local list = parent.add({ type = "table", column_count = with_cover and 7 or 6, draw_horizontal_lines = true })
+  local card = parent.add({ type = "frame", style = "inside_shallow_frame", direction = "vertical" })
+  card.style.horizontally_stretchable = true
+  card.style.padding = 6
+  card.style.bottom_margin = 8
+  local list = card.add({ type = "table", column_count = 5, draw_horizontal_lines = true })
   list.style.horizontally_stretchable = true
   list.style.horizontal_spacing = 8
   list.style.vertical_spacing = 2
-  list.style.column_alignments[3] = "right"
-  list.style.column_alignments[4] = "right"
-  list.style.column_alignments[5] = "right"
-  list.style.column_alignments[6] = "right"
-  list.style.column_alignments[7] = "center"
-  list.style.bottom_margin = 8
-  for index, heading in ipairs({ "", "lb.col-item", "lb.col-made", "lb.col-used", net_key, "lb.col-belts", with_cover and "lb.col-cover" or nil }) do
-    local label = muted(list.add({ type = "label", caption = heading ~= "" and { heading } or "",
-      tooltip = heading == "lb.col-belts" and { "lb.col-belts-tooltip", "[entity=" .. belt.name .. "]", { "entity-name." .. belt.name } } or nil }))
+  for column = 3, 5 do
+    list.style.column_alignments[column] = "right"
+  end
+  for index, heading in ipairs({ "", "lb.col-item", "lb.col-made", "lb.col-used", "lb.col-balance" }) do
+    local label = muted(list.add({ type = "label", caption = heading ~= "" and { heading } or "" }))
     label.style.font = "default-small-semibold"
-    if index >= 3 and index <= 6 then
+    if index >= 3 then
       label.style.horizontal_align = "right"
-      label.style.minimal_width = 60
+      label.style.minimal_width = 72
     end
   end
-  for _, row in ipairs(rows) do
-    local icon = list.add({ type = "sprite-button", sprite = row.type .. "/" .. row.name, style = "transparent_slot",
-      elem_tooltip = { type = row.type, name = row.name } })
+  for position, row in ipairs(rows) do
+    local is_selected = selected == row.key
+    local tags = { key = row.key }
+    local tooltip = { "lb.production-item-click" }
+    local icon = list.add({ type = "sprite-button", name = "lb-prod-item-" .. number .. "-" .. position, sprite = row_sprite(row),
+      style = is_selected and "slot_button" or "transparent_slot", tags = tags, tooltip = tooltip, toggled = is_selected })
     icon.style.size = 28
-    local name = list.add({ type = "label", caption = item_name(row.type, row.name), tooltip = item_tooltip(row, designs, factor, suffix) })
+    local name = list.add({ type = "label", name = "lb-prod-itemname-" .. number .. "-" .. position, caption = row_name(row), tags = tags,
+      tooltip = tooltip })
     name.style.horizontally_stretchable = true
     name.style.minimal_width = 140
-    local made = list.add({ type = "label", caption = row.produced > EPSILON and production_number(row.produced * factor) or "–" })
+    if is_selected then
+      name.style.font = "default-bold"
+      name.style.font_color = { r = 1, g = 0.9, b = 0.75 }
+    end
+    local made = list.add({ type = "label", caption = row.produced > EPSILON and amount_text(view, row, row.produced) or "–" })
     local used = list.add({ type = "label", caption = row.unknown and row.consumed <= EPSILON and "?"
-      or (row.consumed > EPSILON and production_number(row.consumed * factor) or "–") })
+      or (row.consumed > EPSILON and amount_text(view, row, row.consumed) or "–") })
     local sign = row.balance > EPSILON and "+" or (row.balance < -EPSILON and "−" or "")
     local net = list.add({ type = "label", caption = row.unknown and math.abs(row.balance) <= EPSILON and "?"
-      or (sign .. production_number(math.abs(row.balance) * factor)), style = "caption_label" })
-    -- How many of the best belt the difference fills (none for a fluid).
-    local amount = math.abs(row.balance)
-    local count = amount / belt.rate
-    local belts = muted(list.add({ type = "label", caption = row.type == "item" and count >= 0.05
-      and string.format(count >= 10 and "%.0f" or "%.1f", count) or "" }))
-    for _, cell in ipairs({ made, used, net, belts }) do
-      cell.style.minimal_width = 60
+      or (sign .. amount_text(view, row, math.abs(row.balance))), style = "caption_label" })
+    for _, cell in ipairs({ made, used, net }) do
+      cell.style.minimal_width = 72
       cell.style.horizontal_align = "right"
     end
-    belts.style.minimal_width = 44
     if row.balance < -EPSILON then
       net.style.font_color = shared.TONE.error
     elseif row.balance > EPSILON then
       net.style.font_color = { r = 0.55, g = 0.9, b = 0.45 }
     else
       net.style.font_color = shared.TONE.muted
-    end
-    if with_cover then
-      if row.produced > EPSILON then
-        cover_bar(list, row.produced, row.consumed)
-      else
-        list.add({ type = "empty-widget" })
-      end
     end
   end
 end
@@ -963,8 +933,8 @@ end
 
 -- One placed design on the right: its picture (a click shows only what it makes and uses), its name and how often it is placed, its machines
 -- and power, and what it gives out.
-local function design_card(parent, entry, chosen, factor, suffix)
-  local card = parent.add({ type = "frame", style = chosen and "deep_frame_in_shallow_frame" or "bordered_frame", direction = "horizontal" })
+local function design_card(parent, entry, chosen, view)
+  local card = parent.add({ type = "frame", style = chosen and "deep_frame_in_shallow_frame" or "inside_shallow_frame", direction = "horizontal" })
   card.style.horizontally_stretchable = true
   card.style.padding = 6
   card.style.vertical_align = "center"
@@ -982,7 +952,7 @@ local function design_card(parent, entry, chosen, factor, suffix)
     top.add({ type = "label", caption = { "lb.production-on", entry.label }, tooltip = { "lb.production-on-tooltip" } }).style.left_margin = 4
   end
   muted(text.add({ type = "label", caption = { "lb.production-design-line", tostring(entry.figures.machines * entry.count),
-    power_text(entry.figures.power * entry.count) } }))
+    power_text((entry.power_used or entry.figures.power) * entry.count) } }))
   if entry.source == "full" then
     -- (no figures of the editor yet: its machines at full speed, which says nothing of furnaces, whose recipe comes from what they are given)
     local note = text.add({ type = "label", caption = { "lb.production-full-speed" }, tooltip = { "lb.production-full-speed-tooltip" } })
@@ -991,31 +961,94 @@ local function design_card(parent, entry, chosen, factor, suffix)
     note.style.font_color = shared.TONE.warn
   end
   local outputs = outputs_of(entry.flows)
-  if #outputs > 0 then
+  if #outputs > 0 or (entry.power_made or 0) > 0 then
     local icons = text.add({ type = "flow", direction = "horizontal" })
     icons.style.horizontal_spacing = 2
     icons.style.top_margin = 2
+    if (entry.power_made or 0) > 0 then
+      local sprite = icons.add({ type = "sprite", sprite = "tooltip-category-electricity",
+        tooltip = { "", { "lb.production-power" }, "  ", power_text(entry.power_made * entry.count) } })
+      sprite.style.size = 20
+      sprite.style.stretch_image_to_widget_size = true
+    end
     for index, output in ipairs(outputs) do
       if index > 7 then
         muted(icons.add({ type = "label", caption = "+" .. (#outputs - 7) }))
         break
       end
+      local row = { type = output.type, name = output.name }
       local sprite = icons.add({ type = "sprite", sprite = output.type .. "/" .. output.name,
-        tooltip = { "", item_name(output.type, output.name), "  ", production_number(output.rate * entry.count * factor), suffix } })
+        tooltip = { "", item_name(output.type, output.name), "  ", amount_text(view, row, output.rate * entry.count), view.belts and "" or view.suffix } })
       sprite.style.size = 20
       sprite.style.stretch_image_to_widget_size = true
     end
   end
 end
 
+-- The right side when an item is chosen: where it is made and where it is used, design by design, with each one's share.
+local function item_detail(parent, row, designs, view)
+  local head = parent.add({ type = "flow", direction = "horizontal" })
+  head.style.vertical_align = "center"
+  head.style.top_margin = 4
+  local icon = head.add({ type = "sprite", sprite = row_sprite(row) })
+  icon.style.size = 24
+  icon.style.stretch_image_to_widget_size = true
+  head.add({ type = "label", caption = row_name(row), style = "caption_label" })
+  shared.filler(head)
+  head.add({ type = "sprite-button", name = "lb-prod-item-close", sprite = "utility/close", style = "mini_button_aligned_to_text_vertically_when_centered",
+    tooltip = { "lb.production-item-close" } })
+  for _, side in ipairs({ { "produced", "lb.production-made-by", row.produced }, { "consumed", "lb.production-used-by", row.consumed } }) do
+    local entries = {}
+    for _, entry in ipairs(designs) do
+      local rate = design_rate(entry, row.key, side[1])
+      local unknown = side[1] == "consumed" and entry.flows.unknown and entry.flows.unknown[row.key]
+      if rate > EPSILON or unknown then
+        entries[#entries + 1] = { entry = entry, rate = rate, unknown = unknown }
+      end
+    end
+    table.sort(entries, function(x, y)
+      return x.rate > y.rate
+    end)
+    local title = parent.add({ type = "flow", direction = "horizontal" })
+    title.style.top_margin = 6
+    title.add({ type = "label", caption = { side[2] }, style = "caption_label" })
+    shared.filler(title)
+    muted(title.add({ type = "label", caption = side[3] > EPSILON and amount_text(view, row, side[3]) or "–" }))
+    local card = parent.add({ type = "frame", style = "inside_shallow_frame", direction = "vertical" })
+    card.style.horizontally_stretchable = true
+    card.style.padding = 6
+    if #entries == 0 then
+      muted(card.add({ type = "label", caption = { "lb.production-item-none" } }))
+    end
+    for _, item in ipairs(entries) do
+      local line = card.add({ type = "flow", direction = "horizontal" })
+      line.style.vertical_align = "center"
+      local button = line.add({ type = "sprite-button", name = "lb-prod-design-" .. item.entry.key, sprite = design_sprite(library.peek(item.entry.id)),
+        style = "slot_button", tags = { key = item.entry.key }, tooltip = { "lb.production-show-one" } })
+      button.style.size = 28
+      local text = line.add({ type = "flow", direction = "vertical" })
+      text.style.vertical_spacing = 0
+      local top = text.add({ type = "flow", direction = "horizontal" })
+      top.add({ type = "label", caption = short(item.entry.name, 18), tooltip = item.entry.name })
+      muted(top.add({ type = "label", caption = "×" .. item.entry.count }))
+      local share = side[3] > EPSILON and item.rate / side[3] or 0
+      local bar = text.add({ type = "progressbar", value = math.min(1, share) })
+      bar.style.width = 150
+      bar.style.height = 6
+      bar.style.bar_width = 6
+      bar.style.color = side[1] == "produced" and { r = 0.45, g = 0.8, b = 0.4 } or { r = 0.93, g = 0.6, b = 0.3 }
+      shared.filler(line)
+      line.add({ type = "label", caption = item.unknown and item.rate <= EPSILON and "?" or amount_text(view, row, item.rate), style = "caption_label" })
+    end
+  end
+end
+
 local function production_tab(content, player)
   local totals = production.totals()
-  local unit = storage.lb.rate_unit and storage.lb.rate_unit[player.index] or "minute"
-  local factor = RATE_UNITS[unit]
-  local suffix = UNIT_SUFFIX[unit]
+  -- (the tab's own unit: a second, a minute, an hour, or full belts)
+  local unit = (storage.lb.prod_unit and storage.lb.prod_unit[player.index]) or (storage.lb.rate_unit and storage.lb.rate_unit[player.index]) or "minute"
   local belt_name, belt_rate = best_belt(player.force)
-  -- (the rows are per second, as the belt)
-  local belt = { name = belt_name, rate = belt_rate }
+  local view = { belts = unit == "belts", factor = RATE_UNITS[unit] or 1, suffix = UNIT_SUFFIX[unit] or "/s", belt = { name = belt_name, rate = belt_rate } }
 
   if totals.placements == 0 then
     -- (in the same frame as the lists of the other tabs, so the window keeps its size)
@@ -1035,6 +1068,7 @@ local function production_tab(content, player)
     end
   end
   local rows
+  local power_used, power_made = totals.power, totals.power_made
   if chosen then
     local scaled = { produced = {}, consumed = {} }
     for side, list in pairs({ produced = chosen.flows.produced, consumed = chosen.flows.consumed }) do
@@ -1044,13 +1078,25 @@ local function production_tab(content, player)
     end
     scaled.unknown = chosen.flows.unknown
     rows = production.rows(scaled)
+    power_used = (chosen.power_used or chosen.figures.power) * chosen.count
+    power_made = (chosen.power_made or 0) * chosen.count
   else
     rows = production.rows(totals)
   end
+  -- Electric power is one of the rows: made by the placements that have generators, used by all.
+  if power_used > EPSILON or power_made > EPSILON then
+    rows[#rows + 1] = { key = "power", type = "power", name = "electricity", produced = power_made, consumed = power_used, balance = power_made - power_used }
+  end
   local brought, delivered, inside = {}, {}, {}
   local search = search_of(player)
+  local selected = storage.lb.prod_item and storage.lb.prod_item[player.index]
+  local selected_row
   for _, row in ipairs(rows) do
-    if not answers(search, row.name) then
+    if row.key == selected then
+      selected_row = row
+    end
+    local searched = row.type == "power" and (answers(search, "power") or answers(search, "electricity")) or answers(search, row.name)
+    if not searched then
       -- (left out by the search)
     elseif row.balance < -EPSILON or row.unknown then
       brought[#brought + 1] = row
@@ -1060,7 +1106,10 @@ local function production_tab(content, player)
       inside[#inside + 1] = row
     end
   end
-  -- (delivered: the most first)
+  table.sort(brought, function(x, y)
+    return x.balance < y.balance
+  end)
+  -- (left over: the most first)
   table.sort(delivered, function(x, y)
     return x.balance > y.balance
   end)
@@ -1070,6 +1119,8 @@ local function production_tab(content, player)
     local summary = bar.add({ type = "label", style = "subheader_caption_label", caption = { "lb.production-summary", tostring(totals.placements),
       tostring(#totals.designs), tostring(totals.machines), power_text(totals.power) } })
     summary.style.left_margin = 4
+    -- (it gives way to the buttons when the window is narrow: they were pushed out of it)
+    summary.style.horizontally_squashable = true
     if totals.conflicts > 0 then
       local warn = bar.add({ type = "label", caption = { "lb.production-conflicts", tostring(totals.conflicts) } })
       warn.style.font_color = shared.TONE.warn
@@ -1078,10 +1129,11 @@ local function production_tab(content, player)
     shared.filler(bar)
     local info = bar.add({ type = "label", caption = "[img=info]", tooltip = { "lb.production-source-tooltip" } })
     info.style.right_margin = 6
-    for _, choice in ipairs({ { "second", "lb.unit-second" }, { "minute", "lb.unit-minute" }, { "hour", "lb.unit-hour" } }) do
-      local button = bar.add({ type = "button", name = "lb-prod-unit-" .. choice[1], caption = { choice[2] },
+    for _, choice in ipairs({ { "second", { "lb.unit-second" } }, { "minute", { "lb.unit-minute" } }, { "hour", { "lb.unit-hour" } },
+        { "belts", "[entity=" .. belt_name .. "]", { "lb.unit-belts-tooltip", "[entity=" .. belt_name .. "]", { "entity-name." .. belt_name } } } }) do
+      local button = bar.add({ type = "button", name = "lb-prod-unit-" .. choice[1], caption = choice[2], tooltip = choice[3],
         style = "tool_button", tags = { unit = choice[1] }, toggled = unit == choice[1] })
-      button.style.minimal_width = 40
+      button.style.minimal_width = 36
       button.style.horizontal_align = "center"
     end
   end)
@@ -1100,13 +1152,17 @@ local function production_tab(content, player)
       style = "mini_button_aligned_to_text_vertically_when_centered" })
     clear.style.left_margin = 6
   end
-  item_group(left, "lb.production-brought-in", "lb.production-brought-in-hint", brought, totals.designs, factor, suffix, "lb.col-short", true, belt)
-  item_group(left, "lb.production-delivered", "lb.production-delivered-hint", delivered, totals.designs, factor, suffix, "lb.col-surplus", false, belt)
-  item_group(left, "lb.production-inside", "lb.production-inside-hint", inside, totals.designs, factor, suffix, "lb.col-balance", false, belt)
+  item_group(left, "lb.production-brought-in", "lb.production-brought-in-hint", brought, view, selected, 1)
+  item_group(left, "lb.production-delivered", "lb.production-delivered-hint", delivered, view, selected, 2)
+  item_group(left, "lb.production-inside", "lb.production-inside-hint", inside, view, selected, 3)
 
   local right = columns.add({ type = "flow", direction = "vertical" })
   right.style.width = 300
   right.style.vertical_spacing = 4
+  if selected_row then
+    item_detail(right, selected_row, totals.designs, view)
+    return
+  end
   local head = right.add({ type = "label", caption = { "lb.production-designs" }, style = "caption_label" })
   head.style.top_margin = 4
   local designs = {}
@@ -1121,7 +1177,7 @@ local function production_tab(content, player)
   end)
   for _, entry in ipairs(designs) do
     if answers(search, entry.name) or chosen == entry then
-      design_card(right, entry, chosen == entry, factor, suffix)
+      design_card(right, entry, chosen == entry, view)
     end
   end
 end

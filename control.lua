@@ -701,7 +701,7 @@ local CLOSABLE = { ["lb-frame"] = true, ["lb-capture"] = true, ["lb-panel"] = tr
   ["lb-folder-edit"] = true, ["lb-params"] = true, ["lb-pp"] = true, ["lb-research"] = true, ["lb-dashboard"] = true }
 -- Which game control was pressed this tick. Opening the blueprint library (B) or the inventory (E) closes
 -- the editing panel as far as the game is concerned, exactly as Escape does; the key tells them apart.
-local function key_pressed(key, event)
+local function key_pressed(key, event, at_once)
   do
     if key == "escape" then
       storage.lb.escape_key = storage.lb.escape_key or {}
@@ -731,11 +731,19 @@ local function key_pressed(key, event)
       -- (no window at all is gui_type none, not nil)
       local free = (opened == nil and (window_type == nil or window_type == defines.gui_type.none or window_type == defines.gui_type.custom))
         or (opened ~= nil and opened.object_name == "LuaGuiElement" and (opened.name == "lb-banner" or opened.name == "lb-picker"))
-      if player and free and lab.player_in_area(player) then
+      local picker = player and player.gui.screen["lb-picker"]
+      if player and free and lab.player_in_area(player) and at_once then
+        -- (the picker's own key: the game does nothing with it here, so the picker opens, or closes, in this very tick)
+        if picker and picker.valid and picker.visible and opened == picker then
+          player.opened = player.gui.screen["lb-banner"]
+          picker.visible = false
+        else
+          gui.open_picker(player)
+        end
+      elseif player and free and lab.player_in_area(player) then
         storage.lb.pick_request = storage.lb.pick_request or {}
         storage.lb.pick_request[event.player_index] = event.tick
         -- (the picker was up: the key is to close it, whether or not the game closes it itself)
-        local picker = player.gui.screen["lb-picker"]
         storage.lb.pick_toggle = storage.lb.pick_toggle or {}
         storage.lb.pick_toggle[event.player_index] = (picker and picker.valid and picker.visible and opened == picker) and event.tick or nil
       end
@@ -751,7 +759,7 @@ end
 script.on_event("lb-picker-key", function(event)
   local player = game.get_player(event.player_index)
   if player and player.valid and lab.player_in_area(player) then
-    key_pressed("inventory", event)
+    key_pressed("inventory", event, true)
   end
 end)
 

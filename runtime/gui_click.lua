@@ -1447,8 +1447,9 @@ PREFIX_HANDLERS[#PREFIX_HANDLERS + 1] = { "lb-rate-unit-", function(player, elem
 end }
 
 PREFIX_HANDLERS[#PREFIX_HANDLERS + 1] = { "lb-prod-unit-", function(player, element, tags, name)
-    storage.lb.rate_unit = storage.lb.rate_unit or {}
-    storage.lb.rate_unit[player.index] = tags.unit
+    -- (the tab's own unit: full belts are no unit of the editing area's rates)
+    storage.lb.prod_unit = storage.lb.prod_unit or {}
+    storage.lb.prod_unit[player.index] = tags.unit
     storage.lb.tabs = storage.lb.tabs or {}
     storage.lb.tabs[player.index] = 3
     gui.build(player)
@@ -1468,6 +1469,24 @@ PREFIX_HANDLERS[#PREFIX_HANDLERS + 1] = { "lb-prod-design-", function(player, el
 end }
 HANDLERS["lb-prod-show-all"] = function(player)
   production_filter(player, nil)
+end
+
+-- An item of the production tab: on the right, where it is made and where it is used; a second click (or the cross) shows the designs again.
+local function production_item(player, key)
+  storage.lb.prod_item = storage.lb.prod_item or {}
+  local items = storage.lb.prod_item
+  items[player.index] = key and items[player.index] ~= key and key or nil
+  storage.lb.tabs = storage.lb.tabs or {}
+  storage.lb.tabs[player.index] = 3
+  gui.build(player)
+end
+HANDLERS["lb-prod-item-close"] = function(player)
+  production_item(player, nil)
+end
+for _, prefix in ipairs({ "lb-prod-item-", "lb-prod-itemname-" }) do
+  PREFIX_HANDLERS[#PREFIX_HANDLERS + 1] = { prefix, function(player, element, tags, name)
+      production_item(player, tags.key)
+  end }
 end
 
 PREFIX_HANDLERS[#PREFIX_HANDLERS + 1] = { "lb-picker-item-", function(player, element, tags, name)

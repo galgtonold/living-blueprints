@@ -321,6 +321,19 @@ def main() -> int:
         geared = game.call("gui_search", "gear")
         t.check("searching the production tab for gear shows only the gear wheel",
                 geared["items"] == ["item/iron-gear-wheel"] and len(everything["items"]) > 1, (everything, geared))
+        game.call("gui_search", "")
+        # A click on an item shows, on the right, where it is made and where it is used; the cross shows the placed designs again.
+        def has(name):
+            return game.run("local function find(e) if e.name == '%s' then return true end for _, c in pairs(e.children) do if find(c) then return true end end "
+                            "return false end rcon.print(tostring(find(game.players[1].gui.screen['lb-frame'])))" % name).strip() == "true"
+        game.call("gui_click", "lb-prod-item-1-1", {"key": "item/iron-gear-wheel"})
+        shown = has("lb-prod-item-close")
+        game.call("gui_click", "lb-prod-item-close")
+        t.check("a click on an item of the production tab shows where it is made and used, and the cross takes it away",
+                shown and not has("lb-prod-item-close"), shown)
+        game.call("gui_click", "lb-prod-unit-belts", {"unit": "belts"})
+        t.check("the production tab can count in full belts", has("lb-prod-unit-belts") and has("lb-tabs"))
+        game.call("gui_click", "lb-prod-unit-minute", {"unit": "minute"})
         game.call("gui_select_tab", 2)
         game.call("gui_click", "lb-prod-unit-minute", {"unit": "minute"})
         game.call("gui_select_tab", 2)

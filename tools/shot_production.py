@@ -72,7 +72,21 @@ def main() -> int:
             game.call("gui_click", "lb-prod-show-all")
         game.call("gui_click", "lb-prod-unit-second", {"unit": "second"})
         shots.mark(game, "prod-03-per-second")
+        game.call("gui_click", "lb-prod-unit-belts", {"unit": "belts"})
+        shots.mark(game, "prod-04-belts")
         game.call("gui_click", "lb-prod-unit-minute", {"unit": "minute"})
+        # An item clicked: where it is made and where it is used, on the right.
+        item = game.run("local function find(e) if e.name:find('^lb%-prod%-item%-2%-1$') then return e end for _, c in pairs(e.children) do "
+                        "local r = find(c) if r then return r end end end local b = find(game.players[1].gui.screen['lb-frame']) "
+                        "rcon.print(b and b.tags.key or '')").strip()
+        if item:
+            game.call("gui_click", "lb-prod-item-2-1", {"key": item})
+            shots.mark(game, "prod-05-item")
+            game.call("gui_click", "lb-prod-item-close")
+        game.call("gui_select_tab", 1)
+        shots.mark(game, "prod-06-designs-tab")
+        game.call("gui_select_tab", 2)
+        shots.mark(game, "prod-07-placements-tab")
         for extra in sys.argv[1:]:
             # (more steps given on the command line as name=click, e.g. prod-02-hour=lb-prod-unit-hour)
             label, _, click = extra.partition("=")

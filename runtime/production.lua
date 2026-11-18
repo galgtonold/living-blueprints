@@ -305,7 +305,7 @@ end
 function production.totals()
   local definitions = library.read_all()
   local per_design = {}
-  local result = { produced = {}, consumed = {}, unknown = {}, machines = 0, power = 0, placements = 0, conflicts = 0, designs = {} }
+  local result = { produced = {}, consumed = {}, unknown = {}, machines = 0, power = 0, power_made = 0, placements = 0, conflicts = 0, designs = {} }
   for _, instance in ipairs(instances.sorted()) do
     local definition = definitions[instance.definition]
     if definition then
@@ -323,7 +323,9 @@ function production.totals()
         else
           produced, consumed, unknown = flows_of_figures(figures)
         end
-        design = { figures = figures, flows = { produced = produced, consumed = consumed, unknown = unknown }, source = measured and "editor" or "full" }
+        design = { figures = figures, flows = { produced = produced, consumed = consumed, unknown = unknown }, source = measured and "editor" or "full",
+          -- (electric power, watts: what the editor worked out it uses and makes, else its machines at full speed and nothing made)
+          power_used = measured and summary.uses or figures.power or 0, power_made = summary and summary.power_made or 0 }
         per_design[base_key] = design
       end
       -- (and one whose drills stand on another ore, or whose furnaces smelt something else, than the design was worked out with: see
@@ -333,7 +335,8 @@ function production.totals()
       local entry = per_design[key .. "|entry"]
       if not entry then
         entry = { key = key, id = instance.definition, name = definition.name, count = 0, figures = design.figures,
-          flows = production.translate_flows(design.flows, translation), source = design.source, label = translation and translation.label or nil }
+          flows = production.translate_flows(design.flows, translation), source = design.source, label = translation and translation.label or nil,
+          power_used = design.power_used, power_made = design.power_made }
         per_design[key .. "|entry"] = entry
         result.designs[#result.designs + 1] = entry
       end
@@ -355,7 +358,8 @@ function production.totals()
       result.unknown[key] = true
     end
     result.machines = result.machines + entry.figures.machines * entry.count
-    result.power = result.power + entry.figures.power * entry.count
+    result.power = result.power + (entry.power_used or entry.figures.power) * entry.count
+    result.power_made = result.power_made + (entry.power_made or 0) * entry.count
   end
   table.sort(result.designs, function(a, b)
     return a.name < b.name

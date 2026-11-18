@@ -3269,7 +3269,8 @@ function api.gui_search(text)
     if element.type == "sprite-button" and element.style.name == "transparent_slot" then
       items[#items + 1] = element.sprite
     end
-    if element.type == "frame" and element.style.name == "bordered_frame" then
+    -- (a row of a list: see list_row)
+    if element.type == "frame" and element.style.name == "inside_shallow_frame" then
       cards = cards + 1
     end
     for _, child in pairs(element.children) do
