@@ -222,6 +222,8 @@ function lab.machine_efficiency_lines(machine)
   elseif percent < 100 then
     local text
     local root = diagnosis and diagnosis.root
+    -- (a diagnosis that names the trouble itself, too few makers or none at all: the solver's item at the bottom is not added)
+    local own = false
     if diagnosis and diagnosis.kind == "stuck" then
       text = OUT .. icons(diagnosis.items) .. " stuck"
     elseif diagnosis and diagnosis.kind == "lane_full" then
@@ -235,12 +237,14 @@ function lab.machine_efficiency_lines(machine)
       root = nil
     elseif diagnosis and diagnosis.kind == "short" then
       -- (its makers all work at full speed: there are too few, and how many more of them it takes is said; the line goes to them)
-      text = IN .. icon .. " +" .. tostring(diagnosis.more or 1) .. (diagnosis.maker and (" [entity=" .. diagnosis.maker .. "]") or "")
-      root = nil
+      -- (the item is the diagnosis's, the scarcest one of the design: the solver's own limit may be another ingredient that the scarce one holds
+      -- back further on, the rails of the science packs while the furnaces are too few)
+      text = IN .. icons({ diagnosis.item }) .. " +" .. tostring(diagnosis.more or 1) .. (diagnosis.maker and (" [entity=" .. diagnosis.maker .. "]") or "")
+      root, own = nil, true
     elseif diagnosis and diagnosis.kind == "missing" then
       -- (nothing in the design gives it: no supply, no machine)
       text = IN .. icons(diagnosis.items) .. " none"
-      root = nil
+      root, own = nil, true
     elseif diagnosis and diagnosis.kind == "no_output" then
       -- (nothing takes its product out: an inserter is missing)
       text = OUT .. icons(diagnosis.items) .. " [entity=inserter]?"
@@ -257,7 +261,7 @@ function lab.machine_efficiency_lines(machine)
       text = OUT .. icon
     end
     -- (the item at the bottom of it, when it is another one: the gears wait, and copper fills their belt)
-    local bottom = machine.cause_item and not machine.cause_direct and machine.cause_item or (root and root[1])
+    local bottom = not own and (machine.cause_item and not machine.cause_direct and machine.cause_item or (root and root[1]))
     -- (a cause named by a recipe, a machine too slow by itself, has no item to show)
     if text and bottom and bottom ~= name and (prototypes.item[bottom] or prototypes.fluid[bottom]) then
       text = text .. " · " .. icons({ bottom })
@@ -280,8 +284,10 @@ function lab.machine_trouble_places(machine)
     return {}
   end
   local places = {}
-  -- (a machine whose own output lane is full points at that belt, where it puts onto it, whatever else holds things up further on)
-  if diagnosis and diagnosis.kind == "lane_full" and diagnosis.at and #diagnosis.at > 0 then
+  -- (a machine whose own output lane is full points at that belt, where it puts onto it, whatever else holds things up further on; one short of
+  -- an ingredient whose makers are too few points at those makers, not at where the solver's own limit is held up)
+  local own_place = diagnosis and (diagnosis.kind == "lane_full" or diagnosis.kind == "short")
+  if own_place and diagnosis.at and #diagnosis.at > 0 then
     for _, place in ipairs(diagnosis.at) do
       places[#places + 1] = place
     end
