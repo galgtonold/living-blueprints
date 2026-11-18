@@ -182,7 +182,8 @@ def main() -> int:
                                          "rcon.print(tostring(n))" % (x, y)).strip() or "0")
         sx, sy = stopped[0]["x"], stopped[0]["y"]
         # (the machine status is drawn when it is switched on)
-        game.call("gui_click", "lb-efficiency")
+        if game.rcon.command("/sc __linked-blueprints__ rcon.print(tostring(storage.lb.efficiency_view and storage.lb.efficiency_view[1] or false))").strip() != "true":
+            game.call("gui_click", "lb-efficiency")
         t.wait_until(lambda: marks_at(sx, sy) > 0, 300)
         had = marks_at(sx, sy)
         game.run("local s = game.surfaces['linked-blueprints-lab'] local m = s.find_entities_filtered{name='assembling-machine-2', position={%s, %s}, radius=0.5}[1] "

@@ -2219,7 +2219,11 @@ local function diagnoser(built, solution)
       local changed = false
       for id in pairs(solution.machines) do
         local machine = graph.machines[id]
-        if machine and under(id) and not diagnosis[id] then
+        -- (also one whose lane is full of its own product: a lane full because more is made than its takers use, rails for purple science, is
+        -- doing as much as is used, not held up)
+        local own_full = diagnosis[id] and diagnosis[id].kind == "lane_full" and #(diagnosis[id].items or {}) == 1
+          and machine and machine.outputs[diagnosis[id].items[1]] ~= nil
+        if machine and under(id) and (not diagnosis[id] or own_full) then
           local fine, any = true, false
           for item in pairs(machine.outputs) do
             local _, _, _, _, _, takers, drained = trace(id, item)

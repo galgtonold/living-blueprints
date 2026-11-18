@@ -46,7 +46,7 @@ end
 
 -- One row of a list: a bordered frame holding what the item is and what can be done with it.
 local function list_row(scroll)
-  local card = scroll.add({ type = "frame", style = "inside_shallow_frame", direction = "vertical" })
+  local card = scroll.add({ type = "frame", style = "inside_shallow_frame", direction = "vertical", tags = { lb_row = true } })
   card.style.horizontally_stretchable = true
   card.style.padding = 8
   return card
@@ -367,7 +367,11 @@ local function fill_designs(scroll, player)
   local definitions = sharing.visible_definitions(player)
   local view = storage.lb.design_view and storage.lb.design_view[player.index] or {}
   if #list == 0 then
-    local empty = muted(scroll.add({ type = "label", caption = { "lb.no-designs" } }))
+    -- (in a light frame: no text on the dark of the list)
+    local box = scroll.add({ type = "frame", style = "inside_shallow_frame" })
+    box.style.padding = 8
+    box.style.horizontally_stretchable = true
+    local empty = muted(box.add({ type = "label", caption = { "lb.no-designs" } }))
     empty.style.single_line = false
     empty.style.maximal_width = 560
   end
@@ -379,7 +383,13 @@ local function fill_designs(scroll, player)
   if not searching then
     -- (the way back is shown inside a folder; at the top there is nothing to go back to)
     if #steps > 0 then
-      local trail = scroll.add({ type = "flow", name = "lb-folder-trail", direction = "horizontal" })
+      -- (the way back in a light frame of its own, as the rows are)
+      local trail_box = scroll.add({ type = "frame", style = "inside_shallow_frame", direction = "horizontal" })
+      trail_box.style.horizontally_stretchable = true
+      trail_box.style.padding = 4
+      trail_box.style.bottom_margin = 4
+      local trail = trail_box.add({ type = "flow", name = "lb-folder-trail", direction = "horizontal" })
+      trail.style.horizontally_stretchable = true
       trail.style.vertical_align = "center"
       trail.style.horizontal_spacing = 4
       trail.style.minimal_height = 28
@@ -691,7 +701,11 @@ local function placements_tab(content, player)
     end
   end
   if #all == 0 then
-    local empty = muted(scroll.add({ type = "label", caption = { "lb.no-placements" } }))
+    -- (in a light frame: no text on the dark of the list)
+    local box = scroll.add({ type = "frame", style = "inside_shallow_frame" })
+    box.style.padding = 8
+    box.style.horizontally_stretchable = true
+    local empty = muted(box.add({ type = "label", caption = { "lb.no-placements" } }))
     empty.style.single_line = false
     empty.style.maximal_width = 560
   end
@@ -849,31 +863,43 @@ local function row_sprite(row)
   return row.type == "power" and "tooltip-category-electricity" or (row.type .. "/" .. row.name)
 end
 
--- One group of items (what has to be brought in, what is left over, what is made and used inside): the same columns in each, a click on an item
--- shows where it is made and used.
+-- The number a slot of the production tab shows: the balance in the chosen unit (full belts of an item when belts are chosen, watts for power).
+local function slot_number(view, row, rate)
+  if row.type == "power" then
+    return rate
+  elseif view.belts and row.type == "item" then
+    return rate / view.belt.rate
+  elseif view.belts then
+    return rate
+  end
+  return rate * view.factor
+end
+
+-- One group of items (what has to be brought in, what is left over, what is made and used inside), in a light frame with its heading: each item
+-- a slot coloured by its balance, with the balance on it, its name over a bar of how much of it is missing (or left over), and what is made and
+-- used of it. A click on an item shows where it is made and used.
 local function item_group(parent, title, hint, rows, view, selected, number)
   if #rows == 0 then
     return
   end
-  local head = parent.add({ type = "flow", direction = "horizontal" })
+  local card = parent.add({ type = "frame", style = "inside_shallow_frame", direction = "vertical" })
+  card.style.horizontally_stretchable = true
+  card.style.padding = 8
+  card.style.bottom_margin = 8
+  local head = card.add({ type = "flow", direction = "horizontal" })
   head.style.vertical_align = "center"
-  head.style.top_margin = 4
   head.add({ type = "label", caption = { title }, style = "caption_label" })
   muted(head.add({ type = "label", caption = "(" .. #rows .. ")" }))
   shared.filler(head)
   muted(head.add({ type = "label", caption = { hint } }))
-  local card = parent.add({ type = "frame", style = "inside_shallow_frame", direction = "vertical" })
-  card.style.horizontally_stretchable = true
-  card.style.padding = 6
-  card.style.bottom_margin = 8
-  local list = card.add({ type = "table", column_count = 5, draw_horizontal_lines = true })
+  local list = card.add({ type = "table", column_count = 4, draw_horizontal_lines = true })
   list.style.horizontally_stretchable = true
   list.style.horizontal_spacing = 8
   list.style.vertical_spacing = 2
-  for column = 3, 5 do
-    list.style.column_alignments[column] = "right"
-  end
-  for index, heading in ipairs({ "", "lb.col-item", "lb.col-made", "lb.col-used", "lb.col-balance" }) do
+  list.style.top_margin = 4
+  list.style.column_alignments[3] = "right"
+  list.style.column_alignments[4] = "right"
+  for index, heading in ipairs({ "", "lb.col-item", "lb.col-made", "lb.col-used" }) do
     local label = muted(list.add({ type = "label", caption = heading ~= "" and { heading } or "" }))
     label.style.font = "default-small-semibold"
     if index >= 3 then
@@ -884,34 +910,44 @@ local function item_group(parent, title, hint, rows, view, selected, number)
   for position, row in ipairs(rows) do
     local is_selected = selected == row.key
     local tags = { key = row.key }
-    local tooltip = { "lb.production-item-click" }
-    local icon = list.add({ type = "sprite-button", name = "lb-prod-item-" .. number .. "-" .. position, sprite = row_sprite(row),
-      style = is_selected and "slot_button" or "transparent_slot", tags = tags, tooltip = tooltip, toggled = is_selected })
-    icon.style.size = 28
-    local name = list.add({ type = "label", name = "lb-prod-itemname-" .. number .. "-" .. position, caption = row_name(row), tags = tags,
-      tooltip = tooltip })
-    name.style.horizontally_stretchable = true
-    name.style.minimal_width = 140
+    local short_of = row.balance < -EPSILON
+    local over = row.balance > EPSILON
+    local sign = over and "+" or (short_of and "−" or "")
+    local balance_text = (row.unknown and math.abs(row.balance) <= EPSILON) and "?" or (sign .. amount_text(view, row, math.abs(row.balance)))
+    local slot = list.add({ type = "sprite-button", name = "lb-prod-item-" .. number .. "-" .. position, sprite = row_sprite(row),
+      style = short_of and "red_slot" or (over and "green_slot" or "slot_button"), tags = tags, toggled = is_selected,
+      number = math.abs(row.balance) > EPSILON and slot_number(view, row, math.abs(row.balance)) or nil,
+      tooltip = { "", "[font=default-semibold]", row_name(row), "[/font]  ", balance_text, "\n", { "lb.production-item-click" } } })
+    slot.style.size = 40
+    local middle = list.add({ type = "flow", name = "lb-prod-itemname-" .. number .. "-" .. position, direction = "vertical", tags = tags })
+    middle.style.vertical_spacing = 2
+    middle.style.horizontally_stretchable = true
+    local name_row = middle.add({ type = "flow", direction = "horizontal" })
+    name_row.ignored_by_interaction = true
+    local name = name_row.add({ type = "label", caption = row_name(row) })
+    name.style.minimal_width = 120
     if is_selected then
       name.style.font = "default-bold"
       name.style.font_color = { r = 1, g = 0.9, b = 0.75 }
     end
-    local made = list.add({ type = "label", caption = row.produced > EPSILON and amount_text(view, row, row.produced) or "–" })
-    local used = list.add({ type = "label", caption = row.unknown and row.consumed <= EPSILON and "?"
-      or (row.consumed > EPSILON and amount_text(view, row, row.consumed) or "–") })
-    local sign = row.balance > EPSILON and "+" or (row.balance < -EPSILON and "−" or "")
-    local net = list.add({ type = "label", caption = row.unknown and math.abs(row.balance) <= EPSILON and "?"
-      or (sign .. amount_text(view, row, math.abs(row.balance))), style = "caption_label" })
-    for _, cell in ipairs({ made, used, net }) do
+    shared.filler(name_row)
+    local net = name_row.add({ type = "label", caption = balance_text, style = "caption_label" })
+    net.style.font_color = short_of and shared.TONE.error or (over and { r = 0.55, g = 0.9, b = 0.45 } or shared.TONE.muted)
+    -- (how much of what is used is missing, or how much of what is made is left over)
+    local base = short_of and row.consumed or row.produced
+    local share = base > EPSILON and math.min(1, math.abs(row.balance) / base) or (short_of and 1 or 0)
+    local bar = middle.add({ type = "progressbar", value = share })
+    bar.ignored_by_interaction = true
+    bar.style.horizontally_stretchable = true
+    bar.style.height = 6
+    bar.style.bar_width = 6
+    bar.style.color = short_of and { r = 0.89, g = 0.37, b = 0.31 } or (over and { r = 0.45, g = 0.8, b = 0.4 } or { r = 0.5, g = 0.5, b = 0.5 })
+    local made = muted(list.add({ type = "label", caption = row.produced > EPSILON and amount_text(view, row, row.produced) or "–" }))
+    local used = muted(list.add({ type = "label", caption = row.unknown and row.consumed <= EPSILON and "?"
+      or (row.consumed > EPSILON and amount_text(view, row, row.consumed) or "–") }))
+    for _, cell in ipairs({ made, used }) do
       cell.style.minimal_width = 72
       cell.style.horizontal_align = "right"
-    end
-    if row.balance < -EPSILON then
-      net.style.font_color = shared.TONE.error
-    elseif row.balance > EPSILON then
-      net.style.font_color = { r = 0.55, g = 0.9, b = 0.45 }
-    else
-      net.style.font_color = shared.TONE.muted
     end
   end
 end
@@ -931,31 +967,38 @@ local function outputs_of(flows)
   return list
 end
 
--- One placed design on the right: its picture (a click shows only what it makes and uses), its name and how often it is placed, its machines
--- and power, and what it gives out.
+-- One placed design on the right, as a button clicked anywhere on it (it then shows only what that design makes and uses): its picture, its name
+-- and how often it is placed, its machines and power, and what it gives out.
 local function design_card(parent, entry, chosen, view)
-  local card = parent.add({ type = "frame", style = chosen and "deep_frame_in_shallow_frame" or "inside_shallow_frame", direction = "horizontal" })
+  local card = parent.add({ type = "button", name = "lb-prod-design-" .. entry.key, style = "list_box_item", tags = { key = entry.key },
+    toggled = chosen, tooltip = { chosen and "lb.production-show-all" or "lb.production-show-one" } })
   card.style.horizontally_stretchable = true
+  -- (as high as what is on it: a button does not grow with what it holds, so the lines it shows are counted)
+  local outputs_shown = #outputs_of(entry.flows) > 0 or (entry.power_made or 0) > 0
+  card.style.height = 12 + 22 + 20 + (entry.source == "full" and 18 or 0) + (outputs_shown and 24 or 0)
   card.style.padding = 6
-  card.style.vertical_align = "center"
-  local button = card.add({ type = "sprite-button", name = "lb-prod-design-" .. entry.key, sprite = design_sprite(library.peek(entry.id)),
-    style = "slot_button", toggled = chosen, tags = { key = entry.key }, tooltip = { chosen and "lb.production-show-all" or "lb.production-show-one" } })
-  button.style.size = 40
-  local text = card.add({ type = "flow", direction = "vertical" })
+  card.style.bottom_margin = 2
+  local inside = card.add({ type = "flow", direction = "horizontal" })
+  inside.ignored_by_interaction = true
+  inside.style.vertical_align = "center"
+  local picture = inside.add({ type = "sprite", sprite = design_sprite(library.peek(entry.id)) })
+  picture.style.size = 36
+  picture.style.stretch_image_to_widget_size = true
+  local text = inside.add({ type = "flow", direction = "vertical" })
   text.style.vertical_spacing = 0
-  text.style.left_margin = 4
+  text.style.left_margin = 6
   local top = text.add({ type = "flow", direction = "horizontal" })
-  top.add({ type = "label", caption = short(entry.name, 24), tooltip = entry.name, style = "caption_label" })
+  top.add({ type = "label", caption = short(entry.name, 24), style = "caption_label" })
   muted(top.add({ type = "label", caption = "×" .. entry.count }))
   if entry.label then
     -- (these placements work on something else than the design was worked out with: their figures are read for that, see production.translation)
-    top.add({ type = "label", caption = { "lb.production-on", entry.label }, tooltip = { "lb.production-on-tooltip" } }).style.left_margin = 4
+    top.add({ type = "label", caption = { "lb.production-on", entry.label } }).style.left_margin = 4
   end
   muted(text.add({ type = "label", caption = { "lb.production-design-line", tostring(entry.figures.machines * entry.count),
     power_text((entry.power_used or entry.figures.power) * entry.count) } }))
   if entry.source == "full" then
     -- (no figures of the editor yet: its machines at full speed, which says nothing of furnaces, whose recipe comes from what they are given)
-    local note = text.add({ type = "label", caption = { "lb.production-full-speed" }, tooltip = { "lb.production-full-speed-tooltip" } })
+    local note = text.add({ type = "label", caption = { "lb.production-full-speed" } })
     note.style.maximal_width = 220
     note.style.font = "default-small"
     note.style.font_color = shared.TONE.warn
@@ -966,8 +1009,7 @@ local function design_card(parent, entry, chosen, view)
     icons.style.horizontal_spacing = 2
     icons.style.top_margin = 2
     if (entry.power_made or 0) > 0 then
-      local sprite = icons.add({ type = "sprite", sprite = "tooltip-category-electricity",
-        tooltip = { "", { "lb.production-power" }, "  ", power_text(entry.power_made * entry.count) } })
+      local sprite = icons.add({ type = "sprite", sprite = "tooltip-category-electricity" })
       sprite.style.size = 20
       sprite.style.stretch_image_to_widget_size = true
     end
@@ -976,9 +1018,7 @@ local function design_card(parent, entry, chosen, view)
         muted(icons.add({ type = "label", caption = "+" .. (#outputs - 7) }))
         break
       end
-      local row = { type = output.type, name = output.name }
-      local sprite = icons.add({ type = "sprite", sprite = output.type .. "/" .. output.name,
-        tooltip = { "", item_name(output.type, output.name), "  ", amount_text(view, row, output.rate * entry.count), view.belts and "" or view.suffix } })
+      local sprite = icons.add({ type = "sprite", sprite = output.type .. "/" .. output.name })
       sprite.style.size = 20
       sprite.style.stretch_image_to_widget_size = true
     end
@@ -987,6 +1027,9 @@ end
 
 -- The right side when an item is chosen: where it is made and where it is used, design by design, with each one's share.
 local function item_detail(parent, row, designs, view)
+  parent = parent.add({ type = "frame", style = "inside_shallow_frame", direction = "vertical" })
+  parent.style.horizontally_stretchable = true
+  parent.style.padding = 8
   local head = parent.add({ type = "flow", direction = "horizontal" })
   head.style.vertical_align = "center"
   head.style.top_margin = 4
@@ -1014,9 +1057,9 @@ local function item_detail(parent, row, designs, view)
     title.add({ type = "label", caption = { side[2] }, style = "caption_label" })
     shared.filler(title)
     muted(title.add({ type = "label", caption = side[3] > EPSILON and amount_text(view, row, side[3]) or "–" }))
-    local card = parent.add({ type = "frame", style = "inside_shallow_frame", direction = "vertical" })
+    local card = parent.add({ type = "flow", direction = "vertical" })
     card.style.horizontally_stretchable = true
-    card.style.padding = 6
+    card.style.vertical_spacing = 4
     if #entries == 0 then
       muted(card.add({ type = "label", caption = { "lb.production-item-none" } }))
     end
@@ -1053,7 +1096,10 @@ local function production_tab(content, player)
   if totals.placements == 0 then
     -- (in the same frame as the lists of the other tabs, so the window keeps its size)
     local scroll = list_frame(content)
-    local empty = muted(scroll.add({ type = "label", caption = { "lb.production-empty" } }))
+    local box = scroll.add({ type = "frame", style = "inside_shallow_frame" })
+    box.style.padding = 8
+    box.style.horizontally_stretchable = true
+    local empty = muted(box.add({ type = "label", caption = { "lb.production-empty" } }))
     empty.style.single_line = false
     empty.style.maximal_width = 560
     return
@@ -1144,7 +1190,9 @@ local function production_tab(content, player)
   left.style.horizontally_stretchable = true
   left.style.vertical_spacing = 2
   if chosen then
-    local note = left.add({ type = "flow", direction = "horizontal" })
+    local note = left.add({ type = "frame", style = "inside_shallow_frame", direction = "horizontal" })
+    note.style.horizontally_stretchable = true
+    note.style.padding = 8
     note.style.vertical_align = "center"
     note.style.bottom_margin = 4
     note.add({ type = "label", caption = { "lb.production-only", chosen.name, tostring(chosen.count) } }).style.font_color = shared.TONE.warn
@@ -1163,7 +1211,10 @@ local function production_tab(content, player)
     item_detail(right, selected_row, totals.designs, view)
     return
   end
-  local head = right.add({ type = "label", caption = { "lb.production-designs" }, style = "caption_label" })
+  local panel = right.add({ type = "frame", style = "inside_shallow_frame", direction = "vertical" })
+  panel.style.horizontally_stretchable = true
+  panel.style.padding = 8
+  local head = panel.add({ type = "label", caption = { "lb.production-designs" }, style = "caption_label" })
   head.style.top_margin = 4
   local designs = {}
   for _, entry in ipairs(totals.designs) do
@@ -1177,7 +1228,7 @@ local function production_tab(content, player)
   end)
   for _, entry in ipairs(designs) do
     if answers(search, entry.name) or chosen == entry then
-      design_card(right, entry, chosen == entry, view)
+      design_card(panel, entry, chosen == entry, view)
     end
   end
 end

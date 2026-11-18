@@ -800,8 +800,17 @@ local function on_repeat_apply(player, element, tags, name)
   local count_param = chosen_param("lb-repeat-count-param", "count", count)
   local rows_param = chosen_param("lb-repeat-rows-param", "rows", rows)
   destroy(player, REPEAT)
-  local made = lab.set_loop(player, { link = tags.link, pending = tags.pending }, direction, count, gap, rows, row_gap, row_direction,
+  -- (the repeat as it was, so that Ctrl+Z lays it again: without it Ctrl+Z took back whatever the player did before)
+  local ref = { link = tags.link, pending = tags.pending }
+  local before = lab.loop_of(player, ref)
+  local old = before and { direction = before.direction, count = before.count, gap = before.gap, count_param = before.count_param,
+    rows = before.grid and before.grid.rows or 1, row_gap = before.grid and before.grid.gap or 0, row_direction = before.grid and before.grid.direction,
+    rows_param = before.grid and before.grid.rows_param } or nil
+  local made = lab.set_loop(player, ref, direction, count, gap, rows, row_gap, row_direction,
     count_param, rows_param)
+  if made > 0 then
+    shared.offer_undo(player, { "lb.undo-repeat" }, "loop", { definition = lab.open_for(player), ref = ref, old = old, direction = direction }, true)
+  end
   if made < math.max(1, count) * rows then
     say(player, "msg-repeat-some", made, count * rows)
   else

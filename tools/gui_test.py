@@ -341,6 +341,14 @@ def main() -> int:
         found = game.call("gui_search", "gcell")
         t.check("searching the placements tab filters the placements by their design", none["cards"] == 0 and found["cards"] >= 1, (none, found))
         game.call("gui_search", "")
+        # The designs are found by what their machines make and by what players call it: "gears" finds the gear design, "purple science" none.
+        game.call("gui_select_tab", 1)
+        by_product = game.call("gui_search", "iron gear wheel")
+        by_nickname = game.call("gui_search", "gears")
+        nothing = game.call("gui_search", "purple science")
+        t.check("the designs are found by what they make, and by its everyday name", by_product["cards"] >= 1 and by_nickname["cards"] >= 1
+                and nothing["cards"] == 0, (by_product, by_nickname, nothing))
+        game.call("gui_search", "")
         game.call("gui_select_tab", 1)
 
         # Undoing the placing of a design forgets the placement.

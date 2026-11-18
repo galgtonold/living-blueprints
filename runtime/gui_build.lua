@@ -25,9 +25,10 @@ function gui.build(player, candidate)
   local view = storage.lb.design_view and storage.lb.design_view[player.index] or {}
   title_bar(frame, { "lb.title" }, "lb-design-search", view.text)
 
-  -- As the game's production statistics are built: the tabs straight in the window, their content with padding all round, and in it a dark
-  -- frame with the list (see list_frame).
-  local tabs = frame.add({ type = "tabbed-pane", name = "lb-tabs", style = "tabbed_pane_with_extra_padding" })
+  -- The tabs in a dark frame, their content with padding all round, and in it a dark frame with the list (see list_frame), whose rows and headings
+  -- are light frames: no text stands on the dark itself.
+  local deep = frame.add({ type = "frame", style = "inside_deep_frame", direction = "vertical" })
+  local tabs = deep.add({ type = "tabbed-pane", name = "lb-tabs", style = "tabbed_pane_with_extra_padding" })
   tabs.style.horizontally_stretchable = true
   local designs_content = tabs.add({ type = "flow", direction = "vertical" })
   local placements_content = tabs.add({ type = "flow", direction = "vertical" })

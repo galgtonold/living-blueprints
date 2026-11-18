@@ -3266,11 +3266,12 @@ function api.gui_search(text)
   local content = tabs and tabs.tabs[tabs.selected_tab_index or 1] and tabs.tabs[tabs.selected_tab_index or 1].content
   local items, cards = {}, 0
   local function walk(element)
-    if element.type == "sprite-button" and element.style.name == "transparent_slot" then
+    -- (an item of the production tab)
+    if element.type == "sprite-button" and element.name:find("^lb%-prod%-item%-%d") then
       items[#items + 1] = element.sprite
     end
     -- (a row of a list: see list_row)
-    if element.type == "frame" and element.style.name == "inside_shallow_frame" then
+    if element.type == "frame" and element.tags and element.tags.lb_row then
       cards = cards + 1
     end
     for _, child in pairs(element.children) do

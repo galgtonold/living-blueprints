@@ -107,12 +107,15 @@ function lab.set_loop(player, ref, direction, count, gap, rows, row_gap, row_dir
   if old_grid and old_members[1] then
     loop_id = old_members[1].link.loop.id
   end
-  local first = base
+  local first, first_ref = base, ref
   if loop_id then
     -- The first copy of the loop is the one the row starts from, whichever copy was named.
-    first = (old_members or loop_members(open, loop_id))[1].link
+    local member = (old_members or loop_members(open, loop_id))[1]
+    first, first_ref = member.link, member.ref
   end
-  local start = { x = first.position.x, y = first.position.y }
+  -- (a saved design inside cut and pasted in this edit stands where it was pasted, not where it was saved: the row starts there)
+  local moved = first_ref and first_ref.link and open.link_moves and open.link_moves[first_ref.link]
+  local start = moved and { x = moved.x, y = moved.y } or { x = first.position.x, y = first.position.y }
   -- A loop laid again keeps what the parameters say about it: its count, its conditions and what its copies take from them
   -- (for a saved loop, what was chosen in this session).
   local function deep(value)

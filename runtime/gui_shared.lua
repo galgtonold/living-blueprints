@@ -369,6 +369,23 @@ function shared.restore(player, kind, data)
     if gone == 0 then
       return false
     end
+  elseif kind == "loop" then
+    -- (a repeat of a design inside, while that edit is still open: laid again as it was, or one copy where there was none)
+    if lab.open_for(player) ~= data.definition then
+      return false
+    end
+    local old = data.old
+    local made
+    if old then
+      made = lab.set_loop(player, data.ref, old.direction, old.count, old.gap, old.rows, old.row_gap, old.row_direction, old.count_param,
+        old.rows_param)
+    else
+      made = lab.set_loop(player, data.ref, data.direction or "east", 1, 0)
+    end
+    if made == 0 then
+      return false
+    end
+    gui.build_banner(player)
   elseif kind == "params" then
     -- (what the parameters held, while that edit is still open)
     if lab.open_for(player) ~= data.definition or not lab.restore_params(player, data) then
@@ -642,13 +659,101 @@ shortcut_state = function(player, open)
   end)
 end
 
+-- What players call things: a search for one of these finds the designs that make (or use) the item, as one for the item's own name does.
+local NICKNAMES = {
+  { "red science", "automation-science-pack" }, { "green science", "logistic-science-pack" }, { "black science", "military-science-pack" },
+  { "grey science", "military-science-pack" }, { "gray science", "military-science-pack" }, { "military science", "military-science-pack" },
+  { "blue science", "chemical-science-pack" }, { "purple science", "production-science-pack" }, { "yellow science", "utility-science-pack" },
+  { "white science", "space-science-pack" }, { "space science", "space-science-pack" }, { "orange science", "metallurgic-science-pack" },
+  { "metallurgic science", "metallurgic-science-pack" }, { "pink science", "electromagnetic-science-pack" },
+  { "magenta science", "electromagnetic-science-pack" }, { "electromagnetic science", "electromagnetic-science-pack" },
+  { "agricultural science", "agricultural-science-pack" }, { "gleba science", "agricultural-science-pack" },
+  { "cryogenic science", "cryogenic-science-pack" }, { "dark blue science", "cryogenic-science-pack" }, { "promethium science", "promethium-science-pack" },
+  { "green circuit", "electronic-circuit" }, { "red circuit", "advanced-circuit" }, { "blue circuit", "processing-unit" },
+  { "gear", "iron-gear-wheel" }, { "cable", "copper-cable" }, { "copper wire", "copper-cable" }, { "stick", "iron-stick" },
+  { "lds", "low-density-structure" }, { "low density", "low-density-structure" }, { "rcu", "processing-unit" }, { "bot frame", "flying-robot-frame" },
+  { "robot frame", "flying-robot-frame" }, { "frames", "flying-robot-frame" }, { "engine", "engine-unit" }, { "electric engine", "electric-engine-unit" },
+  { "plastic", "plastic-bar" }, { "acid", "sulfuric-acid" }, { "rocket fuel", "rocket-fuel" }, { "solid fuel", "solid-fuel" },
+  { "smelting", "iron-plate" }, { "smelting", "copper-plate" }, { "smelter", "iron-plate" }, { "smelter", "copper-plate" }, { "steel", "steel-plate" },
+  { "oil", "petroleum-gas" }, { "refinery", "petroleum-gas" }, { "cracking", "petroleum-gas" }, { "modules", "speed-module" },
+  { "modules", "productivity-module" }, { "modules", "efficiency-module" }, { "ammo", "firearm-magazine" }, { "ammo", "piercing-rounds-magazine" },
+  { "belts", "transport-belt" }, { "inserters", "inserter" }, { "rails", "rail" }, { "walls", "stone-wall" }, { "bricks", "stone-brick" },
+  { "power", "steam" }, { "steam", "steam" },
+}
+
+-- The recipes a design's machines are set to, and what they make, as names to search ("production-science-pack", also with spaces): a design called
+-- "Design 5" that makes purple science is found by "production science" and by "purple science". Kept by design until the library changes.
+local function design_terms(id, definition)
+  storage.lb.search_terms = storage.lb.search_terms or {}
+  local cache = storage.lb.search_terms
+  local epoch = library.epoch and library.epoch() or 0
+  if cache.epoch ~= epoch then
+    storage.lb.search_terms = { epoch = epoch }
+    cache = storage.lb.search_terms
+  end
+  if cache[id] then
+    return cache[id]
+  end
+  local names, seen = {}, {}
+  local function add(name)
+    if type(name) == "string" and not seen[name] then
+      seen[name] = true
+      names[#names + 1] = name
+    end
+  end
+  local function walk(def, depth)
+    for _, element_state in pairs(def and def.elements or {}) do
+      local recipe = element_state.settings and element_state.settings.recipe
+      recipe = type(recipe) == "table" and recipe.name or recipe
+      if type(recipe) == "string" then
+        add(recipe)
+        local prototype = prototypes.recipe[recipe]
+        for _, product in ipairs(prototype and prototype.products or {}) do
+          add(product.name)
+        end
+      end
+    end
+    -- (and those of the designs inside it, a few levels deep)
+    if depth < 3 then
+      for _, link in pairs(def and def.children or {}) do
+        walk(library.peek and library.peek(link.definition) or nil, depth + 1)
+      end
+    end
+  end
+  walk(definition, 0)
+  local text = table.concat(names, " ")
+  cache[id] = text .. " " .. text:gsub("%-", " ")
+  return cache[id]
+end
+
+-- Whether a design answers a search: its name, its folder, the recipes of its machines and what they make, or what players call those.
+local function design_answers(id, definition, needle)
+  if needle == "" or definition.name:lower():find(needle, 1, true) or (definition.group or ""):lower():find(needle, 1, true) then
+    return true
+  end
+  local terms = design_terms(id, definition)
+  if terms:find(needle, 1, true) then
+    return true
+  end
+  -- (three letters at least: "e" is in every nickname)
+  for _, nickname in ipairs(#needle >= 3 and NICKNAMES or {}) do
+    -- ("purple" finds it too, and "purple science pack")
+    if nickname[1]:find(needle, 1, true) or needle:find(nickname[1], 1, true) then
+      if (" " .. terms .. " "):find(" " .. nickname[2] .. " ", 1, true) then
+        return true
+      end
+    end
+  end
+  return false
+end
+
 local function sorted_definitions(player)
   local all = library.read_all()
   local view = storage.lb.design_view and player and storage.lb.design_view[player.index] or {}
   local needle = (view.text or ""):lower()
   local list = {}
   for id, definition in pairs(all) do
-    if sharing.visible(definition, player) and (needle == "" or definition.name:lower():find(needle, 1, true) or (definition.group or ""):lower():find(needle, 1, true)) then
+    if sharing.visible(definition, player) and design_answers(id, definition, needle) then
       list[#list + 1] = { id = id, definition = definition }
     end
   end
