@@ -605,7 +605,14 @@ function sync.instance(instance_id, definitions, region)
       local old = world_entities[element_id]
       local current = locals[element_id]
       local target = master[element_id]
-      if destroyed_ghost[element_id] then
+      local marked = destroyed_ghost[element_id] and marked_at(surface, force, target)
+      if marked and marked.valid and marked.direction == (target.direction or defines.direction.north) then
+        -- A plan put over a building ordered removed, and the design went back to that building: the removal is called off instead
+        done = done + 1
+        marked.cancel_deconstruction(force)
+        world.apply_settings(surface, force, instance.definition, element_id, target)
+        new_base[element_id] = target
+      elseif destroyed_ghost[element_id] then
         -- A plan, not a building: it is simply drawn again with the new settings.
         local built, reason = build(element_id, target)
         if built then
@@ -628,10 +635,17 @@ function sync.instance(instance_id, definitions, region)
         world.apply_settings(surface, force, instance.definition, element_id, target)
         new_base[element_id] = target
       else
-        -- Ask for the old element to be deconstructed; the new one is built once it is gone.
+        -- The old element is ordered deconstructed and the plan of the new one is put down over it at once, as a blueprint pasted over it does: the
+        -- robots take both in one go (a stone furnace that a parameter made a steel furnace was taken away first, and the new plan came only after).
+        -- Where the game refuses the plan while the old one stands, the new one is built once it is gone.
         done = done + 1
         world.mark_for_removal(old, force)
-        instance.pending[element_id] = true
+        local built = build(element_id, target)
+        if built then
+          new_base[element_id] = target
+        else
+          instance.pending[element_id] = true
+        end
       end
     else
       local built, reason = build(element_id, master[element_id])

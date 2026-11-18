@@ -501,6 +501,10 @@ def main() -> int:
         swap_machine("assembling-machine-2")
         t.check("replacing a built part marks the old one for deconstruction",
                 world_entities("assembling-machine-1", to_be_deconstructed=True) == 1)
+        # (and the plan of the new one is put down over it at once, so the robots take both in one go)
+        plans = int(game.run("rcon.print(#game.surfaces.nauvis.find_entities_filtered{type='entity-ghost', ghost_name='assembling-machine-2', "
+                             "area={{690,0},{715,40}}})").strip())
+        t.check("and the plan of the new one is there at once, over the old one", plans >= 1, plans)
         swap_machine("assembling-machine-1", "copper-cable")
         t.check("putting the design back cancels the waiting deconstruction",
                 world_entities("assembling-machine-1", to_be_deconstructed=True) == 0
