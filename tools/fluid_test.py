@@ -116,8 +116,9 @@ def main() -> int:
                 circuits and (circuits[0].get("diagnosis") or {}).get("kind") == "stuck", circuits)
         late = [m for m in report().get("machines", []) if m["recipe"] == "electronic-circuit" and m["x"] > 48]
         ldiag = (late[0].get("diagnosis") if late else None) or {}
-        t.check("a circuit machine further along, that has iron and cables passing, is held up by the circuits on its belt",
-                ldiag.get("kind") in ("supplier_blocked", "stuck") and ldiag.get("root") and ldiag["root"][0] == "electronic-circuit", late)
+        # (it has no inserter to take its circuits out either: that, which stops it whatever arrives, may be what it is told)
+        t.check("a circuit machine further along, that has iron and cables passing, is held up by the circuits on its belt (or has nothing to take them out)",
+                ldiag.get("kind") in ("supplier_blocked", "stuck", "no_output") and ldiag.get("root") and ldiag["root"][0] == "electronic-circuit", late)
         cdiag = (cables[0].get("diagnosis") if cables else None) or {}
         t.check("the cable machine is told its belt is clogged by the circuits, not by its own cables",
                 cdiag.get("kind") in ("output_dead_end", "consumer_blocked") and cdiag.get("root") == ["electronic-circuit"], cables)

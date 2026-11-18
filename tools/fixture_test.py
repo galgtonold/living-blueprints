@@ -129,6 +129,55 @@ def main() -> int:
         t.check("what Ctrl+Z does with it takes them away again", count() == before, (before, wired, count()))
         game.call("gui_click", "lb-discard")
         game.call("gui_click", "lb-do-discard")
+
+        # ---- a robot frame row copied from the editing area: its supplies and infinity pipes come in set as they were
+        game.call("import_text", (FIXTURES / "robot_frames.txt").read_text().strip())
+        design = game.call("designs_overview")[-1]["id"]
+        game.call("lab_open_player", design)
+        game.wait_ticks(120)
+
+        def group():
+            return game.run("local p = game.players[1] rcon.print(p.permission_group and p.permission_group.name or '-') "
+                            "rcon.print(tostring(p.permission_group == nil or p.permission_group.allows_action(defines.input_action.open_character_gui)))").split()
+
+        t.wait_until(lambda: group()[0].startswith("lb-editing-area"), 120)
+        t.check("in the editing area the game may not open the character's window (E is the picker's)", group()[1] == "false", group())
+        supplies = game.call("lab_flow_summary").get("supplies", [])
+        t.check("the imported supplies keep their items", any("steel-plate" in (s.get("right") or []) for s in supplies), supplies)
+        fluids = game.run("local n = {} for _, e in pairs(game.surfaces['linked-blueprints-lab'].find_entities_filtered{name='lb-infinity-pipe-h'}) do "
+                          "local f = e.get_infinity_pipe_filter() n[#n+1] = f and f.name or '-' end table.sort(n) rcon.print(table.concat(n, ' '))").strip()
+        t.check("and the infinity pipes their fluids", fluids == "lubricant sulfuric-acid", fluids)
+        # Wired up afresh: the circuits on the one belt that reaches every machine wanting them, on the side the batteries are not side-loaded onto;
+        # the lower belt only steel.
+        game.run("for _, e in pairs(game.surfaces['linked-blueprints-lab'].find_entities_filtered{name='lb-supply'}) do e.destroy() end")
+        game.call("wire_run")
+        game.wait_ticks(60)
+        game.call("flow_refresh_now")
+        t.wait_until(lambda: report(game).get("machines") and not (report(game).get("debug") or {}).get("job"), 300)
+        game.wait_ticks(30)
+        supplies = game.call("lab_flow_summary").get("supplies", [])
+        circuits = [s for s in supplies if "electronic-circuit" in (s.get("left") or []) + (s.get("right") or [])]
+        steel = [s for s in supplies if "steel-plate" in (s.get("left") or []) + (s.get("right") or [])]
+        t.check("each item on as few belts as reach its machines: the circuits on one belt, on one side only",
+                len(circuits) == 1 and len((circuits[0].get("left") or []) + (circuits[0].get("right") or [])) == 1, supplies)
+        t.check("and the lower belt brings steel alone", len(steel) == 1 and set((steel[0].get("left") or []) + (steel[0].get("right") or [])) == {"steel-plate"},
+                supplies)
+        frames = [m for m in report(game).get("machines", []) if m["recipe"] == "flying-robot-frame"]
+        t.check("so the batteries get on, and both frame makers work", len(frames) == 2 and all(m["crafts"] >= m["max"] * 0.95 for m in frames), frames)
+        # A frame maker without the inserter that takes its frames out: that is what it is told, not that it waits for batteries.
+        o = game.call("lab_origin", design)
+        game.run("for _, e in pairs(game.surfaces['linked-blueprints-lab'].find_entities_filtered{name='inserter', position={%s, %s}, radius=0.3}) do e.destroy() end"
+                 % (o["x"] + 23.5, o["y"] + 7.5))
+        game.call("flow_refresh_now")
+        t.wait_until(lambda: report(game).get("debug") and not report(game)["debug"].get("job"), 300)
+        game.wait_ticks(30)
+        stopped = [m for m in report(game).get("machines", []) if m["recipe"] == "flying-robot-frame" and m["crafts"] < m["max"] * 0.5]
+        t.check("a frame maker with nothing to take its frames out is told so",
+                len(stopped) == 1 and (stopped[0].get("diagnosis") or {}).get("kind") == "no_output", stopped)
+        game.call("gui_click", "lb-discard")
+        game.call("gui_click", "lb-do-discard")
+        t.wait_until(lambda: not group()[0].startswith("lb-editing-area"), 120)
+        t.check("out of the editing area the player is back in their own group, and E opens the character's window again", group()[1] == "true", group())
     finally:
         if snapshot:
             game.call("research_restore", snapshot)

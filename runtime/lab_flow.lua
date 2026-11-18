@@ -186,7 +186,8 @@ function lab.machine_efficiency_lines(machine)
   -- One line under the share, at most: what the machine waits for (an arrow in) or what cannot leave it (an arrow out), and, when the trouble is
   -- further off, the item at the bottom of it after a dot. Where that is, a line drawn from the machine shows (see show); the words of the old
   -- overlay ("waits for ... held up by ... root cause: ...") ran over three or four lines and over the machines beside it.
-  local IN, OUT = "[img=utility/left_arrow]", "[img=utility/right_arrow]"
+  -- (the arrows of the signals: white with a light edge, seen on the dark floor and on machines alike; the interface arrows were black)
+  local IN, OUT = "[virtual-signal=left-arrow]", "[virtual-signal=right-arrow]"
   local lines = { percent .. "%" }
   local diagnosis = machine.diagnosis
   local fine = diagnosis and (diagnosis.kind == "demand" or diagnosis.kind == "surplus")
@@ -210,6 +211,10 @@ function lab.machine_efficiency_lines(machine)
     elseif diagnosis and diagnosis.kind == "short" then
       -- (its makers all work at full speed: there are too few, and how many more of them it takes is said; the line goes to them)
       text = IN .. icon .. " +" .. tostring(diagnosis.more or 1) .. (diagnosis.maker and (" [entity=" .. diagnosis.maker .. "]") or "")
+      root = nil
+    elseif diagnosis and diagnosis.kind == "no_output" then
+      -- (nothing takes its product out: an inserter is missing)
+      text = OUT .. icons(diagnosis.items) .. " [entity=inserter]?"
       root = nil
     elseif diagnosis and diagnosis.kind == "no_taker" then
       text = OUT .. icon .. " unused"

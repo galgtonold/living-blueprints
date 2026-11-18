@@ -294,3 +294,55 @@ shared.test_parts_in = test_parts_in
 shared.next_element_id = next_element_id
 shared.reuse_id = reuse_id
 shared.reuse_finder = reuse_finder
+
+-- In the editing area E is the item picker's key. The game itself would open the character's window for it as well, which the picker then
+-- replaced: in a game with a server the window is opened on the player's own computer at once and taken away only when the server's answer
+-- comes, so it was seen, and a quick run of presses could leave it standing. So while the player is in the editing area the game is not let open
+-- it: the player is in a permission group like their own but for that one action, and back in their own group outside.
+local EDITOR_GROUP = "lb-editing-area"
+
+local function editor_group_for(base)
+  local name = EDITOR_GROUP .. (base and base.name ~= "Default" and (":" .. base.name) or "")
+  local group = game.permissions.get_group(name)
+  if not group then
+    group = game.permissions.create_group(name)
+    if not group then
+      return nil
+    end
+  end
+  -- (the same as the player's own group, kept so when that one changes)
+  for _, action in pairs(defines.input_action) do
+    local allowed = (not base) or base.allows_action(action)
+    if action == defines.input_action.open_character_gui then
+      allowed = false
+    end
+    if group.allows_action(action) ~= allowed then
+      group.set_allows_action(action, allowed)
+    end
+  end
+  return group
+end
+
+function lab.sync_key_permissions(player)
+  if not (player and player.valid) then
+    return
+  end
+  storage.lb.own_group = storage.lb.own_group or {}
+  local current = player.permission_group
+  local ours = current and current.name:sub(1, #EDITOR_GROUP) == EDITOR_GROUP
+  local inside = lab.player_in_area(player)
+  if inside and not ours then
+    local ok, group = pcall(editor_group_for, current)
+    if ok and group then
+      storage.lb.own_group[player.index] = current and current.name or false
+      group.add_player(player)
+    end
+  elseif not inside and ours then
+    local own = storage.lb.own_group[player.index]
+    local back = own and game.permissions.get_group(own) or game.permissions.get_group("Default")
+    if back then
+      back.add_player(player)
+    end
+    storage.lb.own_group[player.index] = nil
+  end
+end

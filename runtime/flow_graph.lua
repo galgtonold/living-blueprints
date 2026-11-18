@@ -1736,6 +1736,7 @@ end
 -- makers cannot get rid of it is not short of that item: the lane it goes on is clogged). Returns machine id -> { kind, item, items, producers }.
 --   output_dead_end  the item has nowhere to go: the belt it is put on ends where nothing takes anything; `items` are what could pile up there
 --   no_taker         the item is put on a belt that nothing takes it from
+--   no_output        nothing takes what the machine makes out of it (no inserter, no loader): it fills up
 --   supplier_blocked the item the machine waits for is made by machines that are blocked themselves (`producers` of them), see their reasons
 -- The diagnosis of a solving (what holds each machine back, see the passes below), worked out in steps so that a large design does not hold a tick
 -- up for it: `diagnoser(built, solution)` sets it up (the indexes), `step()` does the next stage, or the next few machines of a long one, and says
@@ -1976,6 +1977,34 @@ local function diagnoser(built, solution)
   local stuck_items = {}
   local clogged = {} -- edge -> the stuck items whose lanes run through it (the lane is full of what cannot leave)
   local links_of = {}
+  -- Whether anything in the world takes what a crafting machine makes out of it: an inserter that picks from it, or a loader at it. (Asked of the
+  -- world, not the graph: a machine that puts its product back on the belt it takes from has no drop of its own there.)
+  local entity_of
+  local function takes_out(id)
+    if not entity_of then
+      entity_of = {}
+      for _, entry in pairs(built.machines or {}) do
+        entity_of[entry.id] = entry.entity
+      end
+    end
+    local entity = entity_of[id]
+    if not (entity and entity.valid and (entity.type == "assembling-machine" or entity.type == "furnace")) then
+      return true
+    end
+    local box = entity.bounding_box
+    local area = { { box.left_top.x - 3, box.left_top.y - 3 }, { box.right_bottom.x + 3, box.right_bottom.y + 3 } }
+    for _, inserter in pairs(entity.surface.find_entities_filtered({ area = area, type = "inserter" })) do
+      if inserter.pickup_target == entity then
+        return true
+      end
+    end
+    for _, loader in pairs(entity.surface.find_entities_filtered({ area = area, type = { "loader", "loader-1x1" } })) do
+      if loader.loader_container == entity and loader.loader_type == "input" then
+        return true
+      end
+    end
+    return false
+  end
   local stages = {}
   stages[#stages + 1] = function()
     -- Pass 1, the root causes: an item that is put on a belt that ends in a dead end and that nothing takes (it can only pile up and fill the belt, however
@@ -2000,7 +2029,17 @@ local function diagnoser(built, solution)
             stuck_items[item] = true
           end
         end
-        if next(mine) then
+        -- (a machine that has no inserter or loader to take what it makes out: it fills up and stops. That is its trouble, not what it waits for;
+        -- a robot frame maker without an output inserter was said to wait for batteries)
+        local made = {}
+        for item in pairs(machine.outputs) do
+          if not prototypes.fluid[item] then
+            made[item] = true
+          end
+        end
+        if next(made) and result and (result.crafts or 0) < (result.max or 0) * 0.95 and not takes_out(id) then
+          diagnosis[id] = { kind = "no_output", item = sorted(made)[1], items = sorted(made), root = sorted(made) }
+        elseif next(mine) then
           local at = {}
           for item in pairs(mine) do
             local _, _, _, _, _, _, _, ends = trace(id, item)

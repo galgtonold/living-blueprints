@@ -275,6 +275,10 @@ local function scalars(source)
   return copy
 end
 
+-- The test parts of the editing area, which a blueprint copied there has among its parts.
+local IMPORTED_TEST_PARTS = { ["lb-supply"] = true, ["lb-supply-underground"] = true, ["lb-infinity-pipe-h"] = true, ["infinity-pipe"] = true,
+  ["electric-energy-interface"] = true }
+
 local function plain_table(value)
   return type(value) == "table" and value or nil
 end
@@ -657,6 +661,7 @@ local function design_from(stack, path, context)
   local renamed = {}
   definition.elements = {}
   definition.trains = {}
+  local imported_tests = {}
   local train_numbers = {}
   for _, entity in ipairs(entities) do
     local prototype = prototypes.entity[entity.name]
@@ -691,6 +696,29 @@ local function design_from(stack, path, context)
     if meta and entity.tags and entity.tags.lb_el and string.find(entity.tags.lb_el, "/", 1, true) then
       goto continue
     end
+    -- A blueprint copied in the editing area, test parts and all (no data of the mod with it): its supplies, infinity pipes and power interface are
+    -- the design's test parts again, set as they were (the tag a copy keeps, see supply.tag_blueprint), not parts of the design; they came as parts,
+    -- and the supplies without their items.
+    if not meta and IMPORTED_TEST_PARTS[entity.name] then
+      local settings = entity.tags and plain_copy(entity.tags.lb_supply, 0) or {}
+      local data = {}
+      if settings.kind == "belt" then
+        data.supply = { left = settings.left, right = settings.right, stack = settings.stack, rate = settings.rate }
+      elseif settings.kind == "pipe" or (entity.infinity_settings and entity.infinity_settings.name) then
+        -- (a pipe kept full has no rate: it is set by its filter, as when it was read, see read_test_part)
+        local fluid = settings.fluid or entity.infinity_settings.name
+        data.fluid, data.rate = fluid, tonumber(settings.rate) or 0
+        data.filter = { name = fluid, percentage = 1, mode = "exactly" }
+      elseif entity.name == "electric-energy-interface" then
+        data.grid = true
+      end
+      if entity.name == "lb-supply-underground" then
+        data.loader_type = entity.type
+      end
+      imported_tests[#imported_tests + 1] = { name = entity.name, x = entity.position.x + shift_x, y = entity.position.y + shift_y,
+        direction = entity.direction or 0, data = data }
+      goto continue
+    end
     local element_state = state.from_blueprint_entity(entity)
     element_state.position = { x = element_state.position.x + shift_x, y = element_state.position.y + shift_y }
     local entry = { number = entity.entity_number, wires = entity.wires }
@@ -705,6 +733,9 @@ local function design_from(stack, path, context)
   definition.wires = world.wires_between(entries, function(entry)
     return ids[entry]
   end)
+  if #imported_tests > 0 then
+    definition.tests = imported_tests
+  end
   definition.tiles = {}
   for _, tile in ipairs(tiles) do
     definition.tiles[#definition.tiles + 1] = { name = tile.name, x = tile.position.x + shift_x, y = tile.position.y + shift_y }

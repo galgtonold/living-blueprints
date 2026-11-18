@@ -451,12 +451,16 @@ script.on_event(defines.events.on_player_controller_changed, function(event)
   local player = game.get_player(event.player_index)
   if player and player.valid then
     gui.sync_away(player)
+    -- (E in the editing area is the picker's alone: see lab.sync_key_permissions)
+    lab.sync_key_permissions(player)
   end
 end)
 script.on_event(defines.events.on_player_changed_surface, function(event)
   local player = game.get_player(event.player_index)
   if player and player.valid then
     gui.sync_away(player)
+    -- (E in the editing area is the picker's alone: see lab.sync_key_permissions)
+    lab.sync_key_permissions(player)
   end
 end)
 
@@ -724,6 +728,10 @@ for key, control in pairs({ library = "toggle-blueprint-library", inventory = "o
       if player and free and lab.player_in_area(player) then
         storage.lb.pick_request = storage.lb.pick_request or {}
         storage.lb.pick_request[event.player_index] = event.tick
+        -- (the picker was up: the key is to close it, whether or not the game closes it itself)
+        local picker = player.gui.screen["lb-picker"]
+        storage.lb.pick_toggle = storage.lb.pick_toggle or {}
+        storage.lb.pick_toggle[event.player_index] = (picker and picker.valid and picker.visible and opened == picker) and event.tick or nil
       end
     end
   end)
@@ -770,6 +778,12 @@ script.on_event(defines.events.on_tick, function(event)
       gui.wired(result.player, result.report)
     end
     perf.measure("lab.background_research", lab.background_research)
+    -- (who may open the character's window, checked now and then as well: an edit opened or ended without a change of surface or controller)
+    if event.tick % 30 == 0 then
+      for _, player in pairs(game.connected_players) do
+        lab.sync_key_permissions(player)
+      end
+    end
     -- (the figures of placements with values of their own, a little a tick, see runtime/variants.lua)
     variants.tick(event.tick)
   end
@@ -805,7 +819,16 @@ script.on_event(defines.events.on_tick, function(event)
         local player = game.get_player(player_index)
         if player and player.valid and lab.open_for(player) then
           local closed = storage.lb.picker_closed and storage.lb.picker_closed[player_index]
-          if closed and closed >= tick - 1 then
+          local toggle = storage.lb.pick_toggle and storage.lb.pick_toggle[player_index]
+          if storage.lb.pick_toggle then
+            storage.lb.pick_toggle[player_index] = nil
+          end
+          local picker = player.gui.screen["lb-picker"]
+          if toggle == tick and not (closed and closed >= tick - 1) and picker and picker.valid and picker.visible then
+            -- (the game left it open, as it does where it may not open the character's window: closed here, as the game would have)
+            player.opened = player.gui.screen["lb-banner"]
+            picker.visible = false
+          elseif closed and closed >= tick - 1 then
             -- The key closed an open picker: that is all it was for.
             if player.gui.screen["lb-banner"] then
               player.opened = player.gui.screen["lb-banner"]
