@@ -17,10 +17,11 @@ function perf.wrap(name, fn)
     -- fall; the collection runs in whichever handler makes enough, and its time counts there)
     local memory = collectgarbage("count")
     local profiler = helpers.create_profiler()
-    local a, b, c = fn(...)
+    -- (every value it returns, as without timing: a timed run behaves as the game does)
+    local results = table.pack(fn(...))
     profiler.stop()
     log({ "", "linked-blueprints: perf ", name, " ", profiler, " mem ", string.format("%.1f", collectgarbage("count") - memory) })
-    return a, b, c
+    return table.unpack(results, 1, results.n)
   end
 end
 

@@ -43,14 +43,25 @@ function diagnose.stepper(built, solution)
   -- (the taps and drops of each machine, found once: looking for them through all the nodes for every machine and item, several times over, held
   -- the tick up for a third of a second in a design of fifty machines)
   local nodes_of = {}
-  for _, node in pairs(graph.nodes) do
+  -- (the nodes in the order of their ids: which inserter or spot of a machine is named first, and in what order a lane's readers come, is then the
+  -- same however the graph was put together; the diagnosis is kept in the game)
+  local node_ids = {}
+  for id in pairs(graph.nodes) do
+    node_ids[#node_ids + 1] = id
+  end
+  table.sort(node_ids, function(a, b)
+    return tostring(a) < tostring(b)
+  end)
+  for _, node_id in ipairs(node_ids) do
+    local node = graph.nodes[node_id]
     local machine = (node.kind == "tap" or node.kind == "drop") and node.spec.machine
     if machine then
       nodes_of[machine] = nodes_of[machine] or {}
       nodes_of[machine][#nodes_of[machine] + 1] = node
     end
   end
-  for id, node in pairs(graph.nodes) do
+  for _, id in ipairs(node_ids) do
+    local node = graph.nodes[id]
     for _, edge in ipairs(inputs_of(node)) do
       readers[edge] = readers[edge] or {}
       readers[edge][#readers[edge] + 1] = node
@@ -207,7 +218,7 @@ function diagnose.stepper(built, solution)
   local function too_few(id, item, makers)
     local made, each, name, at = 0, 0, nil, {}
     local takers = {}
-    for maker in pairs(makers) do
+    for _, maker in ipairs(ids(makers)) do
       local machine, result = graph.machines[maker], solution.machines[maker]
       if not (machine and result) or result.crafts < machine.max * 0.95 then
         return nil
@@ -240,7 +251,6 @@ function diagnose.stepper(built, solution)
     end
     return { kind = "short", item = item, links = ids(makers), more = math.ceil((wanted - made) / each - 1e-6), maker = name, at = at }
   end
-  -- The machines in a fixed order, for the stages done a few machines at a time.
   -- (the machines in a fixed order, which every pass below goes by: what one pass finds of a machine can depend on what it found of another
   -- before it, and the order of a table's keys is no order)
   local machine_ids = {}
@@ -424,7 +434,7 @@ function diagnose.stepper(built, solution)
               at[#at + 1] = node.spec.at
             end
             name = name or node.spec.inserter
-            item = item or (lane and next(lane.flow or {}))
+            item = item or (lane and sorted(lane.flow or {})[1])
           end
         end
       end

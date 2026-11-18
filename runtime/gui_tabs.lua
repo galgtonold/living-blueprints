@@ -1,13 +1,11 @@
 local shared = require("runtime.gui_shared")
-local instances, library, lab, map, sync, production = shared.instances, shared.library, shared.lab, shared.map, shared.sync, shared.production
-local exchange, gui, counted, delete_blocker, FRAME, PANEL = shared.exchange, shared.gui, shared.counted, shared.delete_blocker, shared.FRAME, shared.PANEL
-local ICON, entity_caption, tool_button, decision_row, sorted_definitions, placed_count = shared.ICON, shared.entity_caption, shared.tool_button, shared.decision_row, shared.sorted_definitions, shared.placed_count
-local placed_inside, conflict_count = shared.placed_inside, shared.conflict_count
+local instances, library, map, exchange, gui, counted = shared.instances, shared.library, shared.map, shared.exchange, shared.gui, shared.counted
+local FRAME, PANEL, entity_caption, tool_button, decision_row = shared.FRAME, shared.PANEL, shared.entity_caption, shared.tool_button, shared.decision_row
+local sorted_definitions, placed_count, placed_inside, conflict_count = shared.sorted_definitions, shared.placed_count, shared.placed_inside, shared.conflict_count
 local folders = require("runtime.folders")
 local sharing = require("runtime.sharing")
-local richname = require("runtime.richname")
 local design_sprite, list_frame, list_row, short, muted = shared.design_sprite, shared.list_frame, shared.list_row, shared.short, shared.muted
-local search_of, answers, RATE_UNITS = shared.search_of, shared.answers, shared.RATE_UNITS
+local search_of, answers = shared.search_of, shared.answers
 
 -- Tab: designs. Each design is a card with its name, its status, and what it contains.
 
@@ -727,6 +725,7 @@ function gui.refresh_open_tab(player)
   if index == 2 then
     placements_tab(content, player)
   else
+    -- (looked up when called: gui_production.lua, which makes it, is loaded after this module)
     shared.production_tab(content, player)
   end
 end

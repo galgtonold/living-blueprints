@@ -327,12 +327,33 @@ end
 -- (A note for whoever takes the mod out: a player in the editing area at that moment stays in its group, which only lacks opening the character's
 -- window; /permissions puts them back.)
 function lab.refresh_key_groups()
-  for _, player in pairs(game.players) do
-    local current = player.permission_group
-    if current and current.name:sub(1, #EDITOR_GROUP) == EDITOR_GROUP then
-      local own = storage.lb.own_group and storage.lb.own_group[player.index]
-      local base = own and game.permissions.get_group(own) or nil
-      pcall(editor_group_for, base)
+  -- (each of the editing area's groups once, made from the group its name says: "lb-editing-area:Admins" from Admins, the plain one from Default)
+  for _, group in pairs(game.permissions.groups) do
+    if group.name:sub(1, #EDITOR_GROUP) == EDITOR_GROUP then
+      local base_name = group.name:match("^" .. EDITOR_GROUP:gsub("%-", "%%-") .. ":(.+)$")
+      local base = base_name and game.permissions.get_group(base_name) or nil
+      if base_name and not base then
+        -- (its own group is gone: what Default allows)
+        base = game.permissions.get_group("Default")
+      end
+      local ok, err = pcall(editor_group_for, base)
+      if not ok then
+        log("linked-blueprints: the editing area's permission group " .. group.name .. " could not be made again: " .. tostring(err))
+      end
+    end
+  end
+end
+
+-- A group of the game changed by an admin (/permissions) while a player of it is in the editing area: that player's copy of it follows.
+function lab.permission_group_edited(event)
+  local group = event.group
+  if not (group and group.valid) or group.name:sub(1, #EDITOR_GROUP) == EDITOR_GROUP then
+    return
+  end
+  if event.type == "add_permission" or event.type == "remove_permission" or event.type == "enable_all" or event.type == "disable_all" then
+    local copy = game.permissions.get_group(EDITOR_GROUP .. (group.name ~= "Default" and (":" .. group.name) or ""))
+    if copy then
+      pcall(editor_group_for, group)
     end
   end
 end

@@ -48,12 +48,27 @@ local function design_rate(entry, key, side)
 end
 
 -- The fastest belt the force can make, and how many items a second it carries on both lanes (for "how many belts of it").
+-- (the belts of the game, the fastest first: looked up once, the prototypes do not change while a game runs)
+local belts_by_speed
 local function best_belt(force)
+  if not belts_by_speed then
+    belts_by_speed = {}
+    for name, prototype in pairs(prototypes.get_entity_filtered({ { filter = "type", type = "transport-belt" } })) do
+      belts_by_speed[#belts_by_speed + 1] = { name = name, speed = prototype.belt_speed or 0 }
+    end
+    table.sort(belts_by_speed, function(a, b)
+      if a.speed ~= b.speed then
+        return a.speed > b.speed
+      end
+      return a.name < b.name
+    end)
+  end
   local best, speed = nil, 0
-  for name, prototype in pairs(prototypes.get_entity_filtered({ { filter = "type", type = "transport-belt" } })) do
-    local recipe = force and force.recipes[name]
-    if recipe and recipe.enabled and (prototype.belt_speed or 0) > speed then
-      best, speed = name, prototype.belt_speed
+  for _, belt in ipairs(belts_by_speed) do
+    local recipe = force and force.recipes[belt.name]
+    if recipe and recipe.enabled then
+      best, speed = belt.name, belt.speed
+      break
     end
   end
   if not best then

@@ -157,13 +157,23 @@ script.on_configuration_changed(function()
   lab.refresh_key_groups()
 end)
 
+script.on_event(defines.events.on_permission_group_edited, function(event)
+  if storage.lb then
+    lab.permission_group_edited(event)
+  end
+end)
+
 -- A player removed from the game: their private designs go to everyone (see sharing.release_owner).
 script.on_event(defines.events.on_player_removed, function(event)
   if storage.lb then
     sharing.release_owner(event.player_index)
     -- (and what was kept for that player alone: the keys pressed, the picker's state, the production tab's choices, their permission group)
     for _, key in ipairs({ "last_key", "pick_request", "pick_toggle", "picker_closed", "escape_key", "own_group", "prod_filter", "prod_unit",
-        "prod_item", "efficiency_view", "map_info", "info_closed", "lab_buttons", "snap_buttons", "map_buttons" }) do
+        "prod_item", "efficiency_view", "map_info", "info_closed", "lab_buttons", "snap_buttons", "map_buttons", "design_view", "tabs", "top",
+        "picker", "rate_unit", "rates_key", "filter", "nav", "snap_corner", "merge", "undo", "selection", "placed", "params_ui", "param_drags",
+        "panel", "object_open", "gui_active", "efficiency", "editor_origin", "design_pick", "components_key", "dashboard_key", "dash_tab", "held",
+        "following", "folder_pick", "dragged", "claimed_click", "charted_at", "map_mode", "overlay", "hand_before", "binding", "unlinking",
+        "renaming_meta", "edit_stack", "leaving", "bar_request", "quick_mining", "gui_click_tick", "merge_part_alt", "info_closed" }) do
       if type(storage.lb[key]) == "table" then
         storage.lb[key][event.player_index] = nil
       end
