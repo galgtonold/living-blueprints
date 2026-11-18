@@ -653,6 +653,8 @@ end
 -- that already holds an infinity pipe has its supply (or drain) and is left alone.
 local function pipe_network(start)
   local seen, supplied = {}, false
+  -- (the machines the pipes join, besides the pipes: what they make or use of the fluid, see wire_fluids)
+  local machines = {}
   local best, middle, rest = {}, {}, {}
   local queue = { start }
   seen[start.unit_number] = true
@@ -671,6 +673,8 @@ local function pipe_network(start)
           if PIPE_TYPES[target.type] and not seen[target.unit_number] then
             seen[target.unit_number] = true
             queue[#queue + 1] = target
+          elseif not PIPE_TYPES[target.type] then
+            machines[target.unit_number] = target
           end
         elseif connection.connection_type ~= "underground" then
           open[#open + 1] = connection
@@ -693,6 +697,12 @@ local function pipe_network(start)
         end
       end
       middle[#middle + 1] = end_of(straight or open[1])
+      -- (and its other open sides after that: straight on may be taken, by a belt, say, where a side is free)
+      for _, connection in ipairs(open) do
+        if connection ~= (straight or open[1]) then
+          rest[#rest + 1] = end_of(connection)
+        end
+      end
     else
       for _, connection in ipairs(open) do
         rest[#rest + 1] = end_of(connection)
@@ -705,7 +715,22 @@ local function pipe_network(start)
       ends[#ends + 1] = position
     end
   end
-  return ends, supplied, seen
+  return ends, supplied, seen, machines
+end
+
+-- Whether a machine makes (`kind` "output") or uses ("input") a fluid at one of its fluid boxes: the acid plant whose pipe leads to the battery plant
+-- supplies that plant's acid, no infinity pipe is wanted for it.
+local function machine_fluid(machine, fluid, kind)
+  for index = 1, machine.valid and machine.fluids_count or 0 do
+    local ok_filter, filter = pcall(machine.get_fluid_filter, index)
+    local name = ok_filter and filter and (filter.name or filter)
+    local prototype = machine.get_fluid_box_prototype(index)
+    prototype = prototype and (prototype.production_type and prototype or prototype[1])
+    if name == fluid and prototype and prototype.production_type == kind then
+      return true
+    end
+  end
+  return false
 end
 
 -- An infinity pipe for each fluid a machine takes in or puts out: on its open connection, or, where pipes already
@@ -762,9 +787,15 @@ local function wire_fluids(surface, force, machines, report, ctx, budget)
             end
             report.skipped[#report.skipped + 1] = "no room for the " .. fluid .. " connection of " .. machine.name
           elseif fits and PIPE_TYPES[target.type] then
-            local ends, supplied, seen = pipe_network(target)
+            local ends, supplied, seen, joined = pipe_network(target)
             for unit in pairs(seen) do
               done[unit] = true
+            end
+            -- (another machine on these pipes makes the fluid this one takes, or takes what this one makes: they are each other's supply)
+            for unit, other in pairs(joined) do
+              if unit ~= machine.unit_number and machine_fluid(other, fluid, kind == "input" and "output" or "input") then
+                supplied = true
+              end
             end
             if not supplied and not already then
               local placed = false
@@ -778,6 +809,9 @@ local function wire_fluids(surface, force, machines, report, ctx, budget)
                 report.skipped[#report.skipped + 1] = "no open end of the pipes for the " .. fluid .. " of " .. machine.name
               end
             end
+            break
+          elseif fits and target and target.valid and machine_fluid(target, fluid, kind == "input" and "output" or "input") then
+            -- (joined straight to a machine that makes what it takes, or takes what it makes, with no pipe between)
             break
           end
         end

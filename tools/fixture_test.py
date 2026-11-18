@@ -174,10 +174,40 @@ def main() -> int:
         stopped = [m for m in report(game).get("machines", []) if m["recipe"] == "flying-robot-frame" and m["crafts"] < m["max"] * 0.5]
         t.check("a frame maker with nothing to take its frames out is told so",
                 len(stopped) == 1 and (stopped[0].get("diagnosis") or {}).get("kind") == "no_output", stopped)
+        # Taken away, its figure goes at once (not dimmed until the new figures are in).
+        def marks_at(x, y):
+            return int(game.rcon.command("/sc __linked-blueprints__ local open = storage.lb.lab.open[1] local n = 0 "
+                                         "for i, owner in pairs(open.flow_mark_owner or {}) do local m = open.flow_marks[i] "
+                                         "if m and m.valid and math.abs(owner.x - %s) < 1 and math.abs(owner.y - %s) < 1 then n = n + 1 end end "
+                                         "rcon.print(tostring(n))" % (x, y)).strip() or "0")
+        sx, sy = stopped[0]["x"], stopped[0]["y"]
+        # (the machine status is drawn when it is switched on)
+        game.call("gui_click", "lb-efficiency")
+        t.wait_until(lambda: marks_at(sx, sy) > 0, 300)
+        had = marks_at(sx, sy)
+        game.run("local s = game.surfaces['linked-blueprints-lab'] local m = s.find_entities_filtered{name='assembling-machine-2', position={%s, %s}, radius=0.5}[1] "
+                 "game.players[1].mine_entity(m, true)" % (sx, sy))
+        t.check("a machine taken away loses its figure at once", had > 0 and marks_at(sx, sy) == 0, (had, marks_at(sx, sy)))
         game.call("gui_click", "lb-discard")
         game.call("gui_click", "lb-do-discard")
         t.wait_until(lambda: not group()[0].startswith("lb-editing-area"), 120)
         t.check("out of the editing area the player is back in their own group, and E opens the character's window again", group()[1] == "true", group())
+
+        # ---- an acid plant piped to a battery plant, its water pipe ending under a belt: water is brought at a free side of that pipe, and no acid
+        # (the acid plant makes it)
+        game.call("import_text", (FIXTURES / "acid_battery.txt").read_text().strip())
+        design = game.call("designs_overview")[-1]["id"]
+        game.call("lab_open_player", design)
+        game.wait_ticks(120)
+        wired = game.call("wire_run")
+        fluids = game.run("local n = {} for _, e in pairs(game.surfaces['linked-blueprints-lab'].find_entities_filtered{name={'lb-infinity-pipe-h','infinity-pipe'}}) do "
+                          "local f = e.get_infinity_pipe_filter() n[#n+1] = f and f.name or '-' end table.sort(n) rcon.print(table.concat(n, ' '))").strip()
+        t.check("wiring up brings the acid plant its water, at a free side of its open pipe", "water" in fluids.split()
+                and not any("water" in reason for reason in wired["skipped"]), (fluids, wired["skipped"]))
+        t.check("and no acid for the battery plant, which the acid plant makes", "sulfuric-acid" not in fluids.split()
+                and not any("sulfuric" in reason for reason in wired["skipped"]), (fluids, wired["skipped"]))
+        game.call("gui_click", "lb-discard")
+        game.call("gui_click", "lb-do-discard")
     finally:
         if snapshot:
             game.call("research_restore", snapshot)

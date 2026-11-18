@@ -701,15 +701,20 @@ local CLOSABLE = { ["lb-frame"] = true, ["lb-capture"] = true, ["lb-panel"] = tr
   ["lb-folder-edit"] = true, ["lb-params"] = true, ["lb-pp"] = true, ["lb-research"] = true, ["lb-dashboard"] = true }
 -- Which game control was pressed this tick. Opening the blueprint library (B) or the inventory (E) closes
 -- the editing panel as far as the game is concerned, exactly as Escape does; the key tells them apart.
-for key, control in pairs({ library = "toggle-blueprint-library", inventory = "open-character-gui", escape = "toggle-menu" }) do
-  script.on_event("lb-key-" .. key, function(event)
+local function key_pressed(key, event)
+  do
     if key == "escape" then
       storage.lb.escape_key = storage.lb.escape_key or {}
       storage.lb.escape_key[event.player_index] = event.tick
       return
     end
     storage.lb.last_key = storage.lb.last_key or {}
-    storage.lb.last_key[event.player_index] = { key = key, tick = event.tick }
+    -- (the picker's own key and the game's inventory key are both E: one press is handled once)
+    local before = storage.lb.last_key[event.player_index]
+    if key == "inventory" and before and before.key == "inventory" and before.tick == event.tick and before.pressed then
+      return
+    end
+    storage.lb.last_key[event.player_index] = { key = key, tick = event.tick, pressed = true }
     -- E in the editing area is for the item picker; what the game itself does with the key is sorted out next tick.
     if key == "inventory" then
       local player = game.get_player(event.player_index)
@@ -723,7 +728,8 @@ for key, control in pairs({ library = "toggle-blueprint-library", inventory = "o
       local opened = player and player.opened
       -- (some windows of the game, the blueprint library for one, are no `opened` object but still have a type: E closes those too)
       local window_type = player and player.opened_gui_type
-      local free = (opened == nil and (window_type == nil or window_type == defines.gui_type.custom))
+      -- (no window at all is gui_type none, not nil)
+      local free = (opened == nil and (window_type == nil or window_type == defines.gui_type.none or window_type == defines.gui_type.custom))
         or (opened ~= nil and opened.object_name == "LuaGuiElement" and (opened.name == "lb-banner" or opened.name == "lb-picker"))
       if player and free and lab.player_in_area(player) then
         storage.lb.pick_request = storage.lb.pick_request or {}
@@ -734,8 +740,20 @@ for key, control in pairs({ library = "toggle-blueprint-library", inventory = "o
         storage.lb.pick_toggle[event.player_index] = (picker and picker.valid and picker.visible and opened == picker) and event.tick or nil
       end
     end
+  end
+end
+for key in pairs({ library = true, inventory = true, escape = true }) do
+  script.on_event("lb-key-" .. key, function(event)
+    key_pressed(key, event)
   end)
 end
+-- (the picker's own key: in the editing area the game's inventory key is not raised, see data.lua)
+script.on_event("lb-picker-key", function(event)
+  local player = game.get_player(event.player_index)
+  if player and player.valid and lab.player_in_area(player) then
+    key_pressed("inventory", event)
+  end
+end)
 
 -- A quick bar button pressed in the editing area: the game takes the item from the inventory, which is empty here,
 -- so the item of the slot is put in the hand as a ghost (placed, it is built at once like everything made here).
@@ -1142,6 +1160,7 @@ for _, removed in ipairs({ defines.events.on_player_mined_entity, defines.events
   script.on_event(removed, function(event)
     supply.drill_removed(event.entity)
     lab.note_removed_binding(event.entity)
+    lab.drop_machine_marks(event.entity)
     mark_changed(event.entity)
   end)
 end

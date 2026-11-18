@@ -203,7 +203,19 @@ function adopt.resolve(tick)
           part.entity = surface.find_entities_filtered({ position = part.position, radius = 0.1, limit = 1 })[1] or part.entity
         end
       end
-      local area, parts = box_of(group.parts)
+      -- (pasted into the editing area, the blueprint's test parts, a supply or the power interface, stay the open design's test parts where they
+      -- landed: they are no part of the design made of it, which is built in the game too)
+      local group_parts = group.parts
+      if group.lab then
+        group_parts = {}
+        for _, part in ipairs(group.parts) do
+          local part_name = part.entity.valid and (part.entity.type == "entity-ghost" and part.entity.ghost_name or part.entity.name) or part.name
+          if not lab.is_test_part(part_name) then
+            group_parts[#group_parts + 1] = part
+          end
+        end
+      end
+      local area, parts = box_of(group_parts)
       if surface and area and #parts >= 2 and area.right_bottom.x - area.left_top.x <= 300
         and area.right_bottom.y - area.left_top.y <= 300 then
         local wanted = {}

@@ -33,6 +33,9 @@ def stop_old_clients() -> None:
     time.sleep(2)
 
 
+STANDALONE = pathlib.Path("C:/Users/Philipp/factorio-standalone/bin/x64/factorio.exe")
+
+
 def start_client() -> None:
     t.instance_config("config-client", "client-data")
     stop_old_clients()
@@ -40,8 +43,11 @@ def start_client() -> None:
     import shutil
     # Pictures from earlier runs are not needed again; clearing them keeps the folder from growing.
     shutil.rmtree(t.ITEST / f"client-data{t.SUFFIX}" / "script-output" / "lb-probe", ignore_errors=True)
-    env = dict(os.environ, SteamAppId="427520", SteamGameId="427520")
-    client = subprocess.Popen([str(t.FACTORIO), "--config", str(CLIENT_CONFIG), "--mp-connect",
+    # The standalone copy (factorio.com), when there is one: a client of the Steam build shares the Steam account with the player's own game, and
+    # starting one disconnected the other (the play game while tests ran). LB_CLIENT_STEAM=1 uses the Steam build all the same.
+    use_steam = os.environ.get("LB_CLIENT_STEAM") == "1" or not STANDALONE.exists()
+    env = dict(os.environ, SteamAppId="427520", SteamGameId="427520") if use_steam else dict(os.environ)
+    client = subprocess.Popen([str(t.FACTORIO if use_steam else STANDALONE), "--config", str(CLIENT_CONFIG), "--mp-connect",
                                f"127.0.0.1:{t.GAME_PORT}", "--mod-directory", str(t.MODS)], env=env)
     CLIENT_PID.write_text(str(client.pid))
 

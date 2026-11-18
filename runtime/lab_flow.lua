@@ -167,6 +167,26 @@ local function set_stale(open, stale)
   end
 end
 
+-- A machine taken away in the editing area: its figure and the lines from it go at once, not dimmed until the new figures are in (in a large design
+-- the dimmed figure of a machine that is no longer there was taken for the one beside it).
+function lab.drop_machine_marks(entity)
+  if not (entity and entity.valid and entity.surface.name == shared.SURFACE_NAME) then
+    return
+  end
+  local box = entity.bounding_box
+  for _, open in pairs(shared.state_root().open or {}) do
+    for index, owner in pairs(open.flow_mark_owner or {}) do
+      if owner.x >= box.left_top.x and owner.x <= box.right_bottom.x and owner.y >= box.left_top.y and owner.y <= box.right_bottom.y then
+        local object = open.flow_marks and open.flow_marks[index]
+        if object and object.valid then
+          object.destroy()
+        end
+        open.flow_mark_owner[index] = nil
+      end
+    end
+  end
+end
+
 -- What a machine does of what it could, as a short text and its colour: "62%  waits for [item=iron-plate]", "0%  [item=gear] cannot leave". The
 -- reasons come from the solver (`limited_by`: the speed, an ingredient that does not arrive, a product that has nowhere to go).
 function lab.machine_efficiency_lines(machine)
@@ -476,6 +496,8 @@ local function show(player, open, surface, result, provisional)
   open.flow_key = key
   open.flow_stale = false
   open.flow_mark_colors = {}
+  -- (the machine each mark is about, by where it stands: its marks go at once when it is taken away, see lab.drop_machine_marks)
+  open.flow_mark_owner = {}
   for _, object in ipairs(open.flow_marks or {}) do
     if object.valid then
       object.destroy()
@@ -504,6 +526,7 @@ local function show(player, open, surface, result, provisional)
       local function mark(object, color)
         open.flow_marks[#open.flow_marks + 1] = object
         open.flow_mark_colors[#open.flow_marks] = color
+        open.flow_mark_owner[#open.flow_marks] = label.from
       end
       mark(rendering.draw_line({ color = EDGE, width = 6, gap_length = 0.2, dash_length = 0.5, from = label.from, to = place, surface = surface,
         forces = { shared.EDITOR_FORCE } }), EDGE)
@@ -521,6 +544,7 @@ local function show(player, open, surface, result, provisional)
         forces = { shared.EDITOR_FORCE }, use_rich_text = true,
       })
       open.flow_mark_colors[#open.flow_marks] = label.color
+      open.flow_mark_owner[#open.flow_marks] = label.from or { x = label.x, y = label.y + 1 }
     end
   end
   for _, label in ipairs(power_labels) do

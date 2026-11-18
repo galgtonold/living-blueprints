@@ -89,6 +89,10 @@ function lab.realise(player_index, ghost)
   if real and real.valid and tags and tags.lb_supply then
     shared.supply.apply_settings(real, tags.lb_supply)
   end
+  -- (a power interface pasted in is the editing area's power for its poles, as the one a design keeps: see lab_power.lua)
+  if real and real.valid and real.name == "electric-energy-interface" then
+    pcall(lab.grid_setup, real)
+  end
   lab.connect_pole(real)
   return real
 end

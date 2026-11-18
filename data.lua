@@ -245,6 +245,9 @@ data:extend({
     consuming = "none", action = "lua" },
   { type = "custom-input", name = "lb-key-escape", key_sequence = "", linked_game_control = "toggle-menu",
     consuming = "none", action = "lua" },
+  -- The item picker's own key (E, as the character's window): in the editing area the game may not open that window (see lab.sync_key_permissions),
+  -- and a control linked to it is not raised then either.
+  { type = "custom-input", name = "lb-picker-key", key_sequence = "E", consuming = "none", action = "lua" },
 })
 
 -- The supply for trying designs out (see runtime/supply.lua): a belt tile that puts the item chosen for each lane on

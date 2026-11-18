@@ -541,11 +541,16 @@ def run_cut_paste(game):
     origin = game.call("lab_origin", "ptparent")
     before = [e for e in game.call("lab_entities", "ptparent") if e["name"] == "assembling-machine-1" and not e["ghost"]]
     t.check("opened again, the child's machine stands there", len(before) == 1, before)
+    box_before = game.call("lab_child_boxes")
     game.call("lab_cut_paste", "ptparent", before[0]["x"] - 3, before[0]["y"] - 3, before[0]["x"] + 3, before[0]["y"] + 3, 0, 0, True)
     game.call("place_from_cursor", origin["x"] + before[0]["x"] - 10, origin["y"] + before[0]["y"] + 4, 0)
     game.wait_ticks(70)
     after = [e for e in game.call("lab_entities", "ptparent") if e["name"] == "assembling-machine-1" and not e["ghost"]]
     moved = (after[0]["x"] - before[0]["x"], after[0]["y"] - before[0]["y"])
+    box_after = game.call("lab_child_boxes")
+    t.check("the box of a saved design inside goes with it when it is cut and pasted",
+            len(box_before) == 1 and len(box_after) == 1 and abs(box_after[0]["left"] - box_before[0]["left"] - moved[0]) < 0.1
+            and abs(box_after[0]["top"] - box_before[0]["top"] - moved[1]) < 0.1, (box_before, box_after, moved))
     saved = game.call("lab_commit_player")
     links = game.call("links", "ptparent")["links"]
     t.check("a saved link keeps its identity when cut and pasted, at its new place",

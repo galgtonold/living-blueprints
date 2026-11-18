@@ -495,6 +495,17 @@ function api.lab_build_beyond(definition_id, name, x, y)
 end
 
 -- Places a design's blueprint inside the open design's editing area, as a player would.
+-- (for tests) the boxes drawn around the designs inside the first player's edit, relative to the edit's corner.
+function api.lab_child_boxes()
+  local open = storage.lb.lab and storage.lb.lab.open and storage.lb.lab.open[1]
+  local origin = open and open.origin or { x = 0, y = 0 }
+  local out = {}
+  for _, box in ipairs(lab.child_boxes_now(1)) do
+    out[#out + 1] = { name = box.name, left = box.left - origin.x, top = box.top - origin.y, link = box.link, pending = box.pending }
+  end
+  return json(out)
+end
+
 function api.lab_place_child(parent_id, child_id, x, y)
   local player = game.players[1]
   local slot = storage.lb.lab.slots[parent_id]

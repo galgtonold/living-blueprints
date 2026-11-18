@@ -152,6 +152,16 @@ local function child_boxes(session)
   local own = definitions[session.definition]
   for link_id, link in pairs(own and own.children or {}) do
     if not (session.removed and session.removed[link_id]) then
+      -- (a saved design inside that was cut and pasted in this edit stands where it was pasted: its box goes with it)
+      local moved = session.link_moves and session.link_moves[link_id]
+      if moved then
+        local copy = {}
+        for key, value in pairs(link) do
+          copy[key] = value
+        end
+        copy.position = moved
+        link = copy
+      end
       add(link, link_id, nil)
     end
   end
@@ -165,6 +175,12 @@ local function child_boxes(session)
     end
   end
   return boxes
+end
+
+-- (for tests) the boxes of the designs inside of a player's edit, as they would be drawn now.
+function lab.child_boxes_now(player_index)
+  local session = state_root().open[player_index]
+  return session and session.origin and child_boxes(session) or {}
 end
 
 -- Draws a box and a name around every child design, so what was placed inside this design can be seen.
@@ -940,6 +956,12 @@ function lab.update_outlines()
         removed = removed + 1
       end
       local stamp = tostring(library.epoch()) .. "|" .. removed
+      local moves = {}
+      for link_id, moved in pairs(session.link_moves or {}) do
+        moves[#moves + 1] = tostring(link_id) .. "," .. moved.x .. "," .. moved.y
+      end
+      table.sort(moves)
+      stamp = stamp .. "|m" .. table.concat(moves, ";")
       for _, link in ipairs(session.links or {}) do
         stamp = stamp .. "|" .. tostring(link.id) .. "," .. link.position.x .. "," .. link.position.y .. "," .. tostring(link.rotation)
           .. "," .. shared.canonical.of(link.loop or {}) .. "," .. tostring(link.design_param)
