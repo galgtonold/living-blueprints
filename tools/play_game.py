@@ -87,19 +87,37 @@ def start_server() -> "t.Rcon":
     raise RuntimeError("the server did not start")
 
 
-def save(rcon) -> None:
+def save(rcon) -> bool:
+    """Saves the running game over the play save and waits until the file is written (a Space Age save takes several seconds: stopping the server
+    three seconds after asking killed it in the middle of saving, and the play save stayed an hour old). True when the file was written."""
+    before = PLAY_SAVE.stat().st_mtime if PLAY_SAVE.exists() else 0
     rcon.command("/c game.server_save()")
-    time.sleep(3)
+    for _ in range(240):
+        time.sleep(0.5)
+        if PLAY_SAVE.exists() and PLAY_SAVE.stat().st_mtime > before:
+            # (written: the size settles once the game has finished with it)
+            size = -1
+            while PLAY_SAVE.stat().st_size != size:
+                size = PLAY_SAVE.stat().st_size
+                time.sleep(1)
+            return True
+    print("(the play save was not written in two minutes)")
+    return False
 
 
 def stop() -> None:
     if t.PID_FILE.exists():
         try:
             rcon = connect()
-            save(rcon)
+            saved = save(rcon)
             rcon.close()
         except (ConnectionError, OSError):
             print("(the server could not be asked to save: it is stopped as it is)")
+            saved = False
+        if not saved:
+            # (never stopped unsaved: the play is in it)
+            print("Not stopped: the game could not be saved. Save it from the game, then run --stop again.")
+            return
         t.stop_server()
     pt.stop_old_clients()
     print(f"Saved and stopped. The save is {PLAY_SAVE}")
@@ -111,9 +129,8 @@ def main() -> int:
         return 0
     if "--save" in sys.argv:
         rcon = connect()
-        save(rcon)
+        print("Saved." if save(rcon) else "Not saved.")
         rcon.close()
-        print("Saved.")
         return 0
     if "--new" in sys.argv and PLAY_SAVE.exists():
         stop()
