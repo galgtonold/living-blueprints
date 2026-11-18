@@ -4,18 +4,14 @@ local shared = require("runtime.gui_shared")
 local library, production = shared.library, shared.production
 local design_sprite, list_frame, short, muted = shared.design_sprite, shared.list_frame, shared.short, shared.muted
 local search_of, answers, RATE_UNITS = shared.search_of, shared.answers, shared.RATE_UNITS
+local format_rate = require("runtime.format").rate
 
 local function production_number(amount)
   if amount >= 1000 then
     return string.format("%.1fk", amount / 1000)
-  elseif amount >= 100 then
-    return string.format("%d", math.floor(amount + 0.5))
-  elseif amount >= 10 then
-    return string.format("%.1f", amount)
-  elseif amount > 0 then
-    return string.format("%.2f", amount)
   end
-  return "0"
+  -- (two significant digits below one: see format.rate)
+  return format_rate(amount)
 end
 
 local function power_text(watts)
@@ -85,7 +81,8 @@ local function amount_text(view, row, rate)
     return power_text(rate)
   elseif view.belts and row.type == "item" then
     local count = rate / view.belt.rate
-    return string.format(count >= 10 and "%.0f" or (count >= 1 and "%.1f" or "%.2f"), count)
+    -- (a part of a belt with two significant digits: see format.rate)
+    return count >= 1 and string.format(count >= 10 and "%.0f" or "%.1f", count) or format_rate(count)
   elseif view.belts then
     return production_number(rate) .. "/s"
   end

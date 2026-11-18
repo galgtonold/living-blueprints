@@ -190,7 +190,13 @@ local function draw_connections(player, instance, definition, surface)
     local placed = expand.transform_position({ x = part.x, y = part.y }, transform)
     local at = { x = placed.x + transform.position.x, y = placed.y + transform.position.y }
     local data = type(part.data) == "table" and part.data or {}
-    if supply.is_supply(part.name) then
+    -- (a belt already stands where the supply or drain would: the belt goes on from the copy beside it, a design repeated in a row, so nothing is to
+    -- be brought or taken there; shown only where the row begins and ends)
+    local continued = supply.is_supply(part.name) and #surface.find_entities_filtered({ position = at, radius = 0.3,
+      type = { "transport-belt", "underground-belt", "splitter", "linked-belt", "loader", "loader-1x1" } }) > 0
+    if continued then
+      -- (nothing drawn)
+    elseif supply.is_supply(part.name) then
       local lanes = type(data.supply) == "table" and data.supply or {}
       -- (each lane carries up to three items; a lane with none takes away what comes in)
       local function items(list)
@@ -646,12 +652,8 @@ local function screen_at(player, position)
   return { x = resolution.width / 2 + (position.x - centre.x) * 32 * zoom, y = resolution.height / 2 + (position.y - centre.y) * 32 * zoom }
 end
 
-local function rate_text(rate)
-  if rate >= 100 then
-    return string.format("%d", math.floor(rate + 0.5))
-  end
-  return string.format("%.1f", rate)
-end
+-- (see format.rate: two significant digits below one)
+local rate_text = require("runtime.format").rate
 
 local function watts(value)
   if value >= 1e9 then
@@ -804,7 +806,7 @@ local function info_sections(definitions, instance, factor)
 end
 
 -- Shows the window for a placement (`kind`: "hover" while pointed at, "click" for a few seconds), or a hint for one of its buttons (`hint`).
-function map.show_info(player, instance_id, kind, hint)
+function map.show_info(player, instance_id, kind, hint, near)
   local instance = instances.get(instance_id)
   local definitions = library.read_all()
   local definition = instance and definitions[instance.definition]
@@ -847,8 +849,9 @@ function map.show_info(player, instance_id, kind, hint)
       end
     end
   end
-  -- (just below the name, in the game view a little below its plate; kept on the screen)
-  local at = screen_at(player, { x = left, y = top + (player.render_mode == defines.render_mode.chart and 4 or 0.4) })
+  -- (just below the name, in the game view a little below its plate; a hint just below the button it is about, `near`; kept on the screen)
+  local at = near and screen_at(player, { x = near.x, y = near.y + 0.6 })
+    or screen_at(player, { x = left, y = top + (player.render_mode == defines.render_mode.chart and 4 or 0.4) })
   local resolution = player.display_resolution
   frame.location = { x = math.max(0, math.min(at.x, resolution.width - 400)), y = math.max(0, math.min(at.y, resolution.height - 200)) }
   storage.lb.map_info = storage.lb.map_info or {}
@@ -946,7 +949,7 @@ function map.hover(player, pointed)
       map.show_child_info(player, button.tags, "hover")
       return
     elseif button and HINTS[button.action] and button.tags and button.tags.instance then
-      map.show_info(player, button.tags.instance, "hover", HINTS[button.action])
+      map.show_info(player, button.tags.instance, "hover", HINTS[button.action], { x = button.left, y = button.bottom })
       return
     elseif button and button.action == "lb-open-def" then
       -- (the button that opens the design carries the design, not the placement: the hint alone)

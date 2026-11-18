@@ -727,8 +727,19 @@ function diagnose.stepper(built, solution)
       local result = solution.machines[id]
       local kind, item = tostring(result.limited_by or ""):match("^(%a+):(.+)$")
       if graph.machines[id] and under(id) and not diagnosis[id] and kind == "output" then
-        local dead, _, piled, is_fluid, _, _, _, ends = trace(id, item)
-        if dead then
+        local dead, takes, piled, is_fluid, _, takers, _, ends = trace(id, item)
+        -- (a machine further along waits for this very item: it is made, and wanted, but the lane it goes on cannot carry it all there. The lane is
+        -- full, not a dead end; six rail makers on one lane of a yellow belt, which carries 7.5 rails a second, for science that wants 8.6)
+        local wanted_on = false
+        for taker in pairs(takes and takers or {}) do
+          local taker_result = solution.machines[taker]
+          if taker ~= id and taker_result and taker_result.limited_by == "input:" .. item then
+            wanted_on = true
+          end
+        end
+        if wanted_on then
+          diagnosis[id] = { kind = "lane_full", item = item, items = { item }, root = { item } }
+        elseif dead then
           local culprits = {}
           for other in pairs(piled) do
             if stuck_items[other] then

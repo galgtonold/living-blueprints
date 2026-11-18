@@ -4,6 +4,7 @@ local flow_graph = require("runtime.flow_graph")
 local flow_core = require("core.flow")
 local perf = require("runtime.perf")
 local root_cause = require("runtime.root_cause")
+local format_rate = require("runtime.format").rate
 
 local ARRIVING = { r = 1, g = 1, b = 1 }
 local UP_TO = { r = 0.62, g = 0.62, b = 0.62 }
@@ -14,6 +15,10 @@ local function open_of(player)
 end
 
 local function number(rate)
+  -- (a slow belt says 0.033/s, not 0/s: two significant digits below one, see format.rate)
+  if rate > 0 and rate < 1 then
+    return format_rate(rate)
+  end
   local text = string.format("%.1f", rate)
   return (text:gsub("%.0$", ""))
 end

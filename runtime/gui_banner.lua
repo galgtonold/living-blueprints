@@ -438,14 +438,8 @@ function gui.refresh_editors(definition_id)
   end
 end
 
-local function format_rate(amount)
-  if amount >= 100 then
-    return string.format("%d", math.floor(amount + 0.5))
-  elseif amount >= 10 then
-    return string.format("%.1f", amount)
-  end
-  return string.format("%.2f", amount)
-end
+-- (see format.rate: two significant digits below one)
+local format_rate = require("runtime.format").rate
 
 local function format_power(watts)
   if watts >= 1e6 then

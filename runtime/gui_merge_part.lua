@@ -382,6 +382,18 @@ function gui.build_merge_part(player, instance_id, element_id)
     why.style.maximal_width = 3 * VIEW_WIDTH + 16
   end
   local more = (total or 0) > #session.group
+  -- All the conflicts of this placement at once, one way or the other, as the placement's card in the main window offers.
+  if #instance.conflicts > 1 then
+    local bulk = inner.add({ type = "flow", direction = "horizontal" })
+    bulk.style.vertical_align = "center"
+    bulk.style.top_margin = 6
+    bulk.add({ type = "label", caption = { "lb.merge-part-all", #instance.conflicts } })
+    shared.filler(bulk)
+    bulk.add({ type = "button", name = "lb-resolve-all-master", caption = { "lb.accept-all" }, tooltip = { "lb.accept-all-tip" },
+      tags = { instance = instance.id, choice = "master" } })
+    bulk.add({ type = "button", name = "lb-resolve-all-local", caption = { "lb.keep-all" }, tooltip = { "lb.keep-all-tip" },
+      tags = { instance = instance.id, choice = "local" } })
+  end
   dialog_footer(frame, { name = "lb-merge-part-cancel", caption = { "lb.cancel" } },
     { name = more and "lb-merge-part-apply-next" or "lb-merge-part-apply",
       caption = { more and "lb.merge-apply-next" or "lb.merge-apply" } })

@@ -1,6 +1,8 @@
 -- Test helpers for tools/flow_validation.py: build a blueprint from a string on nauvis, find where items go in and out of it, and read what its
 -- machines have made. Not used by the mod itself.
 local validation = {}
+-- (required here: a require inside a function stops the game, Factorio allows it only while control.lua loads)
+local supply = require("runtime.supply")
 
 local inventory
 
@@ -373,7 +375,6 @@ end
 function validation.fluids(area)
   local surface = game.surfaces.nauvis
   local force = game.forces.player
-  local supply = require("runtime.supply")
   local inputs, outputs = 0, 0
   for _, machine in pairs(surface.find_entities_filtered({ area = area, type = { "assembling-machine", "furnace" } })) do
     local count = machine.fluids_count or 0

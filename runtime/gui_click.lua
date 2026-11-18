@@ -89,6 +89,10 @@ end
 HANDLERS["lb-confirm-no"] = on_confirm_no
 
 local function on_resolve_all_master(player, element, tags, name)
+  -- (from the window of one conflict too: it has nothing left to show)
+  if player.gui.screen["lb-merge-part"] then
+    gui.merge_part_close(player)
+  end
   local done, total, failure = resolve_all(player, tags.instance, tags.choice)
   map.refresh()
   say_resolved(player, done, total, failure)

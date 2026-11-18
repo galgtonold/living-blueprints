@@ -14,14 +14,8 @@ local function item_icon(name)
   return (prototypes.fluid[name] and "[fluid=" or "[item=") .. name .. "]"
 end
 
-local function rate_text(value)
-  if value >= 100 then
-    return string.format("%d", math.floor(value + 0.5))
-  elseif value >= 10 then
-    return string.format("%.1f", value)
-  end
-  return string.format("%.2f", value)
-end
+-- (see format.rate: two significant digits below one)
+local rate_text = require("runtime.format").rate
 
 local function item_label(name)
   return { (prototypes.fluid[name] and "fluid-name." or "item-name.") .. name }
