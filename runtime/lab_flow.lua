@@ -232,6 +232,10 @@ function lab.machine_efficiency_lines(machine)
       -- (its makers all work at full speed: there are too few, and how many more of them it takes is said; the line goes to them)
       text = IN .. icon .. " +" .. tostring(diagnosis.more or 1) .. (diagnosis.maker and (" [entity=" .. diagnosis.maker .. "]") or "")
       root = nil
+    elseif diagnosis and diagnosis.kind == "missing" then
+      -- (nothing in the design gives it: no supply, no machine)
+      text = IN .. icons(diagnosis.items) .. " none"
+      root = nil
     elseif diagnosis and diagnosis.kind == "no_output" then
       -- (nothing takes its product out: an inserter is missing)
       text = OUT .. icons(diagnosis.items) .. " [entity=inserter]?"

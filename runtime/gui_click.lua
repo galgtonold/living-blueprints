@@ -765,6 +765,11 @@ local function on_loop_set(player, element, tags, name)
 end
 HANDLERS["lb-loop-set"] = on_loop_set
 
+-- The name of a design inside, clicked in the editing area: what it takes in and gives out, times its copies (as pointing at it shows).
+HANDLERS["lb-child-name"] = function(player, element, tags)
+  map.show_child_info(player, tags or {}, "click")
+end
+
 local function on_repeat_cancel(player, element, tags, name)
   close_window(player, REPEAT)
 end

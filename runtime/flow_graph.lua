@@ -1737,6 +1737,7 @@ end
 --   output_dead_end  the item has nowhere to go: the belt it is put on ends where nothing takes anything; `items` are what could pile up there
 --   no_taker         the item is put on a belt that nothing takes it from
 --   no_output        nothing takes what the machine makes out of it (no inserter, no loader): it fills up
+--   missing          an ingredient nothing in the design gives at all (`items`): no supply brings it and no machine makes it
 --   supplier_blocked the item the machine waits for is made by machines that are blocked themselves (`producers` of them), see their reasons
 -- The diagnosis of a solving (what holds each machine back, see the passes below), worked out in steps so that a large design does not hold a tick
 -- up for it: `diagnoser(built, solution)` sets it up (the indexes), `step()` does the next stage, or the next few machines of a long one, and says
@@ -2006,6 +2007,40 @@ local function diagnoser(built, solution)
     return false
   end
   local stages = {}
+  stages[#stages + 1] = function()
+    -- Pass 0, the gravest of all: an ingredient that nothing in the design gives at all, no supply and no machine making it (the electric furnaces of
+    -- purple science that were never brought). That is said first, whatever else the machine also waits for (the rails it waited for came from
+    -- machines that stood still because the science did).
+    local available = {}
+    for _, node in pairs(graph.nodes) do
+      if node.kind == "source" then
+        for item, rate in pairs(node.spec.items or {}) do
+          if rate > 0 then
+            available[item] = true
+          end
+        end
+      end
+    end
+    for item in pairs(producers_of) do
+      available[item] = true
+    end
+    for _, id in ipairs(machine_ids) do
+      local machine = graph.machines[id]
+      if machine and under(id) and not diagnosis[id] then
+        local missing = {}
+        for item in pairs(machine.inputs or {}) do
+          if not available[item] then
+            missing[#missing + 1] = item
+          end
+        end
+        if #missing > 0 then
+          table.sort(missing)
+          diagnosis[id] = { kind = "missing", item = missing[1], items = missing, root = missing }
+        end
+      end
+    end
+    return true
+  end
   stages[#stages + 1] = function()
     -- Pass 1, the root causes: an item that is put on a belt that ends in a dead end and that nothing takes (it can only pile up and fill the belt, however
     -- little the machine could do otherwise), and a machine whose output is limited by a belt that ends in a dead end.

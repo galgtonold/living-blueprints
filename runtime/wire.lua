@@ -1231,11 +1231,15 @@ local function scan(player, ctx)
         for _, slot in ipairs(want.request.slots) do
           local entry = candidates[slot.line]
           if not entry then
-            entry = { line = slot.line, count = 0, room = 0 }
+            entry = { line = slot.line, count = 0, room = 0, capable = 0 }
             candidates[slot.line] = entry
             keys[#keys + 1] = entry
           end
           entry.count = entry.count + 1
+          -- (a machine whose inserters on this belt can bring it all it needs of the item, after what they bring already)
+          if slot.left >= want.rate * (1 - 1e-6) then
+            entry.capable = entry.capable + 1
+          end
           entry.room = entry.room + math.max(slot.left, 0)
         end
       end
@@ -1249,6 +1253,10 @@ local function scan(player, ctx)
       table.sort(keys, function(a, b)
         if a.fits ~= b.fits then
           return a.fits
+        end
+        -- (the belt whose inserters can bring the most machines all they need of it first: of two ways to lay the items, the one that works)
+        if a.capable ~= b.capable then
+          return a.capable > b.capable
         end
         if a.count ~= b.count then
           return a.count > b.count

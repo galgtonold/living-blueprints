@@ -68,6 +68,9 @@ local function element_box(element_state)
 end
 
 -- Draws one thing for the game view and for the map, visible only to one player.
+-- (set while the editing area draws the markers of a design inside: they are its drawings, taken away with its boxes, not the map's)
+local redirect
+
 local function draw_for(player, draw_function, params, chart_overrides, game_only, chart_only)
   for _, mode in ipairs(chart_only and { "chart" } or game_only and { "game" } or { "game", "chart" }) do
     local copy = {}
@@ -81,7 +84,11 @@ local function draw_for(player, draw_function, params, chart_overrides, game_onl
     end
     copy.render_mode = mode
     copy.players = { player }
-    storage.lb.render[#storage.lb.render + 1] = draw_function(copy)
+    if redirect then
+      redirect[#redirect + 1] = draw_function(copy)
+    else
+      storage.lb.render[#storage.lb.render + 1] = draw_function(copy)
+    end
   end
 end
 
@@ -254,6 +261,23 @@ local function draw_connections(player, instance, definition, surface)
       end
       connection_icon(player, surface, at, sprite)
     end
+  end
+end
+
+-- The connection markers of a design inside the one being edited (what its supplies want, what its drains give), drawn in Alt mode in the editing
+-- area as they are on the map for a placement; into `objects`, which the editing area takes away with the box of that design. `place` is
+-- { definition, anchor, rotation }.
+function map.draw_child_connections(objects, player, surface, place)
+  local definition = library.peek(place.definition)
+  if not (definition and definition.tests and #definition.tests > 0) then
+    return
+  end
+  redirect = objects
+  local ok, err = pcall(draw_connections, player, { definition = place.definition, anchor = place.anchor, rotation = place.rotation or 0,
+    mirror = place.mirror, surface_index = surface.index, conflicts = {} }, definition, surface)
+  redirect = nil
+  if not ok then
+    log("linked-blueprints: markers of a design inside: " .. tostring(err))
   end
 end
 
@@ -641,7 +665,9 @@ local function watts(value)
 end
 
 -- The account of a design, in sections: { key = locale key of its name, cells = { text, ... } }, and notes above them (localised).
-local function info_sections(definitions, instance)
+local function info_sections(definitions, instance, factor)
+  -- (`factor`: how many copies there are of it, a design repeated inside another; all figures are times that)
+  factor = factor or 1
   local sections, notes = {}, {}
   if #instance.conflicts > 0 then
     notes[#notes + 1] = { "lb-map.info-conflicts", #instance.conflicts }
@@ -680,7 +706,7 @@ local function info_sections(definitions, instance)
       local out, at = {}, {}
       for _, entry in ipairs(list or {}) do
         local to = map_of[entry.type .. "/" .. entry.name]
-        local kind, name, rate = entry.type, entry.name, entry.rate
+        local kind, name, rate = entry.type, entry.name, entry.rate * factor
         if to then
           kind, name = to.key:match("^([^/]+)/(.+)$")
           rate = rate * (to.factor or 1)
@@ -731,9 +757,9 @@ local function info_sections(definitions, instance)
       sections[#sections + 1] = { key = "info-passes", cells = cells(passes) }
     end
     if (summary.uses or 0) > 0 or (summary.power_made or 0) > 0 then
-      local power = { { "lb-map.info-uses", watts(summary.uses or 0) } }
+      local power = { { "lb-map.info-uses", watts((summary.uses or 0) * factor) } }
       if (summary.power_made or 0) > 0 then
-        power[#power + 1] = { "lb-map.info-power-made", watts(summary.power_made) }
+        power[#power + 1] = { "lb-map.info-power-made", watts(summary.power_made * factor) }
       end
       sections[#sections + 1] = { key = "info-power", cells = power }
     end
@@ -768,7 +794,7 @@ local function info_sections(definitions, instance)
       break
     end
     local entry = counts[key]
-    machines[#machines + 1] = entry.count .. " × [entity=" .. entry.name .. "]"
+    machines[#machines + 1] = (entry.count * factor) .. " × [entity=" .. entry.name .. "]"
       .. (entry.recipe and prototypes.recipe[entry.recipe] and (" → [recipe=" .. entry.recipe .. "]") or "")
   end
   if #machines > 0 then
@@ -830,6 +856,57 @@ function map.show_info(player, instance_id, kind, hint)
   return true
 end
 
+-- The window about a design inside the one being edited, as a placement's (see map.show_info): what it takes in and gives out, times its copies
+-- (a design repeated four times takes four times as much), and its machines. `tags` is { definition, count, x, y } (where its name is).
+function map.show_child_info(player, tags, kind)
+  local definitions = library.read_all()
+  local definition = definitions[tags.definition]
+  if not definition then
+    return false
+  end
+  map.hide_info(player)
+  local count = math.max(1, tonumber(tags.count) or 1)
+  local frame = player.gui.screen.add({ type = "frame", name = INFO, direction = "vertical", style = "tooltip_frame" })
+  frame.ignored_by_interaction = true
+  local head = frame.add({ type = "flow", direction = "horizontal" })
+  local title = head.add({ type = "label", caption = definition.name })
+  title.style.font = "default-large-bold"
+  if count > 1 then
+    local times = head.add({ type = "label", caption = "×" .. count })
+    times.style.font = "default-large"
+    times.style.font_color = { r = 0.7, g = 0.7, b = 0.7 }
+  end
+  local sections, notes = info_sections(definitions, { definition = tags.definition, conflicts = {}, anchor = { x = tags.x or 0, y = tags.y or 0 },
+    rotation = 0, surface_index = player.surface.index }, count)
+  for _, note in ipairs(notes) do
+    local label = frame.add({ type = "label", caption = note })
+    label.style.single_line = false
+    label.style.maximal_width = 340
+  end
+  local grid = frame.add({ type = "table", column_count = 2 })
+  grid.style.horizontal_spacing = 12
+  grid.style.vertical_spacing = 4
+  grid.style.top_margin = 4
+  for _, section in ipairs(sections) do
+    local key = grid.add({ type = "label", caption = { "lb-map." .. section.key } })
+    key.style.font = "default-semibold"
+    key.style.font_color = { r = 0.62, g = 0.62, b = 0.62 }
+    local cells = grid.add({ type = "table", column_count = 4 })
+    cells.style.horizontal_spacing = 10
+    cells.style.vertical_spacing = 2
+    for _, text in ipairs(section.cells) do
+      local cell = cells.add({ type = "label", caption = text })
+      cell.style.minimal_width = section.key == "info-machines" and 96 or 72
+    end
+  end
+  local at = screen_at(player, { x = tags.x or 0, y = (tags.y or 0) + 0.6 })
+  local resolution = player.display_resolution
+  frame.location = { x = math.max(0, math.min(at.x, resolution.width - 400)), y = math.max(0, math.min(at.y, resolution.height - 200)) }
+  storage.lb.map_info = storage.lb.map_info or {}
+  storage.lb.map_info[player.index] = { kind = kind, until_tick = kind == "click" and game.tick + INFO_SECONDS * 60 or nil, child = tags.definition }
+  return true
+end
+
 -- A click anywhere closes the window that a click on a name opened. Which placement it was for is kept for the tick, so that a click on that same
 -- name closes it rather than opening it again (the click on the name comes to map.show_info after this).
 function map.close_clicked_info(player, tick)
@@ -863,6 +940,10 @@ function map.hover(player, pointed)
     local button = map.button_at(player, selected.position)
     if button and button.action == "lb-map-name" then
       map.show_info(player, button.tags.instance, "hover")
+      return
+    elseif button and button.action == "lb-child-name" then
+      -- (the name of a design inside, in the editing area)
+      map.show_child_info(player, button.tags, "hover")
       return
     elseif button and HINTS[button.action] and button.tags and button.tags.instance then
       map.show_info(player, button.tags.instance, "hover", HINTS[button.action])

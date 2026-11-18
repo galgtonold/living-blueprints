@@ -122,7 +122,9 @@ local function child_boxes(session)
         end
       end
       local box = { name = driver_name and (child.name .. "  ← " .. driver_name) or child.name, definition = link.definition, left = left - OUT, top = top - OUT, right = right + OUT, bottom = bottom + OUT,
-        link = saved_id, pending = pending_id, members = { { link = saved_id, pending = pending_id } }, driven = driver_name ~= nil }
+        link = saved_id, pending = pending_id, members = { { link = saved_id, pending = pending_id } }, driven = driver_name ~= nil,
+        -- (where each copy stands: its markers are drawn there, see draw_children)
+        places = { { definition = link.definition, anchor = anchor, rotation = link.rotation or 0 } } }
       local loop = link.loop
       -- (the rows of a grid of copies are one object too)
       local key = loop and (loop.grid and ("g" .. loop.grid.id) or loop.id)
@@ -133,6 +135,7 @@ local function child_boxes(session)
         group.left, group.top = math.min(group.left, box.left), math.min(group.top, box.top)
         group.right, group.bottom = math.max(group.right, box.right), math.max(group.bottom, box.bottom)
         group.members[#group.members + 1] = { link = saved_id, pending = pending_id }
+        group.places[#group.places + 1] = box.places[1]
         group.parts[#group.parts + 1] = { left = box.left, top = box.top, right = box.right, bottom = box.bottom }
         group.columns = math.max(group.columns, loop.count or 1)
         if order < group.first_index then
@@ -230,9 +233,20 @@ local function draw_children(lab_surface, player, boxes)
         line({ x = box.left + OUT, y = y }, { x = box.right - OUT, y = y })
       end
     end
+    -- In Alt mode, what each copy wants at its supplies and gives at its drains, as the map shows it for a placement.
+    for _, place in ipairs(box.places or {}) do
+      map.draw_child_connections(objects, player, lab_surface, place)
+    end
     local title = box.label or box.name
     local shown = richname.shorten(title, 28)
     local width = math.max(3, richname.width(shown) * 0.19 + 1)
+    -- (the name, pointed at or clicked, shows what the design takes in and gives out, times its copies)
+    storage.lb.lab_buttons = storage.lb.lab_buttons or {}
+    local names = storage.lb.lab_buttons[player.index] or {}
+    storage.lb.lab_buttons[player.index] = names
+    names[#names + 1] = { surface_index = lab_surface.index, left = box.left, top = box.top - 1.6, right = box.left + width, bottom = box.top - 0.4,
+      action = "lb-child-name", tags = { definition = box.definition, count = #(box.members or {}), x = box.left, y = box.top } }
+    shared.add_hit(lab_surface, objects, box.left, box.top - 1.6, box.left + width, box.top - 0.4)
     objects[#objects + 1] = rendering.draw_rectangle({
       -- (blue when a design parameter decides which design stands here)
       color = box.driven and { r = 0.1, g = 0.3, b = 0.7, a = 0.9 } or { r = 0.05, g = 0.05, b = 0.05, a = 0.7 }, filled = true,
