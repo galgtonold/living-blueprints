@@ -28,6 +28,7 @@ local sharing = require("runtime.sharing")
 local model = require("core.model")
 
 local shared = {}
+local richname = require("runtime.richname")
 
 -- The colours of what a label says, as the game's own label styles have them (orange_label, red_label, green_label, grey_label):
 -- one meaning, one colour. Use these instead of writing numbers.
@@ -1168,5 +1169,97 @@ end
 shared.opened = opened
 shared.open_for_editing = open_for_editing
 shared.next_design_name = next_design_name
+
+-- What the lists of the main window and its tabs share (the designs, placements and production tabs, the rates panel): a list in its frame, its rows,
+-- names cut to fit, muted text, the search of the window.
+-- The sprite that stands for a design: its first chosen icon, else the plain blueprint.
+local function design_sprite(definition)
+  local icon = definition and definition.icons and definition.icons[1]
+  if icon then
+    return (icon.type == "virtual" and "virtual-signal" or icon.type) .. "/" .. icon.name
+  end
+  return ICON
+end
+
+-- A list inside a shallow frame under a toolbar strip, as the native lists of a window are built.
+local function list_frame(content, toolbar_builder)
+  -- The list sits in a dark frame inside the tab's padding, as in the game's production statistics; its rows are lighter panels (see list_row).
+  local shallow = content.add({ type = "frame", style = "deep_frame_in_shallow_frame", direction = "vertical" })
+  shallow.style.horizontally_stretchable = true
+  shallow.style.padding = 0
+  if toolbar_builder then
+    local bar = shallow.add({ type = "frame", style = "subheader_frame" })
+    bar.style.horizontally_stretchable = true
+    toolbar_builder(bar)
+  end
+  local scroll = shallow.add({ type = "scroll-pane", style = "naked_scroll_pane", horizontal_scroll_policy = "never",
+    vertical_scroll_policy = "auto" })
+  -- The window takes most of the height of the screen: a large library needs little scrolling. All tabs have a list of the same height, so
+  -- the window does not change size when the tab does.
+  local player = game.get_player(content.player_index)
+  local height = player and math.floor(player.display_resolution.height / (player.display_scale or 1)) or 1080
+  local room = math.max(360, math.floor(height * 0.78) - 170)
+  scroll.style.minimal_height = room
+  scroll.style.maximal_height = room
+  scroll.style.minimal_width = 0
+  shallow.style.minimal_width = 0
+  scroll.style.padding = 8
+  return scroll
+end
+
+-- One row of a list: a bordered frame holding what the item is and what can be done with it.
+local function list_row(scroll)
+  local card = scroll.add({ type = "frame", style = "inside_shallow_frame", direction = "vertical", tags = { lb_row = true } })
+  card.style.horizontally_stretchable = true
+  card.style.padding = 8
+  return card
+end
+
+-- A name shortened to fit a row, so long names never push the row's buttons out of the window.
+local function short(name, limit)
+  limit = limit or 26
+  if type(name) ~= "string" then
+    return name
+  end
+  -- (an icon in the name, [item=...], is kept whole: cut in two it showed as its text)
+  return richname.shorten(name, limit)
+end
+
+local function muted(label)
+  label.style.font_color = shared.TONE.muted
+  return label
+end
+
+-- The search of the main window, as typed (lower case), or nil: it filters the open tab (designs by name, placements by the name of their design,
+-- the production by item and design).
+local function search_of(player)
+  local view = storage.lb.design_view and storage.lb.design_view[player.index]
+  local text = view and view.text or ""
+  if text == "" then
+    return nil
+  end
+  return text:lower()
+end
+
+-- Whether a name answers the search (an item's name as the game keeps it, "iron-gear-wheel", answers "gear wheel" too).
+local function answers(search, name)
+  if not search then
+    return true
+  end
+  name = tostring(name or ""):lower()
+  return name:find(search, 1, true) ~= nil or name:gsub("%-", " "):find(search, 1, true) ~= nil
+end
+
+-- Seconds each rate unit button stands for, shared by the production tab and the rates panel.
+local RATE_UNITS = { second = 1, minute = 60, hour = 3600 }
+
+shared.design_sprite = design_sprite
+shared.list_frame = list_frame
+shared.list_row = list_row
+shared.short = short
+shared.muted = muted
+shared.search_of = search_of
+shared.answers = answers
+shared.RATE_UNITS = RATE_UNITS
 
 return shared

@@ -323,6 +323,20 @@ local function editor_group_for(base)
   return group
 end
 
+-- The editing area's groups made like their players' own again (after the game or a mod changed, an admin's group may allow other things now).
+-- (A note for whoever takes the mod out: a player in the editing area at that moment stays in its group, which only lacks opening the character's
+-- window; /permissions puts them back.)
+function lab.refresh_key_groups()
+  for _, player in pairs(game.players) do
+    local current = player.permission_group
+    if current and current.name:sub(1, #EDITOR_GROUP) == EDITOR_GROUP then
+      local own = storage.lb.own_group and storage.lb.own_group[player.index]
+      local base = own and game.permissions.get_group(own) or nil
+      pcall(editor_group_for, base)
+    end
+  end
+end
+
 function lab.sync_key_permissions(player)
   if not (player and player.valid) then
     return

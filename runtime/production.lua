@@ -362,7 +362,11 @@ function production.totals()
     result.power_made = result.power_made + (entry.power_made or 0) * entry.count
   end
   table.sort(result.designs, function(a, b)
-    return a.name < b.name
+    -- (two entries of one design, with other values or on another ore, keep their order from one rebuild to the next)
+    if a.name ~= b.name then
+      return a.name < b.name
+    end
+    return a.key < b.key
   end)
   return result
 end

@@ -2,6 +2,7 @@
 -- adds its functions to the one `gui` table.
 local shared = require("runtime.gui_shared")
 require("runtime.gui_tabs")
+require("runtime.gui_production")
 require("runtime.gui_build")
 require("runtime.gui_banner")
 require("runtime.gui_dialogs")

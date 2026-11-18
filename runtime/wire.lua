@@ -869,6 +869,159 @@ end
 -- and `wire.step` a few at a time with a bar. The scan of the area is one step; the fluid connections follow, a few machines a step. Returns {inputs, outputs, fluid_inputs, fluid_outputs, items, skipped}.
 local CRAFTER_TYPES = { ["assembling-machine"] = true, furnace = true, ["rocket-silo"] = true }
 
+-- Puts on the belts of the design what its machines want (`requests`: for each machine, the items it wants with their rates, and a slot for each belt it
+-- takes from, with what its inserters there can still bring): each line's `items` gets the items and how much of each.
+local function allocate_items(requests)
+  -- Each item on as few belts as can bring it: the belt that reaches the most of the machines still wanting it is taken first (one that carries it
+  -- already before one that does not, then one with a side free), until every machine that wants it has a belt for it. Chosen machine by machine,
+  -- a machine reaching two belts put an item on the one the next machine did not use, and the item ended on both (circuits on both belts of a
+  -- robot frame row, where one would do; the side-loaded batteries were blocked by them). A belt carries two items at most, one a side.
+  local function carried(line)
+    local count = 0
+    for _ in pairs(line.items) do
+      count = count + 1
+    end
+    -- (and the sides that what machines put on it take: those carry nothing from a supply)
+    local taken = 0
+    for lane = 1, 2 do
+      if line.fixed and line.fixed[lane] then
+        taken = taken + 1
+      end
+    end
+    if taken == 0 and line.intermediate then
+      taken = 1
+    end
+    return count + taken
+  end
+  local function line_key(line)
+    return line.belts[1] and line.belts[1].valid and line.belts[1].unit_number or 0
+  end
+  local totals, order = {}, {}
+  for _, request in ipairs(requests) do
+    request.remaining = {}
+    for _, item in ipairs(request.wanted) do
+      if not totals[item.name] then
+        totals[item.name] = 0
+        order[#order + 1] = item.name
+      end
+      totals[item.name] = totals[item.name] + item.rate
+    end
+  end
+  table.sort(order, function(a, b)
+    if totals[a] ~= totals[b] then
+      return totals[a] > totals[b]
+    end
+    return a < b
+  end)
+  for _, name in ipairs(order) do
+    local open = {}
+    for _, request in ipairs(requests) do
+      for _, item in ipairs(request.wanted) do
+        if item.name == name then
+          open[#open + 1] = { request = request, rate = item.rate }
+        end
+      end
+    end
+    while #open > 0 do
+      local candidates, keys = {}, {}
+      for _, want in ipairs(open) do
+        for _, slot in ipairs(want.request.slots) do
+          local entry = candidates[slot.line]
+          if not entry then
+            entry = { line = slot.line, count = 0, room = 0, capable = 0 }
+            candidates[slot.line] = entry
+            keys[#keys + 1] = entry
+          end
+          entry.count = entry.count + 1
+          -- (a machine whose inserters on this belt can bring it all it needs of the item, after what they bring already)
+          if slot.left >= want.rate * (1 - 1e-6) then
+            entry.capable = entry.capable + 1
+          end
+          entry.room = entry.room + math.max(slot.left, 0)
+        end
+      end
+      if #keys == 0 then
+        break
+      end
+      for _, entry in ipairs(keys) do
+        entry.has = entry.line.items[name] ~= nil
+        entry.fits = entry.has or carried(entry.line) < 2
+      end
+      table.sort(keys, function(a, b)
+        if a.fits ~= b.fits then
+          return a.fits
+        end
+        -- (the belt whose inserters can bring the most machines all they need of it first: of two ways to lay the items, the one that works)
+        if a.capable ~= b.capable then
+          return a.capable > b.capable
+        end
+        if a.count ~= b.count then
+          return a.count > b.count
+        end
+        if a.has ~= b.has then
+          return a.has
+        end
+        if (a.line.intermediate or false) ~= (b.line.intermediate or false) then
+          return not a.line.intermediate
+        end
+        if a.room ~= b.room then
+          return a.room > b.room
+        end
+        return line_key(a.line) < line_key(b.line)
+      end)
+      local chosen = keys[1].line
+      local still = {}
+      for _, want in ipairs(open) do
+        local slot
+        for _, candidate in ipairs(want.request.slots) do
+          if candidate.line == chosen then
+            slot = candidate
+          end
+        end
+        if slot then
+          local share = math.min(want.rate, math.max(slot.left, 0))
+          chosen.items[name] = (chosen.items[name] or 0) + share
+          slot.left = slot.left - share
+          want.request.remaining[name] = want.rate - share
+        else
+          still[#still + 1] = want
+        end
+      end
+      open = still
+    end
+  end
+  -- Only what a machine's inserters on its chosen belt cannot bring is then spread over its other belts that have room for it.
+  local function by_room(a, b)
+    if a.left ~= b.left then
+      return a.left > b.left
+    end
+    return line_key(a.line) < line_key(b.line)
+  end
+  for _, request in ipairs(requests) do
+    for _, item in ipairs(request.wanted) do
+      local rest = request.remaining[item.name] or 0
+      if rest > 1e-6 then
+        table.sort(request.slots, by_room)
+        for _, slot in ipairs(request.slots) do
+          -- (not onto a belt between two machines of the design for this: that one gets an item only where it is the belt chosen for it above)
+          local fits = slot.line.items[item.name] or (carried(slot.line) < 2 and not slot.line.intermediate)
+          local share = math.min(rest, math.max(slot.left, 0))
+          if fits and share > 0 then
+            slot.line.items[item.name] = (slot.line.items[item.name] or 0) + share
+            slot.left = slot.left - share
+            rest = rest - share
+          end
+          if rest <= 1e-9 then
+            break
+          end
+        end
+        -- (what the inserters cannot bring is not told here: the machine status says it from the figures, which see what really arrives, and points at
+        -- the inserter that is too slow; this estimate, made before anything moves, rang inserters that were not the trouble)
+      end
+    end
+  end
+end
+
 local function scan(player, ctx)
   local surface, area = lab.editing_area(player)
   local report = { inputs = 0, outputs = 0, fluid_inputs = 0, fluid_outputs = 0, items = {}, skipped = {}, slow = {} }
@@ -1175,154 +1328,7 @@ local function scan(player, ctx)
     -- (which belts are chosen for which items is decided for all the machines together, below)
     requests[#requests + 1] = { wanted = wanted, slots = left }
   end
-  -- Each item on as few belts as can bring it: the belt that reaches the most of the machines still wanting it is taken first (one that carries it
-  -- already before one that does not, then one with a side free), until every machine that wants it has a belt for it. Chosen machine by machine,
-  -- a machine reaching two belts put an item on the one the next machine did not use, and the item ended on both (circuits on both belts of a
-  -- robot frame row, where one would do; the side-loaded batteries were blocked by them). A belt carries two items at most, one a side.
-  local function carried(line)
-    local count = 0
-    for _ in pairs(line.items) do
-      count = count + 1
-    end
-    -- (and the sides that what machines put on it take: those carry nothing from a supply)
-    local taken = 0
-    for lane = 1, 2 do
-      if line.fixed and line.fixed[lane] then
-        taken = taken + 1
-      end
-    end
-    if taken == 0 and line.intermediate then
-      taken = 1
-    end
-    return count + taken
-  end
-  local function line_key(line)
-    return line.belts[1] and line.belts[1].valid and line.belts[1].unit_number or 0
-  end
-  local totals, order = {}, {}
-  for _, request in ipairs(requests) do
-    request.remaining = {}
-    for _, item in ipairs(request.wanted) do
-      if not totals[item.name] then
-        totals[item.name] = 0
-        order[#order + 1] = item.name
-      end
-      totals[item.name] = totals[item.name] + item.rate
-    end
-  end
-  table.sort(order, function(a, b)
-    if totals[a] ~= totals[b] then
-      return totals[a] > totals[b]
-    end
-    return a < b
-  end)
-  for _, name in ipairs(order) do
-    local open = {}
-    for _, request in ipairs(requests) do
-      for _, item in ipairs(request.wanted) do
-        if item.name == name then
-          open[#open + 1] = { request = request, rate = item.rate }
-        end
-      end
-    end
-    while #open > 0 do
-      local candidates, keys = {}, {}
-      for _, want in ipairs(open) do
-        for _, slot in ipairs(want.request.slots) do
-          local entry = candidates[slot.line]
-          if not entry then
-            entry = { line = slot.line, count = 0, room = 0, capable = 0 }
-            candidates[slot.line] = entry
-            keys[#keys + 1] = entry
-          end
-          entry.count = entry.count + 1
-          -- (a machine whose inserters on this belt can bring it all it needs of the item, after what they bring already)
-          if slot.left >= want.rate * (1 - 1e-6) then
-            entry.capable = entry.capable + 1
-          end
-          entry.room = entry.room + math.max(slot.left, 0)
-        end
-      end
-      if #keys == 0 then
-        break
-      end
-      for _, entry in ipairs(keys) do
-        entry.has = entry.line.items[name] ~= nil
-        entry.fits = entry.has or carried(entry.line) < 2
-      end
-      table.sort(keys, function(a, b)
-        if a.fits ~= b.fits then
-          return a.fits
-        end
-        -- (the belt whose inserters can bring the most machines all they need of it first: of two ways to lay the items, the one that works)
-        if a.capable ~= b.capable then
-          return a.capable > b.capable
-        end
-        if a.count ~= b.count then
-          return a.count > b.count
-        end
-        if a.has ~= b.has then
-          return a.has
-        end
-        if (a.line.intermediate or false) ~= (b.line.intermediate or false) then
-          return not a.line.intermediate
-        end
-        if a.room ~= b.room then
-          return a.room > b.room
-        end
-        return line_key(a.line) < line_key(b.line)
-      end)
-      local chosen = keys[1].line
-      local still = {}
-      for _, want in ipairs(open) do
-        local slot
-        for _, candidate in ipairs(want.request.slots) do
-          if candidate.line == chosen then
-            slot = candidate
-          end
-        end
-        if slot then
-          local share = math.min(want.rate, math.max(slot.left, 0))
-          chosen.items[name] = (chosen.items[name] or 0) + share
-          slot.left = slot.left - share
-          want.request.remaining[name] = want.rate - share
-        else
-          still[#still + 1] = want
-        end
-      end
-      open = still
-    end
-  end
-  -- Only what a machine's inserters on its chosen belt cannot bring is then spread over its other belts that have room for it.
-  local function by_room(a, b)
-    if a.left ~= b.left then
-      return a.left > b.left
-    end
-    return line_key(a.line) < line_key(b.line)
-  end
-  for _, request in ipairs(requests) do
-    for _, item in ipairs(request.wanted) do
-      local rest = request.remaining[item.name] or 0
-      if rest > 1e-6 then
-        table.sort(request.slots, by_room)
-        for _, slot in ipairs(request.slots) do
-          -- (not onto a belt between two machines of the design for this: that one gets an item only where it is the belt chosen for it above)
-          local fits = slot.line.items[item.name] or (carried(slot.line) < 2 and not slot.line.intermediate)
-          local share = math.min(rest, math.max(slot.left, 0))
-          if fits and share > 0 then
-            slot.line.items[item.name] = (slot.line.items[item.name] or 0) + share
-            slot.left = slot.left - share
-            rest = rest - share
-          end
-          if rest <= 1e-9 then
-            break
-          end
-        end
-        -- (what the inserters cannot bring is not told here: the machine status says it from the figures, which see what really arrives, and points at
-        -- the inserter that is too slow; this estimate, made before anything moves, rang inserters that were not the trouble)
-      end
-    end
-  end
+  allocate_items(requests)
   stage("allocating")
   for _, drill in ipairs(drills) do
     -- (a drill's drop_target is not always set, so the belt at the point it drops on is looked for)

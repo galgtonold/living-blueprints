@@ -374,3 +374,115 @@ function gui.sync_away(player)
     end
   end
 end
+
+-- Which game control was pressed this tick. Opening the blueprint library (B) or the inventory (E) closes
+-- the editing panel as far as the game is concerned, exactly as Escape does; the key tells them apart.
+function gui.key_pressed(key, event, at_once)
+  if key == "escape" then
+    storage.lb.escape_key = storage.lb.escape_key or {}
+    storage.lb.escape_key[event.player_index] = event.tick
+    return
+  end
+  storage.lb.last_key = storage.lb.last_key or {}
+  -- (the picker's own key and the game's inventory key are both E: one press is handled once)
+  local before = storage.lb.last_key[event.player_index]
+  if key == "inventory" and before and before.key == "inventory" and before.tick == event.tick and before.pressed then
+    return
+  end
+  storage.lb.last_key[event.player_index] = { key = key, tick = event.tick, pressed = true }
+  -- E in the editing area is for the item picker; what the game itself does with the key is sorted out next tick.
+  if key == "inventory" then
+    local player = game.get_player(event.player_index)
+    -- E in the repeat dialog confirms it (like Enter) instead of cancelling.
+    local repeat_dialog = player and player.gui.screen["lb-repeat"]
+    local apply = repeat_dialog and gui.find_in(repeat_dialog, "lb-repeat-apply")
+    if apply then
+      gui.click(player, apply)
+      -- (that is all the key was for: the picker does not open over the design just repeated)
+      return
+    end
+    -- Only when nothing else is open: E closing a machine's window or a chest must not open the picker as well.
+    local opened = player and player.opened
+    -- (some windows of the game, the blueprint library for one, are no `opened` object but still have a type: E closes those too)
+    local window_type = player and player.opened_gui_type
+    -- (no window at all is gui_type none, not nil)
+    local free = (opened == nil and (window_type == nil or window_type == defines.gui_type.none or window_type == defines.gui_type.custom))
+      or (opened ~= nil and opened.object_name == "LuaGuiElement" and (opened.name == "lb-banner" or opened.name == "lb-picker"))
+    local picker = player and player.gui.screen["lb-picker"]
+    if player and free and lab.player_in_area(player) and at_once then
+      -- (the picker's own key: the game does nothing with it here, so the picker opens, or closes, in this very tick)
+      if picker and picker.valid and picker.visible and opened == picker then
+        player.opened = player.gui.screen["lb-banner"]
+        picker.visible = false
+      else
+        gui.open_picker(player)
+      end
+    elseif player and free and lab.player_in_area(player) then
+      storage.lb.pick_request = storage.lb.pick_request or {}
+      storage.lb.pick_request[event.player_index] = event.tick
+      -- (the picker was up: the key is to close it, whether or not the game closes it itself)
+      storage.lb.pick_toggle = storage.lb.pick_toggle or {}
+      storage.lb.pick_toggle[event.player_index] = (picker and picker.valid and picker.visible and opened == picker) and event.tick or nil
+    end
+  end
+end
+
+-- E in the editing area, pressed last tick (see gui.key_pressed): the item picker opens, or closes if the key closed it; the character's window,
+-- which the game may have opened for the same key, never stays.
+function gui.serve_pick_requests(tick_now)
+  local requests = storage.lb and storage.lb.pick_request
+  if requests and next(requests) then
+    for player_index, tick in pairs(requests) do
+      if tick_now > tick then
+        requests[player_index] = nil
+        local player = game.get_player(player_index)
+        if player and player.valid and lab.open_for(player) then
+          local closed = storage.lb.picker_closed and storage.lb.picker_closed[player_index]
+          local toggle = storage.lb.pick_toggle and storage.lb.pick_toggle[player_index]
+          if storage.lb.pick_toggle then
+            storage.lb.pick_toggle[player_index] = nil
+          end
+          local picker = player.gui.screen["lb-picker"]
+          if toggle == tick and not (closed and closed >= tick - 1) and picker and picker.valid and picker.visible then
+            -- (the game left it open, as it does where it may not open the character's window: closed here, as the game would have)
+            player.opened = player.gui.screen["lb-banner"]
+            picker.visible = false
+          elseif closed and closed >= tick - 1 then
+            -- The key closed an open picker: that is all it was for.
+            if player.gui.screen["lb-banner"] then
+              player.opened = player.gui.screen["lb-banner"]
+            end
+          else
+            gui.open_picker(player)
+          end
+        end
+      end
+    end
+  end
+end
+
+-- The character's window opened in the editing area (E): the picker takes its place in the same tick, so that window is never seen.
+function gui.picker_over_character(player, event)
+  storage.lb.last_key = storage.lb.last_key or {}
+  storage.lb.last_key[event.player_index] = { key = "inventory", tick = event.tick }
+  -- E in the editing area: the picker takes the place of the character's window in the same tick, so that one is
+  -- never seen. (Where the key closed an open picker, nothing opens here and the next tick sorts it out.)
+  -- (also when the request is a tick older, or there is none, as in a quick double press: the character's window is never left standing here)
+  local requests = storage.lb.pick_request
+  local asked = requests and requests[event.player_index]
+  if requests then
+    requests[event.player_index] = nil
+  end
+  local picker = player.gui.screen["lb-picker"]
+  if not (picker and picker.valid and picker.visible and not (asked and event.tick - asked <= 1)) then
+    storage.lb.switching = event.player_index
+    gui.open_picker(player)
+    storage.lb.switching = nil
+  else
+    -- (the picker is up already, from a press a moment ago: it takes the character's window's place again, toolbar or not, so that a quick run of
+    -- presses never leaves the character's window standing)
+    storage.lb.switching = event.player_index
+    player.opened = picker
+    storage.lb.switching = nil
+  end
+end

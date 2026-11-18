@@ -26,6 +26,10 @@ end
 
 -- Times one piece of work inside a handler.
 function perf.measure(name, fn, ...)
+  -- (with timing off, as in play, the work is called as it is: no function made for it each time, every value it returns returned)
+  if not enabled() then
+    return fn(...)
+  end
   return perf.wrap(name, fn)(...)
 end
 
