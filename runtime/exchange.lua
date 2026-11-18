@@ -560,7 +560,8 @@ local function sanitize_meta(meta)
       for part_id, changed in pairs(link.part_overrides) do
         if type(part_id) == "string" and type(changed) == "table" then
           part_overrides[part_id] = { name = type(changed.name) == "string" and changed.name or nil,
-            direction = type(changed.direction) == "number" and changed.direction or nil }
+            direction = type(changed.direction) == "number" and changed.direction or nil,
+            recipe = type(changed.recipe) == "string" and changed.recipe or nil, removed = changed.removed == true or nil }
         end
       end
     end

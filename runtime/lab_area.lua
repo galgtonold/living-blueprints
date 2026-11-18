@@ -428,7 +428,10 @@ function lab.draw_child_plan(player, child_id, anchor, rotation, key, overrides,
     for _, entity in pairs(built or {}) do
       local tags = entity.valid and entity.tags or nil
       local changed = tags and tags.lb_el and part_overrides[tags.lb_el]
-      if type(changed) == "table" then
+      if type(changed) == "table" and changed.removed then
+        -- (taken away in the design containing it)
+        entity.destroy()
+      elseif type(changed) == "table" then
         local name = entity.type == "entity-ghost" and entity.ghost_name or entity.name
         local direction = type(changed.direction) == "number" and changed.direction or entity.direction
         if type(changed.name) == "string" and changed.name ~= name and prototypes.entity[changed.name] then
@@ -444,6 +447,12 @@ function lab.draw_child_plan(player, child_id, anchor, rotation, key, overrides,
             entity.direction = direction
           end)
           kept[#kept + 1] = entity
+        end
+        local made = kept[#kept]
+        if type(changed.recipe) == "string" and made and made.valid then
+          pcall(function()
+            made.set_recipe(changed.recipe)
+          end)
         end
       elseif entity.valid then
         kept[#kept + 1] = entity

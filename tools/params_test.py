@@ -1690,6 +1690,7 @@ def run_part_overrides(game):
     game.call("clear_area", 1700, 0, 1760, 30)
     for x in range(1702, 1708):
         game.call("place", "transport-belt", x + 0.5, 5.5, 4)
+    game.call("place", "assembling-machine-1", 1704.5, 2.5, 0, "iron-gear-wheel")
     child = game.call("create_design", "ovchild", 1700, 0, 1710, 8)["id"]
     game.call("clear_area", 1700, 0, 1760, 30)
     game.call("place", "wooden-chest", 1700.5, 20.5, 0)
@@ -1702,8 +1703,14 @@ def run_part_overrides(game):
              "table.sort(list, function(a, b) return a.position.x < b.position.x end) "
              "list[1].direction = defines.direction.south "
              "local p, d = list[2].position, list[2].direction list[2].destroy() "
-             "s.create_entity{name='fast-transport-belt', position=p, direction=d, force=game.players[1].force}")
+             "s.create_entity{name='fast-transport-belt', position=p, direction=d, force=game.players[1].force} "
+             "list[6].destroy() "
+             "s.find_entities_filtered{name='assembling-machine-1'}[1].set_recipe('copper-cable')")
     changed = belts()
+
+    def recipe():
+        return game.run(f"local m = game.surfaces['{lab}'].find_entities_filtered{{name='assembling-machine-1'}}[1] "
+                        "rcon.print(m and m.get_recipe() and m.get_recipe().name or '-')").strip()
     game.call("lab_commit_player")
     game.wait_ticks(60)
     game.call("lab_open_player", parent)
@@ -1711,6 +1718,8 @@ def run_part_overrides(game):
     again = belts()
     t.check("a belt of a design inside, turned and made faster in the design that contains it, stays so when it is saved and opened again",
             again == changed and "fast-transport-belt" in again and ":8" in again, (changed, again))
+    t.check("and one taken away stays away (five belts), and its machine keeps the recipe it was given", again.count("@") == 5
+            and recipe() == "copper-cable", (again, recipe()))
     child_belts = [e["name"] for e in game.call("definition", child)["elements"].values()] if isinstance(game.call("definition", child).get("elements"), dict) else []
     t.check("and the design inside is left as it was", child_belts == [] or set(child_belts) == {"transport-belt"}, child_belts)
     game.call("lab_commit_player")

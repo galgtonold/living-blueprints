@@ -351,8 +351,20 @@ local function expand_into(definitions, definition_id, active, result, prefix, o
       if type(changed) == "table" then
         transformed.name = type(changed.name) == "string" and changed.name or transformed.name
         transformed.direction = type(changed.direction) == "number" and changed.direction or transformed.direction
+        if type(changed.recipe) == "string" then
+          -- (another recipe: the part's settings with that one)
+          local settings = {}
+          for key, value in pairs(transformed.settings or {}) do
+            settings[key] = value
+          end
+          settings.recipe = changed.recipe
+          transformed.settings = settings
+        end
       end
-      result[prefix .. entry.id .. "/" .. child_element_id] = transformed
+      -- (a part the design containing it took away is not there)
+      if not (type(changed) == "table" and changed.removed) then
+        result[prefix .. entry.id .. "/" .. child_element_id] = transformed
+      end
     end
   end
   active[definition_id] = nil

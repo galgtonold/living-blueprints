@@ -96,6 +96,15 @@ local function stage_prepare(player, ctx)
     }
   end
 
+  -- A saved design inside that was cut and pasted in this session stands where it was pasted: its parts are looked for there, not where it was
+  -- (they were all taken for parts taken away, see stage_match).
+  for link_id, moved in pairs(open.link_moves or {}) do
+    local link = definition.children[link_id]
+    if link then
+      link.position = { x = moved.x, y = moved.y }
+    end
+  end
+
   -- Links taken out in this session are gone before anything is compared, so buildings that stood for them
   -- are the design's own (a detached child) rather than ignored.
   for link_id in pairs(open.removed or {}) do
@@ -142,8 +151,8 @@ local function stage_match(player, ctx)
   local kept_ids = {}
   local child_part_ids = {}
   local reuse_id = reuse_finder(definition.elements)
-  -- (the changes of parts of the designs inside, by link and the part's id there: see below)
-  local part_changes = {}
+  -- (the changes of parts of the designs inside, by link and the part's id there: see below; and the spots where one of their parts still stands)
+  local part_changes, found_spots = {}, {}
   for _, entry in ipairs(parts) do
     local local_state = entry.state
     local_state.position = { x = local_state.position.x - open.origin.x, y = local_state.position.y - open.origin.y }
@@ -179,6 +188,15 @@ local function stage_match(player, ctx)
         if (local_state.direction or 0) ~= (base.state.direction or 0) then
           changed.direction = local_state.direction or 0
         end
+        local function recipe_of(state)
+          local recipe = state.settings and state.settings.recipe
+          return type(recipe) == "table" and recipe.name or recipe
+        end
+        local recipe = recipe_of(local_state)
+        if recipe ~= nil and recipe ~= recipe_of(base.state) then
+          changed.recipe = recipe
+        end
+        found_spots[spot] = true
         if link_id and next(changed) then
           part_changes[link_id] = part_changes[link_id] or {}
           part_changes[link_id][rest] = changed
@@ -212,6 +230,22 @@ local function stage_match(player, ctx)
     end
   end
   definition.elements = elements
+  -- A part of a design inside that no longer stands in the editing area was taken away in this design: kept as such (it is not built). Not the
+  -- parts that the editing area may not build at all (a drill with no ore under it, a pump with no water, a rail), which are missing for that.
+  local function always_built(name)
+    local prototype = prototypes.entity[name]
+    return prototype ~= nil and not (prototype.type == "mining-drill" or prototype.type == "offshore-pump" or prototype.type:find("rail", 1, true)
+      or prototype.type:find("wagon", 1, true) or prototype.type == "locomotive")
+  end
+  for spot, base in pairs(ctx.child_at or {}) do
+    if not found_spots[spot] and always_built(base.state.name) then
+      local link_id, rest = base.id:match("^([^/]+)/(.+)$")
+      if link_id then
+        part_changes[link_id] = part_changes[link_id] or {}
+        part_changes[link_id][rest] = { removed = true }
+      end
+    end
+  end
   -- The parts of designs inside as this design has them now: what differs from the design inside is kept with its link, what is back as it was goes.
   for link_id, link in pairs(definition.children or {}) do
     link.part_overrides = part_changes[link_id]
