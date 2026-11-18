@@ -143,16 +143,33 @@ local function drain_items_of(instance)
   return function(x, y)
     for _, drain in ipairs(summary.drains) do
       if math.abs(drain.x - x) < 0.01 and math.abs(drain.y - y) < 0.01 then
-        local sprites = {}
-        for _, entry in ipairs(drain.items or {}) do
-          local key = entry.type .. "/" .. entry.name
-          local to = translation and translation.map[key]
-          sprites[#sprites + 1] = (to and to.key or key)
-          if #sprites >= 3 then
-            break
+        -- (what the placement makes in the world: coal from a miner on coal; at most three a lane, each once)
+        local function sprites_of(list)
+          local sprites, seen = {}, {}
+          for _, entry in ipairs(list or {}) do
+            local key = entry.type .. "/" .. entry.name
+            local to = translation and translation.map[key]
+            key = to and to.key or key
+            if not seen[key] then
+              seen[key] = true
+              sprites[#sprites + 1] = key
+              if #sprites >= 3 then
+                break
+              end
+            end
           end
+          return sprites
         end
-        return #sprites > 0 and sprites or nil
+        local all = sprites_of(drain.items)
+        if #all == 0 then
+          return nil
+        end
+        -- (a summary from before the lanes were noted has the items only)
+        local left, right = sprites_of(drain.left), sprites_of(drain.right)
+        if not drain.left then
+          left, right = all, all
+        end
+        return { all = all, left = left, right = right }
       end
     end
     return nil
@@ -188,38 +205,52 @@ local function draw_connections(player, instance, definition, surface)
       local forward = CONNECTION_VECTOR[(direction or 0) % 16] or { 0, -1 }
       -- (the left lane is on the left of the way the belt goes; the items of a lane one after the other along it)
       local side = { forward[2], -forward[1] }
-      local function row(names, offset)
-        for number, name in ipairs(names) do
-          local along = (number - (#names + 1) / 2) * 0.45
+      local function row(sprites, offset)
+        for number, sprite in ipairs(sprites) do
+          local along = (number - (#sprites + 1) / 2) * 0.45
           connection_icon(player, surface, { x = at.x + side[1] * offset + forward[1] * along, y = at.y + side[2] * offset + forward[2] * along },
-            "item/" .. name)
+            sprite)
+        end
+      end
+      -- (the same on both lanes: one row in the middle; else each lane's on its side of the belt)
+      local function lanes_of(left_sprites, right_sprites)
+        if table.concat(left_sprites, ",") == table.concat(right_sprites, ",") then
+          row(left_sprites, 0)
+        else
+          row(left_sprites, 0.25)
+          row(right_sprites, -0.25)
         end
       end
       if #left == 0 and #right == 0 then
-        -- A drain: what the design gives out there, when the editor worked it out; else an arrow out.
+        -- A drain: what the design gives out there on each lane, when the editor worked it out (laid out as the supplies are); else an arrow out.
         drained = drained == nil and (drain_items_of(instance) or false) or drained
-        local sprites = drained and drained(part.x, part.y)
-        if sprites then
-          for number, sprite in ipairs(sprites) do
-            local along = (number - (#sprites + 1) / 2) * 0.45
-            connection_icon(player, surface, { x = at.x + forward[1] * along, y = at.y + forward[2] * along }, sprite)
+        local found = drained and drained(part.x, part.y)
+        if found then
+          local out_left, out_right = found.left, found.right
+          if transform.mirror then
+            out_left, out_right = out_right, out_left
           end
+          lanes_of(out_left, out_right)
         else
           connection_icon(player, surface, at, "utility/export")
         end
-      elseif table.concat(left, ",") == table.concat(right, ",") then
-        row(left, 0)
       else
-        row(left, 0.25)
-        row(right, -0.25)
+        local function sprites(names)
+          local list = {}
+          for _, name in ipairs(names) do
+            list[#list + 1] = "item/" .. name
+          end
+          return list
+        end
+        lanes_of(sprites(left), sprites(right))
       end
     elseif supply.is_pipe(part.name) then
       local fluid = data.fluid or (type(data.filter) == "table" and data.filter.name) or nil
       local sprite = fluid and ("fluid/" .. fluid)
       if not sprite then
         drained = drained == nil and (drain_items_of(instance) or false) or drained
-        local sprites = drained and drained(part.x, part.y)
-        sprite = sprites and sprites[1] or "utility/export"
+        local found = drained and drained(part.x, part.y)
+        sprite = found and found.all[1] or "utility/export"
       end
       connection_icon(player, surface, at, sprite)
     end
@@ -635,12 +666,45 @@ local function info_sections(definitions, instance)
     end
     -- What is taken in and given out again (coal on the belt the plates leave by, say) passes through: what is taken of it is what is used, and what
     -- goes out of it unused has a row of its own.
+    -- (as it is in the world: what the miners mine where they stand, what the furnaces smelt there, as in the production tab)
+    local flows = { produced = {}, consumed = {} }
+    for _, entry in ipairs(summary.makes or {}) do
+      flows.produced[entry.type .. "/" .. entry.name] = entry.rate
+    end
+    for _, entry in ipairs(summary.takes or {}) do
+      flows.consumed[entry.type .. "/" .. entry.name] = entry.rate
+    end
+    local translated, translation = pcall(production.translation, instance, flows)
+    local function in_world(list)
+      local map_of = translated and translation and translation.map or {}
+      local out, at = {}, {}
+      for _, entry in ipairs(list or {}) do
+        local to = map_of[entry.type .. "/" .. entry.name]
+        local kind, name, rate = entry.type, entry.name, entry.rate
+        if to then
+          kind, name = to.key:match("^([^/]+)/(.+)$")
+          rate = rate * (to.factor or 1)
+        end
+        local key = kind .. ":" .. name
+        if at[key] then
+          at[key].rate = at[key].rate + rate
+        else
+          at[key] = { type = kind, name = name, rate = rate }
+          out[#out + 1] = at[key]
+        end
+      end
+      table.sort(out, function(a, b)
+        return a.rate > b.rate or (a.rate == b.rate and a.name < b.name)
+      end)
+      return out
+    end
+    local summary_makes, summary_takes = in_world(summary.makes), in_world(summary.takes)
     local made_of = {}
-    for _, entry in ipairs(summary.makes) do
+    for _, entry in ipairs(summary_makes) do
       made_of[entry.type .. ":" .. entry.name] = entry.rate
     end
     local takes, makes, passes, through_of = {}, {}, {}, {}
-    for _, entry in ipairs(summary.takes) do
+    for _, entry in ipairs(summary_takes) do
       local key = entry.type .. ":" .. entry.name
       local through = math.min(entry.rate, made_of[key] or 0)
       if through > 0.05 then
@@ -651,7 +715,7 @@ local function info_sections(definitions, instance)
         takes[#takes + 1] = { type = entry.type, name = entry.name, rate = entry.rate - through }
       end
     end
-    for _, entry in ipairs(summary.makes) do
+    for _, entry in ipairs(summary_makes) do
       local rest = entry.rate - (through_of[entry.type .. ":" .. entry.name] or 0)
       if rest > 0.05 then
         makes[#makes + 1] = { type = entry.type, name = entry.name, rate = rest }

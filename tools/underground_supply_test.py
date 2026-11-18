@@ -226,6 +226,13 @@ def main() -> int:
         marks = game.call("map_connection_marks", "ug_miner", None)
         sprites = [m["sprite"] for m in marks]
         t.check("and its drain shows copper ore in Alt mode", "item/copper-ore" in sprites and "item/iron-ore" not in sprites, marks)
+        copper = [m for m in marks if m["sprite"] == "item/copper-ore"]
+        # (the drill puts its ore on one lane: the marker sits on that lane's side of the east-going belt, as a supply's items do)
+        t.check("the drain's marker sits on the lane the ore goes on, not across the belt",
+                bool(copper) and all(abs(abs((m["y"] % 1) - 0.5) - 0.25) < 0.01 for m in copper), copper)
+        info = " ".join(game.call("info_window_of", "ug_miner").get("lines") or [])
+        t.check("the placement's window (a click or hover on its name) says it makes copper ore, not iron ore",
+                "copper-ore" in info and "iron-ore" not in info, info)
 
         # ---- furnaces worked out on iron ore that smelt copper ore where they are placed: copper plates in the production, and no error on the way
         game.call("create_definition", "ug_smelt")

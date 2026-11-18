@@ -298,7 +298,7 @@ local function flow_summary(surface, area, result, power, origin)
   for _, entity in pairs(surface.find_entities_filtered({ area = box, name = shared.supply.NAMES })) do
     local tile = result.tiles[math.floor(entity.position.x) .. "," .. math.floor(entity.position.y)]
     local settings = shared.supply.read(entity)
-    local drained = {}
+    local drained, by_lane = {}, { left = {}, right = {} }
     for lane, side in ipairs({ "left", "right" }) do
       local lane_result = tile and tile[side]
       for name, rate in pairs(lane_result and lane_result.flow or {}) do
@@ -307,18 +307,24 @@ local function flow_summary(surface, area, result, power, origin)
         if #(settings[side] or {}) == 0 and rate > 0.0005 then
           drained[name] = drained[name] or { type = kind, name = name, rate = 0 }
           drained[name].rate = drained[name].rate + rate
+          by_lane[side][#by_lane[side] + 1] = { type = kind, name = name, rate = rate }
         end
       end
+    end
+    local function sorted_items(list)
+      table.sort(list, function(a, b)
+        return a.rate > b.rate or (a.rate == b.rate and a.name < b.name)
+      end)
+      return list
     end
     if #(settings.left or {}) == 0 and #(settings.right or {}) == 0 then
       local items = {}
       for _, entry in pairs(drained) do
         items[#items + 1] = entry
       end
-      table.sort(items, function(a, b)
-        return a.rate > b.rate or (a.rate == b.rate and a.name < b.name)
-      end)
-      drains[#drains + 1] = { x = entity.position.x - origin.x, y = entity.position.y - origin.y, items = items }
+      -- (and what reaches each lane, for drawing them as the supplies are: each lane on its side of the belt)
+      drains[#drains + 1] = { x = entity.position.x - origin.x, y = entity.position.y - origin.y, items = sorted_items(items),
+        left = sorted_items(by_lane.left), right = sorted_items(by_lane.right) }
     end
   end
   -- (what the design gives out is what its drains take: a belt that ends with no drain gives nothing out, what reaches its end only piles up there;
