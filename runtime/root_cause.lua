@@ -79,7 +79,9 @@ function root_cause.resolve(machines)
       local machine = entry.machine
       local kind, item = tostring(machine.limited_by or ""):match("^(%a+):(.+)$")
       local diagnosis = machine.diagnosis
-      local lane_item = diagnosis and (diagnosis.kind == "lane_full" or diagnosis.kind == "stuck" or diagnosis.kind == "output_dead_end")
+      -- (a belt that brings all it can of an ingredient, and is too slow, is a full lane too)
+      local lane_item = diagnosis and (diagnosis.kind == "lane_full" or diagnosis.kind == "stuck" or diagnosis.kind == "output_dead_end"
+        or diagnosis.kind == "belt")
         and ((diagnosis.root and diagnosis.root[1]) or (diagnosis.items and diagnosis.items[1]) or diagnosis.item)
       if lane_item then
         terminal(entry, "lane", lane_item)
@@ -162,7 +164,7 @@ function root_cause.resolve(machines)
       for source in pairs(entry.sources) do
         if source ~= entry then
           local diagnosis = source.machine.diagnosis
-          if diagnosis and (diagnosis.kind == "inserter" or diagnosis.kind == "lane_full") and diagnosis.at and #diagnosis.at > 0 then
+          if diagnosis and (diagnosis.kind == "inserter" or diagnosis.kind == "lane_full" or diagnosis.kind == "belt") and diagnosis.at and #diagnosis.at > 0 then
             -- (at the bottom of it are the inserters of that machine, too slow, or the full belt it puts on: the line goes there, not to the machine)
             for _, place in ipairs(diagnosis.at) do
               at[#at + 1] = { x = place.x, y = place.y }

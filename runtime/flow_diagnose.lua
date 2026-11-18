@@ -84,13 +84,43 @@ function diagnose.stepper(built, solution)
   end
   -- Where each lane edge of a belt is (the tile of its segment), to point at a belt that is full or ends where nothing takes anything.
   local place_of = {}
+  -- (and the kind of belt of each lane edge: the edges of a segment carry its id, "i<id>_<lane>", "p<id>_<lane>", "b<id>_<lane>", "j<from>_to_<id>")
+  local belt_of, segment_by_id = {}, {}
   for _, segment in ipairs(built.list or {}) do
+    segment_by_id[segment.id] = segment
     for lane = 1, 2 do
       local ok, edge = pcall(built.out_edge, segment, lane)
       if ok and edge then
         place_of[edge] = { x = segment.x, y = segment.y }
+        belt_of[edge] = segment
       end
     end
+  end
+  local function segment_of(edge)
+    if belt_of[edge] then
+      return belt_of[edge]
+    end
+    local text = tostring(edge)
+    local id = text:match("^[ipb](%d+_%d+)_%d+$") or text:match("_to_(%d+_%d+)$")
+    return id and segment_by_id[id] or nil
+  end
+  -- The name of the belt of a lane edge (a transport belt, an underground, a splitter), or nil.
+  local function belt_name(edge)
+    local segment = segment_of(edge)
+    return segment and segment.entity and segment.entity.valid and segment.entity.name or nil
+  end
+  -- Whether a lane of a belt carries all it can (not an inserter's hand, not a supply, which carries whatever is asked).
+  local function at_capacity(edge)
+    local lane, info = solution.lanes[edge], graph.edges[edge]
+    local capacity = info and info.capacity
+    if not (lane and capacity and capacity > 0 and capacity < 1e5) or tostring(edge):sub(1, 4) == "hand" then
+      return false
+    end
+    local total = 0
+    for _, flow in pairs(lane.flow or {}) do
+      total = total + flow
+    end
+    return total >= capacity * 0.97, total
   end
   -- The machines that can bring a machine an item: going back along the lanes it takes from (belts, and inserters straight from another machine),
   -- the machines that put the item on them, and whether a supply does. Only these count as its makers, not every machine of the design that makes the
@@ -468,7 +498,7 @@ function diagnose.stepper(built, solution)
               end
               table.sort(others)
               -- (and where the machine puts onto that lane: the line of the machine status goes there, to the belt, not to the machines along it)
-              return #others > 0 and others or { mine or own }, node.spec.at
+              return #others > 0 and others or { mine or own }, node.spec.at, belt_name(node.spec.to)
             end
           end
         end
@@ -499,14 +529,14 @@ function diagnose.stepper(built, solution)
     end
     for _, id in ipairs(machine_ids) do
       if graph.machines[id] and under(id) and not diagnosis[id] then
-        local full, put_at = lane_full(id)
+        local full, put_at, belt = lane_full(id)
         local hands = full and hands_full(id)
         local result = solution.machines[id]
         local kind = tostring(result and result.limited_by or ""):match("^(%a+):")
         if hands and kind == "output" then
           diagnosis[id] = { kind = "inserter", out = true, item = hands.item or full[1], at = hands.at, inserter = hands.inserter }
         elseif full then
-          diagnosis[id] = { kind = "lane_full", item = full[1], items = full, root = full, at = put_at and { put_at } or nil }
+          diagnosis[id] = { kind = "lane_full", item = full[1], items = full, root = full, at = put_at and { put_at } or nil, belt = belt }
         end
       end
     end
@@ -584,6 +614,58 @@ function diagnose.stepper(built, solution)
         local needed = machine.max * (machine.inputs[item] or 0)
         if passing and #at > 0 and carried < needed * 0.98 then
           diagnosis[id] = { kind = "inserter", item = item, at = at, inserter = name }
+        end
+      end
+    end
+    return true
+  end
+  stages[#stages + 1] = function()
+    -- A machine that waits for an item that a belt brings at all it can carry: the belt is what is too slow (a furnace stack on a yellow belt that
+    -- wants a red one). Gone back along the lanes it takes from: a lane at its capacity, mostly of this item, and before it something that could give
+    -- more (a supply, or makers held back by what they put on it). The machine is told of the belt, and its line goes to where the item runs out on
+    -- it (the last spot the item still reaches), not to the machines along it: their mixture of states hid that the belt was the trouble.
+    for _, id in ipairs(machine_ids) do
+      local result = solution.machines[id]
+      local kind, item = tostring(result.limited_by or ""):match("^(%a+):(.+)$")
+      if graph.machines[id] and under(id) and not diagnosis[id] and kind == "input" and not prototypes.fluid[item] then
+        local queue, seen, head = {}, {}, 1
+        for _, node in ipairs(nodes_of[id] or {}) do
+          if node.kind == "tap" and node.spec.machine == id and (not node.spec.only or node.spec.only[item]) then
+            queue[#queue + 1] = node.spec.from
+          end
+        end
+        local runs_out, full_edge
+        while head <= #queue and not full_edge do
+          local edge = queue[head]
+          head = head + 1
+          if edge and not seen[edge] then
+            seen[edge] = true
+            local flow = solution.lanes[edge] and solution.lanes[edge].flow or {}
+            local mine = flow[item] or 0
+            if not runs_out and mine > 0.01 and place_of[edge] then
+              runs_out = place_of[edge]
+            end
+            local full, total = at_capacity(edge)
+            if full and mine >= total * 0.5 and belt_name(edge) then
+              full_edge = edge
+            end
+            for _, node in ipairs(writers[edge] or {}) do
+              for _, input in ipairs(inputs_of(node)) do
+                queue[#queue + 1] = input
+              end
+            end
+          end
+        end
+        if full_edge then
+          local makers, supplied = upstream(id, item)
+          local more = supplied
+          for maker in pairs(makers) do
+            more = more or (maker ~= id and blocked(maker, item))
+          end
+          if more then
+            diagnosis[id] = { kind = "belt", item = item, belt = belt_name(full_edge), root = { item },
+              at = { runs_out or place_of[full_edge] or { x = segment_of(full_edge).x, y = segment_of(full_edge).y } } }
+          end
         end
       end
     end

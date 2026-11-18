@@ -227,8 +227,13 @@ function lab.machine_efficiency_lines(machine)
     if diagnosis and diagnosis.kind == "stuck" then
       text = OUT .. icons(diagnosis.items) .. " stuck"
     elseif diagnosis and diagnosis.kind == "lane_full" then
-      text = OUT .. icons(diagnosis.root) .. " full"
+      -- (the belt it is put on carries all it can: named, so a faster one is seen to be the fix)
+      text = OUT .. icons(diagnosis.root) .. (diagnosis.belt and (" [entity=" .. diagnosis.belt .. "]") or "") .. " full"
       root = nil
+    elseif diagnosis and diagnosis.kind == "belt" then
+      -- (the belt that brings it carries all it can, and more could be put on it: the belt is too slow; the line goes to where the item runs out)
+      text = IN .. icons({ diagnosis.item }) .. " [entity=" .. tostring(diagnosis.belt) .. "] full"
+      root, own = nil, true
     elseif diagnosis and diagnosis.kind == "inserter" then
       -- (the item is there on the belt; the inserters that take it are too slow: the inserter is shown, and the line goes to it)
       -- (or the ones that take its product out: the arrow says which way)
@@ -286,7 +291,7 @@ function lab.machine_trouble_places(machine)
   local places = {}
   -- (a machine whose own output lane is full points at that belt, where it puts onto it, whatever else holds things up further on; one short of
   -- an ingredient whose makers are too few points at those makers, not at where the solver's own limit is held up)
-  local own_place = diagnosis and (diagnosis.kind == "lane_full" or diagnosis.kind == "short")
+  local own_place = diagnosis and (diagnosis.kind == "lane_full" or diagnosis.kind == "short" or diagnosis.kind == "belt")
   if own_place and diagnosis.at and #diagnosis.at > 0 then
     for _, place in ipairs(diagnosis.at) do
       places[#places + 1] = place
