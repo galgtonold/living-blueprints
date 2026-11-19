@@ -276,17 +276,33 @@ function production.translation(instance, flows)
   return { map = map, label = table.concat(words, " ") }
 end
 
--- The flows of a design read for a placement through its translation.
-function production.translate_flows(flows, translation)
+-- How much of the design's figures a placement does, read through its translation: an input that would need more than the design's supplies can put
+-- on its belts (`caps`, items a second, see lab_flow.flow_summary) is held to that, and the rest with it. Furnaces that smelt stone need two for a
+-- brick, so on the belt that brought 15 iron ore a second they get 15 stone and make 7.5 bricks, not 30 stone and 15 bricks. 1 when nothing is held.
+function production.cap_scale(consumed, translation, caps)
+  local scale = 1
+  for key, rate in pairs(translation and caps and consumed or {}) do
+    local to = translation.map[key]
+    local cap = caps[key]
+    if to and cap and rate * to.factor > cap then
+      scale = math.min(scale, cap / (rate * to.factor))
+    end
+  end
+  return scale
+end
+
+-- The flows of a design read for a placement through its translation, held to what its belts carry (see production.cap_scale).
+function production.translate_flows(flows, translation, caps)
   if not translation then
     return flows
   end
+  local scale = production.cap_scale(flows.consumed, translation, caps)
   local function each(list)
     local out = {}
     for key, rate in pairs(list) do
       local to = translation.map[key]
       local target = to and to.key or key
-      out[target] = (out[target] or 0) + rate * (to and to.factor or 1)
+      out[target] = (out[target] or 0) + rate * (to and to.factor or 1) * scale
     end
     return out
   end
@@ -325,7 +341,8 @@ function production.totals()
         end
         design = { figures = figures, flows = { produced = produced, consumed = consumed, unknown = unknown }, source = measured and "editor" or "full",
           -- (electric power, watts: what the editor worked out it uses and makes, else its machines at full speed and nothing made)
-          power_used = measured and summary.uses or figures.power or 0, power_made = summary and summary.power_made or 0 }
+          power_used = measured and summary.uses or figures.power or 0, power_made = summary and summary.power_made or 0,
+          caps = measured and summary.caps or nil }
         per_design[base_key] = design
       end
       -- (and one whose drills stand on another ore, or whose furnaces smelt something else, than the design was worked out with: see
@@ -335,7 +352,7 @@ function production.totals()
       local entry = per_design[key .. "|entry"]
       if not entry then
         entry = { key = key, id = instance.definition, name = definition.name, count = 0, figures = design.figures,
-          flows = production.translate_flows(design.flows, translation), source = design.source, label = translation and translation.label or nil,
+          flows = production.translate_flows(design.flows, translation, design.caps), source = design.source, label = translation and translation.label or nil,
           power_used = design.power_used, power_made = design.power_made }
         per_design[key .. "|entry"] = entry
         result.designs[#result.designs + 1] = entry

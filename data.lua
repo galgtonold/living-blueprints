@@ -225,6 +225,16 @@ data:extend({
     height = 17,
     flags = { "gui" },
   },
+  -- The dark plate under a placement's name and buttons on the map (see map.lua): a sprite, so it lies under the buttons drawn after it (a
+  -- rectangle is drawn over every sprite).
+  {
+    type = "sprite",
+    name = "lb-plate",
+    filename = "__core__/graphics/white-square.png",
+    width = 10,
+    height = 10,
+    flags = { "gui" },
+  },
 })
 
 -- The quick bar's buttons: in the editing area an item in a slot is in the hand whether or not there is one to take.

@@ -366,10 +366,11 @@ local function draw_placements(player, definitions)
           list[#list + 1] = { surface_index = surface.index, left = l, top = t, right = r, bottom = b, action = "lb-map-name",
             tags = { instance = instance.id, view = view }, view = view }
         end
+        -- (a sprite of 10 pixels, a third of a tile, stretched over the place; drawn before the buttons, so under them: see lb-plate in data.lua)
         local function plate(l, t, r, b, game_only, chart_only)
-          draw_for(player, rendering.draw_rectangle, {
-            color = { r = 0.05, g = 0.05, b = 0.05, a = 0.7 }, filled = true,
-            left_top = { x = l, y = t }, right_bottom = { x = r, y = b }, surface = surface,
+          draw_for(player, rendering.draw_sprite, {
+            sprite = "lb-plate", tint = { r = 0.035, g = 0.035, b = 0.035, a = 0.7 },
+            target = { x = (l + r) / 2, y = (t + b) / 2 }, x_scale = (r - l) * 3.2, y_scale = (b - t) * 3.2, surface = surface,
           }, nil, game_only, chart_only)
         end
 
@@ -723,12 +724,14 @@ local function info_sections(definitions, instance, factor)
       flows.consumed[entry.type .. "/" .. entry.name] = entry.rate
     end
     local translated, translation = pcall(production.translation, instance, flows)
+    -- (held to what the belts carry: see production.cap_scale)
+    local scale = translated and production.cap_scale(flows.consumed, translation, summary.caps) or 1
     local function in_world(list)
       local map_of = translated and translation and translation.map or {}
       local out, at = {}, {}
       for _, entry in ipairs(list or {}) do
         local to = map_of[entry.type .. "/" .. entry.name]
-        local kind, name, rate = entry.type, entry.name, entry.rate * factor
+        local kind, name, rate = entry.type, entry.name, entry.rate * factor * scale
         if to then
           kind, name = to.key:match("^([^/]+)/(.+)$")
           rate = rate * (to.factor or 1)

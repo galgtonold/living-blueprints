@@ -154,6 +154,31 @@ def main() -> int:
                 [(m["recipe"], line(m)) for m in held(machines)])
         close(game)
 
+        # G: 24 electric furnaces take all a yellow belt brings of iron ore (15 a second). Saved, placed, and smelting stone there: the production tab
+        # says 15 stone and 7.5 bricks (two stones a brick, on the same belt), not the 30 and 15 the furnaces could smelt.
+        open_design(game, "belt-g", STACK % (1600, 12, "transport-belt", "express-transport-belt", "electric-furnace", "nil", "nil"),
+                    (1590, -2, 1612, 38))
+        design = game.call("lab_flow_summary").get("summary") or {}
+        game.call("lab_commit_player")
+        game.wait_ticks(30)
+        definition = [d["id"] for d in game.call("designs_overview") if d["name"] == "belt-g"]
+        built = game.call("build_by_sync", definition[0], 1600, 100)
+        game.call("revive_ghosts", 1590, 90, 1612, 140)
+        game.call("track", definition[0], 1600, 100, 0)
+        # (powered, so the furnaces take up the stone: a furnace's recipe comes from what it smelts)
+        game.run("local s = game.surfaces.nauvis local e = s.create_entity{name='electric-energy-interface', position={1599, 98}, force='player'} "
+                 "e.power_production = 1e8 e.electric_buffer_size = 1e9 "
+                 "for _, f in pairs(s.find_entities_filtered{area={{1590,90},{1612,140}}, name='electric-furnace'}) do "
+                 "f.insert({name='stone', count=10}) end rcon.print('ok')")
+        t.wait_until(lambda: "stone-brick" in game.run("local f = game.surfaces.nauvis.find_entities_filtered{area={{1590,90},{1612,140}}, "
+                                                       "name='electric-furnace'}[1] rcon.print(f and f.get_recipe() and f.get_recipe().name or 'none')"), 20)
+        totals = game.call("production")
+        stone, bricks = totals["consumed"].get("item/stone", 0), totals["produced"].get("item/stone-brick", 0)
+        t.check("G: furnaces smelting stone on the yellow belt that brought 15 iron ore: 15 stone and 7.5 bricks a second, not 30 and 15",
+                abs(stone - 15) < 0.5 and abs(bricks - 7.5) < 0.3, (stone, bricks, built.get("built"), design.get("caps"), totals, game.run(
+                "local f = game.surfaces.nauvis.find_entities_filtered{area={{1590,90},{1612,140}}, name='electric-furnace'}[1] "
+                "rcon.print(tostring(f and f.get_recipe() and f.get_recipe().name) .. ' ' .. tostring(f and f.previous_recipe))")))
+
         chain = (STACK % (1500, 16, "express-transport-belt", "transport-belt", "electric-furnace", "nil", "nil")).replace("rcon.print('ok')", CHAIN)
         machines = open_design(game, "belt-f", chain, (1490, -2, 1516, 64))
         gears = held(machines, "iron-gear-wheel")

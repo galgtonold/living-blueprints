@@ -340,9 +340,34 @@ local function flow_summary(surface, area, result, power, origin)
     end
   end
   local box = { area.left_top, area.right_bottom }
+  -- (how much the belts a supply puts an item on can carry, a second: the most of it the design can take in, whatever its machines could use. Read
+  -- by the figures of a placement whose furnaces smelt something else than the design was worked out with, see production.translate_flows)
+  local caps = {}
   for _, entity in pairs(surface.find_entities_filtered({ area = box, name = shared.supply.NAMES })) do
     local tile = result.tiles[math.floor(entity.position.x) .. "," .. math.floor(entity.position.y)]
     local settings = shared.supply.read(entity)
+    local lane_speed
+    for _, belt in pairs(surface.find_entities_filtered({ position = entity.position, radius = 1.2,
+        type = { "transport-belt", "underground-belt", "splitter" } })) do
+      local ok, speed = pcall(function() return belt.prototype.belt_speed end)
+      if ok and speed and speed > 0 and not (lane_speed and lane_speed <= speed * 240) then
+        lane_speed = speed * 240
+      end
+    end
+    for _, side in ipairs({ "left", "right" }) do
+      -- (a lane carries its items stacked as the supply puts them, and no more than the rate it is set to)
+      local lane = lane_speed and lane_speed * ((settings.stack or {})[side] or 1)
+      local rate = (settings.rate or {})[side] or 0
+      if lane and rate > 0 then
+        lane = math.min(lane, rate)
+      end
+      for _, entry in ipairs(lane and settings[side] or {}) do
+        local name = type(entry) == "table" and entry.name or entry
+        if type(name) == "string" and not prototypes.fluid[name] then
+          caps["item/" .. name] = (caps["item/" .. name] or 0) + lane
+        end
+      end
+    end
     local drained, by_lane = {}, { left = {}, right = {} }
     for lane, side in ipairs({ "left", "right" }) do
       local lane_result = tile and tile[side]
@@ -406,7 +431,7 @@ local function flow_summary(surface, area, result, power, origin)
   for _, group in ipairs(power and power.groups or {}) do
     uses, made = uses + group.uses, made + group.makes
   end
-  return { takes = list(takes), makes = list(makes), uses = uses, power_made = made, tick = game.tick, drains = drains }
+  return { takes = list(takes), makes = list(makes), uses = uses, power_made = made, tick = game.tick, drains = drains, caps = caps }
 end
 
 -- (also for the figures of a placement's own values, worked out out of sight: see variants.lua)
