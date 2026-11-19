@@ -506,6 +506,46 @@ function gui.update_components(player)
   end
 end
 
+-- What the rates panel shows of the design being edited: `result` is what the machines would make and need at full speed (rates.of_area).
+-- Once the flow of the design is worked out (see lab_flow.lua), what goes in and out is what the supplies put on and what reaches the drains:
+-- what the belts can carry, not only what the machines could do at full speed (a stack of furnaces on one yellow belt takes 15 ore a second,
+-- not the 30 they could smelt). What the machines could do is kept beside it (`full`) where it is more.
+function gui.shown_rates(player, result)
+  local open = storage.lb.lab and storage.lb.lab.open and storage.lb.lab.open[player.index]
+  local simulated = open and open.flow_summary
+  if simulated and (#simulated.takes > 0 or #simulated.makes > 0) then
+    -- What the machines could do at full speed, by the solver's machines (they know the recipe of a furnace that has not made anything yet), less
+    -- what one makes and another uses: what is taken in (below zero) and given out (above), by "type/name".
+    local net = {}
+    for _, machine in ipairs(open.flow_report and open.flow_report.machines or {}) do
+      for sign, list in pairs({ [-1] = machine.takes, [1] = machine.gives }) do
+        for name, amount in pairs(list or {}) do
+          local key = (prototypes.fluid[name] and "fluid/" or "item/") .. name
+          net[key] = (net[key] or 0) + sign * amount * (machine.max or 0)
+        end
+      end
+    end
+    local function merged(flow_list, sign)
+      local list = {}
+      for _, entry in ipairs(flow_list) do
+        local key = entry.type .. "/" .. entry.name
+        -- (a fluid of an infinity pipe is named without what is taken of it: what the machines could take stands for it)
+        local rate, most = entry.rate, net[key] and sign * net[key] > 0 and sign * net[key] or nil
+        if rate <= 0 then
+          rate, most = most or 0, nil
+        end
+        list[#list + 1] = { key = key, type = entry.type, name = entry.name, rate = rate, full = most }
+      end
+      table.sort(list, function(a, b)
+        return a.rate > b.rate or (a.rate == b.rate and a.key < b.key)
+      end)
+      return list
+    end
+    result.inputs, result.outputs = merged(simulated.takes, -1), merged(simulated.makes, 1)
+  end
+  return result
+end
+
 function gui.update_rates(player)
   local banner = player.gui.screen[BANNER]
   local body = banner and find_named(banner, "lb-rates-body")[1]
@@ -520,6 +560,7 @@ function gui.update_rates(player)
     return
   end
   local unit = storage.lb.rate_unit and storage.lb.rate_unit[player.index] or "minute"
+  result = gui.shown_rates(player, result)
   -- Efficiency: the share of the time the machines are working, smoothed over the last readings.
   local working, machines = rates.activity(surface, area)
   storage.lb.efficiency = storage.lb.efficiency or {}
@@ -536,7 +577,7 @@ function gui.update_rates(player)
   local parts = { unit, tostring(result.machines), string.format("%.0f", result.power), tostring(percent) }
   for _, list in ipairs({ result.inputs, result.outputs }) do
     for _, entry in ipairs(list) do
-      parts[#parts + 1] = entry.key .. string.format(":%.4f", entry.rate)
+      parts[#parts + 1] = entry.key .. string.format(":%.4f:%.4f", entry.rate, entry.full or -1)
     end
     parts[#parts + 1] = "|"
   end
@@ -569,6 +610,11 @@ function gui.update_rates(player)
         elem_tooltip = { type = entry.type, name = entry.name } })
       icon.style.size = 32
       row.add({ type = "label", caption = format_rate(entry.rate * RATE_UNITS[unit]) })
+      -- (the machines could do more than gets in or out: the most they could, after it)
+      if entry.full and entry.full > entry.rate * 1.02 + 1e-6 then
+        muted(row.add({ type = "label", caption = { "lb.rates-of", format_rate(entry.full * RATE_UNITS[unit]) },
+          tooltip = { "lb.rates-of-tip" } }))
+      end
     end
   end
   if result.power > 0 then

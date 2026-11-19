@@ -126,6 +126,12 @@ def main() -> int:
             kind(m) == "belt" and m["diagnosis"].get("belt") == "transport-belt" and m["diagnosis"].get("item") == "iron-ore"
             and "[entity=transport-belt] full" in line(m) for m in starved), [(kind(m), line(m)) for m in starved])
         t.check("A: and their line goes to where the ore runs out on it", starved and all(m["diagnosis"].get("at") for m in starved), starved[:1])
+        shown = game.call("lab_rates_shown")
+        ore = [e for e in shown.get("inputs", []) if e["name"] == "iron-ore"]
+        plates = [e for e in shown.get("outputs", []) if e["name"] == "iron-plate"]
+        t.check("A: the rates panel says what the yellow belt brings (15 ore/s), with the 20 the furnaces could take after it",
+                ore and abs(ore[0]["rate"] - 15) < 0.5 and abs(ore[0].get("full", 0) - 20) < 0.5, shown)
+        t.check("A: and the plates that come of it", plates and abs(plates[0]["rate"] - 15) < 0.5, shown)
         close(game)
 
         machines = open_design(game, "belt-b", STACK % (1100, 16, "express-transport-belt", "transport-belt", "electric-furnace", "nil", "nil"),

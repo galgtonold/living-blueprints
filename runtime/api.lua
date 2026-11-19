@@ -585,6 +585,9 @@ function api.reset_all()
   storage.lb.definitions = {}
   storage.lb.mirrors = {}
   storage.lb.id_counter = 0
+  -- (the ids are given out again: what was worked out from the old designs must not be taken for the new ones)
+  storage.lb.library_epoch = (storage.lb.library_epoch or 0) + 1
+  storage.lb.map_boxes = nil
   storage.lb.element_counter = 0
   storage.lb.next_instance = 1
   storage.lb.instances = {}
@@ -1788,6 +1791,14 @@ end
 function api.lab_rates()
   local surface, area = lab.editing_area(game.players[1])
   return json(rates.of_area(surface, area))
+end
+
+-- What the rates panel shows: once the flow is worked out, what gets in and out, with what the machines could do (`full`) beside it.
+function api.lab_rates_shown()
+  local player = game.players[1]
+  local surface, area = lab.editing_area(player)
+  local shown = gui.shown_rates(player, rates.of_area(surface, area))
+  return json({ inputs = shown.inputs, outputs = shown.outputs })
 end
 
 -- Puts an item in a quick bar slot (page 1) and presses the slot's button, as the hotkey event does.

@@ -1812,7 +1812,10 @@ function flow_graph.finish(built, solution, light, diagnosed)
     machines[#machines + 1] = { id = machine.id, name = machine.entity.name, recipe = machine.recipe, x = machine.entity.position.x, y = machine.entity.position.y,
       crafts = result and math.floor(result.crafts * 1000 + 0.5) / 1000 or 0, max = result and math.floor(result.max * 1000 + 0.5) / 1000 or 0,
       limited_by = result and result.limited_by or nil, height = machine.entity.prototype.tile_height or 1,
-      diagnosis = diagnosis[machine.id], links = links_of[machine.id] }
+      diagnosis = diagnosis[machine.id], links = links_of[machine.id],
+      -- (what one craft takes and gives, productivity counted: for what the machines could do at full speed, see gui.shown_rates)
+      takes = built.graph.machines[machine.id] and built.graph.machines[machine.id].inputs,
+      gives = built.graph.machines[machine.id] and built.graph.machines[machine.id].outputs }
     end
   end
   -- The fluid that arrives at each drain (an infinity pipe with no fluid chosen), as the figure at the end of a belt: what really arrives and what could
