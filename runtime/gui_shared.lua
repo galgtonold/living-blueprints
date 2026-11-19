@@ -975,7 +975,7 @@ local function dialog_footer(frame, back, action, fixed)
 end
 
 -- Rough size of a confirm dialog with its question wrapped at 440 pixels.
-local CONFIRM_WIDTH, CONFIRM_HEIGHT = 470, 150
+local CONFIRM_WIDTH = 470
 
 -- Asks before an action that changes the world or throws work away.
 -- The confirm button is named "lb-do-<action>" and carries the action's tags.
@@ -1006,15 +1006,13 @@ local function ask(player, text, action, tags, confirm_key, cancel_key, title_ke
     row.add({ type = "button", name = extra.name, caption = { extra.caption }, style = extra.style or "red_confirm_button",
       tags = extra.tags, index = 3 })
   end
-  -- auto_center is applied before the dialog has its size, and the main window's own position can
-  -- pull it up over the tabs. The dialog is put in the middle of the screen from its size estimate.
-  -- The frame's size is in interface pixels, so it is scaled by the player's interface scale.
-  local resolution = player.display_resolution
-  local scale = player.display_scale or 1
-  frame.auto_center = false
-  frame.location = { x = math.max(0, (resolution.width - CONFIRM_WIDTH * scale) / 2),
-    y = math.max(0, (resolution.height - CONFIRM_HEIGHT * scale) / 2) }
+  -- In the middle of the screen at the size it has with all its content (auto_center alone centres it at the size it had when it was made,
+  -- empty; the game's own dialogs centre again once filled, docs/gui-design.md rule 6).
+  frame.force_auto_center()
 end
+
+-- The size of the two windows that pick a place in the folders (the folder picker, the design picker): the same window, so the same size.
+shared.PICKER_WIDTH, shared.PICKER_LIST_HEIGHT = 440, 300
 
 shared.instances = instances
 shared.library = library

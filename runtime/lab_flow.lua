@@ -671,7 +671,10 @@ local function set_progress(player, value)
     bar.value = value
   end
   local dashboard = player and player.valid and player.gui.screen["lb-dashboard"]
-  local dash_bar = dashboard and dashboard["lb-dash-bar"]
+  -- (at the top of its content: see gui_dashboard.lua)
+  local body = dashboard and dashboard["lb-dashboard-body"]
+  local deep = body and body["lb-dash-deep"]
+  local dash_bar = deep and deep["lb-dash-bar"]
   if dash_bar and dash_bar.valid then
     dash_bar.value = value
   end

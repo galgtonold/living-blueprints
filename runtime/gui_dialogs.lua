@@ -331,13 +331,13 @@ function gui.build_folder_picker(player, target, path)
   open_window(player, frame)
   local inner = dialog_content(frame)
   -- Always the same size, whatever the folder shows.
-  frame.style.width = 420
+  frame.style.width = shared.PICKER_WIDTH
   local steps = folders.split(path)
   local trail = inner.add({ type = "flow", direction = "horizontal" })
   trail.style.vertical_align = "center"
   trail.style.horizontal_spacing = 4
   trail.style.minimal_height = 32
-  trail.style.bottom_margin = 6
+  trail.style.bottom_margin = 8
   local up = trail.add({ type = "sprite-button", name = "lb-fp-up", sprite = "utility/left_arrow", style = "tool_button",
     tooltip = { "lb.folder-up" }, tags = { path = folders.join(steps, #steps - 1) } })
   up.enabled = #steps > 0
@@ -355,8 +355,8 @@ function gui.build_folder_picker(player, target, path)
   local list = inner.add({ type = "frame", style = "deep_frame_in_shallow_frame", direction = "vertical" })
   list.style.horizontally_stretchable = true
   local scroll = list.add({ type = "scroll-pane", style = "naked_scroll_pane", horizontal_scroll_policy = "never" })
-  scroll.style.minimal_height = 240
-  scroll.style.maximal_height = 240
+  scroll.style.minimal_height = shared.PICKER_LIST_HEIGHT
+  scroll.style.maximal_height = shared.PICKER_LIST_HEIGHT
   scroll.style.horizontally_stretchable = true
   local children = folders.children(path, sharing.visible_definitions(player))
   if #children == 0 then

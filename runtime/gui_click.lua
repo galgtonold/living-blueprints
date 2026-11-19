@@ -56,6 +56,8 @@ local function on_close(player, element, tags, name)
   local window = tags.window or FRAME
   if window == shared.PARAMS_EDITOR then
     gui.params_window_closed(player)
+  elseif window == shared.PARAMS_VALUES then
+    gui.params_values_closed(player)
   end
   close_window(player, window)
   -- Closing the main window ends a filtered view, so it does not carry over to the next opening.

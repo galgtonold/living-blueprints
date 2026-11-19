@@ -7,13 +7,11 @@ local open_window, tool_button, destroy, find_named, plain, dialog_footer = shar
 local design_sprite, short, muted, RATE_UNITS = shared.design_sprite, shared.short, shared.muted, shared.RATE_UNITS
 
 -- One block of the panel: a recessed frame holding a heading and its content, as the blueprint dialog groups them.
+-- (the heading is the frame's own caption, which the style draws as its title, as the game's bordered frames do)
 local function section(parent, title)
-  local frame = parent.add({ type = "frame", style = "bordered_frame", direction = "vertical" })
+  local frame = parent.add({ type = "frame", style = "bordered_frame", direction = "vertical", caption = title })
   frame.style.horizontally_stretchable = true
   frame.style.bottom_margin = 8
-  if title then
-    frame.add({ type = "label", caption = title, style = "caption_label" }).style.bottom_margin = 4
-  end
   return frame
 end
 
@@ -99,10 +97,12 @@ function gui.build_banner(player)
   -- Locked to the top left corner and as tall as the screen: it cannot be dragged.
   banner.location = { x = 0, y = 0 }
   banner.style.width = 400
+  -- (the title bar of every window, docs/gui-design.md rule 2: the panel cannot be moved, so its drag strip has no drag target)
   local header = banner.add({ type = "flow", direction = "horizontal" })
   header.style.vertical_align = "center"
+  header.style.horizontal_spacing = 8
   header.add({ type = "label", caption = { "lb.editing-title-plain" }, style = "frame_title" })
-  local filler = header.add({ type = "empty-widget" })
+  local filler = header.add({ type = "empty-widget", style = "draggable_space_header" })
   filler.style.horizontally_stretchable = true
   filler.style.height = 24
   -- Back and forward along the designs the player has been in; at the right, out of all of them.
@@ -113,8 +113,6 @@ function gui.build_banner(player)
   local forward = header.add({ type = "sprite-button", name = "lb-nav-forward", style = "frame_action_button", sprite = "utility/forward_arrow",
     hovered_sprite = "utility/forward_arrow_black", clicked_sprite = "utility/forward_arrow_black", tooltip = { "lb.nav-forward-tip" } })
   forward.enabled = shared.nav_target(player, 1) ~= nil
-  local gap = header.add({ type = "empty-widget", name = "lb-nav-gap" })
-  gap.style.width = 12
   header.add({ type = "sprite-button", name = "lb-exit-all", style = "frame_action_button", sprite = "utility/close", hovered_sprite = "utility/close_black",
     clicked_sprite = "utility/close_black", tooltip = { "lb.exit-all-tip" } })
   -- Others in the same edit (they see and build in the same area; saving ends it for all, leaving only for the one who leaves).

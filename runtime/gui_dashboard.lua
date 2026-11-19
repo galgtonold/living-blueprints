@@ -379,8 +379,17 @@ local function items_tab(column, result)
   end
 end
 
+-- The progress bar of the figures in an open dashboard (see lab_flow.lua), or nil.
+function gui.dashboard_bar(frame)
+  local body = frame and frame.valid and frame["lb-dashboard-body"]
+  local deep = body and body["lb-dash-deep"]
+  return deep and deep["lb-dash-bar"]
+end
+
 local function fill(player, frame)
   local body = frame["lb-dashboard-body"]
+  local old_bar = gui.dashboard_bar(frame)
+  local progress_value = old_bar and old_bar.value or 1
   if body then
     body.destroy()
   end
@@ -389,7 +398,13 @@ local function fill(player, frame)
   body = frame.add({ type = "flow", name = "lb-dashboard-body", direction = "vertical" })
   local height = math.floor(player.display_resolution.height / (player.display_scale or 1) * 0.7)
   -- As the main window's tabs: in an inside deep frame, the lists in shallow frames.
-  local deep = body.add({ type = "frame", style = "inside_deep_frame", direction = "vertical" })
+  local deep = body.add({ type = "frame", name = "lb-dash-deep", style = "inside_deep_frame", direction = "vertical" })
+  -- (the same thin bar as in the toolbar: full while the figures are current, filling while they are worked out again; at the top of the content,
+  -- not between the title bar and it, docs/gui-design.md rule 1)
+  local progress = deep.add({ type = "progressbar", name = "lb-dash-bar", value = progress_value })
+  progress.style.horizontally_stretchable = true
+  progress.style.height = 5
+  progress.style.bar_width = 5
   local function scroll_in(parent)
     local shallow = parent.add({ type = "frame", style = "inside_shallow_frame", direction = "vertical" })
     shallow.style.horizontally_stretchable = true
@@ -433,11 +448,6 @@ function gui.open_dashboard(player)
   local frame = player.gui.screen.add({ type = "frame", name = WINDOW, direction = "vertical" })
   frame.auto_center = true
   title_bar(frame, { "lb.dash-title" })
-  -- (the same thin bar as in the toolbar: full while the figures are current, filling while they are worked out again)
-  local progress = frame.add({ type = "progressbar", name = "lb-dash-bar", value = 1 })
-  progress.style.horizontally_stretchable = true
-  progress.style.height = 5
-  progress.style.bar_width = 5
   open_window(player, frame)
   fill(player, frame)
 end

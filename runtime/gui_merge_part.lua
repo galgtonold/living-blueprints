@@ -312,9 +312,10 @@ function gui.build_merge_part(player, instance_id, element_id)
   end
   player.game_view_settings.show_entity_info = true
   local frame = player.gui.screen.add({ type = "frame", name = PART, direction = "vertical" })
-  frame.auto_center = false
-  local resolution, scale = player.display_resolution, player.display_scale or 1
-  frame.location = location or { x = math.max(0, resolution.width / 2 - 380 * scale), y = math.max(0, resolution.height / 2 - 200 * scale) }
+  -- (where it stood for the last conflict, or in the middle of the screen once it is filled, below)
+  if location then
+    frame.location = location
+  end
   title_bar(frame, { "lb.merge-part-title", entity_caption(side_of(first).name) })
   open_window(player, frame)
   local inner = dialog_content(frame)
@@ -397,6 +398,9 @@ function gui.build_merge_part(player, instance_id, element_id)
   dialog_footer(frame, { name = "lb-merge-part-cancel", caption = { "lb.cancel" } },
     { name = more and "lb-merge-part-apply-next" or "lb-merge-part-apply",
       caption = { more and "lb.merge-apply-next" or "lb.merge-apply" } })
+  if not location then
+    frame.force_auto_center()
+  end
   draw_views(player, frame, session)
 end
 

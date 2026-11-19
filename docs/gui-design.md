@@ -75,6 +75,11 @@ The second half lists where the mod departs from the rules today.
   (`tooltip_title_frame_light` with `tooltip_heading_label`, `tooltip_label`, `tooltip_heading_label_category`).
 - Spacing (rule 13): section headings 8 above; table spacings 12/8 (forms), 12/4 (data), 4/4 (the designs grid), 8/4 (map cells); content 12 in
   from the frame everywhere (`inside_shallow_frame_with_padding` where it was set by hand; the dashboard no longer stacks 24).
+- Single windows: the edit-design panel has the title bar of every window (spacing 8, a `draggable_space_header` strip without a drag target,
+  as it cannot move) and its sections are bordered frames whose title the style draws; the dashboard's progress bar is at the top of its content;
+  the confirm and merge-part dialogs are centred by the game once filled (`force_auto_center`; merge-part keeps where it was moved to); the
+  parameters editor and the placement values window close by their title bar only (the values window's "Back to defaults" is an action in its
+  content); the folder and design pickers have one size (`shared.PICKER_WIDTH`, `shared.PICKER_LIST_HEIGHT`).
 - Names in lists are `bold_label` (designs, folders, placements; the "Placements here" panel shows the design's icon as the tab does); every close
   button in a title bar is black when hovered.
 

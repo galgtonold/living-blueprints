@@ -96,13 +96,13 @@ local function build_design_picker(player, target, path)
   title_bar(frame, { "lb.dpick-title" })
   open_window(player, frame)
   local inner = dialog_content(frame)
-  frame.style.width = 440
+  frame.style.width = shared.PICKER_WIDTH
   local steps = folders.split(path)
   local trail = inner.add({ type = "flow", direction = "horizontal" })
   trail.style.vertical_align = "center"
   trail.style.horizontal_spacing = 4
   trail.style.minimal_height = 32
-  trail.style.bottom_margin = 6
+  trail.style.bottom_margin = 8
   local up = trail.add({ type = "sprite-button", name = "lb-pm-dp-go", sprite = "utility/left_arrow", style = "tool_button",
     tooltip = { "lb.folder-up" }, tags = { path = folders.join(steps, #steps - 1) } })
   up.enabled = #steps > 0
@@ -120,8 +120,8 @@ local function build_design_picker(player, target, path)
   local list = inner.add({ type = "frame", style = "deep_frame_in_shallow_frame", direction = "vertical" })
   list.style.horizontally_stretchable = true
   local scroll = list.add({ type = "scroll-pane", style = "naked_scroll_pane", horizontal_scroll_policy = "never" })
-  scroll.style.minimal_height = 300
-  scroll.style.maximal_height = 300
+  scroll.style.minimal_height = shared.PICKER_LIST_HEIGHT
+  scroll.style.maximal_height = shared.PICKER_LIST_HEIGHT
   scroll.style.horizontally_stretchable = true
   -- (what may be chosen: the designs this parameter allows, that are not this one or one that holds it)
   local param
@@ -1040,14 +1040,7 @@ function gui.open_params_editor(player)
   scroll.style.maximal_height = math.floor(player.display_resolution.height / (player.display_scale or 1) * 0.6)
   scroll.style.minimal_height = 120
   scroll.style.horizontally_stretchable = true
-  -- Only one way out: the window's work is done as it goes.
-  local footer = frame.add({ type = "flow", style = "dialog_buttons_horizontal_flow", direction = "horizontal" })
-  footer.drag_target = frame
-  local filler = footer.add({ type = "empty-widget", style = "draggable_space" })
-  filler.style.horizontally_stretchable = true
-  filler.style.height = 32
-  filler.drag_target = frame
-  footer.add({ type = "button", name = "lb-pm-close", caption = { "lb.close" }, style = "confirm_button" })
+  -- (no button row: the window's work is done as it goes, so its only way out is the close button of its title bar, docs/gui-design.md rule 5)
   gui.fill_params_editor(player)
 end
 
@@ -1273,13 +1266,17 @@ function gui.open_instance_params(player, instance_id)
   inner.style.minimal_width = 440
   local body = inner.add({ type = "flow", name = "lb-pp-body", direction = "vertical" })
   body.style.vertical_spacing = 8
-  -- What is chosen here is seen on this placement first; this button then gives every other placement of the design the same.
-  local everywhere = inner.add({ type = "button", name = "lb-pp-all", caption = { "lb.pp-all" }, tooltip = { "lb.pp-all-tip" } })
-  everywhere.style.top_margin = 8
+  -- What is chosen here is seen on this placement first; this button then gives every other placement of the design the same. Taking the
+  -- design's own values back is an action beside it, not the window's way out (that is the close button of its title bar, docs/gui-design.md rule 5).
+  local actions = inner.add({ type = "flow", direction = "horizontal" })
+  actions.style.top_margin = 8
+  actions.style.horizontal_spacing = 8
+  actions.add({ type = "button", name = "lb-pp-all", caption = { "lb.pp-all" }, tooltip = { "lb.pp-all-tip" } })
+  shared.filler(actions)
+  actions.add({ type = "button", name = "lb-pp-reset", caption = { "lb.pp-reset" } })
   local status = inner.add({ type = "label", name = "lb-pp-status" })
   status.style.top_margin = 4
   inner.add({ type = "flow", name = "lb-pp-problems", direction = "vertical" })
-  dialog_footer(frame, { name = "lb-pp-reset", caption = { "lb.pp-reset" } }, { name = "lb-pp-close", caption = { "lb.close" } })
   gui.fill_instance_params(player, instance_id)
 end
 
@@ -1750,22 +1747,13 @@ function gui.params_selected(player, element)
   return true
 end
 
+-- The placement values window was closed (its title bar): the renames typed in it are kept.
+function gui.params_values_closed(player)
+  finish_renames(player)
+end
+
 function gui.params_click(player, element)
   local name, tags = element.name, element.tags or {}
-  if name == "lb-pm-close" or name == "lb-pp-close" then
-    if name == "lb-pm-close" then
-      gui.params_window_closed(player)
-    else
-      finish_renames(player)
-    end
-    local frame = player.gui.screen[name == "lb-pm-close" and EDITOR or VALUES]
-    if frame then
-      frame.destroy()
-    end
-    storage.lb.top[player.index] = nil
-    gui.restore_under(player)
-    return
-  end
   if name == "lb-pm-add-open" then
     local state = ui_state(player)
     state.adding = not state.adding

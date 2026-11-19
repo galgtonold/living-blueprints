@@ -26,7 +26,8 @@ def wait_for(read, seconds: int = 30):
 
 def figures_for(game, read, seconds: int = 30):
     """As wait_for, for figures worked out a slice a tick (the editing area's, a placement's in the background): the game runs faster meanwhile
-    (what a tick does is the same at any speed), then at the speed it had."""
+    (what a tick does is the same at any speed), then at the speed it had. Not for a part that times its ticks by the clock (the variant figures):
+    a fast game leaves the computer less time between ticks."""
     before = game.run("rcon.print(tostring(game.speed))").strip() or "1"
     game.run("game.speed = math.max(game.speed, %d)" % FIGURE_SPEED)
     try:
@@ -166,7 +167,7 @@ def run(game):
     game.call("gui_act", "lb-pp", "lb-pp-all", "click")
     counts = game.call("params_count_with", "pdesign", "p1", "copper-cable")
     t.check("the button gives every placement of the design the same values", counts["count"] == counts["total"] and counts["total"] >= 2, counts)
-    game.call("gui_act", "lb-pp", "lb-pp-close", "click")
+    game.call("gui_act", "lb-pp", "lb-close-window", "click")
     t.check("the window closes", game.call("gui_count", "lb-pp", "lb-pp-value")["window"] is False)
 
     # Back to the defaults.
@@ -499,7 +500,7 @@ def run_mismatch(game):
             len(problems) == 1 and problems[0]["value"] == 9 and problems[0]["taken"] == 4, problems)
     game.call("params_values_open", placed)
     t.check("the window of the placement says so", game.call("gui_count", "lb-pp", "lb-pp-problem-1")["count"] == 1)
-    game.call("gui_act", "lb-pp", "lb-pp-close", "click")
+    game.call("gui_act", "lb-pp", "lb-close-window", "click")
     game.call("lab_open_player", "mmparent")
     game.call("params_editor_open")
     game.call("gui_act", "lb-params", "lb-pm-link-edit", "click")
@@ -1141,7 +1142,7 @@ def run_param_markers(game):
         t.check("closed (%s) at a parameter, its parts are framed no more and it opens again at the list" % how,
                 before["framed"] == 7 and after["framed"] == 0 and not after["open"] and again["detail"] == "" and again["framed"] == 0,
                 (before, after, again))
-        game.call("gui_click", "lb-pm-close")
+        game.call("gui_act", "lb-params", "lb-close-window", "click")
     game.call("gui_click", "lb-discard")
     game.call("gui_click", "lb-do-discard")
 
@@ -1617,7 +1618,7 @@ def run_variant_figures(game):
     mark = log_path.stat().st_size
     first = game.call("variant_of", placed, True)
     t.check("until its figures are in, the placement shows the design's, said so", first["kind"] == "defaults", first)
-    done = figures_for(game, lambda: game.call("variant_of", placed)["kind"] == "values", 60)
+    done = wait_for(lambda: game.call("variant_of", placed)["kind"] == "values", 60)
     game.call("perf_enable", False)
     result = game.call("variant_of", placed)
     stages = {}
@@ -1640,7 +1641,7 @@ def run_variant_figures(game):
     game.call("variant_of", placed, True)
     wait_for(lambda: game.call("variant_of", placed)["stage"] in ("read", "solve"), 30)
     game.call("variants_forget_running")
-    figures_for(game, lambda: game.call("variant_of", placed)["kind"] == "values", 60)
+    wait_for(lambda: game.call("variant_of", placed)["kind"] == "values", 60)
     again = game.call("variant_of", placed)
     t.check("taken up again in the middle, the work gives the same figures", rate(again["summary"], "iron-plate") == rate(result["summary"], "iron-plate"),
             (again, result))
@@ -1784,8 +1785,8 @@ def run_variant_large(game):
     game.call("perf_enable", True)
     mark = log_path.stat().st_size
     game.call("variant_of", placed, True)
-    done = figures_for(game, lambda: game.call("variant_of", placed)["kind"] == "values", 180)
-    figures_for(game, lambda: game.call("variant_of", placed)["stage"] == "", 30)
+    done = wait_for(lambda: game.call("variant_of", placed)["kind"] == "values", 180)
+    wait_for(lambda: game.call("variant_of", placed)["stage"] == "", 30)
     game.call("perf_enable", False)
     stages = {}
     with open(log_path, "r", errors="ignore") as handle:
@@ -2609,7 +2610,7 @@ def run_types(game):
     game.call("track", "pchoice", 580.5, 4.5, 0)
     pids = [i["id"] for i in game.call("instances") if i["definition"] == "pchoice"]
     t.check("a choice without options still opens its window", game.call("params_values_open", pids[-1])["window"] is True)
-    game.call("gui_act", "lb-pp", "lb-pp-close", "click")
+    game.call("gui_act", "lb-pp", "lb-close-window", "click")
     t.check("a design that a parameter names cannot be deleted", game.call("delete_blocker", "pother")["key"] == "msg-delete-used")
     game.call("create_definition", "ponly")
     game.call("create_definition", "pholder")
@@ -2636,7 +2637,7 @@ def run_types(game):
                                           "bindings": {"only": {"when": [{"param": "o", "op": "truthy"}]}}})
     trip = game.call("params_roundtrip", "pempty", {"o": True})
     t.check("a design with nothing at its defaults is exported with what it has", trip["same"] and trip["params"] == 1, trip)
-    game.call("gui_act", "lb-pp", "lb-pp-close", "click")
+    game.call("gui_act", "lb-pp", "lb-close-window", "click")
 
 
 def main() -> int:
