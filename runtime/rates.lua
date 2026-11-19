@@ -1,6 +1,8 @@
 -- What a design makes and needs: every machine with a recipe counts with its speed and its modules, and what one
 -- machine makes another uses cancels out, so what is left is the design's input and output (like a rate calculator).
 local rates = {}
+local item_key = require("runtime.item_key")
+local flow_graph = require("runtime.flow_graph")
 
 local CRAFTERS = { ["assembling-machine"] = true, furnace = true, ["rocket-silo"] = true }
 
@@ -157,7 +159,7 @@ function rates.of_elements(elements, force)
     local prototype = prototypes.entity[element_state.name]
     if prototype then
       -- The modules the part holds, from the blueprint's insert plans.
-      local speed, productivity, consumption = 0, 0, 0
+      local speed, productivity, consumption, quality = 0, 0, 0, 0
       for _, plan in pairs(element_state.settings and element_state.settings.items or {}) do
         local id = plan.id
         local item = prototypes.item[type(id) == "table" and id.name or id]
@@ -167,6 +169,7 @@ function rates.of_elements(elements, force)
           speed = speed + (effects.speed or 0) * count
           productivity = productivity + (effects.productivity or 0) * count
           consumption = consumption + (effects.consumption or 0) * count
+          quality = quality + (effects.quality or 0) * count
         end
       end
       local ok_power, watts = pcall(function()
@@ -200,17 +203,23 @@ function rates.of_elements(elements, force)
           end
           local ok_cap, cap = pcall(function() return recipe.maximum_productivity end)
           local productivity = math.min(productivity + researched, (ok_cap and cap) or 3)
+          -- (the recipe's quality: its ingredients are of it, and its products of it or better, as its quality modules give: see item_key.spread)
+          local recipe_quality = item_key.quality_name(element_state.settings.recipe_quality)
+          local function keyed(entry, quality_of)
+            return entry.type == "item" and ("item/" .. item_key.of(entry.name, quality_of)) or key_of(entry)
+          end
           for _, ingredient in pairs(recipe.ingredients) do
-            local key = key_of(ingredient)
+            local key = keyed(ingredient, recipe_quality)
             consumed[key] = (consumed[key] or 0) + ingredient.amount * crafts
           end
+          local spread = item_key.spread(recipe_quality, quality, force)
           -- (a rocket silo's parts go into its rockets: nothing comes out)
           for _, product in pairs(prototype.type ~= "rocket-silo" and recipe.products or {}) do
-            local chance = product.probability or 1
-            local amount = (product.amount or ((product.amount_min + product.amount_max) / 2)) * chance
-            local ignored = math.min(amount, (product.ignored_by_productivity or 0) * chance)
-            local key = key_of(product)
-            produced[key] = (produced[key] or 0) + ((amount - ignored) * (1 + productivity) + ignored) * crafts
+            local made = flow_graph.product_amount(product, productivity) * crafts
+            for _, share in ipairs(product.type == "item" and spread or { { recipe_quality, 1 } }) do
+              local key = keyed(product, share[1])
+              produced[key] = (produced[key] or 0) + made * share[2]
+            end
           end
         end
       end

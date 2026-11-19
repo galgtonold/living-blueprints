@@ -10,7 +10,7 @@
 --       tap       an inserter taking from a lane for a machine: at most its rate, at most what the machine still wants
 --       drop      an inserter putting a machine's output on a lane: at most its rate, at most the room the lane has
 --       splitter  one lane in, two out: an even split, with the overflow going where there is room; optionally a priority
---                 side, optionally a filter (an item that goes to one side only)
+--                 side, optionally a filter (an item, or a set of them, that goes to one side only)
 --       merge     a side-load: the main lane goes first, the side lane fills what is left
 --   * A MACHINE does crafts a second: as many as its speed allows, its scarcest ingredient allows, and the room for its products
 --     allows. The ingredients come through taps, the products leave through drops.
@@ -41,6 +41,9 @@ local EPSILON = 1e-12
 -- (how often a round is made again with the taps held to what they got: a row of inserters on one belt hands the shortfall down one machine at a time)
 local MAX_ATTEMPTS = 8
 local MAX_POLISHES = 2
+-- How often the graph is solved again for the machines that follow others (see Graph:follow): a loop that gives back a quarter of what goes round it
+-- holds still to a millionth in ten.
+local MAX_FOLLOW_ROUNDS = 16
 -- The largest part, in nodes, whose answer is kept in the cache (see flow.job).
 local CACHE_PART_NODES = 500
 local DEFAULT_CAPACITY = 7.5 -- items a second on one lane of a yellow belt
@@ -81,6 +84,21 @@ function Graph:pass(id, spec) return add_node(self, "pass", id, spec) end
 -- Two lanes that meet with no one first (or with `priority` = 1 or 2: that one first): each gets half of the room, and what one cannot use goes to the other (two lanes of a side-loading
 -- belt, or the two inputs of a splitter).
 function Graph:join(id, spec) return add_node(self, "join", id, spec) end
+
+-- A machine that follows another: it makes, with no ingredients, as many crafts as the one it follows did when the graph was last solved, and the graph
+-- is solved again until that holds still (see flow.job). It stands for what a machine puts down when what it puts down comes back to it through other
+-- machines (the plates of an upcycling loop): solved in one go with the loop closed, the settling, which lowers one machine at a time to what the
+-- others let it do, lowered each machine of the loop for the next until all stood still. (The machine it follows is not held back by what it makes
+-- having no room: a recycler whose belt backs up is shown at the speed its ingredients allow.)
+function Graph:follow(follower, leader)
+  self.follows = self.follows or {}
+  self.follows[follower] = leader
+  -- (what it makes never holds it back: it puts down what there is room for, and the rest is not counted. Held back, it held back the one it follows
+  -- the next time round, and through it every machine of the loop: the share of a lane that the inserters after it are counted to take is not
+  -- always all they would take)
+  self.machines[follower].spill = true
+  return self
+end
 
 -- A machine: inputs and outputs are item -> count a craft; `time` is the recipe's seconds; `speed` the crafting speed it has with its
 -- modules and beacons; `productivity` the extra products (0.1 is 10%).
@@ -359,6 +377,14 @@ local function contract(graph, feedback)
 end
 
 -- Vectors: item -> rate.
+-- Whether a splitter's filter sends an item to its side: `item` names the one item, or `items` a set (an item of some qualities).
+local function filter_takes(filter, item)
+  if filter.items then
+    return filter.items[item] or false
+  end
+  return filter.item == item
+end
+
 local function total(vector)
   local sum = 0
   for _, rate in pairs(vector) do
@@ -850,7 +876,7 @@ local function accepts(graph, order, crafts, feedback, before, ent)
       local first, second = limits_of(spec.to[1]), limits_of(spec.to[2])
       local into = limits_of(spec.from)
       for item in pairs(reach[spec.from] or none) do
-        if spec.filter and spec.filter.item == item then
+        if spec.filter and filter_takes(spec.filter, item) then
           into[item] = unlimited(spec.filter.side == 1 and first or second, item)
         elseif spec.filter then
           into[item] = unlimited(spec.filter.side == 1 and second or first, item)
@@ -1142,7 +1168,7 @@ local function forward(graph, order, crafts, accept, potential, feedback, before
       if spec.filter then
         local matching, others = {}, {}
         for item, rate in pairs(arriving) do
-          if item == spec.filter.item then matching[item] = rate else others[item] = rate end
+          if filter_takes(spec.filter, item) then matching[item] = rate else others[item] = rate end
         end
         local side, other = spec.filter.side, 3 - spec.filter.side
         outs[side] = scaled(matching, fraction_through(matching, limits_of(spec.to[side]), capacity_of(spec.to[side])))
@@ -1222,6 +1248,9 @@ local function input_limit(machine, crafts, taken)
 end
 
 local function output_limit(machine, crafts, placed)
+  if machine.spill then
+    return crafts, nil
+  end
   local rate, why = crafts, nil
   for item, count in pairs(machine.outputs) do
     local possible = (placed[item] or 0) / (count * machine.bonus)
@@ -2161,6 +2190,25 @@ function flow.job(graph, options)
   end
   local job = { index = 1, result = nil }
   local result = { lanes = {}, machines = {}, notes = {}, lost = {}, iterations = 0, units = 0 }
+  -- (the machines that follow others: solved again until they hold still, see Graph:follow)
+  local follow_rounds = 0
+  for follower in pairs(graph.follows or {}) do
+    graph.machines[follower].max = 0
+  end
+  -- Sets each follower to what the one it follows did; whether anything moved.
+  local function follow()
+    local moved = false
+    for follower, leader in pairs(graph.follows) do
+      local led = result.machines[leader]
+      local machine = graph.machines[follower]
+      local crafts = led and led.crafts or 0
+      if math.abs(crafts - machine.max) > 1e-6 * math.max(1, crafts) then
+        machine.max = crafts
+        moved = true
+      end
+    end
+    return moved
+  end
   local task, key, mark, marks, replaying
   local preparing -- (a large part being ordered and contracted, a step a tick)
 
@@ -2229,9 +2277,18 @@ function flow.job(graph, options)
         end
         return false
       elseif not task then
+        if job.index > #parts and graph.follows and follow_rounds < MAX_FOLLOW_ROUNDS and follow() then
+          -- (once more, with the followers at what the ones they follow did: a part that did not change is found in the cache)
+          follow_rounds = follow_rounds + 1
+          result = { lanes = {}, machines = {}, notes = {}, lost = {}, iterations = result.iterations, units = result.units }
+          job.index = 1
+        end
         if job.index > #parts then
           if cache then
             cache.last = cache.new
+          end
+          if graph.follows and follow_rounds >= MAX_FOLLOW_ROUNDS then
+            result.notes[#result.notes + 1] = { kind = "unsettled", text = "machines that follow others did not hold still" }
           end
           job.result = result
           return true
@@ -2240,7 +2297,7 @@ function flow.job(graph, options)
         -- (a part's key is a copy of all of it in text: made for a large part, it held a tick up for a fifth of a second, and a large part is seldom
         -- one that is there twice; the cache is for the small ones a design of repeated cells is made of)
         key = cache and #sub.order <= CACHE_PART_NODES and key_of(sub, options.work)
-        local hit = key and cache.old[key]
+        local hit = key and (cache.old[key] or (follow_rounds > 0 and cache.new[key]))
         if hit then
           cache.new[key] = hit
           replaying = { hit = hit, marks = hit.marks, units = hit.units or 0, step = 0, base = meter.total }

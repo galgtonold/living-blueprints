@@ -177,6 +177,11 @@ function diagnose.stepper(built, solution)
   for _, machine in pairs(built.machines or {}) do
     if machine.entity and machine.entity.valid then
       position_of[machine.id] = { x = machine.entity.position.x, y = machine.entity.position.y, name = machine.entity.name }
+      -- (a recycler's recipes, each a machine of the graph, stand where it stands)
+      for _, sub in ipairs(machine.subs or {}) do
+        position_of[sub.id] = position_of[machine.id]
+        position_of[sub.follower] = position_of[machine.id]
+      end
     end
   end
   local function under(id)
@@ -301,6 +306,10 @@ function diagnose.stepper(built, solution)
       entity_of = {}
       for _, entry in pairs(built.machines or {}) do
         entity_of[entry.id] = entry.entity
+        for _, sub in ipairs(entry.subs or {}) do
+          entity_of[sub.id] = entry.entity
+          entity_of[sub.follower] = entry.entity
+        end
       end
     end
     local entity = entity_of[id]

@@ -15,4 +15,16 @@ function format.rate(amount)
   return string.format("%." .. decimals .. "f", amount)
 end
 
+-- A rate kept in the figures: hundredths above one tenth, and below that three significant digits, so that what a few quality modules make of a
+-- legendary item (a ten-thousandth of a second) is not rounded away. Nil below a hundred-thousandth (nothing).
+function format.kept(rate)
+  if rate ~= rate or rate < 1e-5 then
+    return nil
+  elseif rate >= 0.1 then
+    return math.floor(rate * 100 + 0.5) / 100
+  end
+  local scale = 10 ^ (2 - math.floor(math.log(rate, 10)))
+  return math.floor(rate * scale + 0.5) / scale
+end
+
 return format

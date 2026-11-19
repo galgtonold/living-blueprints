@@ -117,6 +117,25 @@ their rate, or without limit), machines that make a fluid put it in and machines
 producers are held to what is used; something the model does not know in a network (a pumpjack, a boiler) is assumed to supply whatever is asked. A belt that simply ends is a dead end: it takes nothing, the belt fills
 up and what arrives overflows to wherever else there is room. Only a supply tile at the end (a drain, as Wire up places at an output) takes everything.
 
+Items of a quality are items of their own (`runtime/item_key.lua`: "iron-plate" for a normal one, "iron-plate@rare" for a rare one, shown with the
+quality in its icon): a machine's recipe quality is the quality of its ingredients, and its products are spread over that quality and the better
+ones by its quality chance (the game's `effects.quality`; one tier better at the chance, each tier after that a tenth as often: measured in 2.1,
+four quality modules 3 gave 89% normal, 9.75% uncommon, 0.9% rare, 0.1% epic gears, the same for a recycler), never past the best quality the
+force has. A furnace smelts at the quality of what it is given. Filters of inserters and splitters compare quality as the filter says (=, >, <,
+>=, <=, !=; none: every quality). A product's average amount counts 2.1's `extra_count_fraction` (a gear recycles to half a plate).
+
+A recycler takes whatever reaches it that it can recycle, each item of each quality with a recipe of its own: each is a machine, and they share
+the recycler's time through a lane of their own that carries its seconds of work (as many a second as its speed). How busy it is is what its
+recipes take of that time. What a recycler makes is put down (in front of it, as a drill does, or by its inserters) by a twin of each recipe
+that follows it (`Graph:follow`): a machine with no ingredients that makes as many crafts as the recipe did when the graph was last solved; the
+graph is solved again until that holds still (two or three times for a loop that gives back a quarter of what goes round it). Solved in one go
+with an upcycling loop closed (the plates the recycler gives go back to the assembler that makes the gears it takes), the settling lowered each
+machine of the loop for the next until all stood still at nothing. A twin's products never hold it back, so a recycler whose belt backs up is
+shown at the speed its ingredients allow. Known: where the recycled items come onto the lane near the inserters of a machine that has two, the
+inserters are counted to take about half of them from it (the share of a near lane among inserters is worked out from what reached it in the
+last round); the rest is not counted, so the supply of the plates is shown too high (3.6 a second, not 3.19, in `tools/quality_test.py`) and
+what leaves the loop a quarter too low.
+
 ## Left out on purpose
 
 Power (assumed full: a machine without power counts as running), circuit conditions, trains, robot travel time and robot counts, belt stacking,

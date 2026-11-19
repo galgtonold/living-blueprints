@@ -1,4 +1,5 @@
 local shared = require("runtime.gui_shared")
+local item_key = require("runtime.item_key")
 local folders = require("runtime.folders")
 local sharing = require("runtime.sharing")
 local library, lab, rates, gui, BANNER, ICON = shared.library, shared.lab, shared.rates, shared.gui, shared.BANNER, shared.ICON
@@ -606,8 +607,13 @@ function gui.update_rates(player)
       local row = column.add({ type = "flow", direction = "horizontal" })
       row.style.vertical_align = "center"
       row.style.horizontal_spacing = 4
-      local icon = row.add({ type = "sprite-button", style = "slot_button", sprite = entry.type .. "/" .. entry.name,
-        elem_tooltip = { type = entry.type, name = entry.name } })
+      local icon = row.add({ type = "sprite-button", style = "slot_button", sprite = item_key.sprite(entry.type, entry.name),
+        elem_tooltip = item_key.elem(entry.type, entry.name) })
+      -- (an item of a quality: the quality in the corner, as the game shows it)
+      local _, quality = item_key.split(entry.name)
+      if quality then
+        pcall(function() icon.quality = quality end)
+      end
       icon.style.size = 32
       row.add({ type = "label", caption = format_rate(entry.rate * RATE_UNITS[unit]) })
       -- (the machines could do more than gets in or out: the most they could, after it)

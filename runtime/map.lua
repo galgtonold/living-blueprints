@@ -11,6 +11,7 @@ local richname = require("runtime.richname")
 local variants = require("runtime.variants")
 local supply = require("runtime.supply")
 local production = require("runtime.production")
+local item_key = require("runtime.item_key")
 local canonical = require("core.canonical")
 
 local map = {}
@@ -160,7 +161,7 @@ local function drain_items_of(instance)
             key = to and to.key or key
             if not seen[key] then
               seen[key] = true
-              sprites[#sprites + 1] = key
+              sprites[#sprites + 1] = item_key.sprite(key)
               if #sprites >= 3 then
                 break
               end
@@ -252,7 +253,7 @@ local function draw_connections(player, instance, definition, surface)
         local function sprites(names)
           local list = {}
           for _, name in ipairs(names) do
-            list[#list + 1] = "item/" .. name
+            list[#list + 1] = item_key.sprite("item", name)
           end
           return list
         end
@@ -710,7 +711,7 @@ local function info_sections(definitions, instance, factor)
           out[#out + 1] = "…"
           break
         end
-        local icon = "[" .. entry.type .. "=" .. entry.name .. "]"
+        local icon = item_key.rich(entry.type, entry.name)
         out[#out + 1] = entry.rate > 0 and (icon .. " " .. rate_text(entry.rate) .. "/s") or icon
       end
       return out

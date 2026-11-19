@@ -5,6 +5,7 @@ local library, production = shared.library, shared.production
 local design_sprite, list_frame, short, muted = shared.design_sprite, shared.list_frame, shared.short, shared.muted
 local search_of, answers, RATE_UNITS = shared.search_of, shared.answers, shared.RATE_UNITS
 local format_rate = require("runtime.format").rate
+local item_key = require("runtime.item_key")
 
 local function production_number(amount)
   if amount >= 1000 then
@@ -27,12 +28,12 @@ local UNIT_SUFFIX = { second = "/s", minute = "/min", hour = "/h" }
 local EPSILON = 1e-6
 
 -- An item or fluid as rich text, and its name.
+-- (an item of a quality is its own row: "iron-plate@rare", see item_key)
 local function item_text(type_name, name)
-  return "[" .. type_name .. "=" .. name .. "]"
+  return item_key.rich(type_name, name)
 end
 local function item_name(type_name, name)
-  local prototype = prototypes[type_name] and prototypes[type_name][name]
-  return prototype and prototype.localised_name or name
+  return item_key.localised(type_name, name)
 end
 
 -- What a placed design makes ("produced") or uses ("consumed") of an item, or of electric power (key "power"), all its placements together, a second.
@@ -97,7 +98,7 @@ local function row_name(row)
 end
 
 local function row_sprite(row)
-  return row.type == "power" and "tooltip-category-electricity" or (row.type .. "/" .. row.name)
+  return row.type == "power" and "tooltip-category-electricity" or item_key.sprite(row.type, row.name)
 end
 
 -- The number a slot of the production tab shows: the balance in the chosen unit (full belts of an item when belts are chosen, watts for power).
@@ -156,6 +157,11 @@ local function item_group(parent, title, hint, rows, view, selected, number)
       number = math.abs(row.balance) > EPSILON and slot_number(view, row, math.abs(row.balance)) or nil,
       tooltip = { "", "[font=default-semibold]", row_name(row), "[/font]  ", balance_text, "\n", { "lb.production-item-click" } } })
     slot.style.size = 40
+    -- (an item of a quality: its quality in the corner, as the game shows it)
+    local _, quality = item_key.split(row.name)
+    if row.type == "item" and quality then
+      pcall(function() slot.quality = quality end)
+    end
     local middle = list.add({ type = "flow", name = "lb-prod-itemname-" .. number .. "-" .. position, direction = "vertical", tags = tags })
     middle.style.vertical_spacing = 2
     middle.style.horizontally_stretchable = true
@@ -255,7 +261,7 @@ local function design_card(parent, entry, chosen, view)
         muted(icons.add({ type = "label", caption = "+" .. (#outputs - 7) }))
         break
       end
-      local sprite = icons.add({ type = "sprite", sprite = output.type .. "/" .. output.name })
+      local sprite = icons.add({ type = "sprite", sprite = item_key.sprite(output.type, output.name) })
       sprite.style.size = 20
       sprite.style.stretch_image_to_widget_size = true
     end

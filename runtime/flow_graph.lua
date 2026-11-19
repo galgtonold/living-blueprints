@@ -6,6 +6,8 @@
 -- modules and beacons), chests (also infinity chests), requester chests fed by robots, loops. What it leaves out, and says so in `notes`:
 -- fluids, power, circuit conditions, trains, mining, a side-load onto an underground belt, an inserter at a splitter.
 local flow = require("core.flow")
+local item_key = require("runtime.item_key")
+local format_kept = require("runtime.format").kept
 local perf = require("runtime.perf")
 local supply = require("runtime.supply")
 -- (the machine status, why each machine does less than it could: see flow_diagnose.lua)
@@ -21,6 +23,8 @@ local CRAFTERS = { ["assembling-machine"] = true, furnace = true, ["rocket-silo"
 -- next rocket's parts while one goes up, but it is ready for the next rocket only so long after the last was whole (about 38 seconds, measured in
 -- the game for the silo of Space Age: the doors, the rising, the launch and the doors again), so a silo fast enough to build them sooner waits.
 local SILO_CYCLE_SECONDS = 2260 / 60
+-- The time of a recycler, as an item its recipes take (see the recyclers in the builder): never on a belt, never shown.
+flow_graph.TIME = "lb-time"
 local CHESTS = { container = true, ["logistic-container"] = true, ["infinity-container"] = true }
 local BELT_TYPES = { ["transport-belt"] = true, ["underground-belt"] = true, splitter = true, ["linked-belt"] = true }
 -- Items a second an inserter moves from a belt into a machine and back, one item to a swing (a stack bonus multiplies it).
@@ -144,24 +148,165 @@ local function burner_of(entity)
   return { power = per_tick * 60, effectivity = burner.effectivity or 1, categories = burner.fuel_categories or {} }
 end
 
+-- A machine's recipe and the quality it is made at (nil for normal). `chosen`: unit number -> recipe name, or "name@quality" (see item_key), for the
+-- furnaces that have not smelted yet (see guess_recipes).
 local function recipe_of(entity, chosen)
   if chosen and chosen[entity.unit_number] then
-    return prototypes.recipe[chosen[entity.unit_number]]
+    local name, quality = item_key.split(chosen[entity.unit_number])
+    return prototypes.recipe[name], quality
   end
-  local ok, recipe = pcall(function()
+  local ok, recipe, quality = pcall(function()
     return entity.get_recipe()
   end)
   if ok and recipe then
-    return type(recipe) == "string" and prototypes.recipe[recipe] or recipe
+    return type(recipe) == "string" and prototypes.recipe[recipe] or recipe, item_key.quality_name(quality)
   end
+  local previous_quality
   ok, recipe = pcall(function()
     local previous = entity.previous_recipe
     local name = type(previous) == "table" and previous.name or previous
+    previous_quality = type(previous) == "table" and previous.quality or nil
+    previous_quality = item_key.quality_name(previous_quality)
     name = type(name) == "table" and name.name or name
     return name and prototypes.recipe[name] or nil
   end)
-  return ok and recipe or nil
+  return ok and recipe or nil, ok and recipe and previous_quality or nil
 end
+
+-- A machine's chance of making its products a quality better (0.1: 10%), from its modules and beacons.
+local function quality_chance(entity)
+  local ok, effects = pcall(function() return entity.effects end)
+  return ok and effects and math.max(0, effects.quality or 0) or 0
+end
+
+-- Whether a machine is a recycler: it takes whatever it is given that it can recycle, a recipe for each item (see the recyclers in the builder).
+local function is_recycler(entity)
+  local ok, categories = pcall(function() return entity.prototype.crafting_categories end)
+  return ok and categories and categories.recycling and entity.type == "furnace" or false
+end
+
+-- Where a machine that puts its products in front of it (a recycler) puts them: its place result's spot, turned with the machine (nil for none).
+local function place_spot(entity)
+  local ok, vector_to = pcall(function() return entity.prototype.vector_to_place_result end)
+  if not ok or not vector_to then
+    return nil
+  end
+  local vx, vy = vector_to[1] or vector_to.x, vector_to[2] or vector_to.y
+  if not (vx and vy) then
+    return nil
+  end
+  local direction, x, y = entity.direction % 16, vx, vy
+  if direction == 4 then
+    x, y = -vy, vx
+  elseif direction == 8 then
+    x, y = -vx, -vy
+  elseif direction == 12 then
+    x, y = vy, -vx
+  end
+  return { x = entity.position.x + x, y = entity.position.y + y }
+end
+
+-- The recipes of a crafting category that take one item, by that item: what a furnace smelts or a recycler recycles of it.
+local by_ingredient = {} -- category -> item -> recipe name
+local function recipes_taking(category)
+  if not by_ingredient[category] then
+    by_ingredient[category] = {}
+    for name, recipe in pairs(prototypes.recipe) do
+      local in_category = false
+      local ok_category, found = pcall(function() return recipe.category end)
+      if ok_category then
+        in_category = found == category
+      else
+        local ok_list, list = pcall(function() return recipe.categories end)
+        in_category = ok_list and list and (list[category] or false) ~= false or false
+        if ok_list and type(list) == "table" then
+          for _, listed in pairs(list) do
+            in_category = in_category or listed == category
+          end
+        end
+      end
+      if in_category and #recipe.ingredients == 1 and recipe.ingredients[1].type == "item" and not by_ingredient[category][recipe.ingredients[1].name] then
+        by_ingredient[category][recipe.ingredients[1].name] = name
+      end
+    end
+  end
+  return by_ingredient[category]
+end
+
+-- How many of a product one craft gives on average, with a productivity bonus (0.1: 10%) on the part it counts for.
+function flow_graph.product_amount(product, bonus)
+  -- (a product's chance: `probability` before 2.1; in 2.1 an independent roll and a share of one roll it has with other products)
+  local chance = (product.independent_probability or product.probability or 1)
+  if product.shared_probability then
+    chance = chance * math.max(0, (product.shared_probability.max or 1) - (product.shared_probability.min or 0))
+  end
+  -- (2.1: a fraction of one more on average, what recycling gives: a gear, two plates, gives 0 and half of one more)
+  local amount = ((product.amount or ((product.amount_min + product.amount_max) / 2)) + (product.extra_count_fraction or 0)) * chance
+  local ignored = math.min(amount, (product.ignored_by_productivity or 0) * chance)
+  return (amount - ignored) * (1 + (bonus or 0)) + ignored
+end
+
+-- What one craft of a recipe takes and gives, by item key: the ingredients at the recipe's quality, the products spread over the qualities the
+-- machine's quality chance gives them, its productivity (with the force's research for the recipe) counted.
+local function recipe_flows(entity, recipe, quality)
+  local inputs, outputs = {}, {}
+  -- (a fluid is an ingredient or a product like any other, in units; it travels by pipe, see the fluid networks below; it has no quality)
+  for _, ingredient in pairs(recipe.ingredients) do
+    local key = ingredient.type == "item" and item_key.of(ingredient.name, quality) or ingredient.name
+    inputs[key] = (inputs[key] or 0) + ingredient.amount
+  end
+  -- (the machine's own productivity, from its modules and beacons, and the force's research for this recipe, which the game adds to it and
+  -- the machine does not report: processing unit productivity, say; together no more than the recipe allows)
+  local bonus = entity.productivity_bonus or 0
+  local ok_research, research = pcall(function() return entity.force.recipes[recipe.name].productivity_bonus end)
+  if ok_research and research then
+    local ok_cap, cap = pcall(function() return recipe.maximum_productivity end)
+    bonus = math.min(bonus + research, (ok_cap and cap) or 3)
+  end
+  local spread = item_key.spread(quality, quality_chance(entity), entity.force)
+  for _, product in pairs(recipe.products) do
+    local made = flow_graph.product_amount(product, bonus)
+    if product.type == "item" then
+      for _, share in ipairs(spread) do
+        local key = item_key.of(product.name, share[1])
+        outputs[key] = (outputs[key] or 0) + made * share[2]
+      end
+    else
+      outputs[product.name] = (outputs[product.name] or 0) + made
+    end
+  end
+  return inputs, outputs
+end
+
+-- Whether an item (a key, see item_key) passes a filter of an inserter or a splitter: its name, and its quality when the filter names one, compared
+-- as the filter says ("=", ">", "<", ">=", "<=", "!="). A filter with no quality lets every quality of its item through.
+local COMPARE = {
+  ["="] = function(a, b) return a == b end, ["=="] = function(a, b) return a == b end,
+  ["!="] = function(a, b) return a ~= b end, ["≠"] = function(a, b) return a ~= b end,
+  [">"] = function(a, b) return a > b end, ["<"] = function(a, b) return a < b end,
+  [">="] = function(a, b) return a >= b end, ["≥"] = function(a, b) return a >= b end,
+  ["<="] = function(a, b) return a <= b end, ["≤"] = function(a, b) return a <= b end,
+}
+local function filter_matches(filter, key)
+  local wanted = type(filter) == "table" and filter.name or filter
+  wanted = type(wanted) == "string" and wanted or item_key.quality_name(wanted)
+  local name, quality = item_key.split(key)
+  if not wanted or wanted ~= name then
+    return false
+  end
+  local filter_quality = type(filter) == "table" and filter.quality or nil
+  filter_quality = item_key.quality_name(filter_quality)
+  if not filter_quality then
+    return true
+  end
+  local have, want = prototypes.quality[quality or "normal"], prototypes.quality[filter_quality]
+  if not (have and want) then
+    return true
+  end
+  local compare = COMPARE[type(filter) == "table" and filter.comparator or "="] or COMPARE["="]
+  return compare(have.level, want.level)
+end
+flow_graph.filter_matches = filter_matches
 
 -- The graph of an area of a surface, with the bookkeeping that reads the solution back in terms of belts.
 -- The reader of the world, in steps: `flow_graph.builder(surface, area, chosen)` makes a builder, `builder.step(budget)` does the next piece of the reading
@@ -175,8 +320,8 @@ function flow_graph.builder(surface, area, chosen)
   local pending, steam_out, drill_of, fluid_out, networks, network, segment_of, fluid_machines
   local fluid_ends, void_pipes
   local voids, item_names, has_exit, outputs_of, put_on, items_upstream, fuelled, assign_fuel
-  local chest_items, changed, rounds, lane_far_from, filtered, providers, requesters, incoming
-  local with_inserters, splitter_halves, items_of, ends, open_ends, found
+  local chest_items, changed, rounds, lane_far_from, filtered, passes, providers, requesters, incoming
+  local with_inserters, splitter_halves, items_of, ends, open_ends, found, recyclers, recycler_gives
   local phases, result = {}, nil
   local cursor = 1 -- (where the phase that goes through a long list is in it; each such phase puts it back to 1 when done)
   phases[#phases + 1] = function(budget)
@@ -402,37 +547,25 @@ function flow_graph.builder(surface, area, chosen)
       notes[#notes + 1] = text
     end
     pending = {} -- furnaces that have not smelted yet: no recipe to read
+    recyclers, recycler_gives = {}, {}
     for _, entity in ipairs(machine_entities) do
-      local recipe = recipe_of(entity, chosen)
-      if not recipe and entity.type == "furnace" then
+      local recipe, quality = nil, nil
+      if is_recycler(entity) then
+        -- (its clock: see the recyclers, after the belts are followed)
+        recyclers[#recyclers + 1] = entity
+        local id = "m" .. entity.unit_number
+        machine_of[entity.unit_number] = { id = id, entity = entity, recipe = nil, recycler = true, subs = {}, recycles = {}, seconds = 1,
+          speed = entity.crafting_speed or 1 }
+        stores[entity.unit_number] = {}
+        recycler_gives[id] = {}
+      else
+        recipe, quality = recipe_of(entity, chosen)
+      end
+      if not recipe and entity.type == "furnace" and not is_recycler(entity) then
         pending[#pending + 1] = entity
       end
       if recipe and recipe.energy and recipe.energy > 0 then
-        local inputs, outputs = {}, {}
-        -- (a fluid is an ingredient or a product like any other, in units; it travels by pipe, see the fluid networks below)
-        for _, ingredient in pairs(recipe.ingredients) do
-          inputs[ingredient.name] = (inputs[ingredient.name] or 0) + ingredient.amount
-        end
-        -- (the machine's own productivity, from its modules and beacons, and the force's research for this recipe, which the game adds to it and
-        -- the machine does not report: processing unit productivity, say; together no more than the recipe allows)
-        local bonus = entity.productivity_bonus or 0
-        local ok_research, research = pcall(function() return entity.force.recipes[recipe.name].productivity_bonus end)
-        if ok_research and research then
-          local ok_cap, cap = pcall(function() return recipe.maximum_productivity end)
-          bonus = math.min(bonus + research, (ok_cap and cap) or 3)
-        end
-        for _, product in pairs(recipe.products) do
-          do
-            -- (a product's chance: `probability` before 2.1; in 2.1 an independent roll and a share of one roll it has with other products)
-            local chance = (product.independent_probability or product.probability or 1)
-            if product.shared_probability then
-              chance = chance * math.max(0, (product.shared_probability.max or 1) - (product.shared_probability.min or 0))
-            end
-            local amount = (product.amount or ((product.amount_min + product.amount_max) / 2)) * chance
-            local ignored = math.min(amount, (product.ignored_by_productivity or 0) * chance)
-            outputs[product.name] = (outputs[product.name] or 0) + (amount - ignored) * (1 + bonus) + ignored
-          end
-        end
+        local inputs, outputs = recipe_flows(entity, recipe, quality)
         local id = "m" .. entity.unit_number
         local speed, rocket_parts = entity.crafting_speed, nil
         if entity.type == "rocket-silo" then
@@ -442,7 +575,7 @@ function flow_graph.builder(surface, area, chosen)
           speed = math.min(speed or 1, rocket_parts * recipe.energy / SILO_CYCLE_SECONDS)
         end
         graph:machine(id, { inputs = inputs, outputs = outputs, time = recipe.energy, speed = speed })
-        machine_of[entity.unit_number] = { id = id, entity = entity, recipe = recipe.name, burner = burner_of(entity),
+        machine_of[entity.unit_number] = { id = id, entity = entity, recipe = recipe.name, quality = quality, burner = burner_of(entity),
           seconds = recipe.energy / math.max(speed or 1, 1e-9), rocket_parts = rocket_parts }
         local takes, gives = {}, {}
         for item in pairs(inputs) do takes[#takes + 1] = item end
@@ -580,7 +713,7 @@ function flow_graph.builder(surface, area, chosen)
           fluid = kind == "output" and "steam" or "water"
         end
         local id = segment_of(entity, index)
-        if id and fluid then
+        if id and fluid and graph.machines[made.id] then
           local machine = graph.machines[made.id]
           if (kind == "input" or kind == "input-output") and machine.inputs[fluid] then
             table.insert(network(id, fluid).consumers, made.id)
@@ -656,8 +789,9 @@ function flow_graph.builder(surface, area, chosen)
     -- Every item that can be on a belt or in a chest here.
     item_names = {}
     for _, entry in pairs(machine_of) do
-      for item in pairs(graph.machines[entry.id].inputs) do item_names[item] = true end
-      for item in pairs(graph.machines[entry.id].outputs) do item_names[item] = true end
+      -- (a recycler is no machine of the graph itself: its recipes are, see the recyclers below)
+      for item in pairs(graph.machines[entry.id] and graph.machines[entry.id].inputs or {}) do item_names[item] = true end
+      for item in pairs(graph.machines[entry.id] and graph.machines[entry.id].outputs or {}) do item_names[item] = true end
     end
     for _, segment in ipairs(list) do
       if IS_SUPPLY[segment.entity.name] then
@@ -671,14 +805,14 @@ function flow_graph.builder(surface, area, chosen)
       if chest.type == "logistic-container" then
         pcall(function()
           for _, filter in pairs(chest.get_requester_point().filters or {}) do
-            item_names[filter.name] = true
+            item_names[item_key.of(filter.name, filter.quality)] = true
           end
         end)
       end
     end
     for _, chest in ipairs(chests) do
       for _, filter in pairs(chest.type == "infinity-container" and chest.infinity_container_filters or {}) do
-        item_names[filter.name] = true
+        item_names[item_key.of(filter.name, filter.quality)] = true
       end
     end
     -- A chest that nothing takes from (no inserter, not a logistic chest) is where its items end up: it takes all that comes, as a drain does.
@@ -692,6 +826,9 @@ function flow_graph.builder(surface, area, chosen)
     -- Which items can reach each chest (so that it is not given a pseudo-machine for every item there is): what its inserters can pick up,
     -- worked out by following belts back to the supplies and machines that put things on them, and chests into chests until nothing new turns up.
     outputs_of = function(machine_id)
+      if recycler_gives[machine_id] then
+        return recycler_gives[machine_id]
+      end
       local result = {}
       for item in pairs(graph.machines[machine_id].outputs) do
         result[item] = true
@@ -737,6 +874,122 @@ function flow_graph.builder(surface, area, chosen)
       end
       return found
     end
+    -- Recyclers: a recycler takes whatever its inserters bring that it can recycle, each item (of each quality) with a recipe of its own, one after the
+    -- other as they come. So each item it can get is a machine of its own, and they share the recycler's time: a lane of its own carries its seconds
+    -- of work (as many a second as its speed), which each recipe takes as one more ingredient (its seconds a craft), and what is not used is let go.
+    -- How much of it is used is how busy the recycler is. (Given by a machine that works as much as its recipes ask, the time held them all at
+    -- nothing in an upcycling loop: the recipes asked for time only once gears came, and the gears came only once the recycler took them.) What can reach it is found as for a chest, over and over, since what it gives can come back to it (an upcycling
+    -- loop: the gears it does not keep go back to the recycler, the plates it gives back to the assembler).
+    local function arriving_at(entity, seen)
+      local found_here = {}
+      seen[entity.unit_number] = true
+      for _, inserter in ipairs(inserters) do
+        local pickup, drop = inserter.pickup_target, inserter.drop_target
+        if pickup and drop and drop.unit_number == entity.unit_number then
+          local items = {}
+          if is_belt_like(pickup) then
+            local spot = inserter.pickup_position
+            local segment = by_tile[tile_key(spot.x, spot.y)]
+            items = segment and items_upstream(segment) or {}
+          elseif machine_of[pickup.unit_number] then
+            items = outputs_of(machine_of[pickup.unit_number].id)
+          elseif CHESTS[pickup.type] and not seen[pickup.unit_number] then
+            -- (a chest: what its own inserters bring it)
+            items = arriving_at(pickup, seen)
+          end
+          for item in pairs(items) do
+            found_here[item] = true
+          end
+        end
+      end
+      return found_here
+    end
+    local grew, rounds_left = #recyclers > 0, 8
+    while grew and rounds_left > 0 do
+      grew, rounds_left = false, rounds_left - 1
+      for _, entity in ipairs(recyclers) do
+        local made = machine_of[entity.unit_number]
+        for key in pairs(arriving_at(entity, {})) do
+          if made.recycles[key] == nil and key ~= flow_graph.TIME then
+            made.recycles[key] = false
+            local name, quality = item_key.split(key)
+            local recipe_name
+            for category in pairs(entity.prototype.crafting_categories) do
+              recipe_name = recipe_name or recipes_taking(category)[name]
+            end
+            local recipe = recipe_name and prototypes.recipe[recipe_name]
+            if recipe and (recipe.energy or 0) > 0 then
+              local inputs, outputs = recipe_flows(entity, recipe, quality)
+              local per_craft = inputs[key] or 1
+              inputs[flow_graph.TIME] = recipe.energy
+              local sub = made.id .. "_" .. (#made.subs + 1)
+              -- (what it makes is put down by a twin of it that follows it: as many crafts as it did when the graph was last solved, solved again
+              -- until that holds still, see flow.follow. The plates of an upcycling loop go back to the machine that makes the gears the
+              -- recycler takes, and solved in one with the loop closed, the settling lowered each machine of the loop for the others until all
+              -- stood still)
+              local follower = sub .. "_out"
+              graph:machine(sub, { inputs = inputs, outputs = {}, time = recipe.energy, speed = entity.crafting_speed or 1 })
+              graph:machine(follower, { inputs = {}, outputs = outputs, time = 1, speed = 0 })
+              graph:follow(follower, sub)
+              made.subs[#made.subs + 1] = { id = sub, follower = follower, item = key, recipe = recipe.name, per_craft = per_craft }
+              made.recycles[key] = true
+              local gives = {}
+              for item in pairs(outputs) do
+                gives[#gives + 1] = item
+                recycler_gives[made.id][item] = true
+                item_names[item] = true
+              end
+              table.sort(gives)
+              local entries = stores[entity.unit_number]
+              entries[#entries + 1] = { id = sub, takes = { key }, gives = {} }
+              entries[#entries + 1] = { id = follower, takes = {}, gives = gives }
+              grew = true
+            end
+          end
+        end
+      end
+      if grew then
+        -- (what the recyclers give is on the belts they put it on, or their inserters drop it on, for what comes after them)
+        for _, entity in ipairs(recyclers) do
+          local spot = place_spot(entity)
+          local segment = spot and by_tile[tile_key(spot.x, spot.y)]
+          if segment then
+            put_on[segment.id] = put_on[segment.id] or {}
+            for item in pairs(recycler_gives[machine_of[entity.unit_number].id]) do
+              put_on[segment.id][item] = true
+            end
+          end
+        end
+        for _, inserter in ipairs(inserters) do
+          local pickup, drop = inserter.pickup_target, inserter.drop_target
+          local made = pickup and machine_of[pickup.unit_number]
+          if made and made.recycler and drop and is_belt_like(drop) then
+            local spot = inserter.drop_position
+            local segment = by_tile[tile_key(spot.x, spot.y)]
+            if segment then
+              put_on[segment.id] = put_on[segment.id] or {}
+              for item in pairs(recycler_gives[made.id]) do
+                put_on[segment.id][item] = true
+              end
+            end
+          end
+        end
+      end
+    end
+    for _, entity in ipairs(recyclers) do
+      local made = machine_of[entity.unit_number]
+      if #made.subs > 0 then
+        local at = { x = entity.position.x, y = entity.position.y }
+        local between = edge(new_id("clock"), 1e6)
+        graph:source(new_id("clock_time"), { out = between, items = { [flow_graph.TIME] = made.speed } })
+        for _, sub in ipairs(made.subs) do
+          local after = edge(new_id("clock"), 1e6)
+          graph:tap(new_id("clock_tap"), { from = between, to = after, machine = sub.id, rate = 1e6, group = new_id("clock"), at = at })
+          between = after
+        end
+        graph:sink(new_id("clock_end"), { from = between, drain = true, hand = true })
+      end
+    end
     -- A burner machine uses fuel while it works: its power times the time of a craft, over the energy of the fuel it burns. Where an inserter brings
     -- it items that can burn (the best of them), they become one more ingredient, so a lane that runs out of fuel starves the machine. A machine
     -- that no belt or chest brings fuel to is taken to be fuelled by hand.
@@ -748,7 +1001,7 @@ function flow_graph.builder(surface, area, chosen)
       end
       local best, best_value
       for item in pairs(available) do
-        local prototype = prototypes.item[item]
+        local prototype = prototypes.item[item_key.name(item)]
         if prototype and (prototype.fuel_value or 0) > 0 then
           for _, category in ipairs(type(prototype.fuel_categories) == "table" and prototype.fuel_categories or {}) do
             if made.burner.categories[category] and (not best_value or prototype.fuel_value > best_value) then
@@ -763,7 +1016,7 @@ function flow_graph.builder(surface, area, chosen)
         local burnt = made.burner.power * made.seconds / (best_value * made.burner.effectivity)
         machine.inputs[best] = (machine.inputs[best] or 0) + burnt
         -- (a fuel that leaves something behind when it burns, such as ash: one for each item burnt, and it has to be taken out like a product)
-        local leaves = prototypes.item[best].burnt_result
+        local leaves = prototypes.item[item_key.name(best)].burnt_result
         if leaves then
           machine.outputs[leaves.name] = (machine.outputs[leaves.name] or 0) + burnt
         end
@@ -775,15 +1028,28 @@ function flow_graph.builder(surface, area, chosen)
       chest_items[chest.unit_number] = {}
       if chest.type == "infinity-container" then
         for _, filter in pairs(chest.infinity_container_filters or {}) do
-          chest_items[chest.unit_number][filter.name] = true
+          chest_items[chest.unit_number][item_key.of(filter.name, filter.quality)] = true
         end
       end
       if chest.type == "logistic-container" then
         pcall(function()
           for _, filter in pairs(chest.get_requester_point().filters or {}) do
-            chest_items[chest.unit_number][filter.name] = true
+            chest_items[chest.unit_number][item_key.of(filter.name, filter.quality)] = true
           end
         end)
+      end
+    end
+    -- (what a recycler puts into a chest in front of it)
+    for _, entity in ipairs(recyclers) do
+      local spot = place_spot(entity)
+      if spot and not by_tile[tile_key(spot.x, spot.y)] then
+        for _, found_here in pairs(surface.find_entities_filtered({ area = { { spot.x - 0.05, spot.y - 0.05 }, { spot.x + 0.05, spot.y + 0.05 } } })) do
+          if found_here.unit_number and chest_items[found_here.unit_number] then
+            for item in pairs(recycler_gives[machine_of[entity.unit_number].id]) do
+              chest_items[found_here.unit_number][item] = true
+            end
+          end
+        end
       end
     end
     changed = true
@@ -817,7 +1083,7 @@ function flow_graph.builder(surface, area, chosen)
       local filters = {}
       if chest.type == "infinity-container" then
         for _, filter in pairs(chest.infinity_container_filters or {}) do
-          filters[filter.name] = filter
+          filters[item_key.of(filter.name, filter.quality)] = filter
         end
       end
       -- A requester (or buffer) chest always has what it asks for, and a provider chest is always emptied: the logistic network around the
@@ -832,7 +1098,7 @@ function flow_graph.builder(surface, area, chosen)
       if mode == "requester" or mode == "buffer" then
         pcall(function()
           for _, filter in pairs(chest.get_requester_point().filters or {}) do
-            asks[filter.name] = true
+            asks[item_key.of(filter.name, filter.quality)] = true
           end
         end)
       end
@@ -882,7 +1148,7 @@ function flow_graph.builder(surface, area, chosen)
               arriving = chest_items[pickup.unit_number]
             end
             for item in pairs(arriving) do
-              if not ingredients[item] and prototypes.item[item] then
+              if not ingredients[item] and prototypes.item[item_key.name(item)] then
                 cargo[item] = true
               end
             end
@@ -903,8 +1169,8 @@ function flow_graph.builder(surface, area, chosen)
           graph:drop(new_id("rocket_drop"), { from = start, to = between, machine = made.id, rate = 1e6, group = new_id("silo"),
             only = { ["rocket-part"] = true }, at = { x = silo.position.x, y = silo.position.y } })
           for _, item in ipairs(items) do
-            local weight = prototypes.item[item].weight
-            local per_rocket = (lift and weight and weight > 0) and math.max(1, math.floor(lift / weight + 1e-9)) or prototypes.item[item].stack_size
+            local weight = prototypes.item[item_key.name(item)].weight
+            local per_rocket = (lift and weight and weight > 0) and math.max(1, math.floor(lift / weight + 1e-9)) or prototypes.item[item_key.name(item)].stack_size
             local id = "r" .. unit_number .. "_" .. item
             graph:machine(id, { inputs = { ["rocket-part"] = made.rocket_parts, [item] = per_rocket }, outputs = {}, time = 1e-3 })
             made.cargo[#made.cargo + 1] = { id = id, item = item, per_rocket = per_rocket }
@@ -942,27 +1208,34 @@ function flow_graph.builder(surface, area, chosen)
       if not ok or not slots or slots == 0 then
         return nil
       end
-      local named = {}
-      local any = false
+      local filters = {}
       for slot = 1, slots do
         local fine, filter = pcall(inserter.get_filter, slot)
-        local name = fine and filter and (type(filter) == "table" and filter.name or filter)
-        if name then
-          named[name], any = true, true
+        if fine and filter then
+          filters[#filters + 1] = filter
         end
       end
-      if not any then
+      if #filters == 0 then
         return nil
       end
       local fine, mode = pcall(function() return inserter.inserter_filter_mode end)
       local blacklist = fine and mode == "blacklist"
       local allowed = {}
       for _, item in ipairs(candidates) do
-        if (named[item] or false) ~= blacklist then
+        local named = false
+        for _, filter in ipairs(filters) do
+          named = named or filter_matches(filter, item)
+        end
+        if named ~= blacklist then
           allowed[item] = true
         end
       end
       return allowed
+    end
+    -- (whether the filter lets anything of these through)
+    passes = function(inserter, candidates)
+      local only = filtered(inserter, candidates)
+      return only == nil or next(only) ~= nil
     end
     return true
   end
@@ -985,9 +1258,11 @@ function flow_graph.builder(surface, area, chosen)
             local arriving_items = items_upstream(segment)
             for _, entry in ipairs(to_store) do
               assign_fuel(drop, entry, arriving_items)
-              if #entry.takes > 0 then
+              local only = #entry.takes > 0 and filtered(inserter, entry.takes)
+              -- (a filter that lets none of what the machine or chest takes through: no tap)
+              if #entry.takes > 0 and (only == nil or next(only) ~= nil) then
                 segment.taps[#segment.taps + 1] = { machine = entry.id, rate = rate, group = group, near_lane = 3 - lane_far_from(inserter, segment),
-                  only = filtered(inserter, entry.takes), at = { x = inserter.position.x, y = inserter.position.y }, inserter = inserter.name }
+                  only = only, at = { x = inserter.position.x, y = inserter.position.y }, inserter = inserter.name }
               end
             end
           end
@@ -1002,7 +1277,7 @@ function flow_graph.builder(surface, area, chosen)
           if segment and is_drain then
             -- (what an inserter puts straight on a drain is taken away)
             for _, entry in ipairs(from_store) do
-              if #entry.gives > 0 then
+              if #entry.gives > 0 and passes(inserter, entry.gives) then
                 segment.drops[#segment.drops + 1] = { machine = entry.id, rate = rate, lane = 1, group = group, only = filtered(inserter, entry.gives),
                   at = { x = inserter.position.x, y = inserter.position.y }, inserter = inserter.name }
               end
@@ -1010,7 +1285,7 @@ function flow_graph.builder(surface, area, chosen)
           elseif segment and segment.splitter then
             -- (what an inserter puts on a splitter joins the lane going through it, before the split)
             for _, entry in ipairs(from_store) do
-              if #entry.gives > 0 then
+              if #entry.gives > 0 and passes(inserter, entry.gives) then
                 segment.drops[#segment.drops + 1] = { machine = entry.id, rate = rate, lane = lane_far_from(inserter, segment, true), group = group,
                   only = filtered(inserter, entry.gives), at = { x = inserter.position.x, y = inserter.position.y }, inserter = inserter.name }
               end
@@ -1019,7 +1294,7 @@ function flow_graph.builder(surface, area, chosen)
             note("an inserter at a supply at " .. spot.x .. "," .. spot.y .. " is not counted")
           elseif segment then
             for _, entry in ipairs(from_store) do
-              if #entry.gives > 0 then
+              if #entry.gives > 0 and passes(inserter, entry.gives) then
                 segment.drops[#segment.drops + 1] = { machine = entry.id, rate = rate, lane = lane_far_from(inserter, segment, true), group = group,
                   only = filtered(inserter, entry.gives), at = { x = inserter.position.x, y = inserter.position.y }, inserter = inserter.name }
               end
@@ -1120,6 +1395,47 @@ function flow_graph.builder(surface, area, chosen)
       end
     end
 
+    -- Recyclers put what they make in front of them, as a drill does: on a belt, or into a chest or a machine (what an inserter takes out of one is
+    -- counted with the inserters).
+    for _, entity in ipairs(recyclers) do
+      local made = machine_of[entity.unit_number]
+      local spot = place_spot(entity)
+      if spot and #made.subs > 0 then
+        local segment = by_tile[tile_key(spot.x, spot.y)]
+        if segment and not IS_SUPPLY[segment.entity.name] then
+          local forward = vector(segment.direction)
+          local lateral = (spot.x - segment.x) * forward[2] + (spot.y - segment.y) * -forward[1]
+          for _, sub in ipairs(made.subs) do
+            segment.drops[#segment.drops + 1] = { machine = sub.follower, lane = lateral > 0.001 and 1 or 2 }
+          end
+        elseif not segment then
+          for _, found_here in pairs(surface.find_entities_filtered({ area = { { spot.x - 0.05, spot.y - 0.05 }, { spot.x + 0.05, spot.y + 0.05 } } })) do
+            if found_here ~= entity and found_here.unit_number and stores[found_here.unit_number] then
+              for _, sub in ipairs(made.subs) do
+                local gives = graph.machines[sub.follower].outputs
+                for _, to in ipairs(stores[found_here.unit_number]) do
+                  local only, shared = {}, false
+                  for _, wanted in ipairs(to.takes) do
+                    if gives[wanted] then
+                      shared, only[wanted] = true, true
+                    end
+                  end
+                  if shared then
+                    local start, between, rest = edge(new_id("hand"), 1e6), edge(new_id("hand"), 1e6), edge(new_id("hand"), 1e6)
+                    graph:source(new_id("hand_empty"), { out = start, items = {} })
+                    graph:drop(new_id("hand_drop"), { from = start, to = between, machine = sub.follower, only = only })
+                    graph:tap(new_id("hand_tap"), { from = between, to = rest, machine = to.id })
+                    graph:sink(new_id("hand_end"), { from = rest, drain = false, hand = true })
+                  end
+                end
+              end
+              break
+            end
+          end
+        end
+      end
+    end
+
     for segment_id, fluids in pairs(networks) do
       local assumed = fluids["*unknown"] ~= nil -- (a drill or something else not modelled is in the network: whatever is asked for is given)
       for fluid, info in pairs(fluids) do
@@ -1163,7 +1479,7 @@ function flow_graph.builder(surface, area, chosen)
           local ok, asked = pcall(function()
             local names = {}
             for _, filter in pairs(chest.get_requester_point().filters or {}) do
-              names[filter.name] = true
+              names[item_key.of(filter.name, filter.quality)] = true
             end
             return names
           end)
@@ -1328,6 +1644,7 @@ function flow_graph.builder(surface, area, chosen)
       end)
       local side = ok_priority and (priority == "left" and 1 or priority == "right" and 2) or nil
       local filter_item = ok_filter and filter and (type(filter) == "table" and filter.name or filter) or nil
+      filter_item = type(filter_item) == "string" and filter_item or item_key.quality_name(filter_item)
       if filter_item and not side then
         notes[#notes + 1] = "the filter of a splitter at " .. entity.position.x .. "," .. entity.position.y .. " has no side, so it is ignored"
       end
@@ -1370,7 +1687,14 @@ function flow_graph.builder(surface, area, chosen)
         end
         local spec = { where = tile_key(pair.entity.position.x, pair.entity.position.y), from = both, to = outs }
         if filter_item and side then
-          spec.filter = { item = filter_item, side = side }
+          -- (every quality of the item the filter lets through: those that can be here)
+          local items = { [filter_item] = filter_matches(filter, filter_item) or nil }
+          for key in pairs(item_names) do
+            if filter_matches(filter, key) then
+              items[key] = true
+            end
+          end
+          spec.filter = { items = items, side = side }
         elseif side then
           spec.priority = side
         end
@@ -1526,6 +1850,9 @@ function flow_graph.dump(surface, area)
     local node = built.graph.nodes[id]
     lines[#lines + 1] = string.format("g:%s(%q, %s)", node.kind, id, literal(node.spec))
   end
+  if built.graph.follows then
+    lines[#lines + 1] = "g.follows = " .. literal(built.graph.follows)
+  end
   local where = {}
   for _, machine in pairs(built.machines) do
     where[#where + 1] = string.format("[%q]={x=%s,y=%s,recipe=%q}", machine.id, machine.entity.position.x, machine.entity.position.y, tostring(machine.recipe))
@@ -1539,9 +1866,7 @@ end
 local function rounded(vector_of_items)
   local result = {}
   for item, rate in pairs(vector_of_items or {}) do
-    if rate > 0.005 then
-      result[item] = math.floor(rate * 100 + 0.5) / 100
-    end
+    result[item] = format_kept(rate)
   end
   return result
 end
@@ -1642,7 +1967,6 @@ function flow_graph.guess_from(built, solution)
     end
   end
   local chosen = {}
-  local by_ingredient = {} -- category -> item -> recipe name
   for _, entity in ipairs(built.pending) do
     local ok_categories, categories = pcall(function() return entity.prototype.crafting_categories end)
     if ok_categories and categories then
@@ -1669,30 +1993,12 @@ function flow_graph.guess_from(built, solution)
       end
       local best, best_rate = nil, 0
       for category in pairs(categories) do
-        if not by_ingredient[category] then
-          by_ingredient[category] = {}
-          for name, recipe in pairs(prototypes.recipe) do
-            local in_category = false
-            local ok_category, found = pcall(function() return recipe.category end)
-            if ok_category then
-              in_category = found == category
-            else
-              local ok_list, list = pcall(function() return recipe.categories end)
-              in_category = ok_list and list and (list[category] or false) ~= false or false
-              if ok_list and type(list) == "table" then
-                for _, listed in pairs(list) do
-                  in_category = in_category or listed == category
-                end
-              end
-            end
-            if in_category and #recipe.ingredients == 1 and recipe.ingredients[1].type == "item" and not by_ingredient[category][recipe.ingredients[1].name] then
-              by_ingredient[category][recipe.ingredients[1].name] = name
-            end
-          end
-        end
+        local taking = recipes_taking(category)
         for item, rate in pairs(nearby) do
-          if by_ingredient[category][item] and rate > best_rate then
-            best, best_rate = by_ingredient[category][item], rate
+          -- (an item of a quality is smelted at that quality: the furnace's recipe, with it)
+          local name, quality = item_key.split(item)
+          if taking[name] and rate > best_rate then
+            best, best_rate = item_key.of(taking[name], quality), rate
           end
         end
       end
@@ -1899,10 +2205,56 @@ function flow_graph.finish(built, solution, light, diagnosed)
   end
   links_of = ok_diagnosis and links_of or {}
   diagnosis = ok_diagnosis and diagnosis or {}
+  -- (a recycler: how busy it is, from what its recipes take of its time, and what it recycles a second, by item, from its recipes; what one second of its work takes and gives,
+  -- for what it could do at full speed; what holds it back is what it waits for, the item it gets least of)
+  local function recycler_report(machine)
+    local recycles, takes, gives = {}, {}, {}
+    -- (its seconds of work a second: what its recipes take of its time)
+    local busy = 0
+    for _, sub in ipairs(machine.subs) do
+      local done = solution.machines[sub.id]
+      local spec = built.graph.machines[sub.id]
+      busy = busy + (done and done.crafts or 0) * (spec and spec.inputs[flow_graph.TIME] or 0)
+    end
+    local top, top_rate = nil, -1
+    for _, sub in ipairs(machine.subs) do
+      local done = solution.machines[sub.id]
+      local crafts = done and done.crafts or 0
+      local rate = crafts * sub.per_craft
+      recycles[#recycles + 1] = { item = sub.item, rate = math.floor(rate * 1000 + 0.5) / 1000, recipe = sub.recipe }
+      if rate > top_rate then
+        top, top_rate = sub, rate
+      end
+      local spec, made_by = built.graph.machines[sub.id], built.graph.machines[sub.follower]
+      if spec and made_by and busy > 1e-9 then
+        for item, count in pairs(spec.inputs) do
+          if item ~= flow_graph.TIME then
+            takes[item] = (takes[item] or 0) + count * crafts / busy
+          end
+        end
+        for item, count in pairs(made_by.outputs) do
+          gives[item] = (gives[item] or 0) + count * made_by.bonus * crafts / busy
+        end
+      end
+    end
+    table.sort(recycles, function(a, b) return a.rate > b.rate or (a.rate == b.rate and a.item < b.item) end)
+    local limited_by = nil
+    if busy < machine.speed * 0.999 then
+      limited_by = top and ("input:" .. top.item) or nil
+    end
+    return recycles, top and top.recipe or nil, limited_by, busy > 1e-9 and takes or nil, busy > 1e-9 and gives or nil, busy
+  end
   for _, machine in pairs(built.machines) do
     local result = solution.machines[machine.id]
-    if machine.entity.valid then
-    machines[#machines + 1] = { id = machine.id, name = machine.entity.name, recipe = machine.recipe, x = machine.entity.position.x, y = machine.entity.position.y,
+    if machine.entity.valid and machine.recycler then
+      local recycles, recipe, limited_by, takes, gives, busy = recycler_report(machine)
+      machines[#machines + 1] = { id = machine.id, name = machine.entity.name, recipe = recipe, recycler = true, recycles = recycles,
+        x = machine.entity.position.x, y = machine.entity.position.y,
+        crafts = math.floor(busy * 1000 + 0.5) / 1000, max = math.floor(machine.speed * 1000 + 0.5) / 1000,
+        limited_by = limited_by, height = machine.entity.prototype.tile_height or 1, takes = takes, gives = gives }
+    elseif machine.entity.valid then
+    machines[#machines + 1] = { id = machine.id, name = machine.entity.name, recipe = machine.recipe, quality = machine.quality,
+      x = machine.entity.position.x, y = machine.entity.position.y,
       crafts = result and math.floor(result.crafts * 1000 + 0.5) / 1000 or 0, max = result and math.floor(result.max * 1000 + 0.5) / 1000 or 0,
       limited_by = result and result.limited_by or nil, height = machine.entity.prototype.tile_height or 1,
       diagnosis = diagnosis[machine.id], links = links_of[machine.id], rocket_parts = machine.rocket_parts, cargo = cargo_of(machine),

@@ -1,10 +1,12 @@
 local shared = require("runtime.lab_shared")
 local lab = shared.lab
 local flow_graph = require("runtime.flow_graph")
+local item_key = require("runtime.item_key")
 local flow_core = require("core.flow")
 local perf = require("runtime.perf")
 local root_cause = require("runtime.root_cause")
 local format_rate = require("runtime.format").rate
+local format_kept = require("runtime.format").kept
 
 local ARRIVING = { r = 1, g = 1, b = 1 }
 local UP_TO = { r = 0.62, g = 0.62, b = 0.62 }
@@ -43,7 +45,7 @@ local function line_of(left, right)
   end)
   local parts = {}
   for _, item in ipairs(names) do
-    parts[#parts + 1] = "[item=" .. item .. "] " .. number(sum[item]) .. "/s"
+    parts[#parts + 1] = item_key.icon(item) .. " " .. number(sum[item]) .. "/s"
   end
   return table.concat(parts, "  ")
 end
@@ -200,11 +202,11 @@ function lab.machine_efficiency_lines(machine)
   end
   local percent = math.floor((machine.crafts or 0) / machine.max * 100 + 0.5)
   local kind, name = tostring(machine.limited_by or "speed"):match("^(%a+):(.+)$")
-  local icon = name and ((prototypes.fluid[name] and "[fluid=" or "[item=") .. name .. "]") or ""
+  local icon = name and item_key.icon(name) or ""
   local function icons(list)
     local text = {}
     for _, name in ipairs(list or {}) do
-      text[#text + 1] = (prototypes.fluid[name] and "[fluid=" or "[item=") .. name .. "]"
+      text[#text + 1] = item_key.icon(name)
     end
     return table.concat(text)
   end
@@ -219,12 +221,24 @@ function lab.machine_efficiency_lines(machine)
     local sent = {}
     for _, load in ipairs(machine.cargo or {}) do
       if load.rate > 0 then
-        sent[#sent + 1] = "[item=" .. load.item .. "] " .. number(load.rate) .. "/s"
+        sent[#sent + 1] = item_key.icon(load.item) .. " " .. number(load.rate) .. "/s"
       end
     end
     local seconds = machine.rocket_parts / machine.crafts
     local rockets = "[item=rocket-part] " .. (seconds >= 120 and string.format("%.1f/h", 3600 / seconds) or string.format("%.1f/min", 60 / seconds))
     lines[1] = lines[1] .. "  " .. (#sent > 0 and (table.concat(sent, " ") .. "  ") or "") .. rockets
+  end
+  -- (a recycler: what it recycles a second, the most first, each item of each quality on its own)
+  if machine.recycler and (machine.crafts or 0) > 0 then
+    local taken = {}
+    for _, load in ipairs(machine.recycles or {}) do
+      if load.rate > 0.0005 and #taken < 4 then
+        taken[#taken + 1] = item_key.icon(load.item) .. " " .. number(load.rate) .. "/s"
+      end
+    end
+    if #taken > 0 then
+      lines[1] = lines[1] .. "  " .. table.concat(taken, " ")
+    end
   end
   local diagnosis = machine.diagnosis
   local fine = diagnosis and (diagnosis.kind == "demand" or diagnosis.kind == "surplus")
@@ -288,7 +302,7 @@ function lab.machine_efficiency_lines(machine)
     -- (the item at the bottom of it, when it is another one: the gears wait, and copper fills their belt)
     local bottom = not own and (machine.cause_item and not machine.cause_direct and machine.cause_item or (root and root[1]))
     -- (a cause named by a recipe, a machine too slow by itself, has no item to show)
-    if text and bottom and bottom ~= name and (prototypes.item[bottom] or prototypes.fluid[bottom]) then
+    if text and bottom and bottom ~= name and item_key.prototype(bottom) then
       text = text .. " · " .. icons({ bottom })
     end
     lines[2] = text
@@ -353,7 +367,7 @@ local function flow_summary(surface, area, result, power, origin)
   local drains = {}
   local takes, makes = {}, {}
   local function add(into, kind, name, rate)
-    if rate and rate > 0.0005 then
+    if rate and rate > 1e-5 then
       local key = kind .. ":" .. name
       into[key] = into[key] or { type = kind, name = name, rate = 0 }
       into[key].rate = into[key].rate + rate
@@ -394,7 +408,7 @@ local function flow_summary(surface, area, result, power, origin)
       for name, rate in pairs(lane_result and lane_result.flow or {}) do
         local kind = prototypes.fluid[name] and "fluid" or "item"
         add(#(settings[side] or {}) > 0 and takes or makes, kind, name, rate)
-        if #(settings[side] or {}) == 0 and rate > 0.0005 then
+        if #(settings[side] or {}) == 0 and rate > 1e-5 then
           drained[name] = drained[name] or { type = kind, name = name, rate = 0 }
           drained[name].rate = drained[name].rate + rate
           by_lane[side][#by_lane[side] + 1] = { type = kind, name = name, rate = rate }
@@ -436,7 +450,7 @@ local function flow_summary(surface, area, result, power, origin)
   local function list(map)
     local out = {}
     for _, entry in pairs(map) do
-      entry.rate = math.floor(entry.rate * 100 + 0.5) / 100
+      entry.rate = format_kept(entry.rate) or 0
       out[#out + 1] = entry
     end
     table.sort(out, function(a, b)

@@ -7,23 +7,29 @@ local gui, open_window, destroy, title_bar = shared.gui, shared.open_window, sha
 local lab = shared.lab
 local root_cause = require("runtime.root_cause")
 
+local item_key = require("runtime.item_key")
 local WINDOW = "lb-dashboard"
 local WIDTH = 640
 
 local function item_icon(name)
-  return (prototypes.fluid[name] and "[fluid=" or "[item=") .. name .. "]"
+  return item_key.icon(name)
 end
 
 -- (see format.rate: two significant digits below one)
 local rate_text = require("runtime.format").rate
 
 local function item_label(name)
-  return { (prototypes.fluid[name] and "fluid-name." or "item-name.") .. name }
+  return item_key.localised(prototypes.fluid[name] and "fluid" or "item", name)
 end
 
 -- An item (or fluid) by its picture, with its name in the tooltip.
 local function item_button(parent, name, tooltip)
-  local button = parent.add({ type = "sprite-button", sprite = (prototypes.fluid[name] and "fluid/" or "item/") .. name, style = "slot_button_in_shallow_frame", tooltip = tooltip })
+  local button = parent.add({ type = "sprite-button", sprite = (prototypes.fluid[item_key.name(name)] and "fluid/" or "item/") .. item_key.name(name), style = "slot_button_in_shallow_frame", tooltip = tooltip })
+  -- (an item of a quality: the quality in the corner)
+  local _, quality = item_key.split(name)
+  if quality then
+    pcall(function() button.quality = quality end)
+  end
   button.style.size = 36
   return button
 end

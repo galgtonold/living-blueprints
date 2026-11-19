@@ -227,7 +227,7 @@ function api.lab_flow_summary()
     machines[#machines + 1] = { name = machine.name, x = machine.x - open.origin.x, y = machine.y - open.origin.y, recipe = machine.recipe,
       crafts = machine.crafts, max = machine.max, limited_by = machine.limited_by, diagnosis = machine.diagnosis or {},
       cause_kind = machine.cause_kind, cause_item = machine.cause_item, cause_at = machine.cause_at or {},
-      lines = lab.machine_efficiency_lines(machine) or {}, cargo = machine.cargo }
+      lines = lab.machine_efficiency_lines(machine) or {}, cargo = machine.cargo, recycles = machine.recycles, quality = machine.quality }
   end
   -- (the labels at the belt ends: what arrives, what could, and whether it ends in a drain)
   local ends = {}
