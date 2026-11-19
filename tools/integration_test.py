@@ -182,9 +182,23 @@ class Game:
     def wait_ticks(self, ticks: int) -> None:
         """Lets the game run for this many ticks (60 are a second; the mod resolves every 30). For checks that
         something did not change, where there is no state to wait for."""
+        # (a long wait runs the game as fast as it goes, about 750 ticks a second with the client joined: what happens in a tick is the same at any
+        # speed, so measurements do not change; then the speed is put back)
+        fast = ticks >= LONG_WAIT
+        if fast:
+            before = self.run("rcon.print(tostring(game.speed))").strip()
+            self.run("game.speed = math.max(game.speed, %d)" % FAST_SPEED)
         start = int(self.run("rcon.print(game.tick)").strip())
-        wait_until(lambda: int(self.run("rcon.print(game.tick)").strip()) >= start + ticks, ticks / 20 + 5, 0.1)
+        try:
+            wait_until(lambda: int(self.run("rcon.print(game.tick)").strip()) >= start + ticks, ticks / 20 + 5, 0.1)
+        finally:
+            if fast:
+                self.run("game.speed = %s" % (before or "1"))
 
+
+# Waits of at least this many ticks run at FAST_SPEED (see Game.wait_ticks).
+LONG_WAIT = 300
+FAST_SPEED = 32
 
 RESULTS = []
 

@@ -24,9 +24,15 @@ Prerequisites: `pip install lupa pillow`, the Steam install of Factorio (path in
   (the suites covering the files changed since the last fully green run, via the `AFFECTS` table in
   `run_all.py`; a file not in the table runs everything), `--list` shows the table.
   A full green run moves the baseline. Per-suite times of the last run are in `.itest/timings.json`.
-- The game stays up between runs, so a run without code changes starts at once. In a full run `ux_test`
-  is most of the time; in tests wait for a state with `t.wait_until(...)`, and for a check that something
-  did *not* change use `game.wait_ticks(90)` (game ticks, 60 per second), never `time.sleep`.
+- The game stays up between runs, so a run without code changes starts at once. In tests wait for a state with
+  `t.wait_until(...)`, and for a check that something did *not* change use `game.wait_ticks(90)` (game ticks, 60 per
+  second), never `time.sleep`. Wait for the state that comes, not for one that may not: after opening a design wait for its
+  first figures (`belt_limit_test.figured`), not for machines, which a design whose furnaces have no recipe yet does not have
+  (that wait ran out its 30 seconds every time).
+- Speed: `game.wait_ticks` of 300 ticks or more runs the game at speed 32 (about 750 ticks a second with the client joined,
+  the most it reaches); `run_all.py` runs the suites in `FIGURE_SUITES` at speed 16, and `params_test.figures_for` does so
+  while it waits for figures. A tick does the same at any speed, so figures and measurements do not change; what is timed by
+  the clock (the stutter checks) or watches a state that passes (a background job's stage) stays at speed 1.
 - A new game starts without the crash-site cutscene.
 - The test interface (`remote.call("linked-blueprints", ...)`, see `runtime/api.lua`) feeds the same
   events real input would, for example `place_from_cursor` also raises the pre-build step.

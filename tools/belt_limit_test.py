@@ -77,6 +77,12 @@ def settled(game):
     return bool(r.get("machines")) and not (r.get("debug") or {}).get("job")
 
 
+def figured(game):
+    """Whether the editing area has finished its figures once since it opened (with or without machines)."""
+    debug = report(game).get("debug") or {}
+    return bool(debug.get("done")) and not debug.get("job")
+
+
 def open_design(game, title, lua, area):
     """Builds it on nauvis, makes a design of it, opens it and wires it up; the machines with their status lines."""
     game.call("clear_area", *area)
@@ -84,7 +90,9 @@ def open_design(game, title, lua, area):
     design = game.call("create_design", title, *area)["id"]
     game.call("clear_area", *area)
     game.call("lab_open_player", design)
-    t.wait_until(lambda: game.call("lab_flow_summary").get("machines"), 30)
+    # (the first figures of the design as it opened: its furnaces have no recipe until it is wired up, so it has no machines yet to wait for, and a
+    # wait for them took its whole 30 seconds every time)
+    t.wait_until(lambda: figured(game), 30)
     game.call("wire_run")
     game.call("flow_refresh_now")
     game.wait_ticks(120)

@@ -60,6 +60,11 @@ SUITES = [
 ]
 
 
+# The suites that mostly wait for the figures of the editing area, run with the game at FIGURE_SPEED (see run_suites).
+FIGURE_SUITES = {"flow_test", "fluid_test", "fixture_test", "belt_limit_test", "silo_test", "quality_test", "wire_lane_test",
+                 "underground_supply_test"}
+FIGURE_SPEED = 16
+
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 KEEP = t.ITEST / f"keep{t.SUFFIX}.json"
 GREEN = t.ITEST / "last-green.json"
@@ -173,6 +178,9 @@ def run_suites(game, client_pid: str, suites) -> int:
         game.call("reset_all")
         before = len(t.RESULTS)
         began = time.time()
+        # (the suites that wait for figures: they are worked out a slice a tick, so a faster game has them sooner; these suites click through
+        # the mod's interface, not with the mouse, so nothing waits on the client's own timing)
+        game.run("game.speed = %d" % (FIGURE_SPEED if name in FIGURE_SUITES else 1))
         try:
             importlib.import_module(name).main()
         except Exception as error:  # a suite that raises counts as failed; the others still run
@@ -180,6 +188,7 @@ def run_suites(game, client_pid: str, suites) -> int:
         results = t.RESULTS[before:]
         failed = [label for label, ok, _ in results if not ok]
         failures += len(failed)
+        game.run("game.speed = 1")
         timings[name] = round(time.time() - began, 1)
         print(f"== {name}: {len(results) - len(failed)} passed, {len(failed)} failed, {timings[name]:.1f} s",
               flush=True)

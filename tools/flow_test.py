@@ -196,7 +196,6 @@ def loop(game):
     last = tile(result, x + 9.5, y + 0.5)
     t.check("the model says 2 a second on each lane leave", near(last["left"]["flow"].get("iron-plate"), 2, 0.05)
             and near(last["right"]["flow"].get("iron-plate"), 2, 0.05), str(last))
-    game.run("game.speed = 4")
     game.wait_ticks(5000)  # a loop fills over several rounds of it
     measured, = fc.run_and_read(game, [(x + 10.5, y + 0.5)])
     t.check("and the game agrees", near(measured["left"].get("iron-plate"), 2, 0.3) and near(measured["right"].get("iron-plate"), 2, 0.3), str(measured))

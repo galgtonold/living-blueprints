@@ -51,7 +51,7 @@ def drain(game, x, y):
 
 
 def run_and_read(game, drains):
-    game.run("game.speed = 4")
+    # (both waits are long ones, run as fast as the game goes: see Game.wait_ticks)
     game.wait_ticks(WARM)
     for x, y in drains:
         game.call("supply_removed", x, y, True)

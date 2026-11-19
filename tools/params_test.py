@@ -12,15 +12,27 @@ import integration_test as t
 import player_test as pt
 
 PLACE_AT = (540.0, 4.0)
+FIGURE_SPEED = 16
 
 
 def wait_for(read, seconds: int = 30):
     deadline = time.time() + seconds
     value = read()
     while not value and time.time() < deadline:
-        time.sleep(1)
+        time.sleep(0.1)
         value = read()
     return value
+
+
+def figures_for(game, read, seconds: int = 30):
+    """As wait_for, for figures worked out a slice a tick (the editing area's, a placement's in the background): the game runs faster meanwhile
+    (what a tick does is the same at any speed), then at the speed it had."""
+    before = game.run("rcon.print(tostring(game.speed))").strip() or "1"
+    game.run("game.speed = math.max(game.speed, %d)" % FIGURE_SPEED)
+    try:
+        return wait_for(read, seconds)
+    finally:
+        game.run("game.speed = %s" % before)
 
 
 def parts(game, name=None):
@@ -1605,7 +1617,7 @@ def run_variant_figures(game):
     mark = log_path.stat().st_size
     first = game.call("variant_of", placed, True)
     t.check("until its figures are in, the placement shows the design's, said so", first["kind"] == "defaults", first)
-    done = wait_for(lambda: game.call("variant_of", placed)["kind"] == "values", 60)
+    done = figures_for(game, lambda: game.call("variant_of", placed)["kind"] == "values", 60)
     game.call("perf_enable", False)
     result = game.call("variant_of", placed)
     stages = {}
@@ -1628,7 +1640,7 @@ def run_variant_figures(game):
     game.call("variant_of", placed, True)
     wait_for(lambda: game.call("variant_of", placed)["stage"] in ("read", "solve"), 30)
     game.call("variants_forget_running")
-    wait_for(lambda: game.call("variant_of", placed)["kind"] == "values", 60)
+    figures_for(game, lambda: game.call("variant_of", placed)["kind"] == "values", 60)
     again = game.call("variant_of", placed)
     t.check("taken up again in the middle, the work gives the same figures", rate(again["summary"], "iron-plate") == rate(result["summary"], "iron-plate"),
             (again, result))
@@ -1772,8 +1784,8 @@ def run_variant_large(game):
     game.call("perf_enable", True)
     mark = log_path.stat().st_size
     game.call("variant_of", placed, True)
-    done = wait_for(lambda: game.call("variant_of", placed)["kind"] == "values", 180)
-    wait_for(lambda: game.call("variant_of", placed)["stage"] == "", 30)
+    done = figures_for(game, lambda: game.call("variant_of", placed)["kind"] == "values", 180)
+    figures_for(game, lambda: game.call("variant_of", placed)["stage"] == "", 30)
     game.call("perf_enable", False)
     stages = {}
     with open(log_path, "r", errors="ignore") as handle:
@@ -1809,7 +1821,7 @@ def run_science_wiring(game):
     report = game.call("wire_run")
     summary = lambda: game.call("lab_flow_summary")
     science = lambda: [m for m in summary().get("machines", []) if m["recipe"] in ("automation-science-pack", "logistic-science-pack")]
-    full = wait_for(lambda: len(science()) == 19 and all(m["crafts"] >= m["max"] - 1e-3 for m in science()), 300)
+    full = figures_for(game, lambda: len(science()) == 19 and all(m["crafts"] >= m["max"] - 1e-3 for m in science()), 300)
     supplies = summary().get("supplies", [])
     copper = [s for s in supplies if "copper-plate" in s["left"] + s["right"]]
     t.check("only the belt that brings copper gets copper, not the one the gears are put on", len(copper) == 1, (report, supplies))
@@ -1825,7 +1837,7 @@ def run_science_wiring(game):
     gear_belt = [m for m in summary()["machines"] if m["recipe"] == "iron-gear-wheel" and m["y"] < 6][0]
     game.call("supply_make", origin["x"] + 8.5, origin["y"] + 3.5, "south", ["copper-plate"], ["copper-plate"], 0, 0, "linked-blueprints-lab")
     red_held = lambda: [m for m in summary()["machines"] if m["recipe"] == "automation-science-pack" and m["crafts"] < m["max"] * 0.5]
-    wait_for(lambda: len(red_held()) == 9, 120)
+    figures_for(game, lambda: len(red_held()) == 9, 120)
     red = red_held()
     pointed = [m for m in red if any(abs(p["x"] - (gear_belt["x"] + origin["x"])) < 0.6 and abs(p["y"] - (gear_belt["y"] + origin["y"])) < 0.6
                                      for p in (m.get("cause_at") or []))]
@@ -1856,7 +1868,7 @@ def run_steel_guess(game):
     t.check("imported from a string, the design's supplies keep their items", any("coal" in s["left"] + s["right"] for s in supplies)
             and any("iron-ore" in s["left"] + s["right"] for s in supplies), supplies)
     furnaces = lambda: [m for m in summary().get("machines", []) if "furnace" in m["name"]]
-    wait_for(lambda: len(furnaces()) == 48, 180)
+    figures_for(game, lambda: len(furnaces()) == 48, 180)
     recipes = sorted(set((m["x"], m["recipe"]) for m in furnaces()))
     t.check("one row smelts iron plates, the other steel from them", recipes == [(5, "steel-plate"), (10, "iron-plate")], recipes)
     t.check("and every furnace works all the time", len(furnaces()) == 48 and all(m["crafts"] >= m["max"] - 1e-3 for m in furnaces()),
@@ -1956,7 +1968,7 @@ def run_science_inserters(game):
     origin = game.call("lab_origin", did)
     summary = lambda: game.call("lab_flow_summary")
     gear = lambda: [m for m in summary().get("machines", []) if m["recipe"] == "iron-gear-wheel" and m["y"] < 6]
-    wait_for(lambda: gear() and isinstance(gear()[0].get("diagnosis"), dict) and gear()[0]["diagnosis"].get("kind") == "inserter", 180)
+    figures_for(game, lambda: gear() and isinstance(gear()[0].get("diagnosis"), dict) and gear()[0]["diagnosis"].get("kind") == "inserter", 180)
     found = gear()[0] if gear() else {}
     diagnosis = found.get("diagnosis") if isinstance(found.get("diagnosis"), dict) else {}
     t.check("the gear machine of the red science is held up by its inserter, which brings the iron too slowly", diagnosis.get("kind") == "inserter"
@@ -2003,7 +2015,7 @@ def run_green_inserter(game):
     summary = lambda: game.call("lab_flow_summary")
     gear = lambda: [m for m in summary().get("machines", []) if m["recipe"] == "iron-gear-wheel" and m["y"] > 18]
     held = lambda m: isinstance(m.get("diagnosis"), dict) and m["diagnosis"].get("kind") == "inserter"
-    wait_for(lambda: gear() and held(gear()[0]) and gear()[0]["diagnosis"]["at"][0]["y"] - o["y"] > 14, 120)
+    figures_for(game, lambda: gear() and held(gear()[0]) and gear()[0]["diagnosis"]["at"][0]["y"] - o["y"] > 14, 120)
     found = gear()[0] if gear() else {}
     t.check("the gear machine at the end of the main belt is held up by its iron inserter, though the iron piles up there", held(found), found)
     at = found["diagnosis"]["at"] if held(found) else []
@@ -2050,7 +2062,7 @@ def run_blue_engines(game):
     summary = lambda: game.call("lab_flow_summary")
     waiting = lambda: [m for m in summary().get("machines", []) if m["recipe"] == "chemical-science-pack" and m["crafts"] < m["max"] * 0.95]
     kinds = lambda: sorted(set((m.get("diagnosis") or {}).get("kind") if isinstance(m.get("diagnosis"), dict) else None for m in waiting()))
-    wait_for(lambda: waiting() and kinds() == ["short"], 120)
+    figures_for(game, lambda: waiting() and kinds() == ["short"], 120)
     found = waiting()
     t.check("the blue science that waits for engines is told there are too few engine makers, not that its inserters are slow",
             found and kinds() == ["short"] and all(m["diagnosis"]["more"] == 18 for m in found), (kinds(), found[:1]))
@@ -2077,7 +2089,7 @@ def run_slow_design(game):
     report = lambda: game.call("flow_last_report")
     done = lambda: report().get("machines") and not (report().get("debug") or {}).get("job")
     game.call("gui_click", "lb-efficiency")
-    wait_for(done, 300)
+    figures_for(game, done, 300)
     origin = game.call("lab_origin", did)
     for k in range(2):
         # (a belt put down beside it, and later taken away: the figures are worked out again each time)
@@ -2085,7 +2097,7 @@ def run_slow_design(game):
                  "if b then b.destroy() else s.create_entity{name='transport-belt', position={%s, %s}, force='lb-editor'} end"
                  % (origin["x"] - 3.5, origin["y"] - 3.5, origin["x"] - 3.5, origin["y"] - 3.5))
         game.wait_ticks(120)
-        wait_for(done, 300)
+        figures_for(game, done, 300)
     game.call("perf_enable", False)
     rows = []
     with open(log_path, "r", errors="ignore") as handle:

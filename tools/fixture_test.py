@@ -7,10 +7,10 @@ circuit_splitter_output: the same with a splitter; what could arrive at the end 
 Usage: python tools/fixture_test.py
 """
 import sys
-import time
 from pathlib import Path
 
 import integration_test as t
+import belt_limit_test as bl
 import player_test as pt
 
 FIXTURES = Path(__file__).with_name("fixtures")
@@ -21,9 +21,10 @@ def load(game, name):
     designs = game.call("designs_overview")
     design = designs[-1]["id"]
     game.call("lab_open_player", design)
-    time.sleep(5)
+    # (the first figures of the design as it opened, then wired up and its figures again: in ticks, not in fixed seconds, which took 15 a design)
+    t.wait_until(lambda: bl.figured(game), 30)
     game.call("wire_run")
-    time.sleep(10)
+    game.wait_ticks(120)
     game.call("flow_refresh_now")
     # (until the figures are worked out: done a slice a tick, they take longer on a large design than a fixed wait)
     t.wait_until(lambda: report(game).get("machines") and not (report(game).get("debug") or {}).get("job"), 180)
@@ -112,7 +113,7 @@ def main() -> int:
         game.call("import_text", (FIXTURES / "circuit_belt_loop.txt").read_text().strip())
         design = game.call("designs_overview")[-1]["id"]
         game.call("lab_open_player", design)
-        time.sleep(5)
+        t.wait_until(lambda: bl.figured(game), 30)
 
         def count():
             # (the editing area is all that is on that surface while one design is open)
