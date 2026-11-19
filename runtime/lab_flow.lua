@@ -214,10 +214,17 @@ function lab.machine_efficiency_lines(machine)
   -- (the arrows of the signals: white with a light edge, seen on the dark floor and on machines alike; the interface arrows were black)
   local IN, OUT = "[virtual-signal=left-arrow]", "[virtual-signal=right-arrow]"
   local lines = { percent .. "%" }
-  -- (a rocket silo: how often it launches a rocket, at what it is given)
+  -- (a rocket silo: what it sends up a second, and how often it launches a rocket)
   if machine.rocket_parts and (machine.crafts or 0) > 0 then
+    local sent = {}
+    for _, load in ipairs(machine.cargo or {}) do
+      if load.rate > 0 then
+        sent[#sent + 1] = "[item=" .. load.item .. "] " .. number(load.rate) .. "/s"
+      end
+    end
     local seconds = machine.rocket_parts / machine.crafts
-    lines[1] = lines[1] .. "  [item=rocket-part] " .. (seconds >= 120 and string.format("%.1f/h", 3600 / seconds) or string.format("%.1f/min", 60 / seconds))
+    local rockets = "[item=rocket-part] " .. (seconds >= 120 and string.format("%.1f/h", 3600 / seconds) or string.format("%.1f/min", 60 / seconds))
+    lines[1] = lines[1] .. "  " .. (#sent > 0 and (table.concat(sent, " ") .. "  ") or "") .. rockets
   end
   local diagnosis = machine.diagnosis
   local fine = diagnosis and (diagnosis.kind == "demand" or diagnosis.kind == "surplus")
@@ -229,7 +236,15 @@ function lab.machine_efficiency_lines(machine)
     local root = diagnosis and diagnosis.root
     -- (a diagnosis that names the trouble itself, too few makers or none at all: the solver's item at the bottom is not added)
     local own = false
-    if diagnosis and diagnosis.kind == "stuck" then
+    if machine.cargo and machine.limited_by == "output:rocket-part" then
+      -- (a rocket silo whose rockets wait for their cargo: what it waits for is the cargo, not room for its parts)
+      local items = {}
+      for _, load in ipairs(machine.cargo) do
+        items[#items + 1] = load.item
+      end
+      text = IN .. icons(items) .. " cargo"
+      root, own = nil, true
+    elseif diagnosis and diagnosis.kind == "stuck" then
       text = OUT .. icons(diagnosis.items) .. " stuck"
     elseif diagnosis and diagnosis.kind == "lane_full" then
       -- (the belt it is put on carries all it can: named, so a faster one is seen to be the fix)

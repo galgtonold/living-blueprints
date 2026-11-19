@@ -227,7 +227,7 @@ function api.lab_flow_summary()
     machines[#machines + 1] = { name = machine.name, x = machine.x - open.origin.x, y = machine.y - open.origin.y, recipe = machine.recipe,
       crafts = machine.crafts, max = machine.max, limited_by = machine.limited_by, diagnosis = machine.diagnosis or {},
       cause_kind = machine.cause_kind, cause_item = machine.cause_item, cause_at = machine.cause_at or {},
-      lines = lab.machine_efficiency_lines(machine) or {} }
+      lines = lab.machine_efficiency_lines(machine) or {}, cargo = machine.cargo }
   end
   -- (the labels at the belt ends: what arrives, what could, and whether it ends in a drain)
   local ends = {}
@@ -2190,6 +2190,16 @@ function api.supply_window_probe(slider, value)
 end
 
 -- A supply at a spot with items on its lanes at rates, for the flow checks (tools/flow_calibration.py).
+-- Sets what the supply at a spot puts on its lanes (registering it first, for one made by a script).
+function api.supply_configure_at(surface_name, x, y, left, right)
+  local entity = game.surfaces[surface_name].find_entities_filtered({ name = "lb-supply", position = { x = x, y = y }, radius = 0.6 })[1]
+  if not entity then
+    return json({ configured = false })
+  end
+  supply.register(entity)
+  return json({ configured = supply.configure(entity, left, right) })
+end
+
 function api.supply_make(x, y, direction, left, right, rate_left, rate_right, surface_name)
   local entity = game.surfaces[surface_name or "nauvis"].create_entity({ name = "lb-supply", position = { x = x, y = y }, direction = defines.direction[direction],
     force = game.forces.player })

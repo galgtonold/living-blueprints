@@ -22,7 +22,8 @@ local BELT_TYPES = { ["transport-belt"] = true, ["underground-belt"] = true, spl
 local VECTOR = {
   [defines.direction.north] = { x = 0, y = -1 }, [defines.direction.east] = { x = 1, y = 0 },
   [defines.direction.south] = { x = 0, y = 1 }, [defines.direction.west] = { x = -1, y = 0 },
-}local BELT_KINDS = { ["transport-belt"] = true, ["underground-belt"] = true }
+}
+local BELT_KINDS = { ["transport-belt"] = true, ["underground-belt"] = true }
 
 
 local function free(surface, name, position, direction, force)
@@ -138,6 +139,33 @@ local function fuel_of(machine)
     end
   end
   return best
+end
+
+-- What the supply of a belt line already puts on that a rocket silo does not build its parts from: the silo's cargo, or nil when there is none.
+local function cargo_on(line, silo)
+  local feeder = line.feeder
+  if not (feeder and feeder.valid) then
+    return nil
+  end
+  local ingredients = {}
+  pcall(function()
+    local recipe = silo.get_recipe() or silo.prototype.fixed_recipe
+    for _, ingredient in ipairs(recipe.ingredients) do
+      ingredients[ingredient.name] = true
+    end
+  end)
+  local found, seen = {}, {}
+  local config = supply.read(feeder)
+  for _, side in ipairs({ config.left or {}, config.right or {} }) do
+    for _, entry in ipairs(side) do
+      local name = entry.name or entry
+      if not ingredients[name] and not seen[name] then
+        seen[name] = true
+        found[#found + 1] = name
+      end
+    end
+  end
+  return #found > 0 and found or nil
 end
 
 -- The items a machine takes in that nothing in the design brings it: `supplied` is what reaches it already.
@@ -1204,6 +1232,12 @@ local function scan(player, ctx)
       local target = inserter.drop_target
       if #filters > 0 then
         for _, name in ipairs(filters) do
+          picks.items[name] = picks.items[name] or 0
+        end
+      elseif target and target.valid and target.type == "rocket-silo" and cargo_on(picks, target) then
+        -- (the belt of a rocket silo's cargo: what its supply puts on stays, as for an inserter with filters, and the parts' ingredients go on the
+        -- other belts; four bulk inserters on it made it the silo's fastest belt, and the cargo was taken off for processing units)
+        for _, name in ipairs(cargo_on(picks, target)) do
           picks.items[name] = picks.items[name] or 0
         end
       elseif target and target.valid and target.unit_number then

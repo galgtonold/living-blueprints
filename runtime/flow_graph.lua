@@ -851,6 +851,75 @@ function flow_graph.builder(surface, area, chosen)
       stores[chest.unit_number] = entries
     end
 
+    -- A rocket silo's cargo: what its inserters bring that is not an ingredient of its rocket parts. For each item a loading takes a whole rocket
+    -- (its parts, which the silo hands over) and as many of the item as a rocket lifts (by weight: 1000 kg in Space Age), so a rocket of mixed cargo
+    -- is shared by weight. Cargo that does not come fast enough holds the finished rockets, and the silo stops building, as it does in the game.
+    local lift
+    pcall(function()
+      lift = prototypes.utility_constants.rocket_lift_weight
+    end)
+    -- (the game does not tell it to a mod: what a rocket of Space Age lifts, in grams)
+    lift = lift or 1000000
+    for unit_number, made in pairs(machine_of) do
+      if made.rocket_parts and made.entity.valid then
+        local silo = made.entity
+        local ingredients = {}
+        for item in pairs(graph.machines[made.id].inputs) do
+          ingredients[item] = true
+        end
+        local cargo = {}
+        for _, inserter in ipairs(inserters) do
+          local pickup, drop = inserter.pickup_target, inserter.drop_target
+          if pickup and drop == silo then
+            local arriving = {}
+            if is_belt_like(pickup) then
+              local spot = inserter.pickup_position
+              local segment = by_tile[tile_key(spot.x, spot.y)]
+              arriving = segment and items_upstream(segment) or {}
+            elseif machine_of[pickup.unit_number] then
+              arriving = outputs_of(machine_of[pickup.unit_number].id)
+            elseif chest_items[pickup.unit_number] then
+              arriving = chest_items[pickup.unit_number]
+            end
+            for item in pairs(arriving) do
+              if not ingredients[item] and prototypes.item[item] then
+                cargo[item] = true
+              end
+            end
+          end
+        end
+        local items = {}
+        for item in pairs(cargo) do
+          items[#items + 1] = item
+        end
+        table.sort(items)
+        if #items > 0 then
+          -- (the silo gives out its parts, to be loaded into rockets with the cargo)
+          graph.machines[made.id].outputs["rocket-part"] = 1
+          made.cargo = {}
+          local start = edge(new_id("rocket"), 1e6)
+          graph:source(new_id("rocket_empty"), { out = start, items = {} })
+          local between = edge(new_id("rocket"), 1e6)
+          graph:drop(new_id("rocket_drop"), { from = start, to = between, machine = made.id, rate = 1e6, group = new_id("silo"),
+            only = { ["rocket-part"] = true }, at = { x = silo.position.x, y = silo.position.y } })
+          for _, item in ipairs(items) do
+            local weight = prototypes.item[item].weight
+            local per_rocket = (lift and weight and weight > 0) and math.max(1, math.floor(lift / weight + 1e-9)) or prototypes.item[item].stack_size
+            local id = "r" .. unit_number .. "_" .. item
+            graph:machine(id, { inputs = { ["rocket-part"] = made.rocket_parts, [item] = per_rocket }, outputs = {}, time = 1e-3 })
+            made.cargo[#made.cargo + 1] = { id = id, item = item, per_rocket = per_rocket }
+            local entries = stores[unit_number]
+            entries[#entries + 1] = { id = id, takes = { item }, gives = {} }
+            local after = edge(new_id("rocket"), 1e6)
+            graph:tap(new_id("rocket_tap"), { from = between, to = after, machine = id, rate = 1e6, group = new_id("silo"),
+              at = { x = silo.position.x, y = silo.position.y } })
+            between = after
+          end
+          graph:sink(new_id("rocket_end"), { from = between, drain = false, hand = true })
+        end
+      end
+    end
+
     stage("chests and fuel")
     return true
   end
@@ -1760,6 +1829,19 @@ end
 -- `light`: only what an account of the design needs (the figures at its supplies and drains, its machines' crafts, its fluid drains), not every tile,
 -- the caps at the ends of belts or why each machine does less than it could (see variants.lua: a copy worked out in the background).
 function flow_graph.finish(built, solution, light, diagnosed)
+  -- (what a rocket silo sends up, a second, by item: what its loadings take)
+  local function cargo_of(machine)
+    if not machine.cargo then
+      return nil
+    end
+    local list = {}
+    for _, load in ipairs(machine.cargo) do
+      local result = solution.machines[load.id]
+      list[#list + 1] = { item = load.item, rate = result and math.floor(result.crafts * load.per_rocket * 1000 + 0.5) / 1000 or 0,
+        per_rocket = load.per_rocket }
+    end
+    return list
+  end
   local tiles = {}
   for _, segment in ipairs(built.list) do
     if light and not IS_SUPPLY[segment.entity.name] then
@@ -1823,7 +1905,7 @@ function flow_graph.finish(built, solution, light, diagnosed)
     machines[#machines + 1] = { id = machine.id, name = machine.entity.name, recipe = machine.recipe, x = machine.entity.position.x, y = machine.entity.position.y,
       crafts = result and math.floor(result.crafts * 1000 + 0.5) / 1000 or 0, max = result and math.floor(result.max * 1000 + 0.5) / 1000 or 0,
       limited_by = result and result.limited_by or nil, height = machine.entity.prototype.tile_height or 1,
-      diagnosis = diagnosis[machine.id], links = links_of[machine.id], rocket_parts = machine.rocket_parts,
+      diagnosis = diagnosis[machine.id], links = links_of[machine.id], rocket_parts = machine.rocket_parts, cargo = cargo_of(machine),
       -- (what one craft takes and gives, productivity counted: for what the machines could do at full speed, see gui.shown_rates)
       takes = built.graph.machines[machine.id] and built.graph.machines[machine.id].inputs,
       gives = built.graph.machines[machine.id] and built.graph.machines[machine.id].outputs }
