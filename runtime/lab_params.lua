@@ -488,35 +488,42 @@ function lab.clear_param_links(player, id)
   end
 end
 
+-- Puts the building `target` in the place of `old` (same kind and size, so it fits; an underground or loader keeps its way: in or out). Returns
+-- the new building, or nil.
+local function replace_building(player, old, target)
+  local way
+  pcall(function()
+    way = old.type == "underground-belt" and old.belt_to_ground_type or ((old.type == "loader" or old.type == "loader-1x1") and old.loader_type) or nil
+  end)
+  local created = old.surface.create_entity({ name = target, position = old.position, direction = old.direction,
+    force = old.force, quality = old.quality, fast_replace = true, player = player, spill = false,
+    create_build_effect_smoke = false, type = way })
+  if created and old.valid then
+    old.destroy()
+  end
+  return created
+end
+
 -- Puts another building in the place of each part bound to a building parameter (same kind and size, so it fits).
 function lab.swap_bound_buildings(player, param, name)
   local open = open_of(player)
   local swapped = {}
   for unit, bound in pairs(open and open.bound or {}) do
     local follows = false
-    for _, set in ipairs(bound.sets or {}) do
-      follows = follows or (set.param == param.id and set.path == "name")
-    end
-    local old = bound.entity
-    -- (an underground, splitter or loader becomes the one of the chosen belt's tier, and keeps its way: in or out)
+    -- (an underground, splitter or loader becomes the one of the chosen belt's tier)
     local target = name
     for _, set in ipairs(bound.sets or {}) do
-      if set.param == param.id and set.path == "name" and set.map then
-        target = set.map[name]
+      if set.param == param.id and set.path == "name" then
+        follows = true
+        if set.map then
+          target = set.map[name]
+        end
       end
     end
+    local old = bound.entity
     if follows and target and old.valid and old.name ~= target then
-      local way
-      pcall(function()
-        way = old.type == "underground-belt" and old.belt_to_ground_type or ((old.type == "loader" or old.type == "loader-1x1") and old.loader_type) or nil
-      end)
-      local created = old.surface.create_entity({ name = target, position = old.position, direction = old.direction,
-        force = old.force, quality = old.quality, fast_replace = true, player = player, spill = false,
-        create_build_effect_smoke = false, type = way })
+      local created = replace_building(player, old, target)
       if created then
-        if old.valid then
-          old.destroy()
-        end
         swapped[#swapped + 1] = { unit = unit, bound = bound, entity = created }
       end
     end
@@ -751,6 +758,26 @@ function lab.bind_area(player, area, release)
           local now = entity.get_recipe and entity.get_recipe()
           if not (now and now.name == param.default) then
             paths = {}
+          end
+        end
+        -- A building other than the parameter's (of the same kind and size) becomes the parameter's: what is saved holds the parameter's value,
+        -- and a part that does not is taken for one changed by hand and let go of on Save (see lab.collect_bindings).
+        if #paths > 0 and param.type == "entity" and param.default then
+          local target = family and BELT_FAMILY[family.type] and belt_param(param) and tier_map(entry.state.name)[param.default] or param.default
+          if entity.name ~= target then
+            local unit = entity.unit_number
+            local created = replace_building(player, entity, target)
+            if created then
+              -- (what it was bound to before goes with it)
+              if bound then
+                open.bound[unit] = nil
+                bound.entity = created
+                open.bound[created.unit_number] = bound
+              end
+              entity = created
+            else
+              paths = {}
+            end
           end
         end
         if #paths == 0 then

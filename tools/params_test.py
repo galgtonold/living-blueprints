@@ -1082,6 +1082,22 @@ def run_belt_family(game):
     expanded = game.call("expanded_names", "bfam", {belt["id"]: "express-transport-belt"})
     t.check("placed with another belt, the saved design has every part of that tier",
             expanded == ["express-splitter", "express-transport-belt", "express-transport-belt", "express-underground-belt"], (saved, expanded))
+    # A building parameter given its building first: small poles boxed become that building, and stay bound when saved and opened again.
+    game.call("lab_open_player", "bfam")
+    game.call("lab_place", "bfam", "small-electric-pole", 9.5, 12.5, 0)
+    game.call("lab_place", "bfam", "small-electric-pole", 12.5, 12.5, 0)
+    pole = game.call("lab_param_add", "entity", "pole")
+    game.call("lab_param_update", pole["id"], "default", "medium-electric-pole")
+    bound = game.call("lab_bind", "bfam", pole["id"], 8, 12, 14, 13)
+    poles = sorted(e["name"] for e in game.call("lab_entities", "bfam") if not e["ghost"] and "pole" in e["name"])
+    t.check("poles boxed for a parameter that is set to medium poles become medium poles", bound["done"] == 2
+            and poles == ["medium-electric-pole", "medium-electric-pole"], (bound, poles))
+    saved = game.call("lab_commit_player")
+    game.call("lab_open_player", "bfam")
+    state = game.call("lab_params_state")
+    t.check("and they are still bound when saved and opened again", saved["released_bindings"] == 0 and state["bound"] == 6, (saved, state))
+    game.call("gui_click", "lb-discard")
+    game.call("gui_click", "lb-do-discard")
 
 
 def run_param_markers(game):
