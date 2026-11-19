@@ -849,13 +849,14 @@ function map.show_info(player, instance_id, kind, hint, near)
   if hint then
     frame.add({ type = "label", caption = { "lb-map." .. hint } })
   else
-    local title = frame.add({ type = "label", caption = definition.name })
-    title.style.font = "default-large-bold"
+    -- (built as the game's own tooltips are: the name in black on the light title strip, notes in tooltip text, section names in the tooltip's
+    -- category colour)
+    local head = frame.add({ type = "frame", style = "tooltip_title_frame_light" })
+    head.add({ type = "label", caption = definition.name, style = "tooltip_heading_label" })
     local sections, notes = info_sections(definitions, instance)
     for _, note in ipairs(notes) do
-      local label = frame.add({ type = "label", caption = note })
+      local label = frame.add({ type = "label", caption = note, style = "tooltip_label" })
       label.style.single_line = false
-      label.style.maximal_width = 340
     end
     -- (a row a section: its name on the left, its items in cells of one width on the right, so the icons and figures of the rows line up)
     local grid = frame.add({ type = "table", column_count = 2 })
@@ -863,12 +864,10 @@ function map.show_info(player, instance_id, kind, hint, near)
     grid.style.vertical_spacing = 4
     grid.style.top_margin = 4
     for _, section in ipairs(sections) do
-      local key = grid.add({ type = "label", caption = { "lb-map." .. section.key } })
-      key.style.font = "default-semibold"
-      key.style.font_color = { r = 0.62, g = 0.62, b = 0.62 }
+      grid.add({ type = "label", caption = { "lb-map." .. section.key }, style = "tooltip_heading_label_category" })
       local cells = grid.add({ type = "table", column_count = 4 })
-      cells.style.horizontal_spacing = 10
-      cells.style.vertical_spacing = 2
+      cells.style.horizontal_spacing = 8
+      cells.style.vertical_spacing = 4
       for _, text in ipairs(section.cells) do
         local cell = cells.add({ type = "label", caption = text })
         cell.style.minimal_width = section.key == "info-machines" and 96 or 72
@@ -897,32 +896,23 @@ function map.show_child_info(player, tags, kind)
   local count = math.max(1, tonumber(tags.count) or 1)
   local frame = player.gui.screen.add({ type = "frame", name = INFO, direction = "vertical", style = "tooltip_frame" })
   frame.ignored_by_interaction = true
-  local head = frame.add({ type = "flow", direction = "horizontal" })
-  local title = head.add({ type = "label", caption = definition.name })
-  title.style.font = "default-large-bold"
-  if count > 1 then
-    local times = head.add({ type = "label", caption = "×" .. count })
-    times.style.font = "default-large"
-    times.style.font_color = { r = 0.7, g = 0.7, b = 0.7 }
-  end
+  local head = frame.add({ type = "frame", style = "tooltip_title_frame_light" })
+  head.add({ type = "label", caption = count > 1 and { "", definition.name, " ×", count } or definition.name, style = "tooltip_heading_label" })
   local sections, notes = info_sections(definitions, { definition = tags.definition, conflicts = {}, anchor = { x = tags.x or 0, y = tags.y or 0 },
     rotation = 0, surface_index = player.surface.index }, count)
   for _, note in ipairs(notes) do
-    local label = frame.add({ type = "label", caption = note })
+    local label = frame.add({ type = "label", caption = note, style = "tooltip_label" })
     label.style.single_line = false
-    label.style.maximal_width = 340
   end
   local grid = frame.add({ type = "table", column_count = 2 })
   grid.style.horizontal_spacing = 12
   grid.style.vertical_spacing = 4
   grid.style.top_margin = 4
   for _, section in ipairs(sections) do
-    local key = grid.add({ type = "label", caption = { "lb-map." .. section.key } })
-    key.style.font = "default-semibold"
-    key.style.font_color = { r = 0.62, g = 0.62, b = 0.62 }
+    grid.add({ type = "label", caption = { "lb-map." .. section.key }, style = "tooltip_heading_label_category" })
     local cells = grid.add({ type = "table", column_count = 4 })
-    cells.style.horizontal_spacing = 10
-    cells.style.vertical_spacing = 2
+    cells.style.horizontal_spacing = 8
+    cells.style.vertical_spacing = 4
     for _, text in ipairs(section.cells) do
       local cell = cells.add({ type = "label", caption = text })
       cell.style.minimal_width = section.key == "info-machines" and 96 or 72

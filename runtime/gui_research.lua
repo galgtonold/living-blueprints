@@ -185,8 +185,7 @@ function gui.open_research(player)
   frame.auto_center = true
   title_bar(frame, { "lb.research-title" })
   open_window(player, frame)
-  local body = frame.add({ type = "frame", style = "inside_shallow_frame", direction = "vertical" })
-  body.style.padding = 12
+  local body = frame.add({ type = "frame", style = "inside_shallow_frame_with_padding", direction = "vertical" })
   local scroll = body.add({ type = "scroll-pane", horizontal_scroll_policy = "never", style = "naked_scroll_pane" })
   local resolution = player.display_resolution
   scroll.style.maximal_height = math.max(300, math.floor(resolution.height / (player.display_scale or 1) * 0.7))

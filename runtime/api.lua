@@ -151,7 +151,9 @@ function api.name_tips()
   end
   local lines = {}
   for _, child in ipairs(frame.children) do
-    lines[#lines + 1] = serpent.line(child.caption)
+    -- (the name is in the title strip, a frame of its own, as in the game's tooltips)
+    local shown_child = child.type == "frame" and child.children[1] or child
+    lines[#lines + 1] = serpent.line(shown_child and shown_child.caption)
   end
   return json({ [shown.kind] = { lines = lines } })
 end

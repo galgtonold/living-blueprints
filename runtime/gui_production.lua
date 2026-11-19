@@ -171,11 +171,11 @@ local function item_group(parent, title, hint, rows, view, selected, number)
     name.style.minimal_width = 120
     if is_selected then
       name.style.font = "default-bold"
-      name.style.font_color = { r = 1, g = 0.9, b = 0.75 }
+      name.style.font_color = shared.TONE.caption
     end
     shared.filler(name_row)
     local net = name_row.add({ type = "label", caption = balance_text, style = "caption_label" })
-    net.style.font_color = short_of and shared.TONE.error or (over and { r = 0.55, g = 0.9, b = 0.45 } or shared.TONE.muted)
+    net.style.font_color = short_of and shared.TONE.error or (over and shared.TONE.ok or shared.TONE.muted)
     -- (how much of what is used is missing, or how much of what is made is left over)
     local base = short_of and row.consumed or row.produced
     local share = base > EPSILON and math.min(1, math.abs(row.balance) / base) or (short_of and 1 or 0)
@@ -184,7 +184,7 @@ local function item_group(parent, title, hint, rows, view, selected, number)
     bar.style.horizontally_stretchable = true
     bar.style.height = 6
     bar.style.bar_width = 6
-    bar.style.color = short_of and { r = 0.89, g = 0.37, b = 0.31 } or (over and { r = 0.45, g = 0.8, b = 0.4 } or { r = 0.5, g = 0.5, b = 0.5 })
+    bar.style.color = short_of and shared.BAR.error or (over and shared.BAR.ok or shared.BAR.neutral)
     local made = muted(list.add({ type = "label", caption = row.produced > EPSILON and amount_text(view, row, row.produced) or "–" }))
     local used = muted(list.add({ type = "label", caption = row.unknown and row.consumed <= EPSILON and "?"
       or (row.consumed > EPSILON and amount_text(view, row, row.consumed) or "–") }))
@@ -296,7 +296,7 @@ local function item_detail(parent, row, designs, view)
       return x.rate > y.rate
     end)
     local title = parent.add({ type = "flow", direction = "horizontal" })
-    title.style.top_margin = 6
+    title.style.top_margin = 8
     title.add({ type = "label", caption = { side[2] }, style = "caption_label" })
     shared.filler(title)
     muted(title.add({ type = "label", caption = side[3] > EPSILON and amount_text(view, row, side[3]) or "–" }))
@@ -322,7 +322,7 @@ local function item_detail(parent, row, designs, view)
       bar.style.width = 150
       bar.style.height = 6
       bar.style.bar_width = 6
-      bar.style.color = side[1] == "produced" and { r = 0.45, g = 0.8, b = 0.4 } or { r = 0.93, g = 0.6, b = 0.3 }
+      bar.style.color = side[1] == "produced" and shared.BAR.ok or shared.BAR.warn
       shared.filler(line)
       line.add({ type = "label", caption = item.unknown and item.rate <= EPSILON and "?" or amount_text(view, row, item.rate), style = "caption_label" })
     end

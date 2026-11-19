@@ -40,7 +40,7 @@ local function ratio_bar(parent, fraction, width)
   bar.style.width = width
   bar.style.height = 12
   bar.style.bar_width = 12
-  bar.style.color = fraction >= 0.95 and { r = 0.4, g = 0.8, b = 0.4 } or fraction >= 0.5 and { r = 0.9, g = 0.75, b = 0.25 } or { r = 0.9, g = 0.45, b = 0.35 }
+  bar.style.color = shared.share_bar(fraction)
   return bar
 end
 
@@ -120,7 +120,7 @@ end
 
 local function heading(parent, caption)
   local label = parent.add({ type = "label", caption = caption, style = "caption_label" })
-  label.style.top_margin = 6
+  label.style.top_margin = 8
   return label
 end
 
@@ -129,7 +129,7 @@ local function percent_label(parent, fraction)
   local label = parent.add({ type = "label", caption = percent .. "%" })
   label.style.width = 44
   label.style.horizontal_align = "right"
-  label.style.font_color = percent >= 95 and { r = 0.55, g = 1, b = 0.55 } or percent >= 50 and { r = 1, g = 0.9, b = 0.4 } or { r = 1, g = 0.55, b = 0.45 }
+  label.style.font_color = shared.percent_tone(percent)
   return label
 end
 
@@ -163,7 +163,7 @@ end
 local function flow_lines(parent, flows)
   local names = names_sorted(flows)
   if #names == 0 then
-    parent.add({ type = "label", caption = { "lb.dash-nothing" } }).style.font_color = { r = 0.7, g = 0.7, b = 0.7 }
+    parent.add({ type = "label", caption = { "lb.dash-nothing" } }).style.font_color = shared.TONE.muted
     return
   end
   for _, name in ipairs(names) do
@@ -172,7 +172,6 @@ local function flow_lines(parent, flows)
     item_button(line, name, { "", item_label(name), ": ", rate_text(flow.actual), " / ", rate_text(flow.max), " /s" })
     ratio_bar(line, flow.max > 0 and flow.actual / flow.max or 0, 150)
     local amount = line.add({ type = "label", caption = rate_text(flow.actual) .. " / " .. rate_text(flow.max) })
-    amount.style.font_color = { r = 0.85, g = 0.85, b = 0.85 }
   end
 end
 
@@ -194,7 +193,7 @@ local function summary_tab(column, result)
   end
   local average = #machines > 0 and sum / #machines or 0
   local percent = math.floor(average * 100 + 0.5)
-  local color = percent >= 90 and { r = 0.55, g = 1, b = 0.55 } or percent >= 60 and { r = 1, g = 0.9, b = 0.4 } or { r = 1, g = 0.55, b = 0.45 }
+  local color = shared.percent_tone(percent)
   local top = shared.row(column, 14)
   local big = top.add({ type = "label", caption = percent .. "%", style = "heading_2_label" })
   big.style.font = "heading-1"
@@ -204,8 +203,8 @@ local function summary_tab(column, result)
   words.style.maximal_width = 420
   local into, out = net_flows(result)
   local columns = column.add({ type = "table", column_count = 2 })
-  columns.style.horizontal_spacing = 40
-  columns.style.vertical_spacing = 6
+  columns.style.horizontal_spacing = 12
+  columns.style.vertical_spacing = 4
   local function head(caption)
     local row = shared.row(columns, 4)
     row.add({ type = "label", caption = caption, style = "caption_label" })
@@ -229,7 +228,6 @@ local function summary_tab(column, result)
     button.style.size = 36
     ratio_bar(line, kind.sum / kind.count, 150)
     local label = line.add({ type = "label", caption = kind.count .. "x  " .. math.floor(kind.sum / kind.count * 100 + 0.5) .. "%" })
-    label.style.font_color = { r = 0.85, g = 0.85, b = 0.85 }
   end
   heading(column, { "lb.dash-problems" })
   if #result.groups == 0 then
@@ -244,7 +242,7 @@ local function summary_tab(column, result)
     local lost = line.add({ type = "label", caption = string.format("-%.1f", group.lost), tooltip = { "lb.dash-lost-tip" } })
     lost.style.width = 44
     lost.style.horizontal_align = "right"
-    lost.style.font_color = { r = 1, g = 0.55, b = 0.45 }
+    lost.style.font_color = shared.TONE.error
     local icons = {}
     for _, entry in ipairs(group.machines) do
       icons[entry.machine.recipe] = (icons[entry.machine.recipe] or 0) + 1
@@ -261,15 +259,15 @@ local function summary_tab(column, result)
     local affected = texts.add({ type = "label", caption = { "", { "lb.dash-holds-back" }, " ", table.concat(recipes, "  ") } })
     affected.style.single_line = false
     affected.style.maximal_width = WIDTH - 90
-    affected.style.font_color = { r = 0.75, g = 0.75, b = 0.75 }
+    affected.style.font_color = shared.TONE.muted
   end
 end
 
 -- Every machine, the one losing most first: how much of its work it does, what it makes and takes a second (at the rate it works / at the most).
 local function machines_tab(column, result)
   local grid = column.add({ type = "table", column_count = 5, style = "table" })
-  grid.style.horizontal_spacing = 14
-  grid.style.vertical_spacing = 6
+  grid.style.horizontal_spacing = 12
+  grid.style.vertical_spacing = 4
   grid.add({ type = "empty-widget" })
   grid.add({ type = "empty-widget" })
   grid.add({ type = "label", caption = { "lb.dash-makes" }, style = "caption_label" })
@@ -286,7 +284,7 @@ local function machines_tab(column, result)
     local why = grid.add({ type = "label", caption = entry.reason })
     why.style.single_line = false
     why.style.maximal_width = 200
-    why.style.font_color = { r = 0.8, g = 0.8, b = 0.8 }
+    why.style.font_color = shared.TONE.muted
   end
 end
 
@@ -349,7 +347,6 @@ local function items_tab(column, result)
     ratio_bar(row, flow.max > 0 and flow.actual / flow.max or 0, 110)
     local label = row.add({ type = "label", caption = rate_text(flow.actual) .. " / " .. rate_text(flow.max) })
     label.style.minimal_width = 70
-    label.style.font_color = { r = 0.85, g = 0.85, b = 0.85 }
   end
   for _, key in ipairs({ "inputs", "middle", "outputs" }) do
     local list = sections[key]
@@ -360,7 +357,7 @@ local function items_tab(column, result)
       -- (what comes in is only used, what goes out only made)
       local makes, uses = key ~= "inputs", key ~= "outputs"
       local grid = column.add({ type = "table", column_count = 1 + (makes and 1 or 0) + (uses and 1 or 0) })
-      grid.style.horizontal_spacing = 16
+      grid.style.horizontal_spacing = 12
       grid.style.vertical_spacing = 4
       grid.add({ type = "empty-widget" })
       if makes then
@@ -402,8 +399,9 @@ local function fill(player, frame)
     scroll.style.maximal_height = math.floor(height * 0.8)
     scroll.style.minimal_height = math.floor(height * 0.8)
     scroll.style.minimal_width = WIDTH
-    scroll.style.padding = 12
-    -- (as the game's tab contents: an invisible frame, and in it a flow with the spacing of two modules)
+    scroll.style.padding = 0
+    -- (as the game's tab contents: an invisible frame of 12 around a flow with the spacing of two modules; the scroll pane adds none, so the
+    -- content is 12 in from the frame, as in every other window)
     local invisible = scroll.add({ type = "frame", style = "invisible_frame", direction = "vertical" })
     invisible.style.padding = 12
     return invisible.add({ type = "flow", direction = "vertical", style = "two_module_spacing_vertical_flow" })

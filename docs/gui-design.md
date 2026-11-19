@@ -67,6 +67,17 @@ The second half lists where the mod departs from the rules today.
     (`[item=...]`), not for colours or fonts where a label style does it.
 17. **States**: a disabled control is `enabled = false`, not greyed by hand; a read-only value is a label.
 
+## Done
+
+- Colours (rule 15): every colour of the GUI is the game's palette (`shared.TONE`, now with `caption` and `info`; `shared.tone_text` for rich
+  text); one scale for how well something does (`shared.percent_tone`, 90/50) and the game's bar colours (`shared.BAR`, `shared.share_bar`).
+  The design tooltips name their facts in semibold, as the game's tooltips do, instead of grey. The map info is built as a game tooltip
+  (`tooltip_title_frame_light` with `tooltip_heading_label`, `tooltip_label`, `tooltip_heading_label_category`).
+- Spacing (rule 13): section headings 8 above; table spacings 12/8 (forms), 12/4 (data), 4/4 (the designs grid), 8/4 (map cells); content 12 in
+  from the frame everywhere (`inside_shallow_frame_with_padding` where it was set by hand; the dashboard no longer stacks 24).
+- Names in lists are `bold_label` (designs, folders, placements; the "Placements here" panel shows the design's icon as the tab does); every close
+  button in a title bar is black when hovered.
+
 ## Where the mod departs from the rules
 
 Found by reading every window (November 2026); `file:line` as of then. Worst first: those that are seen most and are most unlike the game.

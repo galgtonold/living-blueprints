@@ -17,9 +17,8 @@ end
 -- Like the windows of the game's own machines: on the one panel, the status line (a dot and its words), the picture of the part in
 -- a recessed frame, a thin line, then the settings.
 local function entity_frame(frame, entity)
-  local inner = frame.add({ type = "frame", style = "inside_shallow_frame", direction = "vertical" })
+  local inner = frame.add({ type = "frame", style = "inside_shallow_frame_with_padding", direction = "vertical" })
   local body = inner.add({ type = "flow", direction = "vertical" })
-  body.style.padding = 12
   body.style.vertical_spacing = 8
   local flow = body.add({ type = "flow", direction = "horizontal" })
   flow.style.vertical_align = "center"

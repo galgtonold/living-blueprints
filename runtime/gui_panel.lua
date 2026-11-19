@@ -231,8 +231,9 @@ function gui.build_panel(player, list)
     local top_row = card.add({ type = "flow", direction = "horizontal" })
     top_row.style.vertical_align = "center"
     top_row.style.horizontal_spacing = 8
-    top_row.add({ type = "sprite", sprite = ICON })
-    top_row.add({ type = "label", caption = definition and definition.name or "?", style = "caption_label" })
+    -- (the same row as the placements tab's: the design's icon and its name, in the style of the names of every list)
+    shared.add_design_icon(top_row, definition, 32)
+    top_row.add({ type = "label", caption = definition and definition.name or "?", style = "bold_label" })
     muted(top_row.add({ type = "label", caption = { "lb.at", instance.anchor.x, instance.anchor.y, planet_of(instance) } }))
     shared.filler(top_row)
     placement_actions(top_row, instance)

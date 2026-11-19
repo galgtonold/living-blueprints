@@ -345,7 +345,7 @@ function gui.build_merge(player, instance_id)
   local scroll = inner.add({ type = "scroll-pane", horizontal_scroll_policy = "never" })
   scroll.style.maximal_height = 380
   local grid = scroll.add({ type = "table", column_count = 5 })
-  grid.style.horizontal_spacing = 16
+  grid.style.horizontal_spacing = 12
   grid.style.vertical_spacing = 8
   for _, heading in ipairs({ "lb.merge-col-part", "lb.merge-col-base", "lb.merge-col-design", "lb.merge-col-mine",
       "lb.merge-col-result" }) do

@@ -13,11 +13,16 @@ import subprocess
 import sys
 import time
 
+import os
+
+# (the tests' own instance, so the sample game is never touched: see run_all.py)
+os.environ.setdefault("LB_INSTANCE", "t")
+
 import integration_test as t
 import player_test as pt
 
 PROJECT = pathlib.Path(__file__).resolve().parent.parent
-SHOTS = PROJECT / ".itest" / "client-data" / "script-output" / "lb-probe"
+SHOTS = t.ITEST / f"client-data{t.SUFFIX}" / "script-output" / "lb-probe"
 OUT = PROJECT / "screenshots"
 ANCHOR = (24.0, 24.0)
 CONFLICT_POS = (31.5, 22.5)

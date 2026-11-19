@@ -386,7 +386,7 @@ function gui.build_merge_part(player, instance_id, element_id)
   if #instance.conflicts > 1 then
     local bulk = inner.add({ type = "flow", direction = "horizontal" })
     bulk.style.vertical_align = "center"
-    bulk.style.top_margin = 6
+    bulk.style.top_margin = 8
     bulk.add({ type = "label", caption = { "lb.merge-part-all", #instance.conflicts } })
     shared.filler(bulk)
     bulk.add({ type = "button", name = "lb-resolve-all-master", caption = { "lb.accept-all" }, tooltip = { "lb.accept-all-tip" },

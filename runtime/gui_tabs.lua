@@ -1,4 +1,7 @@
 local shared = require("runtime.gui_shared")
+-- The name of a fact in a design's tooltip ("Folder", "Size"), as the game writes the names of an entity's properties in its tooltips: semibold, in
+-- the text's own colour (closed with [/font]).
+local FACT = "[font=default-semibold]"
 local instances, library, map, exchange, gui, counted = shared.instances, shared.library, shared.map, shared.exchange, shared.gui, shared.counted
 local FRAME, PANEL, entity_caption, tool_button, decision_row = shared.FRAME, shared.PANEL, shared.entity_caption, shared.tool_button, shared.decision_row
 local sorted_definitions, placed_count, placed_inside, conflict_count = shared.sorted_definitions, shared.placed_count, shared.placed_inside, shared.conflict_count
@@ -54,18 +57,18 @@ local function design_tooltip(id, definition)
     end
   end
   if definition.description and definition.description ~= "" then
-    add("[color=0.78,0.78,0.78]", plain_text(definition.description:sub(1, 400)), "[/color]")
+    add(plain_text(definition.description:sub(1, 400)))
   end
   local folder = folders.of(definition)
   if folder ~= "" then
-    add("[color=0.62,0.62,0.62]", { "lb.tt-folder" }, "[/color] ", plain_text(folder))
+    add(FACT, { "lb.tt-folder" }, "[/font] ", plain_text(folder))
   end
   -- With several players: whose the design is, and whether the others see it.
   if sharing.enforced() and sharing.owner(id) ~= nil then
     if sharing.is_shared(id) then
-      add("[color=0.62,0.62,0.62]", { "lb.tt-shared-by" }, "[/color] ", plain_text(sharing.owner_name(id)))
+      add(FACT, { "lb.tt-shared-by" }, "[/font] ", plain_text(sharing.owner_name(id)))
     else
-      add("[color=0.62,0.62,0.62]", { "lb.tt-private" }, "[/color]")
+      add(FACT, { "lb.tt-private" }, "[/font]")
     end
   end
   -- Size, and the parts by kind.
@@ -80,8 +83,8 @@ local function design_tooltip(id, definition)
     end
   end
   if total > 0 and left ~= math.huge then
-    add("[color=0.62,0.62,0.62]", { "lb.tt-size" }, "[/color] ", math.floor(right - left + 1.5), " × ", math.floor(bottom - top + 1.5), " ", { "lb.tt-tiles" },
-      "   [color=0.62,0.62,0.62]", { "lb.tt-parts" }, "[/color] ", total)
+    add(FACT, { "lb.tt-size" }, "[/font] ", math.floor(right - left + 1.5), " × ", math.floor(bottom - top + 1.5), " ", { "lb.tt-tiles" },
+      "   " .. FACT, { "lb.tt-parts" }, "[/font] ", total)
   end
   local kinds = {}
   for name, count in pairs(counts) do
@@ -116,7 +119,7 @@ local function design_tooltip(id, definition)
   end
   table.sort(order)
   if #order > 0 then
-    local row = { "", "[color=0.62,0.62,0.62]", { "lb.tt-contains" }, "[/color] " }
+    local row = { "", FACT, { "lb.tt-contains" }, "[/font] " }
     for index = 1, math.min(#order, 5) do
       local child = library.peek_all()[order[index]]
       row[#row + 1] = plain_text(child and child.name or "?") .. " ×" .. inside[order[index]] .. (index < math.min(#order, 5) and ", " or "")
@@ -128,14 +131,14 @@ local function design_tooltip(id, definition)
   end
   local times = placed_count(id)
   if times > 0 then
-    add("[color=0.62,0.62,0.62]", { "lb.tt-placed" }, "[/color] ", times)
+    add(FACT, { "lb.tt-placed" }, "[/font] ", times)
   else
     local container = placed_inside(id)
     if container then
-      add("[color=0.62,0.62,0.62]", { "lb.tt-used-in" }, "[/color] ", plain_text(container.name))
+      add(FACT, { "lb.tt-used-in" }, "[/font] ", plain_text(container.name))
     end
   end
-  add("[color=0.5,0.5,0.5]", { "lb.tt-hint" }, "[/color]")
+  add(shared.tone_text("muted"), { "lb.tt-hint" }, "[/color]")
   return packed(lines)
 end
 
@@ -367,7 +370,7 @@ local function fill_designs(scroll, player)
           line.style.horizontal_spacing = 8
           folder_slot(line, child, 80)
           local text = line.add({ type = "flow", direction = "vertical" })
-          text.style.vertical_spacing = 5
+          text.style.vertical_spacing = 4
           text.add({ type = "label", caption = short(child.name, 60), style = "bold_label", tooltip = child.path })
           muted(text.add({ type = "label", caption = counted(child.count, "lb.designs-one", "lb.designs-many") }))
         end
@@ -377,8 +380,8 @@ local function fill_designs(scroll, player)
   if view.mode == "grid" then
     -- The icons only, as in the game's blueprint library: folders first, then the designs, in rows that fill the width.
     local grid = scroll.add({ type = "table", column_count = 8 })
-    grid.style.horizontal_spacing = 5
-    grid.style.vertical_spacing = 5
+    grid.style.horizontal_spacing = 4
+    grid.style.vertical_spacing = 4
     if not searching then
       for _, child in ipairs(folders.children(folder, definitions)) do
         icon_cell(grid, function(cell) folder_slot(cell, child, 80) end, short(child.name, 40))
@@ -404,7 +407,7 @@ local function fill_designs(scroll, player)
     top.style.horizontal_spacing = 8
     design_icon_button(top, id, definition)
     local text = top.add({ type = "flow", direction = "vertical" })
-    text.style.vertical_spacing = 5
+    text.style.vertical_spacing = 4
     text.style.horizontally_stretchable = true
     local times = placed_count(id)
     local parts = 0
@@ -412,7 +415,7 @@ local function fill_designs(scroll, player)
       parts = parts + 1
     end
     local container = not (times > 0) and placed_inside(id) or nil
-    local facts = { "", "   [color=0.62,0.62,0.62]", counted(parts, "lb.parts-one", "lb.parts-many") }
+    local facts = { "", "   " .. shared.tone_text("muted"), counted(parts, "lb.parts-one", "lb.parts-many") }
     if searching and folders.of(definition) ~= "" then
       facts[#facts + 1] = "   (" .. folders.of(definition) .. ")"
     end
@@ -479,7 +482,7 @@ local function fill_designs(scroll, player)
       if item.looped and #item.members > 1 then
         local grid = item.link.loop and item.link.loop.grid
         local times = grid and grid.rows > 1 and ((item.link.loop.count or 1) .. "×" .. grid.rows) or ("×" .. #item.members)
-        caption = { "", caption, "   [color=0.62,0.62,0.62]" .. times .. "[/color]" }
+        caption = { "", caption, "   " .. shared.tone_text("muted") .. times .. "[/color]" }
       end
       row.add({ type = "label", caption = caption, tooltip = design_tooltip(item.link.definition, child) })
     end
@@ -646,7 +649,7 @@ local function placements_tab(content, player)
     top_row.style.vertical_align = "center"
     top_row.style.horizontal_spacing = 8
     shared.add_design_icon(top_row, definition, 32)
-    top_row.add({ type = "label", caption = short(definition and definition.name or "?"), style = "caption_label",
+    top_row.add({ type = "label", caption = short(definition and definition.name or "?"), style = "bold_label",
       tooltip = definition and definition.name })
     muted(top_row.add({ type = "label", caption = { "lb.at-short", instance.anchor.x, instance.anchor.y } }))
     placement_state(top_row, instance)

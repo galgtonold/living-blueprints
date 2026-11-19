@@ -273,7 +273,10 @@ function gui.build_banner(player)
     end
     local function labelled(parent, caption, enabled)
       local label = parent.add({ type = "label", caption = caption })
-      label.style.font_color = enabled and { r = 0.9, g = 0.9, b = 0.9 } or { r = 0.55, g = 0.55, b = 0.55 }
+      -- (the caption of a field that is off is grey, as the game's grey_label; the field itself is disabled)
+      if not enabled then
+        label.style.font_color = shared.TONE.muted
+      end
       return label
     end
     -- The captions in front of the fields have one width, so the fields of every row line up in two columns.
@@ -629,8 +632,7 @@ function gui.update_rates(player)
   end
   if percent then
     local line = body.add({ type = "label", caption = { "lb.rates-efficiency", percent }, tooltip = { "lb.rates-efficiency-tip" } })
-    line.style.font_color = percent >= 90 and { r = 0.5, g = 0.9, b = 0.5 } or percent >= 50 and { r = 1, g = 0.8, b = 0.3 }
-      or { r = 1, g = 0.45, b = 0.4 }
+    line.style.font_color = shared.percent_tone(percent)
   end
 end
 

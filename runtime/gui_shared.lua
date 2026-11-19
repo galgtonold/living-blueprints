@@ -30,14 +30,42 @@ local model = require("core.model")
 local shared = {}
 local richname = require("runtime.richname")
 
--- The colours of what a label says, as the game's own label styles have them (orange_label, red_label, green_label, grey_label):
--- one meaning, one colour. Use these instead of writing numbers.
+-- The colours of what a label says, as the game's own label styles have them (orange_label, red_label, green_label, grey_label, caption_label,
+-- info_label): one meaning, one colour. Use these instead of writing numbers (see docs/gui-design.md, rule 15).
 shared.TONE = {
   warn = { r = 0.98, g = 0.66, b = 0.22 },
   error = { r = 1, g = 0.557, b = 0.557 },
   ok = { r = 0, g = 1, b = 0 },
   muted = { r = 0.5, g = 0.5, b = 0.5 },
+  caption = { r = 1, g = 0.902, b = 0.753 },
+  info = { r = 0.502, g = 0.808, b = 0.941 },
 }
+
+-- The same as rich text, for a part of a caption or a tooltip: "[color=0.5,0.5,0.5]".
+function shared.tone_text(name)
+  local color = shared.TONE[name]
+  return string.format("[color=%g,%g,%g]", color.r, color.g, color.b)
+end
+
+-- The colours of progress bars, as the game's own bars have them: production_progressbar's green, heat_progressbar's red, the palette's orange,
+-- and grey for one that only shows an amount.
+shared.BAR = {
+  ok = { r = 43 / 255, g = 227 / 255, b = 39 / 255 },
+  warn = shared.TONE.warn,
+  error = { r = 218 / 255, g = 69 / 255, b = 53 / 255 },
+  neutral = shared.TONE.muted,
+}
+
+-- The bar colour of a share (0 to 1), on the same scale as percent_tone.
+function shared.share_bar(fraction)
+  return fraction >= 0.9 and shared.BAR.ok or fraction >= 0.5 and shared.BAR.warn or shared.BAR.error
+end
+
+-- The colour of how well something does, a share in percent: fine (green) from 90, a warning (orange) from 50, else an error (red). One scale for
+-- every such figure (machines, a design, a placement).
+function shared.percent_tone(percent)
+  return percent >= 90 and shared.TONE.ok or percent >= 50 and shared.TONE.warn or shared.TONE.error
+end
 
 local gui = {}
 
@@ -259,7 +287,8 @@ function shared.offer_undo(player, text, kind, data, queue_only)
   row.add({ type = "label", caption = text })
   shared.filler(row)
   row.add({ type = "button", name = "lb-undo-do", caption = { "lb.undo" }, tooltip = { "lb.undo-tip", UNDO_SECONDS } })
-  row.add({ type = "sprite-button", name = "lb-undo-close", sprite = "utility/close", style = "frame_action_button" })
+  row.add({ type = "sprite-button", name = "lb-undo-close", sprite = "utility/close", hovered_sprite = "utility/close_black",
+    clicked_sprite = "utility/close_black", style = "frame_action_button" })
 end
 
 gui.offer_undo = shared.offer_undo
@@ -910,6 +939,9 @@ local function title_bar(frame, caption, search_name, search_text)
     type = "sprite-button",
     name = "lb-close-window",
     sprite = "utility/close",
+    -- (black on the light hovered button, as the game's own close buttons)
+    hovered_sprite = "utility/close_black",
+    clicked_sprite = "utility/close_black",
     style = "frame_action_button",
     tags = { window = frame.name },
   })

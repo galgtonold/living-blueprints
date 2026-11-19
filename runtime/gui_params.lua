@@ -583,7 +583,7 @@ local function overview(scroll, player, list)
   local entries = link_entries(player)
   if #entries > 0 then
     local heading = scroll.add({ type = "label", caption = { "lb.pm-inside" }, style = "caption_label" })
-    heading.style.top_margin = 12
+    heading.style.top_margin = 8
     for index, entry in ipairs(entries) do
       if index > 1 then
         separator(scroll)
@@ -960,7 +960,7 @@ local function link_detail(scroll, player, entry, list)
   end
   -- Its own parameters, which take their values from this design's.
   local heading = row_in(scroll, 10)
-  heading.style.top_margin = 12
+  heading.style.top_margin = 8
   heading.add({ type = "label", caption = { "lb.pm-passed" }, style = "caption_label" })
   local params_of_child = child and child.params or {}
   local waiting = false
@@ -1184,7 +1184,7 @@ local function show_status(frame, instance)
   if status then
     local conflicts = #instance.conflicts
     status.caption = conflicts > 0 and { "lb.pp-conflicts", conflicts } or { "lb.pp-in-sync" }
-    status.style.font_color = conflicts > 0 and { r = 1, g = 0.7, b = 0.1 } or { r = 0.6, g = 0.9, b = 0.6 }
+    status.style.font_color = conflicts > 0 and shared.TONE.warn or shared.TONE.ok
   end
   local problems = find_named(frame, "lb-pp-problems")[1]
   if problems then
