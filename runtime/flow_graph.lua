@@ -16,7 +16,11 @@ local flow_graph = {}
 local SUPPLY = "lb-supply"
 -- (the supplies: the belt tile, and the underground one that stands in for the other half of an underground belt, see supply.lua)
 local IS_SUPPLY = { ["lb-supply"] = true, ["lb-supply-underground"] = true }
-local CRAFTERS = { ["assembling-machine"] = true, furnace = true }
+local CRAFTERS = { ["assembling-machine"] = true, furnace = true, ["rocket-silo"] = true }
+-- A rocket silo builds the parts of a rocket and launches it as soon as it is whole: the parts go into the rocket, nothing comes out. It builds the
+-- next rocket's parts while one goes up, but it is ready for the next rocket only so long after the last was whole (about 38 seconds, measured in
+-- the game for the silo of Space Age: the doors, the rising, the launch and the doors again), so a silo fast enough to build them sooner waits.
+local SILO_CYCLE_SECONDS = 2260 / 60
 local CHESTS = { container = true, ["logistic-container"] = true, ["infinity-container"] = true }
 local BELT_TYPES = { ["transport-belt"] = true, ["underground-belt"] = true, splitter = true, ["linked-belt"] = true }
 -- Items a second an inserter moves from a belt into a machine and back, one item to a swing (a stack bonus multiplies it).
@@ -430,9 +434,16 @@ function flow_graph.builder(surface, area, chosen)
           end
         end
         local id = "m" .. entity.unit_number
-        graph:machine(id, { inputs = inputs, outputs = outputs, time = recipe.energy, speed = entity.crafting_speed })
+        local speed, rocket_parts = entity.crafting_speed, nil
+        if entity.type == "rocket-silo" then
+          local ok_parts, parts = pcall(function() return entity.prototype.rocket_parts_required end)
+          rocket_parts = ok_parts and parts or 50
+          outputs = {}
+          speed = math.min(speed or 1, rocket_parts * recipe.energy / SILO_CYCLE_SECONDS)
+        end
+        graph:machine(id, { inputs = inputs, outputs = outputs, time = recipe.energy, speed = speed })
         machine_of[entity.unit_number] = { id = id, entity = entity, recipe = recipe.name, burner = burner_of(entity),
-          seconds = recipe.energy / math.max(entity.crafting_speed or 1, 1e-9) }
+          seconds = recipe.energy / math.max(speed or 1, 1e-9), rocket_parts = rocket_parts }
         local takes, gives = {}, {}
         for item in pairs(inputs) do takes[#takes + 1] = item end
         for item in pairs(outputs) do gives[#gives + 1] = item end
@@ -1812,7 +1823,7 @@ function flow_graph.finish(built, solution, light, diagnosed)
     machines[#machines + 1] = { id = machine.id, name = machine.entity.name, recipe = machine.recipe, x = machine.entity.position.x, y = machine.entity.position.y,
       crafts = result and math.floor(result.crafts * 1000 + 0.5) / 1000 or 0, max = result and math.floor(result.max * 1000 + 0.5) / 1000 or 0,
       limited_by = result and result.limited_by or nil, height = machine.entity.prototype.tile_height or 1,
-      diagnosis = diagnosis[machine.id], links = links_of[machine.id],
+      diagnosis = diagnosis[machine.id], links = links_of[machine.id], rocket_parts = machine.rocket_parts,
       -- (what one craft takes and gives, productivity counted: for what the machines could do at full speed, see gui.shown_rates)
       takes = built.graph.machines[machine.id] and built.graph.machines[machine.id].inputs,
       gives = built.graph.machines[machine.id] and built.graph.machines[machine.id].outputs }

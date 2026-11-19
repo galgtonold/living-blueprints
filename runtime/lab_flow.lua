@@ -214,6 +214,11 @@ function lab.machine_efficiency_lines(machine)
   -- (the arrows of the signals: white with a light edge, seen on the dark floor and on machines alike; the interface arrows were black)
   local IN, OUT = "[virtual-signal=left-arrow]", "[virtual-signal=right-arrow]"
   local lines = { percent .. "%" }
+  -- (a rocket silo: how often it launches a rocket, at what it is given)
+  if machine.rocket_parts and (machine.crafts or 0) > 0 then
+    local seconds = machine.rocket_parts / machine.crafts
+    lines[1] = lines[1] .. "  [item=rocket-part] " .. (seconds >= 120 and string.format("%.1f/h", 3600 / seconds) or string.format("%.1f/min", 60 / seconds))
+  end
   local diagnosis = machine.diagnosis
   local fine = diagnosis and (diagnosis.kind == "demand" or diagnosis.kind == "surplus")
   if percent < 100 and fine then
@@ -431,7 +436,9 @@ local function flow_summary(surface, area, result, power, origin)
   for _, group in ipairs(power and power.groups or {}) do
     uses, made = uses + group.uses, made + group.makes
   end
-  return { takes = list(takes), makes = list(makes), uses = uses, power_made = made, tick = game.tick, drains = drains, caps = caps }
+  return { takes = list(takes), makes = list(makes), uses = uses, power_made = made, tick = game.tick, drains = drains, caps = caps,
+    -- (the research the figures were worked out with: see variants.research_count)
+    research = storage.lb.research_epoch or 0 }
 end
 
 -- (also for the figures of a placement's own values, worked out out of sight: see variants.lua)

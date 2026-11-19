@@ -104,7 +104,8 @@ function rates.of_area(surface, area)
           local key = key_of(ingredient)
           net[key] = (net[key] or 0) - ingredient.amount * crafts
         end
-        for _, product in pairs(recipe.products) do
+        -- (a rocket silo's parts go into its rockets: nothing comes out)
+        for _, product in pairs((ghost and entity.ghost_type or entity.type) ~= "rocket-silo" and recipe.products or {}) do
           local chance = product.probability or 1
           local amount = (product.amount or ((product.amount_min + product.amount_max) / 2)) * chance
           local ignored = math.min(amount, (product.ignored_by_productivity or 0) * chance)
@@ -143,11 +144,12 @@ end
 
 -- The same figures from the parts of a design (element states with their settings), without any building: what a
 -- placement of the design makes, needs and draws once built. Returns gross production and consumption per item or
--- fluid (per second), the machine count, the most electric power in watts, and the parts counted by name.
+-- fluid (per second), the machine count, the most electric power in watts, and the parts counted by name. With `force`, the productivity its
+-- research gives a recipe (steel plate productivity, say) counts too, up to what the recipe allows.
 local NOT_CONSUMERS = { ["electric-energy-interface"] = true, accumulator = true, ["solar-panel"] = true, generator = true,
   ["burner-generator"] = true, ["lightning-attractor"] = true, ["fusion-generator"] = true }
 
-function rates.of_elements(elements)
+function rates.of_elements(elements, force)
   local produced, consumed, parts = {}, {}, {}
   local machines, power = 0, 0
   for _, element_state in pairs(elements) do
@@ -191,11 +193,19 @@ function rates.of_elements(elements)
           end)
           local crafts = (ok_speed and base or 1) * (1 + speed) / recipe.energy
           machines = machines + 1
+          local researched = 0
+          if force then
+            local ok_research, bonus = pcall(function() return force.recipes[recipe_name].productivity_bonus end)
+            researched = ok_research and bonus or 0
+          end
+          local ok_cap, cap = pcall(function() return recipe.maximum_productivity end)
+          local productivity = math.min(productivity + researched, (ok_cap and cap) or 3)
           for _, ingredient in pairs(recipe.ingredients) do
             local key = key_of(ingredient)
             consumed[key] = (consumed[key] or 0) + ingredient.amount * crafts
           end
-          for _, product in pairs(recipe.products) do
+          -- (a rocket silo's parts go into its rockets: nothing comes out)
+          for _, product in pairs(prototype.type ~= "rocket-silo" and recipe.products or {}) do
             local chance = product.probability or 1
             local amount = (product.amount or ((product.amount_min + product.amount_max) / 2)) * chance
             local ignored = math.min(amount, (product.ignored_by_productivity or 0) * chance)

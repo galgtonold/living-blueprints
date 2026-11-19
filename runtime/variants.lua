@@ -95,19 +95,31 @@ local function values_text(definition, overrides, definitions)
   return table.concat(parts, ";"), clean
 end
 
--- The key of a placement's figures: the design, its version, the figures of its defaults they go with, and the values. nil for a placement that
--- has the defaults (its figures are the design's own).
+-- How often research that changes the figures was done (or taken back) in the game: figures worked out before it are worked out again, in the
+-- background (see control.lua, on_research_finished; and lab_flow.flow_summary, which notes it with the figures).
+function variants.research_count()
+  return storage.lb.research_epoch or 0
+end
+
+-- Whether the figures of a design's defaults were worked out with research the game has since gone beyond (steel plate productivity, say).
+local function outdated(base)
+  return base ~= nil and (base.research or 0) ~= variants.research_count()
+end
+
+-- The key of a placement's figures: the design, its version, the figures of its defaults they go with, the research, and the values. nil for a
+-- placement that has the defaults, while the design's own figures hold (they are its figures).
 local function key_of(definitions, definition_id, overrides)
   local definition = definitions[definition_id]
   if not definition then
     return nil
   end
   local text, clean = values_text(definition, overrides, definitions)
-  if text == "" then
+  local base = storage.lb.summaries and storage.lb.summaries[definition_id]
+  if text == "" and not outdated(base) then
     return nil
   end
-  local base = storage.lb.summaries and storage.lb.summaries[definition_id]
-  return definition_id .. "|" .. tostring(definition.version or 0) .. "|" .. tostring(base and base.tick or 0) .. "|" .. text, clean
+  return definition_id .. "|" .. tostring(definition.version or 0) .. "|" .. tostring(base and base.tick or 0) .. "|r" .. variants.research_count()
+    .. "|" .. text, clean
 end
 
 -- Notes a placement's values as wanted (at the front, `soon`: it is being looked at). Cheap: no figures are worked out here.
@@ -161,7 +173,8 @@ function variants.summary_for(instance)
   if base then
     variants.want(instance, true)
   end
-  return base, "defaults"
+  -- ("research": the design's own figures, from before research the game has done since; the new ones are on the way)
+  return base, (instance.params and next(instance.params)) and "defaults" or (outdated(base) and "research" or "defaults")
 end
 
 -- Looks through the placements now and then for values whose figures are missing (placed, or values changed, since).
@@ -176,7 +189,8 @@ function variants.scan(tick)
   local definitions
   local noted = 0
   for _, instance in pairs(registry) do
-    if instance.params and next(instance.params) and storage.lb.summaries and storage.lb.summaries[instance.definition] then
+    local base = storage.lb.summaries and storage.lb.summaries[instance.definition]
+    if base and ((instance.params and next(instance.params)) or outdated(base)) then
       definitions = definitions or library.peek_all()
       local key = key_of(definitions, instance.definition, instance.params)
       if key and not root().results[key] and not root().wanted[key] and not (root().job and root().job.key == key) then

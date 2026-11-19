@@ -332,7 +332,7 @@ function production.totals()
       local design = per_design[base_key]
       if not design then
         local ok, elements = pcall(expand.local_elements, definitions, instance.definition, instance.params)
-        local figures = ok and rates.of_elements(elements) or { produced = {}, consumed = {}, machines = 0, power = 0, parts = {} }
+        local figures = ok and rates.of_elements(elements, game.forces[instance.force or "player"]) or { produced = {}, consumed = {}, machines = 0, power = 0, parts = {} }
         local produced, consumed, unknown
         if measured then
           produced, consumed, unknown = flows_of_summary(summary)

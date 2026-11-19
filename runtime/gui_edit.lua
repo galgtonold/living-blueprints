@@ -397,10 +397,12 @@ local function resolve_all(player, instance_id, choice)
   for _, item in ipairs(instance.conflicts) do
     items[#items + 1] = item
   end
+  -- (the design expanded once for all of them; the map is drawn again once, by the caller)
+  local batch = {}
   for _, item in ipairs(items) do
     if item.element_id then
       total = total + 1
-      local result = commands.resolve_element(instance_id, item.element_id, choice)
+      local result = commands.resolve_element(instance_id, item.element_id, choice, batch)
       if result.ok then
         done = done + 1
       else

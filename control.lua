@@ -21,7 +21,8 @@ local wire = require("runtime.wire")
 local sharing = require("runtime.sharing")
 local world = require("runtime.world")
 local variants = require("runtime.variants")
-variants.connect(lab, require("runtime.lab_shared"))
+local lab_shared = require("runtime.lab_shared")
+variants.connect(lab, lab_shared)
 -- (every handler registered below is timed when profiling is on, see runtime/perf.lua)
 local script = perf.timed(script)
 
@@ -130,7 +131,7 @@ local function track(entity, tags, tick, player_index, stack)
     local expected = tags.lb_total
     if not expected then
       expected = 0
-      local definition = library.read_all()[tags.lb_def]
+      local definition = library.peek(tags.lb_def)
       for _ in pairs(definition and definition.elements or {}) do
         expected = expected + 1
       end
@@ -1101,6 +1102,38 @@ script.on_event(defines.events.on_pre_ghost_deconstructed, function(event)
   mark_changed(event.ghost)
 end)
 
+-- Research that changes what designs make (more productive recipes or mining, larger inserter hands, items stacked higher on belts): the editing
+-- force gets it too, the figures of the designs and placements are worked out again in the background (see variants.research_count), and an open
+-- editing area works its figures out again.
+local FIGURE_EFFECTS = { ["change-recipe-productivity"] = true, ["mining-drill-productivity-bonus"] = true, ["inserter-stack-size-bonus"] = true,
+  ["bulk-inserter-capacity-bonus"] = true, ["belt-stack-size-bonus"] = true }
+local function research_changed(event)
+  local research = event.research
+  local force = research and research.valid and research.force
+  local editor = game.forces[lab_shared.EDITOR_FORCE]
+  if not force or (editor and force == editor) then
+    return
+  end
+  local counts = false
+  for _, effect in pairs(research.prototype.effects or {}) do
+    counts = counts or FIGURE_EFFECTS[effect.type] == true
+  end
+  if not counts then
+    return
+  end
+  storage.lb.research_epoch = (storage.lb.research_epoch or 0) + 1
+  if editor then
+    lab.apply_research_settings(editor, force)
+  end
+  for _, player in pairs(game.connected_players) do
+    if lab.open_for(player) then
+      pcall(lab.refresh_flow, player)
+    end
+  end
+end
+script.on_event(defines.events.on_research_finished, research_changed)
+script.on_event(defines.events.on_research_reversed, research_changed)
+
 -- Undoing the placing of a design (Ctrl+Z) forgets the placement and its map box (see runtime/undo.lua).
 script.on_event(defines.events.on_undo_applied, function(event)
   -- A marker of the window's own actions (a placement unlinked, a design deleted): taken away again, and what it stands for taken back.
@@ -1305,6 +1338,9 @@ end)
 -- large base never does all its work in one tick.
 local SWEEP_STEP = 6
 local PER_STEP = 2
+-- (and no more parts than these in a step: checking a placement takes about a millisecond for every 40 of its parts, and two large ones in one
+-- tick were a stutter of 20 milliseconds once a minute)
+local PARTS_PER_STEP = 300
 
 script.on_nth_tick(SYNC_INTERVAL, function()
   -- An unfinished sweep is kept; a new one starts only when the last has finished.
@@ -1433,7 +1469,8 @@ script.on_nth_tick(60, function()
   local changed = false
   for _, instance in ipairs(instances.sorted()) do
     if instance.pending and next(instance.pending) ~= nil then
-      definitions = definitions or library.read_all()
+      -- (each design copied when it is first looked at: copying the whole library took a hundredth of a second each time)
+      definitions = definitions or library.read_lazily()
       local plan = check_placement(instance.id, definitions, "replacement check")
       -- (only when something was really done to the world: a placement that keeps waiting changes nothing, and the windows are not redrawn for it)
       if plan and (plan.done or #plan.actions) > 0 then
@@ -1504,10 +1541,12 @@ script.on_nth_tick(SWEEP_STEP, function()
   if not ready then
     return
   end
-  local definitions = library.read_all()
+  -- (each design copied when it is first looked at: copying a whole large library held the tick up for a hundredth of a second, every few ticks
+  -- while a sweep went on)
+  local definitions = library.read_lazily()
   local waiting = {}
-  local done = 0
-  while done < PER_STEP do
+  local done, parts = 0, 0
+  while done < PER_STEP and parts < PARTS_PER_STEP do
     local id = table.remove(queue, 1)
     if not id then
       break
@@ -1528,6 +1567,7 @@ script.on_nth_tick(SWEEP_STEP, function()
     local region = regions[id] or nil
     regions[id] = nil
     local result = check_placement(id, definitions, "sweep", region)
+    parts = parts + (checked and table_size(checked.base or {}) or 0)
     if (result and #result.actions > 0) or shown_state(id) ~= before then
       storage.lb.sweep_changed = true
     end

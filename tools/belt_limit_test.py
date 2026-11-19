@@ -7,6 +7,9 @@ Furnace stacks and gear makers built from code, made a design, opened in the edi
   belt is full, and name it.
 - D: an express input belt that goes under a yellow underground pair: the underground belt is named, not the express belt.
 - E: 8 furnaces (5 ore/s) on a yellow belt: nothing is too slow, nothing is said.
+- G: 24 furnaces on all a yellow belt brings of iron ore, placed and smelting stone: the production tab says 15 stone and 7.5 bricks.
+- H: research that makes low density structures more productive is in the production figures at once, and the design's figures are worked
+  out again in the background.
 - F: the plates of 16 furnaces go along one yellow lane (7.5/s) on to 4 gear makers that want 12 a second: the gear makers that get none name the
   belt, not the furnaces (which wait themselves, their lane full).
 
@@ -178,6 +181,27 @@ def main() -> int:
                 abs(stone - 15) < 0.5 and abs(bricks - 7.5) < 0.3, (stone, bricks, built.get("built"), design.get("caps"), totals, game.run(
                 "local f = game.surfaces.nauvis.find_entities_filtered{area={{1590,90},{1612,140}}, name='electric-furnace'}[1] "
                 "rcon.print(tostring(f and f.get_recipe() and f.get_recipe().name) .. ' ' .. tostring(f and f.previous_recipe))")))
+
+        # H: research that makes a recipe more productive is in the figures of a saved design: at once where they are the machines' full speed (this
+        # design has no supplies for its three ingredients), and the design's own figures are worked out again in the background.
+        open_design(game, "belt-h", STACK % (1700, 2, "express-transport-belt", "express-transport-belt", "assembling-machine-2", "'low-density-structure'",
+                                             "nil"), (1690, -2, 1712, 8))
+        game.call("lab_commit_player")
+        game.wait_ticks(30)
+        definition = [d["id"] for d in game.call("designs_overview") if d["name"] == "belt-h"][0]
+        game.call("track", definition, 1700, 200, 0)
+        made = lambda: game.call("production")["produced"].get("item/low-density-structure", 0)
+        before = made()
+        tech = "game.forces.player.technologies['low-density-structure-productivity']"
+        game.run(tech + ".researched = true rcon.print('ok')")
+        after = made()
+        t.check("H: researched productivity (+10%) is in the production figures of a placed design at once", before > 0 and abs(after / before - 1.1) < 0.02,
+                (before, after))
+        recomputed = lambda: definition + "|" in game.rcon.command(
+            "/c __linked-blueprints__ local r = {} for key in pairs((storage.lb.variants or {}).results or {}) do if key:find('|r' .. storage.lb.research_epoch "
+            ".. '|', 1, true) then r[#r + 1] = key end end rcon.print(table.concat(r, ' '))")
+        t.check("H: and the design's figures are worked out again in the background", t.wait_until(recomputed, 120))
+        game.run(tech + ".researched = false rcon.print('ok')")
 
         chain = (STACK % (1500, 16, "express-transport-belt", "transport-belt", "electric-furnace", "nil", "nil")).replace("rcon.print('ok')", CHAIN)
         machines = open_design(game, "belt-f", chain, (1490, -2, 1516, 64))

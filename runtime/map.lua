@@ -699,6 +699,8 @@ local function info_sections(definitions, instance, factor)
   local summary, kind = variants.summary_for(instance)
   if summary and kind == "defaults" then
     notes[#notes + 1] = { "lb-map.info-default-figures" }
+  elseif summary and kind == "research" then
+    notes[#notes + 1] = { "lb-map.info-research-figures" }
   end
   if summary then
     local function cells(list)

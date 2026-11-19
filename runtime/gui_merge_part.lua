@@ -462,8 +462,10 @@ function gui.merge_part_apply(player, advance)
     following = neighbour(session, 1)
   end
   if session then
+    -- (the design expanded once for all of them; the map drawn again once, below)
+    local batch = {}
     for element_id, choice in pairs(session.choices) do
-      local result = commands.resolve_element(session.instance, element_id, choice)
+      local result = commands.resolve_element(session.instance, element_id, choice, batch)
       -- (a choice that could not be carried out says why, instead of nothing happening)
       if result and not result.ok then
         shared.print(player, { "lb." .. (result.key or "msg-could-not-build"), result.detail or "" }, "error")

@@ -53,6 +53,7 @@ SUITES = [
     "fluid_test",
     "fixture_test",
     "belt_limit_test",
+    "silo_test",
     "wire_lane_test",
     "underground_supply_test",
 ]
@@ -66,10 +67,10 @@ TIMINGS = t.ITEST / "timings.json"
 # "*") can affect anything, so a change to it runs every suite.
 AFFECTS = {
     "runtime/gui.lua": ["gui_test", "ux_test", "empty_design_test", "hand_ghost_test", "editor_test"],
-    "runtime/rates.lua": ["editor_test"],
-    "runtime/flow_graph.lua": ["flow_test", "fluid_test", "fixture_test", "belt_limit_test"],
+    "runtime/rates.lua": ["editor_test", "silo_test", "belt_limit_test"],
+    "runtime/flow_graph.lua": ["flow_test", "fluid_test", "fixture_test", "belt_limit_test", "silo_test"],
     "core/flow.lua": ["flow_test"],
-    "runtime/lab_flow.lua": ["flow_test", "fluid_test", "fixture_test", "belt_limit_test"],
+    "runtime/lab_flow.lua": ["flow_test", "fluid_test", "fixture_test", "belt_limit_test", "silo_test"],
     "locale/en/locale.cfg": ["gui_test", "ux_test"],
     "runtime/map.lua": ["ux_test", "gui_test", "player_test"],
     "runtime/map_actions.lua": ["ux_test", "gui_test"],

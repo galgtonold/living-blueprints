@@ -166,9 +166,18 @@ end
 -- Resolves a conflict for one element: "master" builds the master version,
 -- "local" keeps what is in the world and stops flagging it.
 -- Resolves one conflict on an instance. Returns {ok, key, detail, pending}.
-local function resolve_core(instance, element_id, choice)
-  local definitions = library.read_all()
-  local master = expand.instance_elements(definitions, instance.definition, instances.transform(instance))[element_id]
+-- `batch` (for many in a row, see gui_edit.resolve_all): the design's parts where they stand, worked out once for all of them, and the map not drawn
+-- again for each (the caller does it once): resolving a hundred conflicts expanded the design and drew the map a hundred times.
+local function resolve_core(instance, element_id, choice, batch)
+  local placed = batch and batch.placed
+  if not placed then
+    -- (each design copied when it is first looked at, not the whole library)
+    placed = expand.instance_elements(library.read_lazily(), instance.definition, instances.transform(instance))
+    if batch then
+      batch.placed = placed
+    end
+  end
+  local master = placed[element_id]
   if not master then
     -- The design removed this part. "Use design" removes the player's version of it;
     -- "Keep mine" stops tracking it and leaves it where it is.
@@ -197,7 +206,9 @@ local function resolve_core(instance, element_id, choice)
       end
     end
     instance.conflicts = remaining
-    map.refresh()
+    if not batch then
+      map.refresh()
+    end
     return { ok = true }
   end
   local surface = game.surfaces[instance.surface_index]
@@ -240,7 +251,9 @@ local function resolve_core(instance, element_id, choice)
         end
       end
       instance.conflicts = remaining
-      map.refresh()
+      if not batch then
+        map.refresh()
+      end
       return { ok = true, pending = true }
     end
     sync.lay_foundation_for(instance, master)
@@ -282,18 +295,21 @@ local function resolve_core(instance, element_id, choice)
     end
   end
   instance.conflicts = remaining
-  map.refresh()
+  if not batch then
+    map.refresh()
+  end
   return { ok = true }
 end
 
 -- Resolves one conflict. Returns {ok, key, detail, pending}. The interface uses this and
 -- shows localised messages; the chat command below prints English.
-function commands.resolve_element(instance_id, element_id, choice)
+-- `batch`: a table kept over many in a row (see resolve_core).
+function commands.resolve_element(instance_id, element_id, choice, batch)
   local instance = instances.get(instance_id)
   if not (instance and element_id and (choice == "master" or choice == "local")) then
     return { ok = false, key = "msg-resolve-usage" }
   end
-  return resolve_core(instance, element_id, choice)
+  return resolve_core(instance, element_id, choice, batch)
 end
 
 local function resolve(player, parts)
