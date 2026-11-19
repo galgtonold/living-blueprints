@@ -141,6 +141,38 @@ check("master adds an inserter onto a player's pole: blocked conflict", function
   assert_equal(conflict_ids(plan).ins ~= nil, true, "expected blocked conflict")
 end)
 
+check("with the sizes of parts, the grid finds what blocks a new part as trying every part does (a large part reaching over cells too)", function()
+  local function half(s)
+    return (s.size or 1) / 2, (s.size or 1) / 2
+  end
+  local function overlaps(a, b)
+    local ax, ay = half(a)
+    local bx, by = half(b)
+    return math.abs(a.position.x - b.position.x) < ax + bx and math.abs(a.position.y - b.position.y) < ay + by
+  end
+  local extras = {}
+  for i = 0, 40 do
+    extras[#extras + 1] = { name = "wall", position = { x = i * 1.5 + 0.5, y = (i % 7) * 2 + 0.5 } }
+  end
+  extras[#extras + 1] = { name = "silo", position = { x = 30.5, y = 30.5 }, size = 9 }
+  local master = {}
+  for i = 0, 60 do
+    master["m" .. i] = { name = "box", position = { x = (i * 3.7) % 60 + 0.5, y = (i * 2.3) % 40 + 0.5 }, size = (i % 3) + 1 }
+  end
+  local function blocked(options)
+    local plan = diff.plan({ base = {}, locals = {}, extras = extras, master = master }, options)
+    local result = {}
+    for _, item in ipairs(plan.conflicts) do
+      result[#result + 1] = item.element_id .. "=" .. tostring(item.blocker_id)
+    end
+    table.sort(result)
+    return table.concat(result, " ")
+  end
+  local all, grid = blocked({ overlaps = overlaps }), blocked({ overlaps = overlaps, half_extents = half })
+  assert_equal(grid, all, "the grid and every part disagree")
+  assert_equal(all ~= "", true, "some part is blocked")
+end)
+
 check("master removes a machine the player did not touch: remove", function()
   local base = base_from({ machine = machine })
   local plan = diff.plan({

@@ -597,6 +597,34 @@ function library.read_all()
   return all
 end
 
+-- All the designs as copies, as read_all gives them, but each copied only when it is first looked up: work on one placement looks at its own design
+-- and the ones inside it, not at the whole library (copying all of a large one took a tenth of a second). Going through them all (pairs) copies
+-- every one, as read_all does.
+function library.read_lazily()
+  local copies = {}
+  local everything = false
+  return setmetatable(copies, {
+    __index = function(_, definition_id)
+      local definition = library.read(definition_id)
+      if definition then
+        rawset(copies, definition_id, definition)
+      end
+      return definition
+    end,
+    __pairs = function()
+      if not everything then
+        everything = true
+        for definition_id in pairs(definitions()) do
+          if rawget(copies, definition_id) == nil then
+            rawset(copies, definition_id, library.read(definition_id))
+          end
+        end
+      end
+      return next, copies, nil
+    end,
+  })
+end
+
 -- Brings one blueprint (an item or a library record) of a whole design up to date with the design.
 -- Only a blueprint made up entirely of one design's own parts, and with all of them, is replaced: a copy
 -- of a few parts, or a blueprint mixed with other buildings, is left as the player made it.

@@ -1189,7 +1189,7 @@ local function show_status(frame, instance)
   local problems = find_named(frame, "lb-pp-problems")[1]
   if problems then
     problems.clear()
-    local definitions = library.read_all()
+    local definitions = library.peek_all()
     local list = parametrize.mismatches(instance)
     for index, item in ipairs(list) do
       if index > 3 then

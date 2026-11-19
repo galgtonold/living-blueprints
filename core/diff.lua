@@ -6,6 +6,8 @@
 --   extras  : list of states currently in the world that match no element id
 --   master  : element id -> state the master now wants
 --   options.overlaps(a, b) -> boolean, decides whether two states occupy the same space
+--   options.half_extents(state) -> half width, half height: when given, only the parts near each new one are tried with overlaps (a placement of
+--     hundreds of parts swapping a hundred of them tried each against every part, tens of thousands of tries)
 --
 -- Returns a plan:
 --   actions        : list of {op = "add" | "remove" | "replace", element_id, state}
@@ -140,11 +142,58 @@ function diff.plan(input, options)
     occupants[#occupants + 1] = { element_id = "extra:" .. index, state = state }
   end
 
+  -- (the occupants by the cells of a grid their boxes reach into: a new part is tried only with those in its own cells, in their order)
+  local CELL = 8
+  local half_extents = options.half_extents
+  local function cells_of(state, visit)
+    local hx, hy = half_extents(state)
+    local x, y = state.position.x, state.position.y
+    for cx = math.floor((x - hx) / CELL), math.floor((x + hx) / CELL) do
+      for cy = math.floor((y - hy) / CELL), math.floor((y + hy) / CELL) do
+        visit(cx .. "," .. cy)
+      end
+    end
+  end
+  local grid
+  if half_extents then
+    grid = {}
+    for index, occupant in ipairs(occupants) do
+      cells_of(occupant.state, function(key)
+        local list = grid[key]
+        if not list then
+          list = {}
+          grid[key] = list
+        end
+        list[#list + 1] = index
+      end)
+    end
+  end
+  local function near(state)
+    if not grid then
+      return occupants
+    end
+    local indices, seen_index = {}, {}
+    cells_of(state, function(key)
+      for _, index in ipairs(grid[key] or {}) do
+        if not seen_index[index] then
+          seen_index[index] = true
+          indices[#indices + 1] = index
+        end
+      end
+    end)
+    table.sort(indices)
+    local list = {}
+    for i, index in ipairs(indices) do
+      list[i] = occupants[index]
+    end
+    return list
+  end
+
   local accepted = {}
   for _, action in ipairs(plan.actions) do
     if action.op ~= "remove" then
       local blocked_by = nil
-      for _, occupant in ipairs(occupants) do
+      for _, occupant in ipairs(near(action.state)) do
         if occupant.element_id ~= action.element_id and overlaps(action.state, occupant.state) then
           blocked_by = occupant.element_id
           break

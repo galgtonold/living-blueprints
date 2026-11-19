@@ -55,6 +55,10 @@ local function mark_changed(entity)
   if not (entity and entity.valid) or entity.surface.name == lab.surface_name() then
     return
   end
+  -- (what a sync of a placement builds and removes itself is in step with the design already: see sync.instance)
+  if storage.lb.syncing_tick == game.tick then
+    return
+  end
   local changed = storage.lb.changed
   if not changed then
     changed = {}

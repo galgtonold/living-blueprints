@@ -11,9 +11,10 @@ local expand = require("core.expand")
 
 local parametrize = {}
 
--- The definition of a placement and the values its parameters have now: { [id] = value }.
+-- The definition of a placement and the values its parameters have now: { [id] = value }. The definition is the stored one, not a copy: for
+-- looking at, not for changing (copying a large library at each change of a value took a tenth of a second).
 function parametrize.values(instance)
-  local definitions = library.read_all()
+  local definitions = library.peek_all()
   local definition = definitions[instance.definition]
   if not definition then
     return nil, {}
@@ -33,7 +34,7 @@ function parametrize.set(instance_id, changes, replace)
   if not instance then
     return nil, "no instance"
   end
-  local definitions = library.read_all()
+  local definitions = library.read_lazily()
   local definition = definitions[instance.definition]
   if not definition then
     return nil, "no design"
@@ -62,7 +63,7 @@ end
 
 -- The values a placement hands down that a design inside does not take as they are (see expand.mismatches).
 function parametrize.mismatches(instance)
-  local definitions = library.read_all()
+  local definitions = library.peek_all()
   if not definitions[instance.definition] then
     return {}
   end

@@ -11,6 +11,7 @@ local richname = require("runtime.richname")
 local variants = require("runtime.variants")
 local supply = require("runtime.supply")
 local production = require("runtime.production")
+local canonical = require("core.canonical")
 
 local map = {}
 
@@ -287,6 +288,24 @@ function map.draw_child_connections(objects, player, surface, place)
   end
 end
 
+-- The box of a placement in whole tiles, kept while the designs and the placement's place, turn and values stay as they are: working it out
+-- expands the whole design, and the map is drawn again on every change of any placement (with many large ones that took tens of milliseconds).
+local function cached_box(definitions, instance)
+  local cache = storage.lb.map_boxes
+  if not (cache and cache.epoch == library.epoch()) then
+    cache = { epoch = library.epoch(), by = {} }
+    storage.lb.map_boxes = cache
+  end
+  local key = canonical.of({ instance.definition, instances.transform(instance) })
+  local kept = cache.by[instance.id]
+  if not (kept and kept.key == key) then
+    local left, top, right, bottom = map.tile_box_for(definitions, instance)
+    kept = { key = key, left = left, top = top, right = right, bottom = bottom }
+    cache.by[instance.id] = kept
+  end
+  return kept.left, kept.top, kept.right, kept.bottom
+end
+
 local function draw_placements(player, definitions)
   for _, instance in ipairs(instances.sorted()) do
     local surface = game.surfaces[instance.surface_index]
@@ -295,8 +314,7 @@ local function draw_placements(player, definitions)
     if surface and definition then
       -- The box is the placement's parts in whole tiles, as tight as the orange box of the editing area (two placements side by side touch, not
       -- overlap).
-      local placed = expand.instance_elements(definitions, instance.definition, instances.transform(instance))
-      local left, top, right, bottom = map.tile_box_for(definitions, instance, placed)
+      local left, top, right, bottom = cached_box(definitions, instance)
       if left then
         -- A placement waiting for a part to be removed is not up to date either.
         local waiting = instance.pending and next(instance.pending) ~= nil
@@ -440,6 +458,8 @@ local function draw_placements(player, definitions)
             end
           end
         end
+        -- (the parts where they stand, for the rings of the conflicts)
+        local placed = #instance.conflicts > 0 and expand.instance_elements(definitions, instance.definition, instances.transform(instance)) or {}
         for _, item in ipairs(instance.conflicts) do
           -- A part the design removed is not in the expansion any more; ring where it stood.
           local element = placed[item.element_id] or instance.base[item.element_id]
@@ -980,7 +1000,8 @@ end
 -- Rebuilds every player's drawings. Only players who have the overlay on get any.
 function map.refresh()
   clear()
-  local definitions = library.read_all()
+  -- (the stored designs as they are, not copies: the drawing only reads them)
+  local definitions = library.peek_all()
   remove_old_tags()
   for _, player in pairs(game.players) do
     if player.connected and map.enabled(player) then

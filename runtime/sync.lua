@@ -538,7 +538,7 @@ function sync.instance(instance_id, definitions, region)
     extras = extras,
     master = without_pending(master),
     master_sigs = master_sigs,
-  }, { overlaps = world.overlaps })
+  }, { overlaps = world.overlaps, half_extents = world.half_extents })
 
   stage("planning")
   -- Name the blocking entity in conflicts, so players see what is in the way.
@@ -584,6 +584,10 @@ function sync.instance(instance_id, definitions, region)
       ordered[#ordered + 1] = action
     end
   end
+  -- What this sync builds and orders removed is in its new base already: the events the game raises for it do not queue the placement to be checked
+  -- again (see mark_changed in control.lua; that check read the whole library and synced the placement once more, a twentieth of a second after a
+  -- parameter swapped a hundred belts). Kept to this tick, so a sync that fails half way does not hide later changes.
+  storage.lb.syncing_tick = game.tick
   -- (the plans of parts that are replaced are all taken away first, so that a new plan is not refused for the old one of the part next to it)
   local destroyed_ghost = {}
   for _, action in ipairs(plan.actions) do
@@ -662,6 +666,8 @@ function sync.instance(instance_id, definitions, region)
       end
     end
   end
+
+  storage.lb.syncing_tick = nil
 
   for element_id, value in pairs(plan.base_updates) do
     if not conflicted[element_id] and not instance.pending[element_id] and (not region or base_view[element_id] or master[element_id]) then
