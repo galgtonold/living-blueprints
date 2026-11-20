@@ -397,7 +397,7 @@ local function fill(player, frame)
   local report = open and open.flow_report
   body = frame.add({ type = "flow", name = "lb-dashboard-body", direction = "vertical" })
   local height = math.floor(player.display_resolution.height / (player.display_scale or 1) * 0.7)
-  -- As the main window's tabs: in an inside deep frame, the lists in shallow frames.
+  -- As the main window's tabs: in an inside deep frame, the lists on the light content of the tabs.
   local deep = body.add({ type = "frame", name = "lb-dash-deep", style = "inside_deep_frame", direction = "vertical" })
   -- (the same thin bar as in the toolbar: full while the figures are current, filling while they are worked out again; at the top of the content,
   -- not between the title bar and it, docs/gui-design.md rule 1)
@@ -405,8 +405,9 @@ local function fill(player, frame)
   progress.style.horizontally_stretchable = true
   progress.style.height = 5
   progress.style.bar_width = 5
-  local function scroll_in(parent)
-    local shallow = parent.add({ type = "frame", style = "inside_shallow_frame", direction = "vertical" })
+  -- (in a tab its light content holds the list as it is, with no frame of its own; on the window, a light frame drawn for the window's grey)
+  local function scroll_in(parent, on_window)
+    local shallow = parent.add({ type = "frame", style = on_window and "inside_shallow_frame" or "lb_plain_frame", direction = "vertical" })
     shallow.style.horizontally_stretchable = true
     shallow.style.padding = 0
     local scroll = shallow.add({ type = "scroll-pane", style = "naked_scroll_pane", horizontal_scroll_policy = "never", vertical_scroll_policy = "auto" })
@@ -422,7 +423,7 @@ local function fill(player, frame)
     return invisible.add({ type = "flow", direction = "vertical", style = "two_module_spacing_vertical_flow" })
   end
   if not report or #(report.machines or {}) == 0 then
-    scroll_in(deep).add({ type = "label", caption = { "lb.dash-empty" } })
+    scroll_in(body, true).add({ type = "label", caption = { "lb.dash-empty" } })
     return
   end
   local result = analyse(report)

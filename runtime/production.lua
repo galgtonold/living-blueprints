@@ -388,6 +388,61 @@ function production.totals()
   return result
 end
 
+-- What the players set for an item of the production, the same for everyone (the factory is shared): left out of it (an item the placements do
+-- not see to, which shows nowhere then), and how much of it is used outside the designs too (a mall, research by hand), a second.
+local function settings()
+  storage.lb.prod_settings = storage.lb.prod_settings or {}
+  return storage.lb.prod_settings
+end
+
+function production.setting(key)
+  return settings()[key] or {}
+end
+
+local function change(key, field, value)
+  local all = settings()
+  local entry = all[key] or {}
+  entry[field] = value
+  all[key] = next(entry) and entry or nil
+end
+
+function production.set_excluded(key, excluded)
+  change(key, "excluded", excluded or nil)
+end
+
+-- (a second; nothing or 0: none)
+function production.set_extra(key, rate)
+  change(key, "extra", rate and rate > 0 and rate or nil)
+end
+
+-- The rows with what the players set: the use outside the designs added to what is used, the items left out marked (`excluded`). An item used
+-- outside that no placement makes or uses gets a row of its own.
+function production.with_settings(rows)
+  local seen = {}
+  for _, row in ipairs(rows) do
+    seen[row.key] = row
+  end
+  for key, entry in pairs(settings()) do
+    local row = seen[key]
+    if not row and entry.extra then
+      local type_name, name = key:match("^(%w+)/(.+)$")
+      if type_name then
+        row = { key = key, type = type_name, name = name, produced = 0, consumed = 0, balance = 0 }
+        rows[#rows + 1] = row
+      end
+    end
+    if row then
+      if entry.extra then
+        row.extra = entry.extra
+        row.consumed = row.consumed + entry.extra
+        row.balance = row.produced - row.consumed
+      end
+      row.excluded = entry.excluded or nil
+    end
+  end
+  return rows
+end
+
 -- The items as rows {key, type, name, produced, consumed, balance, unknown}, the largest shortfall first.
 function production.rows(totals)
   local keys = {}

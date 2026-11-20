@@ -32,6 +32,16 @@ The second half lists where the mod departs from the rules today.
    this row or a close button in its title bar; a window whose only action is "close" uses the title bar's.
 6. **Placement**: screen windows are `auto_center` (`force_auto_center()` after content changes). Not positioned by hand from estimated sizes. Sizes
    that depend on the screen are divided by `display_scale`.
+3a. **Each frame on the background it is drawn for**: the inset frames differ only in their border, which is drawn for what is around them. On a
+   window's grey: `inside_shallow_frame` (light), `inside_deep_frame` (dark). On light (a tab's content, a shallow frame): `shallow_frame_in_shallow_frame`
+   (light), `deep_frame_in_shallow_frame` / `deep_frame_in_tabbed_pane` (dark). There is no light inset frame for dark: light boxes on dark are
+   *raised*, `shallow_frame`. A frame on the wrong background leaves a seam round it. No text stands on dark itself: only on a subheader, on a raised
+   row, or in a list box (`list_box_item`). The same holds for slots: `slot_button` on dark, `slot_button_in_shallow_frame` on light; and for icons
+   on buttons: a light button (`tool_button`, `mini_button`) carries black icons (`utility/close_black`, `utility/backward_arrow_black`), a dark one
+   (`frame_action_button`) white ones.
+3b. **Lists of rows** (Wube's wave defense upgrades): a dark frame, a `subheader_frame`, a `scroll_pane_under_subheader`, and each row a raised
+   `shallow_frame` holding its text and buttons (`shared.list_frame`, `shared.list_row`, `shared.list_note` for an empty list). **Tables of text**
+   (Wube's team production): a light frame, a `subheader_frame`, and the table on the light under it (`shared.light_frame`).
 7. **Scroll panes**: `scroll_pane_in_shallow_frame` inside a light frame, `scroll_pane_under_subheader` directly under a subheader, `deep_slots_scroll_pane`
    for slot grids; the height is capped in code (a fixed value or a share of the screen over `display_scale`).
 
@@ -82,6 +92,13 @@ The second half lists where the mod departs from the rules today.
   content); the folder and design pickers have one size (`shared.PICKER_WIDTH`, `shared.PICKER_LIST_HEIGHT`).
 - Names in lists are `bold_label` (designs, folders, placements; the "Placements here" panel shows the design's icon as the tab does); every close
   button in a title bar is black when hovered.
+
+- Backgrounds (rule 3a/3b): the lists of the main window (designs, placements) and the "Placements here" window are rows raised on the dark
+  under the subheader, as the game's, no longer inset light boxes on it (seams round each); their notes too. The production tab is a table on light
+  under its subheader, with slots for light and its design list a list box. The dashboard's tabs hold their lists on their own light content. The
+  stop-tracking and close buttons on light buttons have black icons.
+- The production tab is one table of all items (power, fluids and items alike) whose headings sort it (the game's arrows), at first by how much is
+  missing (the length of the bar); a click on an item opens its page.
 
 ## Where the mod departs from the rules
 

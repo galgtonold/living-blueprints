@@ -1211,38 +1211,75 @@ local function design_sprite(definition)
   return ICON
 end
 
--- A list inside a shallow frame under a toolbar strip, as the native lists of a window are built.
-local function list_frame(content, toolbar_builder)
-  -- The list sits in a dark frame inside the tab's padding, as in the game's production statistics; its rows are lighter panels (see list_row).
-  local shallow = content.add({ type = "frame", style = "deep_frame_in_shallow_frame", direction = "vertical" })
-  shallow.style.horizontally_stretchable = true
-  shallow.style.padding = 0
+-- A list under a toolbar strip, as the game's own lists are built (Wube's wave defense: a deep frame, a subheader_frame, a scroll_pane_under_subheader,
+-- and rows that are raised light boxes on the dark): no text stands on the dark itself, only on the subheader and on the rows. `on_window`: the list
+-- stands right in a window (its frame drawn for the window's grey), else in the light content of a tab or a frame.
+-- The height of the lists of the main window: most of the height of the screen, so a large library needs little scrolling. All tabs have a list of
+-- the same height, so the window does not change size when the tab does.
+local function list_height(content)
+  local player = game.get_player(content.player_index)
+  local height = player and math.floor(player.display_resolution.height / (player.display_scale or 1)) or 1080
+  return math.max(360, math.floor(height * 0.78) - 170)
+end
+
+local function list_frame(content, toolbar_builder, on_window)
+  local deep = content.add({ type = "frame", style = on_window and "inside_deep_frame" or "deep_frame_in_shallow_frame", direction = "vertical" })
+  deep.style.horizontally_stretchable = true
   if toolbar_builder then
-    local bar = shallow.add({ type = "frame", style = "subheader_frame" })
+    local bar = deep.add({ type = "frame", style = "subheader_frame" })
     bar.style.horizontally_stretchable = true
     toolbar_builder(bar)
   end
-  local scroll = shallow.add({ type = "scroll-pane", style = "naked_scroll_pane", horizontal_scroll_policy = "never",
+  local scroll = deep.add({ type = "scroll-pane", style = "scroll_pane_under_subheader", horizontal_scroll_policy = "never",
     vertical_scroll_policy = "auto" })
-  -- The window takes most of the height of the screen: a large library needs little scrolling. All tabs have a list of the same height, so
-  -- the window does not change size when the tab does.
-  local player = game.get_player(content.player_index)
-  local height = player and math.floor(player.display_resolution.height / (player.display_scale or 1)) or 1080
-  local room = math.max(360, math.floor(height * 0.78) - 170)
+  local room = list_height(content)
   scroll.style.minimal_height = room
   scroll.style.maximal_height = room
   scroll.style.minimal_width = 0
-  shallow.style.minimal_width = 0
+  scroll.style.horizontally_stretchable = true
+  deep.style.minimal_width = 0
+  return scroll
+end
+
+-- The same on light: a table, or text, under its toolbar strip (as the game's own windows have a subheader over light content, Wube's team
+-- production one: an inside_shallow_frame, a subheader_frame, and the content under it). In the light content of a tab: its frame is drawn for light.
+local function light_frame(content, toolbar_builder)
+  local frame = content.add({ type = "frame", style = "shallow_frame_in_shallow_frame", direction = "vertical" })
+  frame.style.horizontally_stretchable = true
+  if toolbar_builder then
+    local bar = frame.add({ type = "frame", style = "subheader_frame" })
+    bar.style.horizontally_stretchable = true
+    toolbar_builder(bar)
+  end
+  local scroll = frame.add({ type = "scroll-pane", style = "scroll_pane_under_subheader", horizontal_scroll_policy = "never",
+    vertical_scroll_policy = "auto" })
+  local room = list_height(content)
+  scroll.style.minimal_height = room
+  scroll.style.maximal_height = room
+  scroll.style.horizontally_stretchable = true
   scroll.style.padding = 8
   return scroll
 end
 
--- One row of a list: a bordered frame holding what the item is and what can be done with it.
+-- One row of a list: a raised light box (the game's shallow_frame, as the rows of its own lists) holding what the item is and what can be done with it.
 local function list_row(scroll)
-  local card = scroll.add({ type = "frame", style = "inside_shallow_frame", direction = "vertical", tags = { lb_row = true } })
+  local card = scroll.add({ type = "frame", style = "shallow_frame", direction = "vertical", tags = { lb_row = true } })
   card.style.horizontally_stretchable = true
   card.style.padding = 8
+  card.style.bottom_margin = 4
   return card
+end
+
+-- A note in a list (that it is empty, say): a raised light box as the rows, with the text on it.
+local function list_note(scroll, caption)
+  local box = scroll.add({ type = "frame", style = "shallow_frame", direction = "vertical" })
+  box.style.horizontally_stretchable = true
+  box.style.padding = 8
+  local label = box.add({ type = "label", caption = caption })
+  label.style.font_color = shared.TONE.muted
+  label.style.single_line = false
+  label.style.maximal_width = 560
+  return box, label
 end
 
 -- A name shortened to fit a row, so long names never push the row's buttons out of the window.
@@ -1286,6 +1323,8 @@ local RATE_UNITS = { second = 1, minute = 60, hour = 3600 }
 shared.design_sprite = design_sprite
 shared.list_frame = list_frame
 shared.list_row = list_row
+shared.list_note = list_note
+shared.light_frame = light_frame
 shared.short = short
 shared.muted = muted
 shared.search_of = search_of

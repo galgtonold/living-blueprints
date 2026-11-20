@@ -317,13 +317,8 @@ local function fill_designs(scroll, player)
   local definitions = sharing.visible_definitions(player)
   local view = storage.lb.design_view and storage.lb.design_view[player.index] or {}
   if #list == 0 then
-    -- (in a light frame: no text on the dark of the list)
-    local box = scroll.add({ type = "frame", style = "inside_shallow_frame" })
-    box.style.padding = 8
-    box.style.horizontally_stretchable = true
-    local empty = muted(box.add({ type = "label", caption = { "lb.no-designs" } }))
-    empty.style.single_line = false
-    empty.style.maximal_width = 560
+    -- (on a raised box as the rows: no text on the dark of the list)
+    shared.list_note(scroll, { "lb.no-designs" })
   end
   -- The list is explored like a file browser: the folder being looked at, its sub folders first, then its designs. A
   -- search looks through every folder at once.
@@ -333,8 +328,8 @@ local function fill_designs(scroll, player)
   if not searching then
     -- (the way back is shown inside a folder; at the top there is nothing to go back to)
     if #steps > 0 then
-      -- (the way back in a light frame of its own, as the rows are)
-      local trail_box = scroll.add({ type = "frame", style = "inside_shallow_frame", direction = "horizontal" })
+      -- (the way back on a raised box of its own, as the rows are)
+      local trail_box = scroll.add({ type = "frame", style = "shallow_frame", direction = "horizontal" })
       trail_box.style.horizontally_stretchable = true
       trail_box.style.padding = 4
       trail_box.style.bottom_margin = 4
@@ -604,7 +599,7 @@ local function placement_actions(row, instance)
   tool_button(row, "lb-show", "utility/center", { "lb.show" }, { instance = instance.id })
   row.add({ type = "button", name = "lb-open-def", caption = { "lb.edit-design" },
     tags = { definition = instance.definition } })
-  tool_button(row, "lb-detach", "utility/close", { "lb.stop-tracking" }, { instance = instance.id })
+  tool_button(row, "lb-detach", "utility/close_black", { "lb.stop-tracking" }, { instance = instance.id })
 end
 
 local function placements_tab(content, player)
@@ -633,13 +628,8 @@ local function placements_tab(content, player)
     end
   end
   if #all == 0 then
-    -- (in a light frame: no text on the dark of the list)
-    local box = scroll.add({ type = "frame", style = "inside_shallow_frame" })
-    box.style.padding = 8
-    box.style.horizontally_stretchable = true
-    local empty = muted(box.add({ type = "label", caption = { "lb.no-placements" } }))
-    empty.style.single_line = false
-    empty.style.maximal_width = 560
+    -- (on a raised box as the rows: no text on the dark of the list)
+    shared.list_note(scroll, { "lb.no-placements" })
   end
   local definitions = library.read_all()
   for _, instance in ipairs(all) do

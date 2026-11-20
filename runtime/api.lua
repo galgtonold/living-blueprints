@@ -3320,6 +3320,17 @@ function api.gui_select_tab(index)
   return api.gui_state()
 end
 
+-- What the players set for an item of the production (see production.setting).
+function api.production_setting(key)
+  return json(production.setting(key))
+end
+
+-- Test stand-in for a check box ticked or cleared (the production tab's): its name, its new state, and the item it is for.
+function api.gui_checked(name, state, key)
+  gui.production_checked(game.players[1], { name = name, state = state, tags = { key = key } })
+  return api.gui_state()
+end
+
 function api.gui_click(name, tags, right)
   gui.click_button = right and defines.mouse_button_type.right or nil
   gui.click(game.players[1], { name = name, tags = tags or {} })

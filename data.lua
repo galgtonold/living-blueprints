@@ -170,6 +170,14 @@ data:extend({
   },
 })
 
+-- The arrows of a column a table is sorted by, the game's own (those of its tables' headings).
+data:extend({
+  { type = "sprite", name = "lb-sort-up", filename = "__core__/graphics/arrows/table-header-sort-arrow-up-active.png", size = 16, scale = 0.5,
+    flags = { "gui-icon" } },
+  { type = "sprite", name = "lb-sort-down", filename = "__core__/graphics/arrows/table-header-sort-arrow-down-active.png", size = 16, scale = 0.5,
+    flags = { "gui-icon" } },
+})
+
 -- The face of a Factorio button, cut from the interface atlas at the place the standard button style uses,
 -- so the buttons drawn on the map are made of the same artwork as the real ones.
 data:extend({
@@ -446,6 +454,18 @@ if styles then
     clicked_graphical_set = tab.clicked_graphical_set, disabled_graphical_set = tab.disabled_graphical_set,
     selected_graphical_set = tab.selected_graphical_set, selected_hovered_graphical_set = tab.selected_graphical_set,
     selected_clicked_graphical_set = tab.selected_graphical_set,
+  }
+  -- The heading of a column that sorts the table when clicked, as the game's own table headings (its sort arrows are the game's, see the
+  -- sprites lb-sort-*): no face of its own, the caption lights up under the pointer.
+  local none = { base = { type = "none" } }
+  local caption = { 255, 230, 192 }
+  styles["lb_sort_header"] = {
+    type = "button_style", parent = "button", font = "default-semibold",
+    default_font_color = { 1, 1, 1 }, hovered_font_color = caption, clicked_font_color = caption,
+    selected_font_color = caption, selected_hovered_font_color = caption, selected_clicked_font_color = caption,
+    default_graphical_set = none, hovered_graphical_set = none, clicked_graphical_set = none, disabled_graphical_set = none,
+    selected_graphical_set = none, selected_hovered_graphical_set = none, selected_clicked_graphical_set = none,
+    padding = 0, minimal_width = 0, height = 20, horizontal_align = "left",
   }
   -- A frame with no border and no background of its own (the list lies straight on the window's content).
   styles["lb_plain_frame"] = { type = "frame_style", padding = 0, graphical_set = {} }

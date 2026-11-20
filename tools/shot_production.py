@@ -16,7 +16,7 @@ import screenshots as shots  # noqa: E402
 shots.SHOTS = t.ITEST / f"client-data{t.SUFFIX}" / "script-output" / "lb-probe"
 FIXTURES = pathlib.Path(__file__).with_name("fixtures")
 # (design, how many placements, whether its figures are worked out in the editor first: wired up and solved, as a player would)
-FACTORY = [("steel_smelter.txt", 2, True), ("science_red_green.txt", 1, True), ("blue_science.txt", 1, False), ("military_science.txt", 1, False)]
+FACTORY = [("steel_smelter.txt", 2, True), ("science_red_green.txt", 1, True), ("blue_science.txt", 1, False), ("military_science.txt", 1, False), ("acid_battery.txt", 1, False)]
 
 
 def fixture_report(game):
@@ -75,14 +75,25 @@ def main() -> int:
         game.call("gui_click", "lb-prod-unit-belts", {"unit": "belts"})
         shots.mark(game, "prod-04-belts")
         game.call("gui_click", "lb-prod-unit-minute", {"unit": "minute"})
-        # An item clicked: where it is made and where it is used, on the right.
-        item = game.run("local function find(e) if e.name:find('^lb%-prod%-item%-2%-1$') then return e end for _, c in pairs(e.children) do "
-                        "local r = find(c) if r then return r end end end local b = find(game.players[1].gui.screen['lb-frame']) "
-                        "rcon.print(b and b.tags.key or '')").strip()
+        # An item clicked: its page, where it is made and where it is used. A fluid's too.
+        rows = game.run("local out = {} local function walk(e) if e.type == 'sprite-button' and e.name:find('^lb%-prod%-item%-%d+$') then "
+                        "out[#out+1] = e.name .. '=' .. e.tags.key end for _, c in pairs(e.children) do walk(c) end end "
+                        "walk(game.players[1].gui.screen['lb-frame']) rcon.print(table.concat(out, ' '))").strip().split()
+        rows = [r.split("=", 1) for r in rows]
+        print("rows", rows)
+        item = next((r for r in rows if r[1].startswith("item/")), None)
+        fluid = next((r for r in rows if r[1].startswith("fluid/")), None)
         if item:
-            game.call("gui_click", "lb-prod-item-2-1", {"key": item})
+            game.call("gui_click", item[0], {"key": item[1]})
             shots.mark(game, "prod-05-item")
             game.call("gui_click", "lb-prod-item-close")
+        if fluid:
+            game.call("gui_click", fluid[0], {"key": fluid[1]})
+            shots.mark(game, "prod-05b-fluid")
+            game.call("gui_click", "lb-prod-item-close")
+        game.call("gui_click", "lb-prod-sort-name", {"column": "name"})
+        shots.mark(game, "prod-05c-by-name")
+        game.call("gui_click", "lb-prod-sort-balance", {"column": "balance"})
         game.call("gui_select_tab", 1)
         shots.mark(game, "prod-06-designs-tab")
         game.call("gui_select_tab", 2)

@@ -953,6 +953,8 @@ script.on_event(defines.events.on_gui_checked_state_changed, function(event)
   end
   if element.name == "lb-overlay" then
     gui.set_overlay(game.get_player(event.player_index), element.state)
+  elseif gui.production_checked(game.get_player(event.player_index), element) then
+    -- (the production tab's)
   elseif gui.params_checked(game.get_player(event.player_index), element) then
     -- (a parameter's value or setting)
   elseif element.name:sub(1, 8) == "lb-meta-" then

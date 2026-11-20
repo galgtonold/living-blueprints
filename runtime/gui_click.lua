@@ -5,7 +5,7 @@ local sharing = require("runtime.sharing")
 local delete_blocker, name_taken, PICKER, MERGE, TOGGLE, FRAME = shared.delete_blocker, shared.name_taken, shared.PICKER, shared.MERGE, shared.TOGGLE, shared.FRAME
 local BANNER, CAPTURE, PANEL, CONFIRM, RETURN = shared.BANNER, shared.CAPTURE, shared.PANEL, shared.CONFIRM, shared.RETURN
 local entity_caption, say, destroy, find_named, plain, ask = shared.entity_caption, shared.say, shared.destroy, shared.find_named, shared.plain, shared.ask
-local FOLDER_EDIT = shared.FOLDER_EDIT
+local FOLDER_EDIT, production = shared.FOLDER_EDIT, shared.production
 local EXCHANGE, REPEAT, ghost_in_hand, look_at, text_in = shared.EXCHANGE, shared.REPEAT, shared.ghost_in_hand, shared.look_at, shared.text_in
 local resume_parent, commit_edit, commit_edit_waiting, edit_child, resolve_all, say_resolved, stop_tracking = shared.resume_parent, shared.commit_edit, shared.commit_edit_waiting, shared.edit_child, shared.resolve_all, shared.say_resolved, shared.stop_tracking
 local go_to_crumb, leave_all, navigate_history, switch_to = shared.go_to_crumb, shared.leave_all, shared.navigate_history, shared.switch_to
@@ -1493,7 +1493,7 @@ HANDLERS["lb-prod-show-all"] = function(player)
   production_filter(player, nil)
 end
 
--- An item of the production tab: on the right, where it is made and where it is used; a second click (or the cross) shows the designs again.
+-- An item of the production tab: its page (where it is made and where it is used, and what the players set for it); the back button shows all items again.
 local function production_item(player, key)
   storage.lb.prod_item = storage.lb.prod_item or {}
   local items = storage.lb.prod_item
@@ -1501,6 +1501,56 @@ local function production_item(player, key)
   storage.lb.tabs = storage.lb.tabs or {}
   storage.lb.tabs[player.index] = 3
   gui.build(player)
+end
+
+-- A heading of the production table: sorted by its column, the other way round when it already was.
+PREFIX_HANDLERS[#PREFIX_HANDLERS + 1] = { "lb-prod-sort-", function(player, element, tags, name)
+    storage.lb.prod_sort = storage.lb.prod_sort or {}
+    local now = storage.lb.prod_sort[player.index]
+    local descending = tags.column == "made" or tags.column == "used"
+    if now and now.column == tags.column then
+      descending = not now.descending
+    end
+    storage.lb.prod_sort[player.index] = { column = tags.column, descending = descending }
+    storage.lb.tabs = storage.lb.tabs or {}
+    storage.lb.tabs[player.index] = 3
+    gui.build(player)
+end }
+
+-- What is used of an item outside the designs, as typed on its page (in the tab's unit), for everyone: the main windows open are built again.
+HANDLERS["lb-prod-extra-ok"] = function(player, element, tags)
+  local frame = player.gui.screen[FRAME]
+  local field = frame and find_named(frame, "lb-prod-extra")[1]
+  if not (field and tags and tags.key) then
+    return
+  end
+  local text = field.text or ""
+  local rate = gui.production_typed_rate(player, text)
+  if text ~= "" and not rate then
+    return
+  end
+  production.set_extra(tags.key, rate)
+  storage.lb.tabs = storage.lb.tabs or {}
+  storage.lb.tabs[player.index] = 3
+  gui.build(player)
+  gui.refresh_open()
+end
+
+-- The check boxes of the production tab: an item left out of the production (for everyone), and whether the items left out are shown (for this player).
+function gui.production_checked(player, element)
+  if element.name == "lb-prod-exclude" then
+    production.set_excluded(element.tags.key, element.state)
+  elseif element.name == "lb-prod-show-excluded" then
+    storage.lb.prod_show_excluded = storage.lb.prod_show_excluded or {}
+    storage.lb.prod_show_excluded[player.index] = element.state or nil
+  else
+    return false
+  end
+  storage.lb.tabs = storage.lb.tabs or {}
+  storage.lb.tabs[player.index] = 3
+  gui.build(player)
+  gui.refresh_open()
+  return true
 end
 HANDLERS["lb-prod-item-close"] = function(player)
   production_item(player, nil)
@@ -1588,6 +1638,8 @@ function gui.confirmed(player, element)
       end
     end
     button = list and first_slot(list)
+  elseif element.name == "lb-prod-extra" then
+    button = player.gui.screen[FRAME] and find_named(player.gui.screen[FRAME], "lb-prod-extra-ok")[1]
   elseif element.name == "lb-repeat-count" or element.name == "lb-repeat-gap" or element.name == "lb-repeat-rows" or element.name == "lb-repeat-row-gap" then
     button = player.gui.screen["lb-repeat"] and find_named(player.gui.screen["lb-repeat"], "lb-repeat-apply")[1]
   end

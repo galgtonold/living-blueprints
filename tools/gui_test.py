@@ -331,6 +331,45 @@ def main() -> int:
         game.call("gui_click", "lb-prod-item-close")
         t.check("a click on an item of the production tab shows where it is made and used, and the cross takes it away",
                 shown and not has("lb-prod-item-close"), shown)
+        # The table: sorted by how much is missing at first, by any column on a click on its heading (a second click turns it round).
+        def order():
+            return game.run("local t local function find(e) if e.name == 'lb-prod-table' then t = e return end for _, c in pairs(e.children) do find(c) end end "
+                            "find(game.players[1].gui.screen['lb-frame']) local out = {} for _, c in pairs(t and t.children or {}) do "
+                            "if c.type == 'sprite-button' then out[#out+1] = c.tags.key end end rcon.print(table.concat(out, ' '))").strip().split()
+        first = order()
+        game.call("gui_click", "lb-prod-sort-name", {"column": "name"})
+        by_name = order()
+        game.call("gui_click", "lb-prod-sort-name", {"column": "name"})
+        by_name_back = order()
+        game.call("gui_click", "lb-prod-sort-balance", {"column": "balance"})
+        t.check("the production table sorts by name on a click on its heading, and the other way round on a second",
+                by_name == sorted(by_name, key=lambda k: "electricity" if k == "power" else k.split("/")[-1]) and by_name_back == list(reversed(by_name)) and len(first) > 1 and order() == first,
+                (first, by_name, by_name_back))
+        # An item left out of the production is not in the list; "show left out" shows it again. Use outside the designs is counted as used.
+        game.call("gui_click", "lb-prod-item-1", {"key": "item/iron-gear-wheel"})
+        game.call("gui_checked", "lb-prod-exclude", True, "item/iron-gear-wheel")
+        game.call("gui_click", "lb-prod-item-close")
+        left_out = order()
+        game.call("gui_checked", "lb-prod-show-excluded", True)
+        shown_again = order()
+        game.call("gui_checked", "lb-prod-show-excluded", False)
+        game.call("gui_checked", "lb-prod-exclude", False, "item/iron-gear-wheel")
+        t.check("an item left out of the production is not listed, and shown again on request",
+                "item/iron-gear-wheel" not in left_out and "item/iron-gear-wheel" in shown_again and "item/iron-gear-wheel" in order(), (left_out, shown_again))
+        game.call("gui_click", "lb-prod-unit-second", {"unit": "second"})
+        game.call("gui_click", "lb-prod-item-1", {"key": "item/iron-gear-wheel"})
+        game.run("local function find(e) if e.name == 'lb-prod-extra' then return e end for _, c in pairs(e.children) do local r = find(c) if r then return r end end end "
+                 "find(game.players[1].gui.screen['lb-frame']).text = '2'")
+        game.call("gui_click", "lb-prod-extra-ok", {"key": "item/iron-gear-wheel"})
+        setting = game.call("production_setting", "item/iron-gear-wheel").get("extra")
+        game.run("local function find(e) if e.name == 'lb-prod-extra' then return e end for _, c in pairs(e.children) do local r = find(c) if r then return r end end end "
+                 "find(game.players[1].gui.screen['lb-frame']).text = ''")
+        game.call("gui_click", "lb-prod-extra-ok", {"key": "item/iron-gear-wheel"})
+        cleared = game.call("production_setting", "item/iron-gear-wheel")
+        game.call("gui_click", "lb-prod-item-close")
+        game.call("gui_click", "lb-prod-unit-minute", {"unit": "minute"})
+        t.check("the use of an item outside the designs is set on its page (2 a second), and taken away when emptied", setting == 2 and not cleared,
+                (setting, cleared))
         game.call("gui_click", "lb-prod-unit-belts", {"unit": "belts"})
         t.check("the production tab can count in full belts", has("lb-prod-unit-belts") and has("lb-tabs"))
         game.call("gui_click", "lb-prod-unit-minute", {"unit": "minute"})

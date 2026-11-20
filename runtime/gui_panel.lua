@@ -222,7 +222,7 @@ function gui.build_panel(player, list)
   frame.auto_center = true
   title_bar(frame, { "lb.placements-here" })
   open_window(player, frame)
-  local scroll = list_frame(frame)
+  local scroll = list_frame(frame, nil, true)
   scroll.style.minimal_width = 480
   for _, instance in ipairs(list) do
     local definition = library.read(instance.definition)
