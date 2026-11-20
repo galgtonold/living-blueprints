@@ -1384,9 +1384,12 @@ local function solve_one(graph, options, prepared)
   local function round_begin(offered, produced)
     R = { offered = offered, produced = produced, stage = "pot", attempt = 0, polishes = 0 }
   end
+  -- (what the last round was asked: a turn of a machine often asks for the round the turn before ended on, see start_round)
+  local asked_offered, asked_produced
   local function finish_round()
     change = lanes_change(lanes, last and last.lanes)
     last = { lanes = lanes, accept = accept, tap_take = tap_take, pot = R.pot, totals = R.totals }
+    asked_offered, asked_produced = copy(R.offered), R.produced and copy(R.produced) or nil
     R = nil
     return true
   end
@@ -1513,6 +1516,126 @@ local function solve_one(graph, options, prepared)
   for _ in pairs(graph.nodes) do
     node_count = node_count + 1
   end
+  -- Whether one sweep in the order of the machines settles them: a row of machines on belts (a stack of furnaces), where what a machine gets
+  -- depends only on the machines before it on its belts. So: no loop, no splitter (what it sends one way depends on what is taken further on the
+  -- other), no machine fed by another over a lane that ends in a dead end (what that one can place then depends on what is taken of it), and every machine that takes from or puts on a lane
+  -- before one of this machine's inserters comes before it in the order of the sweep. Then the sweep back that would confirm the first finds what it
+  -- found (unless a machine is short of room for what it makes: see "sweep_end").
+  local one_sweep = not next(feedback)
+  if one_sweep then
+    local writer, reader = {}, {}
+    for node_id, node in pairs(graph.nodes) do
+      if node.kind == "splitter" then
+        one_sweep = false
+      end
+      local ins, outs = node_edges(node)
+      for _, edge in ipairs(outs) do
+        writer[edge] = node_id
+      end
+      for _, edge in ipairs(ins) do
+        reader[edge] = node_id
+      end
+    end
+    -- (whether a lane leads to a dead end: what is put on it then waits for what is taken further on)
+    local dead = {}
+    local function to_dead_end(edge)
+      if dead[edge] == nil then
+        dead[edge] = false
+        local node = graph.nodes[reader[edge]]
+        local result = false
+        if node then
+          if node.kind == "sink" then
+            result = node.spec.drain == false
+          else
+            local _, outs = node_edges(node)
+            for _, out in ipairs(outs) do
+              result = result or to_dead_end(out)
+            end
+          end
+        end
+        dead[edge] = result
+      end
+      return dead[edge]
+    end
+    local rank = {}
+    for index, machine_id in ipairs(sequence) do
+      rank[machine_id] = index
+    end
+    -- (the machines that take from or put on the lanes before an edge, and whether one of them puts on a lane that waits at a dead end)
+    local before, dropped = {}, {}
+    local function upstream(edge)
+      if before[edge] then
+        return before[edge], dropped[edge]
+      end
+      local set, drop = {}, false
+      before[edge], dropped[edge] = set, drop
+      local node_id = writer[edge]
+      local node = node_id and graph.nodes[node_id]
+      if node then
+        local ins = node_edges(node)
+        for _, input in ipairs(ins) do
+          local above, put = upstream(input)
+          for machine_id in pairs(above) do
+            set[machine_id] = true
+          end
+          drop = drop or put
+        end
+        if node.spec.machine then
+          set[node.spec.machine] = true
+          drop = drop or (node.kind == "drop" and to_dead_end(node.spec.to))
+        end
+      end
+      dropped[edge] = drop
+      return set, drop
+    end
+    local after = {} -- machine -> the machines whose lanes come after it
+    local needs = {} -- machine -> how many machines come before it
+    for _, machine_id in ipairs(sequence) do
+      after[machine_id], needs[machine_id] = {}, 0
+    end
+    for _, node_id in ipairs(order) do
+      local node = graph.nodes[node_id]
+      local own = node.spec.machine
+      if own and after[own] and (node.kind == "tap" or node.kind == "drop") then
+        local above, put = upstream(node.spec.from)
+        if put and node.kind == "tap" then
+          one_sweep = false
+          break
+        end
+        for machine_id in pairs(above) do
+          if machine_id ~= own and after[machine_id] and not after[machine_id][own] then
+            after[machine_id][own] = true
+            needs[own] = needs[own] + 1
+          end
+        end
+      end
+    end
+    -- (the machines in the order their belts give them, the order of the sweep where it leaves a choice; none when they go round in a circle)
+    if one_sweep then
+      local ready, placed_in_order = {}, {}
+      for _, machine_id in ipairs(sequence) do
+        if needs[machine_id] == 0 then
+          ready[#ready + 1] = machine_id
+        end
+      end
+      while #ready > 0 do
+        table.sort(ready, function(x, y) return rank[x] > rank[y] end)
+        local machine_id = table.remove(ready)
+        placed_in_order[#placed_in_order + 1] = machine_id
+        for next_id in pairs(after[machine_id]) do
+          needs[next_id] = needs[next_id] - 1
+          if needs[next_id] == 0 then
+            ready[#ready + 1] = next_id
+          end
+        end
+      end
+      if #placed_in_order == #sequence then
+        sequence = placed_in_order
+      else
+        one_sweep = false
+      end
+    end
+  end
   -- (a budget of work, in nodes handled: a round costs about as much as the graph is big; once it is used up the answer so far is given)
   local sweeps, budget = 0, (options and options.work and options.work / math.max(node_count, 1)) or (options and options.rounds) or 3000
   local moved = 0
@@ -1579,9 +1702,36 @@ local function solve_one(graph, options, prepared)
   -- A phase that needs a round starts it and names the phase that goes on with its answer: the phase "round" then does a pass a step until it is
   -- done. (What a phase does before its round is done once, and what it does with the answer once, as when the round was done in one go.)
   local after_round
+  -- The turns of the machines ask for a round that was just made: a machine offered all it can do, with the one before it at what it settled on,
+  -- is the round that one's turn ended with (in a row of furnaces, every other round). Its answer is the same, so it is taken as it is. (Not in the
+  -- rounds that repeat until the lanes hold still, which go on from the round before.)
+  local REUSED = { sweep_after = true, offer_taken = true, offer_placed = true, bisect_taken = true, bisect_placed = true }
+  local function same_vector(a, b)
+    if (a == nil) ~= (b == nil) then
+      return false
+    end
+    if a == nil then
+      return true
+    end
+    for key, value in pairs(a) do
+      if b[key] ~= value then
+        return false
+      end
+    end
+    for key in pairs(b) do
+      if a[key] == nil then
+        return false
+      end
+    end
+    return true
+  end
   local function start_round(offered, produced, next_phase)
-    round_begin(offered, produced)
     after_round = next_phase
+    if REUSED[next_phase] and asked_offered and same_vector(offered, asked_offered) and same_vector(produced, asked_produced) then
+      phase = next_phase
+      return
+    end
+    round_begin(offered, produced)
     phase = "round"
   end
   local function step()
@@ -1646,11 +1796,19 @@ local function solve_one(graph, options, prepared)
       budget = budget - 1
       start_round(all, nil, "sweep_after")
     elseif phase == "sweep_after" then
+      local everything = true
       for machine_id, m in pairs(graph.machines) do
         potential_crafts[machine_id] = math.min((input_limit(m, m.max, taken[machine_id] or {})), (output_limit(m, m.max, placed[machine_id] or {})))
+        everything = everything and crafts[machine_id] >= m.max * (1 - 1e-9) and potential_crafts[machine_id] >= m.max * (1 - 1e-9)
       end
       number = 1
       phase = "machine"
+      if everything then
+        -- (every machine runs at full speed and gets all it needs and room for all it makes with every other one at full speed too: a turn of
+        -- each would offer it just that and find it so, sweep after sweep. A row of machines on a belt that carries enough, in one round.)
+        moved, count = 0, math.max(count, 2)
+        phase = "sweep_end"
+      end
     elseif phase == "machine" then
       -- (one sweep forward through the order, the next backward, so that what a machine downstream changes reaches the ones before it quickly)
       if number > #sequence or budget <= 0 then
@@ -1756,8 +1914,15 @@ local function solve_one(graph, options, prepared)
       if options and options.trace then
         options.trace(sweeps, crafts)
       end
-      if (moved < 1e-5 and count >= 2) or count >= 60 or budget <= 0 then
-        settled = moved < 1e-5
+      local short_of_room = false
+      if one_sweep and count == 1 then
+        for _, machine_id in ipairs(sequence) do
+          short_of_room = short_of_room or tostring(why[machine_id]):sub(1, 6) == "output"
+        end
+      end
+      local swept = one_sweep and count == 1 and not short_of_room
+      if (moved < 1e-5 and count >= 2) or swept or count >= 60 or budget <= 0 then
+        settled = moved < 1e-5 or swept
         phase = after_settle
       else
         phase = "sweep"
@@ -1770,7 +1935,9 @@ local function solve_one(graph, options, prepared)
       for machine_id, m in pairs(graph.machines) do
         lowered = lowered or crafts[machine_id] < m.max * (1 - 1e-6)
       end
-      if lowered and budget > 0 and not fixed then
+      -- (not where one sweep settles the machines: each then does what the ones before it leave it, from wherever it starts, so there is one
+      -- steady state)
+      if lowered and budget > 0 and not fixed and not (one_sweep and settled) then
         first, first_why, first_settled = {}, {}, settled
         for machine_id, v in pairs(crafts) do first[machine_id], first_why[machine_id] = v, why[machine_id] end
         iterations = iterations + 1
@@ -1787,8 +1954,17 @@ local function solve_one(graph, options, prepared)
       iterations = iterations + 1
       start_round(all, nil, "after_first_start")
     elseif phase == "after_first_start" then
+      local same = first_settled
       for machine_id, m in pairs(graph.machines) do
         start[machine_id] = math.min((input_limit(m, m.max, taken[machine_id] or {})), (output_limit(m, m.max, placed[machine_id] or {})))
+        same = same and math.abs(start[machine_id] - first[machine_id]) <= 1e-6 * math.max(1, m.max)
+      end
+      if same then
+        -- (the second try would start where the first one settled, and a settled state stays where it is: a row of machines on one belt, where
+        -- everyone offered everything at once already gets what the belt order gives. Half the work of such a design, the same answer.)
+        settled = first_settled
+        phase = "polish"
+        return false
       end
       after_settle = "after_second"
       phase = "settle"

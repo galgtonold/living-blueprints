@@ -197,7 +197,7 @@ local function design_slot(parent, id, definition, size)
 end
 
 -- The big icon of a design, the size of a slot of the game's blueprint library: the picture the editor shows (the blueprint with its chosen icons on
--- it) on a button, a slot for light (the rows and the icon view are light). A click gets the blueprint, a right click edits the design. (Not smaller:
+-- it) on the game's blueprint-library slot. A click gets the blueprint, a right click edits the design. (Not smaller:
 -- the game's slots under it, which give its tooltip and take its clicks, are 40 at the least, four of them 80.)
 local function design_icon_button(parent, id, definition, size)
   size = size or 80
@@ -221,13 +221,13 @@ local function design_icon_button(parent, id, definition, size)
       slot.style.horizontally_stretchable = false
     end
   else
-    local button = holder.add({ type = "sprite-button", name = "lb-slot-" .. id, sprite = design_sprite(definition), style = "slot_button_in_shallow_frame",
+    local button = holder.add({ type = "sprite-button", name = "lb-slot-" .. id, sprite = design_sprite(definition), style = "blueprint_record_slot_button",
       tags = { definition = id }, tooltip = design_tooltip(id, definition) })
     button.style.width, button.style.height = size, size
   end
   -- (an opaque backing over the slots, a little larger than they are so that nothing of them shows at its edges; it is pressed in while the pointer is on
   -- the icon, which shows the whole icon as hovered: see control.lua)
-  local backing = holder.add({ type = "button", name = "lb-hl-" .. id, style = "lb_icon_backing_light", ignored_by_interaction = true })
+  local backing = holder.add({ type = "button", name = "lb-hl-" .. id, style = "lb_icon_backing", ignored_by_interaction = true })
   backing.style.width, backing.style.height = size + 4, size + 4
   backing.style.left_margin = -2
   backing.style.top_margin = -(size + 2)
@@ -257,7 +257,7 @@ local function folder_slot(parent, child, size)
     holder.style.width = size
   end
   local button = holder.add({ type = "sprite-button", name = "lb-folder-go-" .. child.name, sprite = "item/blueprint-book",
-    style = "slot_button_in_shallow_frame", tooltip = folder_tooltip(child.path, child.count), tags = { path = child.path } })
+    style = big and "blueprint_record_slot_button" or "slot_button_in_shallow_frame", tooltip = folder_tooltip(child.path, child.count), tags = { path = child.path } })
   button.style.width, button.style.height = size, size
   -- The icons chosen for the folder lie over its book, small, and let every hover and click through to the button.
   if big and #icons > 0 then

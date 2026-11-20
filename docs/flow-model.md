@@ -38,6 +38,16 @@ only claim a share). The sweeps alternate direction and repeat until nothing mov
 which every machine is offered everything at once, and the better result is kept (the one that holds together, then the one with more crafts),
 because machines that hold each other down have more than one steady state and the belts reach the highest.
 
+Shortcuts that give the same answer with less work (a row of machines on a belt, such as a stack of furnaces, is the common case):
+
+- A part where every machine runs at full speed when all of them are offered everything at once is done after that one round.
+- A part with no loop and no splitter, where no machine is fed over a lane that ends in a dead end, depends only on the machines before it
+  on its belts. Its machines are swept once, in that order. The sweep back and the second try from the all-at-once state are skipped,
+  because each would find the same state. A machine short of room for what it makes still gets the sweep back.
+- The second try is also skipped where it would start from the state the first one settled in.
+- A round asked for with the same offers as the round just made (a machine offered everything, right after the one before it settled) is
+  taken from that round.
+
 This is a heuristic: it is not proven to find the highest steady state, and in rare layouts (mixed lanes jammed by a dead end) the answer
 depends on the order in which the parts were declared. `result.lost` lists where items went in and did not come out, where a dead end
 received flow, and machines whose balance does not hold; `result.notes` says `unsettled` when the iteration did not settle or its budget

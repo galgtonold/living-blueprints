@@ -1205,7 +1205,7 @@ shared.next_design_name = next_design_name
 -- names cut to fit, muted text, the search of the window.
 -- The sprite that stands for a design: its first chosen icon, else the plain blueprint.
 local function design_sprite(definition)
-  local icon = definition and definition.icons and definition.icons[1]
+  local icon = definition and library.icons_of(definition.id, definition)[1]
   if icon then
     return (icon.type == "virtual" and "virtual-signal" or icon.type) .. "/" .. icon.name
   end

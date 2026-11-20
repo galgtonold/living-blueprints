@@ -160,6 +160,7 @@ script.on_configuration_changed(function()
   storage.lb.research_done, storage.lb.research_queue, storage.lb.research_left = nil, nil, nil
   -- (and the editing area's permission groups made like their players' own again: see lab.refresh_key_groups)
   lab.refresh_key_groups()
+  library.fill_auto_icons()
 end)
 
 script.on_event(defines.events.on_permission_group_edited, function(event)

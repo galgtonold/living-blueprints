@@ -336,6 +336,17 @@ local function refresh_mirror(definition_id, editing, overrides)
     for index, icon in ipairs(stored.icons or {}) do
       icons[#icons + 1] = { index = index, signal = { type = icon.type, name = icon.name } }
     end
+    -- A design with no icons chosen gets the ones the game gives a new blueprint (its most common parts), as a blueprint of the game's own has; they
+    -- are kept apart from the design's own (which stay none), so they follow the design as it changes.
+    if #icons == 0 and holder == mirrors() then
+      local auto = {}
+      for _, icon in ipairs(stack.default_icons or {}) do
+        icons[#icons + 1] = icon
+        auto[#auto + 1] = { type = icon.signal.type or "item", name = icon.signal.name }
+      end
+      storage.lb.auto_icons = storage.lb.auto_icons or {}
+      storage.lb.auto_icons[definition_id] = #auto > 0 and auto or nil
+    end
     stack.preview_icons = icons
   end)
   -- (apart from the icons: a design without any must still carry its grid)
@@ -760,6 +771,17 @@ function library.take_native_settings(player)
   for _, icon in ipairs(stack.preview_icons or {}) do
     icons[#icons + 1] = { type = icon.signal.type or "item", name = icon.signal.name }
   end
+  -- (the game's own icons, given while none were chosen, are not taken as chosen: they keep following the design)
+  local auto = storage.lb.auto_icons and storage.lb.auto_icons[design]
+  if auto and #auto == #icons then
+    local same = true
+    for index, icon in ipairs(icons) do
+      same = same and icon.type == auto[index].type and icon.name == auto[index].name
+    end
+    if same then
+      icons = {}
+    end
+  end
   meta.icons = icons
   local grid = stack.blueprint_snap_to_grid
   local snap = grid and { x = grid.x, y = grid.y, absolute = stack.blueprint_absolute_snapping or false } or nil
@@ -778,6 +800,35 @@ function library.take_native_settings(player)
   meta.snap = snap or false
   library.set_meta(design, meta)
   return true
+end
+
+-- The icons a design is shown with: the ones chosen for it, else the ones the game would give its blueprint (see refresh_mirror).
+function library.icons_of(definition_id, definition)
+  definition = definition or definitions()[definition_id]
+  if definition and definition.icons and #definition.icons > 0 then
+    return definition.icons
+  end
+  return storage.lb.auto_icons and storage.lb.auto_icons[definition_id] or {}
+end
+
+-- Gives the blueprints of designs with no icons chosen the game's icons for them (for designs saved before that was done; see refresh_mirror).
+function library.fill_auto_icons()
+  storage.lb.auto_icons = storage.lb.auto_icons or {}
+  for definition_id, stored in pairs(definitions()) do
+    local stack = library.stack(definition_id)
+    if #(stored.icons or {}) == 0 and stack and stack.valid_for_read and stack.is_blueprint_setup() then
+      pcall(function()
+        local icons, auto = {}, {}
+        for _, icon in ipairs(stack.default_icons or {}) do
+          icons[#icons + 1] = icon
+          auto[#auto + 1] = { type = icon.signal.type or "item", name = icon.signal.name }
+        end
+        stack.preview_icons = icons
+        storage.lb.auto_icons[definition_id] = #auto > 0 and auto or nil
+      end)
+    end
+  end
+  storage.lb.blueprints_dirty = true
 end
 
 -- A fresh internal id. Players see names, never ids.

@@ -369,6 +369,32 @@ return function(check)
     end
   end)
 
+  check("a stack of furnaces on one belt is settled in one sweep: the first ones get all they need, the one at the frontier the rest", function()
+    local n = 30
+    local g = flow.graph()
+    g:source("s", { out = "L0", items = { ore = 7.5 } })
+    local cur = "L0"
+    for c = 1, n do
+      g:machine("f" .. c, { inputs = { ore = 1 }, outputs = { plate = 1 }, time = 1, speed = 1 })
+      g:tap("t" .. c, { from = cur, to = "L" .. c, machine = "f" .. c, rate = 2 })
+      cur = "L" .. c
+      g:source("o" .. c, { out = "O" .. c, items = {} }):drop("d" .. c, { from = "O" .. c, to = "OO" .. c, machine = "f" .. c, rate = 2 }):sink("k" .. c, { from = "OO" .. c })
+    end
+    g:sink("end", { from = cur, drain = false })
+    local job = flow.job(g)
+    job:run(math.huge)
+    local r = job.result
+    near(r.machines.f1.crafts, 1, "the first furnace runs at full speed")
+    near(r.machines.f7.crafts, 1, "the seventh too")
+    near(r.machines.f8.crafts, 0.5, "the eighth gets what is left")
+    near(r.machines.f9.crafts, 0, "the ninth nothing")
+    for _, note in ipairs(r.notes) do assert(note.kind ~= "unsettled", "settles") end
+    -- (a turn of each furnace, a round or two each, and the rounds around them: not the sweeps back and the second try)
+    local nodes = 0
+    for _ in pairs(g.nodes) do nodes = nodes + 1 end
+    assert(job:units() < nodes * n * 20, "one sweep's work: " .. job:units())
+  end)
+
   check("a row of inserter-limited assemblers on a dead-end belt: the first ones run at their inserter's rate, the one at the frontier gets the rest", function()
     local n = 20
     local g = flow.graph()

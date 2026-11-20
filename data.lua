@@ -475,13 +475,6 @@ if styles then
     type = "button_style", parent = "blueprint_record_slot_button",
     selected_graphical_set = yellow, selected_hovered_graphical_set = yellow, selected_clicked_graphical_set = yellow,
   }
-  -- The same on light (a row of a list, the icon view): the slot the game puts on light, with its hover look while "toggled".
-  local light = styles.slot_button_in_shallow_frame or {}
-  styles["lb_icon_backing_light"] = {
-    type = "button_style", parent = "slot_button_in_shallow_frame",
-    selected_graphical_set = light.hovered_graphical_set, selected_hovered_graphical_set = light.hovered_graphical_set,
-    selected_clicked_graphical_set = light.hovered_graphical_set,
-  }
 end
 
 -- Hotkeys of the editing area's top bar, one for each button (the player can set their own in the controls menu). Ctrl+Shift with a letter: none of
