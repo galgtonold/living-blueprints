@@ -518,6 +518,16 @@ function lab.flow_end_at(player, position)
   return best
 end
 
+-- The same for the last belt of a belt end itself (the belt at `position`, not one near it), or nil.
+function lab.belt_end_at(player, position)
+  local open = open_of(player)
+  for _, entry in ipairs(open and open.flow_ends or {}) do
+    if math.abs(entry.x - position.x) < 0.6 and math.abs(entry.y - position.y) < 0.6 then
+      return entry
+    end
+  end
+end
+
 -- (also for the figures of a placement's own values, worked out out of sight: see variants.lua)
 lab.flow_summary = flow_summary
 

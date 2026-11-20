@@ -145,6 +145,15 @@ def main() -> int:
         t.check("and no normal plate does", "iron-plate" not in makes, makes)
         shown = game.call("lab_rates_shown")
         t.check("the rates panel shows the rare gears as an output", any(e["name"] == "iron-gear-wheel@rare" for e in shown.get("outputs", [])), shown)
+        # The windows of the belt ends (the open key on the drain, or on the last belt): a table of every item by quality, with no error.
+        windows = game.call("belt_end_windows")
+        print("belt end windows", windows)
+        opened = [w for end in windows for w in (end["belt"], end["part"]) if w]
+        t.check("the windows of the belt ends open without an error", opened and not any(w.get("error") for w in opened), windows)
+        t.check("the gear drain's window lists the rare and epic gears a second",
+                any("[quality=epic]" in w.get("captions", []) and any("[item=iron-gear-wheel]" in c for c in w.get("captions", []))
+                    for w in opened if w.get("window")), windows)
+        t.check("the last belt before each drain opens the same table", any(end["belt"] and end["belt"].get("window") for end in windows), windows)
         bl.close(game)
     finally:
         rcon.close()

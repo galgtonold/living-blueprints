@@ -239,6 +239,45 @@ function api.lab_flow_summary()
   return json({ summary = open and open.flow_summary or false, supplies = supplies, machines = machines, ends = ends })
 end
 
+-- (for tests) opens, as the open key would, the window of each belt end of the editing area: the last belt, and the supply or drain at it if
+-- there is one. Says for each what the window shows (the captions of its labels), or an error.
+function api.belt_end_windows()
+  local player = game.players[1]
+  local open = storage.lb.lab.open[player.index]
+  local surface = player.surface
+  local out = {}
+  for _, entry in ipairs(open and open.flow_ends or {}) do
+    local function shown(entity)
+      if not entity then
+        return false
+      end
+      local ok, problem = pcall(gui.open_object_window, player, entity)
+      if not ok then
+        return { error = tostring(problem) }
+      end
+      local frame = player.gui.screen["lb-supply-window"] or player.gui.screen["lb-belt-end-window"]
+      local captions = {}
+      local function walk(element)
+        if element.type == "label" and type(element.caption) == "string" then
+          captions[#captions + 1] = element.caption
+        end
+        for _, child in ipairs(element.children) do
+          walk(child)
+        end
+      end
+      if frame then
+        walk(frame)
+        frame.destroy()
+      end
+      return { window = frame ~= nil, captions = captions }
+    end
+    local belt = surface.find_entities_filtered({ type = { "transport-belt", "underground-belt" }, position = { entry.x, entry.y }, radius = 0.3 })[1]
+    local part = surface.find_entities_filtered({ name = supply.NAMES, position = { entry.x, entry.y }, radius = 1.7 })[1]
+    out[#out + 1] = { x = entry.x - open.origin.x, y = entry.y - open.origin.y, belt = shown(belt), part = shown(part) }
+  end
+  return json(out)
+end
+
 -- (for tests) sets the account kept of a design's figures.
 function api.set_design_summary(definition_id, summary)
   storage.lb.summaries = storage.lb.summaries or {}

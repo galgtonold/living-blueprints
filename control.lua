@@ -333,7 +333,9 @@ script.on_event("lb-open-object", function(event)
   local selected = player and player.selected
   local in_lab = player and player.valid and lab.open_for(player) and player.surface.name == lab.surface_name()
   if selected and selected.valid and (supply.is_supply(selected.name) or supply.is_pipe(selected.name)
-      or (in_lab and selected.type == "offshore-pump")) then
+      or (in_lab and selected.type == "offshore-pump")
+      -- (in the editing area, the last belt of a belt that ends: what arrives there, item by quality)
+      or (in_lab and (selected.type == "transport-belt" or selected.type == "underground-belt") and lab.belt_end_at(player, selected.position))) then
     -- Opened on the next tick: the game's own handling of the same key would close it again at once.
     storage.lb.object_request = storage.lb.object_request or {}
     storage.lb.object_request[event.player_index] = { entity = selected, tick = event.tick }
@@ -727,7 +729,7 @@ end)
 
 -- Escape closes the mod's windows, as it does for vanilla windows.
 local CLOSABLE = { ["lb-frame"] = true, ["lb-capture"] = true, ["lb-panel"] = true,
-  ["lb-confirm"] = true, ["lb-merge"] = true, ["lb-merge-part"] = true, ["lb-supply-window"] = true, ["lb-pipe-window"] = true,
+  ["lb-confirm"] = true, ["lb-merge"] = true, ["lb-merge-part"] = true, ["lb-supply-window"] = true, ["lb-pipe-window"] = true, ["lb-belt-end-window"] = true,
   ["lb-picker"] = true, ["lb-repeat"] = true, ["lb-exchange-window"] = true, ["lb-tree-window"] = true,
   ["lb-folder-edit"] = true, ["lb-params"] = true, ["lb-pp"] = true, ["lb-research"] = true, ["lb-dashboard"] = true }
 -- Which game control was pressed this tick (see gui.key_pressed in gui_picker.lua): E in the editing area is the item picker's.
