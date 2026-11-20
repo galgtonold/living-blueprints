@@ -197,12 +197,15 @@ local function design_slot(parent, id, definition, size)
 end
 
 -- The big icon of a design, the size of a slot of the game's blueprint library: the picture the editor shows (the blueprint with its chosen icons on
--- it) on a button. A click gets the blueprint, a right click edits the design.
-local function design_icon_button(parent, id, definition)
+-- it) on a button, a slot for light (the rows and the icon view are light). A click gets the blueprint, a right click edits the design. (Not smaller:
+-- the game's slots under it, which give its tooltip and take its clicks, are 40 at the least, four of them 80.)
+local function design_icon_button(parent, id, definition, size)
+  size = size or 80
+  local half = size / 2
   local inventory = library.mirror_inventory(id)
   local holder = parent.add({ type = "flow", direction = "vertical" })
   holder.style.vertical_spacing = 0
-  holder.style.width, holder.style.height = 80, 80
+  holder.style.width, holder.style.height = size, size
   if inventory then
     -- Four native slots of the blueprint side by side, with the big picture lying over them (and letting every hover and click through): wherever
     -- the pointer is on the icon it is on a native slot, with the game's own blueprint tooltip, and a click or a right click reaches it.
@@ -214,23 +217,25 @@ local function design_icon_button(parent, id, definition)
         handle_cursor_transfer = true, handle_cursor_split = true, handle_open_item = true, handle_open_mod_item = true,
         handle_send_stack_to_trash = true, handle_send_stacks_to_trash = true })
       slot.inventory = inventory
-      slot.style.width, slot.style.height = 40, 40
+      slot.style.width, slot.style.height = half, half
       slot.style.horizontally_stretchable = false
     end
   else
-    local button = holder.add({ type = "sprite-button", name = "lb-slot-" .. id, sprite = design_sprite(definition), style = "slot_button",
+    local button = holder.add({ type = "sprite-button", name = "lb-slot-" .. id, sprite = design_sprite(definition), style = "slot_button_in_shallow_frame",
       tags = { definition = id }, tooltip = design_tooltip(id, definition) })
-    button.style.width, button.style.height = 80, 80
+    button.style.width, button.style.height = size, size
   end
   -- (an opaque backing over the slots, a little larger than they are so that nothing of them shows at its edges; it is pressed in while the pointer is on
   -- the icon, which shows the whole icon as hovered: see control.lua)
-  local backing = holder.add({ type = "button", name = "lb-hl-" .. id, style = "lb_icon_backing", ignored_by_interaction = true })
-  backing.style.width, backing.style.height = 84, 84
+  local backing = holder.add({ type = "button", name = "lb-hl-" .. id, style = "lb_icon_backing_light", ignored_by_interaction = true })
+  backing.style.width, backing.style.height = size + 4, size + 4
   backing.style.left_margin = -2
-  backing.style.top_margin = -82
-  local picture = shared.add_design_icon(holder, definition, 58)
-  picture.style.top_margin = -71
-  picture.style.left_margin = 11
+  backing.style.top_margin = -(size + 2)
+  local picture_size = math.floor(size * 0.725 + 0.5)
+  local inset = math.floor((size - picture_size) / 2)
+  local picture = shared.add_design_icon(holder, definition, picture_size)
+  picture.style.top_margin = -(size + 2) + inset
+  picture.style.left_margin = inset
   picture.ignored_by_interaction = true
   for _, child in pairs(picture.children) do
     child.ignored_by_interaction = true
@@ -242,7 +247,7 @@ shared.design_slot = design_slot
 
 -- A folder as a book: a click gets its designs as a blueprint book, a right click opens it.
 local function folder_slot(parent, child, size)
-  local big = size == nil or size >= 80
+  local big = size == nil or size >= 64
   -- (with icons, the button and the icons over it are held together, as a design's icon is, so the same in the grid and in the list)
   local icons = folders.meta(child.path).icons
   local holder = parent
@@ -252,7 +257,7 @@ local function folder_slot(parent, child, size)
     holder.style.width = size
   end
   local button = holder.add({ type = "sprite-button", name = "lb-folder-go-" .. child.name, sprite = "item/blueprint-book",
-    style = big and "blueprint_record_slot_button" or "slot_button", tooltip = folder_tooltip(child.path, child.count), tags = { path = child.path } })
+    style = "slot_button_in_shallow_frame", tooltip = folder_tooltip(child.path, child.count), tags = { path = child.path } })
   button.style.width, button.style.height = size, size
   -- The icons chosen for the folder lie over its book, small, and let every hover and click through to the button.
   if big and #icons > 0 then
@@ -261,8 +266,8 @@ local function folder_slot(parent, child, size)
     overlay.style.horizontal_align = "center"
     overlay.style.vertical_align = "center"
     overlay.style.top_margin = -size
-    overlay.style.bottom_padding = 14 -- (a few pixels up, to where the book's front is)
-    gui.fill_icon_preview(overlay, icons, 50, "none", 1)
+    overlay.style.bottom_padding = math.floor(size * 0.175) -- (a few pixels up, to where the book's front is)
+    gui.fill_icon_preview(overlay, icons, math.floor(size * 0.625), "none", 1)
     local function ignore(element)
       element.ignored_by_interaction = true
       for _, sub in pairs(element.children) do
@@ -282,6 +287,8 @@ local function icon_cell(grid, make_slot, title)
   cell.style.horizontal_align = "center"
   make_slot(cell)
   local label = cell.add({ type = "label", caption = title, style = "label_under_widget" })
+  -- (a gap under the icon: the style's own margin drew the name against it)
+  label.style.top_margin = 4
   label.style.width = 90
   label.style.horizontal_align = "center"
   label.style.single_line = false
@@ -467,7 +474,7 @@ local function fill_designs(scroll, player)
       end
     end
     for _, item in ipairs(rows) do
-      local child = library.read(item.link.definition)
+      local child = library.peek(item.link.definition)
       local row = card.add({ type = "flow", direction = "horizontal" })
       row.style.vertical_align = "center"
       row.style.horizontal_spacing = 8
@@ -488,7 +495,8 @@ end
 local function designs_tab(content, player)
   local list = sorted_definitions(player)
   local view = storage.lb.design_view and storage.lb.design_view[player.index] or {}
-  local scroll = list_frame(content, function(bar)
+  -- (the icon view on light, as the game's slots with their names under them: no text on the dark; the list is rows raised on the dark, as every list)
+  local scroll = (view.mode == "grid" and shared.light_frame or list_frame)(content, function(bar)
     bar.style.vertical_align = "center"
     -- The hint for the tool is on its button; the strip only says how many designs there are.
     local count = bar.add({ type = "label", name = "lb-design-count", style = "subheader_caption_label",
@@ -604,7 +612,7 @@ end
 
 local function placements_tab(content, player)
   local filter = storage.lb.filter and storage.lb.filter[player.index]
-  local filter_name = filter and library.read(filter) and library.read(filter).name
+  local filter_name = filter and library.peek(filter) and library.peek(filter).name
   local scroll = list_frame(content, function(bar)
     bar.style.vertical_align = "center"
     if filter_name then
@@ -631,7 +639,7 @@ local function placements_tab(content, player)
     -- (on a raised box as the rows: no text on the dark of the list)
     shared.list_note(scroll, { "lb.no-placements" })
   end
-  local definitions = library.read_all()
+  local definitions = library.peek_all()
   for _, instance in ipairs(all) do
     local definition = definitions[instance.definition]
     local card = list_row(scroll)

@@ -318,8 +318,29 @@ end
 -- unknown rate, machines, the most electric power (watts), the placements with conflicts, and one entry per placed design (a placement with its own
 -- values is an entry of its own): { key, id, name, count, figures (its machines), flows = { produced, consumed, unknown }, source = "editor" or
 -- "full" }.
+-- The machines of a design at full speed (what it would make and use, its machines and power), kept from one look to the next until the library or the
+-- research changes: working them out again for every design took most of the time the production tab took to build. (Kept outside the save: worked
+-- out again the same way where it is missing, so every player sees the same.)
+local kept_figures = { version = nil, by_key = {} }
+local function figures_of(definitions, instance, base_key)
+  local force_name = instance.force or "player"
+  local version = library.epoch() .. "|" .. (storage.lb.research_epoch or 0)
+  if kept_figures.version ~= version then
+    kept_figures = { version = version, by_key = {} }
+  end
+  local key = base_key .. "|" .. force_name
+  local figures = kept_figures.by_key[key]
+  if not figures then
+    local ok, elements = pcall(expand.local_elements, definitions, instance.definition, instance.params)
+    figures = ok and rates.of_elements(elements, game.forces[force_name]) or { produced = {}, consumed = {}, machines = 0, power = 0, parts = {} }
+    kept_figures.by_key[key] = figures
+  end
+  return figures
+end
+
 function production.totals()
-  local definitions = library.read_all()
+  -- (the stored designs, not copies: only read here)
+  local definitions = library.peek_all()
   local per_design = {}
   local result = { produced = {}, consumed = {}, unknown = {}, machines = 0, power = 0, power_made = 0, placements = 0, conflicts = 0, designs = {} }
   for _, instance in ipairs(instances.sorted()) do
@@ -331,8 +352,7 @@ function production.totals()
       local base_key = instance.definition .. (instance.params and canonical.of(instance.params) or "") .. (measured and "|editor" or "|full")
       local design = per_design[base_key]
       if not design then
-        local ok, elements = pcall(expand.local_elements, definitions, instance.definition, instance.params)
-        local figures = ok and rates.of_elements(elements, game.forces[instance.force or "player"]) or { produced = {}, consumed = {}, machines = 0, power = 0, parts = {} }
+        local figures = figures_of(definitions, instance, base_key)
         local produced, consumed, unknown
         if measured then
           produced, consumed, unknown = flows_of_summary(summary)

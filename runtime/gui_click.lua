@@ -245,7 +245,7 @@ local function on_clear_filter(player, element, tags, name)
   if storage.lb.filter then
     storage.lb.filter[player.index] = nil
   end
-  gui.build(player)
+  gui.rebuild_tab(player, 2)
 end
 HANDLERS["lb-clear-filter"] = on_clear_filter
 
@@ -498,7 +498,7 @@ local function on_folder_go(player, element, tags, name)
   storage.lb.design_view = storage.lb.design_view or {}
   storage.lb.design_view[player.index] = storage.lb.design_view[player.index] or {}
   storage.lb.design_view[player.index].folder = folders.clean(tags.path)
-  gui.build(player)
+  gui.rebuild_tab(player, 1)
 end
 HANDLERS["lb-folder-go"] = on_folder_go
 -- A folder of the list: a click puts its designs in the hand as a blueprint book, a right click goes into it.
@@ -526,7 +526,7 @@ end
 
 local function on_view_mode(player, element, tags, name)
   design_view(player).mode = tags.mode
-  gui.build(player)
+  gui.rebuild_tab(player, 1)
 end
 HANDLERS["lb-view-grid"] = on_view_mode
 HANDLERS["lb-view-list"] = on_view_mode
@@ -1472,9 +1472,7 @@ PREFIX_HANDLERS[#PREFIX_HANDLERS + 1] = { "lb-prod-unit-", function(player, elem
     -- (the tab's own unit: full belts are no unit of the editing area's rates)
     storage.lb.prod_unit = storage.lb.prod_unit or {}
     storage.lb.prod_unit[player.index] = tags.unit
-    storage.lb.tabs = storage.lb.tabs or {}
-    storage.lb.tabs[player.index] = 3
-    gui.build(player)
+    gui.rebuild_tab(player, 3)
 end }
 
 -- A design on the right of the production tab: only what it makes and uses is shown, and a second click (or "Show all") shows all again.
@@ -1482,9 +1480,7 @@ local function production_filter(player, key)
   storage.lb.prod_filter = storage.lb.prod_filter or {}
   local filters = storage.lb.prod_filter
   filters[player.index] = key and filters[player.index] ~= key and key or nil
-  storage.lb.tabs = storage.lb.tabs or {}
-  storage.lb.tabs[player.index] = 3
-  gui.build(player)
+  gui.rebuild_tab(player, 3)
 end
 PREFIX_HANDLERS[#PREFIX_HANDLERS + 1] = { "lb-prod-design-", function(player, element, tags, name)
     production_filter(player, tags.key)
@@ -1498,9 +1494,7 @@ local function production_item(player, key)
   storage.lb.prod_item = storage.lb.prod_item or {}
   local items = storage.lb.prod_item
   items[player.index] = key and items[player.index] ~= key and key or nil
-  storage.lb.tabs = storage.lb.tabs or {}
-  storage.lb.tabs[player.index] = 3
-  gui.build(player)
+  gui.rebuild_tab(player, 3)
 end
 
 -- A heading of the production table: sorted by its column, the other way round when it already was.
@@ -1512,9 +1506,7 @@ PREFIX_HANDLERS[#PREFIX_HANDLERS + 1] = { "lb-prod-sort-", function(player, elem
       descending = not now.descending
     end
     storage.lb.prod_sort[player.index] = { column = tags.column, descending = descending }
-    storage.lb.tabs = storage.lb.tabs or {}
-    storage.lb.tabs[player.index] = 3
-    gui.build(player)
+    gui.rebuild_tab(player, 3)
 end }
 
 -- What is used of an item outside the designs, as typed on its page (in the tab's unit), for everyone: the main windows open are built again.
@@ -1530,9 +1522,7 @@ HANDLERS["lb-prod-extra-ok"] = function(player, element, tags)
     return
   end
   production.set_extra(tags.key, rate)
-  storage.lb.tabs = storage.lb.tabs or {}
-  storage.lb.tabs[player.index] = 3
-  gui.build(player)
+  gui.rebuild_tab(player, 3)
   gui.refresh_open()
 end
 
@@ -1546,9 +1536,7 @@ function gui.production_checked(player, element)
   else
     return false
   end
-  storage.lb.tabs = storage.lb.tabs or {}
-  storage.lb.tabs[player.index] = 3
-  gui.build(player)
+  gui.rebuild_tab(player, 3)
   gui.refresh_open()
   return true
 end

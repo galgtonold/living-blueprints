@@ -930,7 +930,7 @@ script.on_event(defines.events.on_gui_selection_state_changed, function(event)
     storage.lb.design_view = storage.lb.design_view or {}
     storage.lb.design_view[event.player_index] = storage.lb.design_view[event.player_index] or {}
     storage.lb.design_view[event.player_index].sort = ({ "name", "placed", "size" })[event.element.selected_index]
-    gui.build(player)
+    gui.rebuild_tab(player, 1)
   end
 end)
 
@@ -942,6 +942,8 @@ script.on_event(defines.events.on_gui_selected_tab_changed, function(event)
   if event.element and event.element.valid and event.element.name == "lb-tabs" then
     storage.lb.tabs = storage.lb.tabs or {}
     storage.lb.tabs[event.player_index] = event.element.selected_tab_index
+    -- (a tab is built when it is first chosen)
+    gui.fill_selected_tab(game.get_player(event.player_index))
   end
 end)
 

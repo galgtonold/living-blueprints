@@ -834,7 +834,8 @@ end
 -- Shows the window for a placement (`kind`: "hover" while pointed at, "click" for a few seconds), or a hint for one of its buttons (`hint`).
 function map.show_info(player, instance_id, kind, hint, near)
   local instance = instances.get(instance_id)
-  local definitions = library.read_all()
+  -- (the stored designs, not copies: only read, on every hover)
+  local definitions = library.peek_all()
   local definition = instance and definitions[instance.definition]
   if not definition then
     return false
@@ -887,7 +888,7 @@ end
 -- The window about a design inside the one being edited, as a placement's (see map.show_info): what it takes in and gives out, times its copies
 -- (a design repeated four times takes four times as much), and its machines. `tags` is { definition, count, x, y } (where its name is).
 function map.show_child_info(player, tags, kind)
-  local definitions = library.read_all()
+  local definitions = library.peek_all()
   local definition = definitions[tags.definition]
   if not definition then
     return false

@@ -57,9 +57,13 @@ def main() -> int:
         # A fluid supply with a rate: 10 units a second for five seconds is about 50 units in the pipe, not the 100 it would hold.
         set_up = game.call("pipe_rate_setup", 720, 700, "water", 10)
         t.check("a pipe with a rate keeps it", set_up["rate"] == 10 and set_up["fluid"] == "water", set_up)
+        # (against the ticks that really passed: a long wait runs the game fast, and it can go on a little past what was asked)
+        start = int(game.run("rcon.print(tostring(game.tick))").strip())
         game.wait_ticks(300)
         held = game.call("pipe_rate_amount", 720, 700)
-        t.check("and puts out only that much fluid", 35 <= held["amount"] <= 65, held)
+        seconds = (int(game.run("rcon.print(tostring(game.tick))").strip()) - start) / 60
+        t.check("and puts out only that much fluid (10 a second, give or take a third)", 10 * seconds * 0.67 <= held["amount"] <= 10 * seconds * 1.33 + 5
+                and held["amount"] < 100, (held, seconds))
         # A drill without ore and a pump away from the water are built where the design has them.
         game.run("local s = game.surfaces.nauvis local t = {} for x = 800, 812 do for y = 800, 812 do t[#t + 1] = {name = 'grass-1', position = {x = x, y = y}} end end s.set_tiles(t)")
         drill = game.call("build_bare", "electric-mining-drill", 805.5, 805.5)

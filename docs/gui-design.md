@@ -97,6 +97,8 @@ The second half lists where the mod departs from the rules today.
   under the subheader, as the game's, no longer inset light boxes on it (seams round each); their notes too. The production tab is a table on light
   under its subheader, with slots for light and its design list a list box. The dashboard's tabs hold their lists on their own light content. The
   stop-tracking and close buttons on light buttons have black icons.
+- The designs tab: the icon view on light (its names under the slots with a gap of 4), the list's icons in the slot the game puts on light; list rows
+  closer together (padding 4, 2 apart).
 - The production tab is one table of all items (power, fluids and items alike) whose headings sort it (the game's arrows), at first by how much is
   missing (the length of the bar); a click on an item opens its page.
 

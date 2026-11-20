@@ -1351,13 +1351,18 @@ function api.instance_conflicts(instance_id)
   return json(list)
 end
 
--- The refresh that follows a change, and the index of the main window before and after it (the same index: the window was not built again).
+-- The refresh that follows a change, and the index of what the tab shown holds before and after it (the same index: it was not built again).
 function api.refresh_main_window()
-  local frame = game.players[1].gui.screen["lb-frame"]
-  local before = frame and frame.index
+  local function shown()
+    local frame = game.players[1].gui.screen["lb-frame"]
+    local tabs = frame and gui_shared.find_named(frame, "lb-tabs")[1]
+    local content = tabs and tabs.tabs[tabs.selected_tab_index or 1].content
+    local first = content and content.children[1]
+    return first and first.index or nil
+  end
+  local before = shown()
   gui.refresh_open()
-  frame = game.players[1].gui.screen["lb-frame"]
-  return json({ before = before, after = frame and frame.index })
+  return json({ before = before, after = shown() })
 end
 
 -- Where the open main window differs from one built anew (for finding what keeps a refresh from leaving it alone).
@@ -2770,6 +2775,42 @@ function api.perf_copy()
   return json({ ok = true })
 end
 
+-- What the main window's parts cost, written to the log: building it whole, refreshing it, each tab, the production totals.
+function api.perf_gui()
+  local player = game.players[1]
+  local shared = gui_shared
+  local timer = helpers.create_profiler()
+  local function mark(name)
+    timer.stop()
+    log({ "", "linked-blueprints: gui, ", name, ": ", timer })
+    timer.reset()
+  end
+  timer.reset()
+  production.totals()
+  mark("production totals")
+  gui.build(player)
+  mark("build the main window")
+  gui.refresh_main(player)
+  mark("refresh with nothing changed")
+  for index = 1, 3 do
+    gui.rebuild_tab(player, index)
+    timer.reset()
+    gui.rebuild_tab(player, index)
+    mark("show tab " .. index)
+    gui.refresh_main(player)
+    mark("refresh tab " .. index .. " with nothing changed")
+  end
+  local frame = player.gui.screen["lb-frame"]
+  for index, builder in ipairs({ shared.designs_tab, shared.placements_tab, shared.production_tab }) do
+    local holder = player.gui.screen.add({ type = "frame", name = "lb-perf-holder", direction = "vertical" })
+    timer.reset()
+    builder(holder, player)
+    mark("tab " .. index)
+    holder.destroy()
+  end
+  return json({ ok = frame ~= nil })
+end
+
 function api.perf_commit()
   local summary, err = lab.commit(perf_player())
   return json({ ok = summary ~= nil, error = err })
@@ -3316,6 +3357,7 @@ function api.gui_select_tab(index)
     tabs.selected_tab_index = index
     storage.lb.tabs = storage.lb.tabs or {}
     storage.lb.tabs[player.index] = index
+    gui.fill_selected_tab(player)
   end
   return api.gui_state()
 end

@@ -777,8 +777,9 @@ local function design_answers(id, definition, needle)
   return false
 end
 
+-- (the stored designs as they are, not copies: only looked at; a copy of every design took most of the time the list took to build)
 local function sorted_definitions(player)
-  local all = library.read_all()
+  local all = library.peek_all()
   local view = storage.lb.design_view and player and storage.lb.design_view[player.index] or {}
   local needle = (view.text or ""):lower()
   local list = {}
@@ -823,7 +824,7 @@ end
 
 -- The design whose placement contains this one, so its parts are built there; nil when none does.
 local function placed_inside(definition_id)
-  local definitions = library.read_all()
+  local definitions = library.peek_all()
   for _, instance in ipairs(instances.sorted()) do
     if instance.definition ~= definition_id and sync.depends_on(definitions, instance.definition, definition_id) then
       return definitions[instance.definition]
@@ -1265,8 +1266,10 @@ end
 local function list_row(scroll)
   local card = scroll.add({ type = "frame", style = "shallow_frame", direction = "vertical", tags = { lb_row = true } })
   card.style.horizontally_stretchable = true
-  card.style.padding = 8
-  card.style.bottom_margin = 4
+  card.style.padding = 4
+  card.style.left_padding = 8
+  card.style.right_padding = 8
+  card.style.bottom_margin = 2
   return card
 end
 
