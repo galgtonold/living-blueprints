@@ -2465,8 +2465,299 @@ end
 -- How many nodes the splitting into parts goes through for one unit of work (it is far lighter than solving a node).
 local SPLIT_PER_UNIT = 2
 
+-- Items that are put on a belt from which nothing ever takes them (a quality that no machine further on uses, on a belt that ends): in the
+-- game they ride to the end of the lane and stay there, and in time the lane is full of them and carries nothing. So, before the solving:
+-- an inserter between belts that would put such an item down jams (its hand moves nothing), and a machine that makes an item that none of its
+-- inserters can get away stops (the recycler of an upcycling loop that sends uncommon plates back to an assembler set to normal). What is
+-- trapped and where is in `graph.trapped` (and the result's notes). The same however often it is done.
+local ALL = "*"
+function flow.trap(graph)
+  if graph.trapped then
+    return graph.trapped
+  end
+  -- (only where it can happen: an inserter between belts, or a machine that puts down whatever room there is. Gone through for every design,
+  -- the working out held a large one's tick up for a fifth of a second)
+  local needed = false
+  for _, machine in pairs(graph.machines) do
+    needed = needed or machine.spill == true
+  end
+  if not needed then
+    for _, node in pairs(graph.nodes) do
+      if node.kind == "splitter" and node.spec.filter and node.spec.filter.overflow then
+        needed = true
+        break
+      end
+    end
+  end
+  if not needed then
+    graph.trapped = {}
+    return graph.trapped
+  end
+  local reader, writer, lanes = {}, {}, {}
+  for id, node in pairs(graph.nodes) do
+    local ins, outs = node_edges(node)
+    for _, edge in ipairs(ins) do
+      reader[edge], lanes[edge] = id, true
+    end
+    for _, edge in ipairs(outs) do
+      writer[edge], lanes[edge] = id, true
+    end
+  end
+  -- (a lane's capacity: one not declared has the default)
+  local function capacity(edge)
+    local declared = graph.edges[edge]
+    return declared and declared.capacity or graph.default_capacity
+  end
+  local function close(edge)
+    graph.edges[edge] = graph.edges[edge] or { id = edge }
+    graph.edges[edge].capacity = 0
+  end
+  local function add(set, item)
+    if set[ALL] or set[item] then
+      return false
+    end
+    set[item] = true
+    return true
+  end
+  local function merged_into(set, other)
+    local grew = false
+    for item in pairs(other or {}) do
+      grew = add(set, item) or grew
+    end
+    return grew
+  end
+  -- What can be taken off each lane further on: item -> true, or ALL (a drain). Worked out until it holds still (lanes go round in loops).
+  local removable
+  -- (a lane that carries nothing, as the hand of a jammed inserter, takes nothing off)
+  local function work_out_removable()
+  removable = {}
+  for edge in pairs(lanes) do
+    removable[edge] = {}
+  end
+  -- (a work list: a lane is looked at again when one after it changed, until none does)
+  local queue, queued = {}, {}
+  for edge in pairs(lanes) do
+    queue[#queue + 1] = edge
+    queued[edge] = true
+  end
+  table.sort(queue)
+  while #queue > 0 do
+    local edge = table.remove(queue)
+    queued[edge] = nil
+    local set = removable[edge]
+    local grew = false
+      local node = graph.nodes[reader[edge]]
+      if node and capacity(edge) > 0 then
+        local spec = node.spec
+        if node.kind == "sink" then
+          if spec.drain ~= false then
+            grew = add(set, ALL) or grew
+          end
+        elseif node.kind == "tap" then
+          local machine = graph.machines[spec.machine]
+          for item in pairs(machine and machine.inputs or {}) do
+            if not spec.only or spec.only[item] then
+              grew = add(set, item) or grew
+            end
+          end
+          grew = merged_into(set, removable[spec.to]) or grew
+        elseif node.kind == "splitter" then
+          if spec.filter and not spec.filter.overflow then
+            -- (a filter splitter: its items one way, the rest the other)
+            local side = spec.filter.side
+            for item in pairs(removable[spec.to[side]] or {}) do
+              if item == ALL or filter_takes(spec.filter, item) then grew = add(set, item) or grew end
+            end
+            for item in pairs(removable[spec.to[3 - side]] or {}) do
+              if item == ALL or not filter_takes(spec.filter, item) then grew = add(set, item) or grew end
+            end
+          elseif spec.filter then
+            -- (an inserter between belts: what goes on along the belt, and of its own items what its hand can get away)
+            grew = merged_into(set, removable[spec.to[1]]) or grew
+            for item in pairs(removable[spec.to[2]] or {}) do
+              if item == ALL then
+                for named in pairs(spec.filter.items or { [spec.filter.item or ""] = true }) do
+                  grew = add(set, named) or grew
+                end
+              elseif filter_takes(spec.filter, item) then
+                grew = add(set, item) or grew
+              end
+            end
+          else
+            grew = merged_into(set, removable[spec.to[1]]) or grew
+            grew = merged_into(set, removable[spec.to[2]]) or grew
+          end
+        elseif spec.to then
+          grew = merged_into(set, removable[spec.to]) or grew
+        end
+      end
+    if grew then
+      local before = graph.nodes[writer[edge]]
+      if before then
+        local ins = node_edges(before)
+        for _, input in ipairs(ins) do
+          if not queued[input] then
+            queued[input] = true
+            queue[#queue + 1] = input
+          end
+        end
+      end
+    end
+  end
+  end
+  work_out_removable()
+  local function can_leave(edge, item)
+    local set = removable[edge] or {}
+    return set[ALL] or set[item] or false
+  end
+  -- What can reach each lane (sources, what machines put down), worked out the same way forward.
+  local arrives = {}
+  for edge in pairs(lanes) do
+    arrives[edge] = {}
+  end
+  local queue, queued = {}, {}
+  for edge in pairs(lanes) do
+    queue[#queue + 1] = edge
+    queued[edge] = true
+  end
+  table.sort(queue)
+  while #queue > 0 do
+    local edge = table.remove(queue)
+    queued[edge] = nil
+    local set = arrives[edge]
+    local grew = false
+      local node = graph.nodes[writer[edge]]
+      if node then
+        local spec = node.spec
+        if node.kind == "source" then
+          for item, rate in pairs(spec.items or {}) do
+            if rate > 0 then grew = add(set, item) or grew end
+          end
+        elseif node.kind == "drop" then
+          local machine = graph.machines[spec.machine]
+          for item, count in pairs(machine and machine.outputs or {}) do
+            if count > 0 and (not spec.only or spec.only[item]) then grew = add(set, item) or grew end
+          end
+          grew = merged_into(set, arrives[spec.from]) or grew
+        elseif node.kind == "splitter" then
+          local side = edge == spec.to[2] and 2 or 1
+          for item in pairs(arrives[spec.from] or {}) do
+            local matched = spec.filter and filter_takes(spec.filter, item)
+            local passes
+            if not spec.filter then
+              passes = true
+            elseif spec.filter.overflow then
+              passes = side == 1 or matched
+            else
+              passes = matched == (side == spec.filter.side)
+            end
+            if passes then grew = add(set, item) or grew end
+          end
+        else
+          local ins = node_edges(node)
+          for _, input in ipairs(ins) do
+            grew = merged_into(set, arrives[input]) or grew
+          end
+        end
+      end
+    if grew then
+      local after = graph.nodes[reader[edge]]
+      if after then
+        local _, outs = node_edges(after)
+        for _, output in ipairs(outs) do
+          if not queued[output] then
+            queued[output] = true
+            queue[#queue + 1] = output
+          end
+        end
+      end
+    end
+  end
+  local trapped = {}
+  -- Inserters between belts: the hand of one (an overflowing filter splitter's filtered side, joined, side-loaded) that takes an item that cannot
+  -- leave where it is put down jams.
+  local ids = {}
+  for id in pairs(graph.nodes) do
+    ids[#ids + 1] = id
+  end
+  table.sort(ids)
+  for _, id in ipairs(ids) do
+    local node = graph.nodes[id]
+    if node.kind == "splitter" and node.spec.filter and node.spec.filter.overflow then
+      local hand = node.spec.to[2]
+      local items = {}
+      for item in pairs(arrives[node.spec.from] or {}) do
+        items[#items + 1] = item
+      end
+      table.sort(items)
+      for _, item in ipairs(items) do
+        if filter_takes(node.spec.filter, item) and not can_leave(hand, item) then
+          trapped[#trapped + 1] = { item = item, where = node.spec.where, kind = "inserter" }
+          close(hand)
+          local join = graph.nodes[reader[hand]]
+          if join and join.kind == "join" then
+            close(join.spec.to)
+          end
+          break
+        end
+      end
+    end
+  end
+  if #trapped > 0 then
+    work_out_removable()
+  end
+  -- Machines that put down what they make whatever room there is (see Graph:follow) but whose inserters cannot get one of their items away: they
+  -- stop, and the machine they follow with them.
+  local drops_of = {}
+  for _, id in ipairs(ids) do
+    local node = graph.nodes[id]
+    if node.kind == "drop" then
+      drops_of[node.spec.machine] = drops_of[node.spec.machine] or {}
+      table.insert(drops_of[node.spec.machine], node)
+    end
+  end
+  local machine_ids = {}
+  for machine_id in pairs(graph.machines) do
+    machine_ids[#machine_ids + 1] = machine_id
+  end
+  table.sort(machine_ids)
+  for _, machine_id in ipairs(machine_ids) do
+    local machine = graph.machines[machine_id]
+    local drops = drops_of[machine_id]
+    if drops and machine.spill then
+      local items = {}
+      for item, count in pairs(machine.outputs) do
+        if count > 0 then
+          items[#items + 1] = item
+        end
+      end
+      table.sort(items)
+      for _, item in ipairs(items) do
+        local away = false
+        for _, drop in ipairs(drops) do
+          if (not drop.spec.only or drop.spec.only[item]) and capacity(drop.spec.to) > 0 and can_leave(drop.spec.to, item) then
+            away = true
+          end
+        end
+        if not away then
+          trapped[#trapped + 1] = { item = item, machine = machine_id, kind = "machine" }
+          machine.spill = false
+          local leader = graph.follows and graph.follows[machine_id] and graph.machines[graph.follows[machine_id]]
+          if leader then
+            leader.max, leader.trapped = 0, item
+          end
+          break
+        end
+      end
+    end
+  end
+  graph.trapped = trapped
+  return trapped
+end
+
 function flow.job(graph, options)
   options = options or {}
+  flow.trap(graph)
   local meter = { total = 0 }
   local own = setmetatable({ meter = meter }, { __index = options })
   -- (the parts are found in the first slices, a piece a slice: see components_stepper; a node that names a machine not declared is an error there)

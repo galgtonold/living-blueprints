@@ -2426,8 +2426,28 @@ function flow_graph.finish(built, solution, light, diagnosed)
   for _, note in ipairs(solution.notes or {}) do
     unsettled = unsettled or note.kind == "unsettled"
   end
+  -- Items that are put where nothing takes them away (see flow.trap), with where: the inserter's tile, or the machine.
+  local trapped = {}
+  for _, entry in ipairs(built.graph.trapped or {}) do
+    local x, y
+    if entry.where then
+      local tx, ty = tostring(entry.where):match("^(-?[%d.]+),(-?[%d.]+)$")
+      x, y = tonumber(tx), tonumber(ty)
+      x, y = x and x + 0.5, y and y + 0.5
+    elseif entry.machine then
+      local base = entry.machine:match("^(.-)_") or entry.machine
+      for _, machine in pairs(built.machines or {}) do
+        if (machine.id == entry.machine or machine.id == base) and machine.entity and machine.entity.valid then
+          x, y = machine.entity.position.x, machine.entity.position.y
+        end
+      end
+    end
+    if x and y then
+      trapped[#trapped + 1] = { item = entry.item, kind = entry.kind, x = x, y = y }
+    end
+  end
   return { tiles = tiles, ends = ends, machines = machines, fluid_ends = fluid_ends, fluid_supplied = fluid_supplied, notes = built.notes, lost = solution.lost, unsettled = unsettled,
-    approximate = unsettled or #solution.lost > 0, iterations = solution.iterations, open_ends = built.open_ends }
+    approximate = unsettled or #solution.lost > 0, iterations = solution.iterations, open_ends = built.open_ends, trapped = trapped }
 end
 
 -- The same as flow_graph.finish, in steps (`step()` says whether it is done, then `result` is the answer): the diagnosis of what holds each machine back

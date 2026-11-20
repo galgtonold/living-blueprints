@@ -524,7 +524,7 @@ lab.flow_summary = flow_summary
 -- `provisional`: a quick estimate, shown until the real figures are there (machine figures marked "~", no machine status).
 local function show(player, open, surface, result, provisional)
   -- (kept for the tests, which read the figures instead of the drawn text)
-  open.flow_report = { fluid_ends = result.fluid_ends or {}, machines = result.machines or {} }
+  open.flow_report = { fluid_ends = result.fluid_ends or {}, machines = result.machines or {}, trapped = result.trapped or {} }
   open.flow_ends = {}
   root_cause.resolve(result.machines)
   local labels = {}
@@ -618,6 +618,9 @@ local function show(player, open, surface, result, provisional)
   for _, label in ipairs(power_labels) do
     parts[#parts + 1] = "p:" .. label.x .. "," .. label.y .. "," .. table.concat(label.lines, "|")
   end
+  for _, entry in ipairs(result.trapped or {}) do
+    parts[#parts + 1] = "t:" .. entry.x .. "," .. entry.y .. "," .. entry.item .. "," .. entry.kind
+  end
   local too_large = result.too_large
   if too_large then
     parts[#parts + 1] = "large:" .. too_large.belts .. "/" .. too_large.limit
@@ -680,6 +683,16 @@ local function show(player, open, surface, result, provisional)
       open.flow_mark_colors[#open.flow_marks] = label.color
       open.flow_mark_owner[#open.flow_marks] = label.from or { x = label.x, y = label.y + 1 }
     end
+  end
+  -- Items put where nothing takes them away: they fill the belt in time and stop what puts them there (see flow.trap).
+  for _, entry in ipairs(result.trapped or {}) do
+    open.flow_marks[#open.flow_marks + 1] = rendering.draw_text({
+      text = { entry.kind == "inserter" and "lb.flow-trapped-belt" or "lb.flow-trapped-machine", item_key.icon(entry.item) }, surface = surface,
+      target = { x = entry.x, y = entry.kind == "inserter" and entry.y - 0.9 or entry.y + 0.6 }, color = DEAD_END, scale = 0.75, alignment = "center",
+      forces = { shared.EDITOR_FORCE },
+      use_rich_text = true,
+    })
+    open.flow_mark_colors[#open.flow_marks] = DEAD_END
   end
   for _, label in ipairs(power_labels) do
     for index, line in ipairs(label.lines) do

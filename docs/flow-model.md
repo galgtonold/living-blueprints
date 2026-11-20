@@ -152,9 +152,11 @@ machine of the loop for the next until all stood still at nothing. A twin's prod
 shown at the speed its ingredients allow. Known: where the recycled items come onto the lane near the inserters of a machine that has two, the
 inserters are counted to take about half of them from it (the share of a near lane among inserters is worked out from what reached it in the
 last round); the rest is not counted, so the supply of the plates is shown too high (3.6 a second, not 3.19, in `tools/quality_test.py`) and
-what leaves the loop a quarter too low. Not modelled: items of a quality that go round a loop but that nothing in it uses (uncommon plates
-returned to an assembler set to normal) fill the belt in the game and slow the loop down; the model lets them pass (a steel chest loop
-measured 0.08 crafts a second in the game, figured 0.38).
+what leaves the loop a quarter too low. Items that are put where nothing ever takes them away (`flow.trap`, before the solving: what can be taken off each lane further
+on, and what can reach it) fill the belt in the game: an inserter between belts that would put such an item down jams, and a machine that
+follows another (a recycler) and makes an item none of its inserters can get away stops, and the one it follows with it. The editor names
+the item at the inserter or machine. A steel chest loop that sent uncommon plates back to an assembler set to normal ran at 0.38 crafts a
+second at first in the game, 0.08 after ten minutes, on its way to standing still; the figures show it standing still.
 
 ## Left out on purpose
 
