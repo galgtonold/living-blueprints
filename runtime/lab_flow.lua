@@ -439,7 +439,13 @@ local function flow_summary(surface, area, result, power, origin)
       drains[#drains + 1] = { x = drain.x - origin.x, y = drain.y - origin.y, items = { { type = "fluid", name = drain.fluid, rate = drain.flow or 0 } } }
     end
   end
-  -- (the fluids the infinity pipes give: what the machines take of them is not worked out by itself, the fluid alone is named)
+  -- (the fluids the infinity pipes give: what the machines of their networks take of them, less what those make, see flow_graph's fluid_supplied;
+  -- one the figures have no amount for is named all the same, at 0, which reads as not known)
+  for fluid, rate in pairs(result.fluid_supplied or {}) do
+    if rate > 0 then
+      add(takes, "fluid", fluid, rate)
+    end
+  end
   for _, pipe in pairs(surface.find_entities_filtered({ area = box, name = { "infinity-pipe", "lb-infinity-pipe-h" } })) do
     local fluid = shared.supply.pipe_fluid(pipe)
     if fluid then

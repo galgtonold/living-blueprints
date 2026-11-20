@@ -318,7 +318,7 @@ function flow_graph.builder(surface, area, chosen)
   local list, machine_entities, inserters, splitters, chests, drill_entities, boilers, fluid_entities
   local unknown_fluid, add_segment, target_of, read, out_edge, machine_of, stores, note
   local pending, steam_out, drill_of, fluid_out, networks, network, segment_of, fluid_machines
-  local fluid_ends, void_pipes
+  local fluid_ends, void_pipes, fluid_sources
   local voids, item_names, has_exit, outputs_of, put_on, items_upstream, fuelled, assign_fuel
   local chest_items, changed, rounds, lane_far_from, filtered, passes, providers, requesters, incoming
   local with_inserters, splitter_halves, items_of, ends, open_ends, found, recyclers, recycler_gives
@@ -662,6 +662,7 @@ function flow_graph.builder(surface, area, chosen)
     -- machines that make it, the pumps and the infinity pipes put in; what nobody takes backs up, so producers are held to what is used. In the
     -- graph a network of one fluid is a lane of its own: the sources first, then what is made, then what is taken, and a dead end.
     networks = {} -- segment id -> fluid -> { producers, consumers, source, unlimited, void, unknown }
+    fluid_sources = {} -- a network fed by infinity pipes or pumps: { fluid, consumers, producers, cap }
     fluid_ends = {} -- where a drain takes a network's fluid away: { edge, fluid, pipes } (what arrives there is the figure shown, as at the end of a belt)
     void_pipes = {} -- network -> the drains (infinity pipes with no fluid chosen) in it, as { x, y }
     network = function(segment_id, fluid)
@@ -1454,6 +1455,11 @@ function flow_graph.builder(surface, area, chosen)
             current = after
           end
           graph:sink(new_id("fend"), { from = current, drain = info.void or voids[segment_id] or false, fluid = true })
+          if info.unlimited or info.source > 0 then
+            -- (what the infinity pipes and pumps give the network is worked out from what its machines take: see fluid_sources below)
+            fluid_sources[#fluid_sources + 1] = { fluid = fluid, consumers = info.consumers, producers = info.producers, cap = (not info.unlimited)
+              and info.source or nil }
+          end
           if voids[segment_id] and void_pipes[segment_id] then
             fluid_ends[#fluid_ends + 1] = { edge = current, fluid = fluid, pipes = void_pipes[segment_id] }
           end
@@ -1747,7 +1753,7 @@ function flow_graph.builder(surface, area, chosen)
   end
   phases[#phases + 1] = function(budget)
     result = { graph = graph, list = list, by_tile = by_tile, ends = ends, open_ends = open_ends, machines = machine_of, notes = notes, out_edge = out_edge,
-      pending = pending, fluid_ends = fluid_ends or {} }
+      pending = pending, fluid_ends = fluid_ends or {}, fluid_sources = fluid_sources or {} }
     return true
   end
   local builder = { phase = 1, steps = 0, count = #phases }
@@ -2276,11 +2282,32 @@ function flow_graph.finish(built, solution, light, diagnosed)
         up_to = math.floor(up_to / share * 10 + 0.5) / 10 }
     end
   end
+  -- What the infinity pipes and pumps give each fluid network: what its machines take of the fluid, less what its machines make of it (no more than
+  -- the sources are set to). A fluid a second, by fluid, with no position: the pipes of a network share it.
+  local fluid_supplied = {}
+  local function done_of(id, side, fluid)
+    local spec, done = built.graph.machines[id], solution.machines[id]
+    if not (spec and done) then
+      return 0
+    end
+    return (done.crafts or 0) * ((spec[side] or {})[fluid] or 0) * (side == "outputs" and (spec.bonus or 1) or 1)
+  end
+  for _, source in ipairs(built.fluid_sources or {}) do
+    local taken = 0
+    for _, id in ipairs(source.consumers) do
+      taken = taken + done_of(id, "inputs", source.fluid)
+    end
+    for _, id in ipairs(source.producers) do
+      taken = taken - done_of(id, "outputs", source.fluid)
+    end
+    taken = math.max(0, source.cap and math.min(taken, source.cap) or taken)
+    fluid_supplied[source.fluid] = (fluid_supplied[source.fluid] or 0) + math.floor(taken * 1000 + 0.5) / 1000
+  end
   local unsettled = false
   for _, note in ipairs(solution.notes or {}) do
     unsettled = unsettled or note.kind == "unsettled"
   end
-  return { tiles = tiles, ends = ends, machines = machines, fluid_ends = fluid_ends, notes = built.notes, lost = solution.lost, unsettled = unsettled,
+  return { tiles = tiles, ends = ends, machines = machines, fluid_ends = fluid_ends, fluid_supplied = fluid_supplied, notes = built.notes, lost = solution.lost, unsettled = unsettled,
     approximate = unsettled or #solution.lost > 0, iterations = solution.iterations, open_ends = built.open_ends }
 end
 

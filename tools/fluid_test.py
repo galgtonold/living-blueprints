@@ -49,6 +49,12 @@ def main() -> int:
         t.check("a drain shows the fluid that arrives at it", len(ends) == 1 and ends[0]["fluid"] == "petroleum-gas" and ends[0]["flow"] > 0, ends)
         plant = [m for m in report().get("machines", []) if m["name"] == "chemical-plant"]
         t.check("the plant works at its full speed", plant and plant[0]["crafts"] > 0 and plant[0]["limited_by"] == "speed", plant)
+        # What the infinity pipes give is what the plant takes (30 light oil and 30 water a craft), no longer an amount left open ("?" in the
+        # production tab).
+        takes = {e["name"]: e["rate"] for e in (game.call("lab_flow_summary").get("summary") or {}).get("takes", [])}
+        wanted = plant[0]["crafts"] * 30 if plant else 0
+        t.check("the design takes the light oil and water its plant uses from the infinity pipes",
+                wanted > 0 and abs(takes.get("light-oil", 0) - wanted) < 0.1 and abs(takes.get("water", 0) - wanted) < 0.1, (takes, wanted))
 
         # The light oil stops coming: the plant waits for it and nothing arrives at the drain.
         game.run(f"local s=game.surfaces['linked-blueprints-lab'] for _, e in pairs(s.find_entities_filtered{{name='infinity-pipe', position={{x={ox + 31.5},y={oy + 28.5}}}, radius=0.4}}) do e.destroy() end")
