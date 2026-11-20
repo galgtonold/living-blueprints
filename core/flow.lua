@@ -1522,6 +1522,7 @@ local function solve_one(graph, options, prepared)
   -- before one of this machine's inserters comes before it in the order of the sweep. Then the sweep back that would confirm the first finds what it
   -- found (unless a machine is short of room for what it makes: see "sweep_end").
   local one_sweep = not next(feedback)
+  local preds_of, taps_of = {}, {} -- (for the batched sweep: the machines before each one on its belts, and its inserters that take)
   if one_sweep then
     local writer, reader = {}, {}
     for node_id, node in pairs(graph.nodes) do
@@ -1606,7 +1607,13 @@ local function solve_one(graph, options, prepared)
           if machine_id ~= own and after[machine_id] and not after[machine_id][own] then
             after[machine_id][own] = true
             needs[own] = needs[own] + 1
+            preds_of[own] = preds_of[own] or {}
+            preds_of[own][#preds_of[own] + 1] = machine_id
           end
+        end
+        if node.kind == "tap" then
+          taps_of[own] = taps_of[own] or {}
+          taps_of[own][#taps_of[own] + 1] = node_id
         end
       end
     end
@@ -1662,11 +1669,104 @@ local function solve_one(graph, options, prepared)
   local count, number, id, machine, offer, wanted, value, reason, first_reason, tries, low, high, bisecting
   local bisect_input, settled_again
 
+  local final, batch_tries, turn_pending = {}, {}, false -- (see batch_after)
   local function finish_machine()
     moved = math.max(moved, math.abs(value - crafts[id]) / math.max(machine.max, 1e-12))
     crafts[id] = value
     why[id] = first_reason
+    final[id] = true
     number = number + 1
+    phase = "machine"
+  end
+
+  -- The batched sweep of a part that one sweep settles (see one_sweep): instead of a turn of each machine, a round at what every machine is
+  -- offered settles every machine whose machines before it are settled and that gets what it is offered and could not get more (it runs at full
+  -- speed, or an ingredient it takes is all taken where its inserters reach, or its inserters move all they can). The others are offered what they
+  -- got, or everything again when they got all they asked; the first one not settled after a few rounds gets a turn of its own, as in the sweep.
+  -- A stack of furnaces: the ones at full speed, then the one at the frontier, then the starved ones are settled in a few rounds, not one each.
+  local BATCH_TRIES = 3
+  -- (whether a machine could get no more of `item` than it took in the last round: none of it gets past its inserters, or they move all they can)
+  local function used_up(machine_id, item)
+    local moved_by = {}
+    for _, tap_id in ipairs(taps_of[machine_id] or {}) do
+      local group = graph.nodes[tap_id].spec.group
+      if group then
+        for _, amount in pairs(tap_take[tap_id] or {}) do
+          moved_by[group] = (moved_by[group] or 0) + amount
+        end
+      end
+    end
+    for _, tap_id in ipairs(taps_of[machine_id] or {}) do
+      local spec = graph.nodes[tap_id].spec
+      if not spec.filter or filter_takes(spec.filter, item) then
+        local took = 0
+        for _, amount in pairs(tap_take[tap_id] or {}) do
+          took = took + amount
+        end
+        local saturated = (spec.group and (moved_by[spec.group] or 0) or took) >= (spec.rate or INF) * (1 - 1e-6)
+        -- (what could reach the lane after it, not what does: a belt that ends in a dead end carries only what is taken from it)
+        local left = ((last and last.pot or lanes)[spec.to] or {})[item] or 0
+        if not saturated and left > 1e-9 then
+          return false
+        end
+      end
+    end
+    return true
+  end
+  local function batch_after()
+    local hand = nil
+    for index = number, #sequence do
+      local machine_id = sequence[index]
+      if not final[machine_id] then
+        local m = graph.machines[machine_id]
+        local o = crafts[machine_id]
+        local ready = true
+        for _, before in ipairs(preds_of[machine_id] or {}) do
+          ready = ready and final[before] == true
+        end
+        local by_input, input_reason = input_limit(m, o, taken[machine_id] or {})
+        local by_room, room_reason = output_limit(m, o, placed[machine_id] or {})
+        if ready and by_room < o * (1 - 1e-9) then
+          -- (short of room: a turn of its own, as the sweep gives it)
+          if index == number then hand = index end
+          break
+        end
+        if by_input >= o * (1 - 1e-9) then
+          if ready then
+            local scarce = nil
+            if o < m.max * (1 - 1e-9) then
+              for item in pairs(m.inputs) do
+                if not scarce and used_up(machine_id, item) then
+                  scarce = item
+                end
+              end
+            end
+            if o >= m.max * (1 - 1e-9) or scarce then
+              final[machine_id] = true
+              why[machine_id] = scarce and ("input:" .. scarce) or input_reason
+            else
+              crafts[machine_id] = m.max
+              batch_tries[machine_id] = (batch_tries[machine_id] or 0) + 1
+            end
+          end
+        else
+          crafts[machine_id] = by_input
+          if ready then
+            batch_tries[machine_id] = (batch_tries[machine_id] or 0) + 1
+          end
+        end
+        if ready and not final[machine_id] and (batch_tries[machine_id] or 0) > BATCH_TRIES and index == number then
+          hand = index
+          break
+        end
+      end
+      if final[machine_id] and index == number then
+        number = number + 1
+      end
+    end
+    if hand then
+      number, turn_pending = hand, true
+    end
     phase = "machine"
   end
 
@@ -1782,6 +1882,7 @@ local function solve_one(graph, options, prepared)
         crafts[machine_id] = start[machine_id] or m.max
       end
       count = 0
+      final, batch_tries = {}, {}
       phase = "sweep"
     elseif phase == "sweep" then
       count = count + 1
@@ -1809,7 +1910,21 @@ local function solve_one(graph, options, prepared)
         moved, count = 0, math.max(count, 2)
         phase = "sweep_end"
       end
+    elseif phase == "machine" and one_sweep and count == 1 and not turn_pending and budget > 0 then
+      while number <= #sequence and final[sequence[number]] do
+        number = number + 1
+      end
+      if number > #sequence then
+        phase = "sweep_end"
+        return false
+      end
+      iterations = iterations + 1
+      budget = budget - 1
+      start_round(copy(crafts), nil, "batch_after")
+    elseif phase == "batch_after" then
+      batch_after()
     elseif phase == "machine" then
+      turn_pending = false
       -- (one sweep forward through the order, the next backward, so that what a machine downstream changes reaches the ones before it quickly)
       if number > #sequence or budget <= 0 then
         phase = "sweep_end"

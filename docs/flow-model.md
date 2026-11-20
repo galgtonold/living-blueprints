@@ -44,6 +44,11 @@ Shortcuts that give the same answer with less work (a row of machines on a belt,
 - A part with no loop and no splitter, where no machine is fed over a lane that ends in a dead end, depends only on the machines before it
   on its belts. Its machines are swept once, in that order. The sweep back and the second try from the all-at-once state are skipped,
   because each would find the same state. A machine short of room for what it makes still gets the sweep back.
+  That one sweep is done in batches: a round at what every machine is offered settles every machine whose machines before it are settled,
+  that gets what it is offered, and that could not get more. It runs at full speed, or none of an ingredient gets past its inserters
+  (in the potential pass, which a dead end does not cut short), or its inserters move all they can. The others are offered what they got,
+  or everything again when they got all they asked. The first machine not settled after three rounds gets a turn of its own. A stack of
+  furnaces is settled in a few rounds, however long it is.
 - The second try is also skipped where it would start from the state the first one settled in.
 - A round asked for with the same offers as the round just made (a machine offered everything, right after the one before it settled) is
   taken from that round.

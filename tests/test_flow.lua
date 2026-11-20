@@ -389,10 +389,40 @@ return function(check)
     near(r.machines.f8.crafts, 0.5, "the eighth gets what is left")
     near(r.machines.f9.crafts, 0, "the ninth nothing")
     for _, note in ipairs(r.notes) do assert(note.kind ~= "unsettled", "settles") end
-    -- (a turn of each furnace, a round or two each, and the rounds around them: not the sweeps back and the second try)
+    -- (a few rounds for the whole stack, not a turn of each furnace: the ones at full speed, the frontier and the starved ones are settled together)
     local nodes = 0
     for _ in pairs(g.nodes) do nodes = nodes + 1 end
-    assert(job:units() < nodes * n * 20, "one sweep's work: " .. job:units())
+    assert(job:units() < nodes * 60, "a few rounds' work: " .. job:units())
+  end)
+
+  check("a stack of furnaces whose inserters take ore and coal from the two lanes of one belt, short of ore: the same figures in a few rounds", function()
+    local n = 40
+    local g = flow.graph()
+    g:source("s1", { out = "L0", items = { ore = 4 } }):source("s2", { out = "R0", items = { coal = 3 } })
+    local cur = { L = "L0", R = "R0" }
+    for c = 1, n do
+      g:machine("f" .. c, { inputs = { ore = 1, coal = 0.1 }, outputs = { plate = 1 }, time = 3.2, speed = 2 })
+      for _, lane in ipairs({ "L", "R" }) do
+        local nxt = lane .. c
+        g:tap("t" .. lane .. c, { from = cur[lane], to = nxt, machine = "f" .. c, rate = 2.31, group = "i" .. c })
+        cur[lane] = nxt
+      end
+      g:source("o" .. c, { out = "O" .. c, items = {} }):drop("d" .. c, { from = "O" .. c, to = "OO" .. c, machine = "f" .. c, rate = 2.31 }):sink("k" .. c, { from = "OO" .. c })
+    end
+    g:sink("eL", { from = cur.L, drain = false }):sink("eR", { from = cur.R, drain = false })
+    local job = flow.job(g)
+    job:run(math.huge)
+    local r = job.result
+    local sum = 0
+    for c = 1, n do sum = sum + r.machines["f" .. c].crafts end
+    near(sum, 4, "the 4 ore a second are all smelted")
+    near(r.machines.f1.crafts, 0.625, "the first furnace runs at full speed")
+    near(r.machines.f7.crafts, 0.25, "the seventh gets what is left")
+    near(r.machines.f8.crafts, 0, "the eighth nothing")
+    for _, note in ipairs(r.notes) do assert(note.kind ~= "unsettled", "settles") end
+    local nodes = 0
+    for _ in pairs(g.nodes) do nodes = nodes + 1 end
+    assert(job:units() < nodes * 60, "a few rounds' work: " .. job:units())
   end)
 
   check("a row of inserter-limited assemblers on a dead-end belt: the first ones run at their inserter's rate, the one at the frontier gets the rest", function()
