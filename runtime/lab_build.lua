@@ -196,7 +196,8 @@ local function snap(position, prototype)
   return { x = one(position.x, width), y = one(position.y, height) }
 end
 
-local function direct_build(player, name, position, direction)
+-- (`quality`: its quality's name, or the prototype; none: normal)
+local function direct_build(player, name, position, direction, quality)
   local prototype = prototypes.entity[name]
   if not direct_part(prototype) then
     return
@@ -214,8 +215,11 @@ local function direct_build(player, name, position, direction)
     blocked = blocked or not shared.is_preview(found)
   end
   if not blocked then
+    if type(quality) == "table" or type(quality) == "userdata" then
+      quality = quality.name
+    end
     local made = player.surface.create_entity({ name = name, position = spot, direction = direction,
-      force = player.force, raise_built = false })
+      force = player.force, raise_built = false, quality = quality })
     shared.supply.register(made)
     return made
   end
@@ -331,9 +335,9 @@ function lab.pre_build(event, remember_only)
       if direct_part(prototype) and not remember_only then
         if later then
           local drills = storage.lb.paste.later.drills
-          drills[#drills + 1] = { name = entity.name, x = entity.position.x, y = entity.position.y, direction = entity.direction or 0 }
+          drills[#drills + 1] = { name = entity.name, x = entity.position.x, y = entity.position.y, direction = entity.direction or 0, quality = entity.quality }
         else
-          made[#made + 1] = direct_build(player, entity.name, position, ((entity.direction or 0) + (event.direction or 0)) % 16)
+          made[#made + 1] = direct_build(player, entity.name, position, ((entity.direction or 0) + (event.direction or 0)) % 16, entity.quality)
         end
       elseif later then
         local others_list = storage.lb.paste.later.others
@@ -342,14 +346,15 @@ function lab.pre_build(event, remember_only)
     end
   else
     -- An item in the hand, or one held as a ghost (the picker and the quick bar put items there as ghosts).
-    local item
+    local item, quality
     local stack = player.cursor_stack
     if stack and stack.valid_for_read then
-      item = stack.prototype
+      item, quality = stack.prototype, stack.quality
     else
       local ok, ghost = pcall(function() return player.cursor_ghost end)
       local named = ok and ghost and ghost.name
       item = type(named) == "string" and prototypes.item[named] or named
+      quality = ok and ghost and ghost.quality
     end
     local place = item and item.place_result
     if place then
@@ -358,7 +363,7 @@ function lab.pre_build(event, remember_only)
       local direction = event.direction or 0
       local ok, natively = pcall(player.can_build_from_cursor, { position = event.position, direction = direction })
       if not (ok and natively) then
-        made[#made + 1] = direct_build(player, place.name, event.position, direction)
+        made[#made + 1] = direct_build(player, place.name, event.position, direction, quality)
       end
     end
     -- Ground is laid wherever it is wanted: the game's own rules about what a tile may be laid over are skipped.
@@ -462,7 +467,7 @@ function lab.finish_paste(tick)
   end
   for _, drill in ipairs(later.drills) do
     local x, y = turned(drill.x, drill.y)
-    made[#made + 1] = direct_build(player, drill.name, { x = x + best.x, y = y + best.y }, (drill.direction + (later.direction or 0)) % 16)
+    made[#made + 1] = direct_build(player, drill.name, { x = x + best.x, y = y + best.y }, (drill.direction + (later.direction or 0)) % 16, drill.quality)
   end
   return made, later.player_index
 end

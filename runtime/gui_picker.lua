@@ -46,17 +46,31 @@ function gui.build_toolbar(player)
   frame.location = { x = math.max(0, (resolution.width - TOOLBAR_WIDTH * scale) / 2), y = 0 }
 end
 
--- Puts an item in the hand as a ghost: it is placed without having it, and the editing area builds it at once.
-local function ghost_in_hand(player, name)
+-- Puts an item in the hand as a ghost: it is placed without having it, and the editing area builds it at once. `quality`: its quality's name
+-- (none: normal).
+local function ghost_in_hand(player, name, quality)
   player.clear_cursor()
   local ok = pcall(function()
-    player.cursor_ghost = name
+    player.cursor_ghost = (quality and quality ~= "normal") and { name = name, quality = quality } or name
   end)
   if not ok and player.cursor_stack and not player.cursor_stack.valid_for_read then
     pcall(function()
-      player.cursor_stack.set_stack({ name = name, count = 1 })
+      player.cursor_stack.set_stack({ name = name, count = 1, quality = quality })
     end)
   end
+end
+
+-- The qualities the player's force has, worst first (the hidden "unknown" one left out).
+local function unlocked_qualities(force)
+  local list = {}
+  for name, prototype in pairs(prototypes.quality) do
+    local ok, open = pcall(function() return force.is_quality_unlocked(prototype) end)
+    if not prototype.hidden and name ~= "quality-unknown" and (not ok or open) then
+      list[#list + 1] = prototype
+    end
+  end
+  table.sort(list, function(a, b) return a.level < b.level end)
+  return list
 end
 
 -- The item picker (E in the editing area): the look and the order of the game's own chooser. Item group tabs on
@@ -137,10 +151,39 @@ local PICKER_BODY_WIDTH = 408 -- (ten slots of 40 and 4 around them: the width o
 local PICKER_TABS_EXTRA = 16 -- (what the pane around the flow adds)
 local SETUPS_GROUP = "lb-setups"
 
-local function picker_slot(parent, name)
-  -- The game's own tooltip for the item (its name, description and recipe), not a plain name.
-  parent.add({ type = "sprite-button", name = "lb-picker-item-" .. name, style = "slot_button", sprite = "item/" .. name,
-    tags = { item = name }, elem_tooltip = { type = "item", name = name } })
+local function picker_slot(parent, name, quality)
+  -- The game's own tooltip for the item (its name, description and recipe), not a plain name; the chosen quality's mark in the corner.
+  local button = parent.add({ type = "sprite-button", name = "lb-picker-item-" .. name, style = "slot_button", sprite = "item/" .. name,
+    tags = { item = name }, elem_tooltip = { type = "item-with-quality", name = name, quality = quality or "normal" } })
+  if quality and quality ~= "normal" then
+    pcall(function() button.quality = quality end)
+  end
+end
+
+-- The row of qualities under the slots, as the game's own chooser has it when a quality can be chosen: one button a quality the force has,
+-- the chosen one pressed. Not shown while there is only normal.
+local function fill_qualities(player, frame, state)
+  local row = find_named(frame, "lb-picker-qualities")[1]
+  if not row then
+    return
+  end
+  row.clear()
+  local list = unlocked_qualities(player.force)
+  row.visible = #list > 1
+  local chosen = state.quality or "normal"
+  local found = false
+  for _, prototype in ipairs(list) do
+    found = found or prototype.name == chosen
+  end
+  if not found then
+    chosen, state.quality = "normal", nil
+  end
+  local label = row.add({ type = "label", caption = { "lb.picker-quality" }, style = "semibold_label" })
+  label.style.right_margin = 8
+  for _, prototype in ipairs(list) do
+    row.add({ type = "sprite-button", name = "lb-picker-quality-" .. prototype.name, style = "slot_sized_button", sprite = "quality/" .. prototype.name,
+      tags = { quality = prototype.name }, toggled = prototype.name == chosen, tooltip = prototype.localised_name })
+  end
 end
 
 -- Fills the picker's body: the chosen group, or what matches the search in every group.
@@ -222,12 +265,13 @@ local function fill_picker(player, frame)
       for _, items in ipairs(matching_subgroups(group, needle)) do
         local table_element = content.add({ type = "table", column_count = PICKER_COLUMNS, style = "filter_slot_table" })
         for _, name in ipairs(items) do
-          picker_slot(table_element, name)
+          picker_slot(table_element, name, state.quality)
         end
         rows = rows + math.ceil(#items / PICKER_COLUMNS)
       end
     end
   end
+  fill_qualities(player, frame, state)
   -- The scroll bar takes room only when the rows do not fit: ten slots wide, no gap.
   -- What the window shows now: with no search and the first group it is as a fresh window shows it.
   state.pristine = (state.text or "") == "" and state.group == nil
@@ -265,6 +309,8 @@ function gui.open_picker(player)
     end
     if not state.pristine or state.parts ~= parts then
       fill_picker(player, frame)
+    else
+      fill_qualities(player, frame, state)
     end
     frame.visible = true
     frame.force_auto_center()
@@ -288,6 +334,9 @@ function gui.open_picker(player)
   scroll.style.minimal_height = rows * 40
   scroll.style.maximal_height = rows * 40
   scroll.vertical_scroll_policy = "auto"
+  local qualities = inner.add({ type = "flow", name = "lb-picker-qualities", direction = "horizontal" })
+  qualities.style.vertical_align = "center"
+  qualities.style.padding = { 4, 8 }
   storage.lb.picker = storage.lb.picker or {}
   storage.lb.picker[player.index] = storage.lb.picker[player.index] or {}
   storage.lb.picker[player.index].text = ""
@@ -302,6 +351,21 @@ function gui.picker_changed(player, element)
     storage.lb.picker[player.index].text = element.text
     fill_picker(player, frame)
   end
+end
+
+-- A quality chosen under the slots: what is picked from now on comes in that quality.
+function gui.picker_quality(player, quality)
+  local frame = player.gui.screen[PICKER]
+  if frame and quality then
+    storage.lb.picker[player.index].quality = quality ~= "normal" and quality or nil
+    fill_picker(player, frame)
+  end
+end
+
+-- The quality chosen in the picker (nil: normal).
+function gui.picker_quality_of(player)
+  local state = storage.lb.picker and storage.lb.picker[player.index]
+  return state and state.quality
 end
 
 function gui.picker_group(player, group)

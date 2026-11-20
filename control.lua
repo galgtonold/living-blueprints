@@ -570,7 +570,7 @@ script.on_event(defines.events.on_gui_switch_state_changed, function(event)
   end
   if not infinity.changed(player, event.element) and event.element.name:sub(1, 9) == "lb-merge-" then
     gui.click(player, event.element)
-  elseif event.element.name == "lb-supply-both" then
+  elseif event.element.name == "lb-supply-both" or event.element.name == "lb-belt-end-view" then
     gui.object_changed(player, event.element)
   end
 end)

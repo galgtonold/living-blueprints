@@ -113,6 +113,12 @@ def main() -> int:
         t.check("the picker is built once and shown fresh when it opens again",
                 reused.get("same") and reused.get("hidden") and reused.get("visible") and reused.get("first") and reused.get("text") == "", reused)
         t.check("a hidden picker is no dialog in the way of the map's buttons", reused.get("in_the_way") is False, reused)
+        # (the quality row, as the game's chooser has it once a better quality is researched)
+        game.run("game.forces.player.unlock_quality('uncommon') rcon.print('ok')")
+        picked = game.call("picker_quality_pick", "assembling-machine-2", "uncommon")
+        t.check("the picker offers the qualities the force has", picked.get("row_visible") and "uncommon" in picked.get("offered", []), picked)
+        t.check("a quality chosen in the picker is pressed and the building comes into the hand in it",
+                picked.get("pressed") == "uncommon" and picked.get("hand") == "assembling-machine-2" and picked.get("hand_quality") == "uncommon", picked)
 
         # ---- a design made from the selected parts
         before = game.call("links", parent)["links"]

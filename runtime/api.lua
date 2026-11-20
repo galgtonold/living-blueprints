@@ -1934,6 +1934,44 @@ function api.picker_reuse()
   return result
 end
 
+-- The picker's quality row used as a player would: the quality's button, then an item's slot. Says which qualities the row offers, which is
+-- pressed, and what is in the hand afterwards.
+function api.picker_quality_pick(item, quality)
+  local player = game.players[1]
+  gui.open_picker(player)
+  local frame = player.gui.screen["lb-picker"]
+  local row = find_named(frame, "lb-picker-qualities")[1]
+  local offered = {}
+  for _, child in ipairs(row.children) do
+    if child.tags and child.tags.quality then
+      offered[#offered + 1] = child.tags.quality
+    end
+  end
+  local button = find_named(frame, "lb-picker-quality-" .. quality)[1]
+  if button then
+    gui.click(player, button)
+  end
+  local pressed
+  for _, child in ipairs(find_named(frame, "lb-picker-qualities")[1].children) do
+    if child.type == "sprite-button" and child.toggled then
+      pressed = child.tags.quality
+    end
+  end
+  gui.picker_changed(player, { text = item })
+  local slot = find_named(frame, "lb-picker-item-" .. item)[1]
+  if slot then
+    gui.click(player, slot)
+  end
+  local ghost = player.cursor_ghost
+  local result = json({ offered = offered, row_visible = row.visible, pressed = pressed or false,
+    hand = ghost and (type(ghost.name) == "string" and ghost.name or ghost.name.name) or false,
+    hand_quality = ghost and ghost.quality and ghost.quality.name or false })
+  -- (back to normal, for the rest of the tests)
+  storage.lb.picker[player.index].quality = nil
+  player.clear_cursor()
+  return result
+end
+
 -- The totals of the production tab, as numbers per second.
 function api.production()
   local totals = production.totals()

@@ -1553,11 +1553,15 @@ for _, prefix in ipairs({ "lb-prod-item-", "lb-prod-itemname-" }) do
 end
 
 PREFIX_HANDLERS[#PREFIX_HANDLERS + 1] = { "lb-picker-item-", function(player, element, tags, name)
-    ghost_in_hand(player, tags.item)
+    ghost_in_hand(player, tags.item, gui.picker_quality_of(player))
     gui.close_picker(player)
     if lab.open_for(player) and player.gui.screen[BANNER] then
       player.opened = player.gui.screen[BANNER]
     end
+end }
+
+PREFIX_HANDLERS[#PREFIX_HANDLERS + 1] = { "lb-picker-quality-", function(player, element, tags, name)
+    gui.picker_quality(player, tags.quality)
 end }
 
 PREFIX_HANDLERS[#PREFIX_HANDLERS + 1] = { "lb-picker-group-", function(player, element, tags, name)

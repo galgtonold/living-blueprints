@@ -16,15 +16,45 @@ function format.rate(amount)
 end
 
 -- A rate kept in the figures: hundredths above one tenth, and below that three significant digits, so that what a few quality modules make of a
--- legendary item (a ten-thousandth of a second) is not rounded away. Nil below a hundred-thousandth (nothing).
+-- legendary item (a ten-thousandth of a second, and far less of an item that scrap gives one time in a hundred) is not rounded away. Nil below
+-- a hundred-millionth (nothing: what is left of the solver's sums).
 function format.kept(rate)
-  if rate ~= rate or rate < 1e-5 then
+  if rate ~= rate or rate < 1e-8 then
     return nil
   elseif rate >= 0.1 then
     return math.floor(rate * 100 + 0.5) / 100
   end
   local scale = 10 ^ (2 - math.floor(math.log(rate, 10)))
   return math.floor(rate * scale + 0.5) / scale
+end
+
+-- An amount a second as it reads best at a glance, two significant digits: "2.5/s" from one a second, "6.0/min" from one a minute, and below that
+-- how long one takes, "every 11 h" (what quality modules make of a legendary item is a ten-thousandth of a second: 0.00010/s is hard to read).
+-- A string, or a localised string for "every".
+local function two(value)
+  if value >= 10 then
+    return string.format("%d", math.floor(value + 0.5))
+  end
+  return string.format("%.1f", value)
+end
+function format.readable(rate)
+  if rate ~= rate or rate <= 0 then
+    return "0"
+  elseif rate >= 1 then
+    return format.rate(rate) .. "/s"
+  elseif rate >= 1 / 60 then
+    return two(rate * 60) .. "/min"
+  end
+  local seconds = 1 / rate
+  local span
+  if seconds < 3600 then
+    span = two(seconds / 60) .. " min"
+  elseif seconds < 86400 * 2 then
+    span = two(seconds / 3600) .. " h"
+  else
+    span = two(seconds / 86400) .. " d"
+  end
+  return { "lb.every", span }
 end
 
 return format

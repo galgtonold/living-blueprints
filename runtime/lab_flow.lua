@@ -396,7 +396,7 @@ local function flow_summary(surface, area, result, power, origin)
   local drains = {}
   local takes, makes = {}, {}
   local function add(into, kind, name, rate)
-    if rate and rate > 1e-5 then
+    if rate and rate > 1e-8 then
       local key = kind .. ":" .. name
       into[key] = into[key] or { type = kind, name = name, rate = 0 }
       into[key].rate = into[key].rate + rate
@@ -437,7 +437,7 @@ local function flow_summary(surface, area, result, power, origin)
       for name, rate in pairs(lane_result and lane_result.flow or {}) do
         local kind = prototypes.fluid[name] and "fluid" or "item"
         add(#(settings[side] or {}) > 0 and takes or makes, kind, name, rate)
-        if #(settings[side] or {}) == 0 and rate > 1e-5 then
+        if #(settings[side] or {}) == 0 and rate > 1e-8 then
           drained[name] = drained[name] or { type = kind, name = name, rate = 0 }
           drained[name].rate = drained[name].rate + rate
           by_lane[side][#by_lane[side] + 1] = { type = kind, name = name, rate = rate }
