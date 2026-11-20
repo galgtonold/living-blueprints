@@ -646,12 +646,19 @@ local function placements_tab(content, player)
     local top_row = card.add({ type = "flow", direction = "horizontal" })
     top_row.style.vertical_align = "center"
     top_row.style.horizontal_spacing = 8
+    -- (in columns: the state first, where it is in the same place on every row, then the design; where it is stands right, before the actions)
+    local state = top_row.add({ type = "flow", direction = "horizontal" })
+    state.style.width = 36
+    state.style.vertical_align = "center"
+    state.style.horizontal_spacing = 2
+    placement_state(state, instance)
     shared.add_design_icon(top_row, definition, 32)
     top_row.add({ type = "label", caption = short(definition and definition.name or "?"), style = "bold_label",
       tooltip = definition and definition.name })
-    muted(top_row.add({ type = "label", caption = { "lb.at-short", instance.anchor.x, instance.anchor.y } }))
-    placement_state(top_row, instance)
     shared.filler(top_row)
+    local at = muted(top_row.add({ type = "label", caption = { "lb.at-short", instance.anchor.x, instance.anchor.y } }))
+    at.style.width = 110
+    at.style.horizontal_align = "right"
     placement_actions(top_row, instance)
     placement_body(card, instance)
   end

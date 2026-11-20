@@ -16,6 +16,7 @@ local params = require("core.params")
 local blueprint_book = require("runtime.blueprint_book")
 local sharing = require("runtime.sharing")
 local world = require("runtime.world")
+local folders = require("runtime.folders")
 
 local library = {}
 
@@ -253,6 +254,18 @@ local function refresh_mirror(definition_id, editing, overrides)
     stack.set_stack({ name = "blueprint", count = 1 })
   end
   stack.clear_blueprint()
+  -- (what the design makes, for the name and icons of a design that has none of its own: only for the mirror players get)
+  local outputs = nil
+  if holder == mirrors() and library.outputs_hook and (library.default_name(stored) or #(stored.icons or {}) == 0) then
+    local ok, list = pcall(library.outputs_hook, definition_id, overrides == nil and not editing and elements or nil)
+    outputs = ok and list or nil
+  end
+  if outputs and library.default_name(stored) then
+    local name = library.name_from(outputs, definition_id)
+    if name and name ~= stored.name then
+      stored.name, stored.auto_name = name, true
+    end
+  end
   stack.label = stored.name
 
   local ids = {}
@@ -340,9 +353,19 @@ local function refresh_mirror(definition_id, editing, overrides)
     -- are kept apart from the design's own (which stay none), so they follow the design as it changes.
     if #icons == 0 and holder == mirrors() then
       local auto = {}
-      for _, icon in ipairs(stack.default_icons or {}) do
-        icons[#icons + 1] = icon
-        auto[#auto + 1] = { type = icon.signal.type or "item", name = icon.signal.name }
+      -- (what it makes, the most first: what a design is for, where the buildings it is made of are much the same in every design; the game's own
+      -- choice, its most common parts, for a design that makes nothing)
+      for _, output in ipairs(outputs or {}) do
+        if #auto < 2 and (output.type == "fluid" and prototypes.fluid[output.name] or prototypes.item[output.name]) then
+          auto[#auto + 1] = { type = output.type, name = output.name }
+          icons[#icons + 1] = { index = #icons + 1, signal = { type = output.type, name = output.name } }
+        end
+      end
+      if #auto == 0 then
+        for _, icon in ipairs(stack.default_icons or {}) do
+          icons[#icons + 1] = icon
+          auto[#auto + 1] = { type = icon.signal.type or "item", name = icon.signal.name }
+        end
       end
       storage.lb.auto_icons = storage.lb.auto_icons or {}
       storage.lb.auto_icons[definition_id] = #auto > 0 and auto or nil
@@ -802,6 +825,112 @@ function library.take_native_settings(player)
   return true
 end
 
+-- Whether a design has the name it was given without one being asked for ("Design 3", "Blueprint", "Imported design 2"), or one made from
+-- what it makes: such a name follows what the design makes. A name a player gave it is kept.
+local DEFAULT_NAMES = { "^Design %d+$", "^Blueprint$", "^Blueprint %d+$", "^Imported design$", "^Imported design %d+$" }
+function library.default_name(definition)
+  if definition.auto_name then
+    return true
+  end
+  for _, pattern in ipairs(DEFAULT_NAMES) do
+    if (definition.name or ""):match(pattern) then
+      return true
+    end
+  end
+  return false
+end
+
+-- The words for an item or fluid: as the game says them in the language of the first player who saw them (see library.translated), else made
+-- from its internal name ("steel-plate" -> "Steel plate").
+local function words_for(output)
+  local known = storage.lb.translations and storage.lb.translations[output.type .. "/" .. output.name]
+  if known then
+    return known
+  end
+  local text = output.name:gsub("[-_]", " ")
+  return text:sub(1, 1):upper() .. text:sub(2)
+end
+
+-- Asks the players' game for the words of the items a design makes (the answer comes as on_string_translated).
+local function ask_words(outputs)
+  local player = game and game.connected_players[1]
+  if not player then
+    return
+  end
+  storage.lb.translations = storage.lb.translations or {}
+  storage.lb.translating = storage.lb.translating or {}
+  for _, output in ipairs(outputs) do
+    local key = output.type .. "/" .. output.name
+    local prototype = output.type == "fluid" and prototypes.fluid[output.name] or prototypes.item[output.name]
+    if prototype and not storage.lb.translations[key] then
+      local id = player.request_translation(prototype.localised_name)
+      if id then
+        storage.lb.translating[id] = key
+      end
+    end
+  end
+end
+
+-- An answer to ask_words: the words are kept, and the designs named after that item take them. Whether anything was renamed.
+function library.translated(event)
+  local key = storage.lb.translating and storage.lb.translating[event.id]
+  if not key then
+    return false
+  end
+  storage.lb.translating[event.id] = nil
+  if not event.translated or (event.result or "") == "" then
+    return false
+  end
+  storage.lb.translations[key] = event.result
+  local renamed = false
+  for definition_id, stored in pairs(definitions()) do
+    if stored.auto_name and library.outputs_hook then
+      local ok, outputs = pcall(library.outputs_hook, definition_id)
+      local name = ok and library.name_from(outputs, definition_id)
+      if name and name ~= stored.name then
+        stored.name = name
+        local stack = library.stack(definition_id)
+        if stack and stack.valid_for_read then
+          stack.label = name
+        end
+        renamed = true
+      end
+    end
+  end
+  if renamed then
+    storage.lb.library_epoch = (storage.lb.library_epoch or 0) + 1
+    storage.lb.blueprints_dirty = true
+  end
+  return renamed
+end
+
+-- A name from what a design makes: the most it makes, and the second when it makes two ("Steel plate", "Iron gear wheel and pipe", "Electronic
+-- circuit and 3 more"), not taken by another design (a number after it when it is). Nil for a design that makes nothing.
+function library.name_from(outputs, definition_id)
+  if not outputs or #outputs == 0 then
+    return nil
+  end
+  ask_words(outputs)
+  local base = words_for(outputs[1])
+  if #outputs == 2 then
+    base = base .. " and " .. words_for(outputs[2]):lower()
+  elseif #outputs > 2 then
+    base = base .. " and " .. (#outputs - 1) .. " more"
+  end
+  local taken = {}
+  for id, definition in pairs(definitions()) do
+    if id ~= definition_id then
+      taken[definition.name] = true
+    end
+  end
+  local name, number = base, 1
+  while taken[name] do
+    number = number + 1
+    name = base .. " " .. number
+  end
+  return name
+end
+
 -- The icons a design is shown with: the ones chosen for it, else the ones the game would give its blueprint (see refresh_mirror).
 function library.icons_of(definition_id, definition)
   definition = definition or definitions()[definition_id]
@@ -811,24 +940,26 @@ function library.icons_of(definition_id, definition)
   return storage.lb.auto_icons and storage.lb.auto_icons[definition_id] or {}
 end
 
--- Gives the blueprints of designs with no icons chosen the game's icons for them (for designs saved before that was done; see refresh_mirror).
+-- Names and icons from what each design makes, for designs that have none of their own (for designs saved before that was done; see
+-- refresh_mirror). On a mod update.
 function library.fill_auto_icons()
-  storage.lb.auto_icons = storage.lb.auto_icons or {}
-  for definition_id, stored in pairs(definitions()) do
-    local stack = library.stack(definition_id)
-    if #(stored.icons or {}) == 0 and stack and stack.valid_for_read and stack.is_blueprint_setup() then
-      pcall(function()
-        local icons, auto = {}, {}
-        for _, icon in ipairs(stack.default_icons or {}) do
-          icons[#icons + 1] = icon
-          auto[#auto + 1] = { type = icon.signal.type or "item", name = icon.signal.name }
-        end
-        stack.preview_icons = icons
-        storage.lb.auto_icons[definition_id] = #auto > 0 and auto or nil
-      end)
-    end
+    for definition_id in pairs(definitions()) do
+    pcall(refresh_mirror, definition_id)
   end
   storage.lb.blueprints_dirty = true
+end
+
+-- The name and icons of a design made again from what it makes (after the editor's figures of it were kept: see lab_commit).
+function library.refresh_auto(definition_id)
+  local stored = definitions()[definition_id]
+  if stored and (library.default_name(stored) or #(stored.icons or {}) == 0) then
+    local before = stored.name
+    pcall(refresh_mirror, definition_id)
+    if stored.name ~= before then
+      storage.lb.library_epoch = (storage.lb.library_epoch or 0) + 1
+    end
+    storage.lb.blueprints_dirty = true
+  end
 end
 
 -- A fresh internal id. Players see names, never ids.
@@ -844,6 +975,7 @@ function library.rename(definition_id, name)
     return false
   end
   definition.name = name
+  definition.auto_name = nil
   library.write(definition)
   return true
 end
@@ -854,8 +986,12 @@ function library.set_meta(definition_id, meta)
   if not definition then
     return false
   end
-  if meta.name ~= nil and meta.name ~= "" then
-    definition.name = meta.name
+  if meta.name ~= nil and meta.name ~= "" and meta.name ~= definition.name then
+    -- (a name given by a player is kept from then on; a default one does not replace the name made from what the design makes)
+    if not (definition.auto_name and library.default_name({ name = meta.name })) then
+      definition.name = meta.name
+      definition.auto_name = library.default_name({ name = meta.name }) or nil
+    end
   end
   if meta.description ~= nil then
     definition.description = meta.description
@@ -865,7 +1001,8 @@ function library.set_meta(definition_id, meta)
   end
   -- Group "" and snap false clear the setting; nil leaves it as it is.
   if meta.group ~= nil then
-    definition.group = meta.group ~= "" and meta.group or nil
+    -- (a part of another design put at the top on purpose stays there, not in the folder of parts: see folders.of)
+    definition.group = meta.group ~= "" and meta.group or (folders.is_part(definition_id) and "/" or nil)
   end
   if meta.snap ~= nil then
     definition.snap = meta.snap or nil

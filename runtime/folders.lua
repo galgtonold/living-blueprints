@@ -22,8 +22,55 @@ function folders.clean(path)
   return folders.join(folders.split(path))
 end
 
--- The folder of a design, written the one way.
+-- The designs that are parts of others, and the folder each is shown in when it has none of its own: "Parts" in the folder of the design it is
+-- in (the first, by name), so that the parts of a design do not crowd the top of the list. Worked out again when the library changes (kept outside
+-- the save: the same for every player).
+local PARTS = "Parts"
+local parts_seen = { epoch = nil, folder = {} }
+local function part_folders()
+  local epoch = storage.lb and storage.lb.library_epoch or 0
+  if parts_seen.epoch ~= epoch then
+    local folder = {}
+    local stored = storage.lb and storage.lb.definitions or {}
+    local ids = {}
+    for id in pairs(stored) do
+      ids[#ids + 1] = id
+    end
+    table.sort(ids, function(a, b)
+      local na, nb = stored[a].name or a, stored[b].name or b
+      if na ~= nb then
+        return na < nb
+      end
+      return a < b
+    end)
+    for _, id in ipairs(ids) do
+      for _, link in pairs(stored[id].children or {}) do
+        local child = link.definition
+        if child and child ~= id and stored[child] and not folder[child] then
+          local above = folders.clean(stored[id].group)
+          folder[child] = above == "" and PARTS or (above .. "/" .. PARTS)
+        end
+      end
+    end
+    parts_seen = { epoch = epoch, folder = folder }
+  end
+  return parts_seen.folder
+end
+
+-- Whether a design is a part of another one.
+function folders.is_part(definition_id)
+  return part_folders()[definition_id] ~= nil
+end
+
+-- The folder of a design, written the one way. (A part of another design with no folder of its own is shown in a folder of parts; one moved to
+-- the top on purpose has "/" for its folder.)
 function folders.of(definition)
+  if definition and definition.group == nil and definition.id then
+    local parts = part_folders()[definition.id]
+    if parts then
+      return parts
+    end
+  end
   return folders.clean(definition and definition.group)
 end
 

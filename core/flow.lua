@@ -876,7 +876,10 @@ local function accepts(graph, order, crafts, feedback, before, ent)
       local first, second = limits_of(spec.to[1]), limits_of(spec.to[2])
       local into = limits_of(spec.from)
       for item in pairs(reach[spec.from] or none) do
-        if spec.filter and filter_takes(spec.filter, item) then
+        if spec.filter and filter_takes(spec.filter, item) and spec.filter.overflow then
+          -- (an inserter between belts: what it does not pick up goes on along the belt)
+          into[item] = unlimited(first, item) + unlimited(second, item)
+        elseif spec.filter and filter_takes(spec.filter, item) then
           into[item] = unlimited(spec.filter.side == 1 and first or second, item)
         elseif spec.filter then
           into[item] = unlimited(spec.filter.side == 1 and second or first, item)
@@ -1172,6 +1175,10 @@ local function forward(graph, order, crafts, accept, potential, feedback, before
         end
         local side, other = spec.filter.side, 3 - spec.filter.side
         outs[side] = scaled(matching, fraction_through(matching, limits_of(spec.to[side]), capacity_of(spec.to[side])))
+        if spec.filter.overflow then
+          -- (an inserter between belts takes what it can of what its filter lets through; the rest goes on along the belt)
+          others = plus(others, minus(matching, outs[side]))
+        end
         outs[other] = scaled(others, fraction_through(others, limits_of(spec.to[other]), capacity_of(spec.to[other])))
       else
         local s1, s2 = split_fractions(arriving, { limits_of(spec.to[1]), limits_of(spec.to[2]) },

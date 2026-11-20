@@ -17,9 +17,8 @@ FIXTURES = Path(__file__).with_name("fixtures")
 
 
 def load(game, name):
-    game.call("import_text", (FIXTURES / name).read_text().strip())
-    designs = game.call("designs_overview")
-    design = designs[-1]["id"]
+    # (the design the import made, by its id: the list is in the order of the names, which a design without one takes from what it makes)
+    design = game.call("import_text", (FIXTURES / name).read_text().strip())["ids"][-1]
     game.call("lab_open_player", design)
     # (the first figures of the design as it opened, then wired up and its figures again: in ticks, not in fixed seconds, which took 15 a design)
     t.wait_until(lambda: bl.figured(game), 30)
@@ -110,8 +109,7 @@ def main() -> int:
                 last and places and all(abs(p["y"] - m["y"]) >= 1.5 and abs(p["x"] - m["x"]) < 1.5 for m, ps in zip(last, places) for p in ps),
                 (last, places))
         # Wiring up from the top bar is in the game's undo queue: what it added goes again.
-        game.call("import_text", (FIXTURES / "circuit_belt_loop.txt").read_text().strip())
-        design = game.call("designs_overview")[-1]["id"]
+        design = game.call("import_text", (FIXTURES / "circuit_belt_loop.txt").read_text().strip())["ids"][-1]
         game.call("lab_open_player", design)
         t.wait_until(lambda: bl.figured(game), 30)
 
@@ -132,8 +130,7 @@ def main() -> int:
         game.call("gui_click", "lb-do-discard")
 
         # ---- a robot frame row copied from the editing area: its supplies and infinity pipes come in set as they were
-        game.call("import_text", (FIXTURES / "robot_frames.txt").read_text().strip())
-        design = game.call("designs_overview")[-1]["id"]
+        design = game.call("import_text", (FIXTURES / "robot_frames.txt").read_text().strip())["ids"][-1]
         game.call("lab_open_player", design)
         game.wait_ticks(120)
 
@@ -197,8 +194,7 @@ def main() -> int:
 
         # ---- an acid plant piped to a battery plant, its water pipe ending under a belt: water is brought at a free side of that pipe, and no acid
         # (the acid plant makes it)
-        game.call("import_text", (FIXTURES / "acid_battery.txt").read_text().strip())
-        design = game.call("designs_overview")[-1]["id"]
+        design = game.call("import_text", (FIXTURES / "acid_battery.txt").read_text().strip())["ids"][-1]
         game.call("lab_open_player", design)
         game.wait_ticks(120)
         wired = game.call("wire_run")

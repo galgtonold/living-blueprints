@@ -25,27 +25,56 @@ local function number(rate)
   return (text:gsub("%.0$", ""))
 end
 
--- "[item=iron-plate] 2.5/s  [item=copper-plate] 3/s", the most plentiful item first, all lanes together.
-local function line_of(left, right)
+-- Both lanes of a belt end added up: item key -> rate.
+local function lanes_sum(left, right)
   local sum = {}
   for _, lane in ipairs({ left, right }) do
     for item, rate in pairs(lane) do
       sum[item] = (sum[item] or 0) + rate
     end
   end
+  return sum
+end
+
+-- How many items a line names before the rest is only counted: more did not fit on a belt's end and could not be read.
+local LINE_ITEMS = 3
+
+-- "[item=iron-plate] 2.5/s  [item=copper-plate] 3/s", the most plentiful item first, all lanes together. The qualities of an item are added up,
+-- with a mark that there are several (each is in the window of the supply or drain at that end, see gui.open_object_window), and past three items
+-- the rest is "+ 4 more".
+local function line_of(left, right)
+  local sum = lanes_sum(left, right)
+  local by_name, qualities = {}, {}
+  for key, rate in pairs(sum) do
+    local name, quality = item_key.split(key)
+    local base = item_key.of(name, nil)
+    by_name[base] = (by_name[base] or 0) + rate
+    qualities[base] = qualities[base] or {}
+    qualities[base][quality or "normal"] = true
+  end
   local names = {}
-  for item in pairs(sum) do
+  for item in pairs(by_name) do
     names[#names + 1] = item
   end
   table.sort(names, function(a, b)
-    if sum[a] ~= sum[b] then
-      return sum[a] > sum[b]
+    if by_name[a] ~= by_name[b] then
+      return by_name[a] > by_name[b]
     end
     return a < b
   end)
   local parts = {}
-  for _, item in ipairs(names) do
-    parts[#parts + 1] = item_key.icon(item) .. " " .. number(sum[item]) .. "/s"
+  for index, item in ipairs(names) do
+    if index > LINE_ITEMS then
+      parts[#parts + 1] = "+ " .. (#names - LINE_ITEMS) .. " more"
+      break
+    end
+    local count = 0
+    for _ in pairs(qualities[item]) do
+      count = count + 1
+    end
+    local only = count == 1 and next(qualities[item]) or nil
+    local icon = item_key.icon(item_key.of(item, only ~= "normal" and only or nil))
+    parts[#parts + 1] = icon .. " " .. number(by_name[item]) .. "/s" .. (count > 1 and (" (" .. count .. " qualities)") or "")
   end
   return table.concat(parts, "  ")
 end
@@ -476,6 +505,19 @@ local function flow_summary(surface, area, result, power, origin)
     research = storage.lb.research_epoch or 0 }
 end
 
+-- What arrives at the end of a belt at `position` (a supply or drain there), as the last figures had it: { flow, up_to } (item key -> rate), or nil.
+function lab.flow_end_at(player, position)
+  local open = open_of(player)
+  local best, distance = nil, 1.7
+  for _, entry in ipairs(open and open.flow_ends or {}) do
+    local d = math.max(math.abs(entry.x - position.x), math.abs(entry.y - position.y))
+    if d < distance then
+      best, distance = entry, d
+    end
+  end
+  return best
+end
+
 -- (also for the figures of a placement's own values, worked out out of sight: see variants.lua)
 lab.flow_summary = flow_summary
 
@@ -483,6 +525,7 @@ lab.flow_summary = flow_summary
 local function show(player, open, surface, result, provisional)
   -- (kept for the tests, which read the figures instead of the drawn text)
   open.flow_report = { fluid_ends = result.fluid_ends or {}, machines = result.machines or {} }
+  open.flow_ends = {}
   root_cause.resolve(result.machines)
   local labels = {}
   for _, tip in ipairs(result.ends) do
@@ -493,6 +536,10 @@ local function show(player, open, surface, result, provisional)
       if result.approximate and arriving ~= "" then
         arriving = "~ " .. arriving
       end
+      -- (every item and quality that arrives, for the window of the supply or drain at the end: see gui.open_object_window)
+      open.flow_ends = open.flow_ends or {}
+      open.flow_ends[#open.flow_ends + 1] = { x = tip.x, y = tip.y, flow = lanes_sum(tile.left.flow, tile.right.flow),
+        up_to = lanes_sum(tile.left.up_to, tile.right.up_to) }
       if arriving ~= "" or up_to ~= "" or not tip.drain then
         local forward = ({ [0] = { 0, -1 }, [4] = { 1, 0 }, [8] = { 0, 1 }, [12] = { -1, 0 } })[tip.direction % 16] or { 0, 0 }
         labels[#labels + 1] = { x = tip.x + forward[1] * 1.6, y = tip.y + forward[2] * 1.6, arriving = arriving, up_to = up_to, drain = tip.drain }

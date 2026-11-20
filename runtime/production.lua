@@ -488,4 +488,38 @@ function production.rows(totals)
   return rows
 end
 
+-- What a design makes, the most first: { { type, name, rate }, ... }, from the figures the editor worked out when it was last saved, else from its
+-- machines at full speed (`elements`, the design's parts when given). What it makes and uses up itself is netted out. Names a design without a
+-- name of its own and gives it its icons (see library.auto_meta).
+function production.outputs_of(definition_id, elements)
+  local summaries = storage.lb.summaries
+  local produced
+  if summaries and summaries[definition_id] then
+    produced = flows_of_summary(summaries[definition_id])
+  end
+  -- (figures that name nothing it makes, as for a design whose outputs had no drain when it was saved: its machines at full speed)
+  if not (produced and next(produced)) then
+    if not elements then
+      local ok, expanded = pcall(expand.local_elements, library.peek_all(), definition_id)
+      elements = ok and expanded or {}
+    end
+    produced = flows_of_figures(rates.of_elements(elements, game.forces.player))
+  end
+  local list = {}
+  for key, rate in pairs(produced) do
+    local kind, name = key:match("^([^/]+)/(.+)$")
+    if kind and rate > 1e-9 and (kind == "item" or kind == "fluid") then
+      list[#list + 1] = { type = kind, name = name, rate = rate }
+    end
+  end
+  table.sort(list, function(a, b)
+    if math.abs(a.rate - b.rate) > 1e-9 then
+      return a.rate > b.rate
+    end
+    return a.name < b.name
+  end)
+  return list
+end
+library.outputs_hook = production.outputs_of
+
 return production

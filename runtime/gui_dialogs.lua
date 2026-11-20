@@ -72,6 +72,46 @@ function gui.build_exchange(player, single_id, pending)
     { name = "lb-import-apply", caption = { "lb.import" } })
 end
 
+-- The blueprint string of everything in the editing area, the test parts with it, to copy (the game's own export is reached from the inventory,
+-- which the editing area does not open: E is its item picker there).
+local AREA_EXPORT = "lb-area-export"
+function gui.open_area_export(player)
+  destroy(player, AREA_EXPORT)
+  local surface, area = lab.editing_area(player)
+  if not surface then
+    return
+  end
+  local inventory = game.create_inventory(1)
+  local text = ""
+  pcall(function()
+    local stack = inventory[1]
+    stack.set_stack({ name = "blueprint", count = 1 })
+    stack.create_blueprint({ surface = surface, force = player.force, area = area, include_trains = true, include_station_names = true,
+      always_include_tiles = false })
+    local definition_id = lab.open_for(player)
+    local definition = definition_id and library.peek(definition_id)
+    if stack.is_blueprint_setup() then
+      stack.label = definition and definition.name or ""
+      text = stack.export_stack()
+    end
+  end)
+  inventory.destroy()
+  local frame = player.gui.screen.add({ type = "frame", name = AREA_EXPORT, direction = "vertical" })
+  frame.auto_center = true
+  title_bar(frame, { "lb.area-export-title" })
+  open_window(player, frame)
+  local inner = dialog_content(frame)
+  local note = inner.add({ type = "label", caption = text ~= "" and { "lb.area-export-tip" } or { "lb.area-export-empty" } })
+  note.style.single_line = false
+  note.style.maximal_width = 500
+  local out = inner.add({ type = "text-box", name = "lb-area-export-text", text = text, word_wrap = true })
+  out.read_only = true
+  out.style.width = 500
+  out.style.height = 120
+  out.select_all()
+  out.focus()
+end
+
 local REPEAT = "lb-repeat"
 local TREE = "lb-tree-window"
 

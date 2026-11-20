@@ -338,6 +338,9 @@ local function on_clear_items(player, element, tags, name)
   say(player, "msg-cleared-items", lab.clear_items(player))
 end
 HANDLERS["lb-clear-items"] = on_clear_items
+HANDLERS["lb-area-export"] = function(player)
+  gui.open_area_export(player)
+end
 
 local function on_exchange(player, element, tags, name)
   gui.build_exchange(player, nil)

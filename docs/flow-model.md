@@ -137,7 +137,10 @@ quality in its icon): a machine's recipe quality is the quality of its ingredien
 ones by its quality chance (the game's `effects.quality`; one tier better at the chance, each tier after that a tenth as often: measured in 2.1,
 four quality modules 3 gave 89% normal, 9.75% uncommon, 0.9% rare, 0.1% epic gears, the same for a recycler), never past the best quality the
 force has. A furnace smelts at the quality of what it is given. Filters of inserters and splitters compare quality as the filter says (=, >, <,
->=, <=, !=; none: every quality). A product's average amount counts 2.1's `extra_count_fraction` (a gear recycles to half a plate).
+>=, <=, !=; none: every quality); a filter of a quality alone, with no item, takes every item of that quality (an upcycling loop's
+"legendary only" inserter). An inserter from a belt to a belt is a splitter on each lane it reaches, whose filtered side is its hand and may
+overflow (what it does not pick up goes on along the belt), the two lanes joined at its rate, the near one first, and its hand side-loaded onto
+the lane it drops on (or taken away on a drain). A product's average amount counts 2.1's `extra_count_fraction` (a gear recycles to half a plate).
 
 A recycler takes whatever reaches it that it can recycle, each item of each quality with a recipe of its own: each is a machine, and they share
 the recycler's time through a lane of their own that carries its seconds of work (as many a second as its speed). How busy it is is what its
@@ -149,7 +152,9 @@ machine of the loop for the next until all stood still at nothing. A twin's prod
 shown at the speed its ingredients allow. Known: where the recycled items come onto the lane near the inserters of a machine that has two, the
 inserters are counted to take about half of them from it (the share of a near lane among inserters is worked out from what reached it in the
 last round); the rest is not counted, so the supply of the plates is shown too high (3.6 a second, not 3.19, in `tools/quality_test.py`) and
-what leaves the loop a quarter too low.
+what leaves the loop a quarter too low. Not modelled: items of a quality that go round a loop but that nothing in it uses (uncommon plates
+returned to an assembler set to normal) fill the belt in the game and slow the loop down; the model lets them pass (a steel chest loop
+measured 0.08 crafts a second in the game, figured 0.38).
 
 ## Left out on purpose
 

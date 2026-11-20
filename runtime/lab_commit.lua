@@ -390,6 +390,7 @@ local function stage_close(player, ctx)
   if open.flow_summary then
     storage.lb.summaries = storage.lb.summaries or {}
     storage.lb.summaries[ctx.definition.id] = open.flow_summary
+    library.refresh_auto(ctx.definition.id)
   end
   local summary = sync.definition_changed(ctx.definition.id)
   summary.ignored_child_entities = ctx.ignored_child_entities

@@ -291,11 +291,15 @@ local function filter_matches(filter, key)
   local wanted = type(filter) == "table" and filter.name or filter
   wanted = type(wanted) == "string" and wanted or item_key.quality_name(wanted)
   local name, quality = item_key.split(key)
-  if not wanted or wanted ~= name then
-    return false
-  end
   local filter_quality = type(filter) == "table" and filter.quality or nil
   filter_quality = item_key.quality_name(filter_quality)
+  -- (a filter of a quality alone, with no item, takes every item of that quality, as an upcycling loop's "legendary only" inserter has it)
+  if not wanted and not filter_quality then
+    return false
+  end
+  if wanted and wanted ~= name then
+    return false
+  end
   if not filter_quality then
     return true
   end
@@ -308,6 +312,43 @@ local function filter_matches(filter, key)
 end
 flow_graph.filter_matches = filter_matches
 
+-- The items an inserter's filter lets through, out of `candidates` (nil: it moves anything), as a set.
+local function inserter_filtered(inserter, candidates)
+  local ok, slots = pcall(function() return inserter.filter_slot_count end)
+  if not ok or not slots or slots == 0 then
+    return nil
+  end
+  -- (filters set but switched off count for nothing)
+  local fine_use, use = pcall(function() return inserter.use_filters end)
+  if fine_use and use == false then
+    return nil
+  end
+  local filters = {}
+  for slot = 1, slots do
+    local fine, filter = pcall(inserter.get_filter, slot)
+    if fine and filter then
+      filters[#filters + 1] = filter
+    end
+  end
+  if #filters == 0 then
+    return nil
+  end
+  local fine, mode = pcall(function() return inserter.inserter_filter_mode end)
+  local blacklist = fine and mode == "blacklist"
+  local allowed = {}
+  for _, item in ipairs(candidates) do
+    local named = false
+    for _, filter in ipairs(filters) do
+      named = named or filter_matches(filter, item)
+    end
+    if named ~= blacklist then
+      allowed[item] = true
+    end
+  end
+  return allowed
+end
+
+
 -- The graph of an area of a surface, with the bookkeeping that reads the solution back in terms of belts.
 -- The reader of the world, in steps: `flow_graph.builder(surface, area, chosen)` makes a builder, `builder.step(budget)` does the next piece of the reading
 -- (a budget of entries; the pieces that go through a long list stop and go on in the next step) and says whether the graph is ready, then
@@ -319,7 +360,7 @@ function flow_graph.builder(surface, area, chosen)
   local unknown_fluid, add_segment, target_of, read, out_edge, machine_of, stores, note
   local pending, steam_out, drill_of, fluid_out, networks, network, segment_of, fluid_machines
   local fluid_ends, void_pipes, fluid_sources
-  local voids, item_names, has_exit, outputs_of, put_on, items_upstream, fuelled, assign_fuel
+  local voids, item_names, has_exit, outputs_of, put_on, items_upstream, relay_belts, fuelled, assign_fuel
   local chest_items, changed, rounds, lane_far_from, filtered, passes, providers, requesters, incoming
   local with_inserters, splitter_halves, items_of, ends, open_ends, found, recyclers, recycler_gives
   local phases, result = {}, nil
@@ -850,6 +891,54 @@ function flow_graph.builder(surface, area, chosen)
         end
       end
     end
+    -- Inserters from a belt to a belt put on the belt they drop on what they can pick up and their filters let through (a quality filter sends the
+    -- legendary plates of an upcycling loop out and the rest back). Over and over, as what they pass on can come round to them again.
+    local belt_pairs = nil -- (the inserters from a belt to a belt, found once: most designs have none)
+    relay_belts = function()
+      if not belt_pairs then
+        belt_pairs = {}
+        for _, inserter in ipairs(inserters) do
+          local pickup, drop = inserter.pickup_target, inserter.drop_target
+          if pickup and drop and is_belt_like(pickup) and is_belt_like(drop) then
+            local from = by_tile[tile_key(inserter.pickup_position.x, inserter.pickup_position.y)]
+            local to = by_tile[tile_key(inserter.drop_position.x, inserter.drop_position.y)]
+            if from and to then
+              belt_pairs[#belt_pairs + 1] = { inserter = inserter, from = from, to = to }
+            end
+          end
+        end
+      end
+      if #belt_pairs == 0 then
+        return false
+      end
+      local grew_any = false
+      for _ = 1, 8 do
+        local grew_now = false
+        for _, pair in ipairs(belt_pairs) do
+          local inserter, from, to = pair.inserter, pair.from, pair.to
+          do
+              local found, list = items_upstream(from), {}
+              for item in pairs(found) do
+                list[#list + 1] = item
+              end
+              table.sort(list)
+              local allowed = inserter_filtered(inserter, list)
+              put_on[to.id] = put_on[to.id] or {}
+              for _, item in ipairs(list) do
+                if (not allowed or allowed[item]) and not put_on[to.id][item] then
+                  put_on[to.id][item] = true
+                  grew_now = true
+                end
+              end
+          end
+        end
+        grew_any = grew_any or grew_now
+        if not grew_now then
+          break
+        end
+      end
+      return grew_any
+    end
     items_upstream = function(start)
       local found, seen, queue = {}, { [start.id] = true }, { start }
       while #queue > 0 do
@@ -905,6 +994,7 @@ function flow_graph.builder(surface, area, chosen)
       end
       return found_here
     end
+    relay_belts()
     local grew, rounds_left = #recyclers > 0, 8
     while grew and rounds_left > 0 do
       grew, rounds_left = false, rounds_left - 1
@@ -975,6 +1065,7 @@ function flow_graph.builder(surface, area, chosen)
             end
           end
         end
+        relay_belts()
       end
     end
     for _, entity in ipairs(recyclers) do
@@ -1203,36 +1294,7 @@ function flow_graph.builder(surface, area, chosen)
       end
       return on_left > 0.01 and 2 or 1
     end
-    -- The items an inserter's filter lets through, out of `candidates` (nil: it moves anything), as a set.
-    filtered = function(inserter, candidates)
-      local ok, slots = pcall(function() return inserter.filter_slot_count end)
-      if not ok or not slots or slots == 0 then
-        return nil
-      end
-      local filters = {}
-      for slot = 1, slots do
-        local fine, filter = pcall(inserter.get_filter, slot)
-        if fine and filter then
-          filters[#filters + 1] = filter
-        end
-      end
-      if #filters == 0 then
-        return nil
-      end
-      local fine, mode = pcall(function() return inserter.inserter_filter_mode end)
-      local blacklist = fine and mode == "blacklist"
-      local allowed = {}
-      for _, item in ipairs(candidates) do
-        local named = false
-        for _, filter in ipairs(filters) do
-          named = named or filter_matches(filter, item)
-        end
-        if named ~= blacklist then
-          allowed[item] = true
-        end
-      end
-      return allowed
-    end
+    filtered = inserter_filtered
     -- (whether the filter lets anything of these through)
     passes = function(inserter, candidates)
       local only = filtered(inserter, candidates)
@@ -1301,7 +1363,48 @@ function flow_graph.builder(surface, area, chosen)
               end
             end
           end
-        elseif from_store and to_store then
+        elseif is_belt_like(pickup) and is_belt_like(drop) then
+          -- From a belt to a belt: on each lane it reaches, what its filter lets through goes into its hand as far as there is room there (a
+          -- splitter whose filtered side may overflow: what it does not pick up goes on along the belt); the two lanes share its rate, the near one
+          -- first; and its hand is put on the lane it drops on where there is room (a side-load). On a drain it is taken away.
+          local from = by_tile[tile_key(inserter.pickup_position.x, inserter.pickup_position.y)]
+          local to = by_tile[tile_key(inserter.drop_position.x, inserter.drop_position.y)]
+          local to_drain = to and IS_SUPPLY[to.entity.name] and (function()
+            local settings = supply.read(to.entity)
+            return #settings.left == 0 and #settings.right == 0
+          end)()
+          if not (from and to) or IS_SUPPLY[from.entity.name] or from.splitter or to.splitter or (IS_SUPPLY[to.entity.name] and not to_drain) then
+            note("an inserter at " .. inserter.position.x .. "," .. inserter.position.y .. " between two belts is not counted here")
+          else
+            local list = {}
+            for item in pairs(items_upstream(from)) do
+              list[#list + 1] = item
+            end
+            table.sort(list)
+            local allowed = filtered(inserter, list)
+            local carries = {}
+            for _, item in ipairs(list) do
+              if not allowed or allowed[item] then
+                carries[item] = true
+              end
+            end
+            if next(carries) then
+              local key = "b" .. inserter.unit_number
+              local near = 3 - lane_far_from(inserter, from)
+              local hand = edge("hand_" .. key, rate)
+              local lanes_in = { edge("hand_" .. key .. "_1", rate), edge("hand_" .. key .. "_2", rate) }
+              graph:join(new_id("hand_join"), { a = lanes_in[near], b = lanes_in[3 - near], to = hand, priority = 1 })
+              from.picks = from.picks or {}
+              from.picks[#from.picks + 1] = { lanes = lanes_in, items = carries, at = { x = inserter.position.x, y = inserter.position.y } }
+              if to_drain then
+                graph:sink(new_id("hand_drained"), { from = hand, drain = true })
+              else
+                to.puts = to.puts or {}
+                to.puts[#to.puts + 1] = { hand = hand, lane = lane_far_from(inserter, to, true) }
+              end
+            end
+          end
+                elseif from_store and to_store then
           local brought = {}
           for _, from in ipairs(from_store) do
             for _, item in ipairs(from.gives) do brought[item] = true end
@@ -1560,14 +1663,30 @@ function flow_graph.builder(surface, area, chosen)
           steps[#steps + 1] = { "drop", drop }
         end
       end
+      for _, put in ipairs(taps_only and {} or segment.puts or {}) do
+        if put.lane == lane then
+          steps[#steps + 1] = { "put", put }
+        end
+      end
       for _, tap in ipairs(segment.taps) do
         steps[#steps + 1] = { "tap", tap }
       end
+      for _, pick in ipairs(segment.picks or {}) do
+        steps[#steps + 1] = { "pick", pick }
+      end
       for index, step in ipairs(steps) do
         local target = index == #steps and to or edge(new_id("e"), segment.capacity)
-        graph[step[1] == "drop" and "drop" or "tap"](graph, new_id(step[1]),
-          { from = current, to = target, machine = step[2].machine, rate = step[2].rate, group = step[2].group, only = step[2].only,
-            near = step[1] == "tap" and step[2].near_lane == lane or nil, at = step[2].at, inserter = step[2].inserter })
+        if step[1] == "put" then
+          -- (an inserter from another belt puts its hand on this lane where there is room)
+          graph:merge(new_id("put"), { main = current, side = step[2].hand, to = target, where = tile_key(segment.x, segment.y) })
+        elseif step[1] == "pick" then
+          graph:splitter(new_id("pick"), { from = current, to = { target, step[2].lanes[lane] }, filter = { items = step[2].items, side = 2, overflow = true },
+            where = tile_key(segment.x, segment.y) })
+        else
+          graph[step[1] == "drop" and "drop" or "tap"](graph, new_id(step[1]),
+            { from = current, to = target, machine = step[2].machine, rate = step[2].rate, group = step[2].group, only = step[2].only,
+              near = step[1] == "tap" and step[2].near_lane == lane or nil, at = step[2].at, inserter = step[2].inserter })
+        end
         current = target
       end
       if #steps == 0 then

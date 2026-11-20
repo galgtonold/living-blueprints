@@ -187,6 +187,15 @@ script.on_event(defines.events.on_player_removed, function(event)
   end
 end)
 
+-- The words of an item a design is named after, in the player's language (see library.name_from).
+script.on_event(defines.events.on_string_translated, function(event)
+  if storage.lb and library.translated(event) then
+    for _, player in pairs(game.connected_players) do
+      gui.refresh_main(player)
+    end
+  end
+end)
+
 script.on_event(defines.events.on_player_created, function(event)
   gui.add_button(game.get_player(event.player_index))
 end)

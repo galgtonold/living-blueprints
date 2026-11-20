@@ -3,6 +3,8 @@
 local shared = require("runtime.gui_shared")
 local gui, open_window, destroy, title_bar = shared.gui, shared.open_window, shared.destroy, shared.title_bar
 local supply = require("runtime.supply")
+local item_key = require("runtime.item_key")
+local format = require("runtime.format")
 
 local SUPPLY_WINDOW = "lb-supply-window"
 local PIPE_WINDOW = "lb-pipe-window"
@@ -156,6 +158,10 @@ function gui.open_object_window(player, entity)
     slider_row({ "lb.supply-stack" }, { "lb.supply-stack-tip" }, "lb-supply-LS", supply.MAX_STACK, 1, items.stack.left, tostring(items.stack.left))
     slider_row({ "lb.supply-rate" }, { "lb.supply-rate-tip" }, "lb-supply-LR", SUPPLY_RATE_MAX, 0.5, items.rate.left,
       items.rate.left > 0 and tostring(items.rate.left) or "0")
+    local ends = shared.lab.flow_end_at(player, entity.position)
+    if ends then
+      arriving_table(body, ends)
+    end
   else
     local pump = entity.type == "offshore-pump"
     local prefix = pump and "lb-pump-" or "lb-pipe-"
@@ -172,6 +178,67 @@ function gui.open_object_window(player, entity)
     field.style.top_margin = 6
   end
   remember(player, entity)
+end
+
+-- What arrives at the belt end of a supply or drain, every item by quality, as a table: the items down the side, the qualities across, a second for
+-- each (the line drawn at the end of the belt adds the qualities up and names three items at most).
+local function arriving_table(body, ends)
+  local by_item, qualities, seen = {}, {}, {}
+  for key, rate in pairs(ends.flow) do
+    if rate > 1e-9 then
+      local name, quality = item_key.split(key)
+      quality = quality or "normal"
+      by_item[name] = by_item[name] or {}
+      by_item[name][quality] = (by_item[name][quality] or 0) + rate
+      if not seen[quality] then
+        seen[quality] = true
+        qualities[#qualities + 1] = quality
+      end
+    end
+  end
+  if #qualities == 0 then
+    return
+  end
+  table.sort(qualities, function(a, b)
+    local pa, pb = prototypes.quality[a], prototypes.quality[b]
+    return (pa and pa.level or 0) < (pb and pb.level or 0)
+  end)
+  local names = {}
+  for name in pairs(by_item) do
+    names[#names + 1] = name
+  end
+  table.sort(names)
+  local heading = body.add({ type = "label", caption = { "lb.arriving-heading" }, style = "caption_label" })
+  heading.style.top_margin = 8
+  local frame = body.add({ type = "frame", style = "deep_frame_in_shallow_frame" })
+  local grid = frame.add({ type = "table", column_count = #qualities + 2, style = "bordered_table" })
+  grid.style.horizontal_spacing = 12
+  grid.add({ type = "empty-widget" })
+  for _, quality in ipairs(qualities) do
+    local cell = grid.add({ type = "label", caption = "[quality=" .. quality .. "]", tooltip = prototypes.quality[quality] and prototypes.quality[quality].localised_name })
+    cell.style.horizontal_align = "right"
+    cell.style.minimal_width = 56
+  end
+  grid.add({ type = "label", caption = { "lb.arriving-all" }, style = "semibold_label" })
+  local column_sum = {}
+  for _, name in ipairs(names) do
+    local prototype = prototypes.item[name] or prototypes.fluid[name]
+    grid.add({ type = "label", caption = item_key.icon(name) .. " ", tooltip = prototype and prototype.localised_name })
+    local row_sum = 0
+    for _, quality in ipairs(qualities) do
+      local rate = by_item[name][quality]
+      local cell = grid.add({ type = "label", caption = rate and (format.rate(rate) .. "/s") or "–" })
+      cell.style.horizontal_align = "right"
+      cell.style.minimal_width = 56
+      if not rate then
+        cell.style.font_color = shared.TONE.muted
+      end
+      row_sum = row_sum + (rate or 0)
+      column_sum[quality] = (column_sum[quality] or 0) + (rate or 0)
+    end
+    local total = grid.add({ type = "label", caption = format.rate(row_sum) .. "/s", style = "semibold_label" })
+    total.style.horizontal_align = "right"
+  end
 end
 
 -- A window whose part has been removed closes itself.

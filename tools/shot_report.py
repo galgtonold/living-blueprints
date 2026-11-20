@@ -21,8 +21,7 @@ def main() -> int:
         pt.wait_for_player(game)
         time.sleep(3)
         game.call("ensure_character")
-        game.call("import_text", (FIXTURES / name).read_text().strip())
-        design = game.call("designs_overview")[-1]["id"]
+        design = game.call("import_text", (FIXTURES / name).read_text().strip())["ids"][-1]
         game.call("lab_open_player", design)
         time.sleep(5)
         game.call("wire_run")

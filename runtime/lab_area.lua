@@ -569,6 +569,17 @@ function lab.clear_items(player)
           entity.clear_fluid_inside()
         end)
         emptied = emptied + (ok and 1 or 0)
+      elseif lab.is_test_part(entity.name) then
+        -- (a supply keeps its settings, but the items on its own piece of belt go: they were left after a clear and ran on into the design)
+        pcall(function()
+          local any = false
+          for line = 1, entity.get_max_transport_line_index() do
+            local transport = entity.get_transport_line(line)
+            any = any or #transport > 0
+            transport.clear()
+          end
+          emptied = emptied + (any and 1 or 0)
+        end)
       end
     end
   end
