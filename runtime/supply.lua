@@ -93,10 +93,21 @@ function supply.register(entity)
     settings()[entity.unit_number] = settings()[entity.unit_number] or { collector = true }
     registry()[entity.unit_number] = { entity = entity, turn = { 0, 0 } }
   elseif entity.surface.name == LAB_SURFACE and supply.is_requester(entity) then
+    -- (the stand-in for a platform's hub takes what inserters put in through an unseen proxy over it: see data-final-fixes.lua)
+    local proxy = nil
+    if entity.name == "lb-platform-hub" and prototypes.entity["lb-platform-hub-proxy"] then
+      proxy = entity.surface.find_entities_filtered({ name = "lb-platform-hub-proxy", position = entity.position, limit = 1 })[1]
+      proxy = proxy or entity.surface.create_entity({ name = "lb-platform-hub-proxy", position = entity.position, force = entity.force,
+        raise_built = false })
+      if proxy then
+        proxy.proxy_target_entity = entity
+        proxy.proxy_target_inventory = defines.inventory.cargo_landing_pad_main
+      end
+    end
     -- A requester chest of the editing area has what it asks for, as the figures take it to (nobody's robots bring it there): it is kept filled,
     -- until that is switched off in the panel beside its window.
     settings()[entity.unit_number] = settings()[entity.unit_number] or { requester = true, fill = true }
-    registry()[entity.unit_number] = { entity = entity, turn = { 0, 0 } }
+    registry()[entity.unit_number] = { entity = entity, turn = { 0, 0 }, proxy = proxy }
   elseif entity.surface.name == LAB_SURFACE and (entity.type == "offshore-pump" or entity.type == "mining-drill") then
     -- Pumps and drills of the editing area start with water, or with the ground their kind of drill works on.
     local fresh = settings()[entity.unit_number] == nil
@@ -735,6 +746,9 @@ function supply.tick(tick)
   for unit, entry in pairs(registry()) do
     local entity = entry.entity
     if not entity.valid then
+      if entry.proxy and entry.proxy.valid then
+        entry.proxy.destroy()
+      end
       registry()[unit] = nil
       settings()[unit] = nil
     elseif entity.type == "logistic-container" or entity.name == "lb-platform-hub" then

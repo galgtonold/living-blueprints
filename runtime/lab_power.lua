@@ -140,6 +140,13 @@ local function max_output(entity)
       value = (entity.prototype.max_power_output or 0) * 60
     end)
   end
+  -- (a solar panel makes as much as the sun of the place gives: the editing area has the conditions of where the design is built, see
+  -- lab.apply_location; on Vulcanus four times as much as on Nauvis, on Aquilo a hundredth)
+  if entity.type == "solar-panel" then
+    pcall(function()
+      value = value * entity.surface.get_property("solar-power") / 100
+    end)
+  end
   return value
 end
 

@@ -1178,7 +1178,44 @@ function lab.name_from_figures(player, open, summary)
       and (meta.name == definition.name or meta.auto_name or library.default_name({ name = meta.name }))) then
     return
   end
-  -- (by item, the qualities of one item together; the most first)
+  -- How far along the chain of the design each item is made: what a machine makes is one step after the furthest of what it takes that the
+  -- design makes itself (a science pack from intermediates from crushed asteroid chunks is three or four steps on; the iron ore the crushing
+  -- gives off too is one). The design is named after the furthest: "Iron ore and 3 more" was the name of a space science design.
+  local makers = {}
+  for _, machine in ipairs(open.flow_report and open.flow_report.machines or {}) do
+    if (machine.crafts or 0) > 0 then
+      for key in pairs(machine.gives or {}) do
+        local name = item_key.name(key)
+        makers[name] = makers[name] or {}
+        table.insert(makers[name], machine)
+      end
+    end
+  end
+  local depth, visiting = {}, {}
+  local function depth_of(name)
+    if depth[name] then
+      return depth[name]
+    end
+    if visiting[name] or not makers[name] then
+      return 0
+    end
+    visiting[name] = true
+    local best = 0
+    for _, machine in ipairs(makers[name]) do
+      local before = 0
+      for key in pairs(machine.takes or {}) do
+        local input = item_key.name(key)
+        if input ~= name and makers[input] then
+          before = math.max(before, depth_of(input))
+        end
+      end
+      best = math.max(best, before + 1)
+    end
+    visiting[name] = nil
+    depth[name] = best
+    return best
+  end
+  -- (by item, the qualities of one item together; the furthest along first, then the most)
   local rates, order = {}, {}
   for _, entry in ipairs(summary.makes or {}) do
     local name = item_key.name(entry.name)
@@ -1193,13 +1230,42 @@ function lab.name_from_figures(player, open, summary)
   for _, output in ipairs(order) do
     output.rate = rates[output.type .. "/" .. output.name]
   end
+  for _, output in ipairs(order) do
+    output.depth = depth_of(output.name)
+  end
   table.sort(order, function(a, b)
+    if a.depth ~= b.depth then
+      return a.depth > b.depth
+    end
     if math.abs(a.rate - b.rate) > 1e-9 then
       return a.rate > b.rate
     end
     return a.name < b.name
   end)
-  local name = #order > 0 and library.name_from(order, open.definition)
+  -- (only the furthest along name it: what is given off on the way is no part of the name)
+  local named = {}
+  for _, output in ipairs(order) do
+    if output.depth == order[1].depth then
+      named[#named + 1] = output
+    end
+  end
+  -- (kept with the figures, so the saved design is named and shown the same way: see production.outputs_of)
+  summary.ranked = {}
+  for _, output in ipairs(order) do
+    summary.ranked[#summary.ranked + 1] = output.type .. "/" .. output.name
+  end
+  -- (and its icon is that item, unless icons were chosen for it)
+  if #order > 0 and (#(meta.icons or {}) == 0 or meta.auto_icons) then
+    local top = order[1]
+    local icon = { { type = top.type, name = top.name } }
+    if not (meta.icons and meta.icons[1] and meta.icons[1].name == top.name and #meta.icons == 1) then
+      meta.icons, meta.auto_icons = icon, true
+      if lab.renamed_listener then
+        pcall(lab.renamed_listener, player)
+      end
+    end
+  end
+  local name = #named > 0 and library.name_from(named, open.definition)
   if name and name ~= meta.name then
     -- (the edit's name: saving keeps it, see lab_commit.lua; leaving without saving leaves the design as it was)
     meta.name, meta.auto_name = name, true

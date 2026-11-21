@@ -310,6 +310,16 @@ local function refresh_mirror(definition_id, editing, overrides)
     end
     entities[#entities + 1] = train_entity
   end
+  -- The stand-in for a space platform's hub is the platform's hub in the blueprint players get (a test part, it is no part of the design): the
+  -- design lines up with the hub where it is placed on a platform, and shows it.
+  if not editing and prototypes.entity["space-platform-hub"] then
+    for _, part in ipairs(stored.tests or {}) do
+      if part.name == "lb-platform-hub" and type(part.x) == "number" then
+        entities[#entities + 1] = { entity_number = #entities + 1, name = "space-platform-hub",
+          position = { x = part.x - corner.x, y = part.y - corner.y } }
+      end
+    end
+  end
   -- The circuit wires, on both of the parts they join, as a blueprint keeps them.
   local ok_wires, wires = pcall(expand.local_wires, definitions(), definition_id, overrides, editing)
   if ok_wires then

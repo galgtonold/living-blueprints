@@ -2463,6 +2463,21 @@ function api.fv_build(text, index, x, y)
 end
 
 -- (for tools/flow_offline.py and the like) the graph of the open editing area, as Lua source, to script-output/NAME.
+-- (for tests) what the blueprint of a design that players get holds: the names of its entities and of its tiles, how many of each.
+function api.design_blueprint(definition_id)
+  local stack = library.stack(definition_id)
+  local entities, tiles = {}, {}
+  if stack and stack.valid_for_read and stack.is_blueprint_setup() then
+    for _, entity in pairs(stack.get_blueprint_entities() or {}) do
+      entities[entity.name] = (entities[entity.name] or 0) + 1
+    end
+    for _, tile in pairs(stack.get_blueprint_tiles() or {}) do
+      tiles[tile.name] = (tiles[tile.name] or 0) + 1
+    end
+  end
+  return json({ entities = entities, tiles = tiles })
+end
+
 -- (for tests) where the design being edited is built, as the panel's choice sets it; says the editing area's gravity and pressure after.
 function api.lab_set_surface(name)
   local player = game.players[1]

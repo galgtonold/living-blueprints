@@ -512,7 +512,16 @@ function production.outputs_of(definition_id, elements)
       list[#list + 1] = { type = kind, name = name, rate = rate }
     end
   end
+  -- (the furthest along the design's chain first, as the figures ranked them when it was edited: see lab.name_from_figures; then the most)
+  local rank = {}
+  for index, key in ipairs(summaries and summaries[definition_id] and summaries[definition_id].ranked or {}) do
+    rank[key] = index
+  end
   table.sort(list, function(a, b)
+    local ra, rb = rank[a.type .. "/" .. a.name] or math.huge, rank[b.type .. "/" .. b.name] or math.huge
+    if ra ~= rb then
+      return ra < rb
+    end
     if math.abs(a.rate - b.rate) > 1e-9 then
       return a.rate > b.rate
     end

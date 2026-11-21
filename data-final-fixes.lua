@@ -49,6 +49,22 @@ do
     item.place_result = "lb-platform-hub"
     item.order = "z[lb-platform-hub]"
     item.subgroup = data.raw["item"]["infinity-chest"].subgroup
-    data:extend({ stand, item })
+    -- (a landing pad takes nothing from inserters, a hub does: an unseen proxy over it, which hands what inserters put in to its inventory)
+    local proxy = {
+      type = "proxy-container",
+      name = "lb-platform-hub-proxy",
+      icon = hub.icon,
+      icon_size = hub.icon_size or 64,
+      flags = { "not-on-map", "placeable-off-grid", "not-blueprintable", "not-deconstructable", "hide-alt-info", "not-selectable-in-game" },
+      selectable_in_game = false,
+      collision_box = table.deepcopy(hub.collision_box),
+      selection_box = table.deepcopy(hub.selection_box),
+      collision_mask = { layers = {} },
+      max_health = 1000,
+      hidden = true,
+      draw_inventory_content = false,
+      picture = { filename = "__core__/graphics/empty.png", size = 1 },
+    }
+    data:extend({ stand, item, proxy })
   end
 end

@@ -304,6 +304,41 @@ local function stage_extras(player, ctx)
   end)
   definition.requester_fills = #fills > 0 and fills or nil
   definition.tiles = tiles_in(lab_surface, ctx.area, open.origin)
+  -- A design built for a space platform stands on platform foundation, under every part (and the hub): so it can be built on a platform at
+  -- once, wherever the platform has no floor yet.
+  if open.meta and open.meta.surface == "space-platform" and prototypes.tile["space-platform-foundation"] then
+    local have = {}
+    for _, tile in ipairs(definition.tiles) do
+      have[tile.x .. "," .. tile.y] = true
+    end
+    local function floor_under(name, x, y, direction)
+      local prototype = prototypes.entity[name]
+      if not prototype then
+        return
+      end
+      local width, height = prototype.tile_width or 1, prototype.tile_height or 1
+      if direction == defines.direction.east or direction == defines.direction.west then
+        width, height = height, width
+      end
+      local left, top = math.floor(x - width / 2 + 0.01), math.floor(y - height / 2 + 0.01)
+      for tx = left, left + width - 1 do
+        for ty = top, top + height - 1 do
+          if not have[tx .. "," .. ty] then
+            have[tx .. "," .. ty] = true
+            definition.tiles[#definition.tiles + 1] = { name = "space-platform-foundation", x = tx, y = ty }
+          end
+        end
+      end
+    end
+    for _, element in pairs(definition.elements or {}) do
+      floor_under(element.name, element.position.x, element.position.y, element.direction)
+    end
+    for _, part in ipairs(definition.tests or {}) do
+      if part.name == "lb-platform-hub" then
+        floor_under("space-platform-hub", part.x, part.y, defines.direction.north)
+      end
+    end
+  end
   definition.trains = world.capture_trains(lab_surface, player.force, ctx.area, open.origin)
   return true
 end

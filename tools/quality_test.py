@@ -325,6 +325,37 @@ def main() -> int:
         t.check("a legendary one built over it from a ghost makes it legendary, its recipe kept", after.startswith("assembling-machine-2=legendary/iron-gear-wheel@rare"), after)
         game.call("lab_commit_player")
 
+        # ---- a design built for a space platform: the editing area has the platform's conditions, the stand-in for the hub takes what inserters
+        # bring and keeps what it asks for, cargo bays join it; saved, the design stands on platform foundation and its blueprint has the real hub
+        game.call("create_definition", "spacecell")
+        game.call("lab_open_player", "spacecell")
+        where = game.call("lab_set_surface", "space-platform")
+        t.check("built for a space platform, the editing area has no gravity and no pressure", where["gravity"] == 0 and where["pressure"] == 0, where)
+        o = game.call("lab_origin", "spacecell")
+        hx, hy = o["x"] + 12, o["y"] + 12
+        game.run(f"local s = game.surfaces['linked-blueprints-lab'] local f = game.players[1].force "
+                 f"local h = s.create_entity{{name='lb-platform-hub', position={{{hx},{hy}}}, force=f, raise_built=true}} "
+                 f"s.create_entity{{name='cargo-bay', position={{{hx},{hy}+6}}, force=f, raise_built=true}} "
+                 f"local c = s.create_entity{{name='infinity-chest', position={{{hx}+0.5,{hy}-5.5}}, force=f}} "
+                 f"c.infinity_container_filters = {{{{index=1, name='iron-plate', count=50, mode='exactly'}}}} "
+                 f"s.create_entity{{name='inserter', position={{{hx}+0.5,{hy}-4.5}}, direction=defines.direction.north, force=f}} "
+                 f"s.create_entity{{name='substation', position={{{hx}+3,{hy}-7}}, force=f}} "
+                 f"s.create_entity{{name='electric-energy-interface', position={{{hx}+6,{hy}-7}}, force=f}} rcon.print('ok')")
+        game.wait_ticks(240)
+        hub = game.run(f"local s = game.surfaces['linked-blueprints-lab'] local h = s.find_entities_filtered{{name='lb-platform-hub', position={{{hx},{hy}}}}}[1] "
+                       "local inv = h.get_inventory(defines.inventory.cargo_landing_pad_main) rcon.print(#inv .. ' ' .. inv.get_item_count('iron-plate'))").strip().split()
+        print("hub stand-in", hub)
+        t.check("cargo bays join the stand-in for the hub (its storage grows)", int(hub[0]) > 59, hub)
+        t.check("and an inserter puts what it brings into it (it is taken away again: the hub keeps only what it asks for)",
+                game.run("local s = game.surfaces['linked-blueprints-lab'] local i = s.find_entities_filtered{name='inserter', limit=1}[1] "
+                         "rcon.print(tostring(i.drop_target and i.drop_target.name))").strip() == "lb-platform-hub-proxy", hub)
+        game.call("lab_commit_player")
+        blueprint = game.call("design_blueprint", "spacecell")
+        print("space design blueprint", blueprint)
+        t.check("saved, the design stands on space platform foundation", blueprint["tiles"].get("space-platform-foundation", 0) >= 64, blueprint)
+        t.check("and its blueprint has the platform's hub where the stand-in stood", blueprint["entities"].get("space-platform-hub") == 1, blueprint)
+        game.call("lab_set_surface", "nauvis")
+
         # ---- wiring up recyclers: what one puts in front of it gets a drain, and a second one gets what the first recycles
         game.call("clear_area", *RECYCLERS_AREA)
         game.run(RECYCLERS % RECYCLERS_X)

@@ -20,16 +20,20 @@ local SUPPLY = "lb-supply"
 local IS_SUPPLY = { ["lb-supply"] = true, ["lb-supply-underground"] = true }
 local CRAFTERS = { ["assembling-machine"] = true, furnace = true, ["rocket-silo"] = true }
 -- A rocket silo builds the parts of a rocket and launches it as soon as it is whole: the parts go into the rocket, nothing comes out. It builds the
--- next rocket's parts while one goes up, but it is ready for the next rocket only so long after the last was whole (about 38 seconds, measured in
--- the game for the silo of Space Age: the doors, the rising, the launch and the doors again), so a silo fast enough to build them sooner waits.
-local SILO_CYCLE_SECONDS = 2260 / 60
--- (and the time from the start of a launch until the next rocket stands on the pad, when cargo can go in again: 1596 and 1638 ticks measured)
-local PAD_AWAY_SECONDS = 1620 / 60
+-- next rocket's parts while one goes up, but a rocket goes up at most every 27 seconds or so (the launch, the doors, the next rocket rising: 2.2
+-- rockets a minute measured with full inserter research, 2000 iron sticks in each; the 38 seconds taken before were of a silo whose parts came
+-- slower), so a silo fast enough to build them sooner waits.
+local SILO_CYCLE_SECONDS = 1640 / 60
+-- (and the time from the start of a launch until the next rocket rises, from when cargo can go in again: 940 ticks measured; it goes up at
+-- the earliest the cycle above after the last)
+local PAD_AWAY_SECONDS = 940 / 60
 -- The time of a recycler, as an item its recipes take (see the recyclers in the builder): never on a belt, never shown.
 flow_graph.TIME = "lb-time"
 local CHESTS = { container = true, ["logistic-container"] = true, ["infinity-container"] = true, ["asteroid-collector"] = true,
   -- (the stand-in for a platform's hub: what it asks for it has, the rest it takes in; see data-final-fixes.lua)
-  ["cargo-landing-pad"] = true }
+  ["cargo-landing-pad"] = true,
+  -- (and the unseen proxy over it, which takes what inserters put in: a chest nothing takes from, so it takes all that comes)
+  ["proxy-container"] = true }
 -- What a chest holds without end: an infinity chest's filters, and the chunks an asteroid collector of the editing area is given (see supply.lua),
 -- as filters that keep some of each.
 local function endless_filters(chest)
@@ -605,6 +609,50 @@ function flow_graph.builder(surface, area, chosen)
     end
 
     stage("belts")
+    return true
+  end
+  -- Stacked belts (Space Age's stacking research): a supply set to put items on in stacks fills the belts it feeds with stacks, and a lane of
+  -- them carries that many times as much. Carried along the belts it feeds, up to where the research allows. (Counted at one item a slot, a
+  -- silo's cargo belt of stacks of four was taken to bring 45 iron sticks a second where the game brought 73.)
+  phases[#phases + 1] = function()
+    local allowed = 1
+    pcall(function()
+      allowed = 1 + (surface.find_entities_filtered({ area = area, name = "lb-supply", limit = 1 })[1].force.belt_stack_size_bonus or 0)
+    end)
+    if allowed <= 1 then
+      return true
+    end
+    local after, queue, stack = {}, {}, {}
+    for _, segment in ipairs(list) do
+      for _, feeder in ipairs(segment.feeders) do
+        after[feeder.id] = after[feeder.id] or {}
+        table.insert(after[feeder.id], segment)
+      end
+      if IS_SUPPLY[segment.entity.name] then
+        local ok, settings = pcall(supply.read, segment.entity)
+        local most = ok and settings and math.max(settings.stack.left or 1, settings.stack.right or 1) or 1
+        if most > 1 then
+          stack[segment.id] = math.min(most, allowed)
+          queue[#queue + 1] = segment
+        end
+      end
+    end
+    local index = 1
+    while queue[index] do
+      local segment = queue[index]
+      index = index + 1
+      for _, next_segment in ipairs(after[segment.id] or {}) do
+        if (stack[next_segment.id] or 1) < stack[segment.id] then
+          stack[next_segment.id] = stack[segment.id]
+          queue[#queue + 1] = next_segment
+        end
+      end
+    end
+    for _, segment in ipairs(list) do
+      if stack[segment.id] and not IS_SUPPLY[segment.entity.name] then
+        segment.capacity = segment.capacity * stack[segment.id]
+      end
+    end
     return true
   end
   phases[#phases + 1] = function(budget)
@@ -1318,7 +1366,7 @@ function flow_graph.builder(surface, area, chosen)
             local load_rate = loading[item] or 0
             local speed = 1000
             if load_rate > 0 then
-              speed = 1e-3 / (PAD_AWAY_SECONDS + per_rocket / load_rate)
+              speed = 1e-3 / math.max(SILO_CYCLE_SECONDS, PAD_AWAY_SECONDS + per_rocket / load_rate)
             end
             graph:machine(id, { inputs = { ["rocket-part"] = made.rocket_parts, [item] = per_rocket }, outputs = {}, time = 1e-3, speed = speed })
             made.cargo[#made.cargo + 1] = { id = id, item = item, per_rocket = per_rocket }

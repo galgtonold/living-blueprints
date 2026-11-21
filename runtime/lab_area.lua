@@ -177,6 +177,8 @@ function lab.set_meta(player, key, value)
     -- (a name the player typed is theirs: no longer made from what the design makes)
     if key == "name" then
       open.meta.auto_name = nil
+    elseif key == "icons" then
+      open.meta.auto_icons = nil
     end
   end
 end
@@ -274,7 +276,7 @@ function lab.has_changes(player, ignore_meta)
   -- (a name made from what the design makes is no change of the player's: it alone does not ask to be saved)
   if not ignore_meta and open.meta and ((open.meta.name ~= definition.name and not open.meta.auto_name) or open.meta.surface ~= definition.surface or (open.meta.description or "") ~= (definition.description or "")
       or (open.meta.group or "") ~= (definition.group or "")
-      or not icons_equal(open.meta.icons or {}, definition.icons or {})) then
+      or (not icons_equal(open.meta.icons or {}, definition.icons or {}) and not open.meta.auto_icons)) then
     return true, "meta"
   end
   if #lab.pending_links(player) > 0 or next(open.removed or {}) ~= nil then

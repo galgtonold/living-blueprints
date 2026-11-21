@@ -353,6 +353,11 @@ script.on_event("lb-open-object", function(event)
   local player = game.get_player(event.player_index)
   local selected = player and player.selected
   local in_lab = player and player.valid and lab.open_for(player) and player.surface.name == lab.surface_name()
+  -- (with something in the hand the click builds: a belt laid over the end of a belt opened what arrives there)
+  local holding = player and player.valid and ((player.cursor_stack and player.cursor_stack.valid_for_read) or player.cursor_ghost ~= nil)
+  if holding then
+    return
+  end
   if selected and selected.valid and (supply.is_supply(selected.name) or supply.is_pipe(selected.name)
       or (in_lab and selected.type == "offshore-pump")
       -- (in the editing area, the last belt of a belt that ends: what arrives there, item by quality)
