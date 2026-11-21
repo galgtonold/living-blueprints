@@ -996,6 +996,12 @@ script.on_event(defines.events.on_gui_selection_state_changed, function(event)
       lab.set_meta(player, "surface", place.name ~= "nauvis" and place.name or nil)
       lab.apply_location(place.name)
     end
+  elseif player and event.element and event.element.valid and event.element.name == "lb-prod-surface" then
+    -- (the production of one surface, or of all)
+    local index = (event.element.tags.surfaces or {})[event.element.selected_index]
+    storage.lb.prod_surface = storage.lb.prod_surface or {}
+    storage.lb.prod_surface[event.player_index] = index or nil
+    gui.rebuild_tab(player, 3)
   elseif player and event.element and event.element.valid and event.element.name == "lb-design-sort" then
     storage.lb.design_view = storage.lb.design_view or {}
     storage.lb.design_view[event.player_index] = storage.lb.design_view[event.player_index] or {}

@@ -786,6 +786,24 @@ def main() -> int:
         plates = totals["consumed"].get("item/iron-plate", 0)
         t.check("the production tab adds the machines of every placement",
                 abs(gear - 3.0) < 0.01 and abs(plates - 6.0) < 0.01 and totals["machines"] == 2, totals)
+        # Placements on another surface (another planet): the tab can show the production of each surface, or of all.
+        game.run("if not game.surfaces['lb-test-moon'] then game.create_surface('test-moon') end rcon.print('ok')")
+        game.call("track", "prod_cell", 10, 10, 0, "test-moon")
+        everywhere = game.call("production")
+        home = game.call("production", "nauvis")
+        moon = game.call("production", "test-moon")
+        print("production by surface", everywhere["surfaces"], home["machines"], moon["machines"])
+        t.check("the production tab knows the surfaces its placements stand on",
+                sorted(s["name"] for s in everywhere["surfaces"]) == ["nauvis", "test-moon"] and everywhere["machines"] == 3, everywhere)
+        t.check("and shows one surface's alone", home["machines"] == 2 and moon["machines"] == 1
+                and abs(moon["produced"].get("item/iron-gear-wheel", 0) - 1.5) < 0.01, (home, moon))
+        if not game.call("gui_click", "lb-toggle").get("frame"):
+            game.call("gui_click", "lb-toggle")
+        game.call("gui_select_tab", 3)
+        has_choice = game.run("local function find(e, n) if e.name == n then return e end for _, c in pairs(e.children) do local r = find(c, n) if r then return r end end end "
+                              "local d = find(game.players[1].gui.screen['lb-frame'], 'lb-prod-surface') rcon.print(d and #d.items or 0)").strip()
+        t.check("with placements on two surfaces the tab offers all, or each of them", has_choice == "3", has_choice)
+        game.call("gui_click", "lb-toggle")
         opened = game.call("gui_click", "lb-toggle")
         game.call("gui_click", "lb-prod-unit-hour", {"unit": "hour"})
         shown = game.run("local function find(e, n) if e.name == n then return e end for _, c in pairs(e.children) do local r = find(c, n) if r then return r end end end "

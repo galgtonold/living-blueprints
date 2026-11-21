@@ -453,8 +453,39 @@ local function item_page(content, row, totals, view, unit)
   shared.tool_button(extra, "lb-prod-extra-ok", "utility/check_mark", { "lb.production-extra-ok" }, { key = row.key })
 end
 
+-- A surface's name as players know it: the planet's (in their language), a space platform's own name, else the surface's.
+local function surface_caption(index)
+  local surface = game.surfaces[index]
+  if not surface then
+    return "?"
+  end
+  local ok, caption = pcall(function()
+    if surface.platform then
+      return surface.platform.name
+    end
+    if surface.planet then
+      return { "space-location-name." .. surface.planet.name }
+    end
+    return nil
+  end)
+  if ok and caption then
+    return caption
+  end
+  return surface.localised_name or surface.name
+end
+
 local function production_tab(content, player)
-  local totals = production.totals()
+  -- (with placements on more than one surface, the tab shows those of one of them, or all: chosen at the top, each player their own)
+  local surfaces = production.surfaces()
+  local chosen_surface = storage.lb.prod_surface and storage.lb.prod_surface[player.index]
+  local known = false
+  for _, entry in ipairs(surfaces) do
+    known = known or entry.index == chosen_surface
+  end
+  if not known then
+    chosen_surface = nil
+  end
+  local totals = production.totals(chosen_surface)
   -- (the tab's own unit: a second, a minute, an hour, or full belts)
   local unit = (storage.lb.prod_unit and storage.lb.prod_unit[player.index]) or (storage.lb.rate_unit and storage.lb.rate_unit[player.index]) or "minute"
   local belt_name, belt_rate = best_belt(player.force)
@@ -523,6 +554,19 @@ local function production_tab(content, player)
   sort_rows(shown, sort)
 
   local scroll = shared.light_frame(content, function(bar)
+    if #surfaces > 1 then
+      local items, selected, indexes = { { "lb.production-all-surfaces" } }, 1, { false }
+      for _, entry in ipairs(surfaces) do
+        items[#items + 1] = { "", surface_caption(entry.index), " (", tostring(entry.count), ")" }
+        indexes[#indexes + 1] = entry.index
+        if entry.index == chosen_surface then
+          selected = #items
+        end
+      end
+      local dropdown = bar.add({ type = "drop-down", name = "lb-prod-surface", items = items, selected_index = selected,
+        tooltip = { "lb.production-surface-tip" }, tags = { surfaces = indexes } })
+      dropdown.style.right_margin = 8
+    end
     local summary = bar.add({ type = "label", style = "subheader_caption_label", caption = { "lb.production-summary", tostring(totals.placements),
       tostring(#totals.designs), tostring(totals.machines), power_text(totals.power) } })
     -- (it gives way to the buttons when the window is narrow: they were pushed out of it)

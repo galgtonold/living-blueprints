@@ -77,9 +77,9 @@ function api.definition(definition_id)
 end
 
 -- Registers an instance at an anchor, as if the player had placed it.
-function api.track(definition_id, x, y, rotation)
+function api.track(definition_id, x, y, rotation, surface_name)
   local definitions = library.read_all()
-  local instance = instances.register(definitions, definition_id, game.surfaces.nauvis, "player",
+  local instance = instances.register(definitions, definition_id, game.surfaces[surface_name or "nauvis"], "player",
     { x = x, y = y }, rotation or 0)
   map.refresh()
   return json({ instance = instance.id })
@@ -2026,10 +2026,15 @@ function api.picker_quality_pick(item, quality)
 end
 
 -- The totals of the production tab, as numbers per second.
-function api.production()
-  local totals = production.totals()
+function api.production(surface_name)
+  local surface = surface_name and game.surfaces[surface_name]
+  local totals = production.totals(surface and surface.index or nil)
+  local surfaces = {}
+  for _, entry in ipairs(production.surfaces()) do
+    surfaces[#surfaces + 1] = { name = entry.name, count = entry.count }
+  end
   return json({ produced = totals.produced, consumed = totals.consumed, machines = totals.machines, power = totals.power,
-    placements = totals.placements, designs = #totals.designs })
+    placements = totals.placements, designs = #totals.designs, surfaces = surfaces })
 end
 
 -- The dependencies of a design, as the tree window shows them (names only).

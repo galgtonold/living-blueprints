@@ -338,14 +338,40 @@ local function figures_of(definitions, instance, base_key)
   return figures
 end
 
-function production.totals()
+-- The surfaces placements stand on, the most placements first: { index, name, count }. (Only the ones of the force's own: the editing area and
+-- the mod's own surfaces have none.)
+function production.surfaces()
+  local counts = {}
+  for _, instance in ipairs(instances.sorted()) do
+    if instance.surface_index then
+      counts[instance.surface_index] = (counts[instance.surface_index] or 0) + 1
+    end
+  end
+  local list = {}
+  for index, count in pairs(counts) do
+    local surface = game.surfaces[index]
+    if surface and surface.valid then
+      list[#list + 1] = { index = index, name = surface.name, count = count }
+    end
+  end
+  table.sort(list, function(a, b)
+    if a.count ~= b.count then
+      return a.count > b.count
+    end
+    return a.index < b.index
+  end)
+  return list
+end
+
+-- `surface_index`: only the placements on that surface (a planet, a space platform); nil, all of them.
+function production.totals(surface_index)
   -- (the stored designs, not copies: only read here)
   local definitions = library.peek_all()
   local per_design = {}
   local result = { produced = {}, consumed = {}, unknown = {}, machines = 0, power = 0, power_made = 0, placements = 0, conflicts = 0, designs = {} }
   for _, instance in ipairs(instances.sorted()) do
     local definition = definitions[instance.definition]
-    if definition then
+    if definition and (surface_index == nil or instance.surface_index == surface_index) then
       local summary = variants.summary_for(instance)
       local measured = summary and (#(summary.takes or {}) + #(summary.makes or {})) > 0
       -- A placement with its own parameter values is a design of its own for the figures.
