@@ -21,6 +21,7 @@ end
 -- a recessed frame, a thin line, then the settings.
 local function entity_frame(frame, entity)
   local inner = frame.add({ type = "frame", style = "inside_shallow_frame_with_padding", direction = "vertical" })
+  inner.style.vertically_stretchable = true
   local body = inner.add({ type = "flow", direction = "vertical" })
   body.style.vertical_spacing = 8
   local flow = body.add({ type = "flow", direction = "horizontal" })
@@ -97,6 +98,7 @@ end
 -- What arrives at the belt end of a supply or drain, every item by quality, as a table: the items down the side, the qualities across, how many
 -- of each (the line drawn at the end of the belt adds the qualities up and names three items at most). Each cell says it as reads best (see
 -- format.readable), with the exact rate a second as its tooltip.
+local FIGURE_WIDTH = 92
 local function arriving_table(parent, rates)
   local by_item, qualities, seen = {}, {}, {}
   for key, rate in pairs(rates or {}) do
@@ -134,13 +136,18 @@ local function arriving_table(parent, rates)
     end
     return a < b
   end)
+  -- (every figure column as wide as the longest figure can be, "every 53 min", so the table keeps its shape whatever it shows, and stretched to
+  -- the panel's width when the panel is wider)
   local grid = parent.add({ type = "table", column_count = #qualities + 2, style = "bordered_table" })
-  grid.style.horizontal_spacing = 12
+  grid.style.horizontal_spacing = 8
+  grid.style.horizontally_stretchable = true
   local function cell(caption, rate, bold)
     local label = grid.add({ type = "label", caption = caption, style = bold and "semibold_label" or nil,
       tooltip = rate and (format.rate(rate) .. "/s") or nil })
     label.style.horizontal_align = "right"
-    label.style.minimal_width = 64
+    label.style.minimal_width = FIGURE_WIDTH
+    label.style.horizontally_stretchable = true
+    label.style.right_padding = 4
     return label
   end
   grid.add({ type = "empty-widget" })
@@ -176,6 +183,8 @@ local function arriving_table(parent, rates)
 end
 
 local BELT_END_PANEL = "lb-belt-end-panel"
+-- The most the panel's table takes in height: the supply's settings beside it, less the panel's header (measured: 485 and 45).
+local BELT_END_HEIGHT = 436
 local BELT_END_VIEW = "lb-belt-end-view"
 local BELT_END_SCROLL = "lb-belt-end-scroll"
 
@@ -201,6 +210,8 @@ end
 -- they differ, a switch between what arrives and what could at most; under it the table, scrolled when there is a lot (scrap gives a dozen items).
 local function belt_end_panel(player, row, ends)
   local panel = row.add({ type = "frame", name = BELT_END_PANEL, style = "inside_shallow_frame", direction = "vertical" })
+  -- (as tall as the settings beside it, never taller: a long table scrolls)
+  panel.style.vertically_stretchable = true
   local header = panel.add({ type = "frame", style = "subheader_frame" })
   header.style.horizontally_stretchable = true
   header.add({ type = "label", style = "subheader_caption_label", caption = { "lb.arriving-heading" } })
@@ -213,7 +224,8 @@ local function belt_end_panel(player, row, ends)
       left_label_tooltip = { "lb.arriving-now-tip" }, right_label_tooltip = { "lb.arriving-up-to-tip" } })
   end
   local scroll = panel.add({ type = "scroll-pane", name = BELT_END_SCROLL, horizontal_scroll_policy = "never", vertical_scroll_policy = "auto" })
-  scroll.style.maximal_height = 440
+  scroll.style.maximal_height = BELT_END_HEIGHT
+  scroll.style.horizontally_stretchable = true
   scroll.style.padding = 8
   fill_belt_end(player, panel, ends)
 end
@@ -324,6 +336,7 @@ function gui.open_belt_end_window(player, entity)
   title_bar(frame, { "lb.belt-end-title" })
   open_window(player, frame)
   belt_end_panel(player, frame, ends)
+  frame[BELT_END_PANEL].style.minimal_width = 360
   remember(player, entity)
 end
 

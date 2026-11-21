@@ -1079,7 +1079,7 @@ local function scan(player, ctx)
       part.destroy()
     end
   end
-  local belts, inserters, drills, machines, bare = {}, {}, {}, {}, {}
+  local belts, inserters, drills, machines, bare, placers = {}, {}, {}, {}, {}, {}
   for _, entity in pairs(surface.find_entities_filtered({ area = area })) do
     if entity.type ~= "entity-ghost" and not lab.is_test_part(entity.name) then
       if BELT_TYPES[entity.type] then
@@ -1091,6 +1091,13 @@ local function scan(player, ctx)
       end
       -- (only crafting machines have a recipe: asking every belt and inserter took a call and a closure each, the largest part of reading a large design)
       if CRAFTER_TYPES[entity.type] then
+        -- (a machine that puts what it makes straight onto what stands in front of it, as a recycler does: like a drill, see below)
+        local ok_place, vector = pcall(function()
+          return entity.prototype.vector_to_place_result
+        end)
+        if ok_place and vector then
+          placers[#placers + 1] = entity
+        end
         local ok, count = pcall(function()
           return entity.fluids_count
         end)
@@ -1101,7 +1108,8 @@ local function scan(player, ctx)
           if ok and count and count > 0 then
             machines[#machines + 1] = entity
           end
-        elseif entity.type == "furnace" then
+        elseif entity.type == "furnace" and not (ok_place and vector and entity.prototype.crafting_categories.recycling) then
+          -- (a recycler is no furnace to infer a recipe for: it recycles whatever it is given, see the feeds below)
           bare[#bare + 1] = entity
         end
       end
@@ -1290,6 +1298,36 @@ local function scan(player, ctx)
   end
   local without_recipe = {}
   local requests = {}
+  -- A recycler has no recipe until something reaches it: it recycles what it is given. One the wiring up feeds gets what the design's other
+  -- recyclers are given by their supplies (a second recycler beside one that recycles steel recycles steel too); with none, it is told.
+  local function is_recycler(target)
+    local ok, categories = pcall(function()
+      return target.prototype.crafting_categories
+    end)
+    return ok and categories and categories.recycling and true or false
+  end
+  local recycled = {}
+  for _, feed in ipairs(feed_order) do
+    if feed.target.valid and is_recycler(feed.target) then
+      for line in pairs(feed.lines) do
+        local feeder = line.feeder
+        if feeder and feeder.valid then
+          local config = supply.read(feeder)
+          for _, side in ipairs({ config.left or {}, config.right or {} }) do
+            for _, entry in ipairs(side) do
+              recycled[#recycled + 1] = entry.name or entry
+            end
+          end
+        end
+      end
+    end
+  end
+  recycled = sorted_unique(recycled)
+  -- (with no other recycler to go by: scrap, what a recycler is first built for)
+  local first_feed = feed_order[1] and feed_order[1].target
+  if #recycled == 0 and first_feed and first_feed.valid and first_feed.force.recipes["scrap-recycling"] then
+    recycled = { "scrap" }
+  end
   for _, feed in ipairs(feed_order) do
     local target = feed.target
     local supplied = setmetatable({}, { __index = function(_, name)
@@ -1301,7 +1339,20 @@ local function scan(player, ctx)
       return direct[target.unit_number] and direct[target.unit_number][name]
     end })
     local names = wanted_items(target, supplied, recipe_of(target))
-    if target.type == "assembling-machine" or target.type == "furnace" then
+    local recycler = not recipe_of(target) and is_recycler(target)
+    local recipe_for = {}
+    if recycler then
+      for _, name in ipairs(recycled) do
+        local recipe = target.force.recipes[name .. "-recycling"]
+        if recipe and not supplied[name] then
+          names[#names + 1] = name
+          recipe_for[name] = recipe
+        end
+      end
+    end
+    if recycler and #recycled == 0 then
+      report.skipped[#report.skipped + 1] = { "lb.wire-recycler-unknown", target.position.x, target.position.y }
+    elseif target.type == "assembling-machine" or (target.type == "furnace" and not recycler) then
       -- A chest, a wagon or the like needs nothing; a machine without a recipe is something to tell.
       if not recipe_of(target) then
         without_recipe[target.name] = (without_recipe[target.name] or 0) + 1
@@ -1311,7 +1362,7 @@ local function scan(player, ctx)
     -- goes on the next belt too.
     local wanted = {}
     for _, name in ipairs(names) do
-      wanted[#wanted + 1] = { name = name, rate = demand_of(target, name, recipe_of(target)) }
+      wanted[#wanted + 1] = { name = name, rate = demand_of(target, name, recipe_of(target) or recipe_for[name]) }
     end
     table.sort(wanted, function(a, b)
       if a.rate ~= b.rate then
@@ -1370,6 +1421,18 @@ local function scan(player, ctx)
     if not (target and target.valid) then
       target = surface.find_entities_filtered({ position = drill.drop_position, radius = 0.6, type = { "transport-belt", "underground-belt", "splitter", "loader", "loader-1x1", "linked-belt" } })[1]
     end
+    local drops = line_of(target)
+    if drops then
+      drops.producers = true
+      drops.drop_belts = drops.drop_belts or {}
+      drops.drop_belts[#drops.drop_belts + 1] = target
+    end
+  end
+  for _, machine in ipairs(placers) do
+    local ok, at = pcall(function()
+      return machine.drop_position
+    end)
+    local target = ok and at and surface.find_entities_filtered({ position = at, radius = 0.6, type = { "transport-belt", "underground-belt", "splitter" } })[1]
     local drops = line_of(target)
     if drops then
       drops.producers = true

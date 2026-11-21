@@ -278,6 +278,45 @@ function api.belt_end_windows()
   return json(out)
 end
 
+-- (for pictures of the panel) opens the window of a belt end, as the open key would: the `which`-th end (0 first, by position), its supply or
+-- drain if there is one, else its last belt.
+function api.panel_open_end(which)
+  local player = game.players[1]
+  local open = storage.lb.lab.open[player.index]
+  local ends = {}
+  for _, entry in ipairs(open and open.flow_ends or {}) do
+    ends[#ends + 1] = entry
+  end
+  table.sort(ends, function(a, b) return a.x < b.x or (a.x == b.x and a.y < b.y) end)
+  local entry = ends[(which or 0) + 1]
+  if not entry then
+    return json({ ends = #ends })
+  end
+  local surface = player.surface
+  local part = surface.find_entities_filtered({ name = supply.NAMES, position = { entry.x, entry.y }, radius = 1.7 })[1]
+  local belt = surface.find_entities_filtered({ type = { "transport-belt", "underground-belt" }, position = { entry.x, entry.y }, radius = 0.3 })[1]
+  gui.open_object_window(player, part or belt)
+  local items = 0
+  for _ in pairs(entry.flow or {}) do items = items + 1 end
+  return json({ ends = #ends, x = entry.x - open.origin.x, y = entry.y - open.origin.y, part = part ~= nil, keys = items })
+end
+
+-- (for debugging) the graph of the editing area: its machines, and each belt piece with its feeders and splitter partner.
+function api.debug_graph()
+  local surface, area = lab.editing_area(game.players[1])
+  local built = flow_graph.build(surface, { { area.left_top.x, area.left_top.y }, { area.right_bottom.x, area.right_bottom.y } })
+  local machines = {}
+  for id in pairs(built.graph.machines) do machines[#machines + 1] = id end
+  table.sort(machines)
+  local segments = {}
+  for _, segment in ipairs(built.list) do
+    local feeders = {}
+    for _, feeder in ipairs(segment.feeders) do feeders[#feeders + 1] = feeder.id end
+    segments[#segments + 1] = { id = segment.id, x = segment.x, y = segment.y, feeders = feeders, partner = segment.partner and segment.partner.id or false, sides = #segment.sides }
+  end
+  return json({ machines = machines, segments = segments })
+end
+
 -- (for tests) sets the account kept of a design's figures.
 function api.set_design_summary(definition_id, summary)
   storage.lb.summaries = storage.lb.summaries or {}
@@ -1963,12 +2002,20 @@ function api.picker_quality_pick(item, quality)
     gui.click(player, slot)
   end
   local ghost = player.cursor_ghost
-  local result = json({ offered = offered, row_visible = row.visible, pressed = pressed or false,
-    hand = ghost and (type(ghost.name) == "string" and ghost.name or ghost.name.name) or false,
-    hand_quality = ghost and ghost.quality and ghost.quality.name or false })
-  -- (back to normal, for the rest of the tests)
-  storage.lb.picker[player.index].quality = nil
+  local hand = ghost and (type(ghost.name) == "string" and ghost.name or ghost.name.name) or false
+  local hand_quality = ghost and ghost.quality and ghost.quality.name or false
   player.clear_cursor()
+  -- (opened again, it is at normal quality: the choice is not kept)
+  gui.open_picker(player)
+  local again
+  for _, child in ipairs(find_named(player.gui.screen["lb-picker"], "lb-picker-qualities")[1].children) do
+    if child.type == "sprite-button" and child.toggled then
+      again = child.tags.quality
+    end
+  end
+  gui.close_picker(player)
+  local result = json({ offered = offered, row_visible = row.visible, pressed = pressed or false, hand = hand, hand_quality = hand_quality,
+    reopened = again or false })
   return result
 end
 

@@ -119,6 +119,7 @@ def main() -> int:
         t.check("the picker offers the qualities the force has", picked.get("row_visible") and "uncommon" in picked.get("offered", []), picked)
         t.check("a quality chosen in the picker is pressed and the building comes into the hand in it",
                 picked.get("pressed") == "uncommon" and picked.get("hand") == "assembling-machine-2" and picked.get("hand_quality") == "uncommon", picked)
+        t.check("opened again, the picker is back at normal quality", picked.get("reopened") == "normal", picked)
 
         # ---- a design made from the selected parts
         before = game.call("links", parent)["links"]

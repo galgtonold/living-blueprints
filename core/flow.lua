@@ -1152,8 +1152,20 @@ local function forward(graph, order, crafts, accept, potential, feedback, before
         budget[group] = spec.rate or INF
       end
       local limit_rate = group and budget[group] or spec.rate or INF
-      local fraction = fraction_through(offer, limits_of(spec.to), math.min(room, limit_rate))
-      local add = scaled(offer, fraction)
+      local add
+      if machine and machine.spill and limits_of(spec.to) then
+        -- A machine that puts down what it makes wherever there is room (a recycler, see Graph:follow) puts down each item as far as there is room
+        -- for that item, not all of them only as far as the tightest: in an upcycling loop the uncommon plates that go back to the recycler have
+        -- no room until it takes them, and that held the plates it sends out at nothing too. (What can never be taken away stops it: flow.trap.)
+        local limits, capped = limits_of(spec.to), {}
+        for item, rate in pairs(offer) do
+          local limit = limits[item]
+          capped[item] = limit ~= nil and math.max(0, math.min(rate, limit)) or rate
+        end
+        add = scaled(capped, fraction_through(capped, nil, math.min(room, limit_rate)))
+      else
+        add = scaled(offer, fraction_through(offer, limits_of(spec.to), math.min(room, limit_rate)))
+      end
       if group then
         budget[group] = budget[group] - total(add)
       end

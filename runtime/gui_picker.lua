@@ -65,7 +65,8 @@ local function unlocked_qualities(force)
   local list = {}
   for name, prototype in pairs(prototypes.quality) do
     local ok, open = pcall(function() return force.is_quality_unlocked(prototype) end)
-    if not prototype.hidden and name ~= "quality-unknown" and (not ok or open) then
+    -- (normal is always there: the game does not count it as unlocked)
+    if not prototype.hidden and name ~= "quality-unknown" and (name == "normal" or not ok or open) then
       list[#list + 1] = prototype
     end
   end
@@ -181,8 +182,11 @@ local function fill_qualities(player, frame, state)
   local label = row.add({ type = "label", caption = { "lb.picker-quality" }, style = "semibold_label" })
   label.style.right_margin = 8
   for _, prototype in ipairs(list) do
-    row.add({ type = "sprite-button", name = "lb-picker-quality-" .. prototype.name, style = "slot_sized_button", sprite = "quality/" .. prototype.name,
-      tags = { quality = prototype.name }, toggled = prototype.name == chosen, tooltip = prototype.localised_name })
+    -- (as small as the game's own quality buttons: 28, before the interface scale)
+    local button = row.add({ type = "sprite-button", name = "lb-picker-quality-" .. prototype.name, style = "slot_sized_button",
+      sprite = "quality/" .. prototype.name, tags = { quality = prototype.name }, toggled = prototype.name == chosen, tooltip = prototype.localised_name })
+    button.style.size = 28
+    button.style.padding = 2
   end
 end
 
@@ -301,6 +305,11 @@ function gui.open_picker(player)
     state.group = nil
     shared.cancel_search(player, frame, "lb-picker-search")
     state.text = ""
+    -- (each time it opens it starts at normal quality again)
+    if state.quality then
+      state.quality = nil
+      state.pristine = false
+    end
     local parts = 0
     for _, name in ipairs(lab.test_parts()) do
       if prototypes.item[name] then

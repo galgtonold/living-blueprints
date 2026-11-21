@@ -408,6 +408,8 @@ function flow_graph.builder(surface, area, chosen)
         local first = add_segment(entity, 1, entity.position.x - sideways[1] * 0.5, entity.position.y - sideways[2] * 0.5)
         local second = add_segment(entity, 2, entity.position.x + sideways[1] * 0.5, entity.position.y + sideways[2] * 0.5)
         first.splitter, second.splitter = true, true
+        -- (each half's output gets what comes into either half: see items_upstream)
+        first.partner, second.partner = second, first
         splitters[#splitters + 1] = { entity = entity, first = first, second = second }
       elseif is_belt_like(entity) then
         add_segment(entity, 1, entity.position.x, entity.position.y)
@@ -955,6 +957,9 @@ function flow_graph.builder(surface, area, chosen)
         local before = {}
         for _, feeder in ipairs(segment.feeders) do before[#before + 1] = feeder end
         for _, side in ipairs(segment.sides) do before[#before + 1] = side.segment end
+        -- (a splitter mixes what comes into its two halves: what is fed into the other half can come out of this one too, as the plates of an
+        -- upcycling loop that come back into the half beside the supply's)
+        if segment.partner then before[#before + 1] = segment.partner end
         for _, feeder in ipairs(before) do
           if not seen[feeder.id] then
             seen[feeder.id] = true
@@ -1770,7 +1775,10 @@ function flow_graph.builder(surface, area, chosen)
       local side = ok_priority and (priority == "left" and 1 or priority == "right" and 2) or nil
       local filter_item = ok_filter and filter and (type(filter) == "table" and filter.name or filter) or nil
       filter_item = type(filter_item) == "string" and filter_item or item_key.quality_name(filter_item)
-      if filter_item and not side then
+      -- (a filter of a quality alone, no item: every item of that quality, "legendary only" as an upcycling loop has it)
+      local filter_quality = ok_filter and type(filter) == "table" and filter.quality or nil
+      local filtered = filter_item ~= nil or filter_quality ~= nil
+      if filtered and not side then
         notes[#notes + 1] = "the filter of a splitter at " .. entity.position.x .. "," .. entity.position.y .. " has no side, so it is ignored"
       end
       local ok_input, input_priority = pcall(function()
@@ -1811,9 +1819,9 @@ function flow_graph.builder(surface, area, chosen)
           end
         end
         local spec = { where = tile_key(pair.entity.position.x, pair.entity.position.y), from = both, to = outs }
-        if filter_item and side then
+        if filtered and side then
           -- (every quality of the item the filter lets through: those that can be here)
-          local items = { [filter_item] = filter_matches(filter, filter_item) or nil }
+          local items = { [filter_item or ""] = filter_item and filter_matches(filter, filter_item) or nil }
           for key in pairs(item_names) do
             if filter_matches(filter, key) then
               items[key] = true

@@ -16,6 +16,7 @@ better than normal (0.162 uncommon, 0.0162 rare, 0.0016 epic).
 Usage: python tools/quality_test.py
 """
 import os
+import pathlib
 import sys
 
 # (the tests' own instance, when run by itself: see run_all.py)
@@ -69,6 +70,30 @@ ins('fast-inserter', 1.5, 12.5, 2.5, 12.5, {name='iron-plate', quality='normal',
 ins('fast-inserter', 3.5, 12.5, 4.5, 12.5)
 put('substation', -2, 7)
 put('electric-energy-interface', -2, 11)
+rcon.print('ok')
+"""
+
+
+# Two recyclers side by side, each with a belt and a bulk inserter into it and a belt in front of it that it puts what it makes on (no supplies).
+RECYCLERS_X = 3200
+RECYCLERS_AREA = (RECYCLERS_X - 6, -4, RECYCLERS_X + 30, 14)
+RECYCLERS = """
+local s = game.surfaces.nauvis local f = game.forces.player
+local X = %d
+local E, S, N = defines.direction.east, defines.direction.south, defines.direction.north
+for k = 0, 1 do
+  local r = s.create_entity{name='recycler', position={X + 6 + k * 14, 4}, direction=E, force=f}
+  local b = r.bounding_box
+  local top = math.floor(b.left_top.y)
+  local cx = math.floor(r.position.x) + 0.5
+  local ins = s.create_entity{name='bulk-inserter', position={cx, top - 0.5}, direction=N, force=f}
+  for _, dir in ipairs({0, 4, 8, 12}) do ins.direction = dir local p = ins.drop_position if math.abs(p.y - r.position.y) < 2 and math.abs(p.x - r.position.x) < 2 then break end end
+  for x = -4, 0 do s.create_entity{name='turbo-transport-belt', position={cx + x, top - 1.5}, direction=E, force=f} end
+  local d = r.drop_position
+  for j = 0, 4 do s.create_entity{name='turbo-transport-belt', position={math.floor(d.x) + 0.5, math.floor(d.y) + 0.5 + j}, direction=S, force=f} end
+  s.create_entity{name='substation', position={X + 1 + k * 14, top + 2}, force=f}
+end
+s.create_entity{name='electric-energy-interface', position={X - 1, -2}, force=f}
 rcon.print('ok')
 """
 
@@ -154,6 +179,47 @@ def main() -> int:
                 any("[quality=epic]" in w.get("captions", []) and any("[item=iron-gear-wheel]" in c for c in w.get("captions", []))
                     for w in opened if w.get("window")), windows)
         t.check("the last belt before each drain opens the same table", any(end["belt"] and end["belt"].get("window") for end in windows), windows)
+        bl.close(game)
+
+        # ---- an upcycling loop of a recycler whose splitter filters by quality alone (legendary out, the rest back to the recycler)
+        loop_text = (pathlib.Path(__file__).parent / "data" / "recycler_legendary_loop.txt").read_text().strip()
+        ids = game.call("import_text", loop_text)["ids"]
+        game.call("lab_open_player", ids[-1])
+        t.wait_until(lambda: game.call("lab_flow_summary").get("machines"), 60)
+        game.call("flow_refresh_now")
+        game.wait_ticks(120)
+        t.wait_until(lambda: bl.settled(game), 300)
+        ends = game.call("belt_end_windows")
+        drain = [e for e in game.call("lab_flow_summary")["ends"] if e.get("drain")]
+        print("legendary loop drain", drain)
+        t.check("a splitter that filters by quality alone sends only the legendary plates to the drain",
+                drain and all("legendary" in (e["arriving"] + e["up_to"]) and "(" not in e["up_to"] for e in drain), drain)
+        t.check("and they arrive there: the plates going back to the recycler do not hold the rest at nothing",
+                drain and all(e["arriving"] for e in drain), drain)
+        bl.close(game)
+
+        # ---- wiring up recyclers: what one puts in front of it gets a drain, and a second one gets what the first recycles
+        game.call("clear_area", *RECYCLERS_AREA)
+        game.run(RECYCLERS % RECYCLERS_X)
+        design = game.call("create_design", "two recyclers", *RECYCLERS_AREA)["id"]
+        game.call("clear_area", *RECYCLERS_AREA)
+        game.call("lab_open_player", design)
+        t.wait_until(lambda: game.call("lab_flow_summary").get("machines"), 30)
+        # (the first recycler's supply, set by hand to steel plates)
+        at = game.run("local s = game.surfaces['linked-blueprints-lab'] local first "
+                      "for _, b in pairs(s.find_entities_filtered{type='transport-belt'}) do if b.direction == defines.direction.east and (not first or "
+                      "b.position.y < first.position.y or (b.position.y == first.position.y and b.position.x < first.position.x)) then first = b end end "
+                      "local e = s.create_entity{name='lb-supply', position={first.position.x - 1, first.position.y}, direction=defines.direction.east, force=first.force} "
+                      "rcon.print(e.position.x .. ',' .. e.position.y)").strip().split(",")
+        game.call("supply_configure_at", "linked-blueprints-lab", float(at[0]), float(at[1]), ["steel-plate"], ["steel-plate"])
+        report = game.call("wire_run")
+        print("wired", report)
+        supplies = game.call("lab_flow_summary")["supplies"]
+        print("supplies", supplies)
+        drains = [s for s in supplies if not s["left"] and not s["right"]]
+        steel = [s for s in supplies if "steel-plate" in s["left"] + s["right"]]
+        t.check("wiring up puts a drain on each belt a recycler puts what it makes on", len(drains) == 2, supplies)
+        t.check("and gives the second recycler a supply of what the first recycles", len(steel) == 2, supplies)
         bl.close(game)
     finally:
         rcon.close()
