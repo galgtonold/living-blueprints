@@ -34,11 +34,29 @@ function root_cause.resolve(machines)
       if machine.id then
         by_id[machine.id] = entry
       end
-      for _, product in ipairs(recipe.products or {}) do
-        add(makers, product.name, entry)
+      -- (a recycler is several machines of the graph, its recipes and what puts down their products: a link to any of them is to it)
+      for _, part in ipairs(machine.parts or {}) do
+        by_id[part] = entry
       end
-      for _, ingredient in ipairs(recipe.ingredients or {}) do
-        add(takers, ingredient.name, entry)
+      -- (by what it really takes and gives, quality and all, when the figures say: the epic steel a recycler gives is not the normal steel its
+      -- recipe names; else by its recipe)
+      if machine.gives and next(machine.gives) then
+        for key in pairs(machine.gives) do
+          add(makers, key, entry)
+        end
+      else
+        for _, product in ipairs(recipe.products or {}) do
+          add(makers, product.name, entry)
+        end
+      end
+      if machine.takes and next(machine.takes) then
+        for key in pairs(machine.takes) do
+          add(takers, key, entry)
+        end
+      else
+        for _, ingredient in ipairs(recipe.ingredients or {}) do
+          add(takers, ingredient.name, entry)
+        end
       end
     end
   end
@@ -67,10 +85,12 @@ function root_cause.resolve(machines)
     if not links then
       return nil
     end
-    local list = {}
+    local list, seen = {}, {}
     for _, id in ipairs(links) do
-      if by_id[id] and by_id[id] ~= entry then
-        list[#list + 1] = by_id[id]
+      local other = by_id[id]
+      if other and other ~= entry and not seen[other] then
+        seen[other] = true
+        list[#list + 1] = other
       end
     end
     return list

@@ -2414,6 +2414,22 @@ function flow_graph.finish(built, solution, light, diagnosed)
     local result = solution.machines[machine.id]
     if machine.entity.valid and machine.recycler then
       local recycles, recipe, limited_by, takes, gives, busy, locked = recycler_report(machine)
+      -- (its recipes are machines of the graph, each with a follower that puts down what it makes: the diagnosis names those, and they are all
+      -- this recycler; what they depend on is what it depends on)
+      local parts, links, seen = {}, {}, {}
+      for _, sub in ipairs(machine.subs) do
+        parts[#parts + 1] = sub.id
+        parts[#parts + 1] = sub.follower
+      end
+      for _, part in ipairs(parts) do
+        for _, link in ipairs(links_of[part] or {}) do
+          if not seen[link] then
+            seen[link] = true
+            links[#links + 1] = link
+          end
+        end
+      end
+      table.sort(links)
       if locked then
         locked_machines[#locked_machines + 1] = { item = locked, kind = "locked", x = machine.entity.position.x, y = machine.entity.position.y }
       end
@@ -2421,7 +2437,7 @@ function flow_graph.finish(built, solution, light, diagnosed)
         x = machine.entity.position.x, y = machine.entity.position.y,
         crafts = math.floor(busy * 1000 + 0.5) / 1000, max = math.floor(machine.speed * 1000 + 0.5) / 1000,
         limited_by = limited_by, height = machine.entity.prototype.tile_height or 1, takes = takes, gives = gives,
-        group = machine.subs[1] and groups[machine.subs[1].id] or nil }
+        group = machine.subs[1] and groups[machine.subs[1].id] or nil, parts = parts, links = #links > 0 and links or nil }
     elseif machine.entity.valid then
     machines[#machines + 1] = { id = machine.id, name = machine.entity.name, recipe = machine.recipe, quality = machine.quality,
       x = machine.entity.position.x, y = machine.entity.position.y,

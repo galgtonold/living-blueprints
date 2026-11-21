@@ -261,6 +261,32 @@ def main() -> int:
         t.check("and some 0.06 legendary plates a second leave it", legendary is not None and 0.01 < legendary < 0.2, drains)
         bl.close(game)
 
+        # ---- three designs side by side that share nothing (a scrap recycler, a steel chest recycler, the steel chest loop): what holds a machine
+        # back is only ever found among the machines it is joined to (the recipes of the whole editing area pointed at the other designs, when the
+        # links the diagnosis found by the belts named a recycler's recipes, which were not known as the recycler)
+        ids = game.call("import_text", (pathlib.Path(__file__).parent / "data" / "three_designs.txt").read_text().strip())["ids"]
+        game.call("lab_open_player", ids[-1])
+        t.wait_until(lambda: game.call("lab_flow_summary").get("machines"), 60)
+        game.call("flow_refresh_now")
+        game.wait_ticks(120)
+        t.wait_until(lambda: bl.settled(game), 600)
+        flow = game.call("lab_flow_summary")
+        origin = game.call("lab_origin", ids[-1])
+        machines = flow["machines"]
+        groups = {m["group"] for m in machines}
+        crossing = []
+        for m in machines:
+            for place in m.get("cause_at") or []:
+                # (a place pointed at is a machine, or an inserter or belt beside one: the machine nearest to it is the one meant)
+                px, py = place["x"] - origin["x"], place["y"] - origin["y"]
+                nearest = min(machines, key=lambda o: (o["x"] - px) ** 2 + (o["y"] - py) ** 2)
+                if nearest["group"] != m["group"]:
+                    crossing.append((m["name"], m["x"], m["y"], "->", nearest["name"], nearest["x"], nearest["y"]))
+        print("three designs", [(m["name"], m.get("group"), m.get("cause_kind"), m.get("cause_item"), m.get("cause_at")) for m in machines])
+        t.check("the three designs are three groups of machines", len(groups) == 3, groups)
+        t.check("and no machine's cause is pointed at in another of them", not crossing and any(m.get("cause_at") for m in machines), crossing)
+        bl.close(game)
+
         # ---- a quality parameter: of the buildings (normal ones too, an inserter among them), or of the recipe they make, changed after binding
         game.run("for _, f in pairs(game.forces) do for _, q in ipairs({'uncommon', 'rare'}) do f.unlock_quality(q) end end rcon.print('ok')")
         game.call("create_definition", "qparam")
