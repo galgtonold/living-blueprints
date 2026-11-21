@@ -267,8 +267,9 @@ script.on_event(defines.events.on_gui_inventory_action, function(event)
     library.restore_mirror(id)
   end
   gui.click_button = right and defines.mouse_button_type.right or defines.mouse_button_type.left
+  gui.click_alt = event.alt
   gui.click(player, event.element)
-  gui.click_button = nil
+  gui.click_button, gui.click_alt = nil, nil
 end)
 
 -- The pointer on a design icon of the list: the whole icon is shown as hovered, not only the one of its four slots the pointer is on.
@@ -503,6 +504,8 @@ script.on_event(defines.events.on_player_changed_surface, function(event)
   local player = game.get_player(event.player_index)
   if player and player.valid then
     gui.sync_away(player)
+    -- (the panel beside a requester chest's window, ready in the editing area: see infinity.sync_requester)
+    infinity.sync_requester(player)
     -- (E in the editing area is the picker's alone: see lab.sync_key_permissions)
     lab.sync_key_permissions(player)
   end
@@ -879,11 +882,8 @@ script.on_event(defines.events.on_gui_closed, function(event)
       gui.close_design_panel(closing)
     end
   end
-  if event.entity and event.entity.valid and event.entity.name == "infinity-chest" then
+  if event.entity and event.entity.valid and infinity.is_chest(event.entity.name) then
     infinity.close(game.get_player(event.player_index))
-  end
-  if event.entity and event.entity.valid and event.entity.type == "logistic-container" then
-    infinity.close_requester(game.get_player(event.player_index))
   end
   local top = storage.lb.top and storage.lb.top[event.player_index]
   local lab_player = game.get_player(event.player_index)
@@ -964,6 +964,13 @@ script.on_event(defines.events.on_gui_selection_state_changed, function(event)
     gui.object_changed(player, event.element)
   elseif player and event.element and event.element.valid and gui.params_selected(player, event.element) then
     -- (a choice about a parameter)
+  elseif player and event.element and event.element.valid and event.element.name == "lb-meta-surface" then
+    -- (where the design is built: the editing area takes that place's conditions)
+    local place = lab.locations()[event.element.selected_index]
+    if place then
+      lab.set_meta(player, "surface", place.name ~= "nauvis" and place.name or nil)
+      lab.apply_location(place.name)
+    end
   elseif player and event.element and event.element.valid and event.element.name == "lb-design-sort" then
     storage.lb.design_view = storage.lb.design_view or {}
     storage.lb.design_view[event.player_index] = storage.lb.design_view[event.player_index] or {}
@@ -1014,7 +1021,7 @@ script.on_event(defines.events.on_gui_opened, function(event)
     player.opened = nil
     return
   end
-  if player and event.entity and event.entity.valid and event.entity.name == "infinity-chest" then
+  if player and event.entity and event.entity.valid and infinity.is_chest(event.entity.name) then
     infinity.open(player, event.entity)
   end
   if player and event.entity and event.entity.valid and event.entity.type == "logistic-container" then
@@ -1448,12 +1455,38 @@ script.on_nth_tick(60, function()
   -- The interfaces of the editing area give and take power: each second they are brought back to half full (see runtime/lab_power.lua).
   if storage.lb and storage.lb.lab and next(storage.lb.lab.open or {}) then
     lab.keep_grids()
-    -- A rocket that is ready goes up at once in the editing area (nobody is there to send it, and its next one is built only after), so what the
-    -- silo does can be followed as the figures say it.
+    -- A rocket that is ready goes up in the editing area once it is full (nobody is there to send it, and its next one is built only after), so
+    -- what the silo does can be followed as the figures say it: full by weight, or, with nothing loaded into it for five seconds, a rocket of no
+    -- cargo. (Sent up as soon as it was ready, it went with a few of the 2000 iron sticks it was to lift.)
     local surface = game.surfaces[lab.surface_name()]
+    storage.lb.silo_ready = storage.lb.silo_ready or {}
+    local ready_since = storage.lb.silo_ready
     for _, silo in pairs(surface and surface.find_entities_filtered({ type = "rocket-silo" }) or {}) do
+      local unit = silo.unit_number
       if silo.rocket_silo_status == defines.rocket_silo_status.rocket_ready then
-        pcall(silo.launch_rocket)
+        local cargo = silo.get_inventory(defines.inventory.rocket_silo_rocket)
+        local count = cargo and cargo.get_item_count() or 0
+        local seen = ready_since[unit]
+        if not seen or seen.count ~= count then
+          seen = { tick = game.tick, count = count }
+          ready_since[unit] = seen
+        end
+        local full = cargo ~= nil and cargo.max_weight ~= nil and cargo.max_weight > 0 and cargo.weight >= cargo.max_weight * 0.999
+        if not full and cargo and count > 0 then
+          -- (or none of what it holds fits any more)
+          full = true
+          for _, stack in ipairs(cargo.get_contents()) do
+            if cargo.get_insertable_count({ name = stack.name, quality = stack.quality }) > 0 then
+              full = false
+            end
+          end
+        end
+        if full or game.tick - seen.tick >= 300 then
+          pcall(silo.launch_rocket)
+          ready_since[unit] = nil
+        end
+      else
+        ready_since[unit] = nil
       end
     end
   end

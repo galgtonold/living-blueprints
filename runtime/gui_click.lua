@@ -1553,6 +1553,14 @@ for _, prefix in ipairs({ "lb-prod-item-", "lb-prod-itemname-" }) do
 end
 
 PREFIX_HANDLERS[#PREFIX_HANDLERS + 1] = { "lb-picker-item-", function(player, element, tags, name)
+    -- (Alt+click: its page in the Factoriopedia, as the game's own slots do; the picker stays)
+    if gui.click_alt then
+      local prototype = prototypes.item[tags.item]
+      if prototype then
+        pcall(player.open_factoriopedia_gui, prototype)
+      end
+      return
+    end
     ghost_in_hand(player, tags.item, gui.picker_quality_of(player))
     gui.close_picker(player)
     if lab.open_for(player) and player.gui.screen[BANNER] then

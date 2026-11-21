@@ -81,7 +81,8 @@ local function meta_of(id, entities)
   for _, tile in ipairs(definition.tiles or {}) do
     left, top = math.min(left, tile.x), math.min(top, tile.y)
   end
-  local meta = { uuid = exchange.uuid_of(id), version = definition.version, group = definition.group, snap = definition.snap, links = {}, tests = {} }
+  local meta = { uuid = exchange.uuid_of(id), version = definition.version, group = definition.group, snap = definition.snap, surface = definition.surface,
+    links = {}, tests = {} }
   -- The parameters, and which parts use them (by the ids the parts have in the blueprint's tags). A parameter that names
   -- designs names them by uuid, as the links do.
   if definition.params and #definition.params > 0 then
@@ -537,6 +538,10 @@ local function sanitize_meta(meta)
   if type(meta.group) == "string" then
     clean.group = meta.group
   end
+  -- (where it is built: see lab.apply_location)
+  if type(meta.surface) == "string" then
+    clean.surface = meta.surface
+  end
   local snap = meta.snap
   if type(snap) == "table" and type(snap.x) == "number" and type(snap.y) == "number" then
     clean.snap = { x = snap.x, y = snap.y, absolute = snap.absolute == true,
@@ -772,6 +777,7 @@ local function design_from(stack, path, context)
   -- The group: kept in the data when there is some, else the books the blueprint lay in.
   if meta then
     definition.group = meta.group
+    definition.surface = meta.surface
     if meta.snap then
       definition.snap = meta.snap
     end

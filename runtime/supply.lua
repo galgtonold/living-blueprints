@@ -88,6 +88,10 @@ function supply.register(entity)
   end
   if supply.is_supply(entity.name) or supply.is_pipe(entity.name) then
     registry()[entity.unit_number] = { entity = entity, turn = { 0, 0 } }
+  elseif entity.surface.name == LAB_SURFACE and entity.type == "asteroid-collector" then
+    -- An asteroid collector of the editing area (no asteroids fly by there) is given chunks: it is kept stocked, as a source of them.
+    settings()[entity.unit_number] = settings()[entity.unit_number] or { collector = true }
+    registry()[entity.unit_number] = { entity = entity, turn = { 0, 0 } }
   elseif entity.surface.name == LAB_SURFACE and supply.is_requester(entity) then
     -- A requester chest of the editing area has what it asks for, as the figures take it to (nobody's robots bring it there): it is kept filled,
     -- until that is switched off in the panel beside its window.
@@ -166,6 +170,37 @@ function supply.request_for(chest, items, skip)
   end)
   supply.set_requester_fill(chest, true, skip)
   return added
+end
+
+-- The chunks an asteroid collector of the editing area is given: every kind of asteroid chunk there is (a choice of them is for later).
+local chunk_names
+function supply.collector_chunks(entity)
+  local stored = settings()[entity.unit_number] or {}
+  if stored.chunks then
+    return stored.chunks
+  end
+  if not chunk_names then
+    chunk_names = {}
+    for name in pairs(prototypes.item) do
+      if name:match("%-asteroid%-chunk$") then
+        chunk_names[#chunk_names + 1] = name
+      end
+    end
+    table.sort(chunk_names)
+  end
+  return chunk_names
+end
+
+local function stock_collector(entity)
+  pcall(function()
+    local output = entity.get_inventory(defines.inventory.asteroid_collector_output)
+    for _, name in ipairs(supply.collector_chunks(entity)) do
+      local have = output.get_item_count(name)
+      if have < 5 then
+        output.insert({ name = name, count = 5 - have })
+      end
+    end
+  end)
 end
 
 -- Every second: the requester chests of the editing area that are kept filled get what they ask for (what the design brings itself excepted).
@@ -688,6 +723,10 @@ function supply.tick(tick)
     elseif entity.type == "logistic-container" then
       if tick % 60 == unit % 60 then
         fill_requester(entity)
+      end
+    elseif entity.type == "asteroid-collector" then
+      if tick % 20 == unit % 20 then
+        stock_collector(entity)
       end
     elseif supply.is_supply(entity.name) then
       -- (for tests: what stands on the supply's tile before and after it is served, see api.supply_trace)

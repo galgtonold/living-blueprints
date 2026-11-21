@@ -2,6 +2,7 @@ local shared = require("runtime.lab_shared")
 local lab = shared.lab
 local flow_graph = require("runtime.flow_graph")
 local item_key = require("runtime.item_key")
+local library = shared.library
 local flow_core = require("core.flow")
 local perf = require("runtime.perf")
 local root_cause = require("runtime.root_cause")
@@ -289,7 +290,10 @@ function lab.machine_efficiency_lines(machine)
     end
   end
   local diagnosis = machine.diagnosis
+  -- (a rocket silo held back by its rockets, which wait for their cargo, does not do "as much as is used": its rockets are loaded only while they
+  -- stand on the pad, and that is what holds it back)
   local fine = diagnosis and (diagnosis.kind == "demand" or diagnosis.kind == "surplus")
+    and not (machine.cargo and machine.limited_by == "output:rocket-part")
   if percent < 100 and fine then
     -- (it does as much as is used of what it makes: nothing to fix)
     lines[2] = "as used"
@@ -608,6 +612,7 @@ local function show(player, open, surface, result, provisional)
   local ok_summary, summary = pcall(flow_summary, surface, power_area, result, power, open.origin)
   if ok_summary and summary then
     open.flow_summary = summary
+    lab.name_from_figures(player, open, summary)
   end
   local power_labels = {}
   for _, group in ipairs(power.groups) do
@@ -861,6 +866,14 @@ local function area_box(area)
   return { { area.left_top.x, area.left_top.y }, { area.right_bottom.x, area.right_bottom.y } }
 end
 
+-- How many things stand in the area, for whether the design changed: not what comes and goes by itself (a rocket and its cargo pod, each launch
+-- set the figures working again; items on the ground; smoke)
+local PASSING = { "rocket-silo-rocket", "rocket-silo-rocket-shadow", "cargo-pod", "item-entity", "smoke-with-trigger", "particle-source",
+  "character-corpse", "corpse" }
+local function count_parts(surface, area)
+  return surface.count_entities_filtered({ area = area_box(area), type = PASSING, invert = true })
+end
+
 local function stop_job(player_index, open)
   running[player_index] = nil
   if open then
@@ -878,7 +891,7 @@ function lab.refresh_flow(player)
   end
   -- Worked out again at once when something was built, removed or set differently, and otherwise only now and then; after a figure that took
   -- many rounds to settle, only after a while, unless something changed (then after half a second at the earliest).
-  local count = surface.count_entities_filtered({ area = area_box(area) })
+  local count = count_parts(surface, area)
   -- The signature (what is turned, set or chosen) takes tens of milliseconds to read in a large design, and it was read four times a second: in a
   -- large design it is read every 1.5 seconds (a change of the number of parts is seen at once).
   local sign
@@ -1048,14 +1061,14 @@ function lab.flow_step()
         if not stepped then
           -- (a part removed while the world was being read: the design changed, so the job is dropped and the next look starts again; anything
           -- else is a failure to report)
-          local changed = surface.count_entities_filtered({ area = area_box(area) }) ~= job.count or signature(surface, area) ~= job.signature
+          local changed = count_parts(surface, area) ~= job.count or signature(surface, area) ~= job.signature
           stop_job(index, open)
           if not changed then
             conclude(player, open, surface, false, finished)
           end
         elseif finished then
           -- (a design changed while it was read has a graph that does not fit: it is left, and the next look starts a new job)
-          local unchanged = surface.count_entities_filtered({ area = area_box(area) }) == job.count and signature(surface, area) == job.signature
+          local unchanged = count_parts(surface, area) == job.count and signature(surface, area) == job.signature
           open.flow_last_reads = job.reads
           stop_job(index, open)
           if unchanged then
@@ -1093,7 +1106,7 @@ function lab.flow_step()
         else
           job.quick_done = true
           local surface, area = lab.editing_area(player)
-          local unchanged = surface and area and surface.count_entities_filtered({ area = area_box(area) }) == job.count and signature(surface, area) == job.signature
+          local unchanged = surface and area and count_parts(surface, area) == job.count and signature(surface, area) == job.signature
           if job.changed and unchanged and entry.built and entry.quick.result then
             -- (the belt figures and machine figures, without the working out of what holds the machines back)
             local ok, estimate = pcall(flow_graph.finish, entry.built, entry.quick.result, false, { diagnosis = {}, links_of = {} })
@@ -1145,12 +1158,54 @@ function lab.flow_step()
           local surface, area = lab.editing_area(player)
           stop_job(index, open)
           -- (a design changed since the job began has an answer that no longer fits: it is left, and the next look starts a new job)
-          local unchanged = surface and area and surface.count_entities_filtered({ area = area_box(area) }) == job.count and signature(surface, area) == job.signature
+          local unchanged = surface and area and count_parts(surface, area) == job.count and signature(surface, area) == job.signature
           if unchanged and entry.finisher and entry.finisher.result then
             perf.measure("lab.conclude", conclude, player, open, surface, true, entry.finisher.result)
           end
         end
       end
+    end
+  end
+end
+
+-- A design that has no name of its own ("Design 2") is named after what it makes as soon as the figures say so, while it is edited: named only
+-- when it was saved, the question on leaving asked to save "Design 2", which was then called "Low density structure" after all.
+function lab.name_from_figures(player, open, summary)
+  local definition = open.definition and library.peek(open.definition)
+  local meta = open.meta
+  -- (only while the name in the panel is still one nobody chose: the design's own default, or one made like this before)
+  if not (definition and meta and library.default_name(definition)
+      and (meta.name == definition.name or meta.auto_name or library.default_name({ name = meta.name }))) then
+    return
+  end
+  -- (by item, the qualities of one item together; the most first)
+  local rates, order = {}, {}
+  for _, entry in ipairs(summary.makes or {}) do
+    local name = item_key.name(entry.name)
+    if (entry.type == "item" or entry.type == "fluid") and (entry.rate or 0) > 1e-9 then
+      local key = entry.type .. "/" .. name
+      if not rates[key] then
+        order[#order + 1] = { type = entry.type, name = name }
+      end
+      rates[key] = (rates[key] or 0) + entry.rate
+    end
+  end
+  for _, output in ipairs(order) do
+    output.rate = rates[output.type .. "/" .. output.name]
+  end
+  table.sort(order, function(a, b)
+    if math.abs(a.rate - b.rate) > 1e-9 then
+      return a.rate > b.rate
+    end
+    return a.name < b.name
+  end)
+  local name = #order > 0 and library.name_from(order, open.definition)
+  if name and name ~= meta.name then
+    -- (the edit's name: saving keeps it, see lab_commit.lua; leaving without saving leaves the design as it was)
+    meta.name, meta.auto_name = name, true
+    -- (the editing panel's title and the windows that show it: see gui_session.lua)
+    if lab.renamed_listener then
+      pcall(lab.renamed_listener, player)
     end
   end
 end

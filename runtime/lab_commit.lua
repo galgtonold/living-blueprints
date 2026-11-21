@@ -264,11 +264,16 @@ local function stage_match(player, ctx)
   if open.meta then
     if open.meta.name and open.meta.name ~= "" then
       definition.name = open.meta.name
+      -- (a name made from what it makes keeps following that: see lab.name_from_figures)
+      if open.meta.auto_name then
+        definition.auto_name = true
+      end
     end
     definition.description = open.meta.description or ""
     definition.group = open.meta.group ~= "" and open.meta.group or nil
     definition.icons = open.meta.icons or {}
     definition.snap = open.meta.snap
+    definition.surface = open.meta.surface
   end
   ctx.ignored_child_entities, ctx.released = ignored_child_entities, released
   ctx.parts, ctx.child_states, ctx.child_ids, ctx.child_at = nil, nil, nil, nil

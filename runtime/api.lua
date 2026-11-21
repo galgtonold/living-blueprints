@@ -2463,6 +2463,16 @@ function api.fv_build(text, index, x, y)
 end
 
 -- (for tools/flow_offline.py and the like) the graph of the open editing area, as Lua source, to script-output/NAME.
+-- (for tests) where the design being edited is built, as the panel's choice sets it; says the editing area's gravity and pressure after.
+function api.lab_set_surface(name)
+  local player = game.players[1]
+  lab.set_meta(player, "surface", name ~= "nauvis" and name or nil)
+  lab.apply_location(name)
+  local surface = game.surfaces["linked-blueprints-lab"]
+  return json({ gravity = surface.get_property("gravity"), pressure = surface.get_property("pressure"),
+    places = #lab.locations() })
+end
+
 function api.lab_flow_dump(name)
   local surface, area = lab.editing_area(game.players[1])
   helpers.write_file(name or "lab_flow_dump.lua", flow_graph.dump(surface, { { area.left_top.x, area.left_top.y }, { area.right_bottom.x, area.right_bottom.y } }), false)

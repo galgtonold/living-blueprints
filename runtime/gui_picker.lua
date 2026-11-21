@@ -343,6 +343,8 @@ function gui.open_picker(player)
   local rows = math.max(8, math.floor((player.display_resolution.height / (player.display_scale or 1) * 0.5) / 40))
   scroll.style.minimal_height = rows * 40
   scroll.style.maximal_height = rows * 40
+  -- (ten slots wide even when a search finds nothing: the window kept its height, but its width shrank to the group buttons)
+  scroll.style.minimal_width = PICKER_COLUMNS * 40
   scroll.vertical_scroll_policy = "auto"
   local qualities = inner.add({ type = "flow", name = "lb-picker-qualities", direction = "horizontal" })
   qualities.style.vertical_align = "center"

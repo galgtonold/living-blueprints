@@ -1241,6 +1241,36 @@ local function scan(player, ctx)
       end
     end
   end
+  -- What a chest gives a machine by an inserter is supplied too: what an infinity chest is set to hold, what a requester chest asks for, what a chest
+  -- holds. (A rocket silo fed its ingredients from a requester chest got a supply of them on its cargo belt as well.)
+  for _, inserter in ipairs(inserters) do
+    local chest, into = inserter.pickup_target, inserter.drop_target
+    if chest and chest.valid and into and into.valid and into.unit_number
+        and (chest.type == "container" or chest.type == "logistic-container" or chest.type == "infinity-container") then
+      local names = {}
+      pcall(function()
+        for _, filter in pairs(chest.type == "infinity-container" and chest.infinity_container_filters or {}) do
+          names[#names + 1] = filter.name
+        end
+      end)
+      pcall(function()
+        for _, filter in pairs(chest.type == "logistic-container" and chest.get_requester_point().filters or {}) do
+          names[#names + 1] = filter.name
+        end
+      end)
+      pcall(function()
+        for _, stack in ipairs(chest.get_inventory(defines.inventory.chest).get_contents()) do
+          names[#names + 1] = stack.name
+        end
+      end)
+      if #names > 0 then
+        direct[into.unit_number] = direct[into.unit_number] or {}
+        for _, name in ipairs(names) do
+          direct[into.unit_number][name] = true
+        end
+      end
+    end
+  end
   stage("products")
   -- Requester (and buffer) chests that feed a machine by an inserter: they are to ask for what the machine needs, and are kept filled with it in the
   -- editing area (see supply.fill_requesters), except what something of the design puts into a provider chest: the design's own robots

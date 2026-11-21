@@ -127,10 +127,57 @@ function lab.take_dirty(player_index)
   return false
 end
 
+-- The places a design can be built for: the planets, and a space platform (with Space Age). { name, caption }, Nauvis first.
+function lab.locations()
+  local list = { { name = "nauvis", caption = { "space-location-name.nauvis" } } }
+  for name, location in pairs(prototypes.space_location) do
+    if name ~= "nauvis" and location.type == "planet" and location.surface_properties then
+      list[#list + 1] = { name = name, caption = { "space-location-name." .. name } }
+    end
+  end
+  table.sort(list, function(a, b)
+    if a.name == "nauvis" or b.name == "nauvis" then
+      return a.name == "nauvis"
+    end
+    return a.name < b.name
+  end)
+  if prototypes.surface and prototypes.surface["space-platform"] then
+    list[#list + 1] = { name = "space-platform", caption = { "lb.surface-platform" } }
+  end
+  return list
+end
+
+-- The editing area takes the conditions of the place a design is built for (gravity, pressure, magnetic field, day and night...): a recipe or a
+-- building that is only allowed there works there. (The editing area is one for all designs: the one opened last decides.)
+function lab.apply_location(name)
+  local lab_surface = surface()
+  if not lab_surface then
+    return
+  end
+  local properties
+  if name == "space-platform" and prototypes.surface and prototypes.surface["space-platform"] then
+    properties = prototypes.surface["space-platform"].surface_properties
+  else
+    local location = prototypes.space_location[name or "nauvis"] or prototypes.space_location["nauvis"]
+    properties = location and location.surface_properties
+  end
+  for property_name, property in pairs(prototypes.surface_property) do
+    local value = properties and properties[property_name]
+    if value == nil then
+      value = property.default_value
+    end
+    pcall(lab_surface.set_property, property_name, value)
+  end
+end
+
 function lab.set_meta(player, key, value)
   local open = state_root().open[player.index]
   if open and open.meta then
     open.meta[key] = value
+    -- (a name the player typed is theirs: no longer made from what the design makes)
+    if key == "name" then
+      open.meta.auto_name = nil
+    end
   end
 end
 
@@ -224,7 +271,8 @@ function lab.has_changes(player, ignore_meta)
   if not definition then
     return false
   end
-  if not ignore_meta and open.meta and (open.meta.name ~= definition.name or (open.meta.description or "") ~= (definition.description or "")
+  -- (a name made from what the design makes is no change of the player's: it alone does not ask to be saved)
+  if not ignore_meta and open.meta and ((open.meta.name ~= definition.name and not open.meta.auto_name) or open.meta.surface ~= definition.surface or (open.meta.description or "") ~= (definition.description or "")
       or (open.meta.group or "") ~= (definition.group or "")
       or not icons_equal(open.meta.icons or {}, definition.icons or {})) then
     return true, "meta"

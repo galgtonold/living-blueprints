@@ -23,9 +23,26 @@ local CRAFTERS = { ["assembling-machine"] = true, furnace = true, ["rocket-silo"
 -- next rocket's parts while one goes up, but it is ready for the next rocket only so long after the last was whole (about 38 seconds, measured in
 -- the game for the silo of Space Age: the doors, the rising, the launch and the doors again), so a silo fast enough to build them sooner waits.
 local SILO_CYCLE_SECONDS = 2260 / 60
+-- (and the time from the start of a launch until the next rocket stands on the pad, when cargo can go in again: 1596 and 1638 ticks measured)
+local PAD_AWAY_SECONDS = 1620 / 60
 -- The time of a recycler, as an item its recipes take (see the recyclers in the builder): never on a belt, never shown.
 flow_graph.TIME = "lb-time"
-local CHESTS = { container = true, ["logistic-container"] = true, ["infinity-container"] = true }
+local CHESTS = { container = true, ["logistic-container"] = true, ["infinity-container"] = true, ["asteroid-collector"] = true }
+-- What a chest holds without end: an infinity chest's filters, and the chunks an asteroid collector of the editing area is given (see supply.lua),
+-- as filters that keep some of each.
+local function endless_filters(chest)
+  if chest.type == "infinity-container" then
+    return chest.infinity_container_filters or {}
+  end
+  if chest.type == "asteroid-collector" and chest.surface.name == "linked-blueprints-lab" then
+    local list = {}
+    for index, name in ipairs(supply.collector_chunks(chest)) do
+      list[#list + 1] = { index = index, name = name, quality = "normal", mode = "exactly", count = 5 }
+    end
+    return list
+  end
+  return {}
+end
 local BELT_TYPES = { ["transport-belt"] = true, ["underground-belt"] = true, splitter = true, ["linked-belt"] = true }
 -- Items a second an inserter moves from a belt into a machine and back, one item to a swing (a stack bonus multiplies it).
 local INSERTER_RATE = { inserter = 0.86, ["long-handed-inserter"] = 1.23, ["fast-inserter"] = 2.52, ["bulk-inserter"] = 2.52,
@@ -865,7 +882,7 @@ function flow_graph.builder(surface, area, chosen)
       end
     end
     for _, chest in ipairs(chests) do
-      for _, filter in pairs(chest.type == "infinity-container" and chest.infinity_container_filters or {}) do
+      for _, filter in pairs(endless_filters(chest)) do
         item_names[item_key.of(filter.name, filter.quality)] = true
       end
     end
@@ -1134,8 +1151,8 @@ function flow_graph.builder(surface, area, chosen)
     chest_items = {}
     for _, chest in ipairs(chests) do
       chest_items[chest.unit_number] = {}
-      if chest.type == "infinity-container" then
-        for _, filter in pairs(chest.infinity_container_filters or {}) do
+      do
+        for _, filter in pairs(endless_filters(chest)) do
           chest_items[chest.unit_number][item_key.of(filter.name, filter.quality)] = true
         end
       end
@@ -1189,8 +1206,8 @@ function flow_graph.builder(surface, area, chosen)
     end
     for _, chest in ipairs(chests) do
       local filters = {}
-      if chest.type == "infinity-container" then
-        for _, filter in pairs(chest.infinity_container_filters or {}) do
+      do
+        for _, filter in pairs(endless_filters(chest)) do
           filters[item_key.of(filter.name, filter.quality)] = filter
         end
       end
@@ -1242,6 +1259,8 @@ function flow_graph.builder(surface, area, chosen)
           ingredients[item] = true
         end
         local cargo = {}
+        -- (what the inserters into the silo move of each item a second: cargo goes in only while a rocket stands on the pad, see below)
+        local loading = {}
         for _, inserter in ipairs(inserters) do
           local pickup, drop = inserter.pickup_target, inserter.drop_target
           if pickup and drop == silo then
@@ -1255,9 +1274,19 @@ function flow_graph.builder(surface, area, chosen)
             elseif chest_items[pickup.unit_number] then
               arriving = chest_items[pickup.unit_number]
             end
+            local moves = false
             for item in pairs(arriving) do
               if not ingredients[item] and prototypes.item[item_key.name(item)] then
                 cargo[item] = true
+                moves = true
+              end
+            end
+            if moves then
+              local rate = flow_graph.inserter_rate(inserter)
+              for item in pairs(arriving) do
+                if cargo[item] then
+                  loading[item] = (loading[item] or 0) + rate
+                end
               end
             end
           end
@@ -1280,7 +1309,16 @@ function flow_graph.builder(surface, area, chosen)
             local weight = prototypes.item[item_key.name(item)].weight
             local per_rocket = (lift and weight and weight > 0) and math.max(1, math.floor(lift / weight + 1e-9)) or prototypes.item[item_key.name(item)].stack_size
             local id = "r" .. unit_number .. "_" .. item
-            graph:machine(id, { inputs = { ["rocket-part"] = made.rocket_parts, [item] = per_rocket }, outputs = {}, time = 1e-3 })
+            -- Cargo goes in only while a rocket stands on the pad: from the start of a launch until the next rocket stands there (about 27
+            -- seconds, measured: the launch, the doors, the rising) nothing is loaded, and a rocket waits until it is full. So a rocket at
+            -- most every 27 seconds and the time its inserters take to fill it; loaded the whole time, 2000 iron sticks were shown going up
+            -- at 0.9 rockets a minute where the game sent 0.6.
+            local load_rate = loading[item] or 0
+            local speed = 1000
+            if load_rate > 0 then
+              speed = 1e-3 / (PAD_AWAY_SECONDS + per_rocket / load_rate)
+            end
+            graph:machine(id, { inputs = { ["rocket-part"] = made.rocket_parts, [item] = per_rocket }, outputs = {}, time = 1e-3, speed = speed })
             made.cargo[#made.cargo + 1] = { id = id, item = item, per_rocket = per_rocket }
             local entries = stores[unit_number]
             entries[#entries + 1] = { id = id, takes = { item }, gives = {} }

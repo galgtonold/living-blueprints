@@ -149,7 +149,7 @@ end
 -- editing area every time it is opened, and are never part of the design the world gets.
 local LOADERS = { "loader", "fast-loader", "express-loader", "turbo-loader" }
 local TEST_SET = {}
-for _, name in ipairs({ "infinity-chest", "infinity-pipe", "lb-infinity-pipe-h", "electric-energy-interface", "heat-interface", "lb-supply",
+for _, name in ipairs({ "infinity-chest", "lb-platform-hub", "infinity-pipe", "lb-infinity-pipe-h", "electric-energy-interface", "heat-interface", "lb-supply",
   "lb-supply-underground" }) do
   TEST_SET[name] = true
 end
@@ -176,7 +176,12 @@ end
 
 -- The single parts offered in the bar (the input and output setups come as blueprints, see part_entities).
 function lab.test_parts()
-  return { "lb-supply", "infinity-chest", "infinity-pipe", "electric-energy-interface", "heat-interface" }
+  local parts = { "lb-supply", "infinity-chest", "infinity-pipe", "electric-energy-interface", "heat-interface" }
+  -- (and, with Space Age, the stand-in for a platform's hub: see data-final-fixes.lua)
+  if prototypes.entity["lb-platform-hub"] then
+    parts[#parts + 1] = "lb-platform-hub"
+  end
+  return parts
 end
 
 -- A blueprint for a test setup placed as one: an input or an output for a belt. Both are the supply (a belt tile,
@@ -190,7 +195,7 @@ end
 -- What a test part is set to, as plain data.
 local function read_test_part(entity, origin)
   local data = {}
-  if entity.name == "infinity-chest" then
+  if entity.name == "infinity-chest" or entity.name == "lb-platform-hub" then
     data.filters = entity.infinity_container_filters
     data.remove_unfiltered = entity.remove_unfiltered_items
   elseif shared.supply.is_supply(entity.name) then
@@ -232,7 +237,7 @@ local function make_test_part(lab_surface, force, origin, part)
     return
   end
   pcall(function()
-    if part.name == "infinity-chest" then
+    if part.name == "infinity-chest" or part.name == "lb-platform-hub" then
       entity.infinity_container_filters = data.filters or {}
       entity.remove_unfiltered_items = data.remove_unfiltered or false
     elseif shared.supply.is_supply(part.name) then

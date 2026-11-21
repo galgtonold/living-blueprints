@@ -24,3 +24,31 @@ do
     tunnel.speed = fastest
   end
 end
+
+-- A stand-in for a space platform's hub, for trying a platform's design out in the editing area (the game builds the real one only on a platform):
+-- its size and look, and what it holds chosen beside its window like an infinity chest's (the cargo the hub would hold, or what it takes in).
+do
+  local hub = data.raw["space-platform-hub"] and data.raw["space-platform-hub"]["space-platform-hub"]
+  local chest = data.raw["infinity-container"] and data.raw["infinity-container"]["infinity-chest"]
+  if hub and chest then
+    local stand = table.deepcopy(chest)
+    stand.name = "lb-platform-hub"
+    stand.icon, stand.icons, stand.icon_size = hub.icon, nil, hub.icon_size or 64
+    stand.collision_box = table.deepcopy(hub.collision_box)
+    stand.selection_box = table.deepcopy(hub.selection_box)
+    stand.inventory_size = hub.inventory_size or 59
+    stand.minable = { mining_time = 0.1, result = "lb-platform-hub" }
+    stand.placeable_by = nil
+    stand.surface_conditions = nil
+    local picture = hub.graphics_set and hub.graphics_set.picture
+    if picture and picture[1] and picture[1].layers then
+      stand.picture = { layers = table.deepcopy(picture[1].layers) }
+    end
+    local item = table.deepcopy(data.raw["item"]["infinity-chest"])
+    item.name = "lb-platform-hub"
+    item.icon, item.icons, item.icon_size = hub.icon, nil, hub.icon_size or 64
+    item.place_result = "lb-platform-hub"
+    item.order = "z[lb-platform-hub]"
+    data:extend({ stand, item })
+  end
+end

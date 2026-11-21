@@ -241,6 +241,23 @@ function gui.build_banner(player)
   end
   group_row.add({ type = "button", name = "lb-meta-group-pick", caption = { "lb.folder-choose" } })
 
+  -- Where the design is built: the editing area takes that place's conditions (gravity, pressure...), so what can only be made there (space science
+  -- on a platform, say) is made there.
+  local places = lab.locations()
+  if #places > 1 then
+    local where_section = section(scroll, { "lb.meta-surface" })
+    local items, chosen = {}, 1
+    for index, place in ipairs(places) do
+      items[#items + 1] = place.caption
+      if place.name == (meta.surface or "nauvis") then
+        chosen = index
+      end
+    end
+    local dropdown = where_section.add({ type = "drop-down", name = "lb-meta-surface", items = items, selected_index = chosen,
+      tooltip = { "lb.meta-surface-tip" } })
+    dropdown.style.width = 220
+  end
+
   -- Description
   local description_section = section(scroll, { "lb.meta-description" })
   local description = description_section.add({ type = "text-box", name = "lb-meta-desc", text = meta.description or "",
@@ -653,4 +670,11 @@ function gui.set_rate_unit(player, unit)
   storage.lb.rates_key = storage.lb.rates_key or {}
   storage.lb.rates_key[player.index] = nil
   gui.update_rates(player)
+end
+
+-- The design being edited was named after what it makes (see lab.name_from_figures): the editing panel shows the new name.
+lab.renamed_listener = function(player)
+  if player.valid and player.gui.screen["lb-banner"] then
+    gui.build_banner(player)
+  end
 end

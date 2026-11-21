@@ -245,6 +245,8 @@ local function stage_build(player, ctx)
   for _, part in ipairs(definition.tests or {}) do
     make_test_part(lab_surface, editor, origin, part)
   end
+  -- (the editing area takes the conditions of where the design is built: see lab.apply_location)
+  lab.apply_location(definition.surface)
   -- (and its requester chests are filled as they were set to be)
   for _, fill in ipairs(type(definition.requester_fills) == "table" and definition.requester_fills or {}) do
     if type(fill) == "table" and type(fill.x) == "number" and type(fill.y) == "number" then
@@ -371,7 +373,7 @@ local function stage_session(player, ctx)
     meta = { name = definition.name, description = definition.description or "", group = definition.group,
       icons = library.read(definition_id).icons or {}, snap = library.read(definition_id).snap,
       params = library.read(definition_id).params or {}, param_counter = library.read(definition_id).param_counter,
-      ask_params = library.read(definition_id).ask_params },
+      ask_params = library.read(definition_id).ask_params, surface = definition.surface },
     -- Saved child links the player removed in this edit; they are removed from the design on Save.
     removed = {},
     original_force = original_force,

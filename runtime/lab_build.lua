@@ -492,7 +492,7 @@ function lab.apply_pasted(entity, tick)
   end
   local bp = table.remove(paste.entries, best).blueprint
   pcall(function()
-    if entity.name == "infinity-chest" then
+    if entity.type == "infinity-container" then
       local settings = bp.infinity_settings or {}
       entity.infinity_container_filters = settings.filters or {}
       -- An output setup voids everything: its chest has no filters, and takes out whatever is put in.

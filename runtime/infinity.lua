@@ -11,6 +11,11 @@ local SLOTS = 5
 -- One panel per kind of window the chest may open (the game picks the one that matches), so one of them shows.
 local ROOTS = { { name = "lb-infinity-a", gui = "infinity_container_gui" }, { name = "lb-infinity-b", gui = "container_gui" } }
 
+-- The infinity chest, and the stand-in for a platform's hub, which is one too (see data-final-fixes.lua).
+function infinity.is_chest(name)
+  return name == "infinity-chest" or name == "lb-platform-hub"
+end
+
 function infinity.close(player)
   for _, root in ipairs(ROOTS) do
     local frame = player.gui.relative[root.name]
@@ -23,7 +28,7 @@ end
 -- Offers the filters next to the window of an infinity chest the player opened while editing.
 function infinity.open(player, entity)
   infinity.close(player)
-  if not (entity and entity.valid and entity.name == "infinity-chest" and lab.open_for(player)) then
+  if not (entity and entity.valid and infinity.is_chest(entity.name) and lab.open_for(player)) then
     return
   end
   local filters = {}
@@ -37,7 +42,7 @@ function infinity.open(player, entity)
     if gui_type then
       local frame = player.gui.relative.add({
         type = "frame", name = root.name, direction = "vertical", caption = { "lb.infinity-title" },
-        anchor = { gui = gui_type, position = defines.relative_gui_position.right, names = { "infinity-chest" } },
+        anchor = { gui = gui_type, position = defines.relative_gui_position.right, names = { entity.name } },
       })
       -- The settings sit in a lighter frame set into the window, as in the game's own windows.
       local inner = frame.add({ type = "frame", style = "inside_shallow_frame_with_padding", direction = "vertical" })
@@ -86,7 +91,7 @@ function infinity.changed(player, element)
   local entity = player.opened
   local frame = panel_of(element)
   if not frame or type(entity) ~= "userdata" or entity.object_name ~= "LuaEntity" or not entity.valid
-      or entity.name ~= "infinity-chest" then
+      or not infinity.is_chest(entity.name) then
     return true
   end
   local sink = find(frame, "lb-inf-mode").switch_state == "right"
@@ -110,6 +115,19 @@ end
 -- be, since nobody's robots bring anything there), and which of its items the design brings itself (set by wiring up).
 local REQUESTER_ROOTS = { { name = "lb-requester-a", gui = "container_gui" }, { name = "lb-requester-b", gui = "logistic_gui" } }
 
+-- (the panels stand ready while the player is in the editing area, so the chest's window opens with them already beside it: made when the window
+-- opened, the panel came a moment later and moved the window over)
+local function requester_names()
+  local names = {}
+  for name, prototype in pairs(prototypes.get_entity_filtered({ { filter = "type", type = "logistic-container" } })) do
+    if prototype.logistic_mode == "requester" or prototype.logistic_mode == "buffer" then
+      names[#names + 1] = name
+    end
+  end
+  table.sort(names)
+  return names
+end
+
 function infinity.close_requester(player)
   for _, root in ipairs(REQUESTER_ROOTS) do
     local frame = player.gui.relative[root.name]
@@ -119,36 +137,56 @@ function infinity.close_requester(player)
   end
 end
 
+-- Makes the panels, when missing, while the player is in the editing area; takes them away elsewhere (the robots there bring what is asked for).
+function infinity.sync_requester(player)
+  if not (player and player.valid) then
+    return
+  end
+  if player.surface.name ~= "linked-blueprints-lab" then
+    infinity.close_requester(player)
+    return
+  end
+  local names = requester_names()
+  for _, root in ipairs(REQUESTER_ROOTS) do
+    local gui_type = defines.relative_gui_type[root.gui]
+    if gui_type and #names > 0 and not player.gui.relative[root.name] then
+      local frame = player.gui.relative.add({
+        type = "frame", name = root.name, direction = "vertical", caption = { "lb.requester-title" },
+        anchor = { gui = gui_type, position = defines.relative_gui_position.right, names = names },
+      })
+      local inner = frame.add({ type = "frame", name = "lb-req-inner", style = "inside_shallow_frame_with_padding", direction = "vertical" })
+      inner.add({ type = "checkbox", name = "lb-req-fill", state = true, caption = { "lb.requester-fill" }, tooltip = { "lb.requester-fill-tip" } })
+      local label = inner.add({ type = "label", name = "lb-req-brought", caption = "", tooltip = { "lb.requester-brought-tip" } })
+      label.style.top_margin = 6
+      label.style.single_line = false
+      label.style.maximal_width = 240
+      label.visible = false
+    end
+  end
+end
+
+-- The window of a requester chest opened: the panels say how that chest is set.
 function infinity.open_requester(player, entity)
-  infinity.close_requester(player)
-  if not (entity and entity.valid and lab.open_for(player) and entity.surface.name == "linked-blueprints-lab" and supply.is_requester(entity)) then
+  if not (entity and entity.valid and supply.is_requester(entity)) then
+    return
+  end
+  infinity.sync_requester(player)
+  if not (lab.open_for(player) and entity.surface.name == "linked-blueprints-lab") then
     return
   end
   local fill, skip = supply.requester_fill(entity)
+  local names = {}
+  for name in pairs(skip) do
+    names[#names + 1] = "[item=" .. name .. "]"
+  end
+  table.sort(names)
   for _, root in ipairs(REQUESTER_ROOTS) do
-    local gui_type = defines.relative_gui_type[root.gui]
-    if gui_type then
-      local frame = player.gui.relative.add({
-        type = "frame", name = root.name, direction = "vertical", caption = { "lb.requester-title" },
-        anchor = { gui = gui_type, position = defines.relative_gui_position.right, names = { entity.name } },
-      })
-      local inner = frame.add({ type = "frame", style = "inside_shallow_frame_with_padding", direction = "vertical" })
-      inner.add({ type = "checkbox", name = "lb-req-fill", state = fill, caption = { "lb.requester-fill" }, tooltip = { "lb.requester-fill-tip" } })
-      local names = {}
-      for name in pairs(skip) do
-        names[#names + 1] = name
-      end
-      table.sort(names)
-      if #names > 0 then
-        local icons = {}
-        for _, name in ipairs(names) do
-          icons[#icons + 1] = "[item=" .. name .. "]"
-        end
-        local label = inner.add({ type = "label", caption = { "lb.requester-brought", table.concat(icons, " ") }, tooltip = { "lb.requester-brought-tip" } })
-        label.style.top_margin = 6
-        label.style.single_line = false
-        label.style.maximal_width = 240
-      end
+    local frame = player.gui.relative[root.name]
+    local inner = frame and frame["lb-req-inner"]
+    if inner then
+      inner["lb-req-fill"].state = fill
+      inner["lb-req-brought"].caption = #names > 0 and { "lb.requester-brought", table.concat(names, " ") } or ""
+      inner["lb-req-brought"].visible = #names > 0
     end
   end
 end
