@@ -3,6 +3,7 @@
 -- otherwise be a plain chest. A chosen item is always provided as one full stack; the switch turns the chest from
 -- a source into a sink that takes in any amount of that item.
 local lab = require("runtime.lab")
+local supply = require("runtime.supply")
 
 local infinity = {}
 
@@ -102,6 +103,66 @@ function infinity.changed(player, element)
     end
   end
   entity.infinity_container_filters = filters
+  return true
+end
+
+-- A requester (or buffer) chest of the editing area: beside its window, whether it is kept filled with what it asks for (as the figures take it to
+-- be, since nobody's robots bring anything there), and which of its items the design brings itself (set by wiring up).
+local REQUESTER_ROOTS = { { name = "lb-requester-a", gui = "container_gui" }, { name = "lb-requester-b", gui = "logistic_gui" } }
+
+function infinity.close_requester(player)
+  for _, root in ipairs(REQUESTER_ROOTS) do
+    local frame = player.gui.relative[root.name]
+    if frame then
+      frame.destroy()
+    end
+  end
+end
+
+function infinity.open_requester(player, entity)
+  infinity.close_requester(player)
+  if not (entity and entity.valid and lab.open_for(player) and entity.surface.name == "linked-blueprints-lab" and supply.is_requester(entity)) then
+    return
+  end
+  local fill, skip = supply.requester_fill(entity)
+  for _, root in ipairs(REQUESTER_ROOTS) do
+    local gui_type = defines.relative_gui_type[root.gui]
+    if gui_type then
+      local frame = player.gui.relative.add({
+        type = "frame", name = root.name, direction = "vertical", caption = { "lb.requester-title" },
+        anchor = { gui = gui_type, position = defines.relative_gui_position.right, names = { entity.name } },
+      })
+      local inner = frame.add({ type = "frame", style = "inside_shallow_frame_with_padding", direction = "vertical" })
+      inner.add({ type = "checkbox", name = "lb-req-fill", state = fill, caption = { "lb.requester-fill" }, tooltip = { "lb.requester-fill-tip" } })
+      local names = {}
+      for name in pairs(skip) do
+        names[#names + 1] = name
+      end
+      table.sort(names)
+      if #names > 0 then
+        local icons = {}
+        for _, name in ipairs(names) do
+          icons[#icons + 1] = "[item=" .. name .. "]"
+        end
+        local label = inner.add({ type = "label", caption = { "lb.requester-brought", table.concat(icons, " ") }, tooltip = { "lb.requester-brought-tip" } })
+        label.style.top_margin = 6
+        label.style.single_line = false
+        label.style.maximal_width = 240
+      end
+    end
+  end
+end
+
+-- The switch: kept filled or not.
+function infinity.requester_checked(player, element)
+  if element.name ~= "lb-req-fill" then
+    return false
+  end
+  local entity = player.opened
+  if type(entity) == "userdata" and entity.object_name == "LuaEntity" and entity.valid then
+    local _, skip = supply.requester_fill(entity)
+    supply.set_requester_fill(entity, element.state, skip)
+  end
   return true
 end
 

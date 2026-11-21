@@ -153,7 +153,12 @@ each; what finds no room on the lane at all (more than the lane can take, or a l
 nothing taken off before the drop has no gap) holds the recipe it follows back, between rounds, to what fits. Still without room once held
 back, the room shrinks with what it does, and it is shown locked up (stopped, "no room for ... on its belt"). A loop whose returning items
 are only short of what the recycler takes of them item by item is not counted as locking up (its time is shared first come, so such a
-shortfall is as often the model's as the game's). Known: where the recycled items come onto the lane near the inserters of a machine that has two, the
+shortfall is as often the model's as the game's). A recycler takes one item at a time and keeps taking it while it comes: when one of
+its items comes from a supply that keeps its lane packed, its slot never runs empty, and it takes nothing else (`Graph:one_at_a_time`, applied in
+`flow.trap`): what comes back to it then only leaves by a drain, and with none it fills its lane and the recycler stops (as the game does: a scrap
+loop and an iron plate loop with their input belt ending in nothing both stood still after a few hundred crafts). An inserter that carries several
+items from one machine to another (a bulk inserter moving chests of every quality to a recycler) shares its hand among them by what the machine
+makes of each; in turn, its first item took all of it, and the machine stood still for the others. Known: where the recycled items come onto the lane near the inserters of a machine that has two, the
 inserters are counted to take about half of them from it (the share of a near lane among inserters is worked out from what reached it in the
 last round); the rest is not counted, so the supply of the plates is shown too high (3.6 a second, not 3.19, in `tools/quality_test.py`) and
 what leaves the loop a quarter too low. Items that are put where nothing ever takes them away (`flow.trap`, before the solving: what can be taken off each lane further

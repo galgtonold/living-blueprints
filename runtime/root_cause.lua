@@ -42,10 +42,12 @@ function root_cause.resolve(machines)
       end
     end
   end
+  -- (only machines joined to this one by belts or pipes: a design beside it in the editing area that makes the same item is no cause of it)
   local function others(list, entry)
     local result, held = {}, {}
+    local group = entry.machine.group
     for _, other in ipairs(list or {}) do
-      if other ~= entry then
+      if other ~= entry and (group == nil or other.machine.group == nil or other.machine.group == group) then
         result[#result + 1] = other
         if other.held then
           held[#held + 1] = other

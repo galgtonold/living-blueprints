@@ -102,14 +102,19 @@ local function signature(surface, area)
   for _, entity in ipairs(found) do
     local type = entity.type
     -- (the name too: an inserter swapped for a faster one, a belt for another speed, changes the figures)
-    local text = entity.name .. entity.direction
+    -- (and its quality: a better machine works faster)
+    local text = entity.name .. entity.quality.name .. entity.direction
     if type == "splitter" then
       local ok, priority = pcall(function() return entity.splitter_output_priority .. entity.splitter_input_priority end)
       local filter = entity.splitter_filter
-      text = text .. (ok and priority or "") .. (filter and filter.name or "")
+      -- (a filter of a quality alone has no name: changing it changed nothing here, and nothing was worked out again)
+      text = text .. (ok and priority or "") .. (filter and (tostring(filter.name) .. tostring(filter.quality) .. tostring(filter.comparator)) or "")
     elseif type == "assembling-machine" then
-      local recipe = entity.get_recipe and entity.get_recipe()
-      text = text .. (recipe and recipe.name or "")
+      local recipe, quality = nil, nil
+      if entity.get_recipe then
+        recipe, quality = entity.get_recipe()
+      end
+      text = text .. (recipe and recipe.name or "") .. (quality and quality.name or "")
     elseif type == "furnace" then
       -- (not the recipe: a furnace takes one from the first ore put in, which is no change of the design and was guessed for the figures already;
       -- with it in the key, every furnace of a design set the whole working out going again as it smelted for the first time)
@@ -123,7 +128,20 @@ local function signature(surface, area)
         text = text .. filter.name .. tostring(filter.count) .. tostring(filter.mode)
       end
     elseif type == "inserter" then
-      text = text .. tostring(entity.inserter_filter_mode) .. tostring(entity.inserter_stack_size_override)
+      text = text .. tostring(entity.inserter_filter_mode) .. tostring(entity.inserter_stack_size_override) .. tostring(entity.use_filters)
+      for slot = 1, entity.filter_slot_count do
+        local filter = entity.get_filter(slot)
+        if filter then
+          text = text .. slot .. tostring(filter.name) .. tostring(filter.quality) .. tostring(filter.comparator)
+        end
+      end
+    end
+    -- (the modules of a machine, a beacon or a drill)
+    if type == "assembling-machine" or type == "furnace" or type == "beacon" or type == "mining-drill" then
+      local modules = entity.get_module_inventory()
+      for _, stack in ipairs(modules and modules.get_contents() or {}) do
+        text = text .. stack.name .. stack.quality .. stack.count
+      end
     end
     parts[#parts + 1] = text
   end
@@ -253,7 +271,8 @@ function lab.machine_efficiency_lines(machine)
         sent[#sent + 1] = item_key.icon(load.item) .. " " .. number(load.rate) .. "/s"
       end
     end
-    local seconds = machine.rocket_parts / machine.crafts
+    -- (with productivity a craft makes more than one part)
+    local seconds = machine.rocket_parts / (machine.crafts * (machine.parts_per_craft or 1))
     local rockets = "[item=rocket-part] " .. (seconds >= 120 and string.format("%.1f/h", 3600 / seconds) or string.format("%.1f/min", 60 / seconds))
     lines[1] = lines[1] .. "  " .. (#sent > 0 and (table.concat(sent, " ") .. "  ") or "") .. rockets
   end
@@ -736,7 +755,11 @@ end
 -- A thin bar in the top panel of the editing area, always there: full when the figures are current, and while they follow a change it says how far
 -- along the new ones are (by how much work the last figures took; it stays just short of full until they are done). The regular check that the
 -- figures are still right does not touch it.
+-- (the bar's colour: orange while the figures are worked out, green once they are there; at 99.9% in orange it looked done when it was not)
+local BAR_WORKING = { r = 1, g = 0.6, b = 0.1 }
+local BAR_DONE = { r = 43 / 255, g = 227 / 255, b = 39 / 255 }
 local function set_progress(player, value)
+  local color = value >= 1 and BAR_DONE or BAR_WORKING
   if storage.lb and storage.lb.progress_log then
     -- (for measuring how the bar goes: the tick and the value of every step)
     local log = storage.lb.progress_log
@@ -746,6 +769,7 @@ local function set_progress(player, value)
   local bar = toolbar and toolbar["lb-flow-bar"]
   if bar and bar.valid then
     bar.value = value
+    bar.style.color = color
   end
   local dashboard = player and player.valid and player.gui.screen["lb-dashboard"]
   -- (at the top of its content: see gui_dashboard.lua)
@@ -754,6 +778,7 @@ local function set_progress(player, value)
   local dash_bar = deep and deep["lb-dash-bar"]
   if dash_bar and dash_bar.valid then
     dash_bar.value = value
+    dash_bar.style.color = color
   end
 end
 

@@ -295,13 +295,12 @@ def run_editor(game):
     t.check("a name typed in the line of a parameter is taken", game.call("lab_params_state")["params"][0]["name"] == "typedinrow")
     game.call("gui_act", "lb-params", "lb-pm-name", "text", first_name, 1)
     game.call("gui_act", "lb-params", "lb-pm-name", "confirm", None, 1)
-    t.check("the kinds to add are buttons of their own, nothing like a footer button",
+    t.check("one button adds a parameter, with no row of kinds under it (the kind is chosen in the parameter)",
             game.call("gui_count", "lb-params", "lb-pm-add-open")["count"] == 1
             and game.call("gui_count", "lb-params", "lb-pm-add-number")["count"] == 0)
     game.call("gui_act", "lb-params", "lb-pm-add-open", "click")
-    t.check("pressed, it shows a button for each kind", game.call("gui_count", "lb-params", "lb-pm-add-number")["count"] == 1)
-    game.call("gui_act", "lb-params", "lb-pm-add-number", "click")
-    t.check("a parameter just added is shown in detail", game.call("gui_count", "lb-params", "lb-pm-name")["count"] == 1)
+    t.check("a parameter just added is shown in detail, with its kind to choose",
+            game.call("gui_count", "lb-params", "lb-pm-name")["count"] == 1 and game.call("gui_count", "lb-params", "lb-pm-type")["count"] == 1)
     state = game.call("lab_params_state")
     added = state["params"][-1]
     t.check("a number parameter is added from the window", len(state["params"]) == 4 and added["type"] == "number", state)

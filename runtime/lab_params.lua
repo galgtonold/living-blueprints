@@ -249,6 +249,12 @@ function lab.update_param(player, id, key, value, keep_formulas)
       param.entity_type, param.options = prototype.type, nil
     end
     param.default = value
+  elseif key == "default" and param.type == "quality" then
+    -- The parts bound to a quality take the new one: a building is put back at it (with what it was set to), a recipe or a filter is set to it.
+    if value and lab.param_uses(player, id) > 0 then
+      lab.requalify_bound(player, param, value)
+    end
+    param.default = value
   elseif key == "default" then
     param.default = value
     local sets = lab.param_uses(player, id)
@@ -504,6 +510,67 @@ local function replace_building(player, old, target)
   return created
 end
 
+-- Puts the quality `value` on the parts bound to a quality parameter: at each place it is bound (the building, its recipe, a filter).
+function lab.requalify_bound(player, param, value)
+  local open = open_of(player)
+  local moved = {}
+  for unit, bound in pairs(open and open.bound or {}) do
+    local paths = {}
+    for _, set in ipairs(bound.sets or {}) do
+      if set.param == param.id then
+        paths[#paths + 1] = set.path
+      end
+    end
+    local entity = bound.entity
+    if #paths > 0 and entity and entity.valid then
+      local box = entity.bounding_box
+      local state
+      for _, entry in ipairs(world.capture(entity.surface, entity.force, { { box.left_top.x + 0.01, box.left_top.y + 0.01 },
+          { box.right_bottom.x - 0.01, box.right_bottom.y - 0.01 } }, true)) do
+        if entry.world == entity then
+          state = entry.state
+        end
+      end
+      local building, settings_changed = false, false
+      if state then
+        local sets = {}
+        for _, path in ipairs(paths) do
+          sets[#sets + 1] = { param = param.id, path = path }
+          if path == "quality" then
+            building = true
+          else
+            settings_changed = true
+          end
+        end
+        state = params.apply_sets(state, sets, { [param.id] = value })
+      end
+      if building and entity.quality.name ~= value then
+        -- (a building of another quality is another building: put in its place, with its settings after)
+        local created = entity.surface.create_entity({ name = entity.name, position = entity.position, direction = entity.direction,
+          force = entity.force, quality = value, fast_replace = true, player = player, spill = false, create_build_effect_smoke = false })
+        if created then
+          if entity.valid then
+            entity.destroy()
+          end
+          moved[#moved + 1] = { unit = unit, bound = bound, entity = created }
+          entity = created
+          settings_changed = state ~= nil
+        end
+      end
+      if settings_changed and state and entity.valid then
+        state.position = entity.position
+        world.apply_settings(entity.surface, entity.force, nil, nil, state)
+      end
+    end
+  end
+  for _, item in ipairs(moved) do
+    open.bound[item.unit] = nil
+    item.bound.entity = item.entity
+    open.bound[item.entity.unit_number] = item.bound
+  end
+  lab.refresh_markers(player)
+end
+
 -- Puts another building in the place of each part bound to a building parameter (same kind and size, so it fits).
 function lab.swap_bound_buildings(player, param, name)
   local open = open_of(player)
@@ -625,8 +692,25 @@ local function matching_paths(element_state, param)
     end
     return found
   end
-  if kind == "quality" and element_state.quality ~= nil and (param.default == nil or element_state.quality == param.default) then
-    found[#found + 1] = "quality"
+  if kind == "quality" then
+    -- What a quality parameter sets (param.target): the building's own quality, the quality of the recipe it makes, or the qualities its filters
+    -- name; all three when none is chosen. A building of normal quality has none written down: it counts as normal (an inserter could not be
+    -- bound before, as the machines of better quality could).
+    local target = param.target
+    local function fits(value)
+      return param.default == nil or (value or "normal") == param.default
+    end
+    if (target == nil or target == "building") and fits(element_state.quality) then
+      found[#found + 1] = "quality"
+    end
+    local settings = element_state.settings
+    if (target == nil or target == "recipe") and settings and settings.recipe ~= nil and fits(settings.recipe_quality) then
+      found[#found + 1] = "settings.recipe_quality"
+    end
+    if target == "building" or target == "recipe" then
+      table.sort(found)
+      return found
+    end
   end
   local keys = LEAF_KEYS[kind]
   if not keys then

@@ -567,7 +567,8 @@ function params.apply_sets(state, sets, values)
         holder = type(holder) == "table" and holder[segments[index]] or nil
       end
       local last = segments[#segments]
-      if type(holder) == "table" and holder[last] ~= nil then
+      -- (a quality that is not written down is normal, and is put in: a building or recipe of normal quality has none)
+      if type(holder) == "table" and (holder[last] ~= nil or last == "quality" or last == "recipe_quality") then
         holder[last] = value
       end
     end

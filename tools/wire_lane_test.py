@@ -74,6 +74,43 @@ def main() -> int:
         feeding = [s for s in supplies if "copper-plate" in (s.get("left") or []) + (s.get("right") or [])]
         t.check("copper planned for the lane the gears are put on goes on the free lane, the south one",
                 feeding and "copper-plate" in (feeding[0].get("right") or []) and not feeding[0].get("left"), (supplies, wired))
+        game.call("gui_click", "lb-discard")
+        game.call("gui_click", "lb-do-discard")
+
+        # Requester chests that feed machines: wiring up has them ask for what the machines need and keeps them filled in the editing area, but not
+        # with what the design puts into a provider chest itself (copper cable made beside, for the circuits).
+        game.call("create_definition", "requesters")
+        game.call("lab_open_player", "requesters")
+        time.sleep(3)
+        o = game.call("lab_origin", "requesters")
+        ox, oy = o["x"], o["y"]
+        west = 12
+        put("requester-chest", 30.5, 50.5)
+        put("inserter", 31.5, 50.5, west)
+        put("assembling-machine-1", 33.5, 50.5, recipe="iron-gear-wheel")
+        put("assembling-machine-1", 40.5, 50.5, recipe="copper-cable")
+        put("inserter", 42.5, 50.5, west)
+        put("passive-provider-chest", 43.5, 50.5)
+        put("requester-chest", 46.5, 50.5)
+        put("inserter", 47.5, 50.5, west)
+        put("assembling-machine-1", 49.5, 50.5, recipe="electronic-circuit")
+        for x in (31.5, 38.5, 45.5, 50.5):
+            put("medium-electric-pole", x, 52.5)
+        wired = game.call("wire_run")
+        game.wait_ticks(150)
+        READ = ("local s = game.surfaces['linked-blueprints-lab'] local o = {} for _, c in pairs(s.find_entities_filtered{name='requester-chest', "
+                f"area={{{{{ox + 20},{oy + 40}}},{{{ox + 60},{oy + 60}}}}}}}) do local asks = {{}} "
+                "for _, f in pairs(c.get_requester_point().filters or {}) do asks[#asks + 1] = f.name end table.sort(asks) "
+                "o[#o + 1] = c.position.x - " + str(ox) + " .. ':' .. table.concat(asks, ',') .. ':' .. c.get_item_count('iron-plate') .. '/' .. c.get_item_count('copper-cable') end "
+                "table.sort(o) rcon.print(table.concat(o, ' '))")
+        chests = game.run(READ).strip().split(" ")
+        print("requesters", wired.get("requests"), chests)
+        t.check("wiring up has each requester ask for what the machine it feeds needs", wired.get("requests") == 2
+                and chests[0].startswith("30.5:iron-plate:") and chests[1].startswith("46.5:iron-plate:"), (wired, chests))
+        t.check("and keeps it filled with that in the editing area", chests[0].split(":")[2].split("/")[0] not in ("", "0")
+                and chests[1].split(":")[2].split("/")[0] not in ("", "0"), chests)
+        t.check("but not with what the design puts into a provider chest (the copper cable)", chests[1].split(":")[2].split("/")[1] == "0"
+                and "copper-cable" not in chests[1].split(":")[1], chests)
     finally:
         rcon.close()
         t.stop_server()

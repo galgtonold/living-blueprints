@@ -17,6 +17,7 @@ Usage: python tools/quality_test.py
 """
 import os
 import pathlib
+import re
 import sys
 
 # (the tests' own instance, when run by itself: see run_all.py)
@@ -189,14 +190,18 @@ def main() -> int:
         game.call("flow_refresh_now")
         game.wait_ticks(120)
         t.wait_until(lambda: bl.settled(game), 300)
-        ends = game.call("belt_end_windows")
-        drain = [e for e in game.call("lab_flow_summary")["ends"] if e.get("drain")]
-        print("legendary loop drain", drain)
-        t.check("a splitter that filters by quality alone sends only the legendary plates to the drain",
-                drain and all("legendary" in (e["arriving"] + e["up_to"]) and "(" not in e["up_to"] for e in drain), drain)
-        t.check("and they arrive there: the plates going back to the recycler do not hold the rest at nothing",
-                drain and all(e["arriving"] for e in drain), drain)
-        # (wiring it up again: the belt the recycler puts its plates on starts a belt before where they go down, and is no place for a supply)
+        # As it is, the belt into the recycler ends with no drain: the supply's plates keep the recycler's slot full, it never takes the better
+        # plates that come back, they fill their lane, and the recycler stops with nowhere to put what it makes (so it does in the game: 278
+        # crafts, then waiting for room).
+        flow = game.call("lab_flow_summary")
+        recycler = [m for m in flow["machines"] if m["name"] == "recycler"]
+        trapped = " ".join(f"{e['kind']}:{e['item']}" for e in flow.get("trapped") or [])
+        print("legendary loop with a dead end", recycler, trapped)
+        t.check("a recycler fed from a supply whose returned plates have no way out is shown stopped by them",
+                recycler and recycler[0]["crafts"] == 0 and str(recycler[0].get("limited_by", "")).startswith("output:"), recycler)
+        t.check("and the plates that have nowhere to go are named", "machine:" in trapped, trapped)
+        # Wiring it up puts a drain at the end of that belt (and no supply at the start of the belt the recycler puts its plates on, which
+        # starts a belt before where they go down): the plates that come back leave there, and the loop runs.
         before = game.call("lab_flow_summary")["supplies"]
         report = game.call("wire_run")
         after = game.call("lab_flow_summary")["supplies"]
@@ -204,6 +209,15 @@ def main() -> int:
         t.check("wiring up puts no supply at the start of the belt a recycler puts what it makes on",
                 report["inputs"] == 0 and [s for s in after if s["left"] or s["right"]] == [s for s in before if s["left"] or s["right"]],
                 {"before": before, "after": after})
+        game.call("flow_refresh_now")
+        game.wait_ticks(120)
+        t.wait_until(lambda: bl.settled(game), 300)
+        ends = game.call("belt_end_windows")
+        drain = [e for e in game.call("lab_flow_summary")["ends"] if e.get("drain") and "legendary" in (e["arriving"] + e["up_to"])]
+        print("legendary loop drain", drain)
+        t.check("a splitter that filters by quality alone sends only the legendary plates to the drain",
+                drain and all("(" not in e["up_to"] for e in drain), drain)
+        t.check("and they arrive there", drain and all(e["arriving"] for e in drain), drain)
         # A supply there keeps that belt packed: the recycler finds no room for its plates, fills up and stops.
         at = game.run("local s = game.surfaces['linked-blueprints-lab'] local r = s.find_entities_filtered{name='recycler'}[1] "
                       "local b = s.find_entities_filtered{type='transport-belt', position=r.drop_position, radius=0.6}[1] "
@@ -221,8 +235,69 @@ def main() -> int:
         print("recycler behind a packed belt", recycler, trapped)
         t.check("a recycler whose output belt a supply keeps packed is shown stopped, held by its output",
                 recycler and recycler[0]["crafts"] == 0 and str(recycler[0].get("limited_by", "")).startswith("output:"), recycler)
-        t.check("and marked as locking up", "locked:" in trapped, trapped)
+        t.check("and marked as locking up", "locked:" in trapped or "machine:" in trapped, trapped)
         bl.close(game)
+
+        # ---- four assemblers making steel chests of each quality from steel plates of that quality, four recyclers, the steel better than epic
+        # out (worked out by hand from the quality chances: some 0.07 legendary plates a second at the 2.56 chests a second the bulk inserter
+        # moves; the 2.1 a second shown before came from one inserter's hand going to its normal chests alone, which held the loop at nothing)
+        steel_text = (pathlib.Path(__file__).parent / "data" / "steel_chest_loop.txt").read_text().strip()
+        ids = game.call("import_text", steel_text)["ids"]
+        game.call("lab_open_player", ids[-1])
+        t.wait_until(lambda: game.call("lab_flow_summary").get("machines"), 60)
+        game.call("flow_refresh_now")
+        game.wait_ticks(120)
+        t.wait_until(lambda: bl.settled(game), 600)
+        flow = game.call("lab_flow_summary")
+        normal = [m for m in flow["machines"] if m["name"] == "assembling-machine-3" and m.get("crafts", 0) > 1]
+        drains = [e for e in flow["ends"] if e.get("drain") and "legendary" in e["arriving"]]
+        legendary = None
+        for e in drains:
+            found = re.search(r"quality=legendary\] ([0-9.]+)/s", e["arriving"])
+            legendary = float(found.group(1)) if found else None
+        print("steel chest loop", [(m.get("recipe"), m.get("crafts")) for m in flow["machines"]], drains)
+        t.check("the steel chest loop's normal assembler runs at what its bulk inserter moves (2.56 chests a second)",
+                normal and abs(normal[0]["crafts"] - 2.564) < 0.1, flow["machines"])
+        t.check("and some 0.06 legendary plates a second leave it", legendary is not None and 0.01 < legendary < 0.2, drains)
+        bl.close(game)
+
+        # ---- a quality parameter: of the buildings (normal ones too, an inserter among them), or of the recipe they make, changed after binding
+        game.run("for _, f in pairs(game.forces) do for _, q in ipairs({'uncommon', 'rare'}) do f.unlock_quality(q) end end rcon.print('ok')")
+        game.call("create_definition", "qparam")
+        game.call("lab_open_player", "qparam")
+        game.call("lab_place", "qparam", "assembling-machine-2", 10.5, 10.5, 0, "iron-gear-wheel")
+        game.call("lab_place", "qparam", "inserter", 12.5, 10.5, 4)
+        building = game.call("lab_param_add", "quality", "building")
+        game.call("lab_param_update", building["id"], "default", "normal")
+        game.call("lab_param_update", building["id"], "target", "building")
+        bound = game.call("lab_bind", "qparam", building["id"], 8, 8, 14, 13)
+        t.check("a quality parameter of the buildings binds the normal inserter as well as the machine", bound["done"] == 2, bound)
+        game.call("lab_param_update", building["id"], "default", "uncommon")
+        QUALITIES = ("local s = game.surfaces['linked-blueprints-lab'] local o = {} for _, e in pairs(s.find_entities_filtered{name={'assembling-machine-2', "
+                     "'inserter'}}) do local r, q = nil, nil if e.type == 'assembling-machine' then r, q = e.get_recipe() end "
+                     "o[#o+1] = e.name .. '=' .. e.quality.name .. (r and ('/' .. r.name .. '@' .. (q and q.name or '?')) or '') end table.sort(o) "
+                     "rcon.print(table.concat(o, ' '))")
+        after = game.run(QUALITIES).strip()
+        t.check("changing its value after binding puts the bound buildings at it, keeping their recipe",
+                after == "assembling-machine-2=uncommon/iron-gear-wheel@normal inserter=uncommon", after)
+        recipe_quality = game.call("lab_param_add", "quality", "made")
+        game.call("lab_param_update", recipe_quality["id"], "default", "normal")
+        game.call("lab_param_update", recipe_quality["id"], "target", "recipe")
+        bound = game.call("lab_bind", "qparam", recipe_quality["id"], 8, 8, 14, 13)
+        t.check("a quality parameter of the recipe binds only the machine", bound["done"] == 1, bound)
+        game.call("lab_param_update", recipe_quality["id"], "default", "rare")
+        after = game.run(QUALITIES).strip()
+        t.check("and changing it sets the recipe's quality, the building's staying",
+                after == "assembling-machine-2=uncommon/iron-gear-wheel@rare inserter=uncommon", after)
+        # A building of better quality put over one from a ghost in the hand (as the picker gives them) becomes that quality and keeps its recipe.
+        game.run("for _, f in pairs(game.forces) do for _, q in ipairs({'epic', 'legendary'}) do f.unlock_quality(q) end end rcon.print('ok')")
+        game.run("local p = game.players[1] local a = p.surface.find_entities_filtered{name='assembling-machine-2', position=p.surface.find_entities_filtered"
+                 "{name='inserter', limit=1}[1].position, radius=4}[1] p.clear_cursor() p.cursor_ghost = {name='assembling-machine-2', quality='legendary'} "
+                 "p.build_from_cursor{position=a.position} p.clear_cursor() rcon.print('ok')")
+        game.wait_ticks(5)
+        after = game.run(QUALITIES).strip()
+        t.check("a legendary one built over it from a ghost makes it legendary, its recipe kept", after.startswith("assembling-machine-2=legendary/iron-gear-wheel@rare"), after)
+        game.call("lab_commit_player")
 
         # ---- wiring up recyclers: what one puts in front of it gets a drain, and a second one gets what the first recycles
         game.call("clear_area", *RECYCLERS_AREA)

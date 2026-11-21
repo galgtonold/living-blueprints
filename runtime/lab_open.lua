@@ -245,6 +245,14 @@ local function stage_build(player, ctx)
   for _, part in ipairs(definition.tests or {}) do
     make_test_part(lab_surface, editor, origin, part)
   end
+  -- (and its requester chests are filled as they were set to be)
+  for _, fill in ipairs(type(definition.requester_fills) == "table" and definition.requester_fills or {}) do
+    if type(fill) == "table" and type(fill.x) == "number" and type(fill.y) == "number" then
+      for _, chest in ipairs(lab_surface.find_entities_filtered({ position = { origin.x + fill.x, origin.y + fill.y }, type = "logistic-container" })) do
+        shared.supply.set_requester_fill(chest, fill.fill ~= false, type(fill.skip) == "table" and fill.skip or {})
+      end
+    end
+  end
   -- So do the design's trains, on the rails the design has (a train that cannot stand there is left out).
   if definition.trains and #definition.trains > 0 then
     local holder = game.create_inventory(1)

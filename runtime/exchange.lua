@@ -506,6 +506,10 @@ local function clean_param(param)
       end
       clean.entity_type = param.entity_type
     end
+    -- (what a quality is of: see lab_params.lua)
+    if kind == "quality" and (param.target == "building" or param.target == "recipe" or param.target == "filter") then
+      clean.target = param.target
+    end
   end
   -- The rules a parameter is worked out by: conditions on other parameters and the value each gives.
   if param.rules ~= nil then

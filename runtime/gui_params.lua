@@ -10,10 +10,6 @@ local gui, open_window, destroy, find_named, title_bar = shared.gui, shared.open
 local dialog_content, dialog_footer, tool_button, muted = shared.dialog_content, shared.dialog_footer, shared.tool_button, shared.muted
 local lab, library, instances = shared.lab, shared.library, shared.instances
 
--- One icon for each kind of parameter (the buttons that add one).
-local KIND_SPRITES = { recipe = "item/iron-gear-wheel", item = "item/iron-plate", fluid = "fluid/water", entity = "item/assembling-machine-1",
-  quality = "item/speed-module", number = "virtual-signal/signal-1", boolean = "virtual-signal/signal-check", choice = "virtual-signal/signal-info",
-  design = "item/blueprint" }
 
 local EDITOR = "lb-params"
 local VALUES = "lb-pp"
@@ -259,8 +255,9 @@ local function default_controls(row, player, param, compact)
     local button = row.add({ type = "choose-elem-button", name = "lb-pm-default", elem_type = kind, tags = tags,
       elem_filters = kind == "recipe" and recipe_filters(param) or nil })
     button.elem_value = param.default
-    -- The parts that hold the value would not follow it, except for the recipes, which are put on the machines.
-    if sets > 0 and kind ~= "recipe" then
+    -- The parts that hold the value would not follow it, except for the recipes, which are put on the machines, and the qualities, which are
+    -- put on the parts (see lab.update_param).
+    if sets > 0 and kind ~= "recipe" and kind ~= "quality" then
       button.enabled = false
       button.tooltip = { "lb.pm-default-locked" }
     end
@@ -599,20 +596,12 @@ local function overview(scroll, player, list)
   end
   local ask = scroll.add({ type = "checkbox", name = "lb-pm-ask", caption = { "lb.pm-ask" }, tooltip = { "lb.pm-ask-tip" }, state = asks })
   ask.style.top_margin = 8
-  -- Adding a parameter, as the game adds a row ("Add section", "+ Add condition"): one flat button the width of the list; it shows the
-  -- kinds as icons (the name and what it is for in the tooltip), and one of them makes the parameter and shows it.
+  -- Adding a parameter, as the game adds a row ("Add section", "+ Add condition"): one flat button the width of the list. It makes a number
+  -- parameter and shows it, where its kind is chosen with the rest (a row of kinds under the button chose it once already, and then the dialog
+  -- offered the same choice again).
   local add = scroll.add({ type = "button", name = "lb-pm-add-open", caption = { "lb.pm-add-open" }, tooltip = { "lb.pm-add-open-tip" } })
   add.style.horizontally_stretchable = true
   add.style.top_margin = 12
-  if ui_state(player).adding then
-    local kinds = scroll.add({ type = "flow", direction = "horizontal", style = "packed_horizontal_flow" })
-    kinds.style.top_margin = 4
-    for _, kind in ipairs(TYPES) do
-      local button = kinds.add({ type = "sprite-button", name = "lb-pm-add-" .. kind, sprite = KIND_SPRITES[kind], style = "slot_button",
-        tooltip = { "", { "lb.ptype-" .. kind }, "\n", { "lb.pm-add-" .. kind } } })
-      button.style.horizontally_stretchable = false
-    end
-  end
 end
 
 -- The title of a detail view, with the way back to the list.
@@ -782,6 +771,7 @@ local function rules_cell(cell, player, param, list)
   end
 end
 
+local QUALITY_TARGETS = { "all", "building", "recipe", "filter" }
 local function param_detail(scroll, player, param, list)
   local tags = { param = param.id }
   back_row(scroll, param.name)
@@ -822,6 +812,12 @@ local function param_detail(scroll, player, param, list)
     tool_button(options_row, "lb-pm-options-ok", "utility/check_mark", { "lb.pm-options-ok" }, tags)
   elseif param.type == "entity" then
     allowed_cell(field(grid, { "lb.pm-f-allowed" }, { "lb.pm-allowed-tip" }), param)
+  elseif param.type == "quality" then
+    -- (what the quality is of: the building, its recipe, or what its filters let through; it decides what binding picks up)
+    local targets = row_in(field(grid, { "lb.pm-f-quality-of" }, { "lb.pm-quality-of-tip" })).add({ type = "drop-down", name = "lb-pm-quality-of",
+      items = { { "lb.pm-quality-of-all" }, { "lb.pm-quality-of-building" }, { "lb.pm-quality-of-recipe" }, { "lb.pm-quality-of-filter" } },
+      selected_index = index_of(QUALITY_TARGETS, param.target or "all") or 1, tags = tags })
+    targets.style.width = 180
   end
   bound_cell(field(grid, { "lb.pm-f-parts" }), player, param)
   rules_cell(field(grid, { "lb.pm-f-rules" }, { "lb.pm-f-rules-tip" }), player, param, list)
@@ -1632,6 +1628,11 @@ function gui.params_selected(player, element)
     if param then
       local kind = TYPES[index]
       if kind ~= param.type then
+        -- (a name still the one it was given for its kind follows the new kind)
+        local base = param.name:match("^(.-)%d*$")
+        if base == param.type then
+          lab.update_param(player, param.id, "name", kind)
+        end
         -- A parameter of another kind starts again: what was bound to it is let go of.
         lab.release_param(player, param.id)
         lab.clear_param_links(player, param.id)
@@ -1654,6 +1655,15 @@ function gui.params_selected(player, element)
     local param = param_of(player, element)
     if param then
       lab.update_param(player, param.id, "default", (param.options or {})[index])
+    end
+    return true
+  elseif name == "lb-pm-quality-of" then
+    local param = param_of(player, element)
+    local target = QUALITY_TARGETS[index]
+    if param and target then
+      -- (what is bound stays bound as it was: binding again picks up by the new choice)
+      param.target = target ~= "all" and target or nil
+      gui.refresh_params_editor(player)
     end
     return true
   elseif name == "lb-pm-default-design" then
@@ -1754,13 +1764,8 @@ end
 
 function gui.params_click(player, element)
   local name, tags = element.name, element.tags or {}
-  if name == "lb-pm-add-open" then
-    local state = ui_state(player)
-    state.adding = not state.adding
-    gui.refresh_params_editor(player)
-  elseif name:sub(1, 10) == "lb-pm-add-" then
-    local kind = name:sub(11)
-    ui_state(player).adding = nil
+  if name == "lb-pm-add-open" or name:sub(1, 10) == "lb-pm-add-" then
+    local kind = name == "lb-pm-add-open" and "number" or name:sub(11)
     local param = lab.add_param(player, kind, kind)
     -- A new parameter is set up at once.
     lab.session_ui(player).detail = param and { kind = "param", id = param.id } or nil

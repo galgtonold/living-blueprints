@@ -40,6 +40,7 @@ function gui.build_toolbar(player)
   progress.style.bar_width = 4
   progress.style.top_margin = 2
   progress.tooltip = { "lb.flow-bar-tip" }
+  progress.style.color = { r = 43 / 255, g = 227 / 255, b = 39 / 255 }
   local resolution = player.display_resolution
   local scale = player.display_scale or 1
   frame.auto_center = false

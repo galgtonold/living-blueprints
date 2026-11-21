@@ -88,6 +88,11 @@ function supply.register(entity)
   end
   if supply.is_supply(entity.name) or supply.is_pipe(entity.name) then
     registry()[entity.unit_number] = { entity = entity, turn = { 0, 0 } }
+  elseif entity.surface.name == LAB_SURFACE and supply.is_requester(entity) then
+    -- A requester chest of the editing area has what it asks for, as the figures take it to (nobody's robots bring it there): it is kept filled,
+    -- until that is switched off in the panel beside its window.
+    settings()[entity.unit_number] = settings()[entity.unit_number] or { requester = true, fill = true }
+    registry()[entity.unit_number] = { entity = entity, turn = { 0, 0 } }
   elseif entity.surface.name == LAB_SURFACE and (entity.type == "offshore-pump" or entity.type == "mining-drill") then
     -- Pumps and drills of the editing area start with water, or with the ground their kind of drill works on.
     local fresh = settings()[entity.unit_number] == nil
@@ -102,6 +107,87 @@ function supply.register(entity)
     end
   end
 end
+
+-- A requester or buffer chest (one that asks the logistic network for items).
+function supply.is_requester(entity)
+  if entity.type ~= "logistic-container" then
+    return false
+  end
+  local ok, mode = pcall(function()
+    return entity.prototype.logistic_mode
+  end)
+  return ok and (mode == "requester" or mode == "buffer")
+end
+
+-- Whether a requester chest of the editing area is kept filled, and the items it is not filled with (the design brings those itself).
+function supply.requester_fill(entity)
+  local stored = settings()[entity.unit_number] or {}
+  return stored.fill ~= false, stored.skip or {}
+end
+
+function supply.set_requester_fill(entity, fill, skip)
+  if not (entity and entity.valid and supply.is_requester(entity)) then
+    return false
+  end
+  local stored = settings()[entity.unit_number] or { requester = true }
+  stored.requester, stored.fill = true, fill and true or false
+  if skip ~= nil then
+    stored.skip = next(skip) and skip or nil
+  end
+  settings()[entity.unit_number] = stored
+  registry()[entity.unit_number] = registry()[entity.unit_number] or { entity = entity, turn = { 0, 0 } }
+  return true
+end
+
+-- Has a requester chest ask for `items` (name -> the count a craft takes; asked for as a stack, at least five crafts' worth) that it does not
+-- ask for yet, and keeps it filled with what it asks for except `skip` (name -> true). Returns how many requests it added.
+function supply.request_for(chest, items, skip)
+  local added = 0
+  pcall(function()
+    local asked = {}
+    for _, filter in pairs(chest.get_requester_point().filters or {}) do
+      asked[filter.name] = true
+    end
+    local sections = chest.get_logistic_sections()
+    local section = sections.get_section(1) or sections.add_section()
+    local names = {}
+    for name in pairs(items) do
+      names[#names + 1] = name
+    end
+    table.sort(names)
+    for _, name in ipairs(names) do
+      local item = prototypes.item[name]
+      if item and not asked[name] then
+        local slot = section.filters_count + 1
+        section.set_slot(slot, { value = { name = name, quality = "normal" }, min = math.max(items[name] * 5, item.stack_size) })
+        added = added + 1
+      end
+    end
+  end)
+  supply.set_requester_fill(chest, true, skip)
+  return added
+end
+
+-- Every second: the requester chests of the editing area that are kept filled get what they ask for (what the design brings itself excepted).
+local function fill_requester(entity)
+  local fill, skip = supply.requester_fill(entity)
+  if not fill then
+    return
+  end
+  pcall(function()
+    local inventory = entity.get_inventory(defines.inventory.chest)
+    for _, filter in pairs(entity.get_requester_point().filters or {}) do
+      if filter.name and not skip[filter.name] and (filter.count or 0) > 0 and prototypes.item[filter.name] then
+        local quality = filter.quality or "normal"
+        local have = inventory.get_item_count({ name = filter.name, quality = quality })
+        if have < filter.count then
+          inventory.insert({ name = filter.name, quality = quality, count = filter.count - have })
+        end
+      end
+    end
+  end)
+end
+supply.fill_requester = fill_requester
 
 -- What a supply is set to: { left = { {name}... }, right = { ... } } (each item with a share of 1, for the way
 -- a design's test parts are kept).
@@ -387,6 +473,9 @@ function supply.settings_of(entity)
     return { kind = "pump", fluid = supply.pump_fluid(entity), rate = supply.pump_rate(entity) }
   elseif entity.type == "mining-drill" and entity.surface.name == LAB_SURFACE then
     return { kind = "drill", resource = supply.drill_resource(entity) }
+  elseif entity.surface.name == LAB_SURFACE and supply.is_requester(entity) then
+    local fill, skip = supply.requester_fill(entity)
+    return { kind = "requester", fill = fill, skip = next(skip) and skip or nil }
   end
   return nil
 end
@@ -408,6 +497,15 @@ function supply.apply_settings(entity, data)
   elseif data.kind == "drill" and entity.type == "mining-drill" and data.resource then
     supply.set_drill_resource(entity, data.resource)
     return true
+  elseif data.kind == "requester" and entity.surface.name == LAB_SURFACE and supply.is_requester(entity) then
+    -- (only in the editing area: in the world the robots bring what it asks for)
+    local skip = {}
+    for name, value in pairs(type(data.skip) == "table" and data.skip or {}) do
+      if type(name) == "string" and value == true then
+        skip[name] = true
+      end
+    end
+    return supply.set_requester_fill(entity, data.fill ~= false, skip)
   end
   return false
 end
@@ -587,6 +685,10 @@ function supply.tick(tick)
     if not entity.valid then
       registry()[unit] = nil
       settings()[unit] = nil
+    elseif entity.type == "logistic-container" then
+      if tick % 60 == unit % 60 then
+        fill_requester(entity)
+      end
     elseif supply.is_supply(entity.name) then
       -- (for tests: what stands on the supply's tile before and after it is served, see api.supply_trace)
       local trace = storage.lb.supply_trace

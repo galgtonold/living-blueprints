@@ -1242,6 +1242,50 @@ local function scan(player, ctx)
     end
   end
   stage("products")
+  -- Requester (and buffer) chests that feed a machine by an inserter: they are to ask for what the machine needs, and are kept filled with it in the
+  -- editing area (see supply.fill_requesters), except what something of the design puts into a provider chest: the design's own robots
+  -- bring that.
+  local provided = {}
+  local function logistic_mode(entity)
+    local ok, mode = pcall(function()
+      return entity.type == "logistic-container" and entity.prototype.logistic_mode
+    end)
+    return ok and mode or nil
+  end
+  for _, inserter in ipairs(inserters) do
+    local into, from = inserter.drop_target, inserter.pickup_target
+    local mode = into and into.valid and logistic_mode(into)
+    if mode == "passive-provider" or mode == "active-provider" or mode == "storage" or mode == "buffer" then
+      for _, product in pairs(products_of(from) or {}) do
+        if product.type == "item" then
+          provided[product.name] = true
+        end
+      end
+    end
+  end
+  report.requests = 0
+  local asked_by = {}
+  for _, inserter in ipairs(inserters) do
+    local chest, target = inserter.pickup_target, inserter.drop_target
+    local mode = chest and chest.valid and logistic_mode(chest)
+    local recipe = (mode == "requester" or mode == "buffer") and recipe_of(target)
+    if recipe then
+      local wants = asked_by[chest.unit_number] or { chest = chest, items = {}, skip = {} }
+      asked_by[chest.unit_number] = wants
+      for _, ingredient in pairs(recipe.ingredients) do
+        if ingredient.type == "item" then
+          if provided[ingredient.name] then
+            wants.skip[ingredient.name] = true
+          else
+            wants.items[ingredient.name] = math.max(wants.items[ingredient.name] or 0, ingredient.amount)
+          end
+        end
+      end
+    end
+  end
+  for _, wants in pairs(asked_by) do
+    report.requests = report.requests + supply.request_for(wants.chest, wants.items, wants.skip)
+  end
   -- What each machine takes from belts, and by which inserters. An item goes on the belt whose inserters can bring the
   -- most of it: a machine fed from two belts does not get everything from both.
   local feeds, feed_order = {}, {}

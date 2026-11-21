@@ -281,6 +281,23 @@ local function stage_extras(player, ctx)
   local definition = ctx.definition
   -- The test parts are kept with the design, apart from its parts.
   definition.tests = test_parts_in(lab_surface, open.origin)
+  -- (and how its requester chests are filled in the editing area, where that is not the usual: see supply.requester_fill)
+  local fills = {}
+  for _, chest in ipairs(lab_surface.find_entities_filtered({ area = shared.area_at(open.origin), type = "logistic-container" })) do
+    if shared.supply.is_requester(chest) then
+      local fill, skip = shared.supply.requester_fill(chest)
+      if not fill or next(skip) then
+        fills[#fills + 1] = { x = chest.position.x - open.origin.x, y = chest.position.y - open.origin.y, fill = fill, skip = next(skip) and skip or nil }
+      end
+    end
+  end
+  table.sort(fills, function(a, b)
+    if a.x ~= b.x then
+      return a.x < b.x
+    end
+    return a.y < b.y
+  end)
+  definition.requester_fills = #fills > 0 and fills or nil
   definition.tiles = tiles_in(lab_surface, ctx.area, open.origin)
   definition.trains = world.capture_trains(lab_surface, player.force, ctx.area, open.origin)
   return true

@@ -86,6 +86,18 @@ def main() -> int:
         t.check("the rates panel names no rocket parts as made", not [e for e in shown.get("outputs", []) if e["name"] == "rocket-part"], shown)
         bl.close(game)
 
+        # With four productivity modules 3 the silo works at 0.4 (a part every 7.5 seconds), but each craft makes 1.4 parts: a rocket every 268
+        # seconds, 13.4 an hour (9.6 when the productivity was left out).
+        lua = SILO % (X + 500, "nil", 0, "fast-inserter")
+        lua = lua.replace("rcon.print('ok')", "s.find_entities_filtered{name='rocket-silo', position={X + 4.5, 4.5}}[1].get_module_inventory()"
+                          ".insert({name='productivity-module-3', count=4}) rcon.print('ok')")
+        machines = bl.open_design(game, "silo-prod", lua, (X + 494, -5, X + 514, 15))
+        silo = [m for m in machines if m.get("name") == "rocket-silo"]
+        print("silo with productivity", silo and silo[0].get("lines"), silo and silo[0].get("crafts"))
+        t.check("a silo with productivity modules counts the parts they add: 13.4 rockets an hour",
+                silo and "[item=rocket-part] 13.4/h" in (silo[0].get("lines") or [""])[0], silo and silo[0].get("lines"))
+        bl.close(game)
+
         for index, (cargo, count, inserter, rate, full) in enumerate((("iron-plate", 4, "bulk-inserter", 1000 / 150, True),
                                                                       ("steel-chest", 1, "fast-inserter", 50 / 150, True),
                                                                       ("iron-plate", 1, "fast-inserter", None, False))):

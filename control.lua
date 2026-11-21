@@ -610,17 +610,40 @@ script.on_event(defines.events.on_marked_for_upgrade, function(event)
   local surface, position, force = entity.surface, entity.position, entity.force
   local direction = event.direction or entity.direction
   local ghost = entity.type == "entity-ghost"
-  local quality = entity.quality
+  -- (the quality it is to have: a building of better quality put over one, from a ghost in the hand, is an upgrade to that quality and the same
+  -- building; it was built again at its old one, and nothing changed)
+  local quality = event.quality
+  if not quality then
+    local _, wanted = entity.get_upgrade_target()
+    quality = wanted or entity.quality
+  end
+  -- (what it is set to, put back after: a machine's recipe, a filter, a request)
+  local before
+  if not ghost then
+    local box = entity.bounding_box
+    for _, entry in ipairs(world.capture(surface, force, { { box.left_top.x + 0.01, box.left_top.y + 0.01 },
+        { box.right_bottom.x - 0.01, box.right_bottom.y - 0.01 } }, true)) do
+      if entry.world == entity then
+        before = entry.state
+      end
+    end
+  end
+  local made
   local ok = pcall(function()
     if ghost then
       entity.destroy()
       surface.create_entity({ name = "entity-ghost", ghost_name = target.name, position = position, direction = direction,
         force = force, quality = quality, raise_built = true })
     else
-      surface.create_entity({ name = target.name, position = position, direction = direction, force = force,
+      made = surface.create_entity({ name = target.name, position = position, direction = direction, force = force,
         quality = quality, fast_replace = true, spill = false, raise_built = true })
     end
   end)
+  if ok and made and made.valid and before and before.settings and target.name == before.name then
+    before.position = made.position
+    before.quality = made.quality.name
+    world.apply_settings(surface, force, nil, nil, before)
+  end
   if not ok and entity.valid then
     entity.cancel_upgrade(force)
   end
@@ -859,6 +882,9 @@ script.on_event(defines.events.on_gui_closed, function(event)
   if event.entity and event.entity.valid and event.entity.name == "infinity-chest" then
     infinity.close(game.get_player(event.player_index))
   end
+  if event.entity and event.entity.valid and event.entity.type == "logistic-container" then
+    infinity.close_requester(game.get_player(event.player_index))
+  end
   local top = storage.lb.top and storage.lb.top[event.player_index]
   local lab_player = game.get_player(event.player_index)
   -- A game window (library, inventory) the player opened over the editing panel has closed: the panel
@@ -967,6 +993,8 @@ script.on_event(defines.events.on_gui_checked_state_changed, function(event)
   end
   if element.name == "lb-overlay" then
     gui.set_overlay(game.get_player(event.player_index), element.state)
+  elseif infinity.requester_checked(game.get_player(event.player_index), element) then
+    -- (a requester chest kept filled in the editing area, or not)
   elseif gui.production_checked(game.get_player(event.player_index), element) then
     -- (the production tab's)
   elseif gui.params_checked(game.get_player(event.player_index), element) then
@@ -988,6 +1016,9 @@ script.on_event(defines.events.on_gui_opened, function(event)
   end
   if player and event.entity and event.entity.valid and event.entity.name == "infinity-chest" then
     infinity.open(player, event.entity)
+  end
+  if player and event.entity and event.entity.valid and event.entity.type == "logistic-container" then
+    infinity.open_requester(player, event.entity)
   end
   -- The game's blueprint window on a design's blueprint gets the design's panel beside it.
   if player and event.gui_type == defines.gui_type.item and event.item then
@@ -1417,6 +1448,14 @@ script.on_nth_tick(60, function()
   -- The interfaces of the editing area give and take power: each second they are brought back to half full (see runtime/lab_power.lua).
   if storage.lb and storage.lb.lab and next(storage.lb.lab.open or {}) then
     lab.keep_grids()
+    -- A rocket that is ready goes up at once in the editing area (nobody is there to send it, and its next one is built only after), so what the
+    -- silo does can be followed as the figures say it.
+    local surface = game.surfaces[lab.surface_name()]
+    for _, silo in pairs(surface and surface.find_entities_filtered({ type = "rocket-silo" }) or {}) do
+      if silo.rocket_silo_status == defines.rocket_silo_status.rocket_ready then
+        pcall(silo.launch_rocket)
+      end
+    end
   end
   -- A blueprint cannot be placed on ground that is still black: the map around a player who holds one is generated and charted, a wide area, and
   -- again when the player (or the map view) has moved to another chunk. The generation goes on in the background.

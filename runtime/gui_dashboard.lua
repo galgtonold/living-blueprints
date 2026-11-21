@@ -405,6 +405,7 @@ local function fill(player, frame)
   progress.style.horizontally_stretchable = true
   progress.style.height = 5
   progress.style.bar_width = 5
+  progress.style.color = progress_value >= 1 and { r = 43 / 255, g = 227 / 255, b = 39 / 255 } or { r = 1, g = 0.6, b = 0.1 }
   -- (in a tab its light content holds the list as it is, with no frame of its own; on the window, a light frame drawn for the window's grey)
   local function scroll_in(parent, on_window)
     local shallow = parent.add({ type = "frame", style = on_window and "inside_shallow_frame" or "lb_plain_frame", direction = "vertical" })

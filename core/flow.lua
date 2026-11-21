@@ -45,6 +45,8 @@ local MAX_POLISHES = 2
 -- holds still to a millionth in ten.
 local MAX_FOLLOW_ROUNDS = 16
 local NO_ROOM
+-- (a source that gives at least this a second gives more than any belt lane can carry: it keeps its lanes packed)
+local UNLIMITED_RATE = 1000
 -- (the most units of work a part's solving may take, per unit of `options.work`: see solve_one)
 local UNITS_PER_WORK = 10
 -- (and the most a job with machines that follow others may take, in ceilings of a part: see flow.job)
@@ -105,6 +107,15 @@ function Graph:follow(follower, leader)
   -- the next time round, and through it every machine of the loop: the share of a lane that the inserters after it are counted to take is not
   -- always all they would take)
   self.machines[follower].spill = true
+  return self
+end
+
+-- Machines that are one machine taking one item at a time (the recipes of a recycler): it keeps taking an item as long as it comes, so when
+-- one of its items comes from a supply that keeps its lane packed, it takes only that one (the scrap the inserters bring fills its slot again
+-- before it runs out, and the gears that came back wait on their lane for good). See flow.trap.
+function Graph:one_at_a_time(machine, group)
+  self.one_item_groups = self.one_item_groups or {}
+  self.one_item_groups[machine] = group
   return self
 end
 
@@ -1081,6 +1092,28 @@ local function forward(graph, order, crafts, accept, potential, feedback, before
   -- (the lanes a source keeps packed: it offers more than goes on, so what does not leaves no gap. Along belts and what machines put on them, with
   -- nothing taken off and no splitter or side-load on the way, there is no gap for a machine to put anything into: see the drops)
   local packed = {}
+  -- (what the drops of each inserter are offered together, for the share of its hand each drop gets: see the drops)
+  local group_offer, group_items = {}, {}
+  -- (the inserters that take from a belt's two lanes: their share is worked out otherwise, by the lane they reach first)
+  local belt_groups = {}
+  for _, node in pairs(graph.nodes) do
+    if node.kind == "tap" and node.spec.group and node.spec.near then
+      belt_groups[node.spec.group] = true
+    end
+  end
+  for _, id in ipairs(order) do
+    local node = graph.nodes[id]
+    if node.kind == "drop" and node.spec.group then
+      local key = "d:" .. node.spec.group
+      for item, rate in pairs(pool[node.spec.machine] or {}) do
+        if rate > EPSILON and (not node.spec.only or node.spec.only[item]) then
+          group_offer[key] = (group_offer[key] or 0) + rate
+          group_items[key] = group_items[key] or {}
+          group_items[key][item] = (group_items[key][item] or 0) + rate
+        end
+      end
+    end
+  end
   for _, id in ipairs(order) do
     local node = graph.nodes[id]
     local spec = node.spec
@@ -1124,7 +1157,17 @@ local function forward(graph, order, crafts, accept, potential, feedback, before
         budget[group] = spec.rate or INF
       end
       -- (with entitlements the inserter's rate has been shared out already, in the proportions of the whole inserter: not again here by this lane's items alone)
-      local wants = tap_wants(machine, crafts[spec.machine], ent and ent[id] and INF or group and budget[group] or spec.rate, arriving, spec.only)
+      local cap = group and budget[group] or spec.rate
+      if group and spec.rate and not belt_groups[spec.group] and group_offer["d:" .. spec.group] and group_offer["d:" .. spec.group] > EPSILON then
+        -- (an inserter that carries several items from a machine to another takes each its share of its hand too, as it puts them down: see the
+        -- drops)
+        local made = 0
+        for item in pairs(arriving) do
+          made = made + ((group_items["d:" .. spec.group] or {})[item] or 0)
+        end
+        cap = math.min(cap, spec.rate * math.min(1, made / group_offer["d:" .. spec.group]))
+      end
+      local wants = tap_wants(machine, crafts[spec.machine], ent and ent[id] and INF or cap, arriving, spec.only)
       if ent and ent[id] then
         for item in pairs(wants) do
           wants[item] = math.min(wants[item], ent[id][item] or 0)
@@ -1166,6 +1209,19 @@ local function forward(graph, order, crafts, accept, potential, feedback, before
         budget[group] = spec.rate or INF
       end
       local limit_rate = group and budget[group] or spec.rate or INF
+      if group and group_offer[group] and group_offer[group] > EPSILON and spec.rate then
+        -- (each item its share of the hand, by what is offered of it: in turn, the first item's drop took all of it, and an assembler whose rare
+        -- chests then had no way out stood still, and the recycler loop of four of them with it)
+        -- (by what is made of it, not what is offered: the offer is held to last round's share already, and it halved round by round)
+        -- (from what the machine made before any drop took of it: a second inserter's share came out of what the first had left)
+        local made = 0
+        for item, rate in pairs(group_items[group] or {}) do
+          if not spec.only or spec.only[item] then
+            made = made + rate
+          end
+        end
+        limit_rate = math.min(limit_rate, spec.rate * math.min(1, made / group_offer[group]))
+      end
       local add
       packed[spec.to] = packed[spec.from]
       if machine and machine.spill and packed[spec.from] and not potential then
@@ -2574,6 +2630,7 @@ function flow.trap(graph)
     graph.trapped = {}
     return graph.trapped
   end
+  local reach = reach_of(graph)
   local reader, writer, lanes = {}, {}, {}
   for id, node in pairs(graph.nodes) do
     local ins, outs = node_edges(node)
@@ -2636,7 +2693,7 @@ function flow.trap(graph)
           end
         elseif node.kind == "tap" then
           local machine = graph.machines[spec.machine]
-          for item in pairs(machine and machine.inputs or {}) do
+          for item in pairs(machine and not machine.starved and machine.inputs or {}) do
             if not spec.only or spec.only[item] then
               grew = add(set, item) or grew
             end
@@ -2644,14 +2701,22 @@ function flow.trap(graph)
           grew = merged_into(set, removable[spec.to]) or grew
         elseif node.kind == "splitter" then
           if spec.filter and not spec.filter.overflow then
-            -- (a filter splitter: its items one way, the rest the other)
+            -- (a filter splitter: its items one way, the rest the other. A drain on one side takes only what goes that way: each item that can
+            -- come, not all; the normal gears of a loop that sends its legendary ones to a drain could all leave by it otherwise)
             local side = spec.filter.side
-            for item in pairs(removable[spec.to[side]] or {}) do
-              if item == ALL or filter_takes(spec.filter, item) then grew = add(set, item) or grew end
+            local function each(list, wanted)
+              for item in pairs(list or {}) do
+                if item == ALL then
+                  for come in pairs(reach[edge] or {}) do
+                    if (filter_takes(spec.filter, come) and true or false) == wanted then grew = add(set, come) or grew end
+                  end
+                elseif (filter_takes(spec.filter, item) and true or false) == wanted then
+                  grew = add(set, item) or grew
+                end
+              end
             end
-            for item in pairs(removable[spec.to[3 - side]] or {}) do
-              if item == ALL or not filter_takes(spec.filter, item) then grew = add(set, item) or grew end
-            end
+            each(removable[spec.to[side]], true)
+            each(removable[spec.to[3 - side]], false)
           elseif spec.filter then
             -- (an inserter between belts: what goes on along the belt, and of its own items what its hand can get away)
             grew = merged_into(set, removable[spec.to[1]]) or grew
@@ -2691,7 +2756,9 @@ function flow.trap(graph)
     local set = removable[edge] or {}
     return set[ALL] or set[item] or false
   end
-  -- What can reach each lane (sources, what machines put down), worked out the same way forward.
+  -- What can reach each lane (sources, what machines put down), worked out the same way forward. (`unlimited`: only what supplies that keep
+  -- their lanes packed give)
+  local function work_out_arrives(unlimited)
   local arrives = {}
   for edge in pairs(lanes) do
     arrives[edge] = {}
@@ -2712,11 +2779,11 @@ function flow.trap(graph)
         local spec = node.spec
         if node.kind == "source" then
           for item, rate in pairs(spec.items or {}) do
-            if rate > 0 then grew = add(set, item) or grew end
+            if rate > 0 and (not unlimited or rate >= math.min(capacity(edge), UNLIMITED_RATE)) then grew = add(set, item) or grew end
           end
         elseif node.kind == "drop" then
           local machine = graph.machines[spec.machine]
-          for item, count in pairs(machine and machine.outputs or {}) do
+          for item, count in pairs(not unlimited and machine and machine.outputs or {}) do
             if count > 0 and (not spec.only or spec.only[item]) then grew = add(set, item) or grew end
           end
           grew = merged_into(set, arrives[spec.from]) or grew
@@ -2754,6 +2821,46 @@ function flow.trap(graph)
       end
     end
   end
+  return arrives
+  end
+  -- Machines that take one item at a time (a recycler's recipes) and get one of their items from a supply that keeps its lane packed take only that
+  -- item: the others take nothing, and what only they would take off a lane stays there (see Graph:one_at_a_time).
+  if graph.one_item_groups then
+    local packed = work_out_arrives(true)
+    local fed = {}
+    for _, node in pairs(graph.nodes) do
+      if node.kind == "tap" then
+        local group = graph.one_item_groups[node.spec.machine]
+        local machine = graph.machines[node.spec.machine]
+        if group and machine then
+          for item in pairs(packed[node.spec.from] or {}) do
+            if item ~= ALL and machine.inputs[item] then
+              fed[group] = fed[group] or {}
+              fed[group][item] = true
+            end
+          end
+        end
+      end
+    end
+    local starved_any = false
+    for machine_id, group in pairs(graph.one_item_groups) do
+      local machine = graph.machines[machine_id]
+      if fed[group] and machine then
+        local takes_fed = false
+        for item in pairs(machine.inputs) do
+          takes_fed = takes_fed or fed[group][item] == true
+        end
+        if not takes_fed then
+          machine.max, machine.starved = 0, true
+          starved_any = true
+        end
+      end
+    end
+    if starved_any then
+      work_out_removable()
+    end
+  end
+  local arrives = work_out_arrives(false)
   local trapped = {}
   -- Inserters between belts: the hand of one (an overflowing filter splitter's filtered side, joined, side-loaded) that takes an item that cannot
   -- leave where it is put down jams.
@@ -2805,7 +2912,9 @@ function flow.trap(graph)
   for _, machine_id in ipairs(machine_ids) do
     local machine = graph.machines[machine_id]
     local drops = drops_of[machine_id]
-    if drops and machine.spill then
+    -- (not one that follows a recipe that never runs: see Graph:one_at_a_time)
+    local follows = graph.follows and graph.follows[machine_id]
+    if drops and machine.spill and not (follows and graph.machines[follows] and graph.machines[follows].starved) then
       local items = {}
       for item, count in pairs(machine.outputs) do
         if count > 0 then
@@ -2869,7 +2978,7 @@ function flow.job(graph, options)
     if led.base_max == nil then
       led.base_max = led.max
     end
-    if not led.trapped then
+    if not led.trapped and not led.starved then
       led.max = led.base_max
     end
     led.held, led.locked = nil, nil
@@ -3060,6 +3169,66 @@ function flow.job(graph, options)
     end
   end
   return job
+end
+
+-- Which machines are joined by belts, pipes or what they put down for one another: machine id -> the number of its group. Machines of different
+-- groups never touch what the others do (three designs side by side in one editing area), so nothing about one is the cause of the other.
+function flow.machine_groups(graph)
+  local parent = {}
+  local function find(key)
+    local root = key
+    while parent[root] and parent[root] ~= root do
+      root = parent[root]
+    end
+    while parent[key] and parent[key] ~= root do
+      parent[key], key = root, parent[key]
+    end
+    parent[root] = parent[root] or root
+    return root
+  end
+  local function join(a, b)
+    local ra, rb = find(a), find(b)
+    if ra ~= rb then
+      if ra < rb then parent[rb] = ra else parent[ra] = rb end
+    end
+  end
+  local ids = {}
+  for id in pairs(graph.nodes) do
+    ids[#ids + 1] = id
+  end
+  table.sort(ids)
+  for _, id in ipairs(ids) do
+    local node = graph.nodes[id]
+    local ins, outs = node_edges(node)
+    local first = nil
+    for _, list in ipairs({ ins, outs }) do
+      for _, edge in ipairs(list) do
+        local key = "e:" .. edge
+        if first then join(first, key) else first = find(key) end
+      end
+    end
+    if node.spec.machine and first then
+      join(first, "m:" .. node.spec.machine)
+    end
+  end
+  for follower, leader in pairs(graph.follows or {}) do
+    join("m:" .. follower, "m:" .. leader)
+  end
+  local groups, numbers, count = {}, {}, 0
+  local machine_ids = {}
+  for id in pairs(graph.machines) do
+    machine_ids[#machine_ids + 1] = id
+  end
+  table.sort(machine_ids)
+  for _, id in ipairs(machine_ids) do
+    local root = find("m:" .. id)
+    if not numbers[root] then
+      count = count + 1
+      numbers[root] = count
+    end
+    groups[id] = numbers[root]
+  end
+  return groups
 end
 
 function flow.solve(graph, options)
