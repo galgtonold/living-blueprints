@@ -149,9 +149,28 @@ local function ensure_buttons()
   end
 end
 
+-- The mod's own surfaces (the editing area, the pictures of a merge, the copies worked out of sight) are no places of the game: hidden from every
+-- force, so they are not listed with the planets once rockets go up (Space Age).
+local function hide_own_surfaces()
+  for _, surface in pairs(game.surfaces) do
+    local name = surface.name
+    if name == "linked-blueprints-lab" or name:sub(1, 3) == "lb-" then
+      for _, force in pairs(game.forces) do
+        pcall(force.set_surface_hidden, surface, true)
+      end
+    end
+  end
+end
+
 script.on_init(function()
   ensure_storage()
   ensure_buttons()
+end)
+script.on_event(defines.events.on_surface_created, function()
+  hide_own_surfaces()
+end)
+script.on_event(defines.events.on_force_created, function()
+  hide_own_surfaces()
 end)
 script.on_configuration_changed(function()
   ensure_storage()
@@ -161,6 +180,7 @@ script.on_configuration_changed(function()
   -- (and the editing area's permission groups made like their players' own again: see lab.refresh_key_groups)
   lab.refresh_key_groups()
   library.fill_auto_icons()
+  hide_own_surfaces()
 end)
 
 script.on_event(defines.events.on_permission_group_edited, function(event)

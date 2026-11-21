@@ -438,6 +438,50 @@ function sync.instance(instance_id, definitions, region)
     base_view, full_base = instance.base, instance.base
   end
   local locals, world_entities, extras = match_locals(base_view, master, entries)
+  -- A part the design replaced (a new id: an assembler swapped for a better one in the editor) that the world got already the same way (the old
+  -- part upgraded in place, modules and all): the new part is the one standing there, not a part blocked by the old one, which the design no
+  -- longer has and which was changed in the world. Matched by place and by being the very same.
+  do
+    local function plain(state_value)
+      local copy = {}
+      for key, value in pairs(state_value) do
+        if key ~= "ghost" then
+          copy[key] = value
+        end
+      end
+      return canonical.of(copy)
+    end
+    local gone = {}
+    for element_id, state in pairs(base_view) do
+      if not full_master[element_id] and locals[element_id] then
+        local p = state.position
+        gone[p.x .. "," .. p.y] = gone[p.x .. "," .. p.y] or {}
+        table.insert(gone[p.x .. "," .. p.y], element_id)
+      end
+    end
+    if next(gone) then
+      for element_id, wanted in pairs(master) do
+        local here = not instance.base[element_id] and not locals[element_id] and gone[wanted.position.x .. "," .. wanted.position.y]
+        -- (in a check of a region the view of the base is a part of it, kept apart: both are changed)
+        if here then
+          for index, old in ipairs(here) do
+            if plain(locals[old]) == plain(wanted) then
+              table.remove(here, index)
+              locals[element_id], world_entities[element_id] = locals[old], world_entities[old]
+              locals[old], world_entities[old] = nil, nil
+              instance.base[old] = nil
+              instance.base[element_id] = wanted
+              base_view[old], base_view[element_id] = nil, wanted
+              if instance.pending then
+                instance.pending[old] = nil
+              end
+              break
+            end
+          end
+        end
+      end
+    end
+  end
   stage("matching")
   -- Everything that was built from it is gone (removed, not destroyed: what is destroyed leaves a ghost) and nothing is waiting: there is nothing left
   -- to follow the design. The placement is let go of by the sweep (see control.lua, check_placement); the game's undo brings it back with its parts.

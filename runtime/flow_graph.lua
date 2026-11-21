@@ -27,7 +27,9 @@ local SILO_CYCLE_SECONDS = 2260 / 60
 local PAD_AWAY_SECONDS = 1620 / 60
 -- The time of a recycler, as an item its recipes take (see the recyclers in the builder): never on a belt, never shown.
 flow_graph.TIME = "lb-time"
-local CHESTS = { container = true, ["logistic-container"] = true, ["infinity-container"] = true, ["asteroid-collector"] = true }
+local CHESTS = { container = true, ["logistic-container"] = true, ["infinity-container"] = true, ["asteroid-collector"] = true,
+  -- (the stand-in for a platform's hub: what it asks for it has, the rest it takes in; see data-final-fixes.lua)
+  ["cargo-landing-pad"] = true }
 -- What a chest holds without end: an infinity chest's filters, and the chunks an asteroid collector of the editing area is given (see supply.lua),
 -- as filters that keep some of each.
 local function endless_filters(chest)
@@ -873,7 +875,7 @@ function flow_graph.builder(surface, area, chosen)
       end
     end
     for _, chest in ipairs(chests) do
-      if chest.type == "logistic-container" then
+      if chest.type == "logistic-container" or chest.type == "cargo-landing-pad" then
         pcall(function()
           for _, filter in pairs(chest.get_requester_point().filters or {}) do
             item_names[item_key.of(filter.name, filter.quality)] = true
@@ -1156,7 +1158,7 @@ function flow_graph.builder(surface, area, chosen)
           chest_items[chest.unit_number][item_key.of(filter.name, filter.quality)] = true
         end
       end
-      if chest.type == "logistic-container" then
+      if chest.type == "logistic-container" or chest.type == "cargo-landing-pad" then
         pcall(function()
           for _, filter in pairs(chest.get_requester_point().filters or {}) do
             chest_items[chest.unit_number][item_key.of(filter.name, filter.quality)] = true
@@ -1220,14 +1222,14 @@ function flow_graph.builder(surface, area, chosen)
         end)
       end
       local asks = {}
-      if mode == "requester" or mode == "buffer" then
+      if mode == "requester" or mode == "buffer" or chest.type == "cargo-landing-pad" then
         pcall(function()
           for _, filter in pairs(chest.get_requester_point().filters or {}) do
             asks[item_key.of(filter.name, filter.quality)] = true
           end
         end)
       end
-      local provides = mode == "passive-provider" or mode == "active-provider" or mode == "storage"
+      local provides = mode == "passive-provider" or mode == "active-provider" or mode == "storage" or chest.type == "cargo-landing-pad"
       local entries = {}
       for item in pairs(chest_items[chest.unit_number]) do
         local id = "c" .. chest.unit_number .. "_" .. item

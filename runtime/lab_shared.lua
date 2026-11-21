@@ -195,7 +195,15 @@ end
 -- What a test part is set to, as plain data.
 local function read_test_part(entity, origin)
   local data = {}
-  if entity.name == "infinity-chest" or entity.name == "lb-platform-hub" then
+  if entity.name == "lb-platform-hub" then
+    -- (what the stand-in for a platform's hub asks for, and so holds)
+    data.requests = {}
+    pcall(function()
+      for _, filter in pairs(entity.get_requester_point().filters or {}) do
+        data.requests[#data.requests + 1] = { name = filter.name, quality = filter.quality, count = filter.count }
+      end
+    end)
+  elseif entity.name == "infinity-chest" then
     data.filters = entity.infinity_container_filters
     data.remove_unfiltered = entity.remove_unfiltered_items
   elseif shared.supply.is_supply(entity.name) then
@@ -237,7 +245,13 @@ local function make_test_part(lab_surface, force, origin, part)
     return
   end
   pcall(function()
-    if part.name == "infinity-chest" or part.name == "lb-platform-hub" then
+    if part.name == "lb-platform-hub" then
+      shared.supply.register(entity)
+      local section = entity.get_logistic_sections().get_section(1) or entity.get_logistic_sections().add_section()
+      for index, request in ipairs(type(data.requests) == "table" and data.requests or {}) do
+        section.set_slot(index, { value = { name = request.name, quality = request.quality or "normal" }, min = request.count or 1 })
+      end
+    elseif part.name == "infinity-chest" then
       entity.infinity_container_filters = data.filters or {}
       entity.remove_unfiltered_items = data.remove_unfiltered or false
     elseif shared.supply.is_supply(part.name) then

@@ -114,6 +114,10 @@ end
 
 -- A requester or buffer chest (one that asks the logistic network for items).
 function supply.is_requester(entity)
+  -- (the stand-in for a platform's hub keeps what it asks for too: see data-final-fixes.lua)
+  if entity.name == "lb-platform-hub" then
+    return true
+  end
   if entity.type ~= "logistic-container" then
     return false
   end
@@ -210,7 +214,20 @@ local function fill_requester(entity)
     return
   end
   pcall(function()
-    local inventory = entity.get_inventory(defines.inventory.chest)
+    local hub = entity.name == "lb-platform-hub"
+    local inventory = entity.get_inventory(hub and defines.inventory.cargo_landing_pad_main or defines.inventory.chest)
+    local asked = {}
+    for _, filter in pairs(entity.get_requester_point().filters or {}) do
+      asked[filter.name .. "/" .. (filter.quality or "normal")] = true
+    end
+    if hub then
+      -- (a hub takes in what the platform makes: what it does not ask for is taken away, so it never fills up)
+      for _, stack in ipairs(inventory.get_contents()) do
+        if not asked[stack.name .. "/" .. (stack.quality or "normal")] then
+          inventory.remove({ name = stack.name, quality = stack.quality, count = stack.count })
+        end
+      end
+    end
     for _, filter in pairs(entity.get_requester_point().filters or {}) do
       if filter.name and not skip[filter.name] and (filter.count or 0) > 0 and prototypes.item[filter.name] then
         local quality = filter.quality or "normal"
@@ -720,7 +737,7 @@ function supply.tick(tick)
     if not entity.valid then
       registry()[unit] = nil
       settings()[unit] = nil
-    elseif entity.type == "logistic-container" then
+    elseif entity.type == "logistic-container" or entity.name == "lb-platform-hub" then
       if tick % 60 == unit % 60 then
         fill_requester(entity)
       end

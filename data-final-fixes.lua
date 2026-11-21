@@ -26,29 +26,29 @@ do
 end
 
 -- A stand-in for a space platform's hub, for trying a platform's design out in the editing area (the game builds the real one only on a platform):
--- its size and look, and what it holds chosen beside its window like an infinity chest's (the cargo the hub would hold, or what it takes in).
+-- a cargo landing pad, the hub's counterpart on a planet, so cargo bays join it as they join the hub, with the hub's look (both draw the same way,
+-- see their graphics_set). What it holds is what it asks for (kept there in the editing area); whatever else is put in is taken away.
 do
   local hub = data.raw["space-platform-hub"] and data.raw["space-platform-hub"]["space-platform-hub"]
-  local chest = data.raw["infinity-container"] and data.raw["infinity-container"]["infinity-chest"]
-  if hub and chest then
-    local stand = table.deepcopy(chest)
+  local pad = data.raw["cargo-landing-pad"] and data.raw["cargo-landing-pad"]["cargo-landing-pad"]
+  if hub and pad then
+    local stand = table.deepcopy(pad)
     stand.name = "lb-platform-hub"
     stand.icon, stand.icons, stand.icon_size = hub.icon, nil, hub.icon_size or 64
     stand.collision_box = table.deepcopy(hub.collision_box)
     stand.selection_box = table.deepcopy(hub.selection_box)
-    stand.inventory_size = hub.inventory_size or 59
+    stand.inventory_size = hub.inventory_size or stand.inventory_size
+    stand.graphics_set = table.deepcopy(hub.graphics_set)
     stand.minable = { mining_time = 0.1, result = "lb-platform-hub" }
     stand.placeable_by = nil
     stand.surface_conditions = nil
-    local picture = hub.graphics_set and hub.graphics_set.picture
-    if picture and picture[1] and picture[1].layers then
-      stand.picture = { layers = table.deepcopy(picture[1].layers) }
-    end
-    local item = table.deepcopy(data.raw["item"]["infinity-chest"])
+    stand.radar_range = 0
+    local item = table.deepcopy(data.raw["item"]["cargo-landing-pad"] or data.raw["item"]["infinity-chest"])
     item.name = "lb-platform-hub"
     item.icon, item.icons, item.icon_size = hub.icon, nil, hub.icon_size or 64
     item.place_result = "lb-platform-hub"
     item.order = "z[lb-platform-hub]"
+    item.subgroup = data.raw["item"]["infinity-chest"].subgroup
     data:extend({ stand, item })
   end
 end

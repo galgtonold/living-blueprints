@@ -11,9 +11,8 @@ local SLOTS = 5
 -- One panel per kind of window the chest may open (the game picks the one that matches), so one of them shows.
 local ROOTS = { { name = "lb-infinity-a", gui = "infinity_container_gui" }, { name = "lb-infinity-b", gui = "container_gui" } }
 
--- The infinity chest, and the stand-in for a platform's hub, which is one too (see data-final-fixes.lua).
 function infinity.is_chest(name)
-  return name == "infinity-chest" or name == "lb-platform-hub"
+  return name == "infinity-chest"
 end
 
 function infinity.close(player)
@@ -113,7 +112,9 @@ end
 
 -- A requester (or buffer) chest of the editing area: beside its window, whether it is kept filled with what it asks for (as the figures take it to
 -- be, since nobody's robots bring anything there), and which of its items the design brings itself (set by wiring up).
-local REQUESTER_ROOTS = { { name = "lb-requester-a", gui = "container_gui" }, { name = "lb-requester-b", gui = "logistic_gui" } }
+local REQUESTER_ROOTS = { { name = "lb-requester-a", gui = "container_gui" }, { name = "lb-requester-b", gui = "logistic_gui" },
+  -- (the stand-in for a platform's hub, a landing pad: see data-final-fixes.lua)
+  { name = "lb-requester-c", gui = "cargo_landing_pad_gui", hub = true } }
 
 -- (the panels stand ready while the player is in the editing area, so the chest's window opens with them already beside it: made when the window
 -- opened, the panel came a moment later and moved the window over)
@@ -146,9 +147,10 @@ function infinity.sync_requester(player)
     infinity.close_requester(player)
     return
   end
-  local names = requester_names()
+  local chests = requester_names()
   for _, root in ipairs(REQUESTER_ROOTS) do
     local gui_type = defines.relative_gui_type[root.gui]
+    local names = root.hub and (prototypes.entity["lb-platform-hub"] and { "lb-platform-hub" } or {}) or chests
     if gui_type and #names > 0 and not player.gui.relative[root.name] then
       local frame = player.gui.relative.add({
         type = "frame", name = root.name, direction = "vertical", caption = { "lb.requester-title" },

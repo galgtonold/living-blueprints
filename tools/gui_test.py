@@ -398,6 +398,35 @@ def main() -> int:
 
         state = game.call("gui_click", "lb-close")
         t.check("close button hides the frame", state["frame"] is False, state)
+
+        # An assembler upgraded in the world, and then the same upgrade made in the design (in the editor it is a new part): the same machine on
+        # both sides, no conflict, and nothing in the world is taken down.
+        game.call("clear_area", 50, 0, 90, 40)
+        game.call("place", "assembling-machine-1", 60.5, 6.5, 0, "iron-gear-wheel")
+        game.call("place", "small-electric-pole", 58.5, 4.5, 0)
+        game.call("capture", "upgcell", 57, 3, 63, 10)
+        game.call("clear_area", 50, 0, 90, 40)
+        game.call("give", "upgcell")
+        game.call("place_from_cursor", 75.0, 25.0, 0)
+        t.wait_until(lambda: [i for i in game.call("instances") if i["definition"] == "upgcell"])
+        instance = [i for i in game.call("instances") if i["definition"] == "upgcell"][0]
+        game.call("revive_ghosts", 60, 10, 90, 40)
+        t.wait_until(lambda: game.run("local a = game.surfaces.nauvis.find_entities_filtered{name='assembling-machine-1', area={{60,10},{90,40}}}[1] "
+                                      "rcon.print(a and 'yes' or 'no')").strip() == "yes", 30)
+        UPGRADE = ("local s = {surface} local a = s.find_entities_filtered{{name='assembling-machine-1', area={area}}}[1] "
+                   "local b = s.create_entity{{name='assembling-machine-2', position=a.position, direction=a.direction, force=a.force, fast_replace=true, "
+                   "spill=false}} b.set_recipe('iron-gear-wheel') rcon.print(b and 'ok' or 'none')")
+        print("world upgrade", game.run(UPGRADE.format(surface="game.surfaces.nauvis", area="{{60,10},{90,40}}")))
+        game.call("sync_instance", instance["id"])
+        game.call("lab_open_player", "upgcell")
+        print("design upgrade", game.run(UPGRADE.format(surface="game.surfaces['linked-blueprints-lab']", area="nil")))
+        game.call("lab_commit_player")
+        game.call("sync_instance", instance["id"])
+        conflicts = game.call("instance_conflicts", instance["id"])
+        world = game.run("local s = game.surfaces.nauvis local o = {} for _, e in pairs(s.find_entities_filtered{type={'assembling-machine', 'entity-ghost'}, "
+                         "area={{60,10},{90,40}}}) do o[#o+1] = e.name .. (e.to_be_deconstructed() and '-going' or '') end rcon.print(table.concat(o, ' '))").strip()
+        t.check("the same upgrade made in the world and then in the design is no conflict", conflicts == [], conflicts)
+        t.check("and the upgraded assembler stays, with nothing new waiting to be built", world == "assembling-machine-2", world)
     finally:
         rcon.close()
         if not keep:
