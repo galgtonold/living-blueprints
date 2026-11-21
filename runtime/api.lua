@@ -2488,6 +2488,12 @@ function api.lab_set_surface(name)
     places = #lab.locations() })
 end
 
+-- (for tests) the signature of the design being edited, which tells a change of it (see lab_flow.lua).
+function api.flow_signature()
+  local surface, area = lab.editing_area(game.players[1])
+  return json({ signature = surface and lab.flow_signature(surface, area) or "" })
+end
+
 function api.lab_flow_dump(name)
   local surface, area = lab.editing_area(game.players[1])
   helpers.write_file(name or "lab_flow_dump.lua", flow_graph.dump(surface, { { area.left_top.x, area.left_top.y }, { area.right_bottom.x, area.right_bottom.y } }), false)

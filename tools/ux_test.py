@@ -499,16 +499,18 @@ def main() -> int:
             game.call("lab_commit_player")
             game.wait_ticks(150)
         swap_machine("assembling-machine-2")
-        t.check("replacing a built part marks the old one for deconstruction",
-                world_entities("assembling-machine-1", to_be_deconstructed=True) == 1)
-        # (and the plan of the new one is put down over it at once, so the robots take both in one go)
+        # (a better building of the same kind and size: upgraded in place with what is in it, as the game's upgrade planner does, not taken down)
+        upgrading = int(game.run("local n = 0 for _, e in pairs(game.surfaces.nauvis.find_entities_filtered{name='assembling-machine-1', "
+                                 "area={{690,0},{715,40}}}) do if e.to_be_upgraded() then n = n + 1 end end rcon.print(n)").strip())
+        t.check("replacing a built part with a better one of its kind orders it upgraded in place, not taken down",
+                upgrading == 1 and world_entities("assembling-machine-1", to_be_deconstructed=True) == 0, upgrading)
         plans = int(game.run("rcon.print(#game.surfaces.nauvis.find_entities_filtered{type='entity-ghost', ghost_name='assembling-machine-2', "
                              "area={{690,0},{715,40}}})").strip())
-        t.check("and the plan of the new one is there at once, over the old one", plans >= 1, plans)
+        t.check("and no plan is put over it", plans == 0, plans)
         swap_machine("assembling-machine-1", "copper-cable")
-        t.check("putting the design back cancels the waiting deconstruction",
-                world_entities("assembling-machine-1", to_be_deconstructed=True) == 0
-                and world_entities("assembling-machine-1") >= 1)
+        still = int(game.run("local n = 0 for _, e in pairs(game.surfaces.nauvis.find_entities_filtered{name='assembling-machine-1', "
+                             "area={{690,0},{715,40}}}) do if e.to_be_upgraded() then n = n + 1 end end rcon.print(n)").strip())
+        t.check("putting the design back calls the waiting upgrade off", still == 0 and world_entities("assembling-machine-1") >= 1, still)
         # Once the old part is gone, its replacement comes as a ghost, not as a finished building.
         swap_machine("assembling-machine-2")
         game.run("for _, e in pairs(game.surfaces.nauvis.find_entities_filtered{name='assembling-machine-1', area={{690,0},{715,40}}}) do e.destroy() end")

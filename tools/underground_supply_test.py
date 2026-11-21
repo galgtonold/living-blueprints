@@ -138,6 +138,7 @@ def main() -> int:
         # The bar of the figures, worked out again after a change: it never goes back, and ends full.
         game.run(f"game.surfaces['{LAB}'].create_entity{{name='wooden-chest', position={{x={ox + 20.5},y={oy + 20.5}}}, force=game.players[1].force}}")
         game.call("progress_log", True)
+        rcon.command("/c __linked-blueprints__ storage.lb.flow_change_log = true")
         game.call("flow_refresh_now")
         t.wait_until(lambda: (report().get("debug") or {}).get("job"), 30)
         t.wait_until(lambda: not report()["debug"].get("job"), 120)

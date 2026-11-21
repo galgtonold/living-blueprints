@@ -83,6 +83,15 @@ end
 -- A short text that changes when something that matters to the figures changes without anything being built or removed: a belt turned, a
 -- splitter's priority or filter, a recipe, a supply's items. Read a few times a second, so it stays cheap; past a few thousand parts only the
 -- count of them is used.
+-- (what comes and goes by itself, never a change of the design: a rocket and its cargo pod, items on the ground, smoke)
+local PASSING = { "rocket-silo-rocket", "rocket-silo-rocket-shadow", "cargo-pod", "item-entity", "smoke-with-trigger", "particle-source",
+  "character-corpse", "corpse", "entity-ghost", "tile-ghost", "highlight-box", "speech-bubble", "flying-text", "projectile", "beam", "explosion",
+  "sticker", "fire", "stream", "item-request-proxy", "resource", "proxy-container" }
+local PASSING_SET = {}
+for _, name in ipairs(PASSING) do
+  PASSING_SET[name] = true
+end
+local OWN_PARTS = { ["lb-supply"] = true, ["lb-supply-underground"] = true, ["lb-infinity-pipe-h"] = true, ["lb-platform-hub"] = true }
 local SIGNATURE_TYPES = {
   "transport-belt", "underground-belt", "splitter", "loader", "loader-1x1", "linked-belt", "inserter", "assembling-machine", "furnace",
   "infinity-pipe", "infinity-container",
@@ -103,8 +112,10 @@ local function signature(surface, area)
   for _, entity in ipairs(found) do
     local type = entity.type
     -- (the name too: an inserter swapped for a faster one, a belt for another speed, changes the figures)
-    -- (and its quality: a better machine works faster)
-    local text = entity.name .. entity.quality.name .. entity.direction
+    -- (and its quality: a better machine works faster; and where it stands: a part moved, taken away and put back within one look, kept the
+    -- count of parts and the signature, and the figures of where it stood before were shown on)
+    local position = entity.position
+    local text = entity.name .. entity.quality.name .. entity.direction .. "@" .. position.x .. "," .. position.y
     if type == "splitter" then
       local ok, priority = pcall(function() return entity.splitter_output_priority .. entity.splitter_input_priority end)
       local filter = entity.splitter_filter
@@ -157,7 +168,41 @@ local function signature(surface, area)
     end
     parts[#parts + 1] = text
   end
-  return table.concat(parts, ",") .. "|" .. hands
+  -- Everything else that stands there, by what it is and where (pipes, pumps, tanks, chests, the test parts: a pipe turned or swapped changed no
+  -- count), with what the editing area keeps for it: how a requester chest or the hub's stand-in is filled, and what it asks for.
+  for _, entity in ipairs(surface.find_entities_filtered({ area = box, type = SIGNATURE_TYPES, invert = true })) do
+    -- (the mod's own helpers in the editing area, which move about, are no part of anything; its test parts are)
+    local own_helper = entity.name:sub(1, 3) == "lb-" and not OWN_PARTS[entity.name]
+    if not PASSING_SET[entity.type] and entity.type ~= "character" and not own_helper then
+      local position = entity.position
+      local text = entity.name .. entity.quality.name .. entity.direction .. "@" .. position.x .. "," .. position.y
+      if entity.type == "logistic-container" or entity.name == "lb-platform-hub" then
+        local ok, fill = pcall(shared.supply.requester_fill, entity)
+        text = text .. tostring(ok and fill)
+        pcall(function()
+          for _, filter in pairs(entity.get_requester_point().filters or {}) do
+            text = text .. filter.name .. tostring(filter.quality) .. tostring(filter.count)
+          end
+        end)
+      end
+      parts[#parts + 1] = text
+    end
+  end
+  -- (and where the design is built, see lab.apply_location. Not the research: it catches up in the background after an edit is opened, and each
+  -- technology then set the figures working again from the start; the recheck after a change sees what it changes, see lab.flow_step)
+  local conditions = {}
+  pcall(function()
+    for name in pairs(prototypes.surface_property) do
+      conditions[#conditions + 1] = name .. "=" .. tostring(surface.get_property(name))
+    end
+  end)
+  table.sort(conditions)
+  return table.concat(parts, ",") .. "|" .. hands .. "|" .. table.concat(conditions, ",")
+end
+
+-- (for tests: what tells a change of the design, see api.flow_signature)
+lab.flow_signature = function(surface, area)
+  return signature(surface, area)
 end
 
 -- What each separate part of a design gave the last time, kept by what it is made of (not saved: it only saves work, the answer and the number
@@ -172,6 +217,8 @@ local running = {}
 -- reading is worth some forty of solving: with the slice of the solving, a phase of it held a large design's tick up for a sixtieth of a second).
 -- The same number for a job's replay.
 local READ_PER_SOLVE = 40
+-- (how long after the figures of a change they are worked out once more: see lab.flow_step)
+local RECHECK_TICKS = 300
 -- How much the collection of garbage is moved on after a slice of the solving, in KB (see lab.flow_step).
 local GC_STEP_KB = 1024
 local function read_units(job)
@@ -866,12 +913,12 @@ local function area_box(area)
   return { { area.left_top.x, area.left_top.y }, { area.right_bottom.x, area.right_bottom.y } }
 end
 
--- How many things stand in the area, for whether the design changed: not what comes and goes by itself (a rocket and its cargo pod, each launch
--- set the figures working again; items on the ground; smoke)
-local PASSING = { "rocket-silo-rocket", "rocket-silo-rocket-shadow", "cargo-pod", "item-entity", "smoke-with-trigger", "particle-source",
+-- How many things stand in the area, for whether the design changed: not what comes and goes by itself (see PASSING; each launch of a rocket set
+-- the figures working again)
+local COUNT_SKIPPED = { "rocket-silo-rocket", "rocket-silo-rocket-shadow", "cargo-pod", "item-entity", "smoke-with-trigger", "particle-source",
   "character-corpse", "corpse" }
 local function count_parts(surface, area)
-  return surface.count_entities_filtered({ area = area_box(area), type = PASSING, invert = true })
+  return surface.count_entities_filtered({ area = area_box(area), type = COUNT_SKIPPED, invert = true })
 end
 
 local function stop_job(player_index, open)
@@ -930,15 +977,29 @@ function lab.refresh_flow(player)
     if not changed then
       return
     end
+    if storage.lb.flow_change_log then
+      -- (for tests: what changed, by the count and the parts of the signature that differ)
+      local before, now = {}, {}
+      for piece in tostring(open.flow_signature or ""):gmatch("[^,|]+") do before[piece] = true end
+      for piece in tostring(sign):gmatch("[^,|]+") do now[piece] = true end
+      local gone, new = {}, {}
+      for piece in pairs(before) do if not now[piece] then gone[#gone + 1] = piece end end
+      for piece in pairs(now) do if not before[piece] then new[#new + 1] = piece end end
+      log("linked-blueprints: flow job dropped: count " .. tostring(open.flow_count) .. " -> " .. tostring(count) .. " gone "
+        .. table.concat(gone, " ", 1, math.min(#gone, 5)) .. " new " .. table.concat(new, " ", 1, math.min(#new, 5)))
+    end
     stop_job(player.index, open)
   end
   if changed then
     if game.tick < (open.flow_last or 0) + 30 then
       return
     end
-  elseif game.tick < (open.flow_wait or 0) or game.tick < (open.flow_last or 0) + 1800 then
+  elseif not (open.flow_recheck and game.tick >= open.flow_recheck)
+      and (game.tick < (open.flow_wait or 0) or game.tick < (open.flow_last or 0) + 1800) then
     return
   end
+  -- (a recheck due: done now, once)
+  open.flow_recheck = nil
   open.flow_count, open.flow_signature, open.flow_last = count, sign, game.tick
   local slice = units_per_tick()
   if slice <= 0 then
@@ -1161,6 +1222,12 @@ function lab.flow_step()
           local unchanged = surface and area and count_parts(surface, area) == job.count and signature(surface, area) == job.signature
           if unchanged and entry.finisher and entry.finisher.result then
             perf.measure("lab.conclude", conclude, player, open, surface, true, entry.finisher.result)
+            -- After a change the figures are worked out once more a few seconds later, quietly (the parts that are the same come from the cache):
+            -- what the game settles a moment after a build (how pipes join, say) or what no signature reads would otherwise stay on show until
+            -- the look of every half minute. (A design grown bit by bit showed a machine at half its speed until then.)
+            if job.changed then
+              open.flow_recheck = game.tick + RECHECK_TICKS
+            end
           end
         end
       end

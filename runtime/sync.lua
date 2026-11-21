@@ -42,6 +42,46 @@ local function same_part(name_a, name_b)
   return ok and group_a ~= nil and group_a == group_b
 end
 
+-- Whether the building standing there can be upgraded in place to the one the design wants (the game's upgrade: same size, one fast-replace
+-- group or the same building at another quality), and the state it has once that is done: what it is now, with the new name and quality. The
+-- settings the design has beyond that (modules, say) follow when it stands, as any change of settings does.
+local function upgrade_to(entity, current, target)
+  if not (entity and entity.valid and entity.type ~= "entity-ghost" and current and target) then
+    return nil
+  end
+  if current.name == target.name and (current.quality or "normal") == (target.quality or "normal") then
+    return nil
+  end
+  if not same_point(current.position, target.position) or (current.direction or 0) ~= (target.direction or 0) then
+    return nil
+  end
+  local old, new = prototypes.entity[current.name], prototypes.entity[target.name]
+  if not (old and new and same_part(current.name, target.name) and old.tile_width == new.tile_width and old.tile_height == new.tile_height) then
+    return nil
+  end
+  local state = {}
+  for key, value in pairs(current) do
+    state[key] = value
+  end
+  state.name, state.quality = target.name, target.quality
+  return state
+end
+
+-- Orders the upgrade; or, when the design is back at what stands there while its upgrade waits, calls that off. Returns "ordered", "called off" or
+-- nil (refused).
+local function order_upgrade(entity, target, force)
+  if entity.name == target.name and entity.quality.name == (target.quality or "normal") then
+    local ok = pcall(function()
+      entity.cancel_upgrade(force)
+    end)
+    return ok and "called off" or nil
+  end
+  local ok, done = pcall(function()
+    return entity.order_upgrade({ force = force, target = { name = target.name, quality = target.quality or "normal" } })
+  end)
+  return (ok and done ~= false) and "ordered" or nil
+end
+
 -- Matches world entries to element ids. Base positions are tried first, so an
 -- element the player has not moved still matches after the master changed it.
 local function match_locals(base, master, entries)
@@ -438,6 +478,26 @@ function sync.instance(instance_id, definitions, region)
     base_view, full_base = instance.base, instance.base
   end
   local locals, world_entities, extras = match_locals(base_view, master, entries)
+  -- A building with an upgrade ordered (by an earlier sync, see order_upgrade below) is taken as what it is being upgraded to: the robots are on
+  -- their way, nothing is to be done about it meanwhile.
+  for element_id, entity in pairs(world_entities) do
+    if locals[element_id] and entity and entity.valid and entity.type ~= "entity-ghost" then
+      local ok, wanted, quality = pcall(function()
+        if entity.to_be_upgraded() then
+          return entity.get_upgrade_target()
+        end
+      end)
+      if ok and wanted then
+        local state = {}
+        for key, value in pairs(locals[element_id]) do
+          state[key] = value
+        end
+        state.name = wanted.name
+        state.quality = quality and quality.name or state.quality
+        locals[element_id] = state
+      end
+    end
+  end
   -- A part the design replaced (a new id: an assembler swapped for a better one in the editor) that the world got already the same way (the old
   -- part upgraded in place, modules and all): the new part is the one standing there, not a part blocked by the old one, which the design no
   -- longer has and which was changed in the world. Matched by place and by being the very same.
@@ -541,6 +601,16 @@ function sync.instance(instance_id, definitions, region)
       world.apply_settings(surface, force, instance.definition, element_id, wanted)
     elseif not wanted then
       instance.pending[element_id] = nil
+    elseif instance.pending[element_id] == "upgrade" and locals[element_id] then
+      -- An upgrade under way: once the building stands as the new one (no upgrade waiting on it any more), it is in step but for what the
+      -- design sets beyond that, which the plan below brings (modules, say).
+      local entity = world_entities[element_id]
+      local waiting = entity and entity.valid and select(2, pcall(function() return entity.to_be_upgraded() end)) == true
+      if not waiting and locals[element_id].name == wanted.name then
+        instance.pending[element_id] = nil
+        instance.base[element_id] = locals[element_id]
+        base_view[element_id] = locals[element_id]
+      end
     elseif locals[element_id] and same_state(locals[element_id], wanted) then
       -- What the design wants stands there already (the removal was called off, or taken back): nothing is waiting any more.
       instance.pending[element_id] = nil
@@ -643,9 +713,54 @@ function sync.instance(instance_id, definitions, region)
       end
     end
   end
+  -- A part the design took away and a new one at its very place (the editor gives a building swapped for a better one a new id): where the one
+  -- standing there can be upgraded to the new one, it is, in place, with what is in it, as the game's upgrade planner does; not taken down and
+  -- built again.
+  local removal_at, upgrade_from, upgraded_away = {}, {}, {}
+  -- (the parts upgraded now: their base is what stands once the upgrade is done, not the design's part, see below)
+  local upgrading = {}
+  for _, action in ipairs(ordered) do
+    if action.op == "remove" and locals[action.element_id] then
+      local p = locals[action.element_id].position
+      removal_at[p.x .. "," .. p.y] = action.element_id
+    end
+  end
+  for _, action in ipairs(ordered) do
+    if action.op == "add" and master[action.element_id] then
+      local p = master[action.element_id].position
+      local old = removal_at[p.x .. "," .. p.y]
+      if old and not upgraded_away[old] and upgrade_to(world_entities[old], locals[old], master[action.element_id]) then
+        upgrade_from[action.element_id], upgraded_away[old] = old, true
+      end
+    end
+  end
   for _, action in ipairs(ordered) do
     local element_id = action.element_id
-    if action.op == "remove" then
+    if action.op == "remove" and upgraded_away[element_id] then
+      -- (it becomes the new part: see upgrade_from)
+      new_base[element_id] = nil
+    elseif action.op == "add" and upgrade_from[element_id] then
+      local old = upgrade_from[element_id]
+      local after = upgrade_to(world_entities[old], locals[old], master[element_id])
+      local how = order_upgrade(world_entities[old], master[element_id], force)
+      if how then
+        done = done + 1
+        new_base[element_id], upgrading[element_id] = after, true
+        -- (an upgrade under way waits, as a replacement does: see the waiting parts above)
+        if how == "ordered" then
+          instance.pending[element_id] = "upgrade"
+        end
+      else
+        -- (refused: taken down and built again, as before)
+        world.mark_for_removal(world_entities[old], force)
+        local built = build(element_id, master[element_id])
+        if built then
+          new_base[element_id] = master[element_id]
+        else
+          instance.pending[element_id] = true
+        end
+      end
+    elseif action.op == "remove" then
       done = done + 1
       world.mark_for_removal(world_entities[element_id], force)
       new_base[element_id] = nil
@@ -671,6 +786,9 @@ function sync.instance(instance_id, definitions, region)
           plan.conflicts[#plan.conflicts + 1] = { element_id = element_id, reason = "could not build: " .. tostring(reason),
             code = "could_not_build" }
         end
+      elseif old and old.valid and old.type ~= "entity-ghost" and select(2, pcall(function() return old.to_be_upgraded() end)) == true then
+        -- (its upgrade is on the way: the settings follow once it stands, at a later check)
+        new_base[element_id], upgrading[element_id] = base_view[element_id] or current, true
       elseif old and old.valid and current and current.name == target.name
         and same_point(current.position, target.position) and current.quality == target.quality
         and (current.direction == target.direction or pcall(function()
@@ -682,6 +800,12 @@ function sync.instance(instance_id, definitions, region)
         done = done + 1
         world.apply_settings(surface, force, instance.definition, element_id, target)
         new_base[element_id] = target
+      elseif upgrade_to(old, current, target) and order_upgrade(old, target, force) then
+        -- Another building of the same kind and size (a better assembler, or a better quality of it): upgraded in place, with what is in it, as the
+        -- game's upgrade planner does; the settings follow once it stands.
+        done = done + 1
+        new_base[element_id], upgrading[element_id] = upgrade_to(old, current, target), true
+        instance.pending[element_id] = "upgrade"
       else
         -- The old element is ordered deconstructed and the plan of the new one is put down over it at once, as a blueprint pasted over it does: the
         -- robots take both in one go (a stone furnace that a parameter made a steel furnace was taken away first, and the new plan came only after).
@@ -714,7 +838,8 @@ function sync.instance(instance_id, definitions, region)
   storage.lb.syncing_tick = nil
 
   for element_id, value in pairs(plan.base_updates) do
-    if not conflicted[element_id] and not instance.pending[element_id] and (not region or base_view[element_id] or master[element_id]) then
+    if not conflicted[element_id] and not instance.pending[element_id] and not upgrading[element_id]
+        and (not region or base_view[element_id] or master[element_id]) then
       if value == false then
         new_base[element_id] = nil
       elseif master[element_id] then

@@ -427,6 +427,51 @@ def main() -> int:
                          "area={{60,10},{90,40}}}) do o[#o+1] = e.name .. (e.to_be_deconstructed() and '-going' or '') end rcon.print(table.concat(o, ' '))").strip()
         t.check("the same upgrade made in the world and then in the design is no conflict", conflicts == [], conflicts)
         t.check("and the upgraded assembler stays, with nothing new waiting to be built", world == "assembling-machine-2", world)
+
+        # Upgraded in the design alone (a better assembler with a module, a new part in the editor): the one standing there is upgraded in place, with
+        # what is in it, not taken down and built again; the module follows once it stands.
+        game.call("clear_area", 50, 0, 90, 40)
+        game.call("place", "assembling-machine-1", 60.5, 6.5, 0, "iron-gear-wheel")
+        game.call("place", "small-electric-pole", 58.5, 4.5, 0)
+        game.call("capture", "upgcell2", 57, 3, 63, 10)
+        game.call("clear_area", 50, 0, 90, 40)
+        game.call("give", "upgcell2")
+        game.call("place_from_cursor", 75.0, 25.0, 0)
+        t.wait_until(lambda: [i for i in game.call("instances") if i["definition"] == "upgcell2"])
+        instance = [i for i in game.call("instances") if i["definition"] == "upgcell2"][0]
+        game.call("revive_ghosts", 60, 10, 90, 40)
+        AREA = "{{60,10},{90,40}}"
+        game.run("local a = game.surfaces.nauvis.find_entities_filtered{name='assembling-machine-1', area=" + AREA + "}[1] "
+                 "rcon.print(a.insert{name='iron-plate', count=10})")
+        game.call("sync_instance", instance["id"])
+        game.call("lab_open_player", "upgcell2")
+        game.run("local s = game.surfaces['linked-blueprints-lab'] local a = s.find_entities_filtered{name='assembling-machine-1'}[1] "
+                 "local b = s.create_entity{name='assembling-machine-2', position=a.position, direction=a.direction, force=a.force, fast_replace=true, "
+                 "spill=false} b.set_recipe('iron-gear-wheel') b.get_module_inventory().insert{name='speed-module', count=1} rcon.print('ok')")
+        game.call("lab_commit_player")
+        game.call("sync_instance", instance["id"])
+        ordered = game.run("local s = game.surfaces.nauvis local a = s.find_entities_filtered{name='assembling-machine-1', area=" + AREA + "}[1] "
+                           "local ghosts = s.count_entities_filtered{type='entity-ghost', area=" + AREA + "} "
+                           "rcon.print(tostring(a and a.to_be_upgraded()) .. ' ' .. tostring(a and a.to_be_deconstructed()) .. ' ' .. ghosts)").strip()
+        t.check("a better assembler in the design has the one standing there upgraded in place, not taken down, with no plan over it",
+                ordered == "true false 0", ordered)
+        # (the robots' work, done as a player builds over it: the game's own swap, which keeps what is inside)
+        print("plates before", game.run("local a = game.surfaces.nauvis.find_entities_filtered{name='assembling-machine-1', area=" + AREA + "}[1] "
+                                        "rcon.print(a.get_item_count('iron-plate'))").strip())
+        game.run("local p = game.players[1] local a = game.surfaces.nauvis.find_entities_filtered{name='assembling-machine-1', area=" + AREA + "}[1] "
+                 "p.teleport({a.position.x + 3, a.position.y + 3}) p.clear_cursor() p.cursor_stack.set_stack{name='assembling-machine-2', count=1} "
+                 "p.build_from_cursor{position=a.position} p.clear_cursor() rcon.print('ok')")
+        game.call("sync_instance", instance["id"])
+        game.call("sync_instance", instance["id"])
+        conflicts = game.call("instance_conflicts", instance["id"])
+        after = game.run("local s = game.surfaces.nauvis local a = s.find_entities_filtered{name='assembling-machine-2', area=" + AREA + "}[1] "
+                         "local proxies = s.count_entities_filtered{name='item-request-proxy', area=" + AREA + "} "
+                         "rcon.print(tostring(a and a.get_recipe() and a.get_recipe().name) .. ' ' .. tostring(a and a.get_item_count('iron-plate')) .. ' ' .. proxies "
+                         ".. ' ' .. tostring(a and a.get_module_inventory().get_item_count()))").strip()
+        print("after the upgrade", after, conflicts)
+        t.check("once upgraded it keeps its recipe and the plates in it, with no conflict", after.split()[:2] == ["iron-gear-wheel", "10"]
+                and conflicts == [], (after, conflicts))
+        t.check("and the module the design added is asked for", after.split()[2] != "0" or after.split()[3] == "1", after)
     finally:
         rcon.close()
         if not keep:
