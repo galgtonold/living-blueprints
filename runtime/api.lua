@@ -236,7 +236,12 @@ function api.lab_flow_summary()
   for _, label in ipairs(open and open.flow_report and open.flow_report.ends or {}) do
     ends[#ends + 1] = { x = label.x - open.origin.x, y = label.y - open.origin.y, arriving = label.arriving, up_to = label.up_to, drain = label.drain or false }
   end
-  return json({ summary = open and open.flow_summary or false, supplies = supplies, machines = machines, ends = ends })
+  -- (what is put where nothing takes it away, and machines that lock up: see flow.trap and flow.job)
+  local trapped = {}
+  for _, entry in ipairs(open and open.flow_report and open.flow_report.trapped or {}) do
+    trapped[#trapped + 1] = { kind = entry.kind, item = entry.item, x = entry.x - open.origin.x, y = entry.y - open.origin.y }
+  end
+  return json({ summary = open and open.flow_summary or false, supplies = supplies, machines = machines, ends = ends, trapped = trapped })
 end
 
 -- (for tests) opens, as the open key would, the window of each belt end of the editing area: the last belt, and the supply or drain at it if

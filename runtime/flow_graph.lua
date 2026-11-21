@@ -2372,15 +2372,31 @@ function flow_graph.finish(built, solution, light, diagnosed)
     end
     table.sort(recycles, function(a, b) return a.rate > b.rate or (a.rate == b.rate and a.item < b.item) end)
     local limited_by = nil
-    if busy < machine.speed * 0.999 then
-      limited_by = top and ("input:" .. top.item) or nil
+    -- (held back because what it makes has no room, or locked up by that: see flow.job)
+    local held, locked = nil, nil
+    for _, sub in ipairs(machine.subs) do
+      local done = solution.machines[sub.id]
+      if done and done.locked then
+        locked = locked or done.locked
+      elseif done and type(done.limited_by) == "string" and done.limited_by:sub(1, 7) == "output:" then
+        held = held or done.limited_by
+      end
     end
-    return recycles, top and top.recipe or nil, limited_by, busy > 1e-9 and takes or nil, busy > 1e-9 and gives or nil, busy
+    if locked then
+      limited_by = "output:" .. locked
+    elseif busy < machine.speed * 0.999 then
+      limited_by = held or (top and ("input:" .. top.item)) or nil
+    end
+    return recycles, top and top.recipe or nil, limited_by, busy > 1e-9 and takes or nil, busy > 1e-9 and gives or nil, busy, locked
   end
+  local locked_machines = {}
   for _, machine in pairs(built.machines) do
     local result = solution.machines[machine.id]
     if machine.entity.valid and machine.recycler then
-      local recycles, recipe, limited_by, takes, gives, busy = recycler_report(machine)
+      local recycles, recipe, limited_by, takes, gives, busy, locked = recycler_report(machine)
+      if locked then
+        locked_machines[#locked_machines + 1] = { item = locked, kind = "locked", x = machine.entity.position.x, y = machine.entity.position.y }
+      end
       machines[#machines + 1] = { id = machine.id, name = machine.entity.name, recipe = recipe, recycler = true, recycles = recycles,
         x = machine.entity.position.x, y = machine.entity.position.y,
         crafts = math.floor(busy * 1000 + 0.5) / 1000, max = math.floor(machine.speed * 1000 + 0.5) / 1000,
@@ -2453,6 +2469,9 @@ function flow_graph.finish(built, solution, light, diagnosed)
     if x and y then
       trapped[#trapped + 1] = { item = entry.item, kind = entry.kind, x = x, y = y }
     end
+  end
+  for _, entry in ipairs(locked_machines) do
+    trapped[#trapped + 1] = entry
   end
   return { tiles = tiles, ends = ends, machines = machines, fluid_ends = fluid_ends, fluid_supplied = fluid_supplied, notes = built.notes, lost = solution.lost, unsettled = unsettled,
     approximate = unsettled or #solution.lost > 0, iterations = solution.iterations, open_ends = built.open_ends, trapped = trapped }

@@ -280,6 +280,34 @@ local function useful_start(start, picked, dropped)
   return reaches_dropped and 0 or 1
 end
 
+-- Whether a belt start leads, along its own stretch (before it joins another belt or reaches a splitter), to a belt that a drill or a machine
+-- puts its products on directly: that is the machine's output belt, never a place for a supply (a recycler drops on the second belt of its
+-- output stretch, and the supply put at the first filled the belt it was to put its products on).
+local function machine_output_start(start, machine_dropped)
+  local belt, steps = start, 0
+  while belt and belt.valid and steps < 400 do
+    if machine_dropped[belt.unit_number] then
+      return true
+    end
+    steps = steps + 1
+    local outputs = belt.belt_neighbours.outputs
+    local nxt = outputs[1]
+    if belt.type == "underground-belt" and belt.belt_to_ground_type == "input" then
+      nxt = belt.underground_belt_neighbour
+    elseif #outputs ~= 1 then
+      return false
+    end
+    if nxt and nxt.valid and machine_dropped[nxt.unit_number] then
+      return true
+    end
+    if not nxt or nxt.type == "splitter" or #nxt.belt_neighbours.inputs > 1 then
+      return false
+    end
+    belt = nxt
+  end
+  return false
+end
+
 -- The tiles a belt piece fills: one, or the two of a splitter (side by side, across its direction).
 local function tiles_of(belt)
   if belt.type ~= "splitter" then
@@ -1415,6 +1443,8 @@ local function scan(player, ctx)
   end
   allocate_items(requests)
   stage("allocating")
+  -- belt unit number -> true: the belts drills and machines put their products on directly (no inserter)
+  local machine_dropped = {}
   for _, drill in ipairs(drills) do
     -- (a drill's drop_target is not always set, so the belt at the point it drops on is looked for)
     local target = drill.drop_target
@@ -1426,6 +1456,7 @@ local function scan(player, ctx)
       drops.producers = true
       drops.drop_belts = drops.drop_belts or {}
       drops.drop_belts[#drops.drop_belts + 1] = target
+      machine_dropped[target.unit_number] = true
     end
   end
   for _, machine in ipairs(placers) do
@@ -1438,6 +1469,7 @@ local function scan(player, ctx)
       drops.producers = true
       drops.drop_belts = drops.drop_belts or {}
       drops.drop_belts[#drops.drop_belts + 1] = target
+      machine_dropped[target.unit_number] = true
     end
   end
   -- The ends of a line that what machines put on it reaches, going along the belts from where they put it (a line split in two by a splitter whose
@@ -1511,6 +1543,13 @@ local function scan(player, ctx)
     -- feeding it to make another a side-load, say).
     -- (the starts that lead to an inserter that takes from a belt come first; with none of those, the ones that do not only lead to belts
     -- that machines put items on)
+    local outside = {}
+    for _, start in ipairs(line.starts) do
+      if not machine_output_start(start, machine_dropped) then
+        outside[#outside + 1] = start
+      end
+    end
+    line.starts = outside
     for _, wanted in ipairs({ 2, 1 }) do
       local kept = {}
       for _, start in ipairs(line.starts) do

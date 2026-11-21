@@ -196,6 +196,32 @@ def main() -> int:
                 drain and all("legendary" in (e["arriving"] + e["up_to"]) and "(" not in e["up_to"] for e in drain), drain)
         t.check("and they arrive there: the plates going back to the recycler do not hold the rest at nothing",
                 drain and all(e["arriving"] for e in drain), drain)
+        # (wiring it up again: the belt the recycler puts its plates on starts a belt before where they go down, and is no place for a supply)
+        before = game.call("lab_flow_summary")["supplies"]
+        report = game.call("wire_run")
+        after = game.call("lab_flow_summary")["supplies"]
+        print("loop wired again", report, after)
+        t.check("wiring up puts no supply at the start of the belt a recycler puts what it makes on",
+                report["inputs"] == 0 and [s for s in after if s["left"] or s["right"]] == [s for s in before if s["left"] or s["right"]],
+                {"before": before, "after": after})
+        # A supply there keeps that belt packed: the recycler finds no room for its plates, fills up and stops.
+        at = game.run("local s = game.surfaces['linked-blueprints-lab'] local r = s.find_entities_filtered{name='recycler'}[1] "
+                      "local b = s.find_entities_filtered{type='transport-belt', position=r.drop_position, radius=0.6}[1] "
+                      "local start = b while #start.belt_neighbours.inputs == 1 do start = start.belt_neighbours.inputs[1] end "
+                      "local v = {[0]={0,-1},[4]={1,0},[8]={0,1},[12]={-1,0}} local dv = v[start.direction] "
+                      "local e = s.create_entity{name='lb-supply', position={start.position.x - dv[1], start.position.y - dv[2]}, "
+                      "direction=start.direction, force=r.force} rcon.print(e.position.x .. ',' .. e.position.y)").strip().split(",")
+        game.call("supply_configure_at", "linked-blueprints-lab", float(at[0]), float(at[1]), ["iron-plate"], ["iron-plate"])
+        game.call("flow_refresh_now")
+        game.wait_ticks(120)
+        t.wait_until(lambda: bl.settled(game), 300)
+        flow = game.call("lab_flow_summary")
+        recycler = [m for m in flow["machines"] if m["name"] == "recycler"]
+        trapped = " ".join(f"{e['kind']}:{e['item']}" for e in flow.get("trapped") or [])
+        print("recycler behind a packed belt", recycler, trapped)
+        t.check("a recycler whose output belt a supply keeps packed is shown stopped, held by its output",
+                recycler and recycler[0]["crafts"] == 0 and str(recycler[0].get("limited_by", "")).startswith("output:"), recycler)
+        t.check("and marked as locking up", "locked:" in trapped, trapped)
         bl.close(game)
 
         # ---- wiring up recyclers: what one puts in front of it gets a drain, and a second one gets what the first recycles

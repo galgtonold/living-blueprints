@@ -44,6 +44,14 @@ local MAX_POLISHES = 2
 -- How often the graph is solved again for the machines that follow others (see Graph:follow): a loop that gives back a quarter of what goes round it
 -- holds still to a millionth in ten.
 local MAX_FOLLOW_ROUNDS = 16
+local NO_ROOM
+-- (the most units of work a part's solving may take, per unit of `options.work`: see solve_one)
+local UNITS_PER_WORK = 10
+-- (and the most a job with machines that follow others may take, in ceilings of a part: see flow.job)
+local FOLLOW_WORK = 2
+-- (a pass over a graph counts as more work the more items it carries: once more for each this many, at most this many times; see flow.job)
+local ITEMS_PER_WEIGHT = 20
+local MAX_PASS_WEIGHT = 5
 -- The largest part, in nodes, whose answer is kept in the cache (see flow.job).
 local CACHE_PART_NODES = 500
 local DEFAULT_CAPACITY = 7.5 -- items a second on one lane of a yellow belt
@@ -1070,6 +1078,9 @@ local function forward(graph, order, crafts, accept, potential, feedback, before
       end
     end
   end
+  -- (the lanes a source keeps packed: it offers more than goes on, so what does not leaves no gap. Along belts and what machines put on them, with
+  -- nothing taken off and no splitter or side-load on the way, there is no gap for a machine to put anything into: see the drops)
+  local packed = {}
   for _, id in ipairs(order) do
     local node = graph.nodes[id]
     local spec = node.spec
@@ -1080,9 +1091,12 @@ local function forward(graph, order, crafts, accept, potential, feedback, before
       end
       local fraction = fraction_through(vector, limits_of(spec.out), capacity_of(spec.out))
       lanes[spec.out] = scaled(vector, fraction)
+      local offered = total(vector)
+      packed[spec.out] = offered > EPSILON and (offered > total(lanes[spec.out]) + 1e-6 or offered >= graph.edges[spec.out].capacity) or nil
     elseif node.kind == "pass" then
       local arriving = lanes[spec.from] or {}
       lanes[spec.to] = scaled(arriving, fraction_through(arriving, limits_of(spec.to), capacity_of(spec.to)))
+      packed[spec.to] = packed[spec.from]
     elseif node.kind == "join" then
       local a, b = lanes[spec.a] or {}, lanes[spec.b] or {}
       local capacity = capacity_of(spec.to)
@@ -1153,7 +1167,12 @@ local function forward(graph, order, crafts, accept, potential, feedback, before
       end
       local limit_rate = group and budget[group] or spec.rate or INF
       local add
-      if machine and machine.spill and limits_of(spec.to) then
+      packed[spec.to] = packed[spec.from]
+      if machine and machine.spill and packed[spec.from] and not potential then
+        -- (a machine that puts down what it makes on a belt a supply keeps packed finds no gap: nothing goes down, and all it made had no room)
+        add = {}
+        placed[spec.machine][NO_ROOM] = total(offer)
+      elseif machine and machine.spill and limits_of(spec.to) then
         -- A machine that puts down what it makes wherever there is room (a recycler, see Graph:follow) puts down each item as far as there is room
         -- for that item, not all of them only as far as the tightest: in an upcycling loop the uncommon plates that go back to the recycler have
         -- no room until it takes them, and that held the plates it sends out at nothing too. (What can never be taken away stops it: flow.trap.)
@@ -1163,6 +1182,8 @@ local function forward(graph, order, crafts, accept, potential, feedback, before
           capped[item] = limit ~= nil and math.max(0, math.min(rate, limit)) or rate
         end
         add = scaled(capped, fraction_through(capped, nil, math.min(room, limit_rate)))
+        -- (what found no room on the lane, of what could be taken away: the last drop of the machine says what is left over, see flow.job)
+        placed[spec.machine][NO_ROOM] = math.max(0, total(capped) - total(add))
       else
         add = scaled(offer, fraction_through(offer, limits_of(spec.to), math.min(room, limit_rate)))
       end
@@ -1266,6 +1287,8 @@ local function input_limit(machine, crafts, taken)
   return math.max(0, rate), why
 end
 
+-- (the key under which a machine's `placed` keeps what found no room, see forward; no item is called that)
+NO_ROOM = "\0no room"
 local function output_limit(machine, crafts, placed)
   if machine.spill then
     return crafts, nil
@@ -1394,7 +1417,7 @@ local function solve_one(graph, options, prepared)
   -- next pass and says whether it is done; then `lanes`, `taken`, `placed`, `notes`, `tap_take`, `accept` and `last` are its answer, the same as the
   -- whole round in one go gave.
   local R = nil
-  local pass_cost = math.max(#graph.order, 1)
+  local pass_cost = math.max(#graph.order, 1) * (options and options.weight or 1)
   local function charge()
     if meter then
       meter.total = meter.total + pass_cost
@@ -1664,6 +1687,11 @@ local function solve_one(graph, options, prepared)
   end
   -- (a budget of work, in nodes handled: a round costs about as much as the graph is big; once it is used up the answer so far is given)
   local sweeps, budget = 0, (options and options.work and options.work / math.max(node_count, 1)) or (options and options.rounds) or 3000
+  -- (and a ceiling on the work itself, in units: a round of a graph with loops in it takes many passes, and the polishing gives each machine that
+  -- is short a round of its own. A scrap recycler of five qualities, some sixty machines on one looped belt, went on for millions of units, in the
+  -- game minutes of a third of every tick. Past the ceiling the answer so far is finished off and is unsettled.)
+  local units_start, units_cap = meter and meter.total or 0, (options and options.work or 100000) * UNITS_PER_WORK
+  local over, cut_short = false, false
   local moved = 0
 
   -- Settles the crafts from the given start by going through the machines one after the other until nothing moves.
@@ -1854,6 +1882,9 @@ local function solve_one(graph, options, prepared)
     phase = "round"
   end
   local function step()
+    if not over and meter and phase ~= "round" and meter.total - units_start > units_cap then
+      over, budget = true, math.min(budget, 0)
+    end
     if phase == "round" then
       if round_advance() then
         phase = after_round
@@ -2117,18 +2148,49 @@ local function solve_one(graph, options, prepared)
       phase = "polish"
     elseif phase == "polish" then
       polishing = polishing + 1
-      if polishing > ((options and options.no_polish) and 0 or 40) then
+      if over and not cut_short then
+        -- (cut short: every machine brought down to what it can do at once, in one round, rather than left where the sweeps left it, which could
+        -- be its full speed with nothing to work on; together they can come out lower than one at a time would give)
+        cut_short = true
+        iterations = iterations + 1
+        start_round(crafts, nil, "cut_short")
+        return false
+      end
+      if polishing > ((options and options.no_polish) and 0 or 40) or over then
         change = 0
         phase = "final"
         return false
       end
       iterations = iterations + 1
       start_round(crafts, nil, "polish_flag")
+    elseif phase == "cut_short" then
+      for _, machine_id in ipairs(sequence) do
+        local limit, why_not = limit_of(machine_id)
+        if limit < crafts[machine_id] then
+          crafts[machine_id], why[machine_id] = limit, why_not or why[machine_id]
+        end
+      end
+      phase = "polish"
     elseif phase == "polish_flag" then
       flagged = {}
+      -- (the items some machine takes: one that needs an item that none takes and none reaches it is brought down at once, with the others like
+      -- it, since lowering others leaves it no more; a scrap recycler's sixty-odd machines of items that never came, each lowered after a round of
+      -- its own, took most of a million units)
+      local taken_by_any = {}
+      for _, got in pairs(taken) do
+        for item, rate in pairs(got) do
+          if rate > EPSILON then
+            taken_by_any[item] = true
+          end
+        end
+      end
       for _, machine_id in ipairs(sequence) do
         local m = graph.machines[machine_id]
-        if limit_of(machine_id) < crafts[machine_id] - 1e-5 * math.max(1, m.max) then
+        local limit, why_not = limit_of(machine_id)
+        local item = limit <= 1e-12 and type(why_not) == "string" and why_not:match("^input:(.+)$")
+        if item and not taken_by_any[item] and crafts[machine_id] > 1e-5 * math.max(1, m.max) then
+          crafts[machine_id], why[machine_id] = 0, why_not
+        elseif limit < crafts[machine_id] - 1e-5 * math.max(1, m.max) then
           flagged[#flagged + 1] = machine_id
         end
       end
@@ -2143,8 +2205,11 @@ local function solve_one(graph, options, prepared)
       -- (each flagged machine seen again after the one before has been lowered: a round at the crafts before each but the first)
       if flag_index > #flagged then
         phase = "polish"
+      elseif over then
+        phase = "polish"
       elseif flag_index > 1 then
         iterations = iterations + 1
+        budget = budget - 1
         start_round(crafts, nil, "polish_lowered")
       else
         phase = "polish_lowered"
@@ -2164,8 +2229,8 @@ local function solve_one(graph, options, prepared)
       budget = budget - 1
       start_round(crafts, nil, "final_after")
     elseif phase == "final_after" then
-      if change < 1e-7 or budget < -20 or finals >= 100 then
-        settled = settled and change < 1e-7
+      if change < 1e-7 or budget < -20 or finals >= 100 or over then
+        settled = settled and change < 1e-7 and not over
         return true
       end
       phase = "final"
@@ -2261,7 +2326,11 @@ local function solve_one(graph, options, prepared)
           if crafts[id] < machine.max - 1e-6 * math.max(1, machine.max) then
             reason = why[id] or "speed"
           end
-          result.machines[id] = { crafts = crafts[id], max = machine.max, limited_by = reason }
+          if machine.locked or machine.held then
+            reason = "output:" .. (machine.locked or machine.held)
+          end
+          result.machines[id] = { crafts = crafts[id], max = machine.base_max or machine.max, limited_by = reason, locked = machine.locked,
+            no_room = machine.spill and (placed[id] or {})[NO_ROOM] or nil }
           went = went + 2
         end
       end
@@ -2290,7 +2359,7 @@ local function solve_one(graph, options, prepared)
       up_to = again
       budget = budget - 0.5
       up_rounds = up_rounds + 1
-      up_done = shift < 1e-7 or budget < -40 or up_rounds >= 100
+      up_done = shift < 1e-7 or budget < -40 or up_rounds >= 100 or (over and up_rounds >= 20)
       return false
     end
     assemble = assemble or assembler()
@@ -2793,8 +2862,20 @@ function flow.job(graph, options)
   local result = { lanes = {}, machines = {}, notes = {}, lost = {}, iterations = 0, units = 0 }
   -- (the machines that follow others: solved again until they hold still, see Graph:follow)
   local follow_rounds = 0
-  for follower in pairs(graph.follows or {}) do
+  for follower, leader in pairs(graph.follows or {}) do
     graph.machines[follower].max = 0
+    -- (a machine held back because what it makes had no room, the last time, starts again from its own speed)
+    local led = graph.machines[leader]
+    if led.base_max == nil then
+      led.base_max = led.max
+    end
+    if not led.trapped then
+      led.max = led.base_max
+    end
+    led.held, led.locked = nil, nil
+  end
+  local function within_follow()
+    return meter.total < (options.work or 100000) * UNITS_PER_WORK * FOLLOW_WORK
   end
   -- Sets each follower to what the one it follows did; whether anything moved.
   local function follow()
@@ -2802,6 +2883,32 @@ function flow.job(graph, options)
     for follower, leader in pairs(graph.follows) do
       local led = result.machines[leader]
       local machine = graph.machines[follower]
+      -- What it made that found no room holds the one it follows back to what does (in the game what has no room stays in the machine, and
+      -- it stops until there is). Still without room once held back, the room shrinks with what it does: a belt that only moves as it takes
+      -- from it (its own return loop on a belt that ends, or a belt a supply keeps full), and it locks up.
+      local leader_machine = graph.machines[leader]
+      local done = result.machines[follower]
+      local made = 0
+      for _, count in pairs(machine.outputs) do
+        made = made + count * (machine.bonus or 1)
+      end
+      made = made * (done and done.crafts or 0)
+      local short = done and done.no_room or 0
+      if made > 1e-12 and short > 1e-3 * made and not leader_machine.trapped and not leader_machine.locked then
+        local top, top_count = nil, -1
+        for item, count in pairs(machine.outputs) do
+          if count > top_count or (count == top_count and item < top) then
+            top, top_count = item, count
+          end
+        end
+        if leader_machine.held or short >= made * 0.999 then
+          leader_machine.max, leader_machine.locked = 0, top
+        else
+          leader_machine.held = top
+          leader_machine.max = math.min(leader_machine.base_max or leader_machine.max, (led and led.crafts or 0) * math.max(0, 1 - short / made))
+        end
+        moved = true
+      end
       local crafts = led and led.crafts or 0
       if math.abs(crafts - machine.max) > 1e-6 * math.max(1, crafts) then
         machine.max = crafts
@@ -2849,6 +2956,22 @@ function flow.job(graph, options)
     return meter.total
   end
 
+  -- (a unit is a node handled once, but a node costs more the more items its lanes carry: a pass over a scrap recycler's graph of ninety items
+  -- took some eleven microseconds a node, a smelting column's three. A pass is counted as that much more work, so the ceilings of the work stop
+  -- such a graph's solving sooner, and a tick's slice holds fewer passes; one pass is the least a slice does.)
+  local kinds = {}
+  for _, machine in pairs(graph.machines) do
+    for _, list in ipairs({ machine.inputs, machine.outputs }) do
+      for item in pairs(list) do
+        kinds[item] = true
+      end
+    end
+  end
+  local kind_count = 0
+  for _ in pairs(kinds) do
+    kind_count = kind_count + 1
+  end
+  own.weight = math.min(MAX_PASS_WEIGHT, math.max(1, kind_count / ITEMS_PER_WEIGHT))
   function job:run(slice)
     local started = meter.total
     if not parts then
@@ -2878,7 +3001,10 @@ function flow.job(graph, options)
         end
         return false
       elseif not task then
-        if job.index > #parts and graph.follows and follow_rounds < MAX_FOLLOW_ROUNDS and follow() then
+        -- (the first round always: before it the followers make nothing. Then only while the job is within its ceiling: each round solves the parts
+        -- with followers again, and a large loop's settling went on for millions of units)
+        local within = follow_rounds == 0 or within_follow()
+        if job.index > #parts and graph.follows and follow_rounds < MAX_FOLLOW_ROUNDS and within and follow() then
           -- (once more, with the followers at what the ones they follow did: a part that did not change is found in the cache)
           follow_rounds = follow_rounds + 1
           result = { lanes = {}, machines = {}, notes = {}, lost = {}, iterations = result.iterations, units = result.units }
@@ -2888,7 +3014,7 @@ function flow.job(graph, options)
           if cache then
             cache.last = cache.new
           end
-          if graph.follows and follow_rounds >= MAX_FOLLOW_ROUNDS then
+          if graph.follows and (follow_rounds >= MAX_FOLLOW_ROUNDS or not within_follow()) then
             result.notes[#result.notes + 1] = { kind = "unsettled", text = "machines that follow others did not hold still" }
           end
           job.result = result

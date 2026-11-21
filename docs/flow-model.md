@@ -148,8 +148,12 @@ recipes take of that time. What a recycler makes is put down (in front of it, as
 that follows it (`Graph:follow`): a machine with no ingredients that makes as many crafts as the recipe did when the graph was last solved; the
 graph is solved again until that holds still (two or three times for a loop that gives back a quarter of what goes round it). Solved in one go
 with an upcycling loop closed (the plates the recycler gives go back to the assembler that makes the gears it takes), the settling lowered each
-machine of the loop for the next until all stood still at nothing. A twin's products never hold it back, so a recycler whose belt backs up is
-shown at the speed its ingredients allow. Known: where the recycled items come onto the lane near the inserters of a machine that has two, the
+machine of the loop for the next until all stood still at nothing. A twin's products are put down item by item as far as there is room for
+each; what finds no room on the lane at all (more than the lane can take, or a lane a supply keeps packed, where a belt fed from a supply with
+nothing taken off before the drop has no gap) holds the recipe it follows back, between rounds, to what fits. Still without room once held
+back, the room shrinks with what it does, and it is shown locked up (stopped, "no room for ... on its belt"). A loop whose returning items
+are only short of what the recycler takes of them item by item is not counted as locking up (its time is shared first come, so such a
+shortfall is as often the model's as the game's). Known: where the recycled items come onto the lane near the inserters of a machine that has two, the
 inserters are counted to take about half of them from it (the share of a near lane among inserters is worked out from what reached it in the
 last round); the rest is not counted, so the supply of the plates is shown too high (3.6 a second, not 3.19, in `tools/quality_test.py`) and
 what leaves the loop a quarter too low. Items that are put where nothing ever takes them away (`flow.trap`, before the solving: what can be taken off each lane further

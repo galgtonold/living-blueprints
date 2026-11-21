@@ -697,7 +697,8 @@ local function show(player, open, surface, result, provisional)
   -- Items put where nothing takes them away: they fill the belt in time and stop what puts them there (see flow.trap).
   for _, entry in ipairs(result.trapped or {}) do
     open.flow_marks[#open.flow_marks + 1] = rendering.draw_text({
-      text = { entry.kind == "inserter" and "lb.flow-trapped-belt" or "lb.flow-trapped-machine", item_key.icon(entry.item) }, surface = surface,
+      text = { entry.kind == "inserter" and "lb.flow-trapped-belt" or entry.kind == "locked" and "lb.flow-locked-machine" or "lb.flow-trapped-machine",
+        item_key.icon(entry.item) }, surface = surface,
       target = { x = entry.x, y = entry.kind == "inserter" and entry.y - 0.9 or entry.y + 0.6 }, color = DEAD_END, scale = 0.75, alignment = "center",
       forces = { shared.EDITOR_FORCE },
       use_rich_text = true,
