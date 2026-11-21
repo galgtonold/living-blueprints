@@ -280,6 +280,19 @@ local function refresh_mirror(definition_id, editing, overrides)
   -- (a design with a grid starts at its corner in the blueprint players get, see grid_corner; the one the editing area is built from is as it is)
   local snapped = stored.snap and stored.snap.x and stored.snap.y and stored.snap.x > 0 and stored.snap.y > 0
   local corner = (snapped and not editing) and grid_corner(elements) or { x = 0, y = 0 }
+  -- (a design with the stand-in for a platform's hub is measured from the hub in the blueprint players get: the game puts a platform's hub at
+  -- 0, 0 of its blueprint, and the parts stood off from it by where the hub stood in the design)
+  local hub_part = nil
+  if not editing and prototypes.entity["space-platform-hub"] then
+    for _, part in ipairs(stored.tests or {}) do
+      if part.name == "lb-platform-hub" and type(part.x) == "number" and type(part.y) == "number" then
+        hub_part = part
+      end
+    end
+  end
+  if hub_part then
+    corner = { x = hub_part.x, y = hub_part.y }
+  end
   local entities, number_of = {}, {}
   for index, element_id in ipairs(ids) do
     number_of[element_id] = index
@@ -312,13 +325,8 @@ local function refresh_mirror(definition_id, editing, overrides)
   end
   -- The stand-in for a space platform's hub is the platform's hub in the blueprint players get (a test part, it is no part of the design): the
   -- design lines up with the hub where it is placed on a platform, and shows it.
-  if not editing and prototypes.entity["space-platform-hub"] then
-    for _, part in ipairs(stored.tests or {}) do
-      if part.name == "lb-platform-hub" and type(part.x) == "number" then
-        entities[#entities + 1] = { entity_number = #entities + 1, name = "space-platform-hub",
-          position = { x = part.x - corner.x, y = part.y - corner.y } }
-      end
-    end
+  if hub_part then
+    entities[#entities + 1] = { entity_number = #entities + 1, name = "space-platform-hub", position = { x = 0, y = 0 } }
   end
   -- The circuit wires, on both of the parts they join, as a blueprint keeps them.
   local ok_wires, wires = pcall(expand.local_wires, definitions(), definition_id, overrides, editing)
@@ -919,6 +927,16 @@ end
 function library.name_from(outputs, definition_id)
   if not outputs or #outputs == 0 then
     return nil
+  end
+  -- (only what is furthest along the design's chain names it, when that is known: what is given off on the way is no part of the name)
+  if outputs[1].depth then
+    local named = {}
+    for _, output in ipairs(outputs) do
+      if output.depth == outputs[1].depth then
+        named[#named + 1] = output
+      end
+    end
+    outputs = named
   end
   ask_words(outputs)
   local base = words_for(outputs[1])

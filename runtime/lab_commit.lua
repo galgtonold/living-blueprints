@@ -280,6 +280,239 @@ local function stage_match(player, ctx)
   return true
 end
 
+-- The floor of a design built for a space platform, as the game will want it: platform foundation under every part (and the stand-in for the
+-- hub), and where a part's rules want floor; none where a part needs open space (an asteroid collector's 4 tiles in front of it, a thruster's
+-- 88 behind it: the rules each building has, see TileBuildabilityRule). A hole in the floor is filled (except where open space is wanted), and
+-- a piece of floor apart from the rest is joined to it by the shortest way: foundation is only laid against foundation, and a design with a gap
+-- could not be built. Adds the tiles to the definition. Returns the places where a part wants open space and another part or the floor is
+-- there: { needs, x, y, with }.
+function lab.platform_floor(definition)
+  local floor, empty, holder = {}, {}, {}
+  local function key(x, y)
+    return x .. "," .. y
+  end
+  local function parse(spot)
+    local x, y = spot:match("^(-?%d+),(-?%d+)$")
+    return tonumber(x), tonumber(y)
+  end
+  local function rotate(x, y, direction)
+    if direction == defines.direction.east then
+      return -y, x
+    elseif direction == defines.direction.south then
+      return -x, -y
+    elseif direction == defines.direction.west then
+      return y, -x
+    end
+    return x, y
+  end
+  local function corners(box)
+    local lt = box.left_top or box[1]
+    local rb = box.right_bottom or box[2]
+    return (lt.x or lt[1]), (lt.y or lt[2]), (rb.x or rb[1]), (rb.y or rb[2])
+  end
+  local function each_tile(cx, cy, box, direction, visit)
+    local l, t, r, b = corners(box)
+    local x1, y1 = rotate(l, t, direction)
+    local x2, y2 = rotate(r, b, direction)
+    local left, right = math.min(x1, x2) + cx, math.max(x1, x2) + cx
+    local top, bottom = math.min(y1, y2) + cy, math.max(y1, y2) + cy
+    for x = math.floor(left + 0.01), math.ceil(right - 0.01) - 1 do
+      for y = math.floor(top + 0.01), math.ceil(bottom - 0.01) - 1 do
+        visit(x, y)
+      end
+    end
+  end
+  local function place(name, cx, cy, direction)
+    local prototype = prototypes.entity[name]
+    if not prototype then
+      return
+    end
+    local ok, rules = pcall(function()
+      return prototype.tile_buildability_rules
+    end)
+    rules = ok and rules or nil
+    -- (a building with rules of its own stands on floor where they say: an asteroid collector's front stands over open space)
+    each_tile(cx, cy, prototype.collision_box, direction, function(x, y)
+      if not (rules and #rules > 0) then
+        floor[key(x, y)] = true
+      end
+      holder[key(x, y)] = holder[key(x, y)] or name
+    end)
+    for _, rule in ipairs(rules or {}) do
+      local layers = rule.required_tiles and (rule.required_tiles.layers or rule.required_tiles) or {}
+      if layers.ground_tile then
+        each_tile(cx, cy, rule.area, direction, function(x, y)
+          floor[key(x, y)] = true
+        end)
+      elseif layers.empty_space then
+        each_tile(cx, cy, rule.area, direction, function(x, y)
+          empty[key(x, y)] = empty[key(x, y)] or name
+        end)
+      end
+    end
+  end
+  for _, element in pairs(definition.elements or {}) do
+    place(element.name, element.position.x, element.position.y, element.direction or 0)
+  end
+  local hub_key
+  for _, part in ipairs(definition.tests or {}) do
+    if part.name == "lb-platform-hub" and type(part.x) == "number" then
+      place("space-platform-hub", part.x, part.y, defines.direction.north)
+      hub_key = key(math.floor(part.x), math.floor(part.y))
+    end
+  end
+  -- (where open space is wanted and something stands or floor is wanted: the design cannot be built as it is)
+  local clashes = {}
+  for spot, needs in pairs(empty) do
+    if floor[spot] or (holder[spot] and holder[spot] ~= needs) then
+      local x, y = parse(spot)
+      clashes[#clashes + 1] = { needs = { "entity-name." .. needs }, x = x, y = y,
+        with = holder[spot] and { "entity-name." .. holder[spot] } or { "lb.platform-floor" } }
+    end
+  end
+  table.sort(clashes, function(a, b)
+    if a.x ~= b.x then return a.x < b.x end
+    return a.y < b.y
+  end)
+  if not next(floor) then
+    return clashes
+  end
+  local left, top, right, bottom = math.huge, math.huge, -math.huge, -math.huge
+  for spot in pairs(floor) do
+    local x, y = parse(spot)
+    left, right, top, bottom = math.min(left, x), math.max(right, x), math.min(top, y), math.max(bottom, y)
+  end
+  left, top, right, bottom = left - 1, top - 1, right + 1, bottom + 1
+  local NEIGHBOURS = { { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 } }
+  -- Holes: what cannot be reached from outside without crossing floor (open space that a part wants stays open).
+  local outside, queue = {}, {}
+  for x = left, right do
+    queue[#queue + 1] = { x, top }
+    queue[#queue + 1] = { x, bottom }
+  end
+  for y = top, bottom do
+    queue[#queue + 1] = { left, y }
+    queue[#queue + 1] = { right, y }
+  end
+  local head = 1
+  while queue[head] do
+    local x, y = queue[head][1], queue[head][2]
+    head = head + 1
+    local spot = key(x, y)
+    if x >= left and x <= right and y >= top and y <= bottom and not outside[spot] and not floor[spot] then
+      outside[spot] = true
+      for _, d in ipairs(NEIGHBOURS) do
+        queue[#queue + 1] = { x + d[1], y + d[2] }
+      end
+    end
+  end
+  for x = left, right do
+    for y = top, bottom do
+      local spot = key(x, y)
+      if not floor[spot] and not outside[spot] and not empty[spot] then
+        floor[spot] = true
+      end
+    end
+  end
+  -- Pieces apart: each joined to the one with the hub (or the largest) by the shortest way that keeps clear of the open space parts want.
+  local function piece_of(start)
+    local piece, list = { [start] = true }, { start }
+    local index = 1
+    while list[index] do
+      local x, y = parse(list[index])
+      index = index + 1
+      for _, d in ipairs(NEIGHBOURS) do
+        local next_spot = key(x + d[1], y + d[2])
+        if floor[next_spot] and not piece[next_spot] then
+          piece[next_spot] = true
+          list[#list + 1] = next_spot
+        end
+      end
+    end
+    return piece, #list
+  end
+  for _ = 1, 50 do
+    local pieces, seen, spots = {}, {}, {}
+    for spot in pairs(floor) do
+      spots[#spots + 1] = spot
+    end
+    table.sort(spots)
+    for _, spot in ipairs(spots) do
+      if not seen[spot] then
+        local piece, size = piece_of(spot)
+        for member in pairs(piece) do
+          seen[member] = true
+        end
+        pieces[#pieces + 1] = { tiles = piece, size = size }
+      end
+    end
+    if #pieces <= 1 then
+      break
+    end
+    local main = pieces[1]
+    for _, piece in ipairs(pieces) do
+      if hub_key and piece.tiles[hub_key] then
+        main = piece
+        break
+      elseif piece.size > main.size then
+        main = piece
+      end
+    end
+    local other = pieces[1] == main and pieces[2] or pieces[1]
+    -- (the shortest way from the other piece to the main one, over tiles that may be floored)
+    local from, came, frontier = {}, {}, {}
+    for spot in pairs(other.tiles) do
+      from[spot] = true
+      frontier[#frontier + 1] = spot
+    end
+    table.sort(frontier)
+    local reached
+    local index = 1
+    while frontier[index] and not reached do
+      local spot = frontier[index]
+      index = index + 1
+      local x, y = parse(spot)
+      for _, d in ipairs(NEIGHBOURS) do
+        local nx, ny = x + d[1], y + d[2]
+        local next_spot = key(nx, ny)
+        if not from[next_spot] and not empty[next_spot] and nx >= left - 8 and nx <= right + 8 and ny >= top - 8 and ny <= bottom + 8 then
+          from[next_spot], came[next_spot] = true, spot
+          if main.tiles[next_spot] then
+            reached = next_spot
+            break
+          end
+          frontier[#frontier + 1] = next_spot
+        end
+      end
+    end
+    if not reached then
+      break
+    end
+    local step = came[reached]
+    while step and not other.tiles[step] do
+      floor[step] = true
+      step = came[step]
+    end
+  end
+  local have = {}
+  for _, tile in ipairs(definition.tiles or {}) do
+    have[key(tile.x, tile.y)] = true
+  end
+  definition.tiles = definition.tiles or {}
+  local added = {}
+  for spot in pairs(floor) do
+    if not have[spot] then
+      added[#added + 1] = spot
+    end
+  end
+  table.sort(added)
+  for _, spot in ipairs(added) do
+    local x, y = parse(spot)
+    definition.tiles[#definition.tiles + 1] = { name = "space-platform-foundation", x = x, y = y }
+  end
+  return clashes
+end
+
 local function stage_extras(player, ctx)
   local open = state_root().open[player.index]
   local lab_surface = surface()
@@ -304,42 +537,19 @@ local function stage_extras(player, ctx)
   end)
   definition.requester_fills = #fills > 0 and fills or nil
   definition.tiles = tiles_in(lab_surface, ctx.area, open.origin)
-  -- A design built for a space platform stands on platform foundation, under every part (and the hub): so it can be built on a platform at
-  -- once, wherever the platform has no floor yet.
+  -- A design built for a space platform stands on platform foundation (see lab.platform_floor): so it can be built on a platform as it is.
   if open.meta and open.meta.surface == "space-platform" and prototypes.tile["space-platform-foundation"] then
-    local have = {}
-    for _, tile in ipairs(definition.tiles) do
-      have[tile.x .. "," .. tile.y] = true
-    end
-    local function floor_under(name, x, y, direction)
-      local prototype = prototypes.entity[name]
-      if not prototype then
-        return
+    local clashes = lab.platform_floor(definition)
+    -- (for tests: what the last save found)
+    storage.lb.platform_clashes = clashes
+    for index, clash in ipairs(clashes) do
+      if index > 3 then
+        player.print({ "lb.platform-clash-more", #clashes - 3 })
+        break
       end
-      local width, height = prototype.tile_width or 1, prototype.tile_height or 1
-      if direction == defines.direction.east or direction == defines.direction.west then
-        width, height = height, width
-      end
-      local left, top = math.floor(x - width / 2 + 0.01), math.floor(y - height / 2 + 0.01)
-      for tx = left, left + width - 1 do
-        for ty = top, top + height - 1 do
-          if not have[tx .. "," .. ty] then
-            have[tx .. "," .. ty] = true
-            definition.tiles[#definition.tiles + 1] = { name = "space-platform-foundation", x = tx, y = ty }
-          end
-        end
-      end
-    end
-    for _, element in pairs(definition.elements or {}) do
-      floor_under(element.name, element.position.x, element.position.y, element.direction)
-    end
-    for _, part in ipairs(definition.tests or {}) do
-      if part.name == "lb-platform-hub" then
-        floor_under("space-platform-hub", part.x, part.y, defines.direction.north)
-      end
+      player.print({ "lb.platform-clash", clash.needs, clash.x, clash.y, clash.with })
     end
   end
-  definition.trains = world.capture_trains(lab_surface, player.force, ctx.area, open.origin)
   return true
 end
 

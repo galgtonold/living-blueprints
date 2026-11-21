@@ -162,6 +162,9 @@ local function stage_build(player, ctx)
   local editor = player.index > 0 and editor_force() or player.force
   local stack = library.editing_stack(definition_id)
   local definition = library.read(definition_id)
+  -- (the editing area takes the conditions of where the design is built before it is built: what only stands without air, the crushers and
+  -- thrusters of a platform, was refused on Nauvis's, and the design did not open)
+  lab.apply_location(definition.surface)
   local expected = 0
   for _ in pairs(definition.elements) do
     expected = expected + 1
@@ -245,8 +248,6 @@ local function stage_build(player, ctx)
   for _, part in ipairs(definition.tests or {}) do
     make_test_part(lab_surface, editor, origin, part)
   end
-  -- (the editing area takes the conditions of where the design is built: see lab.apply_location)
-  lab.apply_location(definition.surface)
   -- (and its requester chests are filled as they were set to be)
   for _, fill in ipairs(type(definition.requester_fills) == "table" and definition.requester_fills or {}) do
     if type(fill) == "table" and type(fill.x) == "number" and type(fill.y) == "number" then

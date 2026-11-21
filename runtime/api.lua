@@ -2468,19 +2468,127 @@ function api.fv_build(text, index, x, y)
 end
 
 -- (for tools/flow_offline.py and the like) the graph of the open editing area, as Lua source, to script-output/NAME.
+-- (for tests) where the last save of a platform design found a part wanting open space where something is (see lab.platform_floor).
+function api.platform_clashes()
+  local list = {}
+  for _, clash in ipairs(storage.lb.platform_clashes or {}) do
+    list[#list + 1] = { needs = clash.needs[1], x = clash.x, y = clash.y }
+  end
+  return json(list)
+end
+
+-- (for tests) a real space platform of the player's force, made with its starter pack (its hub stands at 0, 0): the name of its surface.
+function api.test_platform()
+  local force = game.forces.player
+  for _, platform in pairs(force.platforms) do
+    if platform.name == "lb-test-platform" and platform.valid then
+      return json({ surface = platform.surface.name })
+    end
+  end
+  local platform = force.create_space_platform({ name = "lb-test-platform", planet = "nauvis", starter_pack = "space-platform-starter-pack" })
+  platform.apply_starter_pack()
+  return json({ surface = platform.surface.name })
+end
+
+-- (for tests) builds the blueprint players get of a design on a surface, as plans, so that its hub lands at `x`, `y` (the blueprint's 0, 0 is
+-- the hub's place, see library.refresh_mirror): the plans made, by name, and the tile plans; and the parts that could not be planned.
+function api.build_design_on(definition_id, surface_name, x, y)
+  local stack = library.stack(definition_id)
+  local surface = game.surfaces[surface_name]
+  if not (stack and stack.valid_for_read and surface) then
+    return json({ error = "no blueprint or surface" })
+  end
+  local wanted = {}
+  for _, entity in pairs(stack.get_blueprint_entities() or {}) do
+    wanted[#wanted + 1] = { name = entity.name, x = entity.position.x + x, y = entity.position.y + y }
+  end
+  -- (where the game puts a blueprint is its middle: built once, the shift to where its parts belong is measured on a part, and it is built again)
+  local function build(at)
+    return stack.build_blueprint({ surface = surface, force = game.forces.player, position = at, build_mode = defines.build_mode.forced,
+      skip_fog_of_war = false })
+  end
+  -- (with a hub, the blueprint goes down only where its hub meets the platform's: the middle of what it covers is looked for near where it
+  -- should be)
+  -- (plans left there by an earlier build are taken away first: they would stand in the way)
+  for _, old in pairs(surface.find_entities_filtered({ type = { "entity-ghost", "tile-ghost" } })) do
+    old.destroy()
+  end
+  local made = {}
+  local left, top, right, bottom = math.huge, math.huge, -math.huge, -math.huge
+  for _, entity in pairs(stack.get_blueprint_entities() or {}) do
+    local box = prototypes.entity[entity.name].collision_box
+    left, top = math.min(left, entity.position.x + box.left_top.x), math.min(top, entity.position.y + box.left_top.y)
+    right, bottom = math.max(right, entity.position.x + box.right_bottom.x), math.max(bottom, entity.position.y + box.right_bottom.y)
+  end
+  for _, tile in pairs(stack.get_blueprint_tiles() or {}) do
+    left, top = math.min(left, tile.position.x), math.min(top, tile.position.y)
+    right, bottom = math.max(right, tile.position.x + 1), math.max(bottom, tile.position.y + 1)
+  end
+  local middle = { x = x + (left + right) / 2, y = y + (top + bottom) / 2 }
+  local used = middle
+  for _, dx in ipairs({ 0, 0.5, -0.5, 1, -1 }) do
+    for _, dy in ipairs({ 0, 0.5, -0.5, 1, -1 }) do
+      if not next(made) then
+        used = { x = middle.x + dx, y = middle.y + dy }
+        made = build(used)
+      end
+    end
+  end
+  local shift
+  for _, ghost in pairs(made) do
+    if ghost.valid and ghost.type == "entity-ghost" and not shift then
+      for _, want in ipairs(wanted) do
+        if want.name == ghost.ghost_name then
+          shift = { x = want.x - ghost.position.x, y = want.y - ghost.position.y }
+          break
+        end
+      end
+    end
+  end
+  if shift and (math.abs(shift.x) > 0.01 or math.abs(shift.y) > 0.01) then
+    for _, ghost in pairs(made) do
+      if ghost.valid then ghost.destroy() end
+    end
+    made = build({ x = used.x + shift.x, y = used.y + shift.y })
+  end
+  local names, tiles, placed = {}, 0, {}
+  for _, ghost in pairs(made) do
+    if ghost.valid and ghost.type == "entity-ghost" then
+      names[ghost.ghost_name] = (names[ghost.ghost_name] or 0) + 1
+      placed[ghost.ghost_name .. "@" .. ghost.position.x .. "," .. ghost.position.y] = true
+    elseif ghost.valid and ghost.type == "tile-ghost" then
+      tiles = tiles + 1
+    end
+  end
+  local missing = {}
+  for _, want in ipairs(wanted) do
+    if want.name ~= "space-platform-hub" and not placed[want.name .. "@" .. want.x .. "," .. want.y] then
+      missing[#missing + 1] = want.name .. "@" .. want.x .. "," .. want.y
+    end
+  end
+  local hubs = {}
+  for _, hub in pairs(surface.find_entities_filtered({ name = "space-platform-hub" })) do
+    hubs[#hubs + 1] = hub.position.x .. "," .. hub.position.y
+  end
+  return json({ ghosts = names, tiles = tiles, missing = missing, wanted = #wanted, hubs = hubs, at = used,
+    entities = #surface.find_entities_filtered({ area = { { -30, -30 }, { 30, 30 } } }) })
+end
+
 -- (for tests) what the blueprint of a design that players get holds: the names of its entities and of its tiles, how many of each.
 function api.design_blueprint(definition_id)
   local stack = library.stack(definition_id)
-  local entities, tiles = {}, {}
+  local entities, tiles, positions, tile_list = {}, {}, {}, {}
   if stack and stack.valid_for_read and stack.is_blueprint_setup() then
     for _, entity in pairs(stack.get_blueprint_entities() or {}) do
       entities[entity.name] = (entities[entity.name] or 0) + 1
+      positions[entity.name] = { x = entity.position.x, y = entity.position.y }
     end
     for _, tile in pairs(stack.get_blueprint_tiles() or {}) do
       tiles[tile.name] = (tiles[tile.name] or 0) + 1
+      tile_list[#tile_list + 1] = { tile.position.x, tile.position.y }
     end
   end
-  return json({ entities = entities, tiles = tiles })
+  return json({ entities = entities, tiles = tiles, positions = positions, tile_list = tile_list })
 end
 
 -- (for tests) where the design being edited is built, as the panel's choice sets it; says the editing area's gravity and pressure after.

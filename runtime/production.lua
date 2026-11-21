@@ -543,6 +543,63 @@ function production.outputs_of(definition_id, elements)
   for index, key in ipairs(summaries and summaries[definition_id] and summaries[definition_id].ranked or {}) do
     rank[key] = index
   end
+  if not next(rank) then
+    -- (not edited since: by the recipes of its machines, how many steps of its own lead up to each item; a space science design was named
+    -- after the iron ore its crushers give off)
+    if not elements then
+      local ok, expanded = pcall(expand.local_elements, library.peek_all(), definition_id)
+      elements = ok and expanded or {}
+    end
+    local makers = {}
+    for _, element in pairs(elements) do
+      local recipe = element.settings and element.settings.recipe and prototypes.recipe[element.settings.recipe]
+      for _, product in ipairs(recipe and recipe.products or {}) do
+        makers[product.name] = makers[product.name] or {}
+        table.insert(makers[product.name], recipe)
+      end
+    end
+    local depth, visiting = {}, {}
+    local function depth_of(name)
+      if depth[name] then
+        return depth[name]
+      end
+      if visiting[name] or not makers[name] then
+        return 0
+      end
+      visiting[name] = true
+      local best = 0
+      for _, recipe in ipairs(makers[name]) do
+        local before = 0
+        for _, ingredient in ipairs(recipe.ingredients) do
+          if ingredient.name ~= name and makers[ingredient.name] then
+            before = math.max(before, depth_of(ingredient.name))
+          end
+        end
+        best = math.max(best, before + 1)
+      end
+      visiting[name] = nil
+      depth[name] = best
+      return best
+    end
+    local ordered = {}
+    for _, entry in ipairs(list) do
+      ordered[#ordered + 1] = entry
+    end
+    table.sort(ordered, function(a, b)
+      local da, db = depth_of(a.name), depth_of(b.name)
+      if da ~= db then
+        return da > db
+      end
+      if math.abs(a.rate - b.rate) > 1e-9 then
+        return a.rate > b.rate
+      end
+      return a.name < b.name
+    end)
+    for index, entry in ipairs(ordered) do
+      rank[entry.type .. "/" .. entry.name] = index
+      entry.depth = depth_of(entry.name)
+    end
+  end
   table.sort(list, function(a, b)
     local ra, rb = rank[a.type .. "/" .. a.name] or math.huge, rank[b.type .. "/" .. b.name] or math.huge
     if ra ~= rb then

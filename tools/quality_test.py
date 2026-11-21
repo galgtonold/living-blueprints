@@ -356,6 +356,67 @@ def main() -> int:
         t.check("and its blueprint has the platform's hub where the stand-in stood", blueprint["entities"].get("space-platform-hub") == 1, blueprint)
         game.call("lab_set_surface", "nauvis")
 
+        # ---- a platform design that can be built on a real space platform: its blueprint is measured from the hub, the floor is one piece with no
+        # holes, an asteroid collector at the edge keeps its open space in front, and every part of it can be planned on a platform at its hub
+        def platform_design(name, collector_direction):
+            game.call("create_definition", name)
+            game.call("lab_open_player", name)
+            game.call("lab_set_surface", "space-platform")
+            o = game.call("lab_origin", name)
+            hx, hy = o["x"] + 20, o["y"] + 20
+            game.run(f"local s = game.surfaces['linked-blueprints-lab'] local f = game.players[1].force "
+                     f"s.create_entity{{name='lb-platform-hub', position={{{hx},{hy}}}, force=f, raise_built=true}} "
+                     f"s.create_entity{{name='cargo-bay', position={{{hx},{hy}+6}}, force=f, raise_built=true}} "
+                     f"s.create_entity{{name='asteroid-collector', position={{{hx}+0.5,{hy}-5.5}}, direction={collector_direction}, force=f, raise_built=true}} "
+                     f"s.create_entity{{name='assembling-machine-1', position={{{hx}+12.5,{hy}+0.5}}, force=f, raise_built=true}} rcon.print('ok')")
+            game.call("lab_commit_player")
+            return game.call("design_blueprint", name)
+        blueprint = platform_design("platcell", 0)
+        print("platform blueprint", blueprint["entities"], blueprint["positions"], len(blueprint["tile_list"]))
+        tiles = {(int(x), int(y)) for x, y in blueprint["tile_list"]}
+        def one_piece(spots):
+            spots = set(spots)
+            if not spots:
+                return False
+            seen, todo = set(), [next(iter(spots))]
+            while todo:
+                x, y = todo.pop()
+                if (x, y) in seen or (x, y) not in spots:
+                    continue
+                seen.add((x, y))
+                todo += [(x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)]
+            return seen == spots
+        def holes(spots):
+            xs, ys = [x for x, _ in spots], [y for _, y in spots]
+            left, right, top, bottom = min(xs) - 1, max(xs) + 1, min(ys) - 1, max(ys) + 1
+            outside, todo = set(), [(left, top)]
+            while todo:
+                x, y = todo.pop()
+                if (x, y) in outside or (x, y) in spots or not (left <= x <= right and top <= y <= bottom):
+                    continue
+                outside.add((x, y))
+                todo += [(x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)]
+            return [(x, y) for x in range(left, right + 1) for y in range(top, bottom + 1) if (x, y) not in spots and (x, y) not in outside]
+        hub = blueprint["positions"].get("space-platform-hub")
+        t.check("a platform design's blueprint is measured from its hub (the game puts a platform's hub at 0, 0)", hub == {"x": 0, "y": 0}, blueprint["positions"])
+        t.check("its floor is one piece, the machine set apart joined to the rest", one_piece(tiles), len(tiles))
+        collector = blueprint["positions"]["asteroid-collector"]
+        front = {(int(collector["x"] - 0.5) + dx, int(collector["y"] - 0.5) + dy) for dx in (-1, 0, 1) for dy in (-4, -3, -2, -1)}
+        open_holes = [spot for spot in holes(tiles) if spot not in front]
+        t.check("with no holes, the asteroid collector's open space in front of it kept open", not open_holes and not (front & tiles),
+                (open_holes, sorted(front & tiles)))
+        t.check("and no part wants open space where something is", game.call("platform_clashes") == [], game.call("platform_clashes"))
+        platform = game.call("test_platform")
+        built = game.call("build_design_on", "platcell", platform["surface"], 0, 0)
+        print("built on a platform", built)
+        t.check("on a real space platform, at its hub, every part of the design can be planned", built.get("missing") == [] and built.get("tiles", 0) > 0, built)
+        # A collector turned to the hub wants its open space where the hub stands: saving says so.
+        platform_design("platcell2", 8)
+        clashes = game.call("platform_clashes")
+        print("clashes", clashes[:3])
+        t.check("an asteroid collector turned to the hub is named on saving: its open space is where the hub is", any(c["needs"] == "entity-name.asteroid-collector" for c in clashes), clashes)
+        game.call("lab_set_surface", "nauvis")
+
         # ---- wiring up recyclers: what one puts in front of it gets a drain, and a second one gets what the first recycles
         game.call("clear_area", *RECYCLERS_AREA)
         game.run(RECYCLERS % RECYCLERS_X)
