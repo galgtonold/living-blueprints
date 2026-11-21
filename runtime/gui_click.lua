@@ -1275,6 +1275,8 @@ local function on_commit(player, element, tags, name)
   if storage.lb.leaving then
     storage.lb.leaving[player.index] = nil
   end
+  -- (a design still called "Design 2" is named after what it makes before it is asked about: see lab.name_from_parts)
+  pcall(lab.name_from_parts, player)
   local meta = lab.meta(player)
   local typed = meta and (meta.name or ""):match("^%s*(.-)%s*$")
   if typed and (typed == "" or name_taken(typed, lab.open_for(player))) then

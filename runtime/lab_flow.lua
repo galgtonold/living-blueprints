@@ -139,6 +139,16 @@ local function signature(surface, area)
       for _, filter in ipairs(ok and filters or {}) do
         text = text .. filter.name .. tostring(filter.count) .. tostring(filter.mode)
       end
+    elseif type == "asteroid-collector" then
+      -- (its chunk filter: what the editing area gives it, see supply.collector_chunks)
+      pcall(function()
+        for slot = 1, entity.filter_slot_count do
+          local filter = entity.get_filter(slot)
+          if filter then
+            text = text .. slot .. tostring(filter.name or filter)
+          end
+        end
+      end)
     elseif type == "inserter" then
       text = text .. tostring(entity.inserter_filter_mode) .. tostring(entity.inserter_stack_size_override) .. tostring(entity.use_filters)
       for slot = 1, entity.filter_slot_count do
@@ -1001,6 +1011,10 @@ function lab.refresh_flow(player)
   -- (a recheck due: done now, once)
   open.flow_recheck = nil
   open.flow_count, open.flow_signature, open.flow_last = count, sign, game.tick
+  -- (a design with no name of its own is named after what its machines make at once, before the figures come: see lab.name_from_parts)
+  if changed then
+    pcall(lab.name_from_parts, player)
+  end
   local slice = units_per_tick()
   if slice <= 0 then
     local ok, result = pcall(flow_graph.solve, surface, area_box(area), solve_options(player))
@@ -1337,6 +1351,42 @@ function lab.name_from_figures(player, open, summary)
     -- (the edit's name: saving keeps it, see lab_commit.lua; leaving without saving leaves the design as it was)
     meta.name, meta.auto_name = name, true
     -- (the editing panel's title and the windows that show it: see gui_session.lua)
+    if lab.renamed_listener then
+      pcall(lab.renamed_listener, player)
+    end
+  end
+end
+
+-- A design that has no name of its own is named after what its machines make by their recipes, the furthest along its chain (see
+-- production.outputs_of), as soon as it is changed: the figures, which name it better (what really comes out), take a while, and a save asked
+-- before them was still about "Design 2". A name made from the figures is kept.
+function lab.name_from_parts(player)
+  local open = shared.state_root().open[player.index]
+  local definition = open and open.definition and library.peek(open.definition)
+  local meta = open and open.meta
+  if not (definition and meta and not meta.auto_name and library.default_name(definition)
+      and (meta.name == definition.name or library.default_name({ name = meta.name }))) then
+    return
+  end
+  if not library.outputs_hook then
+    return
+  end
+  local lab_surface, area = shared.surface(), shared.area_at(open.origin)
+  local elements = {}
+  for index, entry in ipairs(shared.capture_parts(lab_surface, player.force, area)) do
+    elements["p" .. index] = entry.state
+  end
+  -- (by the recipes alone: a design id with no figures kept)
+  local ok, outputs = pcall(library.outputs_hook, "lb-naming", elements)
+  if not (ok and outputs and outputs[1]) then
+    return
+  end
+  local name = library.name_from(outputs, open.definition)
+  if name and name ~= meta.name then
+    meta.name, meta.auto_name = name, true
+    if #(meta.icons or {}) == 0 or meta.auto_icons then
+      meta.icons, meta.auto_icons = { { type = outputs[1].type, name = outputs[1].name } }, true
+    end
     if lab.renamed_listener then
       pcall(lab.renamed_listener, player)
     end

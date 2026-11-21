@@ -164,7 +164,16 @@ function gui.build_banner(player)
     tool_button(name_row, "lb-meta-name-ok", "utility/check_mark", { "lb.meta-name-ok" })
   else
     -- (a long name is shortened, the whole of it is in the tooltip: the buttons at the right must stay inside the panel)
-    local name_label = name_row.add({ type = "label", caption = short(meta.name or "", 18), style = "subheader_caption_label" })
+    -- (with the design's icons in front, as the game shows a blueprint's: chosen ones, or the one it gets from what it makes)
+    local icons = ""
+    for _, icon in ipairs(meta.icons or {}) do
+      local kind = (icon.type == "virtual" or icon.type == "virtual-signal") and "virtual-signal" or (icon.type or "item")
+      if icon.name and (kind ~= "item" or prototypes.item[icon.name]) and (kind ~= "fluid" or prototypes.fluid[icon.name]) then
+        icons = icons .. "[" .. kind .. "=" .. icon.name .. "]"
+      end
+    end
+    local name_label = name_row.add({ type = "label", caption = (icons ~= "" and icons .. " " or "") .. short(meta.name or "", 18),
+      style = "subheader_caption_label" })
     if #(meta.name or "") > 18 then
       name_label.tooltip = meta.name
     end

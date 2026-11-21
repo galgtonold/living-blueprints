@@ -81,6 +81,19 @@ function lab.realise(player_index, ghost)
   if not (session and ghost and ghost.valid and ghost.type == "entity-ghost") then
     return ghost
   end
+  -- (the real hub of a platform, from a blueprint of one: the stand-in for it is built there, as the game builds the real one only on a platform)
+  if ghost.ghost_name == "space-platform-hub" then
+    local position, force, ghost_surface = ghost.position, ghost.force, ghost.surface
+    ghost.destroy()
+    if prototypes.entity["lb-platform-hub"] and #ghost_surface.find_entities_filtered({ name = "lb-platform-hub", position = position }) == 0 then
+      local ok, stand = pcall(ghost_surface.create_entity, { name = "lb-platform-hub", position = position, force = force, raise_built = false })
+      if ok and stand and stand.valid then
+        shared.supply.register(stand)
+        return stand
+      end
+    end
+    return nil
+  end
   local tags = ghost.tags
   if tags and tags.lb_def and tags.lb_def ~= session.definition and lab.tags_known(tags) then
     return ghost

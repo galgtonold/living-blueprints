@@ -332,7 +332,7 @@ def main() -> int:
         where = game.call("lab_set_surface", "space-platform")
         t.check("built for a space platform, the editing area has no gravity and no pressure", where["gravity"] == 0 and where["pressure"] == 0, where)
         o = game.call("lab_origin", "spacecell")
-        hx, hy = o["x"] + 12, o["y"] + 12
+        hx, hy = o["x"], o["y"]
         game.run(f"local s = game.surfaces['linked-blueprints-lab'] local f = game.players[1].force "
                  f"local h = s.create_entity{{name='lb-platform-hub', position={{{hx},{hy}}}, force=f, raise_built=true}} "
                  f"s.create_entity{{name='cargo-bay', position={{{hx},{hy}+6}}, force=f, raise_built=true}} "
@@ -358,16 +358,16 @@ def main() -> int:
 
         # ---- a platform design that can be built on a real space platform: its blueprint is measured from the hub, the floor is one piece with no
         # holes, an asteroid collector at the edge keeps its open space in front, and every part of it can be planned on a platform at its hub
-        def platform_design(name, collector_direction):
+        def platform_design(name, collector_direction, raise_built="true"):
             game.call("create_definition", name)
             game.call("lab_open_player", name)
             game.call("lab_set_surface", "space-platform")
             o = game.call("lab_origin", name)
-            hx, hy = o["x"] + 20, o["y"] + 20
+            hx, hy = o["x"], o["y"]
             game.run(f"local s = game.surfaces['linked-blueprints-lab'] local f = game.players[1].force "
                      f"s.create_entity{{name='lb-platform-hub', position={{{hx},{hy}}}, force=f, raise_built=true}} "
                      f"s.create_entity{{name='cargo-bay', position={{{hx},{hy}+6}}, force=f, raise_built=true}} "
-                     f"s.create_entity{{name='asteroid-collector', position={{{hx}+0.5,{hy}-5.5}}, direction={collector_direction}, force=f, raise_built=true}} "
+                     f"s.create_entity{{name='asteroid-collector', position={{{hx}+0.5,{hy}-5.5}}, direction={collector_direction}, force=f, raise_built={raise_built}}} "
                      f"s.create_entity{{name='assembling-machine-1', position={{{hx}+12.5,{hy}+0.5}}, force=f, raise_built=true}} rcon.print('ok')")
             game.call("lab_commit_player")
             return game.call("design_blueprint", name)
@@ -410,12 +410,90 @@ def main() -> int:
         built = game.call("build_design_on", "platcell", platform["surface"], 0, 0)
         print("built on a platform", built)
         t.check("on a real space platform, at its hub, every part of the design can be planned", built.get("missing") == [] and built.get("tiles", 0) > 0, built)
-        # A collector turned to the hub wants its open space where the hub stands: saving says so.
+        # A collector turned to the hub wants its open space where the hub stands: the editing area does not build it (the game refuses it on a
+        # platform), and one that is there all the same (from before) is named on saving.
         platform_design("platcell2", 8)
+        names = [e["name"] for e in game.call("lab_entities", "platcell2", True)]
+        t.check("an asteroid collector turned to the hub is not built in the editing area", "asteroid-collector" not in names, names)
+        game.call("lab_open_player", "platcell2")
+        o = game.call("lab_origin", "platcell2")
+        game.run(f"local s = game.surfaces['linked-blueprints-lab'] local f = game.players[1].force "
+                 f"s.create_entity{{name='asteroid-collector', position={{{o['x']}+0.5,{o['y']}-5.5}}, direction=8, force=f, raise_built=false}} rcon.print('ok')")
+        game.call("lab_commit_player")
         clashes = game.call("platform_clashes")
         print("clashes", clashes[:3])
-        t.check("an asteroid collector turned to the hub is named on saving: its open space is where the hub is", any(c["needs"] == "entity-name.asteroid-collector" for c in clashes), clashes)
+        t.check("one that is there all the same is named on saving: its open space is where the hub is",
+                any(c["needs"] == "entity-name.asteroid-collector" for c in clashes), clashes)
+        # In front of a collector: nothing within its open space (the 3 rows before its front row), something further out is built.
+        game.call("lab_open_player", "platcell")
+        o = game.call("lab_origin", "platcell")
+        hx, hy = o["x"], o["y"]
+        game.run(f"local s = game.surfaces['linked-blueprints-lab'] local f = game.players[1].force "
+                 f"s.create_entity{{name='transport-belt', position={{{hx}+0.5,{hy}-8.5}}, force=f, raise_built=true}} "
+                 f"s.create_entity{{name='wooden-chest', position={{{hx}+0.5,{hy}-11.5}}, force=f, raise_built=true}} rcon.print('ok')")
+        names = [e["name"] for e in game.call("lab_entities", "platcell", True)]
+        t.check("a belt in the open space in front of an asteroid collector is not built", "transport-belt" not in names, names)
+        t.check("a chest beyond it is", "wooden-chest" in names, names)
+        # The collector is given the chunks its filter lets in, and only those.
+        game.run("local s = game.surfaces['linked-blueprints-lab'] local c = s.find_entities_filtered{name='asteroid-collector', limit=1}[1] "
+                 "c.set_filter(1, 'carbonic-asteroid-chunk') rcon.print('ok')")
+
+        def chunks():
+            return game.run("local s = game.surfaces['linked-blueprints-lab'] local c = s.find_entities_filtered{name='asteroid-collector', limit=1}[1] "
+                            "local o = {} for _, i in ipairs(c.get_inventory(defines.inventory.asteroid_collector_output).get_contents()) do o[#o+1] = i.name end "
+                            "table.sort(o) rcon.print(table.concat(o, ','))").strip()
+        t.wait_until(lambda: chunks() == "carbonic-asteroid-chunk", 10)
+        t.check("an asteroid collector with a chunk filter is given only the chunks it lets in", chunks() == "carbonic-asteroid-chunk", chunks())
+        # Saved again and opened again, its parts stay where they were (the editing area was built from the blueprint measured from the hub,
+        # and every part moved by where the hub stood).
+        game.call("lab_commit_player")
+        game.call("lab_open_player", "platcell")
+        again = {e["name"]: (e["x"], e["y"]) for e in game.call("lab_entities", "platcell", True)}
+        print("opened again", again)
+        t.check("a platform design opened again has its parts where they were saved",
+                again.get("assembling-machine-1") == (12.5, 0.5) and again.get("lb-platform-hub") == (0, 0) and again.get("wooden-chest") == (0.5, -11.5),
+                again)
+        game.call("lab_commit_player")
+        blueprint = game.call("design_blueprint", "platcell")
+        t.check("and its blueprint still has them where they stand from the hub",
+                blueprint["positions"].get("assembling-machine-1") == {"x": 12.5, "y": 0.5}
+                and blueprint["positions"].get("wooden-chest") == {"x": 0.5, "y": -11.5}, blueprint["positions"])
+        # The stand-in for the hub goes to the design's corner wherever it is put down, as the real one is at 0, 0 of every platform; a design
+        # saved with it elsewhere keeps it there (see above).
+        game.call("create_definition", "hubsnap")
+        game.call("lab_open_player", "hubsnap")
+        game.call("lab_set_surface", "space-platform")
+        o = game.call("lab_origin", "hubsnap")
+        game.run(f"local s = game.surfaces['linked-blueprints-lab'] s.create_entity{{name='lb-platform-hub', position={{{o['x']}+30,{o['y']}+18}}, "
+                 f"force=game.players[1].force, raise_built=true}} rcon.print('ok')")
+        names = [(e["name"], e["x"], e["y"]) for e in game.call("lab_entities", "hubsnap", True)]
+        t.check("the stand-in for the hub put down anywhere goes to the design's corner", ("lb-platform-hub", 0, 0) in names
+                and not any(n == "lb-platform-hub" and (x, y) != (0, 0) for n, x, y in names), names)
+        game.call("lab_commit_player")
+        # A blueprint with a real hub pasted into the editing area puts the stand-in at the corner (the game makes no plan of the hub there).
+        game.call("create_definition", "hubpaste")
+        game.call("lab_open_player", "hubpaste")
+        game.call("lab_set_surface", "space-platform")
+        o = game.call("lab_origin", "hubpaste")
+        print("pasted a hub", game.call("paste_hub"))
+        names = [(e["name"], e["x"], e["y"]) for e in game.call("lab_entities", "hubpaste", True)]
+        t.check("a real hub put into the editing area is the stand-in for it there", ("lb-platform-hub", 0, 0) in names, names)
+        game.call("lab_commit_player")
         game.call("lab_set_surface", "nauvis")
+
+        # ---- a design is named after what it makes as soon as it has machines, before its figures come
+        game.call("create_definition", "namecell")
+        # (named as a new design is: a name nobody chose)
+        game.run("__linked-blueprints__ storage.lb.definitions['namecell'].name = 'Design 77' rcon.print('ok')")
+        game.call("lab_open_player", "namecell")
+        o = game.call("lab_origin", "namecell")
+        game.run(f"local s = game.surfaces['linked-blueprints-lab'] s.create_entity{{name='assembling-machine-1', position={{{o['x']}+10.5,{o['y']}+10.5}}, "
+                 f"recipe='iron-gear-wheel', force=game.players[1].force, raise_built=true}} rcon.print('ok')")
+        t.wait_until(lambda: game.call("lab_meta_now").get("name") == "Iron gear wheel", 10)
+        meta = game.call("lab_meta_now")
+        t.check("a new design is named after what its machines make while it is edited", meta.get("name") == "Iron gear wheel", meta)
+        t.check("and gets that item as its icon", meta.get("icons") == [{"type": "item", "name": "iron-gear-wheel"}], meta)
+        game.call("lab_commit_player")
 
         # ---- wiring up recyclers: what one puts in front of it gets a drain, and a second one gets what the first recycles
         game.call("clear_area", *RECYCLERS_AREA)

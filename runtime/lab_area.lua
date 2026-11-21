@@ -98,8 +98,9 @@ function lab.live_components(player)
   end
   local counts, order = {}, {}
   for _, entity in pairs(surface.find_entities_filtered({ area = { area.left_top, area.right_bottom }, force = player.force })) do
+    -- (not the mod's own helpers: what catches a click on a part, the unseen part of the stand-in for a hub, listed as a component with no icon)
     if entity.valid and entity.type ~= "character" and entity.type ~= "entity-ghost" and entity.type ~= "resource"
-        and not tests[entity.name] then
+        and not tests[entity.name] and not entity.name:find("^lb%-") then
       if not counts[entity.name] then
         counts[entity.name] = 0
         order[#order + 1] = entity.name
@@ -167,6 +168,21 @@ function lab.apply_location(name)
       value = property.default_value
     end
     pcall(lab_surface.set_property, property_name, value)
+  end
+end
+
+-- How far the editing area of a design for a space platform reaches to the left of and above its corner, where the stand-in for the hub snaps to
+-- (see data-final-fixes.lua): the parts of a platform lie around its hub.
+lab.PLATFORM_LEAD = 120
+
+-- Where the design being edited is built, as chosen in the panel: the editing area takes that place's conditions (and, for a space platform,
+-- room around the hub's place).
+function lab.set_location(player, name)
+  lab.set_meta(player, "surface", name ~= "nauvis" and name or nil)
+  lab.apply_location(name)
+  local open = state_root().open[player.index]
+  if name == "space-platform" and open and open.origin and surface() then
+    shared.grow_lead(surface(), open.origin, lab.PLATFORM_LEAD, lab.PLATFORM_LEAD)
   end
 end
 

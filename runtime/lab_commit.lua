@@ -280,6 +280,213 @@ local function stage_match(player, ctx)
   return true
 end
 
+-- The tiles a building on a space platform covers ("x,y" keys), where it needs floor and where it needs open space, by the rules its prototype
+-- has (see TileBuildabilityRule: an asteroid collector's front row hangs over open space and 3 rows more in front of it must be open, a thruster
+-- wants 88 tiles behind it): { body, floor, empty }, or nil for a building this game does not have.
+function lab.platform_tiles(name, cx, cy, direction)
+  local prototype = prototypes.entity[name]
+  if not prototype then
+    return nil
+  end
+  local function rotate(x, y)
+    if direction == defines.direction.east then
+      return -y, x
+    elseif direction == defines.direction.south then
+      return -x, -y
+    elseif direction == defines.direction.west then
+      return y, -x
+    end
+    return x, y
+  end
+  local function each_tile(box, visit)
+    local lt = box.left_top or box[1]
+    local rb = box.right_bottom or box[2]
+    local x1, y1 = rotate(lt.x or lt[1], lt.y or lt[2])
+    local x2, y2 = rotate(rb.x or rb[1], rb.y or rb[2])
+    local left, right = math.min(x1, x2) + cx, math.max(x1, x2) + cx
+    local top, bottom = math.min(y1, y2) + cy, math.max(y1, y2) + cy
+    for x = math.floor(left + 0.01), math.ceil(right - 0.01) - 1 do
+      for y = math.floor(top + 0.01), math.ceil(bottom - 0.01) - 1 do
+        visit(x .. "," .. y)
+      end
+    end
+  end
+  local ok, rules = pcall(function()
+    return prototype.tile_buildability_rules
+  end)
+  rules = ok and rules or nil
+  local body, floor, empty = {}, {}, {}
+  -- (a building with rules of its own stands on floor where they say: an asteroid collector's front stands over open space)
+  each_tile(prototype.collision_box, function(spot)
+    body[spot] = true
+    if not (rules and #rules > 0) then
+      floor[spot] = true
+    end
+  end)
+  for _, rule in ipairs(rules or {}) do
+    local layers = rule.required_tiles and (rule.required_tiles.layers or rule.required_tiles) or {}
+    if layers.ground_tile then
+      each_tile(rule.area, function(spot)
+        floor[spot] = true
+      end)
+    elseif layers.empty_space then
+      each_tile(rule.area, function(spot)
+        empty[spot] = true
+      end)
+    end
+  end
+  return { body = body, floor = floor, empty = empty }
+end
+
+-- The edit (of a design for a space platform) whose editing area an entity stands in: the player's, or for a build by a script the one around it.
+local function platform_edit(player_index, entity)
+  local open = player_index and state_root().open[player_index]
+  if not open and entity and entity.valid then
+    for _, session in pairs(state_root().open or {}) do
+      local area = session.origin and shared.area_at(session.origin)
+      if area and entity.position.x >= area.left_top.x and entity.position.x <= area.right_bottom.x and entity.position.y >= area.left_top.y
+        and entity.position.y <= area.right_bottom.y then
+        open = session
+      end
+    end
+  end
+  if open and open.meta and open.meta.surface == "space-platform" and entity and entity.valid then
+    return open
+  end
+  return nil
+end
+
+-- Where the stand-in for a platform's hub put down in the editing area goes: the design's corner, as the real hub is at 0, 0 of every platform
+-- (nil when it stands there). `taken` when another stand-in is there already, or something stands in the way.
+function lab.platform_hub_spot(player_index, entity)
+  local open = platform_edit(player_index, entity)
+  if not open then
+    return nil
+  end
+  local spot = { x = open.origin.x, y = open.origin.y }
+  if math.abs(entity.position.x - spot.x) < 0.01 and math.abs(entity.position.y - spot.y) < 0.01 then
+    return nil
+  end
+  for _, other in pairs(entity.surface.find_entities_filtered({ name = "lb-platform-hub", position = spot })) do
+    if other ~= entity then
+      return nil, true
+    end
+  end
+  local box = prototypes.entity["lb-platform-hub"].collision_box
+  for _, other in pairs(entity.surface.find_entities_filtered({ area = { { spot.x + box.left_top.x, spot.y + box.left_top.y },
+      { spot.x + box.right_bottom.x, spot.y + box.right_bottom.y } } })) do
+    if other ~= entity and other.type ~= "character" and other.name ~= "lb-platform-hub-proxy" and not other.name:find("^lb%-hit") then
+      return nil, true
+    end
+  end
+  return spot
+end
+
+-- A blueprint pasted into the editing area of a design for a space platform holds a platform's hub: the stand-in for it is put at the design's
+-- corner (unless one is there), as the game makes no plan of the real hub off a platform. The stand-in, or nil.
+function lab.paste_hub(player, stack)
+  if not (stack and stack.valid_for_read and stack.is_blueprint and stack.is_blueprint_setup()) then
+    return nil
+  end
+  local open = platform_edit(player.index, player.character or { valid = true, position = player.position })
+  if not open then
+    return nil
+  end
+  local has_hub = false
+  for _, entity in pairs(stack.get_blueprint_entities() or {}) do
+    has_hub = has_hub or entity.name == "space-platform-hub"
+  end
+  if not has_hub then
+    return nil
+  end
+  local lab_surface = surface()
+  local spot = { x = open.origin.x, y = open.origin.y }
+  if #lab_surface.find_entities_filtered({ name = "lb-platform-hub", position = spot }) > 0 then
+    return nil
+  end
+  return lab_surface.create_entity({ name = "lb-platform-hub", position = spot, force = player.force, raise_built = true })
+end
+
+-- Whether a building put down in the editing area of a design for a space platform could not stand there on a platform: it wants open space
+-- where another part stands (or needs floor), or it stands where another part wants open space. The game refuses such a blueprint on a
+-- platform, so the editing area refuses the building: the part it clashes with, or nil.
+function lab.platform_refusal(player_index, entity)
+  local open = platform_edit(player_index, entity)
+  if not open then
+    return nil
+  end
+  if entity.type == "tile-ghost" or entity.name == "lb-platform-hub-proxy" then
+    return nil
+  end
+  local name = entity.type == "entity-ghost" and entity.ghost_name or entity.name
+  local position = entity.position
+  local mine = lab.platform_tiles(name, position.x, position.y, entity.direction)
+  if not mine then
+    return nil
+  end
+  local lab_surface = entity.surface
+  local function others_in(area, filter)
+    local list = {}
+    filter = filter or {}
+    filter.area = area
+    for _, other in pairs(lab_surface.find_entities_filtered(filter)) do
+      if other ~= entity and other.valid and other.type ~= "character" and other.name ~= "lb-platform-hub-proxy" and other.type ~= "tile-ghost" then
+        list[#list + 1] = other
+      end
+    end
+    return list
+  end
+  local function bounds(set)
+    local left, top, right, bottom = math.huge, math.huge, -math.huge, -math.huge
+    for spot in pairs(set) do
+      local x, y = spot:match("^(-?%d+),(-?%d+)$")
+      x, y = tonumber(x), tonumber(y)
+      left, top, right, bottom = math.min(left, x), math.min(top, y), math.max(right, x), math.max(bottom, y)
+    end
+    return left < math.huge and { { left, top }, { right + 1, bottom + 1 } } or nil
+  end
+  local function tiles_of(other)
+    local other_name = other.type == "entity-ghost" and other.ghost_name or other.name
+    return lab.platform_tiles(other_name, other.position.x, other.position.y, other.direction), other_name
+  end
+  -- (what it wants open: nothing may stand there, and no floor be needed there)
+  local open_area = bounds(mine.empty)
+  if open_area then
+    for _, other in ipairs(others_in({ { open_area[1][1] - 8, open_area[1][2] - 8 }, { open_area[2][1] + 8, open_area[2][2] + 8 } })) do
+      local tiles, other_name = tiles_of(other)
+      for spot in pairs(tiles and tiles.body or {}) do
+        if mine.empty[spot] then
+          return other_name
+        end
+      end
+      for spot in pairs(tiles and tiles.floor or {}) do
+        if mine.empty[spot] then
+          return other_name
+        end
+      end
+    end
+  end
+  -- (where it stands or needs floor: no other part wants that open)
+  local area = shared.area_at(open.origin)
+  for _, other in ipairs(others_in(area, { type = { "asteroid-collector", "thruster" } })) do
+    local tiles, other_name = tiles_of(other)
+    for spot in pairs(tiles and tiles.empty or {}) do
+      if mine.body[spot] or mine.floor[spot] then
+        return other_name
+      end
+    end
+  end
+  for _, ghost in ipairs(others_in(area, { type = "entity-ghost", ghost_type = { "asteroid-collector", "thruster" } })) do
+    local tiles, other_name = tiles_of(ghost)
+    for spot in pairs(tiles and tiles.empty or {}) do
+      if mine.body[spot] or mine.floor[spot] then
+        return other_name
+      end
+    end
+  end
+  return nil
+end
+
 -- The floor of a design built for a space platform, as the game will want it: platform foundation under every part (and the stand-in for the
 -- hub), and where a part's rules want floor; none where a part needs open space (an asteroid collector's 4 tiles in front of it, a thruster's
 -- 88 behind it: the rules each building has, see TileBuildabilityRule). A hole in the floor is filled (except where open space is wanted), and
@@ -295,60 +502,19 @@ function lab.platform_floor(definition)
     local x, y = spot:match("^(-?%d+),(-?%d+)$")
     return tonumber(x), tonumber(y)
   end
-  local function rotate(x, y, direction)
-    if direction == defines.direction.east then
-      return -y, x
-    elseif direction == defines.direction.south then
-      return -x, -y
-    elseif direction == defines.direction.west then
-      return y, -x
-    end
-    return x, y
-  end
-  local function corners(box)
-    local lt = box.left_top or box[1]
-    local rb = box.right_bottom or box[2]
-    return (lt.x or lt[1]), (lt.y or lt[2]), (rb.x or rb[1]), (rb.y or rb[2])
-  end
-  local function each_tile(cx, cy, box, direction, visit)
-    local l, t, r, b = corners(box)
-    local x1, y1 = rotate(l, t, direction)
-    local x2, y2 = rotate(r, b, direction)
-    local left, right = math.min(x1, x2) + cx, math.max(x1, x2) + cx
-    local top, bottom = math.min(y1, y2) + cy, math.max(y1, y2) + cy
-    for x = math.floor(left + 0.01), math.ceil(right - 0.01) - 1 do
-      for y = math.floor(top + 0.01), math.ceil(bottom - 0.01) - 1 do
-        visit(x, y)
-      end
-    end
-  end
   local function place(name, cx, cy, direction)
-    local prototype = prototypes.entity[name]
-    if not prototype then
+    local tiles = lab.platform_tiles(name, cx, cy, direction)
+    if not tiles then
       return
     end
-    local ok, rules = pcall(function()
-      return prototype.tile_buildability_rules
-    end)
-    rules = ok and rules or nil
-    -- (a building with rules of its own stands on floor where they say: an asteroid collector's front stands over open space)
-    each_tile(cx, cy, prototype.collision_box, direction, function(x, y)
-      if not (rules and #rules > 0) then
-        floor[key(x, y)] = true
-      end
-      holder[key(x, y)] = holder[key(x, y)] or name
-    end)
-    for _, rule in ipairs(rules or {}) do
-      local layers = rule.required_tiles and (rule.required_tiles.layers or rule.required_tiles) or {}
-      if layers.ground_tile then
-        each_tile(cx, cy, rule.area, direction, function(x, y)
-          floor[key(x, y)] = true
-        end)
-      elseif layers.empty_space then
-        each_tile(cx, cy, rule.area, direction, function(x, y)
-          empty[key(x, y)] = empty[key(x, y)] or name
-        end)
-      end
+    for spot in pairs(tiles.body) do
+      holder[spot] = holder[spot] or name
+    end
+    for spot in pairs(tiles.floor) do
+      floor[spot] = true
+    end
+    for spot in pairs(tiles.empty) do
+      empty[spot] = empty[spot] or name
     end
   end
   for _, element in pairs(definition.elements or {}) do

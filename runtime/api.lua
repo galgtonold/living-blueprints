@@ -774,6 +774,25 @@ function api.lab_meta(name, description, icons)
   return json({ changes = lab.has_changes(player) })
 end
 
+-- (for tests) pastes a blueprint with a platform's hub into the first player's edit, as the hand would: what the editing area makes of the hub.
+function api.paste_hub()
+  local player = game.players[1]
+  local inventory = game.create_inventory(1)
+  local stack = inventory[1]
+  stack.set_stack({ name = "blueprint", count = 1 })
+  stack.set_blueprint_entities({ { entity_number = 1, name = "space-platform-hub", position = { x = 0, y = 0 } },
+    { entity_number = 2, name = "wooden-chest", position = { x = 6.5, y = 0.5 } } })
+  local made = lab.paste_hub(player, stack)
+  inventory.destroy()
+  return json({ made = made and made.valid and made.name or false })
+end
+
+-- (for tests) the name and icons the open design has in the editing panel now, and whether the name was made from what it makes.
+function api.lab_meta_now()
+  local meta = lab.meta(game.players[1]) or {}
+  return json({ name = meta.name, icons = meta.icons or {}, auto = meta.auto_name or false })
+end
+
 -- The side of the open design's editing area, in tiles.
 function api.lab_area_size()
   local surface, area = lab.editing_area(game.players[1])
@@ -1125,11 +1144,13 @@ function api.links(definition_id)
 end
 
 -- Entities in a design's lab slot, positioned relative to the slot origin.
-function api.lab_entities(definition_id)
+function api.lab_entities(definition_id, whole)
   local origin = lab.origin_of(definition_id)
   local list = {}
+  -- (with `whole`, the whole editing area: the parts of a platform's design lie around its hub, at the corner)
+  local lead = whole and 130 or 0.5
   for _, entity in pairs(game.surfaces["linked-blueprints-lab"].find_entities_filtered({
-    area = { left_top = { x = origin.x - 0.5, y = origin.y - 0.5 },
+    area = { left_top = { x = origin.x - lead, y = origin.y - lead },
              right_bottom = { x = origin.x + 140, y = origin.y + 140 } },
   })) do
     -- (the entities under the buttons are no part of what is built, nor the ghost copies around the design that show its grid)
@@ -2594,8 +2615,7 @@ end
 -- (for tests) where the design being edited is built, as the panel's choice sets it; says the editing area's gravity and pressure after.
 function api.lab_set_surface(name)
   local player = game.players[1]
-  lab.set_meta(player, "surface", name ~= "nauvis" and name or nil)
-  lab.apply_location(name)
+  lab.set_location(player, name)
   local surface = game.surfaces["linked-blueprints-lab"]
   return json({ gravity = surface.get_property("gravity"), pressure = surface.get_property("pressure"),
     places = #lab.locations() })

@@ -993,8 +993,7 @@ script.on_event(defines.events.on_gui_selection_state_changed, function(event)
     -- (where the design is built: the editing area takes that place's conditions)
     local place = lab.locations()[event.element.selected_index]
     if place then
-      lab.set_meta(player, "surface", place.name ~= "nauvis" and place.name or nil)
-      lab.apply_location(place.name)
+      lab.set_location(player, place.name)
     end
   elseif player and event.element and event.element.valid and event.element.name == "lb-prod-surface" then
     -- (the production of one surface, or of all)
@@ -1080,11 +1079,61 @@ end)
 
 script.on_event(defines.events.on_pre_build, function(event)
   adopt.begin(event)
+  -- (a blueprint with a platform's hub, pasted into the editing area of a design for a platform: the game makes no plan of the hub off a
+  -- platform, so the stand-in is put at the design's corner, where the hub of the blueprint goes)
+  local builder = game.get_player(event.player_index)
+  if builder and builder.surface.name == lab.surface_name() then
+    pcall(lab.paste_hub, builder, builder.cursor_stack)
+  end
   -- Buildings made directly (drills and pumps need ore or water) raise no build event; they join the group.
   for _, entity in ipairs(lab.pre_build(event)) do
     adopt.note({ player_index = event.player_index, entity = entity, tick = event.tick })
   end
 end)
+
+-- In the editing area of a design for a space platform: a part that could not stand there on a platform is not built (an asteroid collector with
+-- something in the open space in front of it, or something put there), and the stand-in for the hub goes to the design's corner, where the real
+-- hub is on a platform (the game puts it at 0, 0: its grid is 256 tiles, which a mod's building cannot have). True when the build was dealt with.
+local function platform_placed(event)
+  local entity = event.entity
+  if not (entity and entity.valid and entity.surface.name == lab.surface_name()) then
+    return false
+  end
+  local player = event.player_index and game.get_player(event.player_index)
+  local name = entity.type == "entity-ghost" and entity.ghost_name or entity.name
+  local function refuse(text)
+    if entity.type ~= "entity-ghost" and event.player_index then
+      pcall(lab.refill, event.player_index, entity)
+    end
+    entity.destroy()
+    if player then
+      player.create_local_flying_text({ text = text, create_at_cursor = true })
+      player.play_sound({ path = "utility/cannot_build" })
+    end
+    return true
+  end
+  if name == "lb-platform-hub" then
+    local spot, taken = lab.platform_hub_spot(event.player_index, entity)
+    if taken then
+      return refuse({ "lb.platform-hub-taken" })
+    end
+    if spot then
+      local force, surface = entity.force, entity.surface
+      entity.destroy()
+      local moved = surface.create_entity({ name = "lb-platform-hub", position = spot, force = force, raise_built = true })
+      if player and moved then
+        player.create_local_flying_text({ text = { "lb.platform-hub-moved" }, position = spot })
+      end
+      return true
+    end
+    return false
+  end
+  local clash = lab.platform_refusal(event.player_index, entity)
+  if clash then
+    return refuse({ "lb.platform-refused", { "entity-name." .. name }, { "entity-name." .. clash } })
+  end
+  return false
+end
 
 script.on_event(defines.events.on_built_entity, function(event)
   -- A design is open and the player builds somewhere else than its editing area (the editing area's picker gives any item as a ghost): that is
@@ -1103,6 +1152,9 @@ script.on_event(defines.events.on_built_entity, function(event)
       event.entity.destructible = true
       event.entity.minable = true
     end)
+  end
+  if platform_placed(event) then
+    return
   end
   supply.register(event.entity)
   -- (a supply or infinity part pasted from a blueprint is set as the one copied was)
@@ -1166,6 +1218,9 @@ script.on_event(defines.events.on_robot_built_entity, function(event)
 end)
 
 script.on_event(defines.events.script_raised_built, function(event)
+  if platform_placed(event) then
+    return
+  end
   supply.register(event.entity)
   track(event.entity, tags_of(event.entity), event.tick)
   mark_changed(event.entity)

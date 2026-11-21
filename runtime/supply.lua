@@ -187,12 +187,29 @@ function supply.request_for(chest, items, skip)
   return added
 end
 
--- The chunks an asteroid collector of the editing area is given: every kind of asteroid chunk there is (a choice of them is for later).
+-- The chunks an asteroid collector of the editing area is given: those its chunk filter lets in (set in its own window, as on a platform), or
+-- every kind of asteroid chunk there is when it has none.
 local chunk_names
 function supply.collector_chunks(entity)
   local stored = settings()[entity.unit_number] or {}
   if stored.chunks then
     return stored.chunks
+  end
+  local filtered = {}
+  pcall(function()
+    for slot = 1, entity.filter_slot_count do
+      -- (the chunk's prototype, whose name is the chunk item's)
+      local filter = entity.get_filter(slot)
+      local name = filter and (type(filter) == "string" and filter or filter.name)
+      if type(name) == "string" and prototypes.item[name] and not filtered[name] then
+        filtered[name] = true
+        filtered[#filtered + 1] = name
+      end
+    end
+  end)
+  if #filtered > 0 then
+    table.sort(filtered)
+    return filtered
   end
   if not chunk_names then
     chunk_names = {}
@@ -209,7 +226,18 @@ end
 local function stock_collector(entity)
   pcall(function()
     local output = entity.get_inventory(defines.inventory.asteroid_collector_output)
-    for _, name in ipairs(supply.collector_chunks(entity)) do
+    local chunks = supply.collector_chunks(entity)
+    -- (chunks its filter no longer lets in are taken out: it would not have caught them)
+    local wanted = {}
+    for _, name in ipairs(chunks) do
+      wanted[name] = true
+    end
+    for _, item in ipairs(output.get_contents()) do
+      if not wanted[item.name] then
+        output.remove({ name = item.name, quality = item.quality, count = item.count })
+      end
+    end
+    for _, name in ipairs(chunks) do
       local have = output.get_item_count(name)
       if have < 5 then
         output.insert({ name = name, count = 5 - have })

@@ -478,7 +478,13 @@ end
 function library.editing_stack(definition_id)
   local stored = definitions()[definition_id]
   -- (Values bound to parameters would otherwise be shown as the defaults make them, derived values included.)
-  if stored and (has_conditions(stored) or (stored.params and #stored.params > 0) or next(stored.bindings or {}) ~= nil) then
+  -- (a design with the stand-in for a platform's hub too: the blueprint players get is measured from the hub and holds the real one, see
+  -- refresh_mirror; built in the editing area, its parts stood off by where the hub is)
+  local hub = false
+  for _, part in ipairs(stored and stored.tests or {}) do
+    hub = hub or part.name == "lb-platform-hub"
+  end
+  if stored and (hub or has_conditions(stored) or (stored.params and #stored.params > 0) or next(stored.bindings or {}) ~= nil) then
     refresh_mirror(definition_id, true)
     local inventory = edit_mirrors()[definition_id]
     return inventory and inventory[1]

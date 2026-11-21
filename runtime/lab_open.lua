@@ -96,6 +96,11 @@ local function stage_size(player, ctx)
   -- (and the room above and to the left that a part of it reaches into)
   local _, lead_x, lead_y = needed_size(definition_id)
   shared.grow_lead(lab_surface, origin, lead_x, lead_y, true)
+  -- (a design for a space platform has its hub at its corner, as the game has it on a platform: room around it on every side)
+  local definition = library.read(definition_id)
+  if definition and definition.surface == "space-platform" then
+    shared.grow_lead(lab_surface, origin, lab.PLATFORM_LEAD, lab.PLATFORM_LEAD, true)
+  end
   ctx.origin, ctx.size = origin, size
   ctx.ground = shared.ground_plan(shared.ground_for(origin))
   return true
