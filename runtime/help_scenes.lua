@@ -5,7 +5,7 @@
 local help_scenes = {}
 
 -- (named with the version of the scenes: when they change, the surface of the old ones is removed and they are built again)
-local SURFACE = "lb-help-scenes-2"
+local SURFACE = "lb-help-scenes-3"
 local STEP = 12 -- ticks between two looks (an interval no other handler uses: Factorio keeps one handler for each)
 local GREEN, AMBER = { r = 0.3, g = 0.9, b = 0.3 }, { r = 1, g = 0.66, b = 0.2 }
 local CAPTION = { r = 1, g = 0.9, b = 0.6 }
@@ -15,6 +15,7 @@ local CAPTION = { r = 1, g = 0.9, b = 0.6 }
 local SCENES = {
   copies = { x = 0, y = 0, cells = 4, camera = { x = 8, y = 3.6 }, zoom = 0.8, width = 600, height = 330, period = 840 },
   conflict = { x = 100, y = 0, cells = 2, camera = { x = 104, y = 3.6 }, zoom = 0.95, width = 520, height = 330, period = 960 },
+  parameters = { x = 200, y = 0, cells = 4, camera = { x = 208, y = 3.6 }, zoom = 0.8, width = 600, height = 330, period = 720 },
 }
 help_scenes.SCENES = SCENES
 
@@ -41,6 +42,7 @@ local function surface()
   made.always_day = true
   made.request_to_generate_chunks({ 0, 0 }, 6)
   made.request_to_generate_chunks({ 100, 0 }, 6)
+  made.request_to_generate_chunks({ 200, 0 }, 6)
   made.force_generate_chunk_requests()
   return made
 end
@@ -225,6 +227,24 @@ local function step(scene)
       end
     elseif at > 240 and at < 600 and (at - 240) % 60 < STEP then
       upgrade_next(scene)
+    end
+  elseif scene == "parameters" then
+    -- The recipe is a parameter of the blueprint: two placements are given copper cable as their value, and make it; the others keep making gears.
+    local list = machines(scene)
+    table.sort(list, function(a, b) return a.position.x < b.position.x end)
+    if at_moment(at, 150) or at_moment(at, 240) then
+      local machine = list[at_moment(at, 150) and 3 or 4]
+      if machine then
+        machine.set_recipe("copper-cable")
+        show_recipe(scene, machine)
+        caption(scene, { "lb.help-scene-value" })
+      end
+    end
+    for _, machine in ipairs(list) do
+      local recipe = machine.get_recipe()
+      if recipe and recipe.name == "copper-cable" then
+        machine.insert({ name = "copper-plate", count = 2 })
+      end
     end
   elseif scene == "conflict" then
     local list = machines(scene)

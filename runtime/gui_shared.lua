@@ -1084,6 +1084,8 @@ shared.planet_of = planet_of
 shared.delete_blocker = delete_blocker
 shared.name_taken = name_taken
 shared.TOOLBAR_WIDTH = TOOLBAR_WIDTH
+-- (the width of the editor panel at the left, see gui.build_banner)
+shared.PANEL_WIDTH = 400
 shared.PICKER = PICKER
 shared.MERGE = MERGE
 shared.TOGGLE = TOGGLE

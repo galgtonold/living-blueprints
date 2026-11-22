@@ -29,7 +29,7 @@ def main() -> int:
         # (the live scene a few seconds on: the copies being upgraded)
         game.wait_ticks(260)
         shots.mark(game, "help-01b-overview-later")
-        for page in ("editor", "placements", "production", "parameters", "settings"):
+        for page in ("editor", "rates", "placements", "production", "parameters", "settings"):
             game.call("gui_click", "lb-help-page-" + page, {"page": page})
             shots.mark(game, "help-02-" + page)
         game.call("gui_click", "lb-help-page-placements", {"page": "placements"})

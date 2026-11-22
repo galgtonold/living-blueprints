@@ -22,7 +22,7 @@ def report(game):
 
 
 def main() -> int:
-    name = sys.argv[1] if len(sys.argv) > 1 else "science_red_green.txt"
+    name = next((a for a in sys.argv[1:] if a.endswith(".txt")), "science_red_green.txt")
     rcon = t.start_server()
     game = t.Game(rcon)
     try:
@@ -39,14 +39,16 @@ def main() -> int:
         t.wait_until(lambda: report(game).get("machines") and not (report(game).get("debug") or {}).get("job"), 240)
         # (the camera on the middle of what is built, a little out)
         origin = game.call("lab_origin", design)
-        box = game.run("__linked-blueprints__ local o = storage.lb.lab.open[1] local b = o and o.box "
-                       "rcon.print(b and ((b.left + b.right) / 2 .. ',' .. (b.top + b.bottom) / 2) or '')").strip()
+        # (--right: close on the right end of the blueprint, where the numbers at the belt ends are; otherwise all of it)
+        right = "--right" in sys.argv
+        box = game.rcon.command("/sc __linked-blueprints__ local o = storage.lb.lab.open[1] local b = o and o.box "
+                                "rcon.print(b and (%s .. ',' .. (b.top + b.bottom) / 2) or '')" % ("b.right - 6" if right else "(b.left + b.right) / 2")).strip()
         if box:
             x, y = box.split(",")
             game.run(f"game.players[1].teleport({{x={float(x)}, y={float(y)}}})")
-        game.run("game.players[1].zoom = 0.9")
+        game.run("game.players[1].zoom = %s" % ("2.2" if right else "0.9"))
         game.rcon.command("/lb-probe on")
-        shots.mark(game, "readme-editor")
+        shots.mark(game, "readme-editor-right" if "--right" in sys.argv else "readme-editor")
         print(shots.pick_pictures(), origin)
     finally:
         rcon.close()

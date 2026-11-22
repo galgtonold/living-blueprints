@@ -447,7 +447,11 @@ data:extend({
     order = "b",
     indent = 1,
     starting_status = "unlocked",
-    image = "__linked-blueprints__/graphics/help/adopt.png",
+    simulation = {
+      init_file = "__linked-blueprints__/simulations/first-blueprint.lua",
+      mods = { "linked-blueprints" },
+      checkboard = false,
+    },
   },
   {
     type = "tips-and-tricks-item",
@@ -456,7 +460,11 @@ data:extend({
     order = "c",
     indent = 1,
     starting_status = "unlocked",
-    image = "__linked-blueprints__/graphics/help/editor.png",
+    simulation = {
+      init_file = "__linked-blueprints__/simulations/production.lua",
+      mods = { "linked-blueprints" },
+      checkboard = false,
+    },
   },
   {
     type = "tips-and-tricks-item",
@@ -465,7 +473,24 @@ data:extend({
     order = "d",
     indent = 1,
     starting_status = "unlocked",
-    image = "__linked-blueprints__/graphics/help/placements.png",
+    simulation = {
+      init_file = "__linked-blueprints__/simulations/conflicts.lua",
+      mods = { "linked-blueprints" },
+      checkboard = false,
+    },
+  {
+    type = "tips-and-tricks-item",
+    name = "lb-parameters",
+    category = "linked-blueprints",
+    order = "e",
+    indent = 1,
+    starting_status = "unlocked",
+    simulation = {
+      init_file = "__linked-blueprints__/simulations/parameters.lua",
+      mods = { "linked-blueprints" },
+      checkboard = false,
+    },
+  },
   },
 })
 
@@ -585,13 +610,16 @@ end
 
 -- The pictures of the help pages (see runtime/docs.lua: a key "image_<name>" on a page shows the sprite "lb-help-<name>"), cut from
 -- screenshots of the mod (tools/shot_readme.py, tools/shot_adopt.py, tools/screenshots.py, tools/shot_production.py).
-for name, size in pairs({ editor = { 620, 318 }, adopt = { 472, 260 }, placements = { 390, 240 }, production = { 470, 497 } }) do
+-- (width, height, and the scale it is shown at: the close picture of the numbers is rendered large, so they can be read)
+for name, size in pairs({ editor = { 620, 318 }, adopt = { 472, 260 }, placements = { 390, 240 }, production = { 470, 497 },
+  numbers = { 1400, 760, 0.6 } }) do
   data:extend({ {
     type = "sprite",
     name = "lb-help-" .. name,
     filename = "__linked-blueprints__/graphics/help/" .. name .. ".png",
     width = size[1],
     height = size[2],
+    scale = size[3] or 1,
     flags = { "gui" },
   } })
 end

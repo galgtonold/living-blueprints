@@ -7,6 +7,7 @@ local instances = require("runtime.instances")
 local sync = require("runtime.sync")
 local map = require("runtime.map")
 local gui = require("runtime.gui")
+local parametrize = require("runtime.parametrize")
 
 local simulation = {}
 
@@ -92,6 +93,130 @@ function simulation.swap(id, from, to)
   map.refresh()
 end
 
+-- A gear line as it is built in a factory, on the first surface: a belt of iron plates from the left, `count` gear cells along it (an inserter, an
+-- assembling machine making gears, an inserter, a pole; the first at `x`, `y`, the others 4 tiles on each), and a belt of gears to the right.
+-- The belts and the power come from beyond the cells, as from the rest of a factory; simulation.flow keeps the belts moving. With `only_first`,
+-- only the first cell is built (the others are to be placed from its blueprint). Returns the corners of the cells.
+function simulation.line(x, y, count, only_first)
+  local surface = game.surfaces[1]
+  local corners = {}
+  for index = 1, count do
+    corners[index] = { x = x + (index - 1) * 4, y = y }
+  end
+  local right = x + count * 4
+  for belt_x = x - 24, right + 24 do
+    local in_cells = belt_x >= x and belt_x < right
+    if not in_cells or (only_first and belt_x >= x + 4) then
+      for _, belt_y in ipairs({ y + 0.5, y + 6.5 }) do
+        surface.create_entity({ name = "transport-belt", position = { belt_x + 0.5, belt_y }, direction = defines.direction.east, force = "player" })
+      end
+    end
+  end
+  surface.create_entity({ name = "electric-energy-interface", position = { x - 11, y + 3 }, force = "player" })
+  surface.create_entity({ name = "medium-electric-pole", position = { x - 8.5, y + 2.5 }, force = "player" })
+  for index = 1, only_first and 1 or count do
+    local corner = corners[index]
+    for belt_x = 0, 3 do
+      for _, belt_y in ipairs({ 0.5, 6.5 }) do
+        surface.create_entity({ name = "transport-belt", position = { corner.x + belt_x + 0.5, corner.y + belt_y }, direction = defines.direction.east,
+          force = "player" })
+      end
+    end
+    surface.create_entity({ name = "inserter", position = { corner.x + 1.5, corner.y + 1.5 }, direction = defines.direction.north, force = "player" })
+    surface.create_entity({ name = "assembling-machine-1", position = { corner.x + 1.5, corner.y + 3.5 }, force = "player", recipe = "iron-gear-wheel" })
+    surface.create_entity({ name = "inserter", position = { corner.x + 1.5, corner.y + 5.5 }, direction = defines.direction.north, force = "player" })
+    surface.create_entity({ name = "medium-electric-pole", position = { corner.x + 3.5, corner.y + 2.5 }, force = "player" })
+  end
+  storage.lb.sim_lines = storage.lb.sim_lines or {}
+  table.insert(storage.lb.sim_lines, { x = x, y = y, right = right })
+  return corners
+end
+
+-- The belts of the gear lines move: plates come in at the left end, out of view; what reaches the right end, out of view too, is taken away.
+function simulation.flow()
+  local surface = game.surfaces[1]
+  for _, line in ipairs(storage.lb.sim_lines or {}) do
+    local first = surface.find_entities_filtered({ name = "transport-belt", position = { line.x - 23.5, line.y + 0.5 } })[1]
+    if first then
+      for lane = 1, 2 do
+        local transport = first.get_transport_line(lane)
+        if transport.can_insert_at_back() then
+          transport.insert_at_back({ name = "iron-plate", count = 1 })
+        end
+      end
+    end
+    for _, belt_y in ipairs({ line.y + 0.5, line.y + 6.5 }) do
+      local last = surface.find_entities_filtered({ name = "transport-belt", position = { line.right + 24.5, belt_y } })[1]
+      if last then
+        last.get_transport_line(1).clear()
+        last.get_transport_line(2).clear()
+      end
+    end
+  end
+end
+
+-- A button of the mod pressed by the player, through its own click handler (Add inputs and outputs is "lb-wire", the blueprint's version for
+-- every conflict of a placement "lb-resolve-all-master" with { instance = id, choice = "master" }, and so on).
+function simulation.click(player_index, name, tags)
+  gui.click(game.get_player(player_index), { name = name, tags = tags or {}, valid = true })
+end
+
+-- The placements of a blueprint, by their place from left to right.
+function simulation.placements(id)
+  local list = {}
+  for _, instance in ipairs(instances.of_definition(id)) do
+    list[#list + 1] = instance
+  end
+  table.sort(list, function(a, b) return a.anchor.x < b.anchor.x end)
+  local ids = {}
+  for index, instance in ipairs(list) do
+    ids[index] = instance.id
+  end
+  return ids
+end
+
+-- A placement looked at at once (what the sweep would find a little later): what was changed by hand there is seen.
+function simulation.check(instance_id)
+  sync.instance(instance_id, library.read_all())
+  map.refresh()
+end
+
+-- The blueprint gets parameters ({ params, bindings }, as the parameters window makes them); every placement follows.
+function simulation.parameters(id, spec)
+  local definition = library.read(id)
+  definition.params = spec.params or definition.params
+  definition.bindings = spec.bindings or definition.bindings
+  definition.version = definition.version + 1
+  library.write(definition)
+  sync.definition_changed(id)
+  map.refresh()
+end
+
+-- The id of the blueprint's part named `name` (the first one), for binding it to a parameter.
+function simulation.part(id, name)
+  for element_id, state in pairs(library.peek(id).elements) do
+    if state.name == name then
+      return element_id
+    end
+  end
+end
+
+-- A placement given values for its parameters ({ [param id] = value }), as its values window does.
+function simulation.values(instance_id, values)
+  parametrize.set(instance_id, values)
+end
+
+-- Every placement and every blueprint forgotten (the buildings stay): a scene that makes a blueprint starts its next round without it.
+function simulation.forget()
+  for _, instance in ipairs(instances.sorted()) do
+    instances.remove(instance.id)
+  end
+  for id in pairs(library.peek_all()) do
+    library.remove(id)
+  end
+  map.refresh()
+end
+
 function simulation.interface()
   return {
     simulation_make = simulation.make,
@@ -101,6 +226,15 @@ function simulation.interface()
     simulation_open = simulation.open,
     simulation_save = simulation.save,
     simulation_swap = simulation.swap,
+    simulation_line = simulation.line,
+    simulation_flow = simulation.flow,
+    simulation_click = simulation.click,
+    simulation_placements = simulation.placements,
+    simulation_check = simulation.check,
+    simulation_parameters = simulation.parameters,
+    simulation_part = simulation.part,
+    simulation_values = simulation.values,
+    simulation_forget = simulation.forget,
   }
 end
 

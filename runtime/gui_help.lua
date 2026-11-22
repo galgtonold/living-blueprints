@@ -10,8 +10,8 @@ local HELP = "lb-help"
 local LIST_WIDTH = 260
 local function size_for(player)
   local resolution, scale = player.display_resolution, player.display_scale
-  local width = math.max(960, math.min(1500, math.floor(resolution.width / scale * 0.8)))
-  local height = math.max(520, math.min(1000, math.floor(resolution.height / scale * 0.8) - 60))
+  local width = math.max(760, math.min(1500, math.floor(resolution.width / scale * 0.9)))
+  local height = math.max(400, math.min(1000, math.floor(resolution.height / scale * 0.85) - 60))
   return width - LIST_WIDTH - 12 - 40 - 32, height
 end
 

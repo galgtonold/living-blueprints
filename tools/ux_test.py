@@ -337,7 +337,7 @@ def main() -> int:
         camera = game.run("local function find(e) if e.type == 'camera' then return e end for _, c in pairs(e.children) do local r = find(c) if r then return r end end end "
                           "local c = find(game.players[1].gui.screen['lb-help']) rcon.print(c and game.surfaces[c.surface_index].name or '-')").strip()
         t.check("the overview shows a live scene", camera.startswith("lb-help-scenes"), camera)
-        upgraded = t.wait_until(lambda: game.run("local s = game.surfaces['lb-help-scenes-2'] rcon.print(tostring(s and "
+        upgraded = t.wait_until(lambda: game.run("local s = game.surfaces['lb-help-scenes-3'] rcon.print(tostring(s and "
                                                  "#s.find_entities_filtered{name = 'assembling-machine-2'} or 0))").strip() == "4", 20, 0.3)
         t.check("and the scene plays: the copies are upgraded", upgraded)
         game.run("game.players[1].gui.screen['lb-help'].destroy()")

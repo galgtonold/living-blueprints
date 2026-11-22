@@ -34,7 +34,7 @@ local PAGES = {
       "heading_chest", "text_chest", "text_pipe",
     },
     rates = {
-      "lead", "image_editor", "text_panel", "text_belts", "text_units", "text_counted", "text_power",
+      "lead", "image_numbers", "text_panel", "text_belts", "text_units", "text_counted", "text_power",
       "heading_why", "text_status", "text_report", "text_research", "keys_rates",
     },
     placements = {
@@ -43,12 +43,12 @@ local PAGES = {
       "heading_conflicts", "scene_conflict", "text_conflicts", "text_keep", "text_checks",
     },
     parameters = {
-      "lead", "text_what", "heading_make", "text_make", "text_numbers",
+      "lead", "text_what", "scene_parameters", "heading_make", "text_make", "text_numbers",
       "heading_bind", "text_bind", "text_unbind", "text_editor",
       "heading_use", "text_use", "text_apply", "heading_inside", "text_inside",
     },
     production = {
-      "lead", "image_production", "text_tab", "text_planned", "text_units",
+      "lead", "image_production", "text_tab", "text_planned",
       "heading_deps", "text_deps", "text_orange",
     },
     settings = {
@@ -167,13 +167,14 @@ function docs.content(page_name, element, width, player)
       grid.style.vertical_spacing = 6
       grid.style.top_margin = 4
       for _, setting in ipairs(TABLES[key:sub(7)] or {}) do
+        -- (both columns of a fixed width: every table of the page is as wide as the others)
         local name = grid.add({ type = "label", caption = { "mod-setting-name." .. setting } })
         name.style.font = "default-bold"
         name.style.single_line = false
-        name.style.width = 260
+        name.style.width = 280
         local what = grid.add({ type = "label", caption = { "linked-blueprints.page_" .. page_name .. "_row_" .. setting } })
         what.style.single_line = false
-        what.style.maximal_width = width and (width - 300) or 400
+        what.style.width = math.min(width and (width - 320) or 420, 560)
       end
     elseif key == "lead" then
       local label = text(key)

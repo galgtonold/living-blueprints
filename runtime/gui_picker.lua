@@ -44,7 +44,10 @@ function gui.build_toolbar(player)
   local resolution = player.display_resolution
   local scale = player.display_scale or 1
   frame.auto_center = false
-  frame.location = { x = math.max(0, (resolution.width - TOOLBAR_WIDTH * scale) / 2), y = 0 }
+  -- (in the middle of the screen, but never over the editor panel at the left: on a narrow screen, or with a large interface scale, the middle of the
+  -- screen is over the panel, and the toolbar covered its buttons)
+  local panel_right = (shared.PANEL_WIDTH + 8) * scale
+  frame.location = { x = math.max(panel_right, (resolution.width - TOOLBAR_WIDTH * scale) / 2), y = 0 }
 end
 
 -- Puts an item in the hand as a ghost: it is placed without having it, and the editing area builds it at once. `quality`: its quality's name

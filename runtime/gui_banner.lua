@@ -100,7 +100,7 @@ function gui.build_banner(player)
   banner.auto_center = false
   -- Locked to the top left corner and as tall as the screen: it cannot be dragged.
   banner.location = { x = 0, y = 0 }
-  banner.style.width = 400
+  banner.style.width = shared.PANEL_WIDTH
   -- (the title bar of every window, docs/gui-design.md rule 2: the panel cannot be moved, so its drag strip has no drag target)
   local header = banner.add({ type = "flow", direction = "horizontal" })
   header.style.vertical_align = "center"
