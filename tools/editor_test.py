@@ -147,6 +147,8 @@ def main() -> int:
         # The production report is a window beside the work: with it open, the pencil on the box of a blueprint inside still opens it (outside the
         # report; a click on the report itself is the report's).
         game.call("gui_click", "lb-dashboard-open")
+        # (the buttons of the boxes are drawn a moment after the editor opens)
+        t.wait_until(lambda: "x" in game.call("lab_button", "lb-child-edit"), 6)
         pencil = game.call("lab_button", "lb-child-edit")
         t.check("the box of the blueprint inside has a pencil", "x" in pencil, pencil)
         if "x" in pencil:
@@ -158,6 +160,8 @@ def main() -> int:
             # (dragged to the right edge, the report leaves the middle of the screen free)
             game.call("move_window", "lb-dashboard", "right", 0)
             game.run("game.players[1].teleport({%s, %s}) rcon.print('ok')" % (px, py))
+            # (with something in the hand a click builds; the suite before may have left something there)
+            game.call("clear_cursor")
             clicked = game.call("map_click", px, py)
             t.check("with the report dragged aside, the pencil opens the blueprint inside", clicked.get("pressed") is True
                     and game.call("lab_state")["open"] == child, (clicked, game.call("lab_state")))

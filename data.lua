@@ -611,8 +611,10 @@ end
 -- The pictures of the help pages (see runtime/docs.lua: a key "image_<name>" on a page shows the sprite "lb-help-<name>"), cut from
 -- screenshots of the mod (tools/shot_readme.py, tools/shot_adopt.py, tools/screenshots.py, tools/shot_production.py).
 -- (width, height, and the scale it is shown at: the close picture of the numbers is rendered large, so they can be read)
+-- (and those of conflicts and parameters, tools/shot_help_pictures.py; "tip-" ones are the same smaller, for the tips-and-tricks texts)
 for name, size in pairs({ editor = { 620, 318 }, adopt = { 472, 260 }, placements = { 390, 240 }, production = { 470, 497 },
-  numbers = { 1400, 760, 0.6 } }) do
+  numbers = { 1400, 760, 0.6 }, ["conflict-map"] = { 700, 300, 0.9 }, ["conflict-merge"] = { 940, 554, 0.75 },
+  ["params-list"] = { 980, 462, 0.7 }, ["params-values"] = { 584, 380, 0.8 }, ["params-map"] = { 700, 300, 0.9 } }) do
   data:extend({ {
     type = "sprite",
     name = "lb-help-" .. name,
@@ -622,4 +624,8 @@ for name, size in pairs({ editor = { 620, 318 }, adopt = { 472, 260 }, placement
     scale = size[3] or 1,
     flags = { "gui" },
   } })
+end
+for name, size in pairs({ ["conflict-merge"] = { 940, 554, 0.45 }, ["params-map"] = { 700, 300, 0.6 } }) do
+  data:extend({ { type = "sprite", name = "lb-tip-" .. name, filename = "__linked-blueprints__/graphics/help/" .. name .. ".png",
+    width = size[1], height = size[2], scale = size[3], flags = { "gui" } } })
 end

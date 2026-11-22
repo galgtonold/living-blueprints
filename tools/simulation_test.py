@@ -21,17 +21,17 @@ STORY = t.FACTORIO.parent.parent.parent / "data" / "core" / "lualib" / "story.lu
 SCENES = ROOT / "simulations"
 
 STAND_IN = (
-    "local cursor = { 0, 0 } local has_player = false local drag "
+    "local cursor = { 0, 0 } local has_player = false local drag storage.sim_view = {} "
     "local function at() return { x = cursor[1] or cursor.x, y = cursor[2] or cursor.y } end "
     "local simulation = setmetatable({ create_test_player = function() return game.players[1] end, "
     "  move_cursor = function(args) if not has_player then error('Input source doesn' .. string.char(39) .. 't have a player.') end "
-    "    cursor = args.position return true end, "
+    "    cursor = args.position storage.sim_view.cursor = at() return true end, "
     "  control_press = function(args) if args.control == 'build' then game.players[1].build_from_cursor({ position = at() }) end end, "
     "  control_down = function(args) if args.control == 'select-for-blueprint' then drag = at() end end, "
     "  control_up = function(args) local p = game.players[1] if args.control == 'select-for-blueprint' and drag and p.cursor_stack.valid_for_read "
     "    and p.cursor_stack.name == 'lb-selection-tool' then local e = at() remote.call('linked-blueprints', 'tool', 'select', drag.x, drag.y, e.x, e.y) end "
     "    drag = nil end }, "
-    "  { __newindex = function(_, key, value) if key == 'camera_player' then has_player = value ~= nil end end }) "
+    "  { __newindex = function(_, key, value) if key == 'camera_player' then has_player = value ~= nil end storage.sim_view[key] = value end }) "
     "local fake_game = setmetatable({ simulation = simulation }, { __index = function(_, key) return game[key] end }) "
     "local env = setmetatable({ game = fake_game, require = function() end }, { __index = _G }) "
 )
@@ -111,7 +111,10 @@ def check_parameters(game):
              "if r and r.name == 'copper-cable' then n = n + 1 end end rcon.print(tostring(n))")
     t.check("parameters: two copies given copper cable as their value make it",
             t.wait_until(lambda: game.run(cable).strip() == "2", 20, 0.3), game.run(cable))
-    t.check("parameters: and go back to gears", t.wait_until(lambda: game.run(cable).strip() == "0", 20, 0.3))
+    t.check("parameters: and the one given an assembling machine 2 as its machine has it",
+            t.wait_until(lambda: count(game, machines("assembling-machine-2")) == 1, 20, 0.3), count(game, machines("assembling-machine-2")))
+    t.check("parameters: and go back to gears, in assembling machines 1", t.wait_until(lambda: game.run(cable).strip() == "0"
+            and count(game, machines("assembling-machine-2")) == 0, 25, 0.3))
 
 
 CHECKS = {"linked-copies": check_copies, "first-blueprint": check_first, "production": check_production, "conflicts": check_conflicts,
@@ -128,6 +131,10 @@ def main() -> int:
             pt.start_client()
             pt.wait_for_player(game)
             run(game, scene)
+            game.wait_ticks(60)
+            unpowered = game.run("local n = 0 for _, m in pairs(game.surfaces[1].find_entities_filtered{type = 'assembling-machine'}) do "
+                                 "if m.status == defines.entity_status.no_power then n = n + 1 end end rcon.print(tostring(n))").strip()
+            t.check(f"{scene}: every machine of the scene has power", unpowered == "0", unpowered)
             CHECKS[scene](game)
         except ConnectionError as error:
             # (a script error in the scene stops the game, as it stops the simulation in the Tips and tricks window)

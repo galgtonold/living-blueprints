@@ -16,6 +16,20 @@ game.simulation.camera_zoom = 1.1
 game.simulation.camera_alt_info = true
 game.simulation.camera_player_cursor_position = { 0, 6 }
 
+-- The camera: on the line in the world, and on the player in the editor (where the blueprint opens), as the player goes there and back. (A camera
+-- that only follows the player shows what is around the player, who stands below the line.)
+local WORLD = { 0, -0.5 }
+game.simulation.camera_position = WORLD
+local function follow_camera()
+  if player.surface.index == 1 then
+    game.simulation.camera_surface_index = 1
+    game.simulation.camera_position = WORLD
+  else
+    game.simulation.camera_surface_index = player.surface.index
+    game.simulation.camera_position = player.position
+  end
+end
+
 -- The line: the cells at x = -8, -4, 0, 4; the belts reach on beyond them, out of view, as they would from the rest of the factory.
 local CELLS = { { x = -8, y = -4 }, { x = -4, y = -4 }, { x = 0, y = -4 }, { x = 4, y = -4 } }
 local TOP, BOTTOM = -3.5, 2.5
@@ -47,7 +61,7 @@ end
 build_cell(CELLS[1])
 
 -- The first cell becomes a Living Blueprint where it stands; the other three are placed from it (as plans, built at once here).
-local area = { left_top = { x = CELLS[1].x, y = CELLS[1].y }, right_bottom = { x = CELLS[1].x + 4, y = CELLS[1].y + 7 } }
+local area = { left_top = { x = CELLS[1].x + 0.2, y = CELLS[1].y + 0.2 }, right_bottom = { x = CELLS[1].x + 3.8, y = CELLS[1].y + 6.8 } }
 blueprint = remote.call("linked-blueprints", "simulation_make", area, "Gear cell")
 for index = 2, #CELLS do
   remote.call("linked-blueprints", "simulation_place", blueprint, CELLS[index].x, CELLS[index].y)
@@ -80,6 +94,9 @@ local function upgrade_next()
   table.sort(marked, function(a, b) return a.position.x < b.position.x end)
   if marked[1] then
     marked[1].apply_upgrade()
+  else
+    -- (done: the copies are up to date again)
+    remote.call("linked-blueprints", "simulation_settle", blueprint)
   end
   return marked[1] == nil
 end
@@ -134,4 +151,7 @@ local story_table = {
 }
 tip_story_init(story_table)
 -- (the plates, beside the story)
-script.on_nth_tick(15, feed)
+script.on_nth_tick(15, function()
+  feed()
+  follow_camera()
+end)

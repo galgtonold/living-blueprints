@@ -337,7 +337,7 @@ local function draw_placements(player, definitions)
             and { "lb-map.map-conflicts-one", shown_name }
             or { "lb-map.map-conflicts-many", shown_name, #instance.conflicts })
           or { "lb-map.map-name", shown_name }
-        local label_length = richname.width(shown_name) + (conflicts and 12 or 0)
+        local label_length = richname.width(shown_name) + (conflicts and 4 or 0)
         local buttons = {
           { sprite = "lb-pencil-white", action = "lb-open-def", tags = { definition = instance.definition } },
         }
@@ -381,15 +381,39 @@ local function draw_placements(player, definitions)
         do
           local width = math.max(3, label_length * 0.19 + 1)
           local label_y = top - 0.8
-          plate(left, label_y - 0.5, left + width, label_y + 0.5, true, false)
-          -- (the plate is a place to click, and to point at: the full name is shown, see map.show_name)
-          name_area(left, label_y - 0.5, left + width, label_y + 0.5, "game")
-          draw_for(player, rendering.draw_text, {
-            text = label_text, surface = surface, target = { x = left + 0.35, y = label_y },
-            color = conflicts and LABEL_AMBER or LABEL_TEXT, scale = 1.15, alignment = "left", vertical_alignment = "middle", use_rich_text = true,
-          }, nil, true, false)
-          local x = left + width + 0.3
-          for _, button in ipairs(buttons) do
+          -- A narrow box (a cell of a row of copies) keeps its row within itself: the next box's row starts where it ends. The buttons that do not
+          -- fit are left out, stop tracking first (it is in the placement's list in the window too), and the name is shortened to what is left.
+          local row_buttons, text = buttons, label_text
+          local room = right - left
+          if width + 0.3 + #buttons * 1.2 > room + 0.05 then
+            row_buttons = {}
+            for _, button in ipairs(buttons) do
+              if button.action ~= "lb-detach" then
+                row_buttons[#row_buttons + 1] = button
+              end
+            end
+            local left_for_name = room - 0.3 - #row_buttons * 1.2
+            local chars = math.floor((left_for_name - 1) / 0.19) - (conflicts and 4 or 0)
+            if chars >= 3 then
+              local short = richname.shorten(definition.name, chars)
+              text = conflicts and (#instance.conflicts == 1 and { "lb-map.map-conflicts-one", short }
+                or { "lb-map.map-conflicts-many", short, #instance.conflicts }) or { "lb-map.map-name", short }
+              width = math.min(width, math.max(1.5, left_for_name))
+            else
+              text, width = nil, 0
+            end
+          end
+          if text then
+            plate(left, label_y - 0.5, left + width, label_y + 0.5, true, false)
+            -- (the plate is a place to click, and to point at: the full name is shown, see map.show_name)
+            name_area(left, label_y - 0.5, left + width, label_y + 0.5, "game")
+            draw_for(player, rendering.draw_text, {
+              text = text, surface = surface, target = { x = left + 0.35, y = label_y },
+              color = conflicts and LABEL_AMBER or LABEL_TEXT, scale = 1.15, alignment = "left", vertical_alignment = "middle", use_rich_text = true,
+            }, nil, true, false)
+          end
+          local x = left + width + (text and 0.3 or 0)
+          for _, button in ipairs(row_buttons) do
             add_button(button, x + 0.45, label_y, 0.9, true, false, "game")
             x = x + 1.2
           end

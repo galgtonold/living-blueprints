@@ -39,6 +39,16 @@ def main() -> int:
                  "local p = find(game.players[1].gui.screen['lb-help']) if p then p.scroll_to_bottom() end")
         game.wait_ticks(400)
         shots.mark(game, "help-03-conflict-scene")
+        # (the pictures of conflicts and parameters, each scrolled into view)
+        for page, pictures in (("placements", ("conflict-map", "conflict-merge")), ("parameters", ("params-list", "params-values", "params-map"))):
+            game.call("gui_click", "lb-help-page-" + page, {"page": page})
+            for picture in pictures:
+                game.run("local function find(e) if e.type == 'sprite' and e.sprite == 'lb-help-%s' then return e end "
+                         "for _, c in pairs(e.children) do local r = find(c) if r then return r end end end "
+                         "local function pane(e) if e.type == 'scroll-pane' and e.style.name == 'scroll_pane_in_shallow_frame' then return e end "
+                         "for _, c in pairs(e.children) do local r = pane(c) if r then return r end end end "
+                         "local w = game.players[1].gui.screen['lb-help'] local p, i = pane(w), find(w) if p and i then p.scroll_to_element(i, 'top-third') end" % picture)
+                shots.mark(game, "help-04-" + picture)
         print(shots.pick_pictures())
     finally:
         rcon.close()

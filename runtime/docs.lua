@@ -40,10 +40,14 @@ local PAGES = {
     placements = {
       "lead", "heading_map", "image_placements", "text_box", "text_buttons",
       "heading_updates", "text_updates", "text_inside", "text_ground",
-      "heading_conflicts", "scene_conflict", "text_conflicts", "text_keep", "text_checks",
+      "heading_conflicts", "scene_conflict", "text_conflicts", "image_conflict-map", "text_conflict_map", "image_conflict-merge",
+      "text_conflict_merge", "text_keep", "text_checks",
     },
     parameters = {
-      "lead", "text_what", "scene_parameters", "heading_make", "text_make", "text_numbers",
+      "lead", "text_what", "scene_parameters",
+      "heading_example", "text_example", "image_params-list", "text_example_list", "image_params-values", "text_example_values",
+      "image_params-map", "text_example_map",
+      "heading_make", "text_make", "text_numbers",
       "heading_bind", "text_bind", "text_unbind", "text_editor",
       "heading_use", "text_use", "text_apply", "heading_inside", "text_inside",
     },

@@ -222,25 +222,43 @@ local function step(scene)
     -- The blueprint is changed in the editor and saved: every copy is marked for the faster machine, and robots bring it, copy by copy.
     if at_moment(at, 180) then
       caption(scene, { "lb.help-scene-saved" })
-      for _, machine in ipairs(machines(scene)) do
+      -- (a copy waiting for its change is amber, as on the map, until the change is built)
+      for index, machine in ipairs(machines(scene)) do
         machine.order_upgrade({ target = "assembling-machine-2", force = machine.force })
+        set_color(scene, index, AMBER)
       end
     elseif at > 240 and at < 600 and (at - 240) % 60 < STEP then
-      upgrade_next(scene)
+      local marked = surface().find_entities_filtered({ to_be_upgraded = true, area = area(scene) })
+      table.sort(marked, function(a, b) return a.position.x < b.position.x end)
+      local cell = marked[1] and math.floor((marked[1].position.x - spec.x) / 4) + 1
+      if upgrade_next(scene) and cell then
+        set_color(scene, cell, GREEN)
+      end
     end
   elseif scene == "parameters" then
-    -- The recipe is a parameter of the blueprint: two placements are given copper cable as their value, and make it; the others keep making gears.
+    -- The recipe and the machine are parameters of the blueprint: one placement is given copper cable as its value, and makes it; the next copper
+    -- cable in an assembling machine 2 (a building swapped, which the game's own parameters cannot do); the others keep making gears.
     local list = machines(scene)
     table.sort(list, function(a, b) return a.position.x < b.position.x end)
-    if at_moment(at, 150) or at_moment(at, 240) then
-      local machine = list[at_moment(at, 150) and 3 or 4]
+    if at_moment(at, 150) then
+      local machine = list[3]
       if machine then
         machine.set_recipe("copper-cable")
         show_recipe(scene, machine)
         caption(scene, { "lb.help-scene-value" })
       end
+    elseif at_moment(at, 240) then
+      local machine = list[4]
+      if machine then
+        local position, force = machine.position, machine.force
+        machine.destroy()
+        local faster = surface().create_entity({ name = "assembling-machine-2", position = position, force = force, recipe = "copper-cable" })
+        show_recipe(scene, faster)
+        caption(scene, { "lb.help-scene-values" })
+      end
     end
-    for _, machine in ipairs(list) do
+    -- (looked up again: the machine swapped above is a new one)
+    for _, machine in ipairs(machines(scene)) do
       local recipe = machine.get_recipe()
       if recipe and recipe.name == "copper-cable" then
         machine.insert({ name = "copper-plate", count = 2 })

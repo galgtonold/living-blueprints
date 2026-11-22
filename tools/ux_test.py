@@ -348,7 +348,8 @@ def main() -> int:
         game.call("gui_click", "lb-help-open", {"page": "placements"})
         pictures = game.run("local n = 0 local function walk(e) if e.type == 'sprite' then n = n + 1 end for _, c in pairs(e.children) do walk(c) end end "
                             "walk(game.players[1].gui.screen['lb-help']) rcon.print(tostring(n))").strip()
-        t.check("a page shows its picture", pictures == "1", pictures)
+        # (the placements on the map, a conflict on the map, and the visual merge)
+        t.check("a page shows its pictures", pictures == "3", pictures)
         # The overview shows a live scene: a camera on the scenes' surface, where the copies are upgraded after a while.
         game.run("game.players[1].gui.screen['lb-help'].destroy()")
         game.call("gui_click", "lb-help-open", {"page": "linked-blueprints"})

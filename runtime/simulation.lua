@@ -114,6 +114,8 @@ function simulation.line(x, y, count, only_first)
   end
   surface.create_entity({ name = "electric-energy-interface", position = { x - 11, y + 3 }, force = "player" })
   surface.create_entity({ name = "medium-electric-pole", position = { x - 8.5, y + 2.5 }, force = "player" })
+  -- (and one more on the way to the first cell's pole: a medium pole reaches 9 tiles)
+  surface.create_entity({ name = "medium-electric-pole", position = { x - 2.5, y + 2.5 }, force = "player" })
   for index = 1, only_first and 1 or count do
     local corner = corners[index]
     for belt_x = 0, 3 do
@@ -181,6 +183,16 @@ function simulation.check(instance_id)
   map.refresh()
 end
 
+-- Every placement of the blueprint looked at at once, when the robots of a scene are done (the scene builds and upgrades by script, which raises no
+-- event the mod would see): a placement whose upgrades are all done is up to date again, its box green.
+function simulation.settle(id)
+  local definitions = library.read_all()
+  for _, instance in ipairs(instances.of_definition(id)) do
+    sync.instance(instance.id, definitions)
+  end
+  map.refresh()
+end
+
 -- The blueprint gets parameters ({ params, bindings }, as the parameters window makes them); every placement follows.
 function simulation.parameters(id, spec)
   local definition = library.read(id)
@@ -231,6 +243,7 @@ function simulation.interface()
     simulation_click = simulation.click,
     simulation_placements = simulation.placements,
     simulation_check = simulation.check,
+    simulation_settle = simulation.settle,
     simulation_parameters = simulation.parameters,
     simulation_part = simulation.part,
     simulation_values = simulation.values,
