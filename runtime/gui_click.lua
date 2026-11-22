@@ -331,6 +331,23 @@ HANDLERS["lb-dashboard-open"] = function(player)
   gui.open_dashboard(player)
 end
 
+-- A row of the report's machines: the view goes to the machines of the row, the next one at each press.
+PREFIX_HANDLERS[#PREFIX_HANDLERS + 1] = { "lb-dash-go-", function(player, element, tags)
+  local positions = tags.positions or {}
+  if #positions == 0 or not lab.open_for(player) then
+    return
+  end
+  storage.lb.dash_go = storage.lb.dash_go or {}
+  local last = storage.lb.dash_go[player.index]
+  local index = (last and last.name == element.name) and (last.index % #positions) + 1 or 1
+  storage.lb.dash_go[player.index] = { name = element.name, index = index }
+  local at = positions[index]
+  player.teleport({ x = at.x, y = at.y }, lab.surface_name())
+  -- (a sign where it is, for a moment)
+  rendering.draw_circle({ color = { r = 1, g = 0.75, b = 0.1 }, radius = 2.2, width = 4, filled = false, target = { x = at.x, y = at.y },
+    surface = lab.surface_name(), players = { player }, time_to_live = 120 })
+end }
+
 -- Back to the editing area from the map or another surface.
 HANDLERS["lb-away-return"] = function(player)
   local ok = pcall(function()

@@ -35,8 +35,8 @@ local function item_button(parent, name, tooltip)
 end
 
 -- A bar for how much of what is possible is done.
-local function ratio_bar(parent, fraction, width)
-  local bar = parent.add({ type = "progressbar", value = math.max(0, math.min(1, fraction)) })
+local function ratio_bar(parent, fraction, width, tooltip)
+  local bar = parent.add({ type = "progressbar", value = math.max(0, math.min(1, fraction)), tooltip = tooltip })
   bar.style.width = width
   bar.style.height = 12
   bar.style.bar_width = 12
@@ -141,6 +141,17 @@ local function flows_text(flows, separator)
   return table.concat(parts, separator or "  ")
 end
 
+-- What a bar and its "now of at most" say, for its tooltip: the amount now, the most there could be, and the share.
+local function flow_tip(flow)
+  local share = flow.max > 0 and math.floor(flow.actual / flow.max * 100 + 0.5) or 0
+  return { "lb.dash-flow-tip", rate_text(flow.actual), rate_text(flow.max), share }
+end
+
+-- "now of at most" a second.
+local function amount_caption(flow)
+  return { "lb.dash-amount", rate_text(flow.actual), rate_text(flow.max) }
+end
+
 -- What the design takes in and gives out, a second: of each item the machines use more than they make, and make more than they use (the rest is
 -- passed on inside the design). Each as { actual, max }.
 local function net_flows(result)
@@ -169,9 +180,9 @@ local function flow_lines(parent, flows)
   for _, name in ipairs(names) do
     local flow = flows[name]
     local line = shared.row(parent, 6)
-    item_button(line, name, { "", item_label(name), ": ", rate_text(flow.actual), " / ", rate_text(flow.max), " /s" })
-    ratio_bar(line, flow.max > 0 and flow.actual / flow.max or 0, 150)
-    local amount = line.add({ type = "label", caption = rate_text(flow.actual) .. " / " .. rate_text(flow.max) })
+    item_button(line, name, { "", item_label(name), "\n", flow_tip(flow) })
+    ratio_bar(line, flow.max > 0 and flow.actual / flow.max or 0, 150, flow_tip(flow))
+    line.add({ type = "label", caption = amount_caption(flow), tooltip = flow_tip(flow) })
   end
 end
 
@@ -214,7 +225,10 @@ local function summary_tab(column, result)
   head({ "lb.dash-out" })
   flow_lines(shared.column(columns, 2), into)
   flow_lines(shared.column(columns, 2), out)
-  heading(column, { "lb.dash-kinds" })
+  local kinds_head = shared.row(column, 4)
+  kinds_head.style.top_margin = 8
+  kinds_head.add({ type = "label", caption = { "lb.dash-kinds" }, style = "caption_label" })
+  shared.info_icon(kinds_head, { "lb.dash-kinds-tip" })
   local kinds = {}
   for _, kind in pairs(by_kind) do
     kinds[#kinds + 1] = kind
@@ -226,8 +240,10 @@ local function summary_tab(column, result)
     local line = shared.row(column, 6)
     local button = line.add({ type = "sprite-button", sprite = "entity/" .. kind.name, style = "slot_button_in_shallow_frame", tooltip = { "entity-name." .. kind.name } })
     button.style.size = 36
-    ratio_bar(line, kind.sum / kind.count, 150)
-    local label = line.add({ type = "label", caption = kind.count .. "x  " .. math.floor(kind.sum / kind.count * 100 + 0.5) .. "%" })
+    local average = math.floor(kind.sum / kind.count * 100 + 0.5)
+    local tip = { "lb.dash-kind-tip", kind.count, average }
+    ratio_bar(line, kind.sum / kind.count, 150, tip)
+    line.add({ type = "label", caption = { "lb.dash-kind-line", kind.count, average }, tooltip = tip })
   end
   heading(column, { "lb.dash-problems" })
   if #result.groups == 0 then
@@ -263,28 +279,50 @@ local function summary_tab(column, result)
   end
 end
 
--- Every machine, the one losing most first: how much of its work it does, what it makes and takes a second (at the rate it works / at the most).
+-- Every machine, the one losing most first: how much of its work it does, what it makes and takes a second (now / at the most), and why it is held
+-- back. Machines alike in all of that (the same building and recipe, the same share, the same amounts and the same reason) are one row, with how many;
+-- the button at its end takes the view to them, the next of them at each press.
 local function machines_tab(column, result)
-  local grid = column.add({ type = "table", column_count = 5, style = "table" })
+  local rows, by_key = {}, {}
+  for _, entry in ipairs(result.machines) do
+    local machine = entry.machine
+    local key = table.concat({ machine.name, machine.recipe or "", tostring(machine.quality or ""), math.floor(entry.fraction * 100 + 0.5),
+      flows_text(entry.made), flows_text(entry.used), entry.reason }, "|")
+    local row = by_key[key]
+    if not row then
+      row = { entry = entry, positions = {} }
+      by_key[key] = row
+      rows[#rows + 1] = row
+    end
+    row.positions[#row.positions + 1] = { x = machine.x, y = machine.y }
+  end
+  local grid = column.add({ type = "table", name = "lb-dash-machines", column_count = 6, style = "table" })
   grid.style.horizontal_spacing = 12
   grid.style.vertical_spacing = 4
   grid.add({ type = "empty-widget" })
   grid.add({ type = "empty-widget" })
-  grid.add({ type = "label", caption = { "lb.dash-makes" }, style = "caption_label" })
-  grid.add({ type = "label", caption = { "lb.dash-uses" }, style = "caption_label" })
+  grid.add({ type = "label", caption = { "", { "lb.dash-makes" }, " [img=info]" }, style = "caption_label", tooltip = { "lb.dash-machine-makes-tip" } })
+  grid.add({ type = "label", caption = { "", { "lb.dash-uses" }, " [img=info]" }, style = "caption_label", tooltip = { "lb.dash-machine-makes-tip" } })
   grid.add({ type = "empty-widget" })
-  for _, entry in ipairs(result.machines) do
+  grid.add({ type = "empty-widget" })
+  for index, row in ipairs(rows) do
+    local entry = row.entry
     local machine = entry.machine
-    local picture = grid.add({ type = "sprite", sprite = "entity/" .. machine.name, tooltip = { "", "[recipe=" .. machine.recipe .. "] ", machine.x .. ", " .. machine.y } })
-    picture.style.size = 28
-    picture.style.stretch_image_to_widget_size = true
-    percent_label(grid, entry.fraction)
+    local count = #row.positions
+    local picture = grid.add({ type = "sprite-button", sprite = "entity/" .. machine.name, style = "transparent_slot", number = count > 1 and count or nil,
+      tooltip = { "", "[recipe=" .. machine.recipe .. "] ", { "lb.dash-machine-count", count } } })
+    picture.style.size = 32
+    percent_label(grid, entry.fraction).tooltip = { "lb.dash-machine-share-tip" }
     grid.add({ type = "label", caption = flows_text(entry.made, "\n") })
     grid.add({ type = "label", caption = flows_text(entry.used, "\n") })
     local why = grid.add({ type = "label", caption = entry.reason })
     why.style.single_line = false
-    why.style.maximal_width = 200
+    why.style.maximal_width = 180
     why.style.font_color = shared.TONE.muted
+    local go = grid.add({ type = "sprite-button", name = "lb-dash-go-" .. index, sprite = "utility/center", style = "tool_button",
+      tooltip = { "lb.dash-go-tip", count }, tags = { action = "lb-dash-go", positions = row.positions } })
+    go.style.size = 24
+    go.style.padding = 2
   end
 end
 
@@ -344,9 +382,9 @@ local function items_tab(column, result)
       row.add({ type = "empty-widget" }).style.width = 150
       return
     end
-    ratio_bar(row, flow.max > 0 and flow.actual / flow.max or 0, 110)
-    local label = row.add({ type = "label", caption = rate_text(flow.actual) .. " / " .. rate_text(flow.max) })
-    label.style.minimal_width = 70
+    ratio_bar(row, flow.max > 0 and flow.actual / flow.max or 0, 110, flow_tip(flow))
+    local label = row.add({ type = "label", caption = amount_caption(flow), tooltip = flow_tip(flow) })
+    label.style.minimal_width = 90
   end
   for _, key in ipairs({ "inputs", "middle", "outputs" }) do
     local list = sections[key]
@@ -361,10 +399,10 @@ local function items_tab(column, result)
       grid.style.vertical_spacing = 4
       grid.add({ type = "empty-widget" })
       if makes then
-        grid.add({ type = "label", caption = { "lb.dash-makes" }, style = "caption_label" })
+        grid.add({ type = "label", caption = { "", { "lb.dash-makes" }, " [img=info]" }, style = "caption_label", tooltip = { "lb.dash-makes-tip" } })
       end
       if uses then
-        grid.add({ type = "label", caption = { "lb.dash-uses" }, style = "caption_label" })
+        grid.add({ type = "label", caption = { "", { "lb.dash-uses" }, " [img=info]" }, style = "caption_label", tooltip = { "lb.dash-uses-tip" } })
       end
       for _, name in ipairs(list) do
         item_button(grid, name, item_label(name))

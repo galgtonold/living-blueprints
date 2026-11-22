@@ -108,8 +108,8 @@ function root_cause.resolve(machines)
       if lane_item then
         terminal(entry, "lane", lane_item)
       elseif diagnosis and diagnosis.kind == "inserter" then
-        -- (its own inserters bring the item too slowly: the cause is at the machine)
-        terminal(entry, "inserter", diagnosis.item)
+        -- (its own inserters bring the item too slowly, or take its product out too slowly: the cause is at the machine)
+        terminal(entry, diagnosis.out and "inserter_out" or "inserter", diagnosis.item)
       elseif kind == "input" then
         local all, held = others(linked(entry) or makers[item], entry)
         if #all == 0 then

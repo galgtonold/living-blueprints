@@ -6,6 +6,7 @@ the plant waits, and nothing arrives.
 
 Usage: python tools/fluid_test.py
 """
+import json
 import sys
 import time
 
@@ -136,6 +137,27 @@ def main() -> int:
                         "for _, c in pairs(e.children) do walk(c) end end walk(f) rcon.print(table.concat(out, ' ## '))")
         t.check("the analysis window opens", text.strip() != "none", text)
         t.check("it lists a group for the circuit machine that has nowhere to put its circuits", "[item=electronic-circuit] stuck" in text, text)
+        # The machines tab: machines alike are one row, with a button that takes the view to them, the next one at each press.
+        rows = game.run("local f=game.players[1].gui.screen['lb-dashboard'] local function find(e) if e.name=='lb-dash-machines' then return e end "
+                        "for _, c in pairs(e.children) do local r=find(c) if r then return r end end end local g=find(f) local n, most=0, 0 "
+                        "for _, c in pairs(g.children) do if c.tags and c.tags.action=='lb-dash-go' then n=n+1 most=math.max(most, #c.tags.positions) end end "
+                        "rcon.print(n .. ',' .. most)").strip()
+        machines = len(report().get("machines") or [])
+        n_rows, most = (int(v) for v in rows.split(","))
+        t.check("every machine is in a row of the report's machines tab, those alike in one", 0 < n_rows <= machines, (rows, machines))
+        positions = game.run("local f=game.players[1].gui.screen['lb-dashboard'] local function find(e) if e.name=='lb-dash-machines' then return e end "
+                             "for _, c in pairs(e.children) do local r=find(c) if r then return r end end end local g=find(f) "
+                             "for _, c in pairs(g.children) do if c.tags and c.tags.action=='lb-dash-go' then "
+                             "rcon.print(c.name .. ';' .. helpers.table_to_json(c.tags.positions)) return end end").strip()
+        name, at = positions.split(";", 1)
+        at = json.loads(at)
+        game.call("gui_click", name, {"action": "lb-dash-go", "positions": at})
+        first = game.run("local p=game.players[1].position rcon.print(p.x .. ',' .. p.y)").strip()
+        game.call("gui_click", name, {"action": "lb-dash-go", "positions": at})
+        second = game.run("local p=game.players[1].position rcon.print(p.x .. ',' .. p.y)").strip()
+        t.check("the row's button takes the view to its machines, the next at each press",
+                [float(v) for v in first.split(",")] == [float(at[0]["x"]), float(at[0]["y"])], (first, at[:2]))
+        t.check("pressed again, to the next of them (the same, when it is the only one)", (second != first) == (len(at) > 1), (first, second, at))
         game.run("local f=game.players[1].gui.screen['lb-dashboard'] if f then f.destroy() end")
         # An inserter swapped for another kind is a change the figures follow at once (they are dimmed, and worked out again), not after the regular check.
         before = report().get("debug", {}).get("last", 0)

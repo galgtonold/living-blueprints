@@ -95,7 +95,7 @@ def main() -> int:
         t.check("circuit machines fed cable straight from the cable machines are held up by those inserters",
                 circuits and all(m.get("cause_kind") == "inserter" and m.get("cause_item") == "copper-cable" for m in circuits), circuits)
         t.check("and the cable machines by their inserters that hand the cable over, not by a full belt",
-                cables and all(m.get("cause_kind") == "inserter" for m in cables), cables)
+                cables and all(m.get("cause_kind") == "inserter_out" for m in cables), cables)
         game.call("gui_click", "lb-discard")
         game.call("gui_click", "lb-do-discard")
 
@@ -221,6 +221,26 @@ def main() -> int:
             "electric-furnace" in m["lines"][1] and "item=rail" not in m["lines"][1] for m in shown), [m.get("lines") for m in shown])
         rails = [m for m in machines if m["recipe"] == "rail" and m["crafts"] < m["max"] * 0.95]
         t.check("and the rail makers do as much as is used", rails and all((m.get("diagnosis") or {}).get("kind") == "demand" for m in rails), rails)
+        game.call("gui_click", "lb-discard")
+        game.call("gui_click", "lb-do-discard")
+
+        # ---- two rail makers fed iron sticks straight from one stick maker, each with its rails taken out by inserters slower than it makes them:
+        # the rail makers are held back by those inserters (the solving says they wait for sticks, but the stick maker cannot get rid of its
+        # sticks), and the stick maker by the rail makers, not by its sticks (with no hand bonus, as the game it was seen in)
+        game.call("research_set", {"inserter": 0, "stack_inserter": 0, "belt_stack": 0})
+        load(game, "rails_one_inserter.txt")
+        machines = report(game).get("machines", [])
+        rails = [m for m in machines if m["recipe"] == "rail"]
+        sticks = [m for m in machines if m["recipe"] == "iron-stick"]
+        t.check("the rail makers are held back by the inserters that take their rails out", rails and all(
+            (m.get("diagnosis") or {}).get("kind") == "inserter" and m["diagnosis"].get("out") and m["diagnosis"].get("item") == "rail"
+            for m in rails), rails)
+        t.check("the stick maker by the rail makers, not by its own sticks", sticks and all(
+            (m.get("diagnosis") or {}).get("kind") == "consumer_blocked" and m["diagnosis"].get("root") == ["rail"] for m in sticks), sticks)
+        causes = game.call("root_causes", machines)
+        t.check("the report's biggest problem is the rail inserters", causes and causes[0]["kind"] == "inserter_out"
+                and causes[0]["item"] == "rail", causes)
+        game.call("research_set", {"inserter": 3, "stack_inserter": 11, "belt_stack": 3})
         game.call("gui_click", "lb-discard")
         game.call("gui_click", "lb-do-discard")
     finally:

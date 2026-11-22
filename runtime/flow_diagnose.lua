@@ -797,6 +797,83 @@ function diagnose.stepper(built, solution)
     return true
   end
   stages[#stages + 1] = function()
+    -- A machine said to wait for an item whose makers cannot get rid of it (the solving holds them back by that very item) is not short of it: the
+    -- item is there, more than it takes. What holds both back then can be its own way out: the inserters that take its product out carry less than
+    -- it would make, and are at their limit (one fast inserter for a rail maker). Those inserters are the cause, and the makers of the item are held
+    -- back by this machine, not by their belt.
+    local function cannot_leave(maker, item)
+      local said = solution.machines[maker]
+      return said and said.limited_by == "output:" .. item and under(maker)
+    end
+    local slow_out = {}
+    for _, id in ipairs(machine_ids) do
+      local result = solution.machines[id]
+      local kind, item = tostring(result.limited_by or ""):match("^(%a+):(.+)$")
+      local machine = graph.machines[id]
+      if machine and under(id) and not diagnosis[id] and kind == "input" then
+        local makers, stuck = 0, 0
+        for maker in pairs(upstream(id, item)) do
+          if maker ~= id then
+            makers = makers + 1
+            if cannot_leave(maker, item) then
+              stuck = stuck + 1
+            end
+          end
+        end
+        if makers > 0 and stuck == makers then
+          for product, per in pairs(machine.outputs) do
+            local at, name, carried, counted = {}, nil, 0, {}
+            for _, node in ipairs(nodes_of[id] or {}) do
+              if node.kind == "drop" and node.spec.machine == id and node.spec.at and (not node.spec.only or node.spec.only[product]) then
+                if #at < 3 then
+                  at[#at + 1] = node.spec.at
+                end
+                name = name or node.spec.inserter
+                local group = node.spec.group or (node.spec.at.x .. "," .. node.spec.at.y)
+                if not counted[group] then
+                  counted[group] = true
+                  carried = carried + (node.spec.rate or math.huge)
+                end
+              end
+            end
+            local each = (per or 0) * (machine.bonus or 1)
+            local made, now = machine.max * each, (result.crafts or 0) * each
+            -- (they carry less than it would make, and as much as it makes now: they are what it waits for)
+            if #at > 0 and carried < made * 0.98 and now >= carried * 0.95 then
+              diagnosis[id] = { kind = "inserter", out = true, item = product, at = at, inserter = name }
+              slow_out[item] = slow_out[item] or {}
+              slow_out[item][id] = product
+              break
+            end
+          end
+        end
+      end
+    end
+    -- (the makers: held back by what takes their item, when every machine that takes it and is held back is held back by its way out)
+    for item, consumers in pairs(slow_out) do
+      for _, maker in ipairs(machine_ids) do
+        if not diagnosis[maker] and cannot_leave(maker, item) then
+          local _, _, _, _, _, takers = trace(maker, item)
+          local all, roots, linked = true, {}, {}
+          for taker in pairs(takers) do
+            if taker ~= maker then
+              if consumers[taker] then
+                roots[consumers[taker]] = true
+                linked[taker] = true
+              elseif under(taker) then
+                all = false
+              end
+            end
+          end
+          if all and next(linked) then
+            diagnosis[maker] = { kind = "consumer_blocked", item = item, root = sorted(roots), links = ids(linked) }
+          end
+        end
+      end
+    end
+    return true
+  end
+  stages[#stages + 1] = function()
     -- Pass 2, what depends on them, a few rounds (a chain of machines): a machine that waits for an item whose makers are held up themselves, and a
     -- machine that cannot get rid of an item because every machine that takes it is held up.
     for _ = 1, 5 do
