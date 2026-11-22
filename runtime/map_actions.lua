@@ -11,13 +11,16 @@ local PANEL = "lb-ma-panel"
 -- being clicked)
 local PERSISTENT = { ["lb-banner"] = true, ["lb-toolbar"] = true, ["lb-return"] = true, ["lb-merge-part"] = true, ["lb-undo-bar"] = true,
   ["lb-bind-strip"] = true, ["lb-map-info"] = true }
+-- Windows that are opened (Escape closes them) but are a report beside the work, not a dialog: the buttons around the parts work while they are
+-- open, outside the window (see under_window).
+local BESIDE = { ["lb-dashboard"] = true }
 
 -- Whether a dialog is open, the mod's own or one of the game's (inventory, blueprint library, a chest...).
 -- While one is, a click is for the dialog and the map's buttons are ignored.
 function map_actions.dialog_open(player)
   -- The editing banner is "opened" for Escape's sake, but it is not a dialog: the buttons around the parts still work.
   local opened = player.opened
-  if opened ~= nil and not (opened.object_name == "LuaGuiElement" and PERSISTENT[opened.name]) then
+  if opened ~= nil and not (opened.object_name == "LuaGuiElement" and (PERSISTENT[opened.name] or BESIDE[opened.name])) then
     return true
   end
   -- (the player's own inventory and some other windows of the game have nothing as `opened`, but a kind of window)
@@ -26,7 +29,7 @@ function map_actions.dialog_open(player)
   end
   for _, child in pairs(player.gui.screen.children) do
     -- (A window that is only hidden, like the item picker kept for its next use, is no dialog.)
-    if child.visible and child.name:sub(1, 3) == "lb-" and not PERSISTENT[child.name] then
+    if child.visible and child.name:sub(1, 3) == "lb-" and not PERSISTENT[child.name] and not BESIDE[child.name] then
       return true
     end
   end
@@ -41,7 +44,8 @@ local MERGE_BASE_WIDTH, MERGE_BASE_HEIGHT, MERGE_ROW = 3 * 230 + 90, 540, 70
 function map_actions.under_window(player, position)
   local banner = player.gui.screen["lb-banner"]
   local merge = player.gui.screen["lb-merge-part"]
-  if not ((banner and banner.visible) or (merge and merge.visible)) then
+  local report = player.gui.screen["lb-dashboard"]
+  if not ((banner and banner.visible) or (merge and merge.visible) or (report and report.visible)) then
     return false
   end
   local resolution, scale, zoom = player.display_resolution, player.display_scale or 1, player.zoom or 1
@@ -49,6 +53,13 @@ function map_actions.under_window(player, position)
   local sx = resolution.width / 2 + (position.x - centre.x) * 32 * zoom
   local sy = resolution.height / 2 + (position.y - centre.y) * 32 * zoom
   if banner and banner.visible and sx >= 0 and sx <= 400 * scale then
+    return true
+  end
+  -- (the report: where it was put and the size it was made, see gui.open_dashboard)
+  -- (where it is now: it can be dragged)
+  local box = report and report.visible and report.tags and report.tags.box
+  local at = box and report.location
+  if at and sx >= at.x and sx <= at.x + box.width and sy >= at.y and sy <= at.y + box.height then
     return true
   end
   if merge and merge.visible then

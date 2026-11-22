@@ -448,7 +448,15 @@ function gui.open_dashboard(player)
     return
   end
   local frame = player.gui.screen.add({ type = "frame", name = WINDOW, direction = "vertical" })
-  frame.auto_center = true
+  -- Put in the middle by the mod, not the game: the place and the size are kept, so a click on the map beside it reaches the buttons around the
+  -- parts (the report is no dialog, see map_actions.under_window), and one on it does not. Taken a little larger than it is.
+  local scale = player.display_scale or 1
+  local resolution = player.display_resolution
+  local logical_height = math.floor(resolution.height / scale * 0.7)
+  local width, height = (WIDTH + 60) * scale, (math.floor(logical_height * 0.8) + 170) * scale
+  local x, y = math.max(0, math.floor((resolution.width - width) / 2)), math.max(0, math.floor((resolution.height - height) / 2))
+  frame.location = { x = x, y = y }
+  frame.tags = { box = { x = x, y = y, width = width, height = height } }
   title_bar(frame, { "lb.dash-title" })
   open_window(player, frame)
   fill(player, frame)

@@ -144,6 +144,28 @@ def main() -> int:
         game.call("gui_click", "lb-discard")
         t.check("finishing the sub-design returns to the parent", game.call("lab_state")["open"] == parent, game.call("lab_state"))
 
+        # The production report is a window beside the work: with it open, the pencil on the box of a blueprint inside still opens it (outside the
+        # report; a click on the report itself is the report's).
+        game.call("gui_click", "lb-dashboard-open")
+        pencil = game.call("lab_button", "lb-child-edit")
+        t.check("the box of the blueprint inside has a pencil", "x" in pencil, pencil)
+        if "x" in pencil:
+            px, py = pencil["x"], pencil["y"]
+            # (the player looks at the pencil: it is in the middle of the screen, where the report is)
+            game.run("game.players[1].teleport({%s, %s}) rcon.print('ok')" % (px, py))
+            under = game.call("map_click", px, py)
+            t.check("a click on the report over the pencil is the report's", under.get("pressed") is False and game.call("lab_state")["open"] == parent, under)
+            # (dragged to the right edge, the report leaves the middle of the screen free)
+            game.call("move_window", "lb-dashboard", "right", 0)
+            game.run("game.players[1].teleport({%s, %s}) rcon.print('ok')" % (px, py))
+            clicked = game.call("map_click", px, py)
+            t.check("with the report dragged aside, the pencil opens the blueprint inside", clicked.get("pressed") is True
+                    and game.call("lab_state")["open"] == child, (clicked, game.call("lab_state")))
+            if game.call("lab_state")["open"] == child:
+                game.call("gui_click", "lb-discard")
+        if game.run("rcon.print(game.players[1].gui.screen['lb-dashboard'] and 1 or 0)").strip() == "1":
+            game.call("gui_click", "lb-close", {"window": "lb-dashboard"})
+
         # With unsaved changes there is a choice of three; saving comes first.
         game.call("lab_build_from_cursor", parent, "wooden-chest", 40.5, 40.5, 0)
         game.call("gui_click", "lb-child-edit", {"definition": child})

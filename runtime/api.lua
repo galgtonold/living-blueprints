@@ -896,6 +896,25 @@ function api.lab_contains()
   return json({ saved = #lab.live_children(player), pending = #lab.pending_links(player), detach = detach })
 end
 
+-- (for tests) the middle of the first button of an action drawn in the editor, or nothing.
+function api.lab_button(action)
+  for _, button in ipairs(storage.lb.lab_buttons and storage.lb.lab_buttons[1] or {}) do
+    if button.action == action then
+      return json({ x = (button.left + button.right) / 2, y = (button.top + button.bottom) / 2 })
+    end
+  end
+  return json({})
+end
+
+-- (for tests) moves a window of the mod on the screen, as dragging it does.
+function api.move_window(name, x, y)
+  local frame = game.players[1].gui.screen[name]
+  if frame then
+    frame.location = { x = x == "right" and game.players[1].display_resolution.width - 50 or x, y = y }
+  end
+  return json({ moved = frame ~= nil })
+end
+
 -- Types a group into the open design's panel, as the player does.
 function api.lab_set_group(text)
   lab.set_meta(game.players[1], "group", text)
