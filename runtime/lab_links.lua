@@ -48,6 +48,39 @@ local function link_elements(open, link, definitions)
   return ok and elements or nil
 end
 
+-- The newest step of the player's undo queue, when it built in the editor (the paste a blueprint inside came from), is tagged with the
+-- link: undoing it removes the link with its parts.
+function lab.tag_undo(player, link_id)
+  local ok = pcall(function()
+    local stack = player.undo_redo_stack
+    if stack.get_undo_item_count() == 0 then
+      return
+    end
+    -- (the step names no surface: the paste is the newest step, and it built only, with the player in the editor)
+    if not (player.surface and player.surface.valid and player.surface.name == surface().name) then
+      return
+    end
+    local actions = stack.get_undo_item(1)
+    if #actions == 0 then
+      return
+    end
+    for _, action in ipairs(actions) do
+      if action.type ~= "built-entity" then
+        return
+      end
+    end
+    for index = 1, #actions do
+      local before = stack.get_undo_tag(1, index, "lb-links") or {}
+      if type(before) ~= "table" then
+        before = {}
+      end
+      before[#before + 1] = link_id
+      stack.set_undo_tag(1, index, "lb-links", before)
+    end
+  end)
+  return ok
+end
+
 -- Drops one waiting child before Save, so a child placed by mistake can be undone.
 function lab.remove_pending_link(player, link_id)
   local open = state_root().open[player.index]

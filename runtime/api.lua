@@ -592,6 +592,23 @@ function api.lab_child_boxes()
   return json(out)
 end
 
+-- (for tests) the newest step of the player's undo queue as if it were undone (the game's undo cannot be pressed from a script): what the mod
+-- does then (see nesting.undone). Returns how many blueprints inside went, and the tags the step had.
+function api.undo_top_as_undone()
+  local player = game.players[1]
+  local stack = player.undo_redo_stack
+  if stack.get_undo_item_count() == 0 then
+    return json({ gone = 0, tagged = false })
+  end
+  local actions = stack.get_undo_item(1)
+  local tagged = false
+  for index, action in ipairs(actions) do
+    action.tags = { ["lb-links"] = stack.get_undo_tag(1, index, "lb-links") }
+    tagged = tagged or action.tags["lb-links"] ~= nil
+  end
+  return json({ gone = nesting.undone(player, actions), tagged = tagged })
+end
+
 function api.lab_place_child(parent_id, child_id, x, y)
   local player = game.players[1]
   local slot = storage.lb.lab.slots[parent_id]

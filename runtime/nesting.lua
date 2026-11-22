@@ -177,6 +177,9 @@ function nesting.resolve_lab_placements()
         end
         local waiting = lab.pending_links(player)
         lab.adopt_ghosts(player, "p:" .. waiting[#waiting].id, ghosts)
+        -- (the paste's step in the player's undo queue: undoing it takes the blueprint inside away again, see control.lua's on_undo_applied.
+        -- The game's own undo cannot: the parts it pasted are made the blueprint inside's own here, and are no longer what it built.)
+        lab.tag_undo(player, waiting[#waiting].id)
         ok, message = true, { "lb.link-added", child and child.name or { "lb.a-design" } }
       else
         ok, message = false, { "lb.reason-could-not-add" }
@@ -189,6 +192,32 @@ function nesting.resolve_lab_placements()
     ::next_cluster::
   end
   return outcomes
+end
+
+-- Steps of the undo queue undone (`actions`, as on_undo_applied has them): a paste that became a blueprint inside goes, the blueprint inside
+-- with its parts. Returns how many went.
+function nesting.undone(player, actions)
+  if not lab.open_for(player) then
+    return 0
+  end
+  local links, count = {}, 0
+  for _, action in ipairs(actions or {}) do
+    for _, link_id in ipairs(type(action.tags) == "table" and type(action.tags["lb-links"]) == "table" and action.tags["lb-links"] or {}) do
+      links[link_id] = true
+    end
+  end
+  for link_id in pairs(links) do
+    if lab.remove_pending_link(player, link_id) then
+      count = count + 1
+    end
+  end
+  if count > 0 then
+    local gui = package.loaded["__linked-blueprints__/runtime/gui.lua"]
+    if gui then
+      gui.build_banner(player)
+    end
+  end
+  return count
 end
 
 -- Removes a link from a parent. Returns the sync summary, or nil and a reason.

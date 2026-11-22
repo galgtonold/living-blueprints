@@ -164,6 +164,8 @@ function adopt.nest_in_lab(player, id, name, area, parts)
   -- The child is drawn as its plan, the way a design's own blueprint would be placed.
   local pending = lab.pending_links(player)
   lab.draw_child_plan(player, id, anchor, 0, "p:" .. pending[#pending].id)
+  -- (undoing the paste takes it away again, see lab.tag_undo)
+  lab.tag_undo(player, pending[#pending].id)
   pcall(function()
     player.create_local_flying_text({ text = { "lb.link-added", name }, create_at_cursor = true, time_to_live = 120 })
   end)

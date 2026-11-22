@@ -1285,6 +1285,10 @@ script.on_event(defines.events.on_research_reversed, research_changed)
 script.on_event(defines.events.on_undo_applied, function(event)
   -- A marker of the window's own actions (a placement unlinked, a design deleted): taken away again, and what it stands for taken back.
   local player = game.get_player(event.player_index)
+  -- (a paste that became a blueprint inside: undone, the blueprint inside goes with its parts, see nesting.tag_undo)
+  if player and player.valid then
+    nesting.undone(player, event.actions)
+  end
   for _, action in ipairs(event.actions or {}) do
     -- A part that was bound to parameters and was built again by the undo is bound again.
     if player and player.valid and action.type == "removed-entity" and action.target and lab.open_for(player) then

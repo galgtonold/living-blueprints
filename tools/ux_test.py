@@ -279,6 +279,24 @@ def main() -> int:
         own_after = game.call("definition", parent)["elements"]
         t.check("the pasted blueprint's parts are not the parent's own elements", len(own_after) == 1, own_after)
 
+        # Undoing a paste that became a blueprint inside takes it away again, with its parts (the game's own undo cannot: the pasted parts were
+        # made the blueprint inside's own). The game's undo cannot be pressed from a script: its newest step is handed to the mod as undone.
+        game.call("lab_open_player", parent)
+        before_pending = len(game.call("pending_link_ids"))
+        rcon.command('/c local p = game.players[1] p.clear_cursor() p.cursor_stack.set_stack{name="blueprint"} '
+                     'p.cursor_stack.set_blueprint_entities{{entity_number=1,name="transport-belt",position={x=0.5,y=0.5}},'
+                     '{entity_number=2,name="transport-belt",position={x=1.5,y=0.5}},'
+                     '{entity_number=3,name="inserter",position={x=3.5,y=0.5}}} ')
+        game.call("place_from_cursor", origin["x"] + 60.5, origin["y"] + 40.5, 0)
+        t.wait_until(lambda: len(game.call("pending_link_ids")) == before_pending + 1, 6)
+        undone = game.call("undo_top_as_undone")
+        t.check("the paste's step in the undo queue knows the blueprint inside it became", undone.get("tagged") is True, undone)
+        t.check("and undoing it takes the blueprint inside away again", undone.get("gone") == 1
+                and len(game.call("pending_link_ids")) == before_pending, (undone, game.call("pending_link_ids")))
+        game.run("game.players[1].clear_cursor()")
+        game.call("gui_click", "lb-discard")
+        game.call("gui_click", "lb-do-discard")
+
         # A blueprint that is not one of ours becomes a design when it is placed, with a placement of its own.
         before = len(game.call("instances"))
         # (as for a player who never had one linked: the game the suites share may have shown it already)
