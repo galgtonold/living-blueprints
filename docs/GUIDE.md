@@ -33,11 +33,11 @@ the orange box is its area. Everything is researched there and items are free.
 - **Repeat:** the plus next to a blueprint inside in the panel repeats it: how many in all, which way, how much room.
 - **Add inputs and outputs** (top bar): places an input where machines take from a belt nothing feeds (set to what they need),
   an output where machines fill a belt, and infinity pipes on open fluid connections.
-- **Panel:** name, icons, description, snap to grid (as in the blueprint dialog), components, and **Rates**.
+- **Panel:** name, icons, description, snap to grid (as in the blueprint dialog), components, and **Production**.
 
-### Rates
+### Production in the editor
 What the blueprint takes in and puts out, from every machine's recipe, speed and modules (what one machine makes and
-another uses cancels out). Shown per second, or per minute or hour with the buttons; what is made too slowly to read there is shown in the unit it reads in ("5.0/h"). "Power at most" is the electric draw of all parts with their modules.
+another uses cancels out). Shown per second, or per minute or hour with the buttons; what is made too slowly to read there is shown in the unit it reads in ("5.0/h"). "Peak power" is the electric draw of all parts with their modules.
 Machines with no recipe set, drills and beacons are not counted.
 
 ## Production and dependencies
@@ -49,7 +49,7 @@ shows what it contains, what contains it, which blueprints make what it needs an
 The Blueprints tab searches by name or group, sorts (name, most placed, biggest) and groups blueprints (set in the rename
 dialog); the copy button makes a copy. Export shows a blueprint string and puts a book in your hand to drop in the
 blueprint library ("My blueprints" is kept by the game between saves and over Steam; a script cannot add to it).
-Import makes a Living Blueprint of every blueprint in a string, in a book, or in the item in your hand ("Import what is in my
+Import makes a Living Blueprint of every blueprint in a string, in a book, or in the item in your hand ("Import what's in my
 hand": a book taken from your blueprint library, say), with its snapping, tiles, circuit wires, parameters and the
 blueprints inside it. Every blueprint has a uuid that an export carries, so importing again is safe: a blueprint that is here
 already (same uuid) with the same content is left alone ("up to date"); one with other content is a conflict, and the
@@ -59,7 +59,7 @@ changed until all conflicts are decided. Names, icons and folders are not compar
 
 ## Several players
 In a game with more than one player a blueprint is **private** to the player who made it until they share it with the button
-next to the copy button in the editing panel (a green button: shared). Sharing a blueprint shares the blueprints inside it,
+next to the copy button in the editor panel (a green button: shared). Sharing a blueprint shares the blueprints inside it,
 too. A placement belongs to everyone, so placing a blueprint (or making one from the world) shares it, and a placed blueprint
 cannot be made private again; neither can a blueprint a shared blueprint is made of. Anyone can edit a shared blueprint, and
 several players can edit it **together**: a player who opens a blueprint that someone else has open joins its working copy, in the same
@@ -88,13 +88,13 @@ choices, or which blueprint to place. Vanilla blueprint parameters do part of th
 stay on the placement, so they can be changed later, and the placement follows at once, like any other change to a blueprint:
 parts are replaced, added or ordered removed, and what you changed by hand where the change goes is a conflict.
 
-**Making them** (the editing panel: the Parameters button next to the name opens the parameters window; add a parameter with the button of its kind):
+**Making them** (the editor panel: the Parameters button next to the name opens the parameters window; add a parameter with the button of its kind):
 - Add a parameter of a type and give it a short name. Numbers have limits, whole numbers, and an optional **formula**
   worked out from the other parameters by name (`count * 2`, `if(fast, 4, 2)`; + - * / % ^, comparisons, and, or,
   not, min, max, floor, ceil, round, abs, sqrt).
 - **Bind parts:** the button gives you the binding tool. Draw a box over parts: a recipe parameter binds the machines
   in it, an item or fluid parameter the filters and requests that name its value, a belt tier the belts, a yes/no or
-  choice parameter makes the parts exist only when it says so. Hold Shift while dragging to let go of parts. Bound
+  choice parameter makes the parts exist only when it says so. Hold Shift while dragging to unbind parts. Bound
   parts carry a small label. The default of a parameter is what the bound parts hold; the blueprint always opens showing
   everything in it, whatever the options say.
 - **Blueprints inside this one** (in the same window): a blueprint inside can be there only under a condition, a loop of copies
@@ -105,7 +105,7 @@ parts are replaced, added or ordered removed, and what you changed by hand where
 **Choosing values:** when a blueprint with parameters is placed, a window asks for the values (setting "Ask for the
 parameters..."). Afterwards the button next to the pencil on the map and in the placement list opens it again. Changes
 are applied as you make them; "Apply to all placements" gives every other placement of the blueprint the values you chose here, "Back to defaults" undoes them.
-Blueprint strings of a blueprint carry its parameters; the Production tab and Rates use each placement's own values.
+Blueprint strings of a blueprint carry its parameters; the Production tab and the editor panel use each placement's own values.
 
 Good to know: parts that exist only under a condition are all shown in the editor, so two alternatives cannot lie
 on the same tiles (make them blueprints and choose with a blueprint parameter instead). A part bound to a parameter keeps its
