@@ -238,6 +238,213 @@ local function direct_build(player, name, position, direction, quality)
   end
 end
 
+-- A blueprint copied or cut in the editing area holds the real hub of a platform where the stand-in for it stood: it snaps to the hub as a
+-- blueprint from a platform does (pasted back, the stand-in goes to the design's corner, see lab.paste_hub), and it goes down on a platform.
+function lab.real_hub_in(stack)
+  if not (stack and stack.valid_for_read and stack.is_blueprint and stack.is_blueprint_setup()) or not prototypes.entity["space-platform-hub"] then
+    return
+  end
+  local entities = stack.get_blueprint_entities() or {}
+  local changed = false
+  for _, entity in pairs(entities) do
+    if entity.name == "lb-platform-hub" then
+      entity.name = "space-platform-hub"
+      entity.request_filters = nil
+      changed = true
+    end
+  end
+  if changed then
+    stack.set_blueprint_entities(entities)
+  end
+end
+
+-- A blueprint in the hand that the game will not build in the editing area of a design for a platform (an asteroid collector wants open space
+-- in front, which the editing area's ground is not; a platform's hub is built only on a platform), where it would build it forced (as
+-- Shift+click): built that way, its plans are made real as usual (the collector directly, the hub as its stand-in). True when it was.
+function lab.force_paste(player, position, direction)
+  if not (lab.held_blueprint(player) and position) then
+    return false
+  end
+  local open = state_root().open[player.index]
+  if not (open and open.meta and open.meta.surface == "space-platform") then
+    return false
+  end
+  local ok, normal = pcall(player.can_build_from_cursor, { position = position, direction = direction })
+  if not ok or normal then
+    return false
+  end
+  local ok_forced, forced = pcall(player.can_build_from_cursor, { position = position, direction = direction, build_mode = defines.build_mode.forced })
+  if not (ok_forced and forced) then
+    return false
+  end
+  -- (with a platform's hub: it goes down at the design's corner, as on a platform at 0, 0, and the rest where it stands from the hub)
+  local ok_hub, on_hub = pcall(lab.paste_on_hub, player, direction)
+  if ok_hub and on_hub then
+    return true
+  end
+  return pcall(player.build_from_cursor, { position = position, direction = direction, build_mode = defines.build_mode.forced })
+end
+
+-- Builds the blueprint in the hand with its platform's hub (the real one, or the stand-in) at the corner of the design being edited, the rest
+-- where it stands from the hub (turned as the hand is), wherever the click was: the stand-in for the hub is put at the corner, the plans made
+-- real. True when the blueprint had a hub.
+function lab.paste_on_hub(player, direction)
+  local entities = lab.held_blueprint(player)
+  local open = state_root().open[player.index]
+  if not (entities and open) then
+    return false
+  end
+  local hub, others, dropped = nil, {}, {}
+  for _, entity in pairs(entities) do
+    if entity.name == "space-platform-hub" or entity.name == "lb-platform-hub" then
+      hub = entity
+      dropped[entity.entity_number] = true
+    end
+  end
+  if not hub then
+    return false
+  end
+  for _, entity in pairs(entities) do
+    if not dropped[entity.entity_number] then
+      local copy = {}
+      for key, value in pairs(entity) do
+        copy[key] = value
+      end
+      -- (wires to the hub go with it)
+      if copy.wires then
+        local wires = {}
+        for _, wire in ipairs(copy.wires) do
+          if not (dropped[wire[1]] or dropped[wire[3]]) then
+            wires[#wires + 1] = wire
+          end
+        end
+        copy.wires = wires
+      end
+      others[#others + 1] = copy
+    end
+  end
+  -- (numbered anew from 1, the wires with them: a blueprint's parts are numbered without gaps)
+  local number_of = {}
+  for index, entity in ipairs(others) do
+    number_of[entity.entity_number] = index
+  end
+  for index, entity in ipairs(others) do
+    entity.entity_number = index
+    for _, wire in ipairs(entity.wires or {}) do
+      wire[1], wire[3] = number_of[wire[1]], number_of[wire[3]]
+    end
+  end
+  local lab_surface = surface()
+  local corner = { x = open.origin.x, y = open.origin.y }
+  local function put_hub()
+    return lab.paste_hub(player, { valid_for_read = true, is_blueprint = true, is_blueprint_setup = function() return true end,
+      get_blueprint_entities = function() return { hub } end })
+  end
+  if #others == 0 then
+    put_hub()
+    return true
+  end
+  local inventory = game.create_inventory(1)
+  local stack = inventory[1]
+  stack.set_stack({ name = "blueprint", count = 1 })
+  local ok = pcall(stack.set_blueprint_entities, others)
+  if not ok then
+    inventory.destroy()
+    return false
+  end
+  local turns = (direction or 0) / 4
+  local function from_hub(entity)
+    local dx, dy = entity.position.x - hub.position.x, entity.position.y - hub.position.y
+    for _ = 1, turns do
+      dx, dy = -dy, dx
+    end
+    return { x = corner.x + dx, y = corner.y + dy }
+  end
+  -- (a script's blueprint makes no plans where there is no gravity, as on a platform: the editing area has some while it is built; the parts
+  -- that are only built without it are put in directly after)
+  local function build(at, trial)
+    local gravity = lab_surface.get_property("gravity")
+    if gravity == 0 then
+      pcall(lab_surface.set_property, "gravity", 1)
+    end
+    local ok_build, made = pcall(stack.build_blueprint, { surface = lab_surface, force = player.force, position = at, direction = direction,
+      build_mode = defines.build_mode.forced, raise_built = not trial })
+    pcall(lab_surface.set_property, "gravity", gravity)
+    return ok_build and made or {}
+  end
+  -- (the game builds a blueprint only where the force has seen the map: it is measured where the player is, by whole pairs of tiles from the
+  -- corner, so it lies on the grid the same way)
+  local near = { x = corner.x + math.floor((player.position.x - corner.x) / 2) * 2, y = corner.y + math.floor((player.position.y - corner.y) / 2) * 2 }
+  -- (where the game puts a blueprint is its middle: built once where nothing stands in the way (not on the hub at the corner, which is put in
+  -- after), the shift to where its parts belong is measured, and it is built there)
+  local best
+  for _, step in ipairs({ { 0, 0 }, { 16, 0 }, { 0, 16 }, { -16, 0 }, { 0, -16 }, { 24, 24 } }) do
+    local offset = { near.x - corner.x + step[1], near.y - corner.y + step[2] }
+    local at = { x = corner.x + offset[1], y = corner.y + offset[2] }
+    local trial = build(at, true)
+    local votes, best_count = {}, 0
+    for index, ghost in ipairs(trial) do
+      if index > 30 then
+        break
+      end
+      if ghost.valid and ghost.type == "entity-ghost" then
+        for _, entity in ipairs(others) do
+          if entity.name == ghost.ghost_name then
+            local want = from_hub(entity)
+            local shift = { x = ghost.position.x - (want.x + offset[1]), y = ghost.position.y - (want.y + offset[2]) }
+            local key = string.format("%.2f:%.2f", shift.x, shift.y)
+            votes[key] = votes[key] or { shift = shift, count = 0 }
+            votes[key].count = votes[key].count + 1
+            if votes[key].count > best_count then
+              best, best_count = votes[key].shift, votes[key].count
+            end
+          end
+        end
+      end
+    end
+    for _, ghost in pairs(trial) do
+      if ghost.valid then
+        ghost.destroy()
+      end
+    end
+    if best then
+      break
+    end
+  end
+  if not best then
+    -- (nothing could be built to measure by: pasted as the game would, forced)
+    inventory.destroy()
+    return false
+  end
+  local made = build({ x = corner.x - best.x, y = corner.y - best.y })
+  put_hub()
+  local planned = {}
+  for _, ghost in pairs(made) do
+    if ghost.valid and ghost.type == "entity-ghost" then
+      planned[ghost.ghost_name .. "@" .. ghost.position.x .. "," .. ghost.position.y] = true
+    end
+  end
+  for _, entity in ipairs(others) do
+    local at = from_hub(entity)
+    if not planned[entity.name .. "@" .. at.x .. "," .. at.y] and direct_part(prototypes.entity[entity.name]) then
+      local direct = direct_build(player, entity.name, at, ((entity.direction or 0) + (direction or 0)) % 16, entity.quality)
+      if direct and direct.valid then
+        made[#made + 1] = direct
+      end
+    end
+  end
+  inventory.destroy()
+  for _, ghost in pairs(made) do
+    if ghost.valid and (ghost.type == "entity-ghost" or ghost.type == "tile-ghost") then
+      local real = lab.realise(player.index, ghost)
+      if real and real.valid and real.type ~= "entity-ghost" then
+        pcall(lab.grow_for_built, real)
+      end
+    end
+  end
+  return true
+end
+
 -- Whether the hand holds a drill or a pump (as an item or as a ghost): the game does not even try to build those where
 -- there is no ore or water, so the click that places one is answered here (see the "lb-quick-build" input).
 function lab.holds_ground_part(player)

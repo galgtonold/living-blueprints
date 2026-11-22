@@ -444,6 +444,16 @@ def main() -> int:
                             "table.sort(o) rcon.print(table.concat(o, ','))").strip()
         t.wait_until(lambda: chunks() == "carbonic-asteroid-chunk", 10)
         t.check("an asteroid collector with a chunk filter is given only the chunks it lets in", chunks() == "carbonic-asteroid-chunk", chunks())
+        # With two kinds let in, they take turns: what takes from it gets both, not the first kind again and again.
+        game.run("local s = game.surfaces['linked-blueprints-lab'] local c = s.find_entities_filtered{name='asteroid-collector', limit=1}[1] "
+                 "c.set_filter(1, 'carbonic-asteroid-chunk') pcall(function() c.set_filter(2, 'oxide-asteroid-chunk') end) "
+                 "storage.lb_taken = {} rcon.print(tostring(c.filter_slot_count))")
+        taken = ",".join(game.call("collector_turns", 12))
+        print("chunks taken in turn", taken)
+        slots = game.run("local s = game.surfaces['linked-blueprints-lab'] local c = s.find_entities_filtered{name='asteroid-collector', limit=1}[1] "
+                         "rcon.print(tostring(c.filter_slot_count))").strip()
+        if slots != "1":
+            t.check("with two kinds of chunks let in, the collector is given both in turn", taken == "carbonic-asteroid-chunk,oxide-asteroid-chunk", taken)
         # Saved again and opened again, its parts stay where they were (the editing area was built from the blueprint measured from the hub,
         # and every part moved by where the hub stood).
         game.call("lab_commit_player")
@@ -476,6 +486,26 @@ def main() -> int:
         game.call("lab_set_surface", "space-platform")
         o = game.call("lab_origin", "hubpaste")
         print("pasted a hub", game.call("paste_hub"))
+        # A blueprint with an asteroid collector, which the game refuses here (no open space), is built all the same; one with a hub too, with
+        # the stand-in at the corner; a copy in the editing area has the real hub.
+        clicked = game.call("click_blueprint", "collector", 30.5, 30.5)
+        print("collector blueprint", clicked)
+        t.check("a blueprint with an asteroid collector the game refuses in the editing area is built forced", clicked["forced"] is True, clicked)
+        built = [(e["name"], e["x"], e["y"]) for e in game.call("lab_entities", "hubpaste", True)]
+        collector = [(x, y) for n, x, y in built if n == "asteroid-collector"]
+        chest = [(x, y) for n, x, y in built if n == "wooden-chest"]
+        t.check("and its collector and chest stand there, as the blueprint has them", len(collector) == 1 and len(chest) == 1
+                and chest[0][0] == collector[0][0] and chest[0][1] - collector[0][1] == 4, built)
+        # (the game builds a blueprint only where the map was seen: as a player standing in the editing area has)
+        game.run(f"game.players[1].teleport({{{o['x']}+3, {o['y']}+12}}) rcon.print('ok')")
+        game.wait_ticks(120)
+        clicked = game.call("click_blueprint", "hub", 3, 2)
+        print("hub blueprint", clicked)
+        built = [(e["name"], e["x"], e["y"]) for e in game.call("lab_entities", "hubpaste", True)]
+        t.check("a blueprint with a platform's hub is built with the hub at the corner, the rest as it stands from the hub", clicked["forced"] is True
+                and ("wooden-chest", 6.5, 0.5) in built and not any(n == "entity-ghost" for n, _, _ in built)
+                and [n for n, _, _ in built].count("lb-platform-hub") == 1, (clicked, built))
+        t.check("a copy in the editing area has the platform's real hub where the stand-in is", game.call("copy_hub_blueprint") == ["space-platform-hub", "wooden-chest"])
         names = [(e["name"], e["x"], e["y"]) for e in game.call("lab_entities", "hubpaste", True)]
         t.check("a real hub put into the editing area is the stand-in for it there", ("lb-platform-hub", 0, 0) in names, names)
         game.call("lab_commit_player")

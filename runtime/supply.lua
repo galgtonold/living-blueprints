@@ -237,14 +237,26 @@ local function stock_collector(entity)
         output.remove({ name = item.name, quality = item.quality, count = item.count })
       end
     end
-    for _, name in ipairs(chunks) do
-      local have = output.get_item_count(name)
-      if have < 5 then
-        output.insert({ name = name, count = 5 - have })
+    if #chunks <= 1 then
+      for _, name in ipairs(chunks) do
+        local have = output.get_item_count(name)
+        if have < 5 then
+          output.insert({ name = name, count = 5 - have })
+        end
       end
+      return
+    end
+    -- (with several kinds, they take turns: all of them kept there, what takes from the collector took the first one only, again and again)
+    if output.get_item_count() < 3 then
+      storage.lb.chunk_turn = storage.lb.chunk_turn or {}
+      local turn = (storage.lb.chunk_turn[entity.unit_number] or 0) % #chunks + 1
+      storage.lb.chunk_turn[entity.unit_number] = turn
+      output.insert({ name = chunks[turn], count = 5 })
     end
   end)
 end
+
+supply.stock_collector = stock_collector
 
 -- Every second: the requester chests of the editing area that are kept filled get what they ask for (what the design brings itself excepted).
 local function fill_requester(entity)

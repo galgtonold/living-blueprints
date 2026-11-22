@@ -474,6 +474,10 @@ script.on_event("lb-quick-build", function(event)
   if opened ~= nil and not (opened.object_name == "LuaGuiElement" and opened.name == "lb-banner") then
     return
   end
+  -- (a blueprint the game refuses here, for what the editing area has not got: open space for an asteroid collector, a platform for its hub)
+  if lab.force_paste(player, event.cursor_position, event.cursor_direction or 0) then
+    return
+  end
   if not lab.holds_ground_part(player) then
     return
   end
@@ -1208,6 +1212,8 @@ script.on_event(defines.events.on_player_setup_blueprint, function(event)
     supply.tag_blueprint(stack, event.mapping)
     -- (last, as it numbers the parts anew: the ghost copies the snapping grid shows are taken out)
     world.strip_preview(stack, event.mapping.get())
+    -- (the stand-in for a platform's hub is the real hub in it: the blueprint snaps to the hub as one from a platform does, and goes down on one)
+    pcall(lab.real_hub_in, stack)
   end
 end)
 

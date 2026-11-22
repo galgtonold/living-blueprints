@@ -774,6 +774,72 @@ function api.lab_meta(name, description, icons)
   return json({ changes = lab.has_changes(player) })
 end
 
+-- (for tests) the first asteroid collector of the editing area stocked `turns` times, taken empty after each: the kinds of chunks it was given.
+function api.collector_turns(turns)
+  local collector = game.surfaces["linked-blueprints-lab"].find_entities_filtered({ name = "asteroid-collector", limit = 1 })[1]
+  local seen, list = {}, {}
+  local output = collector.get_inventory(defines.inventory.asteroid_collector_output)
+  for _ = 1, turns do
+    output.clear()
+    supply.stock_collector(collector)
+    for _, item in ipairs(output.get_contents()) do
+      if not seen[item.name] then
+        seen[item.name] = true
+        list[#list + 1] = item.name
+      end
+    end
+  end
+  table.sort(list)
+  return json(list)
+end
+
+-- (for tests) puts a blueprint in the first player's hand and clicks with it at an offset from the edit's corner, as the build key does in the
+-- editing area of a design for a platform: whether the game would have built it, and whether it was built forced. `kind`: "collector" (an
+-- asteroid collector and a chest), "hub" (a platform's hub and a chest).
+function api.click_blueprint(kind, dx, dy)
+  local player = game.players[1]
+  local open = lab.open_for(player) and storage.lb.lab.open[1]
+  player.clear_cursor()
+  local stack = player.cursor_stack
+  stack.set_stack({ name = "blueprint", count = 1 })
+  if kind == "hub" then
+    stack.set_blueprint_entities({ { entity_number = 1, name = "space-platform-hub", position = { x = 0, y = 0 } },
+      { entity_number = 2, name = "wooden-chest", position = { x = 6.5, y = 0.5 } } })
+  else
+    stack.set_blueprint_entities({ { entity_number = 1, name = "asteroid-collector", position = { x = 0.5, y = 0.5 } },
+      { entity_number = 2, name = "wooden-chest", position = { x = 0.5, y = 4.5 } } })
+  end
+  local position = { x = open.origin.x + dx, y = open.origin.y + dy }
+  local native = player.can_build_from_cursor({ position = position })
+  -- (and what building it at the hub says, when that fails)
+  local ok_hub, hub_error = true, nil
+  if kind == "hub" then
+    ok_hub, hub_error = pcall(lab.paste_on_hub, player, 0)
+    player.clear_cursor()
+    return json({ native = native, forced = ok_hub and hub_error or false, error = not ok_hub and tostring(hub_error) or nil })
+  end
+  local forced = lab.force_paste(player, position, 0)
+  player.clear_cursor()
+  return json({ native = native, forced = forced })
+end
+
+-- (for tests) what a copy in the editing area makes of the stand-in for a platform's hub: the names in the blueprint.
+function api.copy_hub_blueprint()
+  local inventory = game.create_inventory(1)
+  local stack = inventory[1]
+  stack.set_stack({ name = "blueprint", count = 1 })
+  stack.set_blueprint_entities({ { entity_number = 1, name = "lb-platform-hub", position = { x = 0, y = 0 } },
+    { entity_number = 2, name = "wooden-chest", position = { x = 6.5, y = 0.5 } } })
+  lab.real_hub_in(stack)
+  local names = {}
+  for _, entity in pairs(stack.get_blueprint_entities() or {}) do
+    names[#names + 1] = entity.name
+  end
+  inventory.destroy()
+  table.sort(names)
+  return json(names)
+end
+
 -- (for tests) pastes a blueprint with a platform's hub into the first player's edit, as the hand would: what the editing area makes of the hub.
 function api.paste_hub()
   local player = game.players[1]
