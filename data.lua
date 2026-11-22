@@ -427,6 +427,9 @@ data:extend({
     category = "linked-blueprints",
     order = "a",
     trigger = { type = "build-entity", entity = "assembling-machine-1", count = 3 },
+    -- (in the list from the start: a tip is hidden until its trigger fires otherwise, and a game that builds better machines never fires it; the
+    -- trigger still makes it a suggestion)
+    starting_status = "unlocked",
     tag = "[img=utility/blueprint]",
     -- (a scene of a blueprint and its copies, with the mod's own scripts running in it: see simulations/linked-copies.lua)
     simulation = {
