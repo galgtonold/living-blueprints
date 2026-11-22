@@ -90,6 +90,14 @@ local function on_confirm_no(player, element, tags, name)
 end
 HANDLERS["lb-confirm-no"] = on_confirm_no
 
+-- The window that explains the first linking of a plain blueprint (see gui.explain_adopted).
+HANDLERS["lb-adopt-ok"] = function(player)
+  gui.adopt_answered(player, true)
+end
+HANDLERS["lb-adopt-off"] = function(player)
+  gui.adopt_answered(player, false)
+end
+
 local function on_resolve_all_master(player, element, tags, name)
   -- (from the window of one conflict too: it has nothing left to show)
   if player.gui.screen["lb-merge-part"] then

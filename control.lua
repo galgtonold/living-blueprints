@@ -786,7 +786,8 @@ end)
 local CLOSABLE = { ["lb-frame"] = true, ["lb-capture"] = true, ["lb-panel"] = true,
   ["lb-confirm"] = true, ["lb-merge"] = true, ["lb-merge-part"] = true, ["lb-supply-window"] = true, ["lb-pipe-window"] = true, ["lb-belt-end-window"] = true,
   ["lb-picker"] = true, ["lb-repeat"] = true, ["lb-exchange-window"] = true, ["lb-tree-window"] = true,
-  ["lb-folder-edit"] = true, ["lb-params"] = true, ["lb-pp"] = true, ["lb-research"] = true, ["lb-dashboard"] = true }
+  ["lb-folder-edit"] = true, ["lb-params"] = true, ["lb-pp"] = true, ["lb-research"] = true, ["lb-dashboard"] = true,
+  ["lb-adopt-explain"] = true }
 -- Which game control was pressed this tick (see gui.key_pressed in gui_picker.lua): E in the editing area is the item picker's.
 for key in pairs({ library = true, inventory = true, escape = true }) do
   script.on_event("lb-key-" .. key, function(event)
@@ -1434,6 +1435,17 @@ script.on_nth_tick(RESOLVE_INTERVAL, function()
   end
   if perf.measure("30: adopt", adopt.resolve, game.tick) > 0 then
     map.refresh()
+  end
+  -- (a player's first plain blueprint that was linked: what that means, once)
+  local explain = storage.lb.adopt_explain
+  if explain and next(explain) then
+    storage.lb.adopt_explain = nil
+    for player_index, name in pairs(explain) do
+      local player = game.get_player(player_index)
+      if player and player.valid and player.connected then
+        gui.explain_adopted(player, name)
+      end
+    end
   end
   local outcomes = perf.measure("30: nesting", nesting.resolve_lab_placements)
   if #outcomes > 0 then

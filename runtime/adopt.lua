@@ -251,7 +251,15 @@ function adopt.resolve(tick)
           instances.register(library.read_all(), id, surface, group.force, origin, 0).seen = true
           made = made + 1
           if player then
-            player.print({ "", { "lb.prefix" }, " ", { "lb.msg-adopted", name } })
+            -- (the first time for a player: what happened, and how to turn it off, in a window; see gui.explain_adopted)
+            storage.lb.adopt_explained = storage.lb.adopt_explained or {}
+            if not storage.lb.adopt_explained[player.index] then
+              storage.lb.adopt_explained[player.index] = true
+              storage.lb.adopt_explain = storage.lb.adopt_explain or {}
+              storage.lb.adopt_explain[player.index] = name
+            else
+              player.print({ "", { "lb.prefix" }, " ", { "lb.msg-adopted", name } })
+            end
           end
         else
           library.remove(id)

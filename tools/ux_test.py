@@ -291,6 +291,20 @@ def main() -> int:
         t.wait_until(lambda: len(game.call("instances")) == before + 1, 6)
         made = game.call("instances")
         t.check("a plain blueprint becomes a tracked design when it is placed", len(made) == before + 1, made)
+        # The first time, a window says what linking means, with a way to stop it.
+        explained = t.wait_until(lambda: game.run("rcon.print(tostring(game.players[1].gui.screen['lb-adopt-explain'] ~= nil))").strip() == "true", 6)
+        t.check("the first linked plain blueprint is explained in a window", explained)
+        game.call("gui_click", "lb-adopt-ok")
+        t.check("Got it closes it and keeps linking",
+                game.run("rcon.print(tostring(game.players[1].gui.screen['lb-adopt-explain'] == nil) .. ' ' .. "
+                         "tostring(game.players[1].mod_settings['lb-adopt-blueprints'].value))").strip() == "true true")
+        # (shown again by hand, to try the other button)
+        game.run("__linked-blueprints__ storage.lb.adopt_explain = { [1] = 'Test' } rcon.print('ok')")
+        t.wait_until(lambda: game.run("rcon.print(tostring(game.players[1].gui.screen['lb-adopt-explain'] ~= nil))").strip() == "true", 6)
+        game.call("gui_click", "lb-adopt-off")
+        t.check("Stop linking turns the player's setting off",
+                game.run("rcon.print(tostring(game.players[1].mod_settings['lb-adopt-blueprints'].value))").strip() == "false")
+        game.run("game.players[1].mod_settings['lb-adopt-blueprints'] = { value = true }")
         rcon.command('/c local p = game.players[1] p.clear_cursor() p.cursor_stack.set_stack{name="blueprint"} '
                      'p.cursor_stack.set_blueprint_entities{{entity_number=1,name="transport-belt",position={x=0.5,y=0.5}}} '
                      '')

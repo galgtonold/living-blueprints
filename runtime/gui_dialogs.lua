@@ -480,6 +480,34 @@ function gui.build_folder_edit(player, target)
     { name = "lb-fe-apply", caption = { "lb.confirm" }, tags = { path = target.path, parent = target.parent } })
 end
 
+-- The first time a plain blueprint a player placed was linked: what that means (its copies follow it, it counts in Production), and a button to
+-- stop it. Shown once for each player: a player new to the mod cannot judge a question about it before it happens, so it is told when it does.
+local ADOPT_EXPLAIN = "lb-adopt-explain"
+function gui.explain_adopted(player, name)
+  destroy(player, ADOPT_EXPLAIN)
+  local frame = player.gui.screen.add({ type = "frame", name = ADOPT_EXPLAIN, direction = "vertical" })
+  frame.auto_center = true
+  title_bar(frame, { "lb.adopt-explain-title" })
+  open_window(player, frame)
+  frame.style.width = 470
+  local inner = dialog_content(frame)
+  local text = inner.add({ type = "label", caption = { "lb.adopt-explain", name } })
+  text.style.single_line = false
+  text.style.maximal_width = 420
+  dialog_footer(frame, { name = "lb-adopt-off", caption = { "lb.adopt-turn-off" } }, { name = "lb-adopt-ok", caption = { "lb.adopt-got-it" } })
+  frame.force_auto_center()
+end
+
+function gui.adopt_answered(player, keep)
+  destroy(player, ADOPT_EXPLAIN)
+  gui.restore_under(player)
+  if not keep then
+    player.mod_settings["lb-adopt-blueprints"] = { value = false }
+    player.print({ "", { "lb.prefix" }, " ", { "lb.msg-adopt-off" } })
+  end
+end
+
+shared.ADOPT_EXPLAIN = ADOPT_EXPLAIN
 shared.FOLDER_EDIT = FOLDER_EDIT
 shared.FOLDER = FOLDER
 shared.EXCHANGE = EXCHANGE
