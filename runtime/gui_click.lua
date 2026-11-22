@@ -272,8 +272,7 @@ local function after_wire(player, report)
       #report.items > 0 and table.concat(report.items, ", ") or "-")
   end
   if report.reconfigured then
-    say(player, "msg-text", string.format("%d supplies that were already there are set to what the machines need now",
-      report.reconfigured))
+    say(player, "msg-wired-reconfigured", report.reconfigured)
   end
   -- (what could not be done: in the colour of a warning)
   for _, reason in ipairs(report.skipped) do
@@ -586,7 +585,7 @@ local function on_fe_apply(player, element, tags)
     local from = folders.clean(tags.path)
     path = typed == "" and from or typed
     if (path .. "/"):sub(1, #from + 1) == from .. "/" and path ~= from then
-      return say(player, "msg-text", "A folder cannot be moved into itself.")
+      return say(player, "msg-folder-into-itself")
     elseif path ~= from then
       for id, definition in pairs(library.read_all()) do
         local moved = sharing.visible(definition, player) and folders.moved(folders.of(definition), from, path)
@@ -631,7 +630,7 @@ end
 local function on_folder_book(player, element, tags, name)
   local ids = designs_in(tags.path, player)
   if #ids == 0 then
-    return say(player, "msg-text", "That folder has no blueprints yet.")
+    return say(player, "msg-folder-empty")
   end
   if exchange.give_book(player, ids, true) > 0 then
     say(player, "msg-book-given", #ids)
@@ -1076,7 +1075,7 @@ HANDLERS["lb-snap-corner"] = function(player)
   storage.lb.snap_corner = storage.lb.snap_corner or {}
   storage.lb.snap_corner[player.index] = not storage.lb.snap_corner[player.index] or nil
   if storage.lb.snap_corner[player.index] then
-    player.print({ "", { "lb.prefix" }, " ", { "lb.snap-corner-armed" } })
+    shared.notify(player, { "lb.snap-corner-armed" })
   end
   local open = storage.lb.lab.open[player.index]
   if open then

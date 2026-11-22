@@ -713,10 +713,10 @@ local function stage_extras(player, ctx)
     storage.lb.platform_clashes = clashes
     for index, clash in ipairs(clashes) do
       if index > 3 then
-        player.print({ "lb.platform-clash-more", #clashes - 3 })
+        player.print({ "", { "lb.prefix" }, " ", { "lb.platform-clash-more", #clashes - 3 } }, { color = { r = 0.98, g = 0.66, b = 0.22 } })
         break
       end
-      player.print({ "lb.platform-clash", clash.needs, clash.x, clash.y, clash.with })
+      player.print({ "", { "lb.prefix" }, " ", { "lb.platform-clash", clash.needs, clash.x, clash.y, clash.with } }, { color = { r = 0.98, g = 0.66, b = 0.22 } })
     end
   end
   return true

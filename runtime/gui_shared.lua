@@ -181,7 +181,15 @@ local FAILS = {
   ["msg-element-missing"] = false, ["msg-resolve-usage"] = false, ["msg-extract-empty"] = false, ["msg-extract-failed"] = false,
   ["msg-need-name"] = false, ["msg-name-taken"] = false, ["msg-no-parts"] = false, ["msg-blocked"] = true,
   ["msg-save-refused"] = true, ["msg-delete-placed"] = true, ["msg-delete-open"] = true, ["msg-delete-used"] = true,
-  ["msg-delete-named"] = true,
+  ["msg-delete-named"] = true, ["reason-someone-else"] = false, ["reason-not-owner"] = false, ["away-no-look"] = false, ["msg-folder-into-itself"] = false,
+  ["msg-folder-empty"] = false,
+}
+
+-- What was done that the player sees happen: a few words at the cursor, not a line in the chat (a chat full of "Saved" pushes out what matters;
+-- see docs/ui/writing.md).
+local NOTES = {
+  ["msg-saved"] = true, ["msg-unlinked"] = true, ["msg-shared"] = true, ["msg-unshared"] = true, ["msg-duplicated"] = true,
+  ["msg-cleared-items"] = true, ["msg-repeat-done"] = true, ["msg-follow-started"] = true, ["msg-left-edit"] = true,
 }
 
 local function fail(player, key, ...)
@@ -457,7 +465,7 @@ function shared.undo_from_queue(player, id)
   gui.refresh_open()
   -- (the undo bar said the same thing)
   shared.close_undo_bar(player)
-  player.print({ "", { "lb.prefix" }, " ", { "lb.undone", entry.text } })
+  shared.notify(player, { "lb.undone", entry.text })
 end
 gui.undo_from_queue = shared.undo_from_queue
 
@@ -501,6 +509,16 @@ function shared.print(player, text, tone)
   end
 end
 
+-- A few words at the cursor for what was just done (see NOTES); in the chat when they cannot be shown there (no cursor: the player is away).
+function shared.notify(player, text)
+  local ok = pcall(function()
+    player.create_local_flying_text({ text = text, create_at_cursor = true, time_to_live = 120 })
+  end)
+  if not ok then
+    shared.print(player, text)
+  end
+end
+
 -- A warning in the chat, a plain text or a localised one.
 function shared.warn(player, text)
   shared.print(player, text, "warn")
@@ -513,6 +531,10 @@ local function say(player, key, ...)
       return
     end
     shared.print(player, { "lb." .. key, ... }, "error")
+    return
+  end
+  if NOTES[key] then
+    shared.notify(player, { "lb." .. key, ... })
     return
   end
   shared.print(player, { "lb." .. key, ... }, WARNS[key] and "warn" or nil)
@@ -1056,6 +1078,9 @@ shared.RETURN = RETURN
 shared.ICON = ICON
 shared.entity_caption = entity_caption
 shared.say = say
+-- (for the modules outside the windows: a message by its key, on the channel docs/ui/writing.md gives it; and a few words at the cursor)
+gui.say = say
+gui.notify = shared.notify
 shared.open_window = open_window
 shared.sharing = sharing
 shared.shortcut_state = shortcut_state

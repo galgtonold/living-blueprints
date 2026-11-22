@@ -164,7 +164,9 @@ function adopt.nest_in_lab(player, id, name, area, parts)
   -- The child is drawn as its plan, the way a design's own blueprint would be placed.
   local pending = lab.pending_links(player)
   lab.draw_child_plan(player, id, anchor, 0, "p:" .. pending[#pending].id)
-  player.print({ "", { "lb.prefix" }, " ", { "lb.link-added", name } })
+  pcall(function()
+    player.create_local_flying_text({ text = { "lb.link-added", name }, create_at_cursor = true, time_to_live = 120 })
+  end)
   return true
 end
 
@@ -258,7 +260,10 @@ function adopt.resolve(tick)
               storage.lb.adopt_explain = storage.lb.adopt_explain or {}
               storage.lb.adopt_explain[player.index] = name
             else
-              player.print({ "", { "lb.prefix" }, " ", { "lb.msg-adopted", name } })
+              pcall(function()
+                player.create_local_flying_text({ text = { "lb.msg-adopted", name }, position = { x = (area.left_top.x + area.right_bottom.x) / 2,
+                  y = area.left_top.y }, time_to_live = 180 })
+              end)
             end
           end
         else

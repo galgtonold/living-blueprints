@@ -1899,7 +1899,7 @@ function gui.params_click(player, element)
       pcall(function()
         player.cursor_stack_temporary = true
       end)
-      player.print({ "", { "lb.prefix" }, " ", { "lb.design-place-armed" } })
+      shared.notify(player, { "lb.design-place-armed" })
     end
   elseif name == "lb-pm-count-new" then
     local fields = lab.link_fields(player, { link = tags.link, pending = tags.pending })
@@ -2017,7 +2017,7 @@ function gui.params_click(player, element)
     if count then
       gui.refresh_open()
       gui.fill_instance_params(player, instance_id)
-      player.print({ "", { "lb.prefix" }, " ", { "lb.pp-all-done", count } })
+      shared.notify(player, { "lb.pp-all-done", count })
     end
   elseif name == "lb-pp-open" then
     gui.open_instance_params(player, tags.instance)

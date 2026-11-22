@@ -28,14 +28,14 @@ function tool.bind(player, area, release)
   if done == 0 and skipped == 0 then
     gui.print_message(player, { "lb.bind-nothing" }, "warn")
   elseif release then
-    player.print({ "", { "lb.prefix" }, " ", { "lb.bind-released", done } })
+    gui.notify(player, { "lb.bind-released", done })
   else
     local armed = lab.armed_binding(player)
     local sets, whens = 0, 0
     if armed then
       sets, whens = lab.param_uses(player, armed.param)
     end
-    player.print({ "", { "lb.prefix" }, " ", { "lb.bind-done", done, skipped, sets + whens } })
+    gui.notify(player, { "lb.bind-done", done, skipped, sets + whens })
   end
   gui.refresh_params_editor(player)
   gui.update_bind_strip(player)
@@ -46,7 +46,12 @@ function tool.alt_select(player, area)
   -- In the editing area the selected parts become a new design inside the one being edited.
   if player.surface.name == lab.surface_name() then
     local result = adopt.extract_in_lab(player, area)
-    player.print({ "", { "lb.prefix" }, " ", result.key and { "lb." .. result.key, result.name } or { "lb.msg-not-in-editor" } })
+    -- (done: a few words at the cursor; refused: said as a refusal, see gui.say)
+    if result.key == "msg-extracted" then
+      gui.notify(player, { "lb.msg-extracted", result.name })
+    else
+      gui.say(player, result.key or "msg-not-in-editor")
+    end
     return
   end
   gui.build_capture(player, area)

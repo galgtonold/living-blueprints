@@ -302,6 +302,11 @@ def main() -> int:
         found = desync_lines()
         t.check("neither the server nor the client reports a desync", not found, found[:3])
         failures += 0 if not found else 1
+    # The texts: one word for one thing (docs/ui/glossary.md), and the game's own words where we name its things and its interface.
+    for checker in ("glossary_test.py", "game_terms_test.py"):
+        result = real_run([sys.executable, str(pathlib.Path(__file__).with_name(checker))], capture_output=True, text=True)
+        t.check(f"the texts pass {checker}", result.returncode == 0, result.stdout.strip().splitlines()[-5:])
+        failures += 0 if result.returncode == 0 else 1
     total = len(t.RESULTS)
     elapsed = time.time() - started
     # Only a run of every suite, with no failures, moves the baseline that --changed compares against.

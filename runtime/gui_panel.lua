@@ -246,7 +246,7 @@ end
 local function look_at(player, position, surface)
   -- (a design is open: the map would leave the editing area half way, with its windows still open)
   if lab.open_for(player) then
-    player.print({ "", { "lb.prefix" }, " ", { "lb.away-no-look" } })
+    shared.say(player, "away-no-look")
     return
   end
   local had_frame, had_panel = player.gui.screen[FRAME] ~= nil, player.gui.screen[PANEL] ~= nil
