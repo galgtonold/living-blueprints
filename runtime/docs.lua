@@ -52,7 +52,7 @@ local PAGES = {
       "heading_deps", "text_deps", "text_orange",
     },
     settings = {
-      "lead", "text_where", "text_adopt", "text_untrack", "text_params", "text_chart", "text_map",
+      "lead", "heading_player", "text_where", "table_settings-player", "heading_map", "text_map_where", "table_settings-map",
     },
   }
 
@@ -109,6 +109,13 @@ local KEYS = {
     },
   }
 
+-- The tables of settings on a page (an entry "table_<name>"): each row the setting's name as the game's settings window shows it, and what it does
+-- (page_<page>_row_<setting>).
+local TABLES = {
+  ["settings-player"] = { "lb-adopt-blueprints", "lb-confirm-untrack", "lb-ask-params", "lb-chart-for-blueprints" },
+  ["settings-map"] = { "lb-flow-units-per-tick", "lb-flow-max-belts" },
+}
+
 -- The texts, pictures, key tables and live scenes of a page, added to `element`. With `width`, the texts wrap at it (Informatron wraps them itself);
 -- with `player`, a scene is shown live (the mod's help window), without, it is left out (Informatron, which cannot show one).
 --   lead: the page's first line, bold; heading_<x>: a heading; image_<name>: the picture "lb-help-<name>"; scene_<name>: a live scene (see
@@ -134,9 +141,11 @@ function docs.content(page_name, element, width, player)
       end
       if where then
         local frame = element.add({ type = "frame", style = "deep_frame_in_shallow_frame" })
-        local camera = frame.add({ type = "camera", position = spec.camera, surface_index = where.index, zoom = spec.zoom })
-        camera.style.width = math.min(width or 560, 560)
-        camera.style.height = 260
+        -- (as wide as the page lets it be, up to 900: the view and its zoom grow together, so what it shows stays the same)
+        local factor = math.min(width or spec.width, 900) / spec.width
+        local camera = frame.add({ type = "camera", position = spec.camera, surface_index = where.index, zoom = spec.zoom * factor })
+        camera.style.width = math.floor(spec.width * factor)
+        camera.style.height = math.floor(spec.height * factor)
       end
     elseif key:sub(1, 5) == "keys_" then
       local rows = KEYS[key:sub(6)] or {}
@@ -151,6 +160,20 @@ function docs.content(page_name, element, width, player)
         local what = grid.add({ type = "label", caption = { "linked-blueprints.page_" .. page_name .. "_" .. row.row } })
         what.style.single_line = false
         what.style.maximal_width = width and (width - 220) or 400
+      end
+    elseif key:sub(1, 6) == "table_" then
+      local grid = element.add({ type = "table", column_count = 2, style = "bordered_table" })
+      grid.style.horizontal_spacing = 16
+      grid.style.vertical_spacing = 6
+      grid.style.top_margin = 4
+      for _, setting in ipairs(TABLES[key:sub(7)] or {}) do
+        local name = grid.add({ type = "label", caption = { "mod-setting-name." .. setting } })
+        name.style.font = "default-bold"
+        name.style.single_line = false
+        name.style.width = 260
+        local what = grid.add({ type = "label", caption = { "linked-blueprints.page_" .. page_name .. "_row_" .. setting } })
+        what.style.single_line = false
+        what.style.maximal_width = width and (width - 300) or 400
       end
     elseif key == "lead" then
       local label = text(key)

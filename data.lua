@@ -421,22 +421,51 @@ end
 -- the player has placed a blueprint a few times (the moment the idea is useful).
 data:extend({
   { type = "tips-and-tricks-item-category", name = "linked-blueprints", order = "z-[linked-blueprints]" },
+  -- The title of the group, with the scene of a blueprint and its copies (simulations/linked-copies.lua, the mod's own scripts running in it).
+  -- (in the list from the start: a tip is hidden until its trigger fires otherwise, and a game that builds better machines never fires this one;
+  -- the trigger still makes it a suggestion)
   {
     type = "tips-and-tricks-item",
-    name = "lb-first-design",
+    name = "lb-living-blueprints",
     category = "linked-blueprints",
     order = "a",
-    trigger = { type = "build-entity", entity = "assembling-machine-1", count = 3 },
-    -- (in the list from the start: a tip is hidden until its trigger fires otherwise, and a game that builds better machines never fires it; the
-    -- trigger still makes it a suggestion)
+    is_title = true,
     starting_status = "unlocked",
+    trigger = { type = "build-entity", entity = "assembling-machine-1", count = 3 },
     tag = "[item=blueprint]",
-    -- (a scene of a blueprint and its copies, with the mod's own scripts running in it: see simulations/linked-copies.lua)
     simulation = {
       init_file = "__linked-blueprints__/simulations/linked-copies.lua",
       mods = { "linked-blueprints" },
       checkboard = false,
     },
+  },
+  -- The entries under it: making the first one, the production before you build, and what happens to your own changes.
+  {
+    type = "tips-and-tricks-item",
+    name = "lb-first-design",
+    category = "linked-blueprints",
+    order = "b",
+    indent = 1,
+    starting_status = "unlocked",
+    image = "__linked-blueprints__/graphics/help/adopt.png",
+  },
+  {
+    type = "tips-and-tricks-item",
+    name = "lb-production",
+    category = "linked-blueprints",
+    order = "c",
+    indent = 1,
+    starting_status = "unlocked",
+    image = "__linked-blueprints__/graphics/help/editor.png",
+  },
+  {
+    type = "tips-and-tricks-item",
+    name = "lb-conflicts",
+    category = "linked-blueprints",
+    order = "d",
+    indent = 1,
+    starting_status = "unlocked",
+    image = "__linked-blueprints__/graphics/help/placements.png",
   },
 })
 

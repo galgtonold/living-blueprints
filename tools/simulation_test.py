@@ -37,12 +37,14 @@ def run(game) -> None:
         # (what only a simulation has: a camera and a cursor that do nothing here, and the test player is a stand-in that can be moved)
         # (the test player is the joined player: the editor wants a real one; the cursor is where the scene moved it, and a press of build builds
         # from the hand there, as in the simulation)
-        "local cursor = { 0, 0 } "
+        # (and as in the game, the cursor is the camera player's: moving it with no camera player is an error, "Input source doesn't have a player")
+        "local cursor = { 0, 0 } local has_player = false "
         "local simulation = setmetatable({ create_test_player = function() return game.players[1] end, "
-        "  move_cursor = function(args) cursor = args.position return true end, "
+        "  move_cursor = function(args) if not has_player then error('Input source doesn' .. string.char(39) .. 't have a player.') end "
+        "    cursor = args.position return true end, "
         "  control_press = function(args) if args.control == 'build' then local p = game.players[1] "
         "    p.build_from_cursor({ position = { x = cursor[1] or cursor.x, y = cursor[2] or cursor.y } }) end end }, "
-        "  { __newindex = function() end }) "
+        "  { __newindex = function(_, key, value) if key == 'camera_player' then has_player = value ~= nil end end }) "
         "local fake_game = setmetatable({ simulation = simulation }, { __index = function(_, key) return game[key] end }) "
         "local env = setmetatable({ game = fake_game, require = function() end }, { __index = _G }) "
         "for _, name in ipairs(order) do local chunk, err = load(table.concat(texts[name]), name, 't', env) "
@@ -70,15 +72,22 @@ def main() -> int:
                  "n = n + b.get_transport_line(1).get_item_count('iron-gear-wheel') + b.get_transport_line(2).get_item_count('iron-gear-wheel') end "
                  "for _, m in pairs(s.find_entities_filtered{type = 'assembling-machine'}) do n = n + m.get_item_count('iron-gear-wheel') end "
                  "rcon.print(tostring(n))")
-        working = t.wait_until(lambda: int(game.run(gears).strip() or 0) >= 4, 20, 0.5)
+        # (the plates come in from the far left, out of view: a dozen seconds on the belt before the first machine)
+        working = t.wait_until(lambda: int(game.run(gears).strip() or 0) >= 4, 45, 0.5)
         t.check("the machines make gears from the plates", working)
         upgraded = t.wait_until(lambda: count(game, machines % "assembling-machine-2") == 4, 40, 0.3)
         t.check("the blueprint is changed in the editor and saved, and every copy is upgraded", upgraded,
                 (count(game, machines % "assembling-machine-1"), count(game, machines % "assembling-machine-2"), game.call("lab_opening")))
         back = t.wait_until(lambda: count(game, machines % "assembling-machine-1") == 4, 30, 0.3)
         t.check("and the scene starts again with the blueprint as it was", back)
+    except ConnectionError as error:
+        # (a script error in the scene stops the game, as it stops the simulation in the Tips and tricks window)
+        t.check("the scene runs without an error (the game stopped)", False, str(error))
     finally:
-        rcon.close()
+        try:
+            rcon.close()
+        except Exception:
+            pass
         t.stop_server()
         pt.stop_old_clients()
     failed = [name for name, ok, _ in t.RESULTS if not ok]

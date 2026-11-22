@@ -5,9 +5,15 @@ local docs = require("runtime.docs")
 local gui, open_window, destroy, title_bar = shared.gui, shared.open_window, shared.destroy, shared.title_bar
 
 local HELP = "lb-help"
--- (as large as the game's own help windows: room for a picture or a scene beside the text, and little scrolling)
-local TEXT_WIDTH = 820
-local HEIGHT = 680
+-- (most of the screen, as the game's own help windows take: room for a scene and the text beside it, and little scrolling; within limits, so
+-- it is neither cramped on a small screen nor lines too long to read on a large one)
+local LIST_WIDTH = 260
+local function size_for(player)
+  local resolution, scale = player.display_resolution, player.display_scale
+  local width = math.max(960, math.min(1500, math.floor(resolution.width / scale * 0.8)))
+  local height = math.max(520, math.min(1000, math.floor(resolution.height / scale * 0.8) - 60))
+  return width - LIST_WIDTH - 12 - 40 - 32, height
+end
 
 function gui.open_help(player, page)
   if not docs.has_page(page) then
@@ -17,6 +23,7 @@ function gui.open_help(player, page)
   local before = player.gui.screen[HELP]
   local location = before and before.location
   destroy(player, HELP)
+  local TEXT_WIDTH, HEIGHT = size_for(player)
   local frame = player.gui.screen.add({ type = "frame", name = HELP, direction = "vertical", tags = { page = page } })
   title_bar(frame, { "lb.help-title" })
   open_window(player, frame)
@@ -24,7 +31,7 @@ function gui.open_help(player, page)
   body.style.horizontal_spacing = 12
   -- The pages, as the game lists the topics of its own help: a list box, which draws its own border (in a frame of its own it had two).
   local list = body.add({ type = "scroll-pane", style = "list_box_scroll_pane", vertical_scroll_policy = "auto", horizontal_scroll_policy = "never" })
-  list.style.width = 260
+  list.style.width = LIST_WIDTH
   list.style.height = HEIGHT
   for _, entry in ipairs(docs.ORDER) do
     local button = list.add({ type = "button", name = "lb-help-page-" .. entry.page, caption = { "linked-blueprints.menu_" .. entry.page },

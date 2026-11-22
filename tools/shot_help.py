@@ -29,11 +29,15 @@ def main() -> int:
         # (the live scene a few seconds on: the copies being upgraded)
         game.wait_ticks(260)
         shots.mark(game, "help-01b-overview-later")
-        for page in ("editor", "placements", "production", "parameters"):
+        for page in ("editor", "placements", "production", "parameters", "settings"):
             game.call("gui_click", "lb-help-page-" + page, {"page": page})
             shots.mark(game, "help-02-" + page)
         game.call("gui_click", "lb-help-page-placements", {"page": "placements"})
-        game.wait_ticks(200)
+        # (scrolled down to the scene, and at the moment of the conflict)
+        game.run("local function find(e) if e.type == 'scroll-pane' and e.style.name == 'scroll_pane_in_shallow_frame' then return e end "
+                 "for _, c in pairs(e.children) do local r = find(c) if r then return r end end end "
+                 "local p = find(game.players[1].gui.screen['lb-help']) if p then p.scroll_to_bottom() end")
+        game.wait_ticks(400)
         shots.mark(game, "help-03-conflict-scene")
         print(shots.pick_pictures())
     finally:
