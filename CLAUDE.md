@@ -1,4 +1,4 @@
-# Linked Blueprints (Factorio 2.1 mod)
+# Living Blueprints (Factorio 2.1 mod; internal name linked-blueprints)
 
 ## Testing: do only what is needed
 Full guide: `tools/TESTING.md`. The short version:
@@ -15,6 +15,8 @@ Full guide: `tools/TESTING.md`. The short version:
 - Never print, share or commit `.itest/client-data/player-data.json` (Factorio login).
 
 ## Conventions
+- Player-facing texts call the mod's blueprints "blueprints" (the game's unlinked ones "plain blueprints"), never "designs":
+  see `docs/ui/glossary.md`; `tools/glossary_test.py` checks the locale. Code and comments may still say design.
 - Use `python tools/build.py` after code changes; the mod packages land in `dist/`.
 - GUI element names must be unique within a parent.
 - `runtime/gui.lua` and `runtime/lab.lua` are thin hubs: the code lives in `runtime/gui_*.lua` and `runtime/lab_*.lua`.

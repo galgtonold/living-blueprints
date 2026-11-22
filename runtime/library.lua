@@ -901,7 +901,9 @@ end
 
 -- Whether a design has the name it was given without one being asked for ("Design 3", "Blueprint", "Imported design 2"), or one made from
 -- what it makes: such a name follows what the design makes. A name a player gave it is kept.
-local DEFAULT_NAMES = { "^Design %d+$", "^Blueprint$", "^Blueprint %d+$", "^Imported design$", "^Imported design %d+$" }
+-- (and the names given before the mod called its blueprints blueprints: "Design 3", "Imported design")
+local DEFAULT_NAMES = { "^Design %d+$", "^Blueprint$", "^Blueprint %d+$", "^Imported blueprint$", "^Imported blueprint %d+$", "^Imported design$",
+  "^Imported design %d+$" }
 function library.default_name(definition)
   if definition.auto_name then
     return true

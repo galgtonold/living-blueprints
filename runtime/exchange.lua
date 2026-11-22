@@ -221,7 +221,7 @@ function exchange.export_string(ids)
     inventory[1].set_stack({ name = "blueprint", count = 1 })
     put_blueprint(inventory[1], list[1])
   else
-    fill_book(inventory[1], list, "Linked Blueprints")
+    fill_book(inventory[1], list, "Living Blueprints")
   end
   text = inventory[1].export_stack()
   inventory.destroy()
@@ -238,7 +238,7 @@ function exchange.give_book(player, ids, spares)
   if not player.cursor_stack or player.cursor_stack.valid_for_read then
     return 0
   end
-  return fill_book(player.cursor_stack, list, "Linked Blueprints", spares)
+  return fill_book(player.cursor_stack, list, "Living Blueprints", spares)
 end
 
 -- The blueprints inside an item, going through books; each with the labels of the books it lies in.
@@ -255,7 +255,8 @@ local function collect(stack, found, path)
     local inside = stack.get_inventory(defines.inventory.item_main)
     local deeper = path
     -- The book that holds everything of an export is not a group; the books inside it are.
-    if stack.label and stack.label ~= "" and stack.label ~= "Linked Blueprints" then
+    if stack.label and stack.label ~= "" and stack.label ~= "Living Blueprints"
+        and stack.label ~= "Linked Blueprints" then
       deeper = {}
       for _, name in ipairs(path) do
         deeper[#deeper + 1] = name
@@ -675,7 +676,7 @@ local function design_from(stack, path, context)
   local id = library.next_id()
   local label = stack.label
   -- (nothing is written to the library here: what to do with the design is decided first, see exchange.import)
-  local base = label and label ~= "" and label or "Imported design"
+  local base = label and label ~= "" and label or "Imported blueprint"
   local name, number = library.unused_name(base), 1
   while context.names[name] do
     number = number + 1

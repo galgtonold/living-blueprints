@@ -467,7 +467,7 @@ function commands.dispatch(name, player, text)
     return
   end
   if ADMIN_ONLY[name] and player and player.admin == false then
-    return say(player, "this command is for administrators; use the Linked blueprints window instead")
+    return say(player, "this command is for administrators; use the Living Blueprints window instead")
   end
   handler(player, split(text))
 end

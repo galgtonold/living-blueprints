@@ -132,7 +132,7 @@ function adopt.extract_in_lab(player, area)
     return { key = "msg-extract-empty" }
   end
   local id = library.next_id()
-  local name = library.unused_name("Design")
+  local name = library.unused_name("Blueprint")
   lab.capture(lab_surface, player.force, id, name, area, function(entry)
     return entry.world and entry.world.valid and not lab.is_test_part(entry.state.name)
   end)

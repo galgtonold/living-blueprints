@@ -1,6 +1,7 @@
-# Linked Blueprints
+# Living Blueprints
 
-Reusable blueprint designs that stay linked to every copy you place. Change a design
+Blueprints that stay linked to every copy you place, with what each one produces worked out
+before you build it. Change a blueprint
 once: copies update automatically, and where you have changed a copy yourself, you are
 asked to decide.
 
@@ -9,52 +10,53 @@ variant from the same sources, which has not been run.
 
 ## How it works
 
-- **Design**: a reusable blueprint with a name. Designs can contain other designs.
-- **Placement**: a copy of a design placed in the world. Placements are tracked from the
+- **Blueprint**: a Living Blueprint, kept in the mod's library with a name. Blueprints can contain
+  other blueprints. The game's own, unlinked kind is called a plain blueprint.
+- **Placement**: a copy of a blueprint placed in the world. Placements are tracked from the
   moment they are placed; earlier builds are not.
-- **Editing a design**: "Edit design" opens it on a separate area laid with lab tiles, so it reads
+- **Editing a blueprint**: "Edit blueprint" opens it on a separate area laid with lab tiles, so it reads
   as a blueprint, not the map. Build normally there; the orange box spans what is placed.
-  Placing another design's blueprint there adds it inside (applied when you save).
-  "Save changes" stores the design and updates its placements; "Discard changes" discards
+  Placing another blueprint there adds it inside (applied when you save).
+  "Save changes" stores the blueprint and updates its placements; "Discard changes" discards
   your edits.
-- **Conflict**: a placement you changed where the design also changed. You choose
-  "Keep mine" or "Use design". Where a part is blocked, the first is called "Skip this change".
+- **Conflict**: a placement you changed where the blueprint also changed. You choose
+  "Keep mine" or "Use blueprint". Where a part is blocked, the first is called "Skip this change".
 
 ## Using it
 
 | Action | How |
 |---|---|
-| Open the window | The Linked blueprints button in the top bar |
-| Make a design | Get the Linked blueprints tool, drag over your buildings, and name the design |
-| Adopt a blueprint | Place any blueprint with two or more parts and it becomes a design with a placement and a map box. Turn this off with the per-player setting "Make a design of every blueprint I place" |
-| Get a design's blueprint | Designs tab, Get blueprint. Blueprints you already hold of a design (in your inventory, a book or the blueprint library) follow it when the design changes |
-| Copy and paste | Ctrl+C and Ctrl+V of loose buildings never makes a design; only placing a blueprint does |
-| Edit a design | Designs tab, Edit design |
-| Add a design inside another | While editing the parent, place a design's blueprint, or any plain blueprint (it becomes a new design), then Save changes |
-| Name, icons, description, grid | The panel at the left while editing a design (pen next to the name, four icon slots, description, snap to grid). Saved with Save changes, and carried by the design's blueprint; changes made in Factorio's own blueprint dialog come back too |
+| Open the window | The Living Blueprints button in the top bar |
+| Make a blueprint | Get the Living Blueprints tool, drag over your buildings, and name the blueprint |
+| Adopt a blueprint | Place any plain blueprint with two or more parts and it becomes a Living Blueprint with a placement and a map box. Turn this off with the per-player setting "Link every plain blueprint I place" |
+| Take a blueprint in hand | Blueprints tab, click it. Copies of it you already hold (in your inventory, a book or the blueprint library) follow it when the blueprint changes |
+| Copy and paste | Ctrl+C and Ctrl+V of loose buildings never makes a blueprint; only placing a blueprint does |
+| Edit a blueprint | Blueprints tab, Edit blueprint |
+| Add a blueprint inside another | While editing the parent, place another blueprint, or any plain blueprint (it becomes a new Living Blueprint), then Save changes |
+| Name, icons, description, grid | The panel at the left while editing a blueprint (pen next to the name, four icon slots, description, snap to grid). Saved with Save changes, and carried by the blueprint in your hand; changes made in Factorio's own blueprint dialog come back too |
 | Open or remove a child while editing | Its pencil and X in the panel's Contains list |
 | Plan with any item | In the editing area, E opens an item picker (search, then click): the item is in your hand as a ghost. Everything is researched there |
 | Modules and items | A module or item ghost placed on a machine or chest becomes the real contents at once |
-| Test parts | Infinity chest (pick items in the panel next to its window; "Takes in" makes it a sink), infinity pipe, power and heat interfaces, a supply (a blue belt tile: an item for each lane, or a drain), and one fast loader that stacks; kept with the design, left out when placed |
-| Rates | The panel lists what the design needs and makes per minute, from every machine's recipe, speed and modules |
-| Split a design | Select parts in the editing area with the tool: they become a new sub-design of the one being edited |
-| Edit a sub-design | Its pencil in the panel; unsaved changes can be saved first, and finishing returns to the parent (the panel shows the trail) |
-| Repeat a sub-design | The plus next to it in the panel: how many, which way, how much room |
-| Wire up | Top bar: inputs and outputs placed where a design is open to the outside, set to what the machines need |
+| Test parts | Infinity chest (pick items in the panel next to its window; "Takes in" makes it a sink), infinity pipe, power and heat interfaces, a supply (a blue belt tile: an item for each lane, or a drain), and one fast loader that stacks; kept with the blueprint, left out when placed |
+| Rates | The panel lists what the blueprint needs and makes per minute, from every machine's recipe, speed and modules |
+| Split a blueprint | Select parts in the editing area with the tool: they become a new blueprint inside of the one being edited |
+| Edit a blueprint inside | Its pencil in the panel; unsaved changes can be saved first, and finishing returns to the parent (the panel shows the trail) |
+| Repeat a blueprint inside | The plus next to it in the panel: how many, which way, how much room |
+| Wire up | Top bar: inputs and outputs placed where a blueprint is open to the outside, set to what the machines need |
 | Production | A tab adding up every placement: items made and used, balance, machines, power, conflicts |
-| Dependencies | The book button of a design: what it contains, what contains it, who makes what it needs |
-| Manage designs | Search, sort, groups, copies, and export/import as blueprint strings or a book for the library |
-| Circuit wires | Kept with a design, in its blueprint and in placements |
-| Remove a part | Edit design, remove the part from the editing area, then Save changes (it is deconstructed in every placement) |
-| Remove a child design | Designs tab, Remove next to it |
-| Delete a design | Designs tab, Delete (not while placements or other designs use it) |
-| Inspect a placement | Select it with the Linked blueprints tool |
+| Dependencies | The book button of a blueprint: what it contains, what contains it, who makes what it needs |
+| Manage blueprints | Search, sort, groups, copies, and export/import as blueprint strings or a book for the library |
+| Circuit wires | Kept with a blueprint, in its blueprint and in placements |
+| Remove a part | Edit blueprint, remove the part from the editing area, then Save changes (it is deconstructed in every placement) |
+| Remove a blueprint inside | Blueprints tab, Remove next to it |
+| Delete a blueprint | Blueprints tab, Delete (not while placements or other blueprints use it) |
+| Inspect a placement | Select it with the Living Blueprints tool |
 | Stop tracking a placement | Its X button next to the name on the map or in the world (empty hand), the placement panel, or the Placements tab |
 | Show map boxes | Placements tab, checkbox (each player chooses for themselves) |
 
 Chat commands `/lb-list`, `/lb-status`, `/lb-sync`, `/lb-resolve`, `/lb-give` and `/lb-overlay`
 work for every player, but they print internal ids or English text, so the window is the
-normal way to use designs. Commands
+normal way to use blueprints. Commands
 `/lb-capture`, `/lb-track`, `/lb-link`, `/lb-unlink`, `/lb-commit` and `/lb-open` are for
 administrators only and bypass the window's rules.
 
@@ -113,8 +115,8 @@ interface; a player's game never loads it.
 
 ## Known limits
 
-- **Circuit and power wiring is not part of a design.** Wires between parts are not
-  saved or synchronised, and power poles are not wired up when a design is placed.
+- **Circuit and power wiring is not part of a blueprint.** Wires between parts are not
+  saved or synchronised, and power poles are not wired up when a blueprint is placed.
 - **Flipped (mirrored) placements** are not matched, so they are not tracked.
 - **Buildings that cannot be picked up** (no free inventory space, or no character) are
   removed from the editing area, and their items are dropped at the spot you came from, where
@@ -126,13 +128,13 @@ interface; a player's game never loads it.
 - **Leaving the game during an edit discards it.** Unsaved changes are lost, and the items
   placed in the editing area go back to the player when they leave.
 - **Building is limited to the lab tiles.** The editing area is laid with lab tiles, and that is
-  where a design can be built. The orange box spans what is placed, and a design larger than 120
+  where a blueprint can be built. The orange box spans what is placed, and a blueprint larger than 120
   tiles cannot be captured.
 - Replacements remove the old part first and build the new one as soon as it is gone;
   this is checked every second. Without construction robots, the player removes the old
   part themselves.
-- The chat commands print in English, and the default name "Design N" in the capture
-  window is English.
+- The chat commands print in English, and the default name "Blueprint N" of a new blueprint
+  is English.
 - The editing banner sits at a fixed spot just below the top bar, on the left. Its position is
   not measured against other mods' interface, so it can still overlap them.
 - **Long lists jump back to the top when the window refreshes.** Factorio has no way to read a

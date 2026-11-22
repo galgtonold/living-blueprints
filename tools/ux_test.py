@@ -667,7 +667,7 @@ def main() -> int:
         t.check("alt-selecting an area with buildings opens the editor straight away", tool_state["editing"] is True, tool_state)
         state = game.call("lab_state")
         t.check("the new design is named Design N and is the one being edited",
-                bool(state["open"]) and game.call("links", state["open"])["name"].startswith("Design "), state)
+                bool(state["open"]) and game.call("links", state["open"])["name"].startswith("Blueprint "), state)
 
         # The upgrade planner inside the editor replaces the part at once, in place.
         origin = game.call("lab_origin", state["open"])

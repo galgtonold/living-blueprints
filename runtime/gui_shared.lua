@@ -1087,10 +1087,10 @@ shared.ask = ask
 -- The name for a design made without one: "Design" and the first number nobody has used.
 local function next_design_name()
   local number = 1
-  while name_taken("Design " .. number) do
+  while name_taken("Blueprint " .. number) do
     number = number + 1
   end
-  return "Design " .. number
+  return "Blueprint " .. number
 end
 
 -- What unsaved changes are about, for a question: the reason lab.has_changes gives ("meta", "parts:iron-chest", ...) as words.

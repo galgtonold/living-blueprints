@@ -4,7 +4,9 @@
 -- of "game blueprints" is shared by everyone in a multiplayer game, so everyone then has the new design.
 local blueprint_book = {}
 
-local TITLE = "Linked Blueprints"
+local TITLE = "Living Blueprints"
+-- (the label books had before the mod was called Living Blueprints: such a book is still the one)
+local OLD_TITLES = { ["Linked Blueprints"] = true }
 
 local function sorted(definitions)
   local list = {}
@@ -46,7 +48,7 @@ end
 function blueprint_book.sync(records, definitions, stack_of)
   local added, without = 0, 0
   for _, record in ipairs(records) do
-    if record.valid and record.type == "blueprint-book" and record.label == TITLE and record.valid_for_write then
+    if record.valid and record.type == "blueprint-book" and (record.label == TITLE or OLD_TITLES[record.label]) and record.valid_for_write then
       local present, free = {}, {}
       survey(record, present, free)
       for _, definition in ipairs(sorted(definitions)) do

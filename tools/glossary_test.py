@@ -10,10 +10,11 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 # word (regex) -> what to write instead
 DISCOURAGED = {
     r"\binstances?\b": "placement",
-    r"\bmaster\b": "design",
+    r"\bmaster\b": "blueprint",
     r"\blab\b(?!oratory)": "editing area",
-    r"\bchild design\b": "design inside",
-    r"\bsub-?designs?\b": "design inside",
+    r"\bdesign(s|'s|ed)?\b": "blueprint (the mod's blueprints are blueprints, see docs/ui/glossary.md)",
+    r"\bsub-?blueprints?\b": "blueprint inside",
+    r"\blinked blueprints\b": "Living Blueprints (the mod's name)",
 }
 # Parts of a text that are not ours to change (names of the game's things, the glossary's own examples).
 ALLOWED_LINES = (re.compile(r"^\[?lab\b"), re.compile(r"entity-name"), re.compile(r"^\s*;"))

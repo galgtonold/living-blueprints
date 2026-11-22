@@ -1,10 +1,10 @@
 {
   "name": "linked-blueprints",
   "version": "0.1.0",
-  "title": "Linked Blueprints",
+  "title": "Living Blueprints",
   "author": "Philipp",
   "factorio_version": "2.1",
-  "description": "Blueprint definitions that stay linked to their placed instances. Fix a design once; compatible instances update, conflicting local edits are flagged.",
+  "description": "Blueprints that stay linked: change one and every placement follows, and see what each blueprint produces before you build it. Blueprints inside blueprints, parameters, an editing area with live production figures, and an overview of the whole factory.",
   "dependencies": [
     "base >= 2.1.0",
     "? informatron"

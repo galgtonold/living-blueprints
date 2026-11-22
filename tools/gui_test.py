@@ -58,7 +58,7 @@ def main() -> int:
         everything = game.call("book_check", True)
         t.check("a book of every design for the blueprint library comes with empty blueprints for designs made later",
                 everything["given"] == everything["designs"] and everything["filled"] == everything["designs"] and everything["empty"] == 10
-                and everything["label"] == "Linked Blueprints", everything)
+                and everything["label"] == "Living Blueprints", everything)
         plain = game.call("book_check", False)
         t.check("and the book for a string export has none", plain["empty"] == 0 and plain["filled"] == plain["designs"], plain)
 

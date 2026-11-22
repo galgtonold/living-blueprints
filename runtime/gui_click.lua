@@ -623,7 +623,7 @@ end
 local function on_folder_book(player, element, tags, name)
   local ids = designs_in(tags.path, player)
   if #ids == 0 then
-    return say(player, "msg-text", "That folder has no designs yet.")
+    return say(player, "msg-text", "That folder has no blueprints yet.")
   end
   if exchange.give_book(player, ids, true) > 0 then
     say(player, "msg-book-given", #ids)
