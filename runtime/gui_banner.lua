@@ -109,6 +109,8 @@ function gui.build_banner(player)
   local filler = header.add({ type = "empty-widget", style = "draggable_space_header" })
   filler.style.horizontally_stretchable = true
   filler.style.height = 24
+  -- (the help about the editor)
+  shared.help_button(header, "editor")
   -- Back and forward along the designs the player has been in; at the right, out of all of them.
   -- (the arrows of the Factoriopedia: the same sprites in the same button style)
   local back = header.add({ type = "sprite-button", name = "lb-nav-back", style = "frame_action_button", sprite = "utility/backward_arrow",

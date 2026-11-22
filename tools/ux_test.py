@@ -305,6 +305,30 @@ def main() -> int:
         t.check("Stop linking turns the player's setting off",
                 game.run("rcon.print(tostring(game.players[1].mod_settings['lb-adopt-blueprints'].value))").strip() == "false")
         game.run("game.players[1].mod_settings['lb-adopt-blueprints'] = { value = true }")
+
+        # The help: the "?" of the main window opens its page; every page opens, with its pictures; Escape closes it.
+        def help_state():
+            return game.run("local f = game.players[1].gui.screen['lb-help'] rcon.print(f and f.tags.page or '-')").strip()
+        game.call("gui_click", "lb-toggle")
+        has_help = game.run("local function find(e) if e.name == 'lb-help-open' then return e.tags.page end "
+                            "for _, c in pairs(e.children) do local r = find(c) if r then return r end end end "
+                            "rcon.print(find(game.players[1].gui.screen['lb-frame']) or '-')").strip()
+        t.check("the main window has a ? that opens the help at the overview", has_help == "linked-blueprints", has_help)
+        game.call("gui_click", "lb-help-open", {"page": has_help})
+        t.check("the help window opens at that page", help_state() == "linked-blueprints", help_state())
+        shown = []
+        for page in ("designs", "library", "editor", "testparts", "rates", "placements", "parameters", "production", "settings"):
+            game.call("gui_click", "lb-help-page-" + page, {"page": page})
+            shown.append(help_state())
+        t.check("every page of the help can be shown", shown == ["designs", "library", "editor", "testparts", "rates", "placements", "parameters",
+                                                                  "production", "settings"], shown)
+        game.run("game.players[1].gui.screen['lb-help'].destroy()")
+        game.call("gui_click", "lb-help-open", {"page": "placements"})
+        pictures = game.run("local n = 0 local function walk(e) if e.type == 'sprite' then n = n + 1 end for _, c in pairs(e.children) do walk(c) end end "
+                            "walk(game.players[1].gui.screen['lb-help']) rcon.print(tostring(n))").strip()
+        t.check("a page shows its picture", pictures == "1", pictures)
+        game.run("game.players[1].gui.screen['lb-help'].destroy()")
+        game.call("gui_click", "lb-toggle")
         rcon.command('/c local p = game.players[1] p.clear_cursor() p.cursor_stack.set_stack{name="blueprint"} '
                      'p.cursor_stack.set_blueprint_entities{{entity_number=1,name="transport-belt",position={x=0.5,y=0.5}}} '
                      '')

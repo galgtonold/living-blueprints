@@ -946,6 +946,21 @@ local function escape_search(player, frame)
 end
 
 -- Title bar: the window's name, a drag handle, and the standard close button.
+-- The page of the help (see runtime/docs.lua) about each window: its title bar has a "?" that opens it (see runtime/gui_help.lua).
+local HELP_PAGES = {
+  ["lb-frame"] = "linked-blueprints", ["lb-panel"] = "placements", ["lb-merge"] = "placements", ["lb-merge-part"] = "placements",
+  ["lb-params"] = "parameters", ["lb-pp"] = "parameters", ["lb-exchange-window"] = "library", ["lb-tree-window"] = "production",
+  ["lb-folder-edit"] = "library", ["lb-repeat"] = "editor", ["lb-dashboard"] = "rates", ["lb-research"] = "editor",
+  ["lb-supply-window"] = "testparts", ["lb-pipe-window"] = "testparts", ["lb-belt-end-window"] = "rates",
+}
+shared.HELP_PAGES = HELP_PAGES
+
+-- The "?" that opens the help at a page.
+function shared.help_button(parent, page)
+  return parent.add({ type = "sprite-button", name = "lb-help-open", sprite = "utility/questionmark", style = "frame_action_button",
+    tooltip = { "lb.help-tip" }, tags = { page = page } })
+end
+
 local function title_bar(frame, caption, search_name, search_text)
   local header = frame.add({ type = "flow", direction = "horizontal" })
   header.style.vertical_align = "center"
@@ -958,6 +973,9 @@ local function title_bar(frame, caption, search_name, search_text)
   filler.drag_target = frame
   if search_name then
     shared.search_box(header, search_name, search_text, "frame_action_button")
+  end
+  if HELP_PAGES[frame.name] then
+    shared.help_button(header, HELP_PAGES[frame.name])
   end
   header.add({
     type = "sprite-button",

@@ -90,6 +90,14 @@ local function on_confirm_no(player, element, tags, name)
 end
 HANDLERS["lb-confirm-no"] = on_confirm_no
 
+-- The help: the "?" of a window opens the page about it, a page in the list of the help window shows that page (see runtime/gui_help.lua).
+HANDLERS["lb-help-open"] = function(player, element, tags)
+  gui.open_help(player, tags.page)
+end
+PREFIX_HANDLERS[#PREFIX_HANDLERS + 1] = { "lb-help-page-", function(player, element, tags)
+  gui.open_help(player, tags.page)
+end }
+
 -- The window that explains the first linking of a plain blueprint (see gui.explain_adopted).
 HANDLERS["lb-adopt-ok"] = function(player)
   gui.adopt_answered(player, true)

@@ -787,7 +787,7 @@ local CLOSABLE = { ["lb-frame"] = true, ["lb-capture"] = true, ["lb-panel"] = tr
   ["lb-confirm"] = true, ["lb-merge"] = true, ["lb-merge-part"] = true, ["lb-supply-window"] = true, ["lb-pipe-window"] = true, ["lb-belt-end-window"] = true,
   ["lb-picker"] = true, ["lb-repeat"] = true, ["lb-exchange-window"] = true, ["lb-tree-window"] = true,
   ["lb-folder-edit"] = true, ["lb-params"] = true, ["lb-pp"] = true, ["lb-research"] = true, ["lb-dashboard"] = true,
-  ["lb-adopt-explain"] = true }
+  ["lb-adopt-explain"] = true, ["lb-help"] = true }
 -- Which game control was pressed this tick (see gui.key_pressed in gui_picker.lua): E in the editing area is the item picker's.
 for key in pairs({ library = true, inventory = true, escape = true }) do
   script.on_event("lb-key-" .. key, function(event)

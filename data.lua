@@ -538,3 +538,16 @@ for _, size in ipairs({ { "half", 0.25 }, { "one", 0.5 } }) do
     },
   })
 end
+
+-- The pictures of the help pages (see runtime/docs.lua: a key "image_<name>" on a page shows the sprite "lb-help-<name>"), cut from
+-- screenshots of the mod (tools/shot_readme.py, tools/shot_adopt.py, tools/screenshots.py, tools/shot_production.py).
+for name, size in pairs({ editor = { 620, 318 }, adopt = { 472, 260 }, placements = { 390, 240 }, production = { 470, 497 } }) do
+  data:extend({ {
+    type = "sprite",
+    name = "lb-help-" .. name,
+    filename = "__linked-blueprints__/graphics/help/" .. name .. ".png",
+    width = size[1],
+    height = size[2],
+    flags = { "gui" },
+  } })
+end
