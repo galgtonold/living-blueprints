@@ -1,5 +1,6 @@
 local shared = require("runtime.gui_shared")
 local perf = require("runtime.perf")
+local format = require("runtime.format")
 local item_key = require("runtime.item_key")
 local folders = require("runtime.folders")
 local sharing = require("runtime.sharing")
@@ -394,7 +395,7 @@ function gui.build_banner(player)
   rate_head.add({ type = "label", caption = { "lb.meta-rates" }, style = "caption_label" })
   shared.filler(rate_head)
   -- The unit, one of three; the chosen one is pressed in.
-  local unit = storage.lb.rate_unit and storage.lb.rate_unit[player.index] or "minute"
+  local unit = storage.lb.rate_unit and storage.lb.rate_unit[player.index] or "second"
   for _, choice in ipairs({ { "second", "lb.unit-second" }, { "minute", "lb.unit-minute" }, { "hour", "lb.unit-hour" } }) do
     local button = rate_head.add({ type = "button", name = "lb-rate-unit-" .. choice[1], caption = { choice[2] },
       style = "tool_button", tags = { unit = choice[1] }, toggled = unit == choice[1] })
@@ -595,7 +596,7 @@ function gui.update_rates(player)
     log("linked-blueprints: rates failed: " .. tostring(result))
     return
   end
-  local unit = storage.lb.rate_unit and storage.lb.rate_unit[player.index] or "minute"
+  local unit = storage.lb.rate_unit and storage.lb.rate_unit[player.index] or "second"
   result = gui.shown_rates(player, result)
   -- Efficiency: the share of the time the machines are working, smoothed over the last readings.
   local working, machines = rates.activity(surface, area)
@@ -650,7 +651,7 @@ function gui.update_rates(player)
         pcall(function() icon.quality = quality end)
       end
       icon.style.size = 32
-      row.add({ type = "label", caption = format_rate(entry.rate * RATE_UNITS[unit]) })
+      row.add({ type = "label", caption = format.in_unit(entry.rate, RATE_UNITS[unit], format_rate) })
       -- (the machines could do more than gets in or out: the most they could, after it)
       if entry.full and entry.full > entry.rate * 1.02 + 1e-6 then
         muted(row.add({ type = "label", caption = { "lb.rates-of", format_rate(entry.full * RATE_UNITS[unit]) },

@@ -6,6 +6,7 @@ local gui, library, production = shared.gui, shared.library, shared.production
 local design_sprite, list_frame, short, muted = shared.design_sprite, shared.list_frame, shared.short, shared.muted
 local search_of, answers, RATE_UNITS = shared.search_of, shared.answers, shared.RATE_UNITS
 local format_rate = require("runtime.format").rate
+local format = require("runtime.format")
 local item_key = require("runtime.item_key")
 
 local function production_number(amount)
@@ -88,7 +89,8 @@ local function amount_text(view, row, rate)
   elseif view.belts then
     return production_number(rate) .. "/s"
   end
-  return production_number(rate * view.factor)
+  -- (what is made too slowly to read in the unit chosen, a legendary item or a rocket, in the unit it reads in: "5.0/h")
+  return format.in_unit(rate, view.factor, production_number)
 end
 
 local function row_name(row)
@@ -319,7 +321,7 @@ end
 
 -- A rate typed by the player in the tab's unit, as a rate a second (with full belts chosen: a second, as fluids are counted then).
 function gui.production_typed_rate(player, text)
-  local unit = (storage.lb.prod_unit and storage.lb.prod_unit[player.index]) or (storage.lb.rate_unit and storage.lb.rate_unit[player.index]) or "minute"
+  local unit = (storage.lb.prod_unit and storage.lb.prod_unit[player.index]) or (storage.lb.rate_unit and storage.lb.rate_unit[player.index]) or "second"
   local number = tonumber(text)
   if not number or number < 0 then
     return nil
@@ -487,7 +489,7 @@ local function production_tab(content, player)
   end
   local totals = production.totals(chosen_surface)
   -- (the tab's own unit: a second, a minute, an hour, or full belts)
-  local unit = (storage.lb.prod_unit and storage.lb.prod_unit[player.index]) or (storage.lb.rate_unit and storage.lb.rate_unit[player.index]) or "minute"
+  local unit = (storage.lb.prod_unit and storage.lb.prod_unit[player.index]) or (storage.lb.rate_unit and storage.lb.rate_unit[player.index]) or "second"
   local belt_name, belt_rate = best_belt(player.force)
   local view = { belts = unit == "belts", factor = RATE_UNITS[unit] or 1, suffix = UNIT_SUFFIX[unit] or "/s", belt = { name = belt_name, rate = belt_rate } }
 

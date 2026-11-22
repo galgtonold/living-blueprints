@@ -57,4 +57,25 @@ function format.readable(rate)
   return { "lb.every", span }
 end
 
+-- An amount a second too small to read in the unit chosen (less than a tenth of one): in the largest unit in which it is one or more, with that unit
+-- after it, "5.0/h" for a legendary item made every twelve minutes, "2.0/d" for one made twice a day.
+function format.small(rate)
+  if rate * 60 >= 1 then
+    return two(rate * 60) .. "/min"
+  elseif rate * 3600 >= 1 then
+    return two(rate * 3600) .. "/h"
+  end
+  return two(rate * 86400) .. "/d"
+end
+
+-- An amount a second as a number in a unit (`factor`: 1 a second, 60 a minute, 3600 an hour), written by `write`; one too small to read there is
+-- written in a larger unit, with that unit (see format.small).
+function format.in_unit(rate, factor, write)
+  local shown = rate * factor
+  if shown > 0 and shown < 0.1 then
+    return format.small(rate)
+  end
+  return write(shown)
+end
+
 return format

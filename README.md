@@ -35,19 +35,19 @@ variant from the same sources, which has not been run.
 | Add a blueprint inside another | While editing the parent, place another blueprint, or any plain blueprint (it becomes a new Living Blueprint), then Save changes |
 | Name, icons, description, grid | The panel at the left while editing a blueprint (pen next to the name, four icon slots, description, snap to grid). Saved with Save changes, and carried by the blueprint in your hand; changes made in Factorio's own blueprint dialog come back too |
 | Open or remove a child while editing | Its pencil and X in the panel's Contains list |
-| Plan with any item | In the editing area, E opens an item picker (search, then click): the item is in your hand as a ghost. Everything is researched there |
+| Plan with any item | In the editor, E opens an item picker (search, then click): the item is in your hand as a ghost. Everything is researched there |
 | Modules and items | A module or item ghost placed on a machine or chest becomes the real contents at once |
 | Test parts | Infinity chest (pick items in the panel next to its window; "Takes in" makes it a sink), infinity pipe, power and heat interfaces, a supply (a blue belt tile: an item for each lane, or a drain), and one fast loader that stacks; kept with the blueprint, left out when placed |
-| Rates | The panel lists what the blueprint needs and makes per minute, from every machine's recipe, speed and modules |
-| Split a blueprint | Select parts in the editing area with the tool: they become a new blueprint inside of the one being edited |
+| Production | The panel lists what the blueprint needs and makes per second (or per minute or hour), from every machine's recipe, speed and modules |
+| Split a blueprint | Select parts in the editor with the tool: they become a new blueprint inside of the one being edited |
 | Edit a blueprint inside | Its pencil in the panel; unsaved changes can be saved first, and finishing returns to the parent (the panel shows the trail) |
 | Repeat a blueprint inside | The plus next to it in the panel: how many, which way, how much room |
-| Wire up | Top bar: inputs and outputs placed where a blueprint is open to the outside, set to what the machines need |
+| Add inputs and outputs | Top bar: inputs and outputs placed where a blueprint is open to the outside, set to what the machines need |
 | Production | A tab adding up every placement: items made and used, balance, machines, power, conflicts |
 | Dependencies | The book button of a blueprint: what it contains, what contains it, who makes what it needs |
 | Manage blueprints | Search, sort, groups, copies, and export/import as blueprint strings or a book for the library |
 | Circuit wires | Kept with a blueprint, in its blueprint and in placements |
-| Remove a part | Edit blueprint, remove the part from the editing area, then Save changes (it is deconstructed in every placement) |
+| Remove a part | Edit blueprint, remove the part from the editor, then Save changes (it is deconstructed in every placement) |
 | Remove a blueprint inside | Blueprints tab, Remove next to it |
 | Delete a blueprint | Blueprints tab, Delete (not while placements or other blueprints use it) |
 | Inspect a placement | Select it with the Living Blueprints tool |
@@ -65,7 +65,7 @@ administrators only and bypass the window's rules.
 | Path | Purpose |
 |---|---|
 | `core/` | Pure Lua, no game API: canonical signatures, nesting expansion, three-way diff |
-| `runtime/` | Factorio side: storage, world capture, sync, editing area, tracking, nesting, window, map, tool |
+| `runtime/` | Factorio side: storage, world capture, sync, editor, tracking, nesting, window, map, tool |
 | `control.lua` | Entry point: events, console commands, window and tool events |
 | `data.lua`, `locale/` | The selection tool, its shortcut, and all text |
 | `tests/` | Unit tests for `core/` (run through lupa, outside the game) |
@@ -97,10 +97,10 @@ interface; a player's game never loads it.
 ## Verified
 
 - Headless (`integration_test.py`, 30 checks): capture, sync, conflicts, replacements,
-  editing area edit and save (including a save with no changes), nesting, link and
+  editor edit and save (including a save with no changes), nesting, link and
   unlink, cycle refusal.
 - Real joined player (`player_test.py`, 22; `nested_player_test.py`, 4; `ux_test.py`, 13;
-  `dropped_items_test.py`, 6; `resave_test.py`, 5; `reach_test.py`, 5; `hand_ghost_test.py`, 5; `empty_design_test.py`, 4): placement tracking, editing area commit, nested placement,
+  `dropped_items_test.py`, 6; `resave_test.py`, 5; `reach_test.py`, 5; `hand_ghost_test.py`, 5; `empty_design_test.py`, 4): placement tracking, editor commit, nested placement,
   pending child links, discard, rename, stop tracking, the tool's handlers, and Save and
   Cancel from camera mode (Go to placement).
 - Window through a joined player (`gui_test.py`, 14): decisions, blocked decisions.
@@ -119,15 +119,15 @@ interface; a player's game never loads it.
   saved or synchronised, and power poles are not wired up when a blueprint is placed.
 - **Flipped (mirrored) placements** are not matched, so they are not tracked.
 - **Buildings that cannot be picked up** (no free inventory space, or no character) are
-  removed from the editing area, and their items are dropped at the spot you came from, where
+  removed from the editor, and their items are dropped at the spot you came from, where
   you can pick them up. Items on transport belts and in inserter hands are not collected, and
   the building's quality is not kept.
 - **Save and Cancel work while you look around with Go to placement.** Doing so returns you to
-  your character first, then closes the editing area. Checked with a joined player in the
+  your character first, then closes the editor. Checked with a joined player in the
   test harness; not yet played by hand.
 - **Leaving the game during an edit discards it.** Unsaved changes are lost, and the items
-  placed in the editing area go back to the player when they leave.
-- **Building is limited to the lab tiles.** The editing area is laid with lab tiles, and that is
+  placed in the editor go back to the player when they leave.
+- **Building is limited to the lab tiles.** The editor is laid with lab tiles, and that is
   where a blueprint can be built. The orange box spans what is placed, and a blueprint larger than 120
   tiles cannot be captured.
 - Replacements remove the old part first and build the new one as soon as it is gone;

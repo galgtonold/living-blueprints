@@ -11,7 +11,7 @@ every placement follows; where you changed a placement by hand, the difference i
 - **By placing a plain blueprint:** one of the game's own blueprints becomes a Living Blueprint when you place it (setting
   "Link every plain blueprint I place"). Copy and paste of loose buildings never does.
 
-## The editing area
+## The editor
 Open a blueprint with its pencil (window, map box or panel). You stand on a checkered floor with the blueprint's own parts;
 the orange box is its area. Everything is researched there and items are free.
 
@@ -26,18 +26,18 @@ the orange box is its area. Everything is researched there and items are free.
   blue belt tile, the supply: point at it and press the key that opens an object's window (F) to choose the item for
   each lane (up to three that take turns). A lane with nothing chosen takes away what comes in, so the tile at a belt's
   end is a drain. The infinity pipe has such a window too: choose a fluid, or none to drain all fluid. Both turn with
-  R. They stay with the blueprint and are not part of it when it is placed. **Wire up** places them: a supply behind each
+  R. They stay with the blueprint and are not part of it when it is placed. **Add inputs and outputs** places them: a supply behind each
   belt machines take from, a drain beyond each belt they put onto, and infinity pipes at open ends of pipe lines.
 - **Item picker:** E opens it and E closes it again; it lists the items like the game's own chooser. A quick bar
   slot with an item nobody has also puts it in your hand as a ghost.
 - **Repeat:** the plus next to a blueprint inside in the panel repeats it: how many in all, which way, how much room.
-- **Wire up** (top bar): places an input where machines take from a belt nothing feeds (set to what they need),
+- **Add inputs and outputs** (top bar): places an input where machines take from a belt nothing feeds (set to what they need),
   an output where machines fill a belt, and infinity pipes on open fluid connections.
 - **Panel:** name, icons, description, snap to grid (as in the blueprint dialog), components, and **Rates**.
 
 ### Rates
 What the blueprint takes in and puts out, from every machine's recipe, speed and modules (what one machine makes and
-another uses cancels out). Choose /s, /min or /h. "Power at most" is the electric draw of all parts with their modules.
+another uses cancels out). Shown per second, or per minute or hour with the buttons; what is made too slowly to read there is shown in the unit it reads in ("5.0/h"). "Power at most" is the electric draw of all parts with their modules.
 Machines with no recipe set, drills and beacons are not counted.
 
 ## Production and dependencies
@@ -63,7 +63,7 @@ next to the copy button in the editing panel (a green button: shared). Sharing a
 too. A placement belongs to everyone, so placing a blueprint (or making one from the world) shares it, and a placed blueprint
 cannot be made private again; neither can a blueprint a shared blueprint is made of. Anyone can edit a shared blueprint, and
 several players can edit it **together**: a player who opens a blueprint that someone else has open joins its working copy, in the same
-editing area, and the panel names who else is in it. What one builds is there for the others at once, and so are changes to the name,
+editor, and the panel names who else is in it. What one builds is there for the others at once, and so are changes to the name,
 description and icons. Everyone moves freely: each player has their own trail of blueprints, and opening a blueprint inside takes only that player
 there. **Close** ends your editing of the blueprint and goes back up. Any way out of a blueprint with unsaved changes asks first (what the
 changes are about is said): Save and go, or go without saving; with others in the blueprint the changes then stay in the working copy they keep
@@ -79,7 +79,7 @@ players' lists, exports, or blueprint library; the library everyone shares ("gam
 With one player nothing is hidden.
 
 What a blueprint carries: recipes, modules, filters, stack sizes, splitter priorities, requests, circuit conditions and
-wires, train stop names, fuel. Trains (locomotives and wagons with fuel and schedule) come with a blueprint in the hand, in the editing area and in a string export, but a placement never compares or rebuilds them, so a moving train is never a conflict. The contents of chests, turrets and roboports are not part of a blueprint.
+wires, train stop names, fuel. Trains (locomotives and wagons with fuel and schedule) come with a blueprint in the hand, in the editor and in a string export, but a placement never compares or rebuilds them, so a moving train is never a conflict. The contents of chests, turrets and roboports are not part of a blueprint.
 
 ## Parameters
 A blueprint can let each placement **choose** some of what it is made of: a recipe, an item or fluid, a quality, a belt
@@ -107,7 +107,7 @@ parameters..."). Afterwards the button next to the pencil on the map and in the 
 are applied as you make them; "Apply to all placements" gives every other placement of the blueprint the values you chose here, "Back to defaults" undoes them.
 Blueprint strings of a blueprint carry its parameters; the Production tab and Rates use each placement's own values.
 
-Good to know: parts that exist only under a condition are all shown in the editing area, so two alternatives cannot lie
+Good to know: parts that exist only under a condition are all shown in the editor, so two alternatives cannot lie
 on the same tiles (make them blueprints and choose with a blueprint parameter instead). A part bound to a parameter keeps its
 binding as long as it stays that part: swapping it for another building by hand drops the binding (change a building
 parameter's value instead). A copy of a placement made by blueprint comes back with the blueprint's defaults. Vanilla's own

@@ -11,7 +11,10 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 DISCOURAGED = {
     r"\binstances?\b": "placement",
     r"\bmaster\b": "blueprint",
-    r"\blab\b(?!oratory)": "editing area",
+    r"\blab\b(?!oratory)": "editor",
+    r"\bediting areas?\b": "editor",
+    r"\bfigures?\b": "production numbers",
+    r"\bwir(e|ed|ing) up\b": "add inputs and outputs",
     r"\bdesign(s|'s|ed)?\b": "blueprint (the mod's blueprints are blueprints, see docs/ui/glossary.md)",
     r"\bsub-?blueprints?\b": "blueprint inside",
     r"\blinked blueprints\b": "Living Blueprints (the mod's name)",
