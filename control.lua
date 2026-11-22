@@ -1861,6 +1861,10 @@ end)
 -- The interface carries the help pages for Informatron (it ignores a mod without them, and the interface costs
 -- nothing when Informatron is not there); in a test run it carries the test functions as well.
 local interface = require("runtime.docs").interface()
+-- (and what the mod's tips-and-tricks simulations ask of it, see runtime/simulation.lua)
+for name, handler in pairs(require("runtime.simulation").interface()) do
+  interface[name] = handler
+end
 if script.active_mods["lb-screenshot-probe"] then
   for name, handler in pairs(api) do
     interface[name] = handler

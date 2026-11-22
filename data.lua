@@ -428,6 +428,12 @@ data:extend({
     order = "a",
     trigger = { type = "build-entity", entity = "assembling-machine-1", count = 3 },
     tag = "[img=utility/blueprint]",
+    -- (a scene of a blueprint and its copies, with the mod's own scripts running in it: see simulations/linked-copies.lua)
+    simulation = {
+      init_file = "__linked-blueprints__/simulations/linked-copies.lua",
+      mods = { "linked-blueprints" },
+      checkboard = false,
+    },
   },
 })
 

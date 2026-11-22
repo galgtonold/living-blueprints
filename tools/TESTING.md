@@ -185,6 +185,8 @@ is added up (`runtime/perf.lua` logs the tick of each handler): the mean is the 
 are the stutters. Results go to `.itest/perf_scale.json`; to compare two versions, run it once against a worktree of the older one (a
 `.itest/mods-t` folder with a junction to it takes the place of `.itest/mods` for instance t) and compare the two files.
 
+`python tools/simulation_test.py` (not part of `run_all.py`: the scene takes over the scenario's tick handler) runs the tips-and-tricks simulation `simulations/linked-copies.lua` in a test game, with its camera, cursor and test player stood in for, and checks the scene: three copies, the chest added to the blueprint planned and built in every copy, taken out again, and the loop. How it looks can only be seen in the game's Tips and tricks window.
+
 `python tools/exchange_test.py` (part of `run_all.py`) imports designs again: up to date, new, and the three decisions of a conflict, with a
 placement of the design that is replaced; `tests/test_fingerprint.lua` (in `python tests/run_core_tests.py`) checks the content comparison itself.
 
