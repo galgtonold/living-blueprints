@@ -1,4 +1,5 @@
 local shared = require("runtime.gui_shared")
+local perf = require("runtime.perf")
 local item_key = require("runtime.item_key")
 local folders = require("runtime.folders")
 local sharing = require("runtime.sharing")
@@ -86,6 +87,7 @@ end
 -- the top bar: it must stay clear of the minimap and the top bar's buttons, and a centred
 -- position depends on a resolution Factorio reports differently at each UI scale.
 function gui.build_banner(player)
+  local stage = perf.stages("the panel")
   destroy(player, BANNER)
   local definition_id = lab.open_for(player)
   if not definition_id then
@@ -351,7 +353,9 @@ function gui.build_banner(player)
   component_table.style.vertical_spacing = 0
   storage.lb.components_key = storage.lb.components_key or {}
   storage.lb.components_key[player.index] = nil
+  stage("top")
   gui.update_components(player)
+  stage("components")
 
   -- Designs inside this one, as an overview: each design once, with how many times it is placed. Taking one
   -- out is done on its box in the editing area.
@@ -400,6 +404,7 @@ function gui.build_banner(player)
   rate_section.add({ type = "flow", name = "lb-rates-body", direction = "vertical" })
   storage.lb.rates_key = storage.lb.rates_key or {}
   storage.lb.rates_key[player.index] = nil
+  stage("children")
   gui.update_rates(player)
 
   dialog_footer(banner, { name = "lb-discard", caption = { "lb.close-edit" }, tooltip = { "lb.close-edit-tip" } },
@@ -407,7 +412,9 @@ function gui.build_banner(player)
   -- Escape leaves the editing area as the Discard button does (asking first when there is something to lose).
   gui.refresh_name_validity(player)
   open_window(player, banner)
+  stage("rates")
   gui.build_toolbar(player)
+  stage("toolbar")
 end
 
 -- The panels of some players (by index) are built again: what they show changed under them.

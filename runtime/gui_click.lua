@@ -362,7 +362,7 @@ local function on_give_book(player, element, tags, name)
   if tags.single then
     ids[1] = tags.single
   else
-    for id, definition in pairs(library.read_all()) do
+    for id, definition in pairs(library.peek_all()) do
       if sharing.visible(definition, player) then
         ids[#ids + 1] = id
       end
@@ -611,7 +611,7 @@ HANDLERS["lb-fe-cancel"] = on_fe_cancel
 local function designs_in(path, player)
   path = folders.clean(path)
   local ids = {}
-  for id, definition in pairs(library.read_all()) do
+  for id, definition in pairs(library.peek_all()) do
     if sharing.visible(definition, player) and folders.moved(folders.of(definition), path, path) then
       ids[#ids + 1] = id
     end

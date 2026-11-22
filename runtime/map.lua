@@ -293,11 +293,12 @@ end
 -- expands the whole design, and the map is drawn again on every change of any placement (with many large ones that took tens of milliseconds).
 local function cached_box(definitions, instance)
   local cache = storage.lb.map_boxes
-  if not (cache and cache.epoch == library.epoch()) then
-    cache = { epoch = library.epoch(), by = {} }
+  if not (cache and cache.by) then
+    cache = { by = {} }
     storage.lb.map_boxes = cache
   end
-  local key = canonical.of({ instance.definition, instances.transform(instance) })
+  -- (kept while the designs it is made of stay as they are: see library.reach_stamp)
+  local key = canonical.of({ instance.definition, instances.transform(instance), library.reach_stamp(instance.definition, instance.params) })
   local kept = cache.by[instance.id]
   if not (kept and kept.key == key) then
     local left, top, right, bottom = map.tile_box_for(definitions, instance)
@@ -527,7 +528,7 @@ local box_cache = {}
 local function box_key(definitions, instance)
   local definition = definitions[instance.definition]
   -- (the design itself too: placement numbers start again when the placements are cleared, and a new one must not get an old one's box)
-  local parts = { tostring(instance.definition), tostring(definition and definition.version), tostring(library.epoch()), tostring(instance.surface_index), instance.anchor.x,
+  local parts = { tostring(instance.definition), tostring(definition and definition.version), library.reach_stamp(instance.definition, instance.params), tostring(instance.surface_index), instance.anchor.x,
     instance.anchor.y, tostring(instance.rotation), tostring(instance.mirror) }
   if instance.params and next(instance.params) then
     local ids = {}
@@ -547,8 +548,9 @@ end
 -- base with many): the design, its version, where and how the placement stands, and its values (the same table as when the box was made, else by text).
 local function still_fits(cached, definitions, instance)
   local definition = definitions[instance.definition]
-  -- (the library's epoch too: it changes with every change of a design, where a design's version does not, a capture over it say)
-  if not (cached and cached.definition == instance.definition and cached.version == (definition and definition.version) and cached.epoch == library.epoch()
+  -- (the designs it reaches too: they change with every write of one of them, where a design's version does not, a capture over it say)
+  if not (cached and cached.definition == instance.definition and cached.version == (definition and definition.version)
+      and cached.epoch == library.reach_stamp(instance.definition, instance.params)
       and cached.surface == instance.surface_index and cached.x == instance.anchor.x and cached.y == instance.anchor.y
       and cached.rotation == instance.rotation and cached.mirror == instance.mirror) then
     return false
@@ -562,7 +564,8 @@ end
 
 local function remember_fields(entry, definitions, instance)
   local definition = definitions[instance.definition]
-  entry.definition, entry.version, entry.surface, entry.epoch = instance.definition, definition and definition.version, instance.surface_index, library.epoch()
+  entry.definition, entry.version, entry.surface = instance.definition, definition and definition.version, instance.surface_index
+  entry.epoch = library.reach_stamp(instance.definition, instance.params)
   entry.x, entry.y, entry.rotation, entry.mirror, entry.params = instance.anchor.x, instance.anchor.y, instance.rotation, instance.mirror, instance.params
   return entry
 end

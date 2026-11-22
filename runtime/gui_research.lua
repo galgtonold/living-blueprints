@@ -294,5 +294,7 @@ function gui.research_changed(player, element)
   local open = lab.open_for(player) and storage.lb.lab and storage.lb.lab.open[player.index]
   if open then
     open.flow_signature = nil
+    -- (and every band read again at the next look: the hand sizes are in each)
+    open.flow_bands = nil
   end
 end

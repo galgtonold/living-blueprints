@@ -673,6 +673,7 @@ function api.reset_all()
   storage.lb.id_counter = 0
   -- (the ids are given out again: what was worked out from the old designs must not be taken for the new ones)
   storage.lb.library_epoch = (storage.lb.library_epoch or 0) + 1
+  storage.lb.library_reset = storage.lb.library_epoch
   storage.lb.map_boxes = nil
   storage.lb.element_counter = 0
   storage.lb.next_instance = 1

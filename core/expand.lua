@@ -314,7 +314,10 @@ function expand.child_links(definitions, definition, values, edit, active)
   return list
 end
 
-local function expand_into(definitions, definition_id, active, result, prefix, overrides, edit)
+-- (`transform`: where the parts are to lie, the turns of the links above composed into one, so that each part is placed once and not once more at
+-- every level of the designs it is inside; nil for where the design itself has them)
+local IDENTITY = { position = { x = 0, y = 0 }, rotation = 0 }
+local function expand_into(definitions, definition_id, active, result, prefix, overrides, edit, transform)
   if active[definition_id] then
     error("cyclic definition reference: " .. definition_id)
   end
@@ -327,30 +330,35 @@ local function expand_into(definitions, definition_id, active, result, prefix, o
   local values = params.values(definition, overrides, definitions)
   for element_id, state in pairs(definition.elements) do
     local binding = definition.bindings and definition.bindings[element_id]
+    local placed
     if not binding then
-      result[prefix .. element_id] = state
+      placed = state
     elseif edit then
-      result[prefix .. element_id] = state
+      placed = state
     elseif params.all_hold(binding.when, values) then
-      result[prefix .. element_id] = params.apply_sets(state, binding.sets, values)
+      placed = params.apply_sets(state, binding.sets, values)
+    end
+    if placed then
+      result[prefix .. element_id] = transform and transform_state(placed, transform) or placed
     end
   end
   for _, entry in ipairs(expand.child_links(definitions, definition, values, edit, active)) do
     local link = entry.link
+    local here = transform or IDENTITY
     local child_result = {}
-    expand_into(definitions, entry.child_id, active, child_result, "", entry.overrides, edit)
+    -- (the parts of the design inside come back where they lie in the end: each is a table of its own, which is changed here as needed)
+    expand_into(definitions, entry.child_id, active, child_result, "", entry.overrides, edit, expand.child_transform(link, here))
     -- (what the design containing it changed of a part of the design inside, a belt turned or made faster there: `part_overrides`, by the part's
     -- id in the design inside, its direction and name as in this design. Left out with `edit` "base": what the design inside says by itself)
     local part_overrides = edit ~= "base" and link.part_overrides or nil
-    for child_element_id, child_state in pairs(child_result) do
-      local transformed = transform_state(child_state, {
-        position = link.position,
-        rotation = link.rotation or 0,
-      })
+    for child_element_id, transformed in pairs(child_result) do
       local changed = part_overrides and part_overrides[child_element_id]
       if type(changed) == "table" then
         transformed.name = type(changed.name) == "string" and changed.name or transformed.name
-        transformed.direction = type(changed.direction) == "number" and changed.direction or transformed.direction
+        if type(changed.direction) == "number" then
+          -- (a direction as in this design, turned as this design lies)
+          transformed.direction = expand.placed_direction({ name = transformed.name, direction = changed.direction }, here.rotation or 0, here.mirror)
+        end
         if type(changed.recipe) == "string" then
           -- (another recipe: the part's settings with that one)
           local settings = {}
@@ -437,11 +445,8 @@ end
 
 -- Returns a map of element id -> state, placed at an instance transform ({ position, rotation, params }).
 function expand.instance_elements(definitions, definition_id, transform)
-  local local_elements = expand.local_elements(definitions, definition_id, transform.params)
   local placed = {}
-  for element_id, state in pairs(local_elements) do
-    placed[element_id] = transform_state(state, transform)
-  end
+  expand_into(definitions, definition_id, {}, placed, "", transform.params, nil, transform)
   return placed
 end
 

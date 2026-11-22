@@ -1,4 +1,5 @@
 local shared = require("runtime.gui_shared")
+local perf = require("runtime.perf")
 local instances, library, commands, lab, map, sync = shared.instances, shared.library, shared.commands, shared.lab, shared.map, shared.sync
 local gui, flash, MERGE, FRAME, BANNER = shared.gui, shared.flash, shared.MERGE, shared.FRAME, shared.BANNER
 local entity_caption, say, open_window, destroy, find_named, title_bar = shared.entity_caption, shared.say, shared.open_window, shared.destroy, shared.find_named, shared.title_bar
@@ -60,7 +61,9 @@ local function after_commit(player, summary, err)
     say(player, "msg-save-refused")
     return false
   end
+  local stage = perf.stages("after saving")
   map.refresh()
+  stage("map")
   say(player, "msg-saved")
   -- The main window is not opened by a save: it opens only from its own button. Open windows
   -- for every player are refreshed, since the saved design changes their counts.
@@ -69,7 +72,9 @@ local function after_commit(player, summary, err)
   -- not be built again for them, they are out of the edit.
   gui.rebuild_banners(summary.stayed)
   gui.edit_ended_for(summary.dropped, player.name)
+  stage("banners")
   gui.refresh_open()
+  stage("windows")
   return true, summary
 end
 

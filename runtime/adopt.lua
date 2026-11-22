@@ -182,7 +182,7 @@ end
 -- made into a second design (Blueprint 2, 3...) but is the same one.
 local function same_design(definition)
   local wanted = content_key(definition)
-  for id, other in pairs(library.read_all()) do
+  for id, other in pairs(library.peek_all()) do
     if id ~= definition.id and next(other.children or {}) == nil and content_key(other) == wanted then
       return other
     end

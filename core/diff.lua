@@ -8,6 +8,9 @@
 --   options.overlaps(a, b) -> boolean, decides whether two states occupy the same space
 --   options.half_extents(state) -> half width, half height: when given, only the parts near each new one are tried with overlaps (a placement of
 --     hundreds of parts swapping a hundred of them tried each against every part, tens of thousands of tries)
+--   input.base_states, input.base_sig(state): the base as states, its signatures worked out only when needed (in place of `base`)
+--   options.same(a, b) -> true when two states are surely the same (as their signatures would say): most parts are unchanged, and comparing them
+--     so is many times quicker than writing out their signatures; when it says no, the signatures decide
 --
 -- Returns a plan:
 --   actions        : list of {op = "add" | "remove" | "replace", element_id, state}
@@ -37,6 +40,15 @@ function diff.plan(input, options)
 
   local base, locals, extras, master = input.base or {}, input.locals or {}, input.extras or {}, input.master or {}
   local master_sigs = input.master_sigs or {}
+  local base_states, same = input.base_states, options.same
+  local function base_sig_of(element_id)
+    local signature = base[element_id]
+    if signature == nil and base_states and base_states[element_id] ~= nil then
+      signature = input.base_sig(base_states[element_id])
+      base[element_id] = signature
+    end
+    return signature
+  end
 
   local plan = {
     actions = {},
@@ -59,9 +71,11 @@ function diff.plan(input, options)
     }
   end
 
+  -- (every element once; the actions and conflicts are put in the order of their ids after, as if the elements were gone through in that order:
+  -- sorting the ids of every part of a placement at every check cost more than the rest of the comparison)
   local seen = {}
   local all_ids = {}
-  for _, map in ipairs({ base, locals, master }) do
+  for _, map in ipairs({ base_states or base, locals, master }) do
     for element_id in pairs(map) do
       if not seen[element_id] then
         seen[element_id] = true
@@ -69,46 +83,66 @@ function diff.plan(input, options)
       end
     end
   end
-  table.sort(all_ids)
 
   -- Elements the plan removes or replaces stop occupying their old space.
   local vacated = {}
 
   for _, element_id in ipairs(all_ids) do
-    local base_sig = base[element_id]
+    local base_state = base_states and base_states[element_id]
+    local has_base = base_state ~= nil or base_sig_of(element_id) ~= nil
     local master_state = master[element_id]
     local local_state = locals[element_id]
-    local master_sig = master_state and master_sigs[element_id]
-    if master_state and not master_sig then
-      master_sig = canonical.of(master_state)
-      master_sigs[element_id] = master_sig -- (kept by the caller, for the next time)
+    local master_sig, local_sig
+    local function master_signature()
+      if master_sig == nil then
+        master_sig = master_sigs[element_id]
+        if not master_sig then
+          master_sig = canonical.of(master_state)
+          master_sigs[element_id] = master_sig -- (kept by the caller, for the next time)
+        end
+      end
+      return master_sig
     end
-    local local_sig = local_state and canonical.of(local_state)
+    local function local_signature()
+      local_sig = local_sig or canonical.of(local_state)
+      return local_sig
+    end
+    -- (whether master and base, local and base, local and master are the same)
+    local function master_is_base()
+      return (same ~= nil and base_state ~= nil and same(master_state, base_state)) or master_signature() == base_sig_of(element_id)
+    end
+    local function local_is_base()
+      return (same ~= nil and base_state ~= nil and same(local_state, base_state)) or local_signature() == base_sig_of(element_id)
+    end
+    local function local_is_master()
+      return (same ~= nil and same(local_state, master_state)) or local_signature() == master_signature()
+    end
 
-    if base_sig and master_sig and local_sig then
-      if master_sig == base_sig and local_sig == base_sig then
+    if has_base and master_state and local_state then
+      local master_same = master_is_base()
+      if master_same and local_is_base() then
         -- nothing changed anywhere
-      elseif master_sig == base_sig then
+      elseif master_same then
         plan.local_changes[#plan.local_changes + 1] = element_id
-      elseif local_sig == base_sig then
+      elseif local_is_base() then
         plan.actions[#plan.actions + 1] = { op = "replace", element_id = element_id, state = master_state }
         vacated[element_id] = true
-        plan.base_updates[element_id] = master_sig
-      elseif local_sig == master_sig then
-        plan.base_updates[element_id] = master_sig
+        plan.base_updates[element_id] = master_signature()
+      elseif local_is_master() then
+        plan.base_updates[element_id] = master_signature()
       else
         conflict(element_id, "changed in both master and world", "changed_both")
       end
 
-    elseif base_sig and master_sig and not local_sig then
-      if master_sig == base_sig then
+    elseif has_base and master_state and not local_state then
+      if master_is_base() then
         -- removed by the player, master unchanged: respect the removal
       else
         conflict(element_id, "removed in world but changed in master", "world_removed")
       end
 
-    elseif base_sig and not master_sig and local_sig then
-      if local_sig == base_sig then
+    elseif has_base and not master_state and local_state then
+      if local_is_base() then
         plan.actions[#plan.actions + 1] = { op = "remove", element_id = element_id }
         vacated[element_id] = true
         plan.base_updates[element_id] = false
@@ -116,30 +150,39 @@ function diff.plan(input, options)
         conflict(element_id, "removed in master but modified in world", "master_removed")
       end
 
-    elseif base_sig and not master_sig and not local_sig then
+    elseif has_base and not master_state and not local_state then
       plan.base_updates[element_id] = false
 
-    elseif not base_sig and master_sig and local_sig then
-      if master_sig == local_sig then
-        plan.base_updates[element_id] = master_sig
+    elseif not has_base and master_state and local_state then
+      if local_is_master() then
+        plan.base_updates[element_id] = master_signature()
       else
         conflict(element_id, "world holds a different entity at a new master element", "different_entity")
       end
 
-    elseif not base_sig and master_sig and not local_sig then
+    elseif not has_base and master_state and not local_state then
       plan.actions[#plan.actions + 1] = { op = "add", element_id = element_id, state = master_state }
     end
   end
-
-  -- Adds and replaces must not land on anything the world keeps.
-  local occupants = {}
-  for _, element_id in ipairs(sorted_keys(locals)) do
-    if not vacated[element_id] then
-      occupants[#occupants + 1] = { element_id = element_id, state = locals[element_id] }
-    end
+  local function by_id(a, b)
+    return a.element_id < b.element_id
   end
-  for index, state in ipairs(extras) do
-    occupants[#occupants + 1] = { element_id = "extra:" .. index, state = state }
+  table.sort(plan.actions, by_id)
+  table.sort(plan.conflicts, by_id)
+
+  -- Adds and replaces must not land on anything the world keeps. (What is in the world is listed, and put on the grid, only when something is
+  -- to be built: a check that builds nothing does neither.)
+  local occupants
+  local function list_occupants()
+    occupants = {}
+    for _, element_id in ipairs(sorted_keys(locals)) do
+      if not vacated[element_id] then
+        occupants[#occupants + 1] = { element_id = element_id, state = locals[element_id] }
+      end
+    end
+    for index, state in ipairs(extras) do
+      occupants[#occupants + 1] = { element_id = "extra:" .. index, state = state }
+    end
   end
 
   -- (the occupants by the cells of a grid their boxes reach into: a new part is tried only with those in its own cells, in their order)
@@ -155,7 +198,7 @@ function diff.plan(input, options)
     end
   end
   local grid
-  if half_extents then
+  local function make_grid()
     grid = {}
     for index, occupant in ipairs(occupants) do
       cells_of(occupant.state, function(key)
@@ -169,8 +212,14 @@ function diff.plan(input, options)
     end
   end
   local function near(state)
-    if not grid then
+    if not occupants then
+      list_occupants()
+    end
+    if not half_extents then
       return occupants
+    end
+    if not grid then
+      make_grid()
     end
     local indices, seen_index = {}, {}
     cells_of(state, function(key)
@@ -213,7 +262,7 @@ function diff.plan(input, options)
 
   -- Conflicts keep their previous base so they persist until resolved.
   for _, item in ipairs(plan.conflicts) do
-    plan.base_updates[item.element_id] = base[item.element_id] or nil
+    plan.base_updates[item.element_id] = base_sig_of(item.element_id) or nil
   end
 
   table.sort(plan.local_changes)

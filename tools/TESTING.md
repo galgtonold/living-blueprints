@@ -176,6 +176,15 @@ parts, imports it, opens it in the editing area, wires it up, saves it and place
 for a one-off call, is a finding. (Instance p has no client: the editing player is a stand-in, so the flow figures, which need a player, are not
 exercised there; use the default instance for that.)
 
+`python tools/perf_scale.py` (not part of `run_all.py`, about 12 minutes on instance t with a client) measures how the mod scales in a whole base:
+a library of 200 designs in a deep folder tree, a design of 5000 parts, a design nested six levels deep (64 copies of a leaf), a design whose child is
+repeated by a parameter, and about 100 placements (the first put down from the hand, the rest registered and built), all built as a standing base;
+then parameter changes, the main window, opening and saving each kind of design in the editor, an export and import of the whole library, and
+saving and loading the game. Each action is timed in the game; between them the game idles with every handler timed, and the mod's cost per tick
+is added up (`runtime/perf.lua` logs the tick of each handler): the mean is the steady loss of UPS, the worst tick and the count of ticks over 4 ms
+are the stutters. Results go to `.itest/perf_scale.json`; to compare two versions, run it once against a worktree of the older one (a
+`.itest/mods-t` folder with a junction to it takes the place of `.itest/mods` for instance t) and compare the two files.
+
 `python tools/exchange_test.py` (part of `run_all.py`) imports designs again: up to date, new, and the three decisions of a conflict, with a
 placement of the design that is replaced; `tests/test_fingerprint.lua` (in `python tests/run_core_tests.py`) checks the content comparison itself.
 

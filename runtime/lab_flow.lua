@@ -215,6 +215,47 @@ lab.flow_signature = function(surface, area)
   return signature(surface, area)
 end
 
+-- The signature of a large design is read a band at a time: reading all of it took tens of milliseconds (a stutter every second and a half while a
+-- design of thousands of parts was open), a band of a few hundred parts takes a few. Each look reads the next band; the signature is that of the
+-- bands as last read, so a change of a setting is seen within a round of the bands (a part built or taken away changes the count, seen at once).
+-- The bands are kept with the edit (storage): every machine reads the same band at the same look.
+local BAND_PARTS = 250
+local function band_area(area, index, bands)
+  local top, bottom = area.left_top.y, area.right_bottom.y
+  local height = (bottom - top) / bands
+  return { left_top = { x = area.left_top.x, y = top + height * (index - 1) },
+    right_bottom = { x = area.right_bottom.x, y = index == bands and bottom or top + height * index } }
+end
+
+local function rolling_signature(open, surface, area, count)
+  local key = area.left_top.x .. ":" .. area.left_top.y .. ":" .. area.right_bottom.x .. ":" .. area.right_bottom.y
+  local state = open.flow_bands
+  local bands = state and state.key == key and state.bands
+  -- (all bands at once the first time, when the editing area moved or grew, and when the design is now of quite another size)
+  if not bands or count > bands * BAND_PARTS * 2 or count * 4 < bands * BAND_PARTS then
+    bands = math.max(1, math.ceil(count / BAND_PARTS))
+    state = { key = key, bands = bands, next = 1, sigs = {} }
+    for index = 1, bands do
+      state.sigs[index] = signature(surface, band_area(area, index, bands))
+    end
+    open.flow_bands = state
+  else
+    local index = state.next
+    state.sigs[index] = signature(surface, band_area(area, index, bands))
+    state.next = index % bands + 1
+  end
+  return table.concat(state.sigs, "#")
+end
+
+-- The signature as last seen: of the bands of a large design as last read (no part of it read again), of a small one read now.
+local function known_signature(open, surface, area)
+  local state = open.flow_bands
+  if state then
+    return table.concat(state.sigs, "#")
+  end
+  return signature(surface, area)
+end
+
 -- What each separate part of a design gave the last time, kept by what it is made of (not saved: it only saves work, the answer and the number
 -- of slices are the same with or without it), one per player as a job spans many ticks.
 local solve_caches = {}
@@ -949,15 +990,15 @@ function lab.refresh_flow(player)
   -- Worked out again at once when something was built, removed or set differently, and otherwise only now and then; after a figure that took
   -- many rounds to settle, only after a while, unless something changed (then after half a second at the earliest).
   local count = count_parts(surface, area)
-  -- The signature (what is turned, set or chosen) takes tens of milliseconds to read in a large design, and it was read four times a second: in a
-  -- large design it is read every 1.5 seconds (a change of the number of parts is seen at once).
+  -- The signature (what is turned, set or chosen) takes tens of milliseconds to read in a large design: there it is read a band at a time (see
+  -- rolling_signature; a change of the number of parts is seen at once).
+  -- (the hand sizes of the research count too: the inserters move more or less with them)
   local sign
-  if (open.flow_count or 0) >= 400 and open.flow_signature and count == open.flow_count and game.tick < (open.flow_sign_at or 0) + 90 then
-    sign = open.flow_signature
+  if count >= 400 then
+    sign = rolling_signature(open, surface, area, count)
   else
-    -- (the hand sizes of the research count too: the inserters move more or less with them)
+    open.flow_bands = nil
     sign = signature(surface, area)
-    open.flow_sign_at = game.tick
   end
   local changed = count ~= open.flow_count or sign ~= open.flow_signature
   if changed then
@@ -1136,14 +1177,14 @@ function lab.flow_step()
         if not stepped then
           -- (a part removed while the world was being read: the design changed, so the job is dropped and the next look starts again; anything
           -- else is a failure to report)
-          local changed = count_parts(surface, area) ~= job.count or signature(surface, area) ~= job.signature
+          local changed = count_parts(surface, area) ~= job.count or known_signature(open, surface, area) ~= job.signature
           stop_job(index, open)
           if not changed then
             conclude(player, open, surface, false, finished)
           end
         elseif finished then
           -- (a design changed while it was read has a graph that does not fit: it is left, and the next look starts a new job)
-          local unchanged = count_parts(surface, area) == job.count and signature(surface, area) == job.signature
+          local unchanged = count_parts(surface, area) == job.count and known_signature(open, surface, area) == job.signature
           open.flow_last_reads = job.reads
           stop_job(index, open)
           if unchanged then
@@ -1181,7 +1222,7 @@ function lab.flow_step()
         else
           job.quick_done = true
           local surface, area = lab.editing_area(player)
-          local unchanged = surface and area and count_parts(surface, area) == job.count and signature(surface, area) == job.signature
+          local unchanged = surface and area and count_parts(surface, area) == job.count and known_signature(open, surface, area) == job.signature
           if job.changed and unchanged and entry.built and entry.quick.result then
             -- (the belt figures and machine figures, without the working out of what holds the machines back)
             local ok, estimate = pcall(flow_graph.finish, entry.built, entry.quick.result, false, { diagnosis = {}, links_of = {} })
@@ -1233,7 +1274,7 @@ function lab.flow_step()
           local surface, area = lab.editing_area(player)
           stop_job(index, open)
           -- (a design changed since the job began has an answer that no longer fits: it is left, and the next look starts a new job)
-          local unchanged = surface and area and count_parts(surface, area) == job.count and signature(surface, area) == job.signature
+          local unchanged = surface and area and count_parts(surface, area) == job.count and known_signature(open, surface, area) == job.signature
           if unchanged and entry.finisher and entry.finisher.result then
             perf.measure("lab.conclude", conclude, player, open, surface, true, entry.finisher.result)
             -- After a change the figures are worked out once more a few seconds later, quietly (the parts that are the same come from the cache):

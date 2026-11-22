@@ -324,16 +324,19 @@ end
 local kept_figures = { version = nil, by_key = {} }
 local function figures_of(definitions, instance, base_key)
   local force_name = instance.force or "player"
-  local version = library.epoch() .. "|" .. (storage.lb.research_epoch or 0)
-  if kept_figures.version ~= version then
-    kept_figures = { version = version, by_key = {} }
+  -- (kept by the designs it is made of, see library.reach_stamp: a change of another design does not work out every design again; and dropped
+  -- when the research changes, or when many were kept)
+  local version = tostring(storage.lb.research_epoch or 0)
+  if kept_figures.version ~= version or (kept_figures.count or 0) > 1000 then
+    kept_figures = { version = version, by_key = {}, count = 0 }
   end
-  local key = base_key .. "|" .. force_name
+  local key = base_key .. "|" .. force_name .. "|" .. library.reach_stamp(instance.definition, instance.params)
   local figures = kept_figures.by_key[key]
   if not figures then
     local ok, elements = pcall(expand.local_elements, definitions, instance.definition, instance.params)
     figures = ok and rates.of_elements(elements, game.forces[force_name]) or { produced = {}, consumed = {}, machines = 0, power = 0, parts = {} }
     kept_figures.by_key[key] = figures
+    kept_figures.count = (kept_figures.count or 0) + 1
   end
   return figures
 end

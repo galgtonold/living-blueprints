@@ -1338,8 +1338,11 @@ local function queue_changed()
   local definitions = library.peek_all()
   local queue = storage.lb.sweep or {}
   local queued = {}
-  for _, id in ipairs(queue) do
-    queued[id] = true
+  for _, item in ipairs(queue) do
+    -- (a strip of the sweep is no check of what changed here: the placement goes in again, for its region)
+    if type(item) ~= "table" then
+      queued[item] = true
+    end
   end
   -- (and each touched placement notes when it was last built on: the sweep waits until that stops, see SWEEP_HOLD)
   storage.lb.sweep_hold = storage.lb.sweep_hold or {}
@@ -1488,6 +1491,65 @@ local PER_STEP = 2
 -- tick were a stutter of 20 milliseconds once a minute)
 local PARTS_PER_STEP = 300
 
+-- Puts a placement in the sweep's queue to be checked whole. A large one goes in as strips of a few hundred parts, each checked in a step of its own:
+-- checking five thousand parts at once (reading them from the world, matching and comparing them) held one tick up for a fifth of a second, once a
+-- minute. A strip is a check of a region (see sync.instance), which is checked whole after all when the design changed since the last whole check;
+-- the first strip looks after the placement's tiles too. (`queued`: the placements in the queue already, to be skipped.)
+-- (the parts of a strip: a check of a region looks at every part of the placement once to find those in it, so a strip costs a few milliseconds over
+-- what its parts cost; one strip is checked a step)
+local STRIP_PARTS = 200
+local function strips_of(instance, within)
+  local parts = table_size(instance.base or {})
+  if parts <= PARTS_PER_STEP then
+    return nil
+  end
+  local left, top, right, bottom = map.box_for(library.peek_all(), instance)
+  if not left then
+    return nil
+  end
+  -- (a little beyond the box: what was built from it and stands at its edge is in a strip as well)
+  left, top, right, bottom = left - 2, top - 2, right + 2, bottom + 2
+  local count = math.ceil(parts / STRIP_PARTS)
+  local height = (bottom - top) / count
+  local strips = {}
+  for index = 1, count do
+    local region = { left = left, right = right, top = top + height * (index - 1), bottom = index == count and bottom or top + height * index }
+    -- (only where the region looked at reaches, when there is one)
+    if within then
+      region.left, region.right = math.max(region.left, within.left), math.min(region.right, within.right)
+      region.top, region.bottom = math.max(region.top, within.top), math.min(region.bottom, within.bottom)
+    end
+    if region.left < region.right and region.top < region.bottom then
+      strips[#strips + 1] = { id = instance.id, region = region, tiles = (index == 1 and not within) or nil }
+    end
+  end
+  return strips
+end
+
+local function queue_whole(queue, queued, instance)
+  if queued and queued[instance.id] then
+    return
+  end
+  if queued then
+    queued[instance.id] = true
+  end
+  local strips = strips_of(instance)
+  if not strips then
+    queue[#queue + 1] = instance.id
+    storage.lb.sweep_region = storage.lb.sweep_region or {}
+    storage.lb.sweep_region[instance.id] = false
+    return
+  end
+  for _, strip in ipairs(strips) do
+    queue[#queue + 1] = strip
+  end
+end
+
+-- The id of an entry of the sweep's queue: a placement's id, or a strip of one.
+local function sweep_id(item)
+  return type(item) == "table" and item.id or item
+end
+
 script.on_nth_tick(SYNC_INTERVAL, function()
   -- An unfinished sweep is kept; a new one starts only when the last has finished.
   if storage.lb.sweep and #storage.lb.sweep > 0 then
@@ -1496,17 +1558,16 @@ script.on_nth_tick(SYNC_INTERVAL, function()
   local queue = {}
   storage.lb.sweep_region = storage.lb.sweep_region or {}
   for _, instance in ipairs(instances.sorted()) do
-    queue[#queue + 1] = instance.id
     -- (checked whole: this is for what went unnoticed)
-    storage.lb.sweep_region[instance.id] = false
+    queue_whole(queue, nil, instance)
   end
   storage.lb.sweep = queue
 end)
 
 -- Checks one placement. Protected: one bad placement must not stop a sweep for everyone, so a failure is
 -- logged and the plan is nil.
-local function check_placement(id, definitions, what, region)
-  local ok, plan = pcall(sync.instance, id, definitions, region)
+local function check_placement(id, definitions, what, region, with_tiles)
+  local ok, plan = pcall(sync.instance, id, definitions, region, with_tiles)
   if not ok then
     log("linked-blueprints: " .. what .. " failed for " .. id .. ": " .. tostring(plan))
     return nil
@@ -1673,15 +1734,12 @@ end)
 script.on_nth_tick(1800, function()
   local queue = storage.lb.sweep or {}
   local queued = {}
-  for _, id in ipairs(queue) do
-    queued[id] = true
+  for _, item in ipairs(queue) do
+    queued[sweep_id(item)] = true
   end
   for _, instance in ipairs(instances.sorted()) do
-    if #instance.conflicts > 0 and not queued[instance.id] then
-      queue[#queue + 1] = instance.id
-      queued[instance.id] = true
-      storage.lb.sweep_region = storage.lb.sweep_region or {}
-      storage.lb.sweep_region[instance.id] = false
+    if #instance.conflicts > 0 then
+      queue_whole(queue, queued, instance)
     end
   end
   storage.lb.sweep = queue
@@ -1712,7 +1770,8 @@ script.on_nth_tick(SWEEP_STEP, function()
   -- (the placements still being built on are passed over and stay in the queue; when every one waits, nothing is read)
   local hold = storage.lb.sweep_hold or {}
   local ready = false
-  for _, id in ipairs(queue) do
+  for _, item in ipairs(queue) do
+    local id = sweep_id(item)
     if not (hold[id] and game.tick - hold[id] < SWEEP_HOLD) then
       ready = true
       break
@@ -1727,12 +1786,13 @@ script.on_nth_tick(SWEEP_STEP, function()
   local waiting = {}
   local done, parts = 0, 0
   while done < PER_STEP and parts < PARTS_PER_STEP do
-    local id = table.remove(queue, 1)
-    if not id then
+    local item = table.remove(queue, 1)
+    if not item then
       break
     end
+    local id = sweep_id(item)
     if hold[id] and game.tick - hold[id] < SWEEP_HOLD then
-      waiting[#waiting + 1] = id
+      waiting[#waiting + 1] = item
       goto next_id
     end
     hold[id] = nil
@@ -1742,19 +1802,36 @@ script.on_nth_tick(SWEEP_STEP, function()
     if checked then
       checked.checked_tick = game.tick
     end
-    -- (only the area built on since its last check, when that is all that changed: see queue_changed)
+    local result
     local regions = storage.lb.sweep_region or {}
-    local region = regions[id] or nil
-    regions[id] = nil
-    local result = check_placement(id, definitions, "sweep", region)
-    parts = parts + (checked and table_size(checked.base or {}) or 0)
+    -- (a large placement to be checked whole, or in a large region, is checked a strip a step: the strips go first in the queue)
+    local strips = type(item) ~= "table" and checked and strips_of(checked, regions[id] or nil)
+    if strips then
+      regions[id] = nil
+      done = done - 1
+      for index = #strips, 1, -1 do
+        table.insert(queue, 1, strips[index])
+      end
+      goto next_id
+    end
+    if type(item) == "table" then
+      -- (a strip of a large placement, see queue_whole)
+      result = check_placement(id, definitions, "sweep", item.region, item.tiles)
+      parts = parts + PARTS_PER_STEP
+    else
+      -- (only the area built on since its last check, when that is all that changed: see queue_changed)
+      local region = regions[id] or nil
+      regions[id] = nil
+      result = check_placement(id, definitions, "sweep", region)
+      parts = parts + (checked and table_size(checked.base or {}) or 0)
+    end
     if (result and #result.actions > 0) or shown_state(id) ~= before then
       storage.lb.sweep_changed = true
     end
     ::next_id::
   end
-  for _, id in ipairs(waiting) do
-    queue[#queue + 1] = id
+  for _, item in ipairs(waiting) do
+    queue[#queue + 1] = item
   end
   if #queue == 0 then
     -- The map is redrawn only when the sweep changed something it shows; an unchanged base

@@ -20,7 +20,9 @@ function perf.wrap(name, fn)
     -- (every value it returns, as without timing: a timed run behaves as the game does)
     local results = table.pack(fn(...))
     profiler.stop()
-    log({ "", "linked-blueprints: perf ", name, " ", profiler, " mem ", string.format("%.1f", collectgarbage("count") - memory) })
+    -- (and the tick, so that tools/perf_scale.py can add up what the mod did in each tick)
+    log({ "", "linked-blueprints: perf ", name, " ", profiler, " mem ", string.format("%.1f", collectgarbage("count") - memory), " tick ",
+      game and game.tick or -1 })
     return table.unpack(results, 1, results.n)
   end
 end

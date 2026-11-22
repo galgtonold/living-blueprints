@@ -324,6 +324,98 @@ check("a child reused twice produces distinct element ids", function()
   assert_equal(count, 1 + 2 * 2, "one assembler plus two beacons with two elements each")
 end)
 
+check("a design nested several levels deep, turned and flipped, comes out as when each level is turned in turn", function()
+  -- (the way it was done before the turns of the levels were composed into one: each level's parts turned by its link, the placement's turn last)
+  local function ref_transform(s, t)
+    local p = expand.transform_position(s.position, t)
+    local settings = s.settings
+    if t.mirror then
+      settings = {}
+      for k, v in pairs(s.settings or {}) do
+        settings[k] = v
+      end
+      local other = { left = "right", right = "left" }
+      for _, k in ipairs({ "output_priority", "input_priority" }) do
+        if other[settings[k]] then
+          settings[k] = other[settings[k]]
+        end
+      end
+    end
+    return { name = s.name, quality = s.quality, direction = expand.placed_direction(s, t.rotation or 0, t.mirror),
+      position = { x = p.x + t.position.x, y = p.y + t.position.y }, settings = settings }
+  end
+  local function ref_local(defs, id)
+    local def = defs[id]
+    local out = {}
+    for eid, s in pairs(def.elements) do
+      out[eid] = s
+    end
+    for lid, link in pairs(def.children or {}) do
+      for ceid, cs in pairs(ref_local(defs, link.definition)) do
+        local tr = ref_transform(cs, { position = link.position, rotation = link.rotation or 0 })
+        local ch = link.part_overrides and link.part_overrides[ceid]
+        if ch then
+          tr.name = ch.name or tr.name
+          tr.direction = ch.direction or tr.direction
+          if ch.recipe then
+            local st = {}
+            for k, v in pairs(tr.settings or {}) do
+              st[k] = v
+            end
+            st.recipe = ch.recipe
+            tr.settings = st
+          end
+        end
+        if not (ch and ch.removed) then
+          out[lid .. "/" .. ceid] = tr
+        end
+      end
+    end
+    return out
+  end
+  local seed = 7
+  local function rand(n)
+    seed = (seed * 1103515245 + 12345) % 2147483648
+    return seed % n
+  end
+  local defs = {}
+  defs.leaf = { id = "leaf", name = "leaf", version = 1, children = {}, elements = {
+    a = state("belt", 0.5, 0.5, 4), b = state("splitter", 2, 0.5, 2, { output_priority = "left" }), c = state("chest", -1.5, 3.5, 0),
+    d = state("inserter", 1.5, -2.5, 12, { recipe = "gear" }) } }
+  local below = "leaf"
+  for level = 1, 4 do
+    local id = "lvl" .. level
+    local children = {}
+    for k = 1, 2 do
+      children["k" .. k] = { definition = below, position = { x = rand(20) - 10 + 0.5 * rand(2), y = rand(20) - 10 }, rotation = rand(4) }
+    end
+    if level == 2 then
+      children.k1.part_overrides = { ["k2/a"] = { direction = 8, name = "fast-belt" }, ["k1/c"] = { removed = true }, ["k2/d"] = { recipe = "cable" } }
+    end
+    defs[id] = { id = id, name = id, version = 1, children = children, elements = { ["own" .. level] = state("pole", level + 0.5, 0.5, 0) } }
+    below = id
+  end
+  local count = 0
+  for rotation = 0, 3 do
+    for _, mirror in ipairs({ false, true }) do
+      local t = { position = { x = 10.5, y = -3 }, rotation = rotation, mirror = mirror or nil }
+      local want = {}
+      for eid, s in pairs(ref_local(defs, below)) do
+        want[eid] = ref_transform(s, t)
+      end
+      local got = expand.instance_elements(defs, below, t)
+      for eid, s in pairs(want) do
+        count = count + 1
+        assert_equal(canonical.of(got[eid] or "missing"), canonical.of(s), eid .. " turned " .. rotation .. (mirror and " flipped" or ""))
+      end
+      for eid in pairs(got) do
+        assert_equal(want[eid] ~= nil, true, "no part " .. eid .. " more than before")
+      end
+    end
+  end
+  assert_equal(count > 8 * 60, true, "parts compared")
+end)
+
 require("tests.test_params")(check, assert_equal, state, build_definitions)
 require("tests.test_flow")(check, assert_equal)
 require("tests.test_blueprint_book")(check, assert_equal)

@@ -19,6 +19,11 @@ local exchange = {}
 -- A stable name for a design that survives sharing: the same design exported from two games has the same uuid, so
 -- designs that contain it are linked to it again when imported.
 function exchange.uuid_of(id)
+  -- (looked at as stored, not copied: an export asks for it for every design and every link, and copying whole designs for it took seconds)
+  local stored = library.peek(id)
+  if stored and stored.uuid then
+    return stored.uuid
+  end
   local definition = library.read(id)
   if definition and not definition.uuid then
     local seed = game.surfaces.nauvis and game.surfaces.nauvis.map_gen_settings.seed or 0
@@ -30,7 +35,7 @@ end
 
 -- The designs asked for and every design inside them, in the order of their names.
 local function with_children(ids)
-  local definitions = library.read_all()
+  local definitions = library.peek_all()
   local wanted, order = {}, {}
   local function add(id)
     if definitions[id] and not wanted[id] then
@@ -64,7 +69,7 @@ local function with_children(ids)
     end
   end
   table.sort(list, function(a, b)
-    return library.read(a).name < library.read(b).name
+    return library.peek(a).name < library.peek(b).name
   end)
   return list
 end
@@ -73,7 +78,8 @@ end
 -- test parts, its group and snapping. Positions are measured from the top left of the blueprint's parts, which is what
 -- an import can find again.
 local function meta_of(id, entities)
-  local definition = library.read(id)
+  -- (only read: what it holds goes into the blueprint's tags)
+  local definition = library.peek(id)
   local left, top = math.huge, math.huge
   for _, entity in ipairs(entities) do
     left, top = math.min(left, entity.position.x), math.min(top, entity.position.y)
@@ -147,7 +153,7 @@ local function fill_book(book, ids, label, spares)
   local tree = { designs = {}, groups = {}, order = {} }
   for _, id in ipairs(ids) do
     local node = tree
-    for name in (library.read(id).group or ""):gmatch("[^/]+") do
+    for name in (library.peek(id).group or ""):gmatch("[^/]+") do
       name = name:match("^%s*(.-)%s*$")
       if name ~= "" then
         if not node.groups[name] then
@@ -211,7 +217,7 @@ function exchange.export_string(ids)
   end
   local inventory = game.create_inventory(1)
   local text
-  if #list == 1 and #ids == 1 and not (library.read(list[1]).group or ""):find("%S") then
+  if #list == 1 and #ids == 1 and not (library.peek(list[1]).group or ""):find("%S") then
     inventory[1].set_stack({ name = "blueprint", count = 1 })
     put_blueprint(inventory[1], list[1])
   else

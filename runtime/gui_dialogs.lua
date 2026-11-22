@@ -24,7 +24,7 @@ function gui.build_exchange(player, single_id, pending)
   if single_id then
     ids[1] = single_id
   else
-    for id, definition in pairs(library.read_all()) do
+    for id, definition in pairs(library.peek_all()) do
       if sharing.visible(definition, player) then
         ids[#ids + 1] = id
       end

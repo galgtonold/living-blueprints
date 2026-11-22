@@ -29,6 +29,7 @@ local model = require("core.model")
 
 local shared = {}
 local richname = require("runtime.richname")
+local perf = require("runtime.perf")
 
 -- The colours of what a label says, as the game's own label styles have them (orange_label, red_label, green_label, grey_label, caption_label,
 -- info_label): one meaning, one colour. Use these instead of writing numbers (see docs/gui-design.md, rule 15).
@@ -107,7 +108,7 @@ local function delete_blocker(id, definitions)
     -- The count goes in as a number, so the message can pick the singular or plural form.
     return "msg-delete-placed", placed
   end
-  for _, other in pairs(definitions or library.read_all()) do
+  for _, other in pairs(definitions or library.peek_all()) do
     for _, link in pairs(other.children or {}) do
       if link.definition == id and other.id ~= id then
         return "msg-delete-used"
@@ -141,7 +142,7 @@ end
 
 -- Designs are told apart by name, so two designs cannot share one. except_id is the design being renamed.
 local function name_taken(text, except_id)
-  for id, definition in pairs(library.read_all()) do
+  for id, definition in pairs(library.peek_all()) do
     if id ~= except_id and definition.name == text then
       return true
     end
@@ -1157,12 +1158,16 @@ local function opened(player, ok, err)
       storage.lb.reopen_main = storage.lb.reopen_main or {}
       storage.lb.reopen_main[player.index] = true
     end
+    local stage = perf.stages("after opening")
     destroy(player, FRAME)
     destroy(player, PANEL)
     record_history(player, lab.open_for(player))
+    stage("history")
     gui.build_banner(player)
+    stage("banner")
     -- (the others in the edit now see one more name)
     gui.refresh_editors(lab.open_for(player))
+    stage("editors")
   else
     say(player, "msg-text", err)
   end

@@ -32,11 +32,20 @@ function alerts.refresh()
   -- (the designs only read, not copied: copying every design each second held the tick up in a large library; and the placements in the order
   -- they are kept, not sorted)
   local definitions = library.peek_all()
+  local before = storage.lb.alert_targets or {}
+  local targets = {}
+  storage.lb.alert_targets = targets
   for _, instance in pairs(storage.lb.instances or {}) do
     local definition = definitions[instance.definition]
     local surface = game.surfaces[instance.surface_index]
     if definition and surface and #instance.conflicts > 0 then
-      local entity = target_of(instance, surface, definitions)
+      -- (the part the alert points at is kept while it stands: finding it again worked out the box of every placement in conflict anew after
+      -- each change of a design, a tenth of a second. Kept in storage, so every machine points at the same one.)
+      local entity = before[instance.id]
+      if not (entity and entity.valid) then
+        entity = target_of(instance, surface, definitions)
+      end
+      targets[instance.id] = entity
       if entity then
         for _, player in pairs(game.connected_players) do
           player.add_custom_alert(entity, ICON, { "lb.alert-conflict", definition.name, #instance.conflicts }, true)

@@ -189,12 +189,53 @@ end
 -- The signature of a stored state, kept by the state itself (the states of a placement's base stay the same tables from one sync to the next, so
 -- only what changed is worked out again; the cache is dropped with the tables, and not saved).
 local signatures_of = setmetatable({}, { __mode = "k" })
+-- The half sizes of stored states, kept by the state as the signatures are (see sync.instance, inside).
+local extents_of = setmetatable({}, { __mode = "k" })
+-- The parts of a placement's base that do not stand where its design has them, kept by the base (a check that changes nothing keeps the base).
+local apart_of = setmetatable({}, { __mode = "k" })
+-- The rows of the design's parts (see sync.instance): their height, and how far a part may reach out of its row.
+local ROW = 8
+local ROW_REACH = 6
 -- What each placement's design made of it last time (see sync.instance).
 local master_cache = {}
 
 -- Parts the design now makes under other ids or in other places (a part became a part of a design inside it, the copies of a repeated design
 -- moved): the very same part (name, place, direction, settings) that stands in the base under one id and is wanted under another is the same
 -- part: it keeps what was known of it under the new id. Nothing is ordered removed and built again on a spot that is wanted as it stands.
+-- Whether two states are the same as their signatures (canonical.of) would say, without writing the signatures out: most parts are as they were, and
+-- comparing them field by field is many times quicker than writing out both (after a load no signature is known, and a sweep wrote thousands).
+-- False when they differ, and when unsure: the signatures decide then.
+local format = string.format
+local function same_value(a, b)
+  if a == b then
+    return true
+  end
+  local kind = type(a)
+  if kind ~= type(b) then
+    return false
+  end
+  if kind == "number" then
+    return format("%.6g", a) == format("%.6g", b)
+  end
+  if kind ~= "table" then
+    return false
+  end
+  local count = 0
+  for key, value in pairs(a) do
+    count = count + 1
+    if not same_value(value, b[key]) then
+      return false
+    end
+  end
+  for _ in pairs(b) do
+    count = count - 1
+    if count < 0 then
+      return false
+    end
+  end
+  return count == 0
+end
+
 local function adopt_new_ids(instance, master, master_sigs)
   local base = instance.base
   local function master_sig(element_id)
@@ -205,16 +246,18 @@ local function adopt_new_ids(instance, master, master_sigs)
     end
     return signature
   end
-  local base_sigs = {}
-  local stays, loose = {}, false
-  for element_id, state in pairs(base) do
+  local function base_sig(state)
     local signature = signatures_of[state]
     if signature == nil then
       signature = canonical.of(state)
       signatures_of[state] = signature
     end
-    base_sigs[element_id] = signature
-    if master[element_id] and master_sig(element_id) == signature then
+    return signature
+  end
+  local stays, loose = {}, false
+  for element_id, state in pairs(base) do
+    local wanted = master[element_id]
+    if wanted and (same_value(state, wanted) or master_sig(element_id) == base_sig(state)) then
       stays[element_id] = true
     else
       loose = true
@@ -225,9 +268,9 @@ local function adopt_new_ids(instance, master, master_sigs)
   end
   -- What stands in the base but not as the design wants it under the same id, by what it is.
   local pool = {}
-  for element_id in pairs(base) do
+  for element_id, state in pairs(base) do
     if not stays[element_id] then
-      local signature = base_sigs[element_id]
+      local signature = base_sig(state)
       pool[signature] = pool[signature] or {}
       table.insert(pool[signature], element_id)
     end
@@ -260,17 +303,13 @@ local function adopt_new_ids(instance, master, master_sigs)
   instance.base = result
 end
 
-local function base_signatures(base)
-  local signatures = {}
-  for element_id, element_state in pairs(base) do
-    local signature = signatures_of[element_state]
-    if signature == nil then
-      signature = canonical.of(element_state)
-      signatures_of[element_state] = signature
-    end
-    signatures[element_id] = signature
+local function base_signature(element_state)
+  local signature = signatures_of[element_state]
+  if signature == nil then
+    signature = canonical.of(element_state)
+    signatures_of[element_state] = signature
   end
-  return signatures
+  return signature
 end
 
 -- The tiles a design lays (landfill, concrete...) with those of its child designs, as they lie for a placement.
@@ -371,7 +410,7 @@ end
 -- `region` ({ left, top, right, bottom }, optional): only the parts of the placement in it are looked at, and only what stands there; what is known of
 -- the others stays as it is. For a check after the player built or removed something there: checking all of a large placement for each change held the
 -- tick up for twenty milliseconds. Only while the design is the one last checked (a changed design is checked whole).
-function sync.instance(instance_id, definitions, region)
+function sync.instance(instance_id, definitions, region, with_tiles)
   -- (how many things sync did to the world: what is built, ordered removed or changed; a placement that only waits does none)
   local done = 0
   local instance = instances.get(instance_id)
@@ -379,7 +418,9 @@ function sync.instance(instance_id, definitions, region)
     return nil
   end
   -- A placement of a design that no longer exists is skipped, not an error.
-  if not definitions[instance.definition] then
+  -- (whether the design exists, and its values, looked at in the stored designs: `definitions` copies a design when it is first looked up in it, and
+  -- that is needed only when the design is worked out again; a check of a strip of a large placement copied all its thousands of parts each time)
+  if not library.peek(instance.definition) then
     return nil
   end
   local surface = game.surfaces[instance.surface_index]
@@ -390,23 +431,24 @@ function sync.instance(instance_id, definitions, region)
 
   -- Values chosen for parameters the design no longer has are forgotten.
   if instance.params then
-    local kept = params.sanitize(definitions[instance.definition], instance.params, definitions)
+    local kept = params.sanitize(library.peek(instance.definition), instance.params, library.peek_all())
     instance.params = next(kept) ~= nil and kept or nil
   end
   local stage = perf.stages("syncing a placement")
   local transform = instances.transform(instance)
   -- What the design makes of a placement only changes with the designs, the placement's values or its place: worked out again then and not at
   -- every sync (the sweeps look at a placement again and again), together with the signatures of its parts.
-  local master_key = canonical.of({ instance.definition, instance.params or {}, transform, library.epoch() })
+  local master_key = canonical.of({ instance.definition, instance.params or {}, transform, library.reach_stamp(instance.definition, instance.params) })
   local cached = master_cache[instance.id]
   local master, master_sigs
-  -- (a check of a region only while what the design makes of the placement is the one worked out before: when anything changed, the parts may
-  -- have other ids, which only a check of all of it brings over; the design's version alone did not show it when parts became a design inside)
-  local unchanged = cached and cached.key == master_key
-  if not unchanged then
+  -- (a check of a region only while what the design makes of the placement is the one its last whole check worked with: when anything changed,
+  -- the parts may have other ids, which only a check of all of it brings over; the design's version alone did not show it when parts became a
+  -- design inside. Told by what the placement keeps (`checked_key`), not by what this machine happens to have worked out already: after a load,
+  -- or on a machine that joined, a check of a region stays one, and every machine decides alike.)
+  if instance.checked_key ~= master_key then
     region = nil
   end
-  if unchanged then
+  if cached and cached.key == master_key then
     master, master_sigs = cached.master, cached.sigs
   else
     master = expand.instance_elements(definitions, instance.definition, transform)
@@ -414,19 +456,28 @@ function sync.instance(instance_id, definitions, region)
     master_cache[instance.id] = { key = master_key, master = master, sigs = master_sigs }
   end
   stage("expanding the design")
-  local tiles = design_tiles(definitions, instance.definition, transform, {}, {})
-  if not region then
-    sync_tiles(instance, surface, force, tiles)
+  -- (the design's tiles, worked out when they are needed: a check of a strip that builds nothing needs none)
+  local tiles
+  local function design_tiles_now()
+    tiles = tiles or design_tiles(definitions, instance.definition, transform, {}, {})
+    return tiles
+  end
+  if not region or with_tiles then
+    sync_tiles(instance, surface, force, design_tiles_now())
   end
   local function build(element_id, target)
-    lay_foundation(surface, force, tiles, target)
+    lay_foundation(surface, force, design_tiles_now(), target)
     return world.build_element(surface, force, instance.definition, element_id, target)
   end
-  local area = bounding_area(master)
-  for _, element_state in pairs(instance.base) do
-    local p = element_state.position
-    area.left_top.x, area.left_top.y = math.min(area.left_top.x, p.x - MARGIN), math.min(area.left_top.y, p.y - MARGIN)
-    area.right_bottom.x, area.right_bottom.y = math.max(area.right_bottom.x, p.x + MARGIN), math.max(area.right_bottom.y, p.y + MARGIN)
+  -- (the area of all of it, when all of it is looked at; a check of a region looks at the region)
+  local area
+  if not region then
+    area = bounding_area(master)
+    for _, element_state in pairs(instance.base) do
+      local p = element_state.position
+      area.left_top.x, area.left_top.y = math.min(area.left_top.x, p.x - MARGIN), math.min(area.left_top.y, p.y - MARGIN)
+      area.right_bottom.x, area.right_bottom.y = math.max(area.right_bottom.x, p.x + MARGIN), math.max(area.right_bottom.y, p.y + MARGIN)
+    end
   end
   -- The part of it looked at: all of it, or the parts that reach into the region (with what stands in the region).
   local full_master, full_base = master, instance.base
@@ -434,20 +485,61 @@ function sync.instance(instance_id, definitions, region)
     if not region then
       return true
     end
-    local hx, hy = world.half_extents(state)
+    -- (the size of each part kept with it: a large placement checked a strip at a time looks at every part for each strip)
+    local extent = extents_of[state]
+    if not extent then
+      local hx, hy = world.half_extents(state)
+      extent = { hx, hy }
+      extents_of[state] = extent
+    end
+    local hx, hy = extent[1], extent[2]
     local p = state.position
     return p.x + hx > region.left and p.x - hx < region.right and p.y + hy > region.top and p.y - hy < region.bottom
   end
   local base_view = instance.base
   if region then
     local kept_master, kept_base = {}, {}
-    for element_id, state in pairs(master) do
-      if inside(state) then
-        kept_master[element_id] = state
+    -- (the design's parts found by the rows they stand in, and the base's by those and by the few that do not stand where the design has them: a
+    -- large placement is checked a strip at a time, and looking at all its parts for each strip cost more than the strip)
+    local entry = master_cache[instance.id]
+    local rows = entry and entry.rows
+    if not rows then
+      rows = {}
+      for element_id, state in pairs(master) do
+        local row = math.floor(state.position.y / ROW)
+        rows[row] = rows[row] or {}
+        table.insert(rows[row], element_id)
+      end
+      if entry then
+        entry.rows = rows
       end
     end
-    for element_id, state in pairs(instance.base) do
-      if inside(state) then
+    for row = math.floor((region.top - ROW_REACH) / ROW), math.floor((region.bottom + ROW_REACH) / ROW) do
+      for _, element_id in ipairs(rows[row] or {}) do
+        local state = master[element_id]
+        if inside(state) then
+          kept_master[element_id] = state
+        end
+        local stored = instance.base[element_id]
+        if stored and inside(stored) then
+          kept_base[element_id] = stored
+        end
+      end
+    end
+    local apart = apart_of[instance.base]
+    if not apart then
+      apart = {}
+      for element_id, state in pairs(instance.base) do
+        local wanted = master[element_id]
+        if not (wanted and wanted.position.x == state.position.x and wanted.position.y == state.position.y) then
+          apart[#apart + 1] = element_id
+        end
+      end
+      apart_of[instance.base] = apart
+    end
+    for _, element_id in ipairs(apart) do
+      local state = instance.base[element_id]
+      if state and inside(state) then
         kept_base[element_id] = state
       end
     end
@@ -637,6 +729,10 @@ function sync.instance(instance_id, definitions, region)
   -- A part whose replacement is waiting is not planned again: it is built by the pending step
   -- above once its old part is gone, so it does not reappear as a conflict every second.
   local function without_pending(map)
+    -- (nothing waiting, as is usual: the map itself, not a copy of thousands of parts)
+    if not next(instance.pending) then
+      return map
+    end
     local kept = {}
     for element_id, value in pairs(map) do
       if not instance.pending[element_id] then
@@ -647,12 +743,14 @@ function sync.instance(instance_id, definitions, region)
   end
   stage("pending")
   local plan = diff.plan({
-    base = base_signatures(without_pending(base_view)),
+    -- (the base as states: their signatures are written out only for the parts that are not plainly the same, see same_value)
+    base_states = without_pending(base_view),
+    base_sig = base_signature,
     locals = without_pending(locals),
     extras = extras,
     master = without_pending(master),
     master_sigs = master_sigs,
-  }, { overlaps = world.overlaps, half_extents = world.half_extents })
+  }, { overlaps = world.overlaps, half_extents = world.half_extents, same = same_value })
 
   stage("planning")
   -- Name the blocking entity in conflicts, so players see what is in the way.
@@ -680,9 +778,18 @@ function sync.instance(instance_id, definitions, region)
     conflicted[item.element_id] = true
   end
 
-  local new_base = {}
-  for element_id, element_state in pairs(instance.base) do
-    new_base[element_id] = element_state
+  -- (the new base, a copy of the old one made at the first change: a check that changes nothing, as most do, copies nothing; copying the base of a
+  -- placement of thousands of parts at every check of each of its strips made more work for the collection of garbage than the check itself)
+  local new_base, copied = instance.base, false
+  local function writable()
+    if not copied then
+      local copy = {}
+      for element_id, element_state in pairs(instance.base) do
+        copy[element_id] = element_state
+      end
+      new_base, copied = copy, true
+    end
+    return new_base
   end
 
   -- (what is to go is ordered removed before what is to come is built: a part that takes the place of another, as when a parameter picks another
@@ -738,14 +845,14 @@ function sync.instance(instance_id, definitions, region)
     local element_id = action.element_id
     if action.op == "remove" and upgraded_away[element_id] then
       -- (it becomes the new part: see upgrade_from)
-      new_base[element_id] = nil
+      writable()[element_id] = nil
     elseif action.op == "add" and upgrade_from[element_id] then
       local old = upgrade_from[element_id]
       local after = upgrade_to(world_entities[old], locals[old], master[element_id])
       local how = order_upgrade(world_entities[old], master[element_id], force)
       if how then
         done = done + 1
-        new_base[element_id], upgrading[element_id] = after, true
+        writable()[element_id], upgrading[element_id] = after, true
         -- (an upgrade under way waits, as a replacement does: see the waiting parts above)
         if how == "ordered" then
           instance.pending[element_id] = "upgrade"
@@ -755,7 +862,7 @@ function sync.instance(instance_id, definitions, region)
         world.mark_for_removal(world_entities[old], force)
         local built = build(element_id, master[element_id])
         if built then
-          new_base[element_id] = master[element_id]
+          writable()[element_id] = master[element_id]
         else
           instance.pending[element_id] = true
         end
@@ -763,7 +870,7 @@ function sync.instance(instance_id, definitions, region)
     elseif action.op == "remove" then
       done = done + 1
       world.mark_for_removal(world_entities[element_id], force)
-      new_base[element_id] = nil
+      writable()[element_id] = nil
     elseif action.op == "replace" then
       local old = world_entities[element_id]
       local current = locals[element_id]
@@ -774,13 +881,13 @@ function sync.instance(instance_id, definitions, region)
         done = done + 1
         marked.cancel_deconstruction(force)
         world.apply_settings(surface, force, instance.definition, element_id, target)
-        new_base[element_id] = target
+        writable()[element_id] = target
       elseif destroyed_ghost[element_id] then
         -- A plan, not a building: it is simply drawn again with the new settings.
         local built, reason = build(element_id, target)
         if built then
           done = done + 1
-          new_base[element_id] = target
+          writable()[element_id] = target
         else
           conflicted[element_id] = true
           plan.conflicts[#plan.conflicts + 1] = { element_id = element_id, reason = "could not build: " .. tostring(reason),
@@ -788,7 +895,7 @@ function sync.instance(instance_id, definitions, region)
         end
       elseif old and old.valid and old.type ~= "entity-ghost" and select(2, pcall(function() return old.to_be_upgraded() end)) == true then
         -- (its upgrade is on the way: the settings follow once it stands, at a later check)
-        new_base[element_id], upgrading[element_id] = base_view[element_id] or current, true
+        writable()[element_id], upgrading[element_id] = base_view[element_id] or current, true
       elseif old and old.valid and current and current.name == target.name
         and same_point(current.position, target.position) and current.quality == target.quality
         and (current.direction == target.direction or pcall(function()
@@ -799,12 +906,12 @@ function sync.instance(instance_id, definitions, region)
         -- Only its settings or its direction changed: applied in place.
         done = done + 1
         world.apply_settings(surface, force, instance.definition, element_id, target)
-        new_base[element_id] = target
+        writable()[element_id] = target
       elseif upgrade_to(old, current, target) and order_upgrade(old, target, force) then
         -- Another building of the same kind and size (a better assembler, or a better quality of it): upgraded in place, with what is in it, as the
         -- game's upgrade planner does; the settings follow once it stands.
         done = done + 1
-        new_base[element_id], upgrading[element_id] = upgrade_to(old, current, target), true
+        writable()[element_id], upgrading[element_id] = upgrade_to(old, current, target), true
         instance.pending[element_id] = "upgrade"
       else
         -- The old element is ordered deconstructed and the plan of the new one is put down over it at once, as a blueprint pasted over it does: the
@@ -814,7 +921,7 @@ function sync.instance(instance_id, definitions, region)
         world.mark_for_removal(old, force)
         local built = build(element_id, target)
         if built then
-          new_base[element_id] = target
+          writable()[element_id] = target
         else
           instance.pending[element_id] = true
         end
@@ -823,7 +930,7 @@ function sync.instance(instance_id, definitions, region)
       local built, reason = build(element_id, master[element_id])
       if built then
         done = done + 1
-        new_base[element_id] = master[element_id]
+        writable()[element_id] = master[element_id]
       elseif world.removal_pending(surface, force, master[element_id]) then
         -- Something that stands there is ordered removed: it is built once that is gone, as a replacement is (not a conflict meanwhile).
         instance.pending[element_id] = true
@@ -841,9 +948,9 @@ function sync.instance(instance_id, definitions, region)
     if not conflicted[element_id] and not instance.pending[element_id] and not upgrading[element_id]
         and (not region or base_view[element_id] or master[element_id]) then
       if value == false then
-        new_base[element_id] = nil
+        writable()[element_id] = nil
       elseif master[element_id] then
-        new_base[element_id] = master[element_id]
+        writable()[element_id] = master[element_id]
       end
     end
   end
@@ -865,7 +972,7 @@ function sync.instance(instance_id, definitions, region)
       local element_id = item.element_id
       local design, mine = element_id and master[element_id], element_id and locals[element_id]
       if design and mine and plain(design) == plain(mine) then
-        new_base[element_id] = design
+        writable()[element_id] = design
       else
         kept[#kept + 1] = item
       end
@@ -883,9 +990,17 @@ function sync.instance(instance_id, definitions, region)
   stage("applying")
   instance.base = new_base
   -- The design's circuit wires are connected between the parts that stand there (buildings or their ghosts): in a region, those that end in it.
-  local ok_wires, wires = pcall(expand.local_wires, definitions, instance.definition, instance.params)
-  if ok_wires then
-    wires = world.with_child_pole_wires(full_master, wires)
+  -- (worked out once while the design stays as it is, kept with its parts: see master_cache)
+  local kept = master_cache[instance.id]
+  local ok_wires, wires = true, kept and kept.key == master_key and kept.wires
+  if not wires then
+    ok_wires, wires = pcall(expand.local_wires, definitions, instance.definition, instance.params)
+    if ok_wires then
+      wires = world.with_child_pole_wires(full_master, wires)
+      if kept and kept.key == master_key then
+        kept.wires = wires
+      end
+    end
   end
   if ok_wires and region then
     local touching = {}
@@ -897,11 +1012,8 @@ function sync.instance(instance_id, definitions, region)
     wires = touching
   end
   if ok_wires and #wires > 0 then
-    local placed_states = {}
-    for element_id, element_state in pairs(full_master) do
-      placed_states[element_id] = element_state
-    end
-    world.connect_wires(surface, force, wires, placed_states)
+    -- (the parts only looked up by id: not copied)
+    world.connect_wires(surface, force, wires, full_master)
   end
   stage("wires")
   if region then
@@ -935,6 +1047,9 @@ function sync.instance(instance_id, definitions, region)
     instance.local_changes = plan.local_changes
   end
   instance.synced_version = library.peek(instance.definition).version
+  if not region then
+    instance.checked_key = master_key
+  end
   plan.done = done
   return plan
 end
@@ -986,16 +1101,37 @@ function sync.names_design(definitions, instance, definition_id)
   return false
 end
 
-function sync.definition_changed(definition_id)
+-- Brings every placement of the design (and of the designs that contain it) in step with it. With `budget` (a number of parts): placements are
+-- synced at once while the parts synced stay within it, at least one; the rest go first in the sweep's queue, which checks a few a step (saving a
+-- design placed many times synced all of them in the tick of the save, which held it up for a fraction of a second).
+function sync.definition_changed(definition_id, budget)
   local definitions = library.read_all()
   local summary = { instances = 0, conflicts = 0 }
+  local spent, later = 0, {}
   for _, instance in ipairs(instances.sorted()) do
     if instance.definition == definition_id or depends_on(definitions, instance.definition, definition_id)
         or sync.names_design(definitions, instance, definition_id) then
-      sync.instance(instance.id, definitions)
       summary.instances = summary.instances + 1
-      summary.conflicts = summary.conflicts + #instances.get(instance.id).conflicts
+      local size = table_size(instance.base or {})
+      if budget and spent > 0 and spent + size > budget then
+        later[#later + 1] = instance.id
+      else
+        spent = spent + size
+        sync.instance(instance.id, definitions)
+        summary.conflicts = summary.conflicts + #instances.get(instance.id).conflicts
+      end
     end
+  end
+  if #later > 0 then
+    local queue = storage.lb.sweep or {}
+    storage.lb.sweep_region = storage.lb.sweep_region or {}
+    for index = #later, 1, -1 do
+      table.insert(queue, 1, later[index])
+      -- (checked whole: the design changed)
+      storage.lb.sweep_region[later[index]] = false
+    end
+    storage.lb.sweep = queue
+    summary.queued = #later
   end
   return summary
 end

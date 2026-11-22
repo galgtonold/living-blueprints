@@ -7,6 +7,9 @@ local size_at = shared.size_at
 local progress = require("runtime.progress")
 local sharing = require("runtime.sharing")
 
+-- The parts of placements brought in step with a saved design in the tick of the save; the other placements follow a few a step.
+local SYNC_BUDGET = 1500
+
 -- The definitions as they are stored, in a table of their own (the one design that is being saved can be put in its place): looked at, not
 -- changed. library.read_all() copies every part of every design, which took seconds for large ones, three times in one save.
 local function looked_at()
@@ -51,7 +54,7 @@ end
 --   6 write     the design is stored and the blueprints made again
 --   7 clear     the editing area is emptied, a few thousand parts a step
 --   8 close     the session ends, the placements follow
-local CLEAR_PER_STEP = 4000
+local CLEAR_PER_STEP = 1500
 local function per_step()
   return storage.lb.parts_per_step or CLEAR_PER_STEP
 end
@@ -825,7 +828,8 @@ local function stage_close(player, ctx)
     storage.lb.summaries[ctx.definition.id] = open.flow_summary
     library.refresh_auto(ctx.definition.id)
   end
-  local summary = sync.definition_changed(ctx.definition.id)
+  -- (the placements of a design placed many times follow over the next ticks, see sync.definition_changed)
+  local summary = sync.definition_changed(ctx.definition.id, SYNC_BUDGET)
   summary.ignored_child_entities = ctx.ignored_child_entities
   summary.released_bindings = ctx.released
   if #stay > 0 then
@@ -866,7 +870,11 @@ end
 
 -- Does the next piece. Returns whether the commit has ended; then ctx.result is { summary, reason }.
 function lab.commit_step(player, ctx, budget)
-  local done = COMMIT_STAGES[ctx.stage](player, ctx, budget or CLEAR_PER_STEP)
+  local timer = helpers.create_profiler()
+  local stage = ctx.stage
+  local done = COMMIT_STAGES[stage](player, ctx, budget or CLEAR_PER_STEP)
+  timer.stop()
+  log({ "", "linked-blueprints: saving, step ", stage, ": ", timer })
   if ctx.result then
     state_root().committing[player.index] = nil
     state_root().last_commit_tick = game.tick

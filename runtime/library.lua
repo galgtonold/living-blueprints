@@ -616,6 +616,9 @@ end
 function library.write(definition)
   definitions()[definition.id] = copy(definition)
   storage.lb.library_epoch = (storage.lb.library_epoch or 0) + 1
+  -- (and when this design was written last: see library.reach_stamp)
+  storage.lb.write_epochs = storage.lb.write_epochs or {}
+  storage.lb.write_epochs[definition.id] = storage.lb.library_epoch
   refresh_mirrors_holding(definition.id)
   -- Blueprints players already hold are brought up to date soon after (see library.update_blueprints).
   storage.lb.blueprints_dirty = true
@@ -626,6 +629,45 @@ end
 -- A number that changes whenever a stored design does (to know that what was worked out from the designs still holds).
 function library.epoch()
   return storage.lb.library_epoch or 0
+end
+
+-- A text that changes whenever the design, or a design it reaches (inside it, or named by a parameter, by its own or by the given values), is
+-- written: what is worked out from a design for a placement (its parts, its box) holds while this stays the same. Unlike the library's epoch it does
+-- not change with a design the placement has nothing to do with: saving one design made every placement of the base be worked out again.
+function library.reach_stamp(definition_id, values)
+  local all = definitions()
+  local stamps = storage.lb.write_epochs or {}
+  local seen, parts = {}, {}
+  local function visit(id)
+    if (type(id) ~= "string" and type(id) ~= "number") or seen[id] then
+      return
+    end
+    seen[id] = true
+    local definition = all[id]
+    if not definition then
+      -- (only a design that exists counts: a value that names no design is no part of it)
+      return
+    end
+    parts[#parts + 1] = tostring(id) .. "=" .. tostring(stamps[id] or 0)
+    for _, link in pairs(definition.children or {}) do
+      visit(link.definition)
+    end
+    for _, param in ipairs(definition.params or {}) do
+      if param.type == "design" then
+        visit(param.default)
+        for _, option in ipairs(param.options or {}) do
+          visit(option)
+        end
+      end
+    end
+  end
+  visit(definition_id)
+  for _, value in pairs(values or {}) do
+    visit(value)
+  end
+  table.sort(parts)
+  -- (the epoch at which the library was last cleared too: ids are given out again then)
+  return tostring(storage.lb.library_reset or 0) .. ":" .. table.concat(parts, ",")
 end
 
 -- The stored definition itself, not a copy: for looking at (read() copies every element, which takes tens of milliseconds for a design of
@@ -647,34 +689,42 @@ function library.read(definition_id)
   return copy(stored)
 end
 
+-- Every design as a copy. Each is copied when it is first looked up (see read_lazily): most callers look at one design and the ones inside it, and
+-- copying the whole of a large library held the tick up for a tenth of a second at every link, placement and change of a value. Going through
+-- them all (pairs) copies every one, as before. (Not to be kept in storage: it has a metatable.)
 function library.read_all()
-  local all = {}
-  for definition_id in pairs(definitions()) do
-    all[definition_id] = library.read(definition_id)
-  end
-  return all
+  return library.read_lazily()
 end
 
 -- All the designs as copies, as read_all gives them, but each copied only when it is first looked up: work on one placement looks at its own design
 -- and the ones inside it, not at the whole library (copying all of a large one took a tenth of a second). Going through them all (pairs) copies
--- every one, as read_all does.
+-- every one, as read_all did. It behaves as a plain table otherwise: a design taken out of it (set to nil) stays out, one put in is there.
 function library.read_lazily()
-  local copies = {}
+  local copies, gone = {}, {}
   local everything = false
-  return setmetatable(copies, {
+  -- (the table handed out stays empty, so that every look-up and every change goes through here)
+  return setmetatable({}, {
     __index = function(_, definition_id)
-      local definition = library.read(definition_id)
-      if definition then
-        rawset(copies, definition_id, definition)
+      if gone[definition_id] then
+        return nil
+      end
+      local definition = copies[definition_id]
+      if definition == nil then
+        definition = library.read(definition_id)
+        copies[definition_id] = definition
       end
       return definition
+    end,
+    __newindex = function(_, definition_id, value)
+      gone[definition_id] = value == nil or nil
+      copies[definition_id] = value
     end,
     __pairs = function()
       if not everything then
         everything = true
         for definition_id in pairs(definitions()) do
-          if rawget(copies, definition_id) == nil then
-            rawset(copies, definition_id, library.read(definition_id))
+          if copies[definition_id] == nil and not gone[definition_id] then
+            copies[definition_id] = library.read(definition_id)
           end
         end
       end
@@ -1067,6 +1117,9 @@ function library.remove(definition_id)
   definitions()[definition_id] = nil
   sharing.forget(definition_id)
   storage.lb.library_epoch = (storage.lb.library_epoch or 0) + 1
+  if storage.lb.write_epochs then
+    storage.lb.write_epochs[definition_id] = storage.lb.library_epoch
+  end
   refresh_all_mirrors()
 end
 

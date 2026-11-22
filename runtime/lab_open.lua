@@ -15,8 +15,8 @@ local sharing = require("runtime.sharing")
 --   2 build    the design's blueprint is built (as ghosts)
 --   3 real     the ghosts are made real buildings, a few thousand a step
 --   4 session  drills and pumps, the outline, the session, the player's view
-local REAL_PER_STEP = 1500
-local GROUND_PER_STEP = 60 -- chunks
+local REAL_PER_STEP = 800
+local GROUND_PER_STEP = 25 -- chunks (a step of sixty took a tenth of a second)
 -- (tests make the steps small, so that an opening lasts long enough to be saved in the middle)
 local function per_step()
   return storage.lb.parts_per_step or REAL_PER_STEP

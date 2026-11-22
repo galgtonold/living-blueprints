@@ -18,7 +18,8 @@ function nesting.link(parent_id, child_id, x, y, rotation)
   if parent_id == child_id then
     return nil, { "lb.reason-self" }
   end
-  if sync.depends_on(library.read_all(), child_id, parent_id) then
+  -- (the stored designs only looked at, not copied: copying a large library took a tenth of a second, twice for one link)
+  if sync.depends_on(library.peek_all(), child_id, parent_id) then
     return nil, { "lb.reason-loop" }
   end
   local original = library.read(parent_id)
@@ -44,7 +45,7 @@ function nesting.link(parent_id, child_id, x, y, rotation)
   updated.version = updated.version + 1
   library.write(updated)
 
-  local problems = model.validate(library.read_all(), parent_id)
+  local problems = model.validate(library.peek_all(), parent_id)
   if #problems > 0 then
     library.write(original)
     return nil, table.concat(problems, "; ")
