@@ -26,9 +26,15 @@ def main() -> int:
         game.call("gui_click", "lb-toggle")
         game.call("gui_click", "lb-help-open", {"page": "linked-blueprints"})
         shots.mark(game, "help-01-overview")
-        for page in ("placements", "production", "parameters"):
+        # (the live scene a few seconds on: the copies being upgraded)
+        game.wait_ticks(260)
+        shots.mark(game, "help-01b-overview-later")
+        for page in ("editor", "placements", "production", "parameters"):
             game.call("gui_click", "lb-help-page-" + page, {"page": page})
             shots.mark(game, "help-02-" + page)
+        game.call("gui_click", "lb-help-page-placements", {"page": "placements"})
+        game.wait_ticks(200)
+        shots.mark(game, "help-03-conflict-scene")
         print(shots.pick_pictures())
     finally:
         rcon.close()

@@ -44,7 +44,7 @@ function gui.open_help(player, page)
   content.style.vertical_spacing = 6
   local title = content.add({ type = "label", caption = { "linked-blueprints.title_" .. page }, style = "heading_2_label" })
   title.style.bottom_margin = 4
-  docs.content(page, content, TEXT_WIDTH)
+  docs.content(page, content, TEXT_WIDTH, player)
   if location then
     frame.location = location
   else

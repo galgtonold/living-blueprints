@@ -1591,6 +1591,12 @@ local function check_placement(id, definitions, what, region, with_tiles)
   return plan
 end
 
+-- The live scenes of the help window, while someone looks at one (see runtime/help_scenes.lua).
+local help_scenes = require("runtime.help_scenes")
+script.on_nth_tick(help_scenes.STEP, function()
+  help_scenes.tick()
+end)
+
 -- (test sampling of belts, see runtime/flow_validation.lua)
 local flow_validation = require("runtime.flow_validation")
 -- Where the other players of an edit are looking.

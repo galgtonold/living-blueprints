@@ -281,6 +281,8 @@ def main() -> int:
 
         # A blueprint that is not one of ours becomes a design when it is placed, with a placement of its own.
         before = len(game.call("instances"))
+        # (as for a player who never had one linked: the game the suites share may have shown it already)
+        game.rcon.command("/sc __linked-blueprints__ storage.lb.adopt_explained = nil")
         game.call("clear_area", 600, 0, 660, 40)
         rcon.command('/c local p = game.players[1] p.clear_cursor() p.cursor_stack.set_stack{name="blueprint"} '
                      'p.cursor_stack.set_blueprint_entities{{entity_number=1,name="transport-belt",position={x=0.5,y=0.5}},'
@@ -304,7 +306,9 @@ def main() -> int:
         game.call("gui_click", "lb-adopt-off")
         t.check("Stop linking turns the player's setting off",
                 game.run("rcon.print(tostring(game.players[1].mod_settings['lb-adopt-blueprints'].value))").strip() == "false")
-        game.run("game.players[1].mod_settings['lb-adopt-blueprints'] = { value = true }")
+        # (put back from the mod's own side: only the mod that owns a setting may change it, a console command's change does nothing)
+        game.rcon.command("/sc __linked-blueprints__ game.players[1].mod_settings['lb-adopt-blueprints'] = { value = true }")
+        t.check("and the setting can be turned back on", game.run("rcon.print(tostring(game.players[1].mod_settings['lb-adopt-blueprints'].value))").strip() == "true")
 
         # The help: the "?" of the main window opens its page; every page opens, with its pictures; Escape closes it.
         def help_state():
@@ -327,6 +331,15 @@ def main() -> int:
         pictures = game.run("local n = 0 local function walk(e) if e.type == 'sprite' then n = n + 1 end for _, c in pairs(e.children) do walk(c) end end "
                             "walk(game.players[1].gui.screen['lb-help']) rcon.print(tostring(n))").strip()
         t.check("a page shows its picture", pictures == "1", pictures)
+        # The overview shows a live scene: a camera on the scenes' surface, where the copies are upgraded after a while.
+        game.run("game.players[1].gui.screen['lb-help'].destroy()")
+        game.call("gui_click", "lb-help-open", {"page": "linked-blueprints"})
+        camera = game.run("local function find(e) if e.type == 'camera' then return e end for _, c in pairs(e.children) do local r = find(c) if r then return r end end end "
+                          "local c = find(game.players[1].gui.screen['lb-help']) rcon.print(c and game.surfaces[c.surface_index].name or '-')").strip()
+        t.check("the overview shows a live scene", camera == "lb-help-scenes", camera)
+        upgraded = t.wait_until(lambda: game.run("local s = game.surfaces['lb-help-scenes'] rcon.print(tostring(s and "
+                                                 "#s.find_entities_filtered{name = 'assembling-machine-2'} or 0))").strip() == "4", 20, 0.3)
+        t.check("and the scene plays: the copies are upgraded", upgraded)
         game.run("game.players[1].gui.screen['lb-help'].destroy()")
         game.call("gui_click", "lb-toggle")
         rcon.command('/c local p = game.players[1] p.clear_cursor() p.cursor_stack.set_stack{name="blueprint"} '
