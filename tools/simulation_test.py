@@ -35,9 +35,14 @@ def run(game) -> None:
         "local texts, order = {}, {} for _, c in ipairs(storage.sim_chunks) do if not texts[c[1]] then texts[c[1]] = {} order[#order + 1] = c[1] end "
         "table.insert(texts[c[1]], c[2]) end "
         # (what only a simulation has: a camera and a cursor that do nothing here, and the test player is a stand-in that can be moved)
-        "local stand_in = { teleport = function() end, position = { x = 0, y = 0 }, clear_cursor = function() end, input_method = 0 } "
-        "local simulation = setmetatable({ create_test_player = function() return stand_in end, move_cursor = function() return true end, "
-        "  control_press = function() end }, { __newindex = function() end }) "
+        # (the test player is the joined player: the editor wants a real one; the cursor is where the scene moved it, and a press of build builds
+        # from the hand there, as in the simulation)
+        "local cursor = { 0, 0 } "
+        "local simulation = setmetatable({ create_test_player = function() return game.players[1] end, "
+        "  move_cursor = function(args) cursor = args.position return true end, "
+        "  control_press = function(args) if args.control == 'build' then local p = game.players[1] "
+        "    p.build_from_cursor({ position = { x = cursor[1] or cursor.x, y = cursor[2] or cursor.y } }) end end }, "
+        "  { __newindex = function() end }) "
         "local fake_game = setmetatable({ simulation = simulation }, { __index = function(_, key) return game[key] end }) "
         "local env = setmetatable({ game = fake_game, require = function() end }, { __index = _G }) "
         "for _, name in ipairs(order) do local chunk, err = load(table.concat(texts[name]), name, 't', env) "
@@ -58,18 +63,20 @@ def main() -> int:
         pt.start_client()
         pt.wait_for_player(game)
         run(game)
-        chests = "#game.surfaces[1].find_entities_filtered{name = 'iron-chest'}"
-        ghosts = "#game.surfaces[1].find_entities_filtered{ghost_name = 'iron-chest'}"
-        t.check("three copies of the block stand", count(game, "#game.surfaces[1].find_entities_filtered{name = 'assembling-machine-1'}") == 3)
-        t.check("and three placements of it are tracked", len(game.call("instances")) == 3, game.call("instances"))
-        planned = t.wait_until(lambda: count(game, ghosts) == 3, 20, 0.2)
-        t.check("adding the chest plans it in every copy", planned, count(game, ghosts))
-        built = t.wait_until(lambda: count(game, chests) == 3, 20, 0.2)
-        t.check("and every copy gets it built", built, count(game, chests))
-        removed = t.wait_until(lambda: count(game, chests) == 0, 30, 0.2)
-        t.check("taking it out again removes it from every copy", removed, count(game, chests))
-        again = t.wait_until(lambda: count(game, ghosts) == 3, 30, 0.2)
-        t.check("and the scene starts again", again, count(game, ghosts))
+        machines = "#game.surfaces[1].find_entities_filtered{name = '%s'}"
+        t.check("four cells of the blueprint stand", count(game, machines % "assembling-machine-1") == 4)
+        t.check("and four placements of it are tracked", len(game.call("instances")) == 4, game.call("instances"))
+        gears = ("local n = 0 local s = game.surfaces[1] for _, b in pairs(s.find_entities_filtered{name = 'transport-belt', area = {{-30, 2.2}, {26, 2.8}}}) do "
+                 "n = n + b.get_transport_line(1).get_item_count('iron-gear-wheel') + b.get_transport_line(2).get_item_count('iron-gear-wheel') end "
+                 "for _, m in pairs(s.find_entities_filtered{type = 'assembling-machine'}) do n = n + m.get_item_count('iron-gear-wheel') end "
+                 "rcon.print(tostring(n))")
+        working = t.wait_until(lambda: int(game.run(gears).strip() or 0) >= 4, 20, 0.5)
+        t.check("the machines make gears from the plates", working)
+        upgraded = t.wait_until(lambda: count(game, machines % "assembling-machine-2") == 4, 40, 0.3)
+        t.check("the blueprint is changed in the editor and saved, and every copy is upgraded", upgraded,
+                (count(game, machines % "assembling-machine-1"), count(game, machines % "assembling-machine-2"), game.call("lab_opening")))
+        back = t.wait_until(lambda: count(game, machines % "assembling-machine-1") == 4, 30, 0.3)
+        t.check("and the scene starts again with the blueprint as it was", back)
     finally:
         rcon.close()
         t.stop_server()

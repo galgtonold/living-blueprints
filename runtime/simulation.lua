@@ -6,6 +6,7 @@ local lab = require("runtime.lab")
 local instances = require("runtime.instances")
 local sync = require("runtime.sync")
 local map = require("runtime.map")
+local gui = require("runtime.gui")
 
 local simulation = {}
 
@@ -53,12 +54,53 @@ function simulation.remove(id, element_id)
   map.refresh()
 end
 
+-- The blueprint opened in the editor for the player, as its pencil does (with the editor's panel). Returns where the editor shows it:
+-- { surface_index, x, y (the middle of its parts), corner = { x, y } (its 0, 0) }, or nil when it could not be opened.
+function simulation.open(player_index, id)
+  local player = game.get_player(player_index)
+  local ok, reason = lab.open(player, id)
+  gui.opened(player, ok, reason)
+  if not ok then
+    return nil
+  end
+  local origin = lab.origin_of(id)
+  local left, top, right, bottom = lab.extent(id)
+  return { surface_index = game.surfaces[lab.surface_name()].index, x = origin.x + ((left or 0) + (right or 0)) / 2,
+    y = origin.y + ((top or 0) + (bottom or 0)) / 2, corner = { x = origin.x, y = origin.y } }
+end
+
+-- The open blueprint saved, as Save changes does: the player is back where they were, and every placement follows.
+function simulation.save(player_index)
+  local player = game.get_player(player_index)
+  local summary, reason = lab.commit(player)
+  gui.committed(player, summary, reason)
+  return summary ~= nil
+end
+
+-- Every part of the blueprint named `from` becomes `to` (the scene puts its blueprint back as it was, between two showings), and every placement
+-- follows.
+function simulation.swap(id, from, to)
+  local definition = library.read(id)
+  for _, state in pairs(definition.elements) do
+    if state.name == from then
+      state.name = to
+    end
+  end
+  definition.version = definition.version + 1
+  library.write(definition)
+  sync.definition_changed(id)
+  map.refresh()
+end
+
 function simulation.interface()
   return {
     simulation_make = simulation.make,
     simulation_place = simulation.place,
     simulation_add = simulation.add,
     simulation_remove = simulation.remove,
+    simulation_open = simulation.open,
+    simulation_save = simulation.save,
+    simulation_swap = simulation.swap,
   }
 end
 

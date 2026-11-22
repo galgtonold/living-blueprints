@@ -957,8 +957,8 @@ shared.HELP_PAGES = HELP_PAGES
 
 -- The "?" that opens the help at a page.
 function shared.help_button(parent, page)
-  return parent.add({ type = "sprite-button", name = "lb-help-open", sprite = "utility/questionmark", style = "frame_action_button",
-    tooltip = { "lb.help-tip" }, tags = { page = page } })
+  return parent.add({ type = "sprite-button", name = "lb-help-open", sprite = "lb-help-white", hovered_sprite = "lb-help-black",
+    clicked_sprite = "lb-help-black", style = "frame_action_button", tooltip = { "lb.help-tip" }, tags = { page = page } })
 end
 
 local function title_bar(frame, caption, search_name, search_text)

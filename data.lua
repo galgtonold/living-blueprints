@@ -430,7 +430,7 @@ data:extend({
     -- (in the list from the start: a tip is hidden until its trigger fires otherwise, and a game that builds better machines never fires it; the
     -- trigger still makes it a suggestion)
     starting_status = "unlocked",
-    tag = "[img=utility/blueprint]",
+    tag = "[item=blueprint]",
     -- (a scene of a blueprint and its copies, with the mod's own scripts running in it: see simulations/linked-copies.lua)
     simulation = {
       init_file = "__linked-blueprints__/simulations/linked-copies.lua",
@@ -546,6 +546,12 @@ for _, size in ipairs({ { "half", 0.25 }, { "one", 0.5 } }) do
       picture = { filename = "__core__/graphics/empty.png", size = 1 },
     },
   })
+end
+
+-- The "?" of the title bars, as the game's own frame buttons have their icons: white, black when hovered.
+for _, name in ipairs({ "help-white", "help-black" }) do
+  data:extend({ { type = "sprite", name = "lb-" .. name, filename = "__linked-blueprints__/graphics/icons/" .. name .. ".png", size = 64, scale = 0.5,
+    flags = { "gui-icon" } } })
 end
 
 -- The pictures of the help pages (see runtime/docs.lua: a key "image_<name>" on a page shows the sprite "lb-help-<name>"), cut from
