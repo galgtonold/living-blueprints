@@ -24,7 +24,7 @@ def main() -> int:
     if os.environ.get("FLOW_NO_PROBE"):
         lua.execute("FLOW_NO_PROBE = true")
     solve = lua.eval("function(path) local g = dofile(path) local flow = require('core.flow') local t = os.clock() "
-                     "local r = flow.solve(g, { work = 80000 }) local out = {} "
+                     "local r = flow.solve(g, { work = 200000 }) local out = {} "
                      "for id, m in pairs(r.machines) do local w = g.where and g.where[id] "
                      "if w then out[#out + 1] = { x = w.x, y = w.y, crafts = m.crafts, max = m.max, why = tostring(m.limited_by) } end end "
                      "return out, os.clock() - t, r.iterations end")
