@@ -2217,6 +2217,12 @@ local function solve_one(graph, options, prepared)
       for machine_id in pairs(dead) do
         start[machine_id] = 0
       end
+      -- (for tools: the settling started from given crafts, see tools/settle_cases.py)
+      for machine_id, v in pairs(options and options.start or {}) do
+        if graph.machines[machine_id] then
+          start[machine_id] = v
+        end
+      end
       phase = "settle"
     elseif phase == "settle" then
       -- Settles the crafts from `start` by going through the machines one after the other until nothing moves.

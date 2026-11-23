@@ -90,7 +90,7 @@ return function(case)
       g:merge('loop_' .. lane.name, { main = tails[lane.name], side = fed, to = target })
     end
   end
-  local r = flow.solve(g, { work = case.work })
+  local r = flow.solve(g, { work = case.work, start = case.start, fixed = case.fixed })
   local out = { machines = {}, unsettled = false, iterations = r.iterations }
   for _, note in ipairs(r.notes or {}) do if note.kind == 'unsettled' then out.unsettled = true end end
   for id, m in pairs(r.machines) do out.machines[id] = { crafts = m.crafts, why = tostring(m.limited_by) } end
@@ -359,7 +359,13 @@ def main() -> int:
             print(f"{case['name'][:70]:<70} truth: {want['error']}")
             continue
         started = time.time()
-        got = to_py(solve(to_lua(lua, dict(case, work=work))))
+        extra = {"start": want} if "--from-truth" in argv else {"fixed": want} if "--check-truth" in argv else {}
+        got = to_py(solve(to_lua(lua, dict(case, work=work, **extra))))
+        if "--check-truth" in argv:
+            # (the truth's crafts evaluated in one round of the solver: what each machine really gets at them)
+            short = [(m, round(want[m], 3), got["machines"][m]["why"]) for m in sorted(case["machines"])
+                     if got["machines"][m]["why"] not in ("speed", "nil") and want[m] > 1e-6]
+            print(f"    {case['name'][:60]}: machines the round model cannot give the truth's crafts: {short}")
         seconds = time.time() - started
         rows, ok = [], True
         for name in case["compare"]:
