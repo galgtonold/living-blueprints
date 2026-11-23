@@ -219,6 +219,11 @@ def main() -> int:
                  and len(m.get("lines") or []) > 1 and m["lines"][1] != "as used"]
         t.check("and the line under them shows the furnaces, not the rails", shown and all(
             "electric-furnace" in m["lines"][1] and "item=rail" not in m["lines"][1] for m in shown), [m.get("lines") for m in shown])
+        # (and the production report's root cause too: it once followed the rails to their idle makers and blamed the science makers themselves)
+        causes = [m for m in game.call("lab_causes", "fixture_purple.lua").get("machines", [])
+                  if m.get("recipe") == "production-science-pack" and m.get("cause_kind")]
+        t.check("and the report's root cause is too few electric furnaces", causes and all(
+            m["cause_kind"] == "short" and m.get("cause_item") == "electric-furnace" for m in causes), causes)
         rails = [m for m in machines if m["recipe"] == "rail" and m["crafts"] < m["max"] * 0.95]
         t.check("and the rail makers do as much as is used", rails and all((m.get("diagnosis") or {}).get("kind") == "demand" for m in rails), rails)
         game.call("gui_click", "lb-discard")

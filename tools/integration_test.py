@@ -112,7 +112,7 @@ def start_server(from_save=None) -> Rcon:
     settings = json.loads(example.read_text(encoding="utf-8"))
     settings.update({"name": "linked-blueprints-test", "visibility": {"public": False, "lan": False},
                      "require_user_verification": False})
-    if INSTANCE == "p":
+    if INSTANCE == "p" or os.environ.get("LB_HEADLESS") == "1":
         settings["auto_pause"] = False  # (the Pyanodon instance runs without a client joined: its graphics take minutes and gigabytes to load)
     SERVER_SETTINGS.write_text(json.dumps(settings, indent=2), encoding="utf-8")
     process = subprocess.Popen([
@@ -159,6 +159,10 @@ def stop_server() -> None:
         time.sleep(2)
 
 
+class ClientLost(RuntimeError):
+    """The test client left the game (the server sent it away), so the server has paused."""
+
+
 class Game:
     def __init__(self, rcon: Rcon):
         self.rcon = rcon
@@ -190,7 +194,17 @@ class Game:
             self.run("game.speed = math.max(game.speed, %d)" % FAST_SPEED)
         start = int(self.run("rcon.print(game.tick)").strip())
         try:
-            wait_until(lambda: int(self.run("rcon.print(game.tick)").strip()) >= start + ticks, ticks / 20 + 5, 0.1)
+            # (all the ticks, however slow the game: a wait cut short let a "nothing changed" check pass early, and a design settle for a tenth of
+            # its time. Only a game that hardly moves, under 2 ticks a second, is an error)
+            done = lambda: int(self.run("rcon.print(game.tick)").strip()) >= start + ticks
+            if not wait_until(done, ticks / 20 + 5, 0.1) and INSTANCE != "p" and os.environ.get("LB_HEADLESS") != "1" \
+                    and self.run("rcon.print(tostring(#game.connected_players))").strip() == "0":
+                # (the server pauses with no one joined, and then moves a tick for each command: the polling here alone, about 10 ticks a
+                # second. A client too slow for a fast game is sent away by the server, and a wait would crawl on without this)
+                raise ClientLost(f"wait_ticks({ticks}): no client joined; the server has paused (was the test client too slow for the game speed?)")
+            if not wait_until(done, ticks / 2 + 30, 0.1):
+                now = int(self.run("rcon.print(game.tick)").strip())
+                raise RuntimeError(f"wait_ticks({ticks}): the game ran only {now - start} ticks in {ticks / 2 + 30:.0f} s")
         finally:
             if fast:
                 self.run("game.speed = %s" % (before or "1"))

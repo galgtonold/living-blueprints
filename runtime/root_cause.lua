@@ -111,7 +111,13 @@ function root_cause.resolve(machines)
         -- (its own inserters bring the item too slowly, or take its product out too slowly: the cause is at the machine)
         terminal(entry, diagnosis.out and "inserter_out" or "inserter", diagnosis.item)
       elseif kind == "input" then
-        local all, held = others(linked(entry) or makers[item], entry)
+        -- (the diagnosis may find the shortage further back: rails come too slowly because their makers wait for electric furnaces, which
+        -- are too few; then the item it is short of is the furnace, and the rail makers, idle, are no cause)
+        local deeper = diagnosis and diagnosis.kind == "short" and diagnosis.item and diagnosis.item ~= item and diagnosis.item
+        if deeper then
+          item = deeper
+        end
+        local all, held = others((not deeper and linked(entry)) or makers[item], entry)
         if #all == 0 then
           terminal(entry, "supply", item)
         elseif #held == 0 then
@@ -212,8 +218,16 @@ function root_cause.resolve(machines)
         table.remove(at)
       end
       entry.machine.cause_at = at
+      -- (and which machines they are, by id: the tests compare them with what the cause oracle finds, see tools/cause_compare.py)
+      local ids = {}
+      for source in pairs(entry.sources) do
+        ids[#ids + 1] = source.machine.id
+      end
+      table.sort(ids, function(a, b) return tostring(a) < tostring(b) end)
+      entry.machine.cause_sources = ids
     else
       entry.machine.cause_kind, entry.machine.cause_item, entry.machine.cause_direct, entry.machine.cause_at = nil, nil, nil, nil
+      entry.machine.cause_sources = nil
     end
   end
   local causes = {}

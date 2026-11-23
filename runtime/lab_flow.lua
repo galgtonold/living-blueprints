@@ -291,7 +291,9 @@ local function solve_options(player)
   local setting = settings.global["lb-flow-max-belts"]
   -- (a belt tile is about six parts of the graph; reading a design of many belts takes tenths of a second, once, when building has paused)
   local belts = (storage.lb and storage.lb.flow_max_belts_override) or (setting and setting.value) or 500
-  return { work = 100000, max_nodes = 6 * belts, cache = solve_caches[player.index] }
+  -- (the work is spread over ticks, a slice a tick, so a larger budget is a longer wait for an awkward design, not a slower game: up to about 20
+  -- seconds of game time for one part at the default slice)
+  return { work = 200000, max_nodes = 6 * belts, cache = solve_caches[player.index] }
 end
 
 -- The options of the quick estimate shown while the real figures are worked out (see core/flow.lua, options.quick): no cache, so that an estimate

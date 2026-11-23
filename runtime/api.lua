@@ -2741,6 +2741,65 @@ function api.fv_dump(x1, y1, x2, y2)
   return json({ written = true })
 end
 
+-- (for tools/flow_validation.py) what the editor would say of each machine: its diagnosis and the cause at the bottom of it (root_cause), next to
+-- the graph the oracle labels (tools/cause_oracle.py, tools/cause_compare.py).
+function api.fv_causes(x1, y1, x2, y2)
+  local solved = flow_graph.solve(game.surfaces.nauvis, { { x1, y1 }, { x2, y2 } })
+  local causes = root_cause.resolve(solved.machines or {})
+  local machines = {}
+  for _, m in ipairs(solved.machines or {}) do
+    machines[#machines + 1] = { id = m.id, x = m.x, y = m.y, recipe = m.recipe, crafts = m.crafts, max = m.max, limited_by = m.limited_by,
+      diagnosis = m.diagnosis, cause_kind = m.cause_kind, cause_item = m.cause_item, cause_at = m.cause_at, cause_sources = m.cause_sources }
+  end
+  local list = {}
+  for _, cause in ipairs(causes) do
+    list[#list + 1] = { kind = cause.kind, item = cause.item, lost = cause.lost, count = cause.count }
+  end
+  return json({ machines = machines, causes = list, approximate = solved.approximate })
+end
+
+-- (for tools/diagnosis_oracle_test.py) the same for the editing area of the first player, with its graph written to script-output (`name`).
+function api.lab_causes(name)
+  local surface, area = lab.editing_area(game.players[1])
+  local box = { { area.left_top.x, area.left_top.y }, { area.right_bottom.x, area.right_bottom.y } }
+  helpers.write_file(name or "lab_causes.lua", flow_graph.dump(surface, box), false)
+  local solved = flow_graph.solve(surface, box)
+  root_cause.resolve(solved.machines or {})
+  local machines = {}
+  for _, m in ipairs(solved.machines or {}) do
+    machines[#machines + 1] = { id = m.id, x = m.x, y = m.y, recipe = m.recipe, crafts = m.crafts, max = m.max, limited_by = m.limited_by,
+      diagnosis = m.diagnosis, cause_kind = m.cause_kind, cause_item = m.cause_item, cause_at = m.cause_at, cause_sources = m.cause_sources }
+  end
+  return json({ machines = machines, approximate = solved.approximate })
+end
+
+-- (for tools/cause_spotcheck.py) every crafting machine of the editing area with how many crafts it has finished, by position.
+function api.lab_crafts()
+  local surface, area = lab.editing_area(game.players[1])
+  local list = {}
+  for _, e in pairs(surface.find_entities_filtered({ area = area, type = { "assembling-machine", "furnace" } })) do
+    list[#list + 1] = { x = e.position.x, y = e.position.y, done = e.products_finished, recipe = e.get_recipe() and e.get_recipe().name }
+  end
+  return json(list)
+end
+
+-- (for tools/cause_spotcheck.py) the building at a position of the editing area replaced by another of its kind, as a player builds over it
+-- (fast replace: its recipe, direction and contents kept). Returns the name it had, or nothing.
+function api.lab_replace(x, y, name)
+  local surface = lab.editing_area(game.players[1])
+  local old = surface.find_entities_filtered({ position = { x, y }, radius = 0.3 })[1]
+  for _, e in pairs(surface.find_entities_filtered({ position = { x, y }, radius = 0.3 })) do
+    if e.type ~= "character" and e.name ~= "entity-ghost" then old = e break end
+  end
+  if not old then
+    return json({})
+  end
+  local before = old.name
+  local made = surface.create_entity({ name = name, position = old.position, direction = old.direction, force = old.force, fast_replace = true,
+    spill = false, create_build_effect_smoke = false })
+  return json({ was = before, now = made and made.name })
+end
+
 function api.fv_power_gaps(x1, y1, x2, y2)
   return json({ added = flow_validation.power_gaps({ { x1, y1 }, { x2, y2 } }) })
 end

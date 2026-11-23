@@ -2,7 +2,7 @@
 is built in a test game, fed by supplies at its belt inputs and drained at its outputs, run for a while, and what the model says (what arrives
 at each output, how often each machine crafts) is held against what was measured.
 
-Usage: python tools/flow_validation.py [--limit N] [--only KEY ...]
+Usage: python tools/flow_validation.py [--limit N] [--only KEY ...] [--models] [--from N]
 Writes .itest/flow_validation.txt.
 """
 import hashlib
@@ -13,6 +13,7 @@ import subprocess
 import sys
 
 os.environ.setdefault("LB_INSTANCE", "t")  # its own game, never the sample game
+os.environ.setdefault("LB_HEADLESS", "1")  # (no player needed: the server alone, without a client that runs every tick a second time)
 
 import integration_test as t  # noqa: E402
 import lab_session  # noqa: E402
@@ -29,6 +30,7 @@ WARM, MEASURE = 5400, int(os.environ.get("FLOW_MEASURE", 5400))  # (FLOW_MEASURE
 LONG, LONG_WARM = False, int(os.environ.get("FLOW_LONG_WARM", 216000))
 SPEED = 1000  # (the most the game allows; this machine does about 1800 ticks a second on these designs, 30 times real time)
 QUICK = False
+MODELS = False   # --models: only the graph and the editor's verdicts (for tools/cause_compare.py), no measuring
 # The quick set: balancers, a smelter column, circuit blocks, science blocks, a loop-heavy input end.
 QUICK_SET = ["-KjZ17-ZfirKJBYRQT9X", "-KoqgcmWqjJGLf6csjL4", "-Km3O-6daMY2OZru9ipg", "-Kj8bHstSx0LnWi6rqhU", "-KjZIX7kOZQkjNigDi9o",
              "-Kp6eLXuhwCqXBXr0ltW", "-Kk6cdb-zf28mDs51D5-"]
@@ -187,7 +189,9 @@ def validate(game, text, index, label, slot):
     if os.environ.get("FV_BOTH_LANES"):
         key_text += "both lanes"  # (a measurement of its own: the cached ones keep their keys)
     cache_file = TRUTH / (hashlib.sha1(key_text.encode()).hexdigest() + ".json")
-    if cache_file.exists() and not REMEASURE:
+    if MODELS:
+        truth = None
+    elif cache_file.exists() and not REMEASURE:
         truth = json.loads(cache_file.read_text())
         truth["cached"] = True
     else:
@@ -204,8 +208,12 @@ def validate(game, text, index, label, slot):
         dumped = (ROOT / ".itest" / f"data{t.SUFFIX}" / "script-output" / "flow_dump.lua").read_text()
         (TRUTH / (cache_file.stem + ".lua")).write_text(dumped)
         (TRUTH / (cache_file.stem + ".label")).write_text(label)
+        # (and what the editor says holds each machine back, for comparing with the cause oracle: tools/cause_compare.py)
+        (TRUTH / (cache_file.stem + ".model.json")).write_text(json.dumps(game.call("fv_causes", *box)))
     except Exception:
         pass
+    if MODELS:
+        return {"label": label, "skipped": "models only: " + cache_file.stem}
     seconds = truth["seconds"]
     machines_now = truth["machines"]
     first_window = truth["first_window"]
@@ -278,6 +286,15 @@ def summarise(result):
             f"worst machine {machine_worst * 100:3.0f}% ({machine_where[:22]})  recipes {recipe_worst * 100:3.0f}%  drift {result['drift']}{approx}")
 
 
+def rejoin(game) -> None:
+    """The test client joined again when it has left: with no one joined the server pauses, and every wait runs into its time limit."""
+    if lab_session.WITH_CLIENT and game.run("rcon.print(tostring(#game.connected_players))").strip() == "0":
+        print("(the test client has left the game; joining it again)", flush=True)
+        game.run("game.speed = 1")
+        pt.start_client()
+        pt.wait_for_player(game)
+
+
 def main() -> int:
     argv = sys.argv[1:]
     limit = int(argv[argv.index("--limit") + 1]) if "--limit" in argv else 12
@@ -288,7 +305,10 @@ def main() -> int:
                 break
             only.append(value)
     match = argv[argv.index("--match") + 1] if "--match" in argv else None
-    global LOAD, WARM, MEASURE, SPEED, QUICK, REMEASURE, LONG
+    # (--from N: the first N designs passed over, as a run cut short left them done; designs come in the same order every time)
+    start_at = int(argv[argv.index("--from") + 1]) if "--from" in argv else 0
+    global LOAD, WARM, MEASURE, SPEED, QUICK, REMEASURE, LONG, MODELS
+    MODELS = "--models" in argv
     LONG = "--long" in argv
     REMEASURE = "--remeasure" in argv
     LOAD = float(argv[argv.index("--load") + 1]) if "--load" in argv else 0.0
@@ -328,8 +348,22 @@ def main() -> int:
                     continue
                 if any(word in label for word in EXCLUDED_LABELS):
                     continue
+                if slot < start_at:
+                    slot += 1
+                    continue
+                # (the designs checked before are taken down: they would only cost the game time)
+                game.run("for _, e in pairs(game.surfaces.nauvis.find_entities_filtered({ area = { { 550, 1250 }, { %d, %d } } })) do "
+                         "if e.valid and e.type ~= 'character' then e.destroy() end end" % (700 + 6 * 160 + 400, 1400 + (slot // 6 + 2) * 160 + 400))
+                rejoin(game)
                 try:
                     result = validate(game, text, entry["index"], label, slot)
+                except t.ClientLost:
+                    # (the client was too slow for the game's speed and the server sent it away: joined again, the design checked again)
+                    rejoin(game)
+                    try:
+                        result = validate(game, text, entry["index"], label, slot)
+                    except Exception as error:
+                        result = {"label": label, "skipped": f"failed: {error}"}
                 except Exception as error:
                     result = {"label": label, "skipped": f"failed: {error}"}
                 slot += 1
@@ -339,6 +373,8 @@ def main() -> int:
                 lines.append("    " + json.dumps(result))
     finally:
         lab_session.release(game)
+    if MODELS:  # (the measured report stays as it was)
+        return 0
     REPORT.write_text("\n".join(lines))
     print(f"\nreport in {REPORT}")
     return 0

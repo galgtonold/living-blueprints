@@ -13,7 +13,9 @@ import sys
 import time
 
 os.environ.setdefault("LB_INSTANCE", "t")
-WITH_CLIENT = os.environ.get("LB_INSTANCE", "t") != "p"  # (the Pyanodon instance runs without a client)
+# (the Pyanodon instance runs without a client, and so does a tool that needs no player, LB_HEADLESS=1: a client simulates every tick a second
+# time, and one too slow for a fast game is sent away by the server)
+WITH_CLIENT = os.environ.get("LB_INSTANCE", "t") != "p" and os.environ.get("LB_HEADLESS") != "1"
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import integration_test as t  # noqa: E402
 import player_test as pt  # noqa: E402
@@ -42,7 +44,8 @@ def _alive(pid_file: pathlib.Path) -> bool:
 
 
 def _attach():
-    if not SESSION.exists() or json.loads(SESSION.read_text()).get("mod") != mod_hash():
+    if not SESSION.exists() or json.loads(SESSION.read_text()).get("mod") != mod_hash() \
+            or json.loads(SESSION.read_text()).get("client", True) != WITH_CLIENT:
         return None
     if not (_alive(t.PID_FILE) and (not WITH_CLIENT or _alive(pt.CLIENT_PID))):
         return None
@@ -70,7 +73,7 @@ def open_game():
     if WITH_CLIENT:
         pt.start_client()
         pt.wait_for_player(game)
-    SESSION.write_text(json.dumps({"mod": mod_hash(), "started": time.time()}))
+    SESSION.write_text(json.dumps({"mod": mod_hash(), "started": time.time(), "client": WITH_CLIENT}))
     return game
 
 
