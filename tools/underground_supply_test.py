@@ -150,6 +150,57 @@ def main() -> int:
         game.call("gui_click", "lb-discard")
         game.call("gui_click", "lb-do-discard")
 
+        # ---- robots between the chests of a design: a provider chest whose item a requester of the design asks for hands it on to that
+        # requester (the requester gets what the provider is given, not all it asks for from outside); a provider chest whose item nothing in
+        # the design asks for is a chest like any other (what takes from it takes what it is given)
+        game.call("create_definition", "ug_robots")
+        game.call("lab_open_player", "ug_robots")
+        game.wait_ticks(60)
+        o = game.call("lab_origin", "ug_robots")
+        ox, oy = o["x"], o["y"]
+
+        def cable_cell(x, y, chest_name, requested, plate="copper-plate", recipe="copper-cable"):
+            """An infinity chest of plates, a burner inserter into a chest of the given kind; that chest's plates go on to a machine making
+            `recipe` (through a requester chest asking for them when `requested`, else straight from the chest), whose products go into a wooden
+            chest."""
+            lua = (f"local s=game.surfaces['{LAB}'] local f=game.players[1].force "
+                   f"local inf=s.create_entity{{name='infinity-chest', position={{x={ox + x},y={oy + y}}}, force=f}} "
+                   f"inf.set_infinity_container_filter(1, {{name='{plate}', count=100, mode='at-least'}}) "
+                   f"s.create_entity{{name='burner-inserter', position={{x={ox + x},y={oy + y + 1}}}, force=f, direction=0}} "
+                   f"s.create_entity{{name='{chest_name}', position={{x={ox + x},y={oy + y + 2}}}, force=f}} ")
+            feed_y = y + 2
+            if requested:
+                lua += (f"local r=s.create_entity{{name='requester-chest', position={{x={ox + x + 4},y={oy + y + 2}}}, force=f}} "
+                        f"r.get_requester_point().add_section().set_slot(1, {{value='{plate}', min=100}}) ")
+                x += 4
+            lua += (f"s.create_entity{{name='fast-inserter', position={{x={ox + x},y={oy + feed_y + 1}}}, force=f, direction=0}} "
+                    f"local a=s.create_entity{{name='assembling-machine-2', position={{x={ox + x},y={oy + feed_y + 3}}}, force=f}} a.set_recipe('{recipe}') "
+                    f"s.create_entity{{name='fast-inserter', position={{x={ox + x},y={oy + feed_y + 5}}}, force=f, direction=0}} "
+                    f"s.create_entity{{name='wooden-chest', position={{x={ox + x},y={oy + feed_y + 6}}}, force=f}} "
+                    f"s.create_entity{{name='small-electric-pole', position={{x={ox + x + 1},y={oy + feed_y + 1}}}, force=f}} ")
+            game.run(lua)
+            return x
+
+        requested_x = cable_cell(10.5, 10.5, "passive-provider-chest", True)
+        # (its own item: a provider of the design that holds what a requester asks for hands it on, whichever cell it stands in)
+        plain_x = cable_cell(30.5, 10.5, "passive-provider-chest", False, "iron-plate", "iron-stick")
+        game.run(f"local s=game.surfaces['{LAB}'] local e=s.create_entity{{name='electric-energy-interface', position={{x={ox + 22},y={oy + 14}}}, "
+                 "force=game.players[1].force} e.electric_buffer_size = 1e9 e.power_production = 1e8 "
+                 f"for _, x in ipairs({{{ox + 12}, {ox + 16}, {ox + 20}, {ox + 24}, {ox + 28}}}) do s.create_entity{{name='small-electric-pole', "
+                 f"position={{x=x, y={oy + 13.5}}}, force=game.players[1].force}} end")
+        game.call("flow_refresh_now")
+        t.wait_until(lambda: report().get("machines") and not (report().get("debug") or {}).get("job"), 120)
+        cables = {round(m["x"] - ox, 1): m for m in report()["machines"] if m.get("recipe") in ("copper-cable", "iron-stick")}
+        fed = cables.get(round(requested_x, 1))
+        straight = cables.get(round(plain_x, 1))
+        # (a burner inserter moves about 0.6 plates a second: the cable machine, 1.5 crafts a second at most, makes what that brings)
+        t.check("a requester whose item a provider of the design holds gets what the provider is given, not all it asks for",
+                fed and 0.3 < fed["crafts"] < 1.0, (fed, sorted(cables)))
+        t.check("a provider chest whose item nothing in the design asks for passes on what it is given, as a chest does",
+                straight and 0.3 < straight["crafts"] < 1.0, (straight, sorted(cables)))
+        game.call("gui_click", "lb-discard")
+        game.call("gui_click", "lb-do-discard")
+
         # ---- the editing area: an inserter built over another takes its place
         game.call("create_definition", "ug_inserter")
         game.call("lab_open_player", "ug_inserter")

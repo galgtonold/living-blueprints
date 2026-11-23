@@ -392,6 +392,7 @@ function flow_graph.builder(surface, area, chosen)
   local fluid_ends, void_pipes, fluid_sources
   local voids, item_names, has_exit, outputs_of, put_on, items_upstream, relay_belts, fuelled, assign_fuel
   local chest_items, changed, rounds, lane_far_from, filtered, passes, providers, requesters, incoming
+  local asked_here, held_here -- (what requester chests of the design ask for, what its provider chests hold: see the robots phase)
   local with_inserters, splitter_halves, items_of, ends, open_ends, found, recyclers, recycler_gives
   local phases, result = {}, nil
   local cursor = 1 -- (where the phase that goes through a long list is in it; each such phase puts it back to 1 when done)
@@ -1254,6 +1255,28 @@ function flow_graph.builder(surface, area, chosen)
         end
       end
     end
+    -- Robots between the chests of the design: what its requester (and buffer) chests ask for, and what can reach its provider chests. A
+    -- provider chest whose item a requester of the design asks for hands it on to that requester; one whose item nothing here asks for is a chest
+    -- like any other (it fills up, or what takes from it takes it); a requester whose item no provider here holds gets it from outside.
+    asked_here, held_here = {}, {}
+    for _, chest in ipairs(chests) do
+      if chest.type == "logistic-container" then
+        local _, mode = pcall(function()
+          return chest.prototype.logistic_mode
+        end)
+        if mode == "requester" or mode == "buffer" then
+          pcall(function()
+            for _, filter in pairs(chest.get_requester_point().filters or {}) do
+              asked_here[item_key.of(filter.name, filter.quality)] = true
+            end
+          end)
+        elseif mode == "passive-provider" or mode == "active-provider" then
+          for item in pairs(chest_items[chest.unit_number] or {}) do
+            held_here[item] = true
+          end
+        end
+      end
+    end
     for _, chest in ipairs(chests) do
       local filters = {}
       do
@@ -1261,8 +1284,9 @@ function flow_graph.builder(surface, area, chosen)
           filters[item_key.of(filter.name, filter.quality)] = filter
         end
       end
-      -- A requester (or buffer) chest always has what it asks for, and a provider chest is always emptied: the logistic network around the
-      -- design is taken to keep up, so that only the inserters at the chest can hold a machine back, never what the robots bring.
+      -- A requester (or buffer) chest has what it asks for from outside, as many robots as it takes, unless a provider chest of the design holds
+      -- it: then it gets what that provider is given (see the robots phase). A provider chest hands on to the requesters of the design what they
+      -- ask for; what nothing here asks for stays in it, as in any chest. A storage chest takes all it is given.
       local mode
       if chest.type == "logistic-container" then
         pcall(function()
@@ -1277,15 +1301,17 @@ function flow_graph.builder(surface, area, chosen)
           end
         end)
       end
-      local provides = mode == "passive-provider" or mode == "active-provider" or mode == "storage" or chest.type == "cargo-landing-pad"
+      local provider = mode == "passive-provider" or mode == "active-provider"
+      local provides = mode == "storage" or chest.type == "cargo-landing-pad"
       local entries = {}
       for item in pairs(chest_items[chest.unit_number]) do
         local id = "c" .. chest.unit_number .. "_" .. item
         local filter = filters[item]
         local makes = filter and (filter.mode == "exactly" or filter.mode == "at-least") and (filter.count or 0) > 0
-        makes = makes or asks[item] or false
+        makes = makes or (asks[item] and not held_here[item]) or false
         local voids = filter and (filter.mode == "at-most" or (filter.mode == "exactly" and (filter.count or 0) == 0))
-        voids = voids or provides or (not has_exit[chest.unit_number] and chest.type ~= "logistic-container")
+        voids = voids or provides or ((not provider or not asked_here[item]) and not has_exit[chest.unit_number]
+          and (chest.type ~= "logistic-container" or provider))
         graph:machine(id, { inputs = (not makes) and { [item] = 1 } or {}, outputs = (not voids) and { [item] = 1 } or {}, time = 1e-3, store = true })
         entries[#entries + 1] = { id = id, takes = (not makes) and { item } or {}, gives = (not voids) and { item } or {} }
       end
@@ -1703,9 +1729,52 @@ function flow_graph.builder(surface, area, chosen)
       end
     end
     if #requesters > 0 or #providers > 0 then
-      note("requester chests are counted as always having what they ask for, and provider chests as always emptied by the robots")
+      note("robots are counted as instant and unlimited: provider chests hand on what requester chests of the design ask for, and requesters "
+        .. "whose item no provider here holds get it from outside")
     end
-    -- (no robots are carried between the chests of the design itself: a requester already has all it asks for)
+    -- For each item a requester of the design asks for and a provider of it holds: a lane the robots carry it on, no limit to it, from every
+    -- provider that holds it to every requester that asks for it; what no requester takes stays in the providers (the lane ends in nothing).
+    local robot_items = {}
+    for item in pairs(asked_here) do
+      if held_here[item] then
+        robot_items[#robot_items + 1] = item
+      end
+    end
+    table.sort(robot_items)
+    for _, item in ipairs(robot_items) do
+      local lane = edge(new_id("robots"), 1e9)
+      graph:source(new_id("robots_empty"), { out = lane, items = {} })
+      local function at(chest)
+        return { x = chest.position.x, y = chest.position.y }
+      end
+      for _, chest in ipairs(providers) do
+        for _, entry in ipairs(stores[chest.unit_number] or {}) do
+          for _, given in ipairs(entry.gives) do
+            if given == item then
+              local after = edge(new_id("robots"), 1e9)
+              graph:drop(new_id("robots_drop"), { from = lane, to = after, machine = entry.id, rate = 1e9, only = { [item] = true }, at = at(chest),
+                inserter = "logistic-robot" })
+              lane = after
+            end
+          end
+        end
+      end
+      for _, request in ipairs(requesters) do
+        if request.items[item] then
+          for _, entry in ipairs(stores[request.chest.unit_number] or {}) do
+            for _, taken in ipairs(entry.takes) do
+              if taken == item then
+                local after = edge(new_id("robots"), 1e9)
+                graph:tap(new_id("robots_tap"), { from = lane, to = after, machine = entry.id, rate = 1e9, at = at(request.chest),
+                  inserter = "logistic-robot" })
+                lane = after
+              end
+            end
+          end
+        end
+      end
+      graph:sink(new_id("robots_end"), { from = lane, drain = false, hand = true })
+    end
 
     stage("robots")
     return true

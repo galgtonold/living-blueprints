@@ -127,8 +127,9 @@ entrance has), linked belts (an entrance hands over to the exit it is paired wit
 supplies and drains, inserters between belts,
 machines and chests (a rate by kind, stack bonus included, both lanes of a belt sharing it; a drop goes on the far lane), machines (speed and
 productivity as the game reports them, so modules and beacons count), chests (one pass-through "machine" per item that can reach it; an
-infinity chest with a filter a source or a drain; a chest nothing takes from a drain), requester chests fed from provider chests by robots
-(counted as instant and unlimited, in one network), and two stores joined by an inserter over a lane of their own. Inserters have filters (white or black list), take from the lane nearest to them
+infinity chest with a filter a source or a drain; a chest nothing takes from a drain), logistic chests with robots counted as instant and
+unlimited (a provider chest hands on to the requester chests of the design what they ask for, and is otherwise a chest like any other; a
+requester chest whose item no provider of the design holds gets it from outside), and two stores joined by an inserter over a lane of their own. Inserters have filters (white or black list), take from the lane nearest to them
 first, and share their rate over what the machine asks of them. Mining drills are machines with no ingredients: the cycle is the mining time of
 what is under them (averaged by tiles) over the mining speed, the products times the productivity, and what they mine goes on the lane of the
 drop point (the lane next to the drill when it drops from the side, the right one from the end) or straight into a machine or chest. Burner
