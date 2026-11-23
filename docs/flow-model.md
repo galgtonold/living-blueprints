@@ -29,7 +29,15 @@ A *round* works out what flows when every machine is offered a given number of c
 3. a forward pass: what really flows. A splitter shares evenly with the overflow going where there is room, priorities and filters apply, a
    side-load puts the lane on the upstream side of the belt it loads onto first (measured) and the other gets what is left.
 
-A loop of lanes is cut open at one lane and started from what it would carry if nothing held it back.
+A loop of lanes is cut open at one lane and started from what it would carry if nothing held it back. Each round goes once round it, from what the round before left where it is cut. Three rules keep that true to the long run:
+in a graph with loops a machine puts down no more than what it took in the round lets it make (offered more than it gets, as in a turn, it
+made the rest of nothing, and the loop carried it on: three wood makers that get back 99 saws of 100 kept their loop full with no saw maker);
+a round asked again is made again while what goes round the loops still moves; and a settling ends only when the loops stand still too (or
+come back to where they were two sweeps before: the turns top a full loop up a little and the sweeps after take it off again). A loop fills
+or runs dry one lap a round, so a loop that loses 1 in 100 takes a few thousand rounds to empty. Checked in `tools/settle_cases.py`: a
+catalyst that comes back 99 or 90 times in 100 (topped up by a saw maker: as much as the loop loses; none: nothing runs; the saws sent to a
+belt that ends: nothing runs), and ore grades with byproducts going back to the start. The cases use filter inserters; an inserter that puts
+everything a machine makes onto a closed loop fills it with the main product, which jams it, as in the game.
 
 Before the settling, the machines that cannot run in the long run at all are found (`dead_machines`): one an ingredient can reach from no
 supply and no machine that runs, or whose products can reach no way out (a drain, or a machine that runs and takes them; a chest nothing can
@@ -67,7 +75,7 @@ the iron first when everything runs). Settled one at a time they slide down toge
 the shared belt starves them at once. The early-game logistics mall of the corpus falls toward nothing as the budget grows, where in the game
 (and in the long run, its end products going into chests nothing takes from) that chain keeps running. Moving such groups together while
 keeping the belt order needs a different way of settling; tried and taken out again: groups found by what limits each machine (the
-reasons do not show the holding), and a third try lowered from full speed (the shared belt). After three sweeps of a settling a machine moves only half of the way to its new rate: two makers that hold each other down otherwise swing between full speed and nothing, as they do in the game, and the settling never ends (the pairs of `tools/settle_cases.py` now settle at their long-run answer; the case with four items on shared belts still falls to nothing, even started from its answer, and so do the loops, which a round does not circulate). `result.lost` lists where items went in and did not come out, where a dead end
+reasons do not show the holding), and a third try lowered from full speed (the shared belt). After three sweeps of a settling a machine moves only half of the way to its new rate: two makers that hold each other down otherwise swing between full speed and nothing, as they do in the game, and the settling never ends (the pairs of `tools/settle_cases.py` now settle at their long-run answer; the case with four items sharing belt sides still falls to nothing, even started from its answer - left as it is, several items on one side of a belt being rare - and the loops now reach theirs, see "A loop of lanes" above). `result.lost` lists where items went in and did not come out, where a dead end
 received flow, and machines whose balance does not hold; `result.notes` says `unsettled` when the iteration did not settle or its budget
 (`options.work`, in node-rounds, used by the editor) ran out. In both cases the editor shows the figure with a `~`.
 

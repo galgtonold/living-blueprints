@@ -25,7 +25,7 @@ from scipy.optimize import linprog
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 TOLERANCE = 0.02   # of the truth (or of 1 craft a second, when the truth is small)
 
-# A case: lanes (each a list of steps in belt order: ("tap", machine, rate, items or None), ("drop", machine, rate)), what feeds each lane
+# A case: lanes (each a list of steps in belt order: ("tap", machine, rate), ("drop", machine, rate[, {item: True} it only puts down])), what feeds each lane
 # (a supply {item: rate}, or None), how it ends ("drain", "dead", or ("into", other lane) for a loop or a side-load), machines {id: recipe},
 # recipes {name: (time, inputs {item: n}, outputs {item: n})}, machine speed, lane capacity, and which recipes to compare.
 LUA = r"""
@@ -61,7 +61,8 @@ return function(case)
       if kind == 'tap' then
         g:tap(lane.name .. '_t' .. i, { from = here, to = after, machine = machine, rate = rate, group = lane.name .. '_g' .. i })
       else
-        g:drop(lane.name .. '_d' .. i, { from = here, to = after, machine = machine, rate = rate, group = lane.name .. '_g' .. i })
+        -- (a drop's fourth part: the only items it puts down, as a filter inserter)
+        g:drop(lane.name .. '_d' .. i, { from = here, to = after, machine = machine, rate = rate, group = lane.name .. '_g' .. i, only = step[4] })
       end
       here = after
     end
@@ -191,7 +192,8 @@ def truth(case: dict) -> dict:
             r = recipes[case["machines"][m]]
             row = np.zeros(nvar)
             for item in items:
-                if (kind == "tap" and item in r["inputs"]) or (kind == "drop" and item in r["outputs"]):
+                only = step[3] if len(step) > 3 else None
+                if (kind == "tap" and item in r["inputs"]) or (kind == "drop" and item in r["outputs"] and (not only or item in only)):
                     row[var[("s", li, si, item)]] = 1
                 else:
                     bounds[var[("s", li, si, item)]] = (0, 0)
@@ -297,9 +299,10 @@ def saw_loop(saw_makers=1, back=0.99, blocked=False, rate=2.3):
     that ends, not back into the loop (the inserter set the wrong way)."""
     WOOD = recipe(1, {"log": 1, "saw": 1}, {"wood": 4, "saw": back})
     SAW = recipe(5, {"iron-plate": 2}, {"saw": 1})
+    SAW_ONLY = {"saw": True}  # (filter inserters: the saws one way, the wood the other)
     m = {f"w{i}": "wood" for i in range(3)} | {f"s{i}": "saw_maker" for i in range(saw_makers)}
     saws = {"name": "saws", "steps": [("drop", f"s{i}", rate) for i in range(saw_makers)]
-            + [("tap", f"w{i}", rate) for i in range(3)] + ([] if blocked else [("drop", f"w{i}", rate) for i in range(3)])}
+            + [("tap", f"w{i}", rate) for i in range(3)] + ([] if blocked else [("drop", f"w{i}", rate, SAW_ONLY) for i in range(3)])}
     if blocked:
         saws["ends"] = "dead"
     else:
@@ -308,9 +311,9 @@ def saw_loop(saw_makers=1, back=0.99, blocked=False, rate=2.3):
     lanes = [{"name": "logs", "supply": {"log": 15}, "ends": "dead", "steps": [("tap", f"w{i}", rate) for i in range(3)]},
              {"name": "iron", "supply": {"iron-plate": 7.5}, "ends": "dead", "steps": [("tap", f"s{i}", rate) for i in range(saw_makers)]},
              saws,
-             {"name": "wood", "ends": "drain", "steps": [("drop", f"w{i}", rate) for i in range(3)]}]
+             {"name": "wood", "ends": "drain", "steps": [("drop", f"w{i}", rate, {"wood": True}) for i in range(3)]}]
     if blocked:
-        lanes.append({"name": "lost_saws", "ends": "dead", "steps": [("drop", f"w{i}", rate) for i in range(3)]})
+        lanes.append({"name": "lost_saws", "ends": "dead", "steps": [("drop", f"w{i}", rate, SAW_ONLY) for i in range(3)]})
     return {"name": f"catalyst: saw back {back:.2f}, {saw_makers} saw maker(s){', saws sent away' if blocked else ''}",
             "recipes": {"wood": WOOD, "saw_maker": SAW}, "machines": m, "lanes": lanes, "compare": ["wood", "saw_maker"],
             "value": {"saw": 0}}
@@ -323,13 +326,15 @@ def grades(rate=2.3):
     UP1 = recipe(2, {"ore-1": 4}, {"ore-2": 2, "ore-1": 1})
     UP2 = recipe(2, {"ore-2": 3}, {"ore-3": 1, "ore-1": 1})
     m = {"a0": "up1", "a1": "up1", "c0": "up2", "c1": "up2"}
+    ONE = {"ore-1": True}  # (filter inserters: each grade onto its own belt)
     return {"name": "grades: ore 1 -> 2 (some 1 back), 2 -> 3 (1 back), on a loop back to the start",
             "recipes": {"up1": UP1, "up2": UP2}, "machines": m,
             "lanes": [{"name": "ore1", "supply": {"ore-1": 3}, "into": "ore1",
-                       "steps": [("tap", "a0", rate), ("tap", "a1", rate), ("drop", "a0", rate), ("drop", "a1", rate),
-                                 ("drop", "c0", rate), ("drop", "c1", rate)]},
-                      {"name": "ore2", "ends": "dead", "steps": [("drop", "a0", rate), ("drop", "a1", rate), ("tap", "c0", rate), ("tap", "c1", rate)]},
-                      {"name": "ore3", "ends": "drain", "steps": [("drop", "c0", rate), ("drop", "c1", rate)]}],
+                       "steps": [("tap", "a0", rate), ("tap", "a1", rate), ("drop", "a0", rate, ONE), ("drop", "a1", rate, ONE),
+                                 ("drop", "c0", rate, ONE), ("drop", "c1", rate, ONE)]},
+                      {"name": "ore2", "ends": "dead", "steps": [("drop", "a0", rate, {"ore-2": True}), ("drop", "a1", rate, {"ore-2": True}),
+                                                                 ("tap", "c0", rate), ("tap", "c1", rate)]},
+                      {"name": "ore3", "ends": "drain", "steps": [("drop", "c0", rate, {"ore-3": True}), ("drop", "c1", rate, {"ore-3": True})]}],
             "compare": ["up1", "up2"]}
 
 

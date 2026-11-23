@@ -1014,6 +1014,47 @@ end
 -- what could reach a lane at most is worked out as the flow with all that is not used sent there: at a splitter each side could get what
 -- arrives less what the machines on the other side really take (they take what they take, however the rest is sent; what only runs on to an
 -- end there could come this way instead), and never less than it gets.
+local function input_limit(machine, crafts, taken)
+  local rate, chosen = crafts, nil
+  for item, count in pairs(machine.inputs) do
+    local possible = (taken[item] or 0) / count
+    if possible < rate * (1 - 1e-9) then
+      rate, chosen = possible, item
+    elseif chosen and possible <= rate * (1 + 1e-9) and item < chosen then
+      rate, chosen = math.min(rate, possible), item
+    end
+  end
+  return math.max(0, rate), chosen and "input:" .. chosen or nil
+end
+
+-- The drops after all the taps of their machine, in the order the items meet them, for a graph with loops (see forward): { drop id = true }.
+local after_taps_cache = setmetatable({}, { __mode = "k" })
+local function drops_after_taps(graph, order)
+  local known = after_taps_cache[order]
+  if known then
+    return known
+  end
+  local taps_left, has_taps = {}, {}
+  for _, id in ipairs(order) do
+    local node = graph.nodes[id]
+    if node and node.kind == "tap" and node.spec.machine then
+      taps_left[node.spec.machine] = (taps_left[node.spec.machine] or 0) + 1
+      has_taps[node.spec.machine] = true
+    end
+  end
+  known = {}
+  for _, id in ipairs(order) do
+    local node = graph.nodes[id]
+    if node and node.kind == "tap" and node.spec.machine then
+      taps_left[node.spec.machine] = taps_left[node.spec.machine] - 1
+    elseif node and node.kind == "drop" and has_taps[node.spec.machine] and taps_left[node.spec.machine] == 0 then
+      known[id] = true
+    end
+  end
+  after_taps_cache[order] = known
+  return known
+end
+
 local function forward(graph, order, crafts, accept, potential, feedback, before, ent, totals, produced, actual)
   local lanes = {}
   for edge in pairs(feedback) do
@@ -1022,6 +1063,9 @@ local function forward(graph, order, crafts, accept, potential, feedback, before
   local taken, placed, notes = {}, {}, {}
   local remaining, pool, budget = {}, {}, {}
   local tap_take = {}
+  -- (with loops: the drops that come after all the taps of their machine, and the machines whose output was held to what they took)
+  local looped = next(feedback) and not potential and drops_after_taps(graph, order) or nil
+  local supported = {}
   -- (inserters that take from the nearest lane first: the groups of taps with a near one)
   local near_groups = {}
   if potential == "entitle" then
@@ -1196,6 +1240,19 @@ local function forward(graph, order, crafts, accept, potential, feedback, before
     elseif node.kind == "drop" then
       local arriving = lanes[spec.from] or {}
       local machine = graph.machines[spec.machine]
+      if looped and machine and not supported[spec.machine] and looped[id] then
+        -- In a graph with loops a machine puts down no more than what it took lets it make: offered more than it gets (a turn, a sweep's round
+        -- of everything), it made the rest of nothing, and what goes round a loop carried that into the next round - three wood makers that
+        -- get back 99 saws of 100 kept their loop full with no saw maker at all.
+        local offered = (produced or crafts)[spec.machine] or 0
+        local can = input_limit(machine, offered, taken[spec.machine] or {})
+        supported[spec.machine] = true
+        if can < offered * (1 - 1e-9) and offered > 0 then
+          for item, rate in pairs(pool[spec.machine]) do
+            pool[spec.machine][item] = rate * can / offered
+          end
+        end
+      end
       local offer = {}
       for item, rate in pairs(pool[spec.machine]) do
         if rate > EPSILON and (not spec.only or spec.only[item]) then
@@ -1334,18 +1391,6 @@ end
 -- What the ingredients that reached a machine allow it, and what the room for its products allows (each against the crafts it was offered).
 -- (two items that hold it back as much: the first by name, so that the reason is the same whatever order the table is gone through in; it was
 -- one or the other from one run to the next)
-local function input_limit(machine, crafts, taken)
-  local rate, chosen = crafts, nil
-  for item, count in pairs(machine.inputs) do
-    local possible = (taken[item] or 0) / count
-    if possible < rate * (1 - 1e-9) then
-      rate, chosen = possible, item
-    elseif chosen and possible <= rate * (1 + 1e-9) and item < chosen then
-      rate, chosen = math.min(rate, possible), item
-    end
-  end
-  return math.max(0, rate), chosen and "input:" .. chosen or nil
-end
 
 -- The machines that are part of a ring: one makes what another takes, and so on round to itself (a recycler that gives back plates to the
 -- assembler that made the gears; a loop of quality). By recipe, whether or not the belts join them: a ring counted where there is none only
@@ -1568,6 +1613,8 @@ end
 
 -- (the sweeps after which a machine moves only part of the way, and that part: see finish_machine in solve_one)
 local DAMP_AFTER, DAMPING = 3, 0.5
+-- (a sweep has settled only when what goes round the loops changes by less than this, items a second, over the sweep)
+local LOOP_STILL = 1e-4
 
 -- (the key under which a machine's `placed` keeps what found no room, see forward; no item is called that)
 NO_ROOM = "\0no room"
@@ -1712,8 +1759,14 @@ local function solve_one(graph, options, prepared)
   end
   -- (what the last round was asked: a turn of a machine often asks for the round the turn before ended on, see start_round)
   local asked_offered, asked_produced
+  -- (how much what goes round the loops changed in the last round: while it does, a round asked again is made again, a lap further on)
+  local loops_moved = 0
   local function finish_round()
     change = lanes_change(lanes, last and last.lanes)
+    loops_moved = 0
+    for edge in pairs(feedback) do
+      loops_moved = math.max(loops_moved, lanes_change({ x = lanes[edge] or {} }, { x = last and last.lanes and last.lanes[edge] or {} }))
+    end
     last = { lanes = lanes, accept = accept, tap_take = tap_take, pot = R.pot, totals = R.totals }
     asked_offered, asked_produced = copy(R.offered), R.produced and copy(R.produced) or nil
     R = nil
@@ -1992,6 +2045,15 @@ local function solve_one(graph, options, prepared)
   -- graph is in the same state.
   local start = {}
   local dead, dead_why -- (the machines that cannot run in the long run, and why, see dead_machines)
+  -- (what the loops carry where they are cut open, as the last round left it; and as it was when a sweep began)
+  local loop_start, loop_before
+  local function loop_lanes()
+    local at = {}
+    for edge in pairs(feedback) do
+      at[edge] = last and last.lanes and last.lanes[edge] or {}
+    end
+    return at
+  end
   local fixed = options and options.fixed
   local phase = next(feedback) and "seed" or "begin"
   local after_settle
@@ -2167,7 +2229,8 @@ local function solve_one(graph, options, prepared)
   end
   local function start_round(offered, produced, next_phase)
     after_round = next_phase
-    if REUSED[next_phase] and asked_offered and same_vector(offered, asked_offered) and same_vector(produced, asked_produced) then
+    if REUSED[next_phase] and asked_offered and loops_moved < LOOP_STILL and same_vector(offered, asked_offered)
+      and same_vector(produced, asked_produced) then
       phase = next_phase
       return
     end
@@ -2246,6 +2309,7 @@ local function solve_one(graph, options, prepared)
       count = count + 1
       sweeps = sweeps + 1
       moved = 0
+      loop_before, loop_start = loop_start, loop_lanes()
       -- What each machine could do if everything were offered at once (a guide to what the consumers of a machine could take).
       local all = {}
       for machine_id, m in pairs(graph.machines) do
@@ -2400,8 +2464,14 @@ local function solve_one(graph, options, prepared)
         end
       end
       local swept = one_sweep and count == 1 and not short_of_room
-      if (moved < 1e-5 and count >= 2) or swept or count >= 60 or budget <= 0 then
-        settled = moved < 1e-5 or swept
+      -- (and what goes round the loops stands still too: a loop fills or runs dry one lap a round, and while it fills the machine that tops it
+      -- up finds room, sweep after sweep, though in the long run it has room only for what the loop loses. Or comes back to where it was two
+      -- sweeps before: the turns, each machine offered all it can do, top a full loop up a little, and the sweeps after take it off again)
+      local loops_now = loop_lanes()
+      local still = moved < 1e-5 and (lanes_change(loops_now, loop_start) < LOOP_STILL
+        or (count >= 3 and lanes_change(loops_now, loop_before) < LOOP_STILL))
+      if (still and count >= 2) or swept or count >= 60 or budget <= 0 then
+        settled = still or swept
         phase = after_settle
       else
         phase = "sweep"
