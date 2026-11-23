@@ -1566,6 +1566,9 @@ local function dead_machines(graph)
   return dead, why
 end
 
+-- (the sweeps after which a machine moves only part of the way, and that part: see finish_machine in solve_one)
+local DAMP_AFTER, DAMPING = 3, 0.5
+
 -- (the key under which a machine's `placed` keeps what found no room, see forward; no item is called that)
 NO_ROOM = "\0no room"
 local function output_limit(machine, crafts, placed)
@@ -2000,6 +2003,13 @@ local function solve_one(graph, options, prepared)
 
   local final, batch_tries, turn_pending = {}, {}, false -- (see batch_after)
   local function finish_machine()
+    -- (after a few sweeps that did not settle, each machine moves only part of the way to what its turn found: machines that take turns -
+    -- gear makers that take all the iron, belt makers that then get none, the gears that back up, the iron that then reaches the belt
+    -- makers - swing from sweep to sweep as they do in the game, and the sweeps stopped wherever the swing was; moved by half, the swing dies
+    -- down to its middle, the long-run average)
+    if count > DAMP_AFTER and not one_sweep then
+      value = crafts[id] + DAMPING * (value - crafts[id])
+    end
     moved = math.max(moved, math.abs(value - crafts[id]) / math.max(machine.max, 1e-12))
     crafts[id] = value
     why[id] = first_reason

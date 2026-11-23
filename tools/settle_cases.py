@@ -227,7 +227,7 @@ def truth(case: dict) -> dict:
                      b_eq=b_eq or None, bounds=bounds, method="highs")
     if not result.success:
         return {"error": result.message}
-    return {m: result.x[var[("c", m)]] for m in machines}
+    return {m: float(result.x[var[("c", m)]]) for m in machines}
 
 
 def recipe(time, inputs, outputs, store=False):

@@ -67,7 +67,7 @@ the iron first when everything runs). Settled one at a time they slide down toge
 the shared belt starves them at once. The early-game logistics mall of the corpus falls toward nothing as the budget grows, where in the game
 (and in the long run, its end products going into chests nothing takes from) that chain keeps running. Moving such groups together while
 keeping the belt order needs a different way of settling; tried and taken out again: groups found by what limits each machine (the
-reasons do not show the holding), and a third try lowered from full speed (the shared belt). `result.lost` lists where items went in and did not come out, where a dead end
+reasons do not show the holding), and a third try lowered from full speed (the shared belt). After three sweeps of a settling a machine moves only half of the way to its new rate: two makers that hold each other down otherwise swing between full speed and nothing, as they do in the game, and the settling never ends (the pairs of `tools/settle_cases.py` now settle at their long-run answer; the case with four items on shared belts still falls to nothing, even started from its answer, and so do the loops, which a round does not circulate). `result.lost` lists where items went in and did not come out, where a dead end
 received flow, and machines whose balance does not hold; `result.notes` says `unsettled` when the iteration did not settle or its budget
 (`options.work`, in node-rounds, used by the editor) ran out. In both cases the editor shows the figure with a `~`.
 
