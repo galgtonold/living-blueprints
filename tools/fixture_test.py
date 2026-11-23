@@ -58,8 +58,10 @@ def main() -> int:
         t.check("every circuit machine that is held back is told its output lane is full of circuits",
                 circuits and all((m.get("diagnosis") or {}).get("kind") == "lane_full" and m["diagnosis"]["root"] == ["electronic-circuit"] for m in circuits), circuits)
         cables = [m for m in held if m["recipe"] == "copper-cable" and m["crafts"] < m["max"] * 0.5]
+        # (held up further on, or their own belt full of the circuits: both name the circuits)
         t.check("the cable machines that cannot deliver are held up by the circuits, not by their own cables",
-                cables and all((m.get("diagnosis") or {}).get("kind") == "consumer_blocked" and m["diagnosis"]["root"] == ["electronic-circuit"] for m in cables), cables)
+                cables and all((m.get("diagnosis") or {}).get("kind") in ("consumer_blocked", "lane_full") and m["diagnosis"]["root"] == ["electronic-circuit"]
+                               for m in cables), cables)
         t.check("no machine of it is blamed on waiting for cables alone",
                 not any((m.get("diagnosis") or {}).get("kind") is None and (m.get("limited_by") or "").startswith("input:copper-cable") for m in held), held)
         game.call("gui_click", "lb-discard")

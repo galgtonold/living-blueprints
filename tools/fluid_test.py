@@ -7,6 +7,7 @@ the plant waits, and nothing arrives.
 Usage: python tools/fluid_test.py
 """
 import json
+import os
 import sys
 import time
 
@@ -77,16 +78,17 @@ def main() -> int:
         game.wait_ticks(10)
         state = game.run("local p=game.players[1] local t=p.gui.screen['lb-toolbar'] rcon.print(tostring(p.surface.name)..'|'..tostring(t and t.visible)..'|'..tostring(p.gui.screen['lb-away'] ~= nil))").strip()
         t.check("the return button brings the player and the top bar back", state == "linked-blueprints-lab|true|false", state)
-        # The problem at the bottom: circuit machines that lack iron, and a cable machine that cannot get rid of its cables because they wait. The loss of
-        # the cable machine counts for the iron too (it is the biggest problem, not the backed-up copper), and a second, small problem ranks below it.
-        def fake(recipe, crafts, limited, x):
-            return {"recipe": recipe, "crafts": crafts, "max": 1, "limited_by": limited, "x": x, "y": 0, "name": "assembling-machine-2"}
+        # The problem at the bottom: the roots of each machine (core/flow_cause.lua) grouped by kind and item, the one that loses most first. Circuit
+        # machines that lack iron and cable machines held up by them share one cause, the iron; a second, small problem ranks below it.
+        def fake(recipe, crafts, roots, x):
+            return {"recipe": recipe, "crafts": crafts, "max": 1, "x": x, "y": 0, "name": "assembling-machine-2",
+                    "diagnosis": {"kind": "supplier_blocked", "roots": [{"kind": k, "item": i, "at": [], "sources": []} for k, i in roots]}}
         causes = game.call("root_causes", [
-            fake("electronic-circuit", 0, "input:iron-plate", 1), fake("electronic-circuit", 0.1, "input:iron-plate", 2),
-            fake("copper-cable", 0.3, "output:copper-cable", 3), fake("copper-cable", 0.5, "output:copper-cable", 4),
-            fake("iron-gear-wheel", 0.7, "output:iron-gear-wheel", 5),
+            fake("electronic-circuit", 0, [("supply", "iron-plate")], 1), fake("electronic-circuit", 0.1, [("supply", "iron-plate")], 2),
+            fake("copper-cable", 0.3, [("supply", "iron-plate")], 3), fake("copper-cable", 0.5, [("supply", "iron-plate")], 4),
+            fake("iron-gear-wheel", 0.7, [("blocked", "iron-gear-wheel")], 5),
         ])
-        t.check("circuits waiting for iron and the cables held up by them have one cause, the iron, the biggest problem",
+        t.check("machines with one root share one cause, the iron, the biggest problem",
                 causes and causes[0]["kind"] == "supply" and causes[0]["item"] == "iron-plate" and causes[0]["count"] == 4, causes)
         t.check("a machine whose product has nowhere to go is a problem of its own", any(c["kind"] == "blocked" and c["item"] == "iron-gear-wheel" for c in causes), causes)
         # A mistake in a design: the circuit machine puts its circuits on the belt its cables come on, a belt that ends in a dead end. The cable machine

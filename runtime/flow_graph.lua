@@ -10,8 +10,8 @@ local item_key = require("runtime.item_key")
 local format_kept = require("runtime.format").kept
 local perf = require("runtime.perf")
 local supply = require("runtime.supply")
--- (the machine status, why each machine does less than it could: see flow_diagnose.lua)
-local diagnoser = require("runtime.flow_diagnose").stepper
+-- (the machine status, why each machine does less than it could, read from the solution: see flow_explain.lua and core/flow_cause.lua)
+local diagnoser = require("runtime.flow_explain").stepper
 
 local flow_graph = {}
 

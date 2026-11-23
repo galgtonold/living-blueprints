@@ -1332,15 +1332,19 @@ local function forward(graph, order, crafts, accept, potential, feedback, before
 end
 
 -- What the ingredients that reached a machine allow it, and what the room for its products allows (each against the crafts it was offered).
+-- (two items that hold it back as much: the first by name, so that the reason is the same whatever order the table is gone through in; it was
+-- one or the other from one run to the next)
 local function input_limit(machine, crafts, taken)
-  local rate, why = crafts, nil
+  local rate, chosen = crafts, nil
   for item, count in pairs(machine.inputs) do
     local possible = (taken[item] or 0) / count
     if possible < rate * (1 - 1e-9) then
-      rate, why = possible, "input:" .. item
+      rate, chosen = possible, item
+    elseif chosen and possible <= rate * (1 + 1e-9) and item < chosen then
+      rate, chosen = math.min(rate, possible), item
     end
   end
-  return math.max(0, rate), why
+  return math.max(0, rate), chosen and "input:" .. chosen or nil
 end
 
 -- (the key under which a machine's `placed` keeps what found no room, see forward; no item is called that)
@@ -1349,14 +1353,16 @@ local function output_limit(machine, crafts, placed)
   if machine.spill then
     return crafts, nil
   end
-  local rate, why = crafts, nil
+  local rate, chosen = crafts, nil
   for item, count in pairs(machine.outputs) do
     local possible = (placed[item] or 0) / (count * machine.bonus)
     if possible < rate * (1 - 1e-9) then
-      rate, why = possible, "output:" .. item
+      rate, chosen = possible, item
+    elseif chosen and possible <= rate * (1 + 1e-9) and item < chosen then
+      rate, chosen = math.min(rate, possible), item
     end
   end
-  return math.max(0, rate), why
+  return math.max(0, rate), chosen and "output:" .. chosen or nil
 end
 
 local function copy(vector)
@@ -1838,8 +1844,9 @@ local function solve_one(graph, options, prepared)
           if ready then
             local scarce = nil
             if o < m.max * (1 - 1e-9) then
+              -- (the first by name of the items used up: the same in any order)
               for item in pairs(m.inputs) do
-                if not scarce and used_up(machine_id, item) then
+                if (not scarce or item < scarce) and used_up(machine_id, item) then
                   scarce = item
                 end
               end
@@ -2320,7 +2327,11 @@ local function solve_one(graph, options, prepared)
             key = id
             local arriving = lanes[id] or {}
             local possible = up_to[id] or {}
-            result.lanes[id] = { flow = arriving, total = total(arriving), up_to = possible, up_to_total = total(possible), capacity = edge.capacity }
+            -- (and how much more the nodes after it could take away, as the last round found it: none left is a lane backed up, the ledger the
+            -- causes are read from, see core/flow_cause.lua)
+            local most = last and last.totals and last.totals[id]
+            result.lanes[id] = { flow = arriving, total = total(arriving), up_to = possible, up_to_total = total(possible), capacity = edge.capacity,
+              room = most and math.max(0, most - total(arriving)) or nil }
             went = went + 1
           end
         elseif stage == "chains" then
@@ -2336,7 +2347,7 @@ local function solve_one(graph, options, prepared)
               local edge = original.edges[chain.edges[position]] or { capacity = original.default_capacity }
               possible = scaled(possible, fraction_through(possible, nil, edge.capacity))
               result.lanes[chain.edges[position]] = { flow = last.flow, total = last.total, up_to = possible, up_to_total = total(possible),
-                capacity = edge.capacity }
+                capacity = edge.capacity, room = last.room and math.min(last.room, math.max(0, edge.capacity - last.total)) or nil }
             end
             -- (and the last lane's capacity is its own)
             last.capacity = original.edges[chain.edges[#chain.edges]] and original.edges[chain.edges[#chain.edges]].capacity or last.capacity
@@ -2386,7 +2397,7 @@ local function solve_one(graph, options, prepared)
             reason = "output:" .. (machine.locked or machine.held)
           end
           result.machines[id] = { crafts = crafts[id], max = machine.base_max or machine.max, limited_by = reason, locked = machine.locked,
-            no_room = machine.spill and (placed[id] or {})[NO_ROOM] or nil }
+            no_room = machine.spill and (placed[id] or {})[NO_ROOM] or nil, taken = taken[id], placed = placed[id] }
           went = went + 2
         end
       end

@@ -57,7 +57,9 @@ def matches(model_machine: dict, cause: dict, oracle: dict) -> bool:
         # (a lane full of an item: wider, or with a taker for what fills it; or a belt that brings too little of an ingredient, which is the
         # oracle's "more of it": its run raised alone changes nothing when the supply that fills it gives a belt's worth and no more)
         if cause["kind"] == "missing":
-            return cause["key"] == model_machine.get("cause_item")
+            # (the report names what fills the lane - ore crowding the coal out of a side-loaded lane - and the status what the machine waits for)
+            waits_for = (model_machine.get("diagnosis") or {}).get("item")
+            return cause["key"] in (model_machine.get("cause_item"), waits_for)
         return cause["kind"] in ("lane", "dead_ends")
     return False
 
@@ -66,7 +68,7 @@ def compare(model: dict, oracle: dict) -> dict:
     """{ machine id: verdict } for the machines the oracle finds held back; verdict is one of agree, disagree, missing (the editor names no
     cause), joint, unexplained (the oracle's own classes), with what each side said."""
     by_id = {m["id"]: m for m in model.get("machines", []) if m.get("id")}
-    by_spot = {(round(m["x"], 1), round(m["y"], 1)): m for m in model.get("machines", [])}
+    by_spot = {(round(m["x"], 1), round(m["y"], 1)): m for m in model.get("machines", []) if m.get("x") is not None}
     verdicts = {}
     for machine_id, machine in oracle["machines"].items():
         if not machine.get("held"):
