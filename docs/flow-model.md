@@ -31,6 +31,13 @@ A *round* works out what flows when every machine is offered a given number of c
 
 A loop of lanes is cut open at one lane and started from what it would carry if nothing held it back.
 
+Before the settling, the machines that cannot run in the long run at all are found (`dead_machines`): one an ingredient can reach from no
+supply and no machine that runs, or whose products can reach no way out (a drain, or a machine that runs and takes them; a chest nothing can
+take from fills up, so does the end of a belt). Whether, not how much, so a belt shared with other machines cannot make a machine look dead;
+repeated until no more are found. They start at nothing and get no turn. Machines in a production ring (one makes what another takes and so
+on round to itself, by recipe) are left to the settling. A mall whose chain of chests could not run anywhere slid there one machine at a time
+over thousands of rounds and showed the figures of wherever the budget stopped it; found at once, it settles in a few dozen.
+
 The *machines* are settled one after the other in the order the items meet them, so that an upstream machine takes what it needs before one
 downstream, as a belt does. Each is offered all it can do while the others keep what they have; what it then gets of its scarcest ingredient
 and can place is what it does. That is offered again until it is something the machine really gets (machines that share an inserter or a belt

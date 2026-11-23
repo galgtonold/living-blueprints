@@ -29,7 +29,8 @@ def main() -> int:
                      "if w then out[#out + 1] = { x = w.x, y = w.y, crafts = m.crafts, max = m.max, why = tostring(m.limited_by) } end end "
                      "return out, os.clock() - t, r.iterations end")
     rows = []
-    graphs = sorted(TRUTH.glob("*.lua"))
+    # (only graphs measured in the game: a graph saved with the editor's verdicts alone, flow_validation.py --models, has no measurement)
+    graphs = sorted(g for g in TRUTH.glob("*.lua") if g.with_suffix(".json").exists())
     if "--latest" in argv:
         # (only the newest measurement of each design: older ones are of earlier set-ups of the test)
         newest = {}

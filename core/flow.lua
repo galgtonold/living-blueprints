@@ -1347,6 +1347,225 @@ local function input_limit(machine, crafts, taken)
   return math.max(0, rate), chosen and "input:" .. chosen or nil
 end
 
+-- The machines that are part of a ring: one makes what another takes, and so on round to itself (a recycler that gives back plates to the
+-- assembler that made the gears; a loop of quality). By recipe, whether or not the belts join them: a ring counted where there is none only
+-- leaves a machine its full speed to start from. { machine id = true }.
+local function machine_rings(graph)
+  local takers = {}
+  for id, m in pairs(graph.machines) do
+    for item in pairs(m.inputs or {}) do
+      takers[item] = takers[item] or {}
+      takers[item][#takers[item] + 1] = id
+    end
+  end
+  local ids = {}
+  for id in pairs(graph.machines) do
+    ids[#ids + 1] = id
+  end
+  table.sort(ids, function(a, b) return tostring(a) < tostring(b) end)
+  local index, low, on_stack, stack, counter, ring = {}, {}, {}, {}, 0, {}
+  local function connect(v)
+    counter = counter + 1
+    index[v], low[v] = counter, counter
+    stack[#stack + 1] = v
+    on_stack[v] = true
+    for item in pairs(graph.machines[v].outputs or {}) do
+      for _, w in ipairs(takers[item] or {}) do
+        if not index[w] then
+          connect(w)
+          low[v] = math.min(low[v], low[w])
+        elseif on_stack[w] then
+          low[v] = math.min(low[v], index[w])
+        end
+      end
+    end
+    if low[v] == index[v] then
+      local members = {}
+      repeat
+        local w = table.remove(stack)
+        on_stack[w] = nil
+        members[#members + 1] = w
+      until w == v
+      -- (a component of one is a ring only when the machine takes what it makes itself; a chest passes on what it is given, which is no ring)
+      local self_loop = false
+      for item in pairs(graph.machines[v].outputs or {}) do
+        if (graph.machines[v].inputs or {})[item] and not graph.machines[v].store then
+          self_loop = true
+        end
+      end
+      if #members > 1 or self_loop then
+        for _, w in ipairs(members) do
+          ring[w] = true
+        end
+      end
+    end
+  end
+  for _, id in ipairs(ids) do
+    if not index[id] then
+      connect(id)
+    end
+  end
+  return ring
+end
+
+-- Which items can reach each lane at all: from the supplies, and from the machines that can still make something (`running`), along every way
+-- on (an inserter that takes from a lane lets the rest go on). Whether, not how much: what machines before a machine on a belt take does not
+-- count, so it is no bound that sharing can make too low. { lane = { item = true } }.
+local function reachable(graph, running)
+  local reach, todo = {}, {}
+  local function add(lane, item)
+    if lane and not (reach[lane] and reach[lane][item]) then
+      reach[lane] = reach[lane] or {}
+      reach[lane][item] = true
+      todo[#todo + 1] = { lane, item }
+    end
+  end
+  local readers = {}
+  for id, node in pairs(graph.nodes) do
+    for _, lane in ipairs((node_edges(node))) do
+      readers[lane] = readers[lane] or {}
+      readers[lane][#readers[lane] + 1] = node
+    end
+    if node.kind == "source" then
+      for item, rate in pairs(node.spec.items or {}) do
+        if rate > 0 then
+          add(node.spec.out, item)
+        end
+      end
+    elseif node.kind == "drop" and running[node.spec.machine] then
+      local machine = graph.machines[node.spec.machine]
+      for item in pairs(machine and machine.outputs or {}) do
+        if not node.spec.only or node.spec.only[item] then
+          add(node.spec.to, item)
+        end
+      end
+    end
+  end
+  while #todo > 0 do
+    local lane, item = table.unpack(table.remove(todo))
+    for _, node in ipairs(readers[lane] or {}) do
+      local _, outs = node_edges(node)
+      for _, out in ipairs(outs or {}) do
+        add(out, item)
+      end
+    end
+  end
+  return reach
+end
+
+-- The machines that cannot run in the long run, whatever the belts carry: an ingredient that can reach them from no supply and no machine that
+-- runs, or products that can reach no way out - a drain or a machine that runs and takes them. A chest that nothing takes from is no way out,
+-- nor is the end of a belt: in the long run both are full. Whether, not how much, so that a belt shared with others cannot
+-- make it look dead; repeated until no more are found. Machines in a ring (see machine_rings) are left be: what holds a ring is found by the
+-- settling. Gives { id = true }, { id = "input:item" or "output:item" }.
+local function dead_machines(graph)
+  local ring = machine_rings(graph)
+  local dead, why = {}, {}
+  local readers, taps, drops = {}, {}, {}
+  for id, node in pairs(graph.nodes) do
+    for _, lane in ipairs((node_edges(node))) do
+      readers[lane] = readers[lane] or {}
+      readers[lane][#readers[lane] + 1] = node
+    end
+    local machine = (node.kind == "tap" or node.kind == "drop") and node.spec.machine
+    if machine then
+      local list = node.kind == "tap" and taps or drops
+      list[machine] = list[machine] or {}
+      table.insert(list[machine], node)
+    end
+  end
+  -- (whether an item put on a lane reaches a way out: along every way on, past machines that do not take it)
+  local function way_out(lane, item, seen)
+    if not lane or seen[lane] then
+      return false
+    end
+    seen[lane] = true
+    for _, node in ipairs(readers[lane] or {}) do
+      if node.kind == "sink" then
+        -- (a drain takes any amount; a dead end fills up like a chest, and an inserter's hand ends nowhere)
+        if node.spec.drain ~= false and not node.spec.hand then
+          return true
+        end
+      elseif node.kind == "tap" and graph.machines[node.spec.machine] and (graph.machines[node.spec.machine].inputs or {})[item]
+          and not dead[node.spec.machine] and (not node.spec.filter or node.spec.filter[item]) then
+        return true
+      else
+        local _, outs = node_edges(node)
+        for _, out in ipairs(outs or {}) do
+          if way_out(out, item, seen) then
+            return true
+          end
+        end
+      end
+    end
+    return false
+  end
+  local ids = {}
+  for id in pairs(graph.machines) do
+    ids[#ids + 1] = id
+  end
+  table.sort(ids, function(a, b) return tostring(a) < tostring(b) end)
+  for _ = 1, #ids + 1 do
+    local running = {}
+    for _, id in ipairs(ids) do
+      running[id] = not dead[id]
+    end
+    local reach = reachable(graph, running)
+    local found = false
+    for _, id in ipairs(ids) do
+      local m = graph.machines[id]
+      if not dead[id] and not ring[id] then
+        for item in pairs(m.inputs or {}) do
+          if not dead[id] and item ~= "lb-time" then -- (a recycler's time, see runtime/flow_graph.lua: no lane brings it)
+            local can = false
+            for _, tap in ipairs(taps[id] or {}) do
+              if reach[tap.spec.from] and reach[tap.spec.from][item] and (not tap.spec.filter or tap.spec.filter[item]) then
+                can = true
+              end
+            end
+            if not can then
+              dead[id], why[id], found = true, "input:" .. item, true
+            end
+          end
+        end
+        if not dead[id] and not m.spill and not m.store then
+          for item in pairs(m.outputs or {}) do
+            if not dead[id] then
+              local out = false
+              for _, drop in ipairs(drops[id] or {}) do
+                if (not drop.spec.only or drop.spec.only[item]) and way_out(drop.spec.to, item, {}) then
+                  out = true
+                end
+              end
+              if not out then
+                dead[id], why[id], found = true, "output:" .. item, true
+              end
+            end
+          end
+        elseif not dead[id] and m.store and next(m.outputs or {}) then
+          -- (a chest: dead when nothing can take from it, so it fills; what it is given then has no way out. One that gives nothing - a chest
+          -- nothing takes from, a provider chest - is a drain: it takes all it is given)
+          local out = false
+          for item in pairs(m.outputs or {}) do
+            for _, drop in ipairs(drops[id] or {}) do
+              if (not drop.spec.only or drop.spec.only[item]) and way_out(drop.spec.to, item, {}) then
+                out = true
+              end
+            end
+          end
+          if not out then
+            dead[id], why[id], found = true, "output:" .. (next(m.outputs or {}) or "?"), true
+          end
+        end
+      end
+    end
+    if not found then
+      break
+    end
+  end
+  return dead, why
+end
+
 -- (the key under which a machine's `placed` keeps what found no room, see forward; no item is called that)
 NO_ROOM = "\0no room"
 local function output_limit(machine, crafts, placed)
@@ -1769,6 +1988,7 @@ local function solve_one(graph, options, prepared)
   -- keep (the game has none), and the same steps in the same order always follow, so a machine brought to the same step number from the same
   -- graph is in the same state.
   local start = {}
+  local dead, dead_why -- (the machines that cannot run in the long run, and why, see dead_machines)
   local fixed = options and options.fixed
   local phase = next(feedback) and "seed" or "begin"
   local after_settle
@@ -1987,8 +2207,17 @@ local function solve_one(graph, options, prepared)
         phase = "after_first"
       else
         after_settle = "after_first"
-        phase = "settle"
+        phase = "bound_init"
       end
+    elseif phase == "bound_init" then
+      -- The machines that cannot run in the long run at all (see dead_machines): they start at nothing and are not settled turn after turn. A
+      -- chain of machines that feed each other through chests whose end products have nowhere to go stops all along it; settling one machine at
+      -- a time took thousands of rounds to slide there and showed the figures of wherever it was stopped.
+      dead, dead_why = dead_machines(graph)
+      for machine_id in pairs(dead) do
+        start[machine_id] = 0
+      end
+      phase = "settle"
     elseif phase == "settle" then
       -- Settles the crafts from `start` by going through the machines one after the other until nothing moves.
       for machine_id, m in pairs(graph.machines) do
@@ -2045,6 +2274,12 @@ local function solve_one(graph, options, prepared)
       end
       id = sequence[count % 2 == 1 and number or (#sequence + 1 - number)]
       machine = graph.machines[id]
+      if dead and dead[id] then
+        -- (it cannot run in the long run, see dead_machines: no turn to find that out again, sweep after sweep)
+        value, first_reason = 0, dead_why[id]
+        finish_machine()
+        return false
+      end
       offer, wanted = {}, {}
       for other, v in pairs(crafts) do
         offer[other] = v

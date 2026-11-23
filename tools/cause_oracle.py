@@ -230,7 +230,7 @@ function oracle.solve(path, raised)
         -- (brought to every machine that takes it: a supply of its own with an inserter of its own straight into the machine)
         local n = 0
         for id, m in pairs(g.machines) do
-          if m.inputs and m.inputs[member] then
+          if m.inputs and m.inputs[member] and (limit.only == nil or limit.only == id) then
             n = n + 1
             local tag = "oracle_" .. member .. "_" .. n
             g:edge(tag .. "_in", 1e9)
@@ -471,6 +471,56 @@ def safe_relax(args):
     return safe(relax, args)
 
 
+def refine_one(args):
+    """The machines a "bring more X" helps, X brought to each of them alone: (machine, item, its crafts then)."""
+    path, checks = args
+    lua, oracle = runtime()
+    out = []
+    for machine, item in checks:
+        result = to_py(oracle.solve(path, to_lua(lua, [{"kind": "missing", "key": item, "members": [item], "only": machine}])))
+        out.append((machine, item, (result["machines"].get(machine) or {}).get("crafts")))
+    return out
+
+
+def refine(paths: list, workers: int) -> None:
+    """A "bring more X" that helps a machine only when X is brought to every machine that takes it helps it through the machines further on (they
+    take its products once they have X): for that machine it is no cause of its own, it does as much as is used. Checked by bringing X to the
+    machine alone; the labels are corrected in place."""
+    jobs, labels = [], {}
+    for path in paths:
+        label_file = pathlib.Path(path).with_suffix(".causes.json")
+        if not label_file.exists():
+            continue
+        label = json.loads(label_file.read_text())
+        checks = [(mid, c["key"]) for c in label["causes"] if c["kind"] == "missing" for mid in c["helped"] if mid not in c.get("demand", [])]
+        if checks:
+            labels[str(path)] = (label_file, label)
+            jobs.append((str(path), checks))
+    from multiprocessing import Pool
+    with Pool(workers) as pool:
+        results = pool.map(refine_one, jobs, chunksize=1)
+    changed = 0
+    for (path, _), found in zip(jobs, results):
+        label_file, label = labels[path]
+        for machine, item, crafts in found:
+            m = label["machines"].get(machine, {})
+            before = m.get("crafts", 0)
+            if crafts is None or crafts - before < GAIN * max(m.get("max", 1), 1e-9):
+                for c in label["causes"]:
+                    if c["kind"] == "missing" and c["key"] == item and machine in c["helped"] and machine not in c.setdefault("demand", []):
+                        c["demand"].append(machine)
+                        changed += 1
+        # (a machine every cause of which is now through the machines further on does as much as is used)
+        for machine, m in label["machines"].items():
+            if m.get("held") and machine not in label.get("demand", []):
+                own = [c for c in label["causes"] if machine in c["helped"] and machine not in c.get("demand", [])]
+                through = [c for c in label["causes"] if machine in c["helped"] and machine in c.get("demand", [])]
+                if not own and through:
+                    label.setdefault("demand", []).append(machine)
+        label_file.write_text(json.dumps(label, indent=1))
+    print(f"(refined: {changed} 'bring more' causes of {len(jobs)} designs found to help only through the machines further on)")
+
+
 def main() -> int:
     argv = sys.argv[1:]
     match = argv[argv.index("--match") + 1] if "--match" in argv else None
@@ -531,6 +581,7 @@ def main() -> int:
             continue
         out = assemble(prep, got["single"], got["together"])
         pathlib.Path(prep["path"]).with_suffix(".causes.json").write_text(json.dumps(out, indent=1))
+    refine([str(p) for p in chosen] if "--refine" not in argv else [str(p) for p in graphs], workers)
     summarise(match)
     print(f"({len(chosen)} designs labelled in {time.time() - started:.0f} s)")
     return 0
