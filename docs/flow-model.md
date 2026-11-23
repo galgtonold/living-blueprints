@@ -61,7 +61,13 @@ Shortcuts that give the same answer with less work (a row of machines on a belt,
   taken from that round.
 
 This is a heuristic: it is not proven to find the highest steady state, and in rare layouts (mixed lanes jammed by a dead end) the answer
-depends on the order in which the parts were declared. `result.lost` lists where items went in and did not come out, where a dead end
+depends on the order in which the parts were declared. Known to fail: machines that hold each other down (a belt maker whose belts go only by
+inserter into the makers that use them, which wait for those belts) on a belt they share with machines before them (gear makers that take
+the iron first when everything runs). Settled one at a time they slide down together, and never back up; lowered all at once from full speed
+the shared belt starves them at once. The early-game logistics mall of the corpus falls toward nothing as the budget grows, where in the game
+(and in the long run, its end products going into chests nothing takes from) that chain keeps running. Moving such groups together while
+keeping the belt order needs a different way of settling; tried and taken out again: groups found by what limits each machine (the
+reasons do not show the holding), and a third try lowered from full speed (the shared belt). `result.lost` lists where items went in and did not come out, where a dead end
 received flow, and machines whose balance does not hold; `result.notes` says `unsettled` when the iteration did not settle or its budget
 (`options.work`, in node-rounds, used by the editor) ran out. In both cases the editor shows the figure with a `~`.
 
