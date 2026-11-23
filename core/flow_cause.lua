@@ -190,6 +190,40 @@ function cause.explainer(graph, result)
 
   -- One pass over the machines. `prior` is what the pass before found each machine short of: whether a taker further on wants more of an
   -- item (see wanted) is read from it, not worked out again inside the walk, which went round and round through rings of machines.
+  -- Where an item goes from a lane, along every way on past machines that do not take it: the first dead end it reaches, { id, lane }, or nil.
+  -- (the solving lets items flow on into a dead end, counted lost, and holds back a machine whose product can only go there: no lane on the way
+  -- shows a jam)
+  local function dead_end_ahead(lane, item)
+    local todo, seen_end, steps = { lane }, {}, 0
+    while #todo > 0 and steps < 3000 do
+      steps = steps + 1
+      local here_lane = table.remove(todo, 1)
+      if here_lane and not seen_end[here_lane] then
+        seen_end[here_lane] = true
+        for _, node_id in ipairs(readers[here_lane] or {}) do
+          local node = graph.nodes[node_id]
+          local spec = node.spec
+          if node.kind == "sink" then
+            if spec.drain == false and not spec.hand then
+              return { id = node_id, lane = here_lane }
+            end
+          elseif node.kind == "tap" then
+            local taker = graph.machines[spec.machine]
+            if not (taker and taker.inputs and taker.inputs[item]) then
+              todo[#todo + 1] = spec.to
+            end
+          else
+            local _, outs = ends_of(node)
+            for _, out in ipairs(outs) do
+              todo[#todo + 1] = out
+            end
+          end
+        end
+      end
+    end
+    return nil
+  end
+
   local function pass(prior, prior_out)
     local sides = {} -- (the ingredients each machine is short of and the products it cannot get rid of, as decided for its roots)
     local roots_of -- (a machine's own roots, defined below: the causes of what is held back further on are found through it)
@@ -235,34 +269,7 @@ function cause.explainer(graph, result)
         if other and most > flow_of(lane, item) then
           -- (where it goes: along every way on, past machines that do not take it, to a dead end, where it piles up - the solving lets
           -- it flow on into the end, counted lost)
-          local todo, seen_end, steps = { lane }, {}, 0
-          local dead = nil
-          while #todo > 0 and steps < 3000 and not dead do
-            steps = steps + 1
-            local here_lane = table.remove(todo, 1)
-            if here_lane and not seen_end[here_lane] then
-              seen_end[here_lane] = true
-              for _, node_id in ipairs(readers[here_lane] or {}) do
-                local node = graph.nodes[node_id]
-                local spec = node.spec
-                if node.kind == "sink" then
-                  if spec.drain == false and not spec.hand then
-                    dead = { id = node_id, lane = here_lane }
-                  end
-                elseif node.kind == "tap" then
-                  local taker = graph.machines[spec.machine]
-                  if not (taker and taker.inputs and taker.inputs[other]) then
-                    todo[#todo + 1] = spec.to
-                  end
-                else
-                  local _, outs = ends_of(node)
-                  for _, out in ipairs(outs) do
-                    todo[#todo + 1] = out
-                  end
-                end
-              end
-            end
-          end
+          local dead = dead_end_ahead(lane, other)
           if dead then
             -- (and the maker of the item it waits for that puts it on this belt: the line from the machine goes to it, whose belt is clogged)
             local near, back, seen_back = nil, { lane }, {}
@@ -341,8 +348,20 @@ function cause.explainer(graph, result)
           if reach == "none" then
             -- (nothing of a faster maker gets this far)
           elseif maker and maker.outputs and maker.outputs[item] then
-            if group_tight(spec.group or id) and target and hand(spec.to) then
-              -- (one inserter that takes it from the maker and puts it straight into the machine: it is the machine's own inserter that is slow)
+            -- (one inserter that takes it from the maker and puts it straight into the machine: it is the machine's own inserter that is slow -
+            -- when the maker has more to give. A maker short of it itself, a chest filled no faster than it is emptied, passes on its causes)
+            local maker_short = false
+            if group_tight(spec.group or id) and target and hand(spec.to) and held(spec.machine) then
+              local theirs = roots_of(spec.machine)
+              local side = sides[spec.machine]
+              if theirs ~= nil and next(theirs) and side and next(side.short or {}) then
+                maker_short = true
+                union(set, theirs)
+              end
+            end
+            if maker_short then
+              -- (its causes are this machine's)
+            elseif group_tight(spec.group or id) and target and hand(spec.to) then
               root(set, { kind = "inserter", key = spec.group or id, machine = target, side = "in", at = spec.at, item = item })
             elseif group_tight(spec.group or id) then
               root(set, { kind = "inserter", key = spec.group or id, machine = spec.machine, side = "out", at = spec.at, item = item })
@@ -580,6 +599,45 @@ function cause.explainer(graph, result)
       return flow_of(lane, item)
     end
 
+    -- What of an item is left over at the ends of the belts from a lane, after every machine on the way has taken its share: what passes a
+    -- machine is no surplus when the machines further on use it up (the solver keeps it for them), only what reaches a drain or an end.
+    local leftover_known, leftover_cuts = {}, 0
+    local function left_over(lane, item, seen, depth)
+      if not lane or depth > 400 then
+        return 0
+      end
+      local key = lane .. "|" .. item
+      if leftover_known[key] then
+        return leftover_known[key]
+      end
+      if seen[lane] then
+        leftover_cuts = leftover_cuts + 1 -- (round a loop: what is found from here depends on where it was entered, and is not kept)
+        return 0
+      end
+      seen[lane] = true
+      local cuts_before = leftover_cuts
+      local readers_here = readers[lane] or {}
+      local sum = 0
+      if #readers_here == 0 then
+        sum = flow_of(lane, item)
+      end
+      for _, node_id in ipairs(readers_here) do
+        local node = graph.nodes[node_id]
+        if node.kind == "sink" then
+          sum = sum + flow_of(lane, item)
+        else
+          local _, outs = ends_of(node)
+          for _, out in ipairs(outs) do
+            sum = sum + left_over(out, item, seen, depth + 1)
+          end
+        end
+      end
+      if leftover_cuts == cuts_before then
+        leftover_known[key] = sum
+      end
+      return sum
+    end
+
     -- How much of an item the machines along the belt from a lane, up to (not with) a machine's inserters, lack: what they would take more of if
     -- they had it. A maker's spare goes to them first.
     lacking_before = function(lane, item, machine_id)
@@ -641,7 +699,7 @@ function cause.explainer(graph, result)
           for _, tap in ipairs(taps[id] or {}) do
             local spec = graph.nodes[tap].spec
             local tight = group_tight(spec.group or tap)
-            local passes = beyond(spec.to, item, id, 0)
+            local passes = math.min(beyond(spec.to, item, id, 0), left_over(spec.to, item, {}, 0))
             if passes > some and not tight then
               short = false
               if TRACE then TRACE(id, item, tap, "passes", passes) end
@@ -808,6 +866,15 @@ function cause.explainer(graph, result)
               root(set, { kind = "inserter", key = spec.group or drop, machine = id, side = "out", at = spec.at, item = named })
             else
               union(set, why_stuck(spec.to, named, {}, 0, id))
+            end
+          end
+          if not next(set) then
+            -- (nothing on the way jammed: the solver holds it back because what it makes can only go to a dead end)
+            for _, drop in ipairs(drops[id] or {}) do
+              local dead = dead_end_ahead(graph.nodes[drop].spec.to, named)
+              if dead then
+                root(set, { kind = "dead_end", key = dead.id, item = named, lane = dead.lane })
+              end
             end
           end
         end

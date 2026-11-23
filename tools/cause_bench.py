@@ -91,7 +91,12 @@ def model_of(solved: dict, which: str) -> dict:
         base = {"id": id, "x": m.get("x"), "y": m.get("y"), "recipe": m.get("recipe"), "crafts": m["crafts"], "max": m["max"],
                 "diagnosis": {"kind": "demand"} if c.get("demand") else None}
         if roots:
-            ordered = sorted(roots, key=lambda r: PRIORITY.index(r["kind"]) if r["kind"] in PRIORITY else 99)
+            # (as runtime/flow_explain.lua names them: its own inserters, too few makers, other machines' inserters, a belt, a dead end...)
+            def rank(r):
+                if r["kind"] == "inserter" and r.get("machine") != id:
+                    return 1.5
+                return PRIORITY.index(r["kind"]) if r["kind"] in PRIORITY else 99
+            ordered = sorted(roots, key=rank)
             base.update(as_model(ordered[0]))
             base["roots"] = [as_model(r) for r in ordered]
         machines.append(base)

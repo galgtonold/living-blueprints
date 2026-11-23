@@ -8,8 +8,15 @@ local cause = require("core.flow_cause")
 
 local explain = {}
 
--- (the order a machine's roots are named in when it has several: its own inserters first, then too few makers, a belt, a dead end, a supply)
-local PRIORITY = { inserter = 1, machine = 2, lane = 3, dead_end = 4, supply = 5, missing = 6 }
+-- (the order a machine's roots are named in when it has several: its own inserters first, then too few makers, then inserters of other
+-- machines - in a chain at its limit a faster one of those alone does not help, another maker does - a belt, a dead end, a supply)
+local PRIORITY = { inserter = 1, machine = 2, other_inserter = 3, lane = 4, dead_end = 5, supply = 6, missing = 7 }
+local function rank(r, id)
+  if r.kind == "inserter" and r.machine ~= id then
+    return PRIORITY.other_inserter
+  end
+  return PRIORITY[r.kind] or 9
+end
 -- (the report's names for them, see runtime/root_cause.lua and the dash-cause-* texts)
 local KIND = { lane = "lane", machine = "short", dead_end = "blocked", supply = "supply", missing = "supply" }
 
@@ -121,7 +128,7 @@ function explain.stepper(built, solution)
         if na ~= nb then
           return na
         end
-        local pa, pb = PRIORITY[a.kind] or 9, PRIORITY[b.kind] or 9
+        local pa, pb = rank(a, id), rank(b, id)
         if pa ~= pb then
           return pa < pb
         end
