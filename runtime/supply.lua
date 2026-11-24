@@ -33,8 +33,19 @@ end
 supply.PIPE = PIPE
 supply.PIPE_H = PIPE_H
 
+-- The underground infinity pipes (see data.lua), by the way their underground side faces.
+local UNDER = { north = "lb-infinity-pipe-under-north", east = "lb-infinity-pipe-under-east", south = "lb-infinity-pipe-under-south",
+  west = "lb-infinity-pipe-under-west" }
+supply.PIPE_UNDER = UNDER
+-- Every infinity pipe of the editing area, by name.
+supply.PIPES = { PIPE, PIPE_H, UNDER.north, UNDER.east, UNDER.south, UNDER.west }
+local PIPE_SET = {}
+for _, name in ipairs(supply.PIPES) do
+  PIPE_SET[name] = true
+end
+
 function supply.is_pipe(name)
-  return name == PIPE or name == PIPE_H
+  return PIPE_SET[name] == true
 end
 
 -- The infinity pipe turned the other way: the same pipe, set to the same fluid, now joined east to west or north to
@@ -694,6 +705,12 @@ function supply.coupled(entity, tick)
   end
   entry.coupled_at = tick
   local as = entity.name == UNDERGROUND and entity.belt_to_ground_type or nil
+  -- (a plain supply that a belt runs into is the drain of that belt, nothing more: in a row of tiled undergrounds it stood a few tiles behind the
+  -- next copy's exit, and was taken to feed it)
+  if not as and #entity.belt_neighbours.inputs > 0 then
+    entry.coupled = nil
+    return nil
+  end
   local exit = as ~= "output" and underground_along(entity, 1, "output")
   if exit then
     entry.coupled = { entity = exit, kind = "feeds" }

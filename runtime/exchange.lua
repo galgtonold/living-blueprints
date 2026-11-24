@@ -285,7 +285,8 @@ end
 
 -- The test parts of the editing area, which a blueprint copied there has among its parts.
 local IMPORTED_TEST_PARTS = { ["lb-supply"] = true, ["lb-supply-underground"] = true, ["lb-infinity-pipe-h"] = true, ["infinity-pipe"] = true,
-  ["electric-energy-interface"] = true }
+  ["electric-energy-interface"] = true, ["lb-power-pole"] = true, ["lb-infinity-pipe-under-north"] = true, ["lb-infinity-pipe-under-east"] = true,
+  ["lb-infinity-pipe-under-south"] = true, ["lb-infinity-pipe-under-west"] = true }
 
 local function plain_table(value)
   return type(value) == "table" and value or nil

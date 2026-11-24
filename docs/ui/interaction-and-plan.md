@@ -136,7 +136,7 @@ and has a back button and a green button named for the effect. A window never mi
 ## Status, second part
 
 Done since the first part: the builders `row()`, `column()` and `filler()` (22 hand-written fillers replaced); the values window after placing is a per-design option (default: only for a design with more than one parameter);
-**undo instead of questions** for deleting a design, unlinking a design inside and stopping to track a placement (an undo bar for 30 seconds; the question remains available as the old setting);
+**undo instead of questions** for deleting a design, unlinking a design inside and stopping to track a placement (the game's own undo queue, Ctrl+Z; the question remains available as the old setting);
 **parameter rows with their name and starting value in the line**, and **condition rows** (parameter, comparison, value, "+ Add condition", all must hold) for a design inside; a tips-and-tricks entry for a first design;
 the glossary (`glossary.md`, with `tools/glossary_test.py`) and the apply rules above.
 

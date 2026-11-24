@@ -436,7 +436,7 @@ local function stop_tracking(player, instance_id)
     instances.remove(instance_id)
     map.refresh()
     -- (taken back with the game's own undo, Ctrl+Z: no bar of its own)
-    shared.offer_undo(player, { "lb.undo-stopped" }, "instance", copy, true)
+    shared.offer_undo(player, { "lb.undo-stopped" }, "instance", copy)
   end
   gui.refresh_panel(player)
   -- A decision never opens a window: the main window is rebuilt only if it is already open.

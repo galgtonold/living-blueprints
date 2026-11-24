@@ -200,10 +200,8 @@ local function fail(player, key, ...)
   end)
 end
 
--- Undo, as the game offers it for what a window cannot show the loss of: no question first, and a bar for a quarter of a minute says what was done and
--- takes it back. (A question is only for what cannot be taken back.)
-local UNDO_BAR = "lb-undo-bar"
-local UNDO_SECONDS = 15
+-- Undo, as the game offers it: what the mod does that the world's undo cannot see is put in the game's undo queue (Ctrl+Z) too,
+-- with no question first. (A question is only for what cannot be taken back.)
 
 local function deep_copy(value)
   if type(value) ~= "table" then
@@ -275,75 +273,15 @@ local function queue_undo(player, offer, text)
   end
 end
 
--- `queue_only`: no bar (for what is done again and again, like binding parts to a parameter), only the game's undo queue.
-function shared.offer_undo(player, text, kind, data, queue_only)
-  storage.lb.undo = storage.lb.undo or {}
-  local offer = { kind = kind, data = data, tick = game.tick }
-  if queue_only then
-    queue_undo(player, offer, text)
-    return
-  end
-  storage.lb.undo[player.index] = offer
-  queue_undo(player, offer, text)
-  -- (in the top bar of the screen, beside the buttons that are there already, not in the middle of the screen)
-  local old = player.gui.top[UNDO_BAR]
-  if old then
-    old.destroy()
-  end
-  local frame = player.gui.top.add({ type = "frame", name = UNDO_BAR, direction = "vertical" })
-  local row = frame.add({ type = "flow", direction = "horizontal", style = "player_input_horizontal_flow" })
-  row.style.vertical_align = "center"
-  row.add({ type = "label", caption = text })
-  shared.filler(row)
-  row.add({ type = "button", name = "lb-undo-do", caption = { "lb.undo" }, tooltip = { "lb.undo-tip", UNDO_SECONDS } })
-  row.add({ type = "sprite-button", name = "lb-undo-close", sprite = "utility/close", hovered_sprite = "utility/close_black",
-    clicked_sprite = "utility/close_black", style = "frame_action_button" })
+-- What the player did put in the game's undo queue (Ctrl+Z takes it back in its turn).
+function shared.offer_undo(player, text, kind, data)
+  queue_undo(player, { kind = kind, data = data, tick = game.tick }, text)
 end
 
 gui.offer_undo = shared.offer_undo
 -- (a message of the mod in the chat, in the colour of a warning or an error: see shared.print)
 gui.print_message = function(...)
   return shared.print(...)
-end
-function shared.close_undo_bar(player)
-  local frame = player.gui.top[UNDO_BAR]
-  if frame then
-    frame.destroy()
-  end
-  if storage.lb.undo then
-    storage.lb.undo[player.index] = nil
-  end
-end
-
--- Called often: an offer that is a quarter of a minute old is withdrawn.
-function shared.expire_undo(tick)
-  for player_index, offer in pairs(storage.lb.undo or {}) do
-    if tick - offer.tick > UNDO_SECONDS * 60 then
-      local player = game.get_player(player_index)
-      if player then
-        shared.close_undo_bar(player)
-      else
-        storage.lb.undo[player_index] = nil
-      end
-    end
-  end
-end
-
-gui.expire_undo = shared.expire_undo
-
--- Takes back what the offer says (the state is the copy that was kept).
-function shared.do_undo(player)
-  local offer = storage.lb.undo and storage.lb.undo[player.index]
-  if not offer then
-    return
-  end
-  if offer.id and storage.lb.undo_queue then
-    -- (taken back here: Ctrl+Z has nothing left to do for it)
-    storage.lb.undo_queue[offer.id] = nil
-  end
-  shared.restore(player, offer.kind, offer.data)
-  map.refresh()
-  shared.close_undo_bar(player)
 end
 
 -- Returns false when there was nothing to bring back.
@@ -463,8 +401,6 @@ function shared.undo_from_queue(player, id)
   end
   map.refresh()
   gui.refresh_open()
-  -- (the undo bar said the same thing)
-  shared.close_undo_bar(player)
   shared.notify(player, { "lb.undone", entry.text })
 end
 gui.undo_from_queue = shared.undo_from_queue

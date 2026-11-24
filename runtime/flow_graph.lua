@@ -2381,7 +2381,14 @@ function flow_graph.reader(surface, area, options)
     if not guessed then
       if #built.pending > 0 then
         if not guessing then
-          local ok, job = pcall(flow.job, built.graph, options)
+          -- (a quick estimate is enough to see which items reach which furnace: what the lanes could carry is what the recipes are guessed from, not
+          -- how much the machines settle at. The full solving here, before the real one, was the most of a smelting design's wait)
+          local quick = {}
+          for key, value in pairs(options or {}) do
+            quick[key] = value
+          end
+          quick.quick, quick.cache = true, nil
+          local ok, job = pcall(flow.job, built.graph, quick)
           guessing = ok and job or false
         end
         if guessing then

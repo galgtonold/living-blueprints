@@ -260,6 +260,8 @@ shared.MAX_LEAD = MAX_LEAD
 shared.grow_area = grow_area
 shared.needed_size = needed_size
 shared.MAX_SIZE = MAX_SIZE
+-- (the largest area a blueprint can be made of: what the editing area grows to)
+shared.lab.MAX_SIZE = MAX_SIZE
 shared.beyond_outline = beyond_outline
 shared.slot_origin = slot_origin
 shared.clear_area = clear_area

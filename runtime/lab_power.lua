@@ -193,7 +193,7 @@ function lab.power_figures(lab_surface, area, machines)
       end
     end
   end
-  for _, pipe in pairs(lab_surface.find_entities_filtered({ area = area, name = { "infinity-pipe", "lb-infinity-pipe-h" }, force = editor_force_name() })) do
+  for _, pipe in pairs(lab_surface.find_entities_filtered({ area = area, name = shared.supply.PIPES, force = editor_force_name() })) do
     local filter = pipe.get_infinity_pipe_filter()
     local segment = filter and filter.name == "steam" and segment_of(pipe, 1)
     if segment then

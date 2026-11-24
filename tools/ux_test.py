@@ -649,7 +649,7 @@ def main() -> int:
         game.call("rename", child, "Gear machine v2")
         t.check("rename changes the displayed name", game.call("links", child)["name"] == "Gear machine v2")
 
-        # Placements: track, then stop tracking from the panel (acting at once, with an undo bar, is the default).
+        # Placements: track, then stop tracking from the panel (acting at once, taken back by Ctrl+Z, is the default).
         game.call("set_player_setting", "lb-confirm-untrack", False)
         instance = game.call("track", parent, 340, 0, 0)["instance"]
         game.call("gui_click", "lb-detach", {"instance": instance})

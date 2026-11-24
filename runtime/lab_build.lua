@@ -758,6 +758,49 @@ local function source_spot(lab_surface, force, pole, centre, limits)
   return best
 end
 
+-- The power source where there is room, up to this far from a pole of the group, with the test pole (lb-power-pole) beside it wired to that pole:
+-- for a group whose poles have no free spot in reach. Gives the source, or nil.
+local FAR_REACH = 60
+
+local function far_source(lab_surface, force, pole, limits)
+  if not prototypes.entity["lb-power-pole"] then
+    return nil
+  end
+  local x0, y0 = math.floor(pole.position.x + 0.5), math.floor(pole.position.y + 0.5)
+  -- (rings outward from the pole: the nearest room first; the source is 2 x 2 at (x, y), the test pole at (x + 1.5, y - 0.5), in its reach)
+  for radius = 2, FAR_REACH do
+    for dx = -radius, radius do
+      for dy = -radius, radius do
+        if math.max(math.abs(dx), math.abs(dy)) == radius then
+          local x, y = x0 + dx, y0 + dy
+          local at_pole = { x = x + 1.5, y = y - 0.5 }
+          if x >= limits.left and x <= limits.right and y >= limits.top and y <= limits.bottom
+              and (at_pole.x - pole.position.x) ^ 2 + (at_pole.y - pole.position.y) ^ 2 <= FAR_REACH ^ 2
+              and lab_surface.can_place_entity({ name = "electric-energy-interface", position = { x = x, y = y }, force = force })
+              and lab_surface.can_place_entity({ name = "lb-power-pole", position = at_pole, force = force }) then
+            local interface = lab_surface.create_entity({ name = "electric-energy-interface", position = { x = x, y = y }, force = force,
+              raise_built = false })
+            local test_pole = interface and lab_surface.create_entity({ name = "lb-power-pole", position = at_pole, force = force, raise_built = false })
+            if test_pole then
+              local wired = test_pole.get_wire_connector(defines.wire_connector_id.pole_copper, true)
+                .connect_to(pole.get_wire_connector(defines.wire_connector_id.pole_copper, true), false)
+              if wired and interface.electric_network_id == pole.electric_network_id then
+                lab.grid_setup(interface)
+                return interface
+              end
+              test_pole.destroy()
+            end
+            if interface and interface.valid then
+              interface.destroy()
+            end
+          end
+        end
+      end
+    end
+  end
+  return nil
+end
+
 -- Every group of poles in the editing area that has nothing making electricity gets a power source (the test part
 -- "electric energy interface") by one of its poles, so what the design runs on works when it is tried. Returns how many
 -- were put in.
@@ -807,7 +850,18 @@ function lab.ensure_power(player)
           end
         end
       end
-      -- (no free 2 x 2 spot where any pole of the group reaches: the group stays without power, which is said)
+      -- (no free 2 x 2 spot where any pole of the group reaches, all of them walled in by beacons and machines: the source stands where there
+      -- is room, with a test pole of long reach beside it wired to a pole of the group)
+      if not entry.interface then
+        -- (from the first few poles: the search goes wide, and one of them finds room if any does)
+        for index = 1, math.min(3, #entry.poles) do
+          entry.interface = entry.interface or far_source(lab_surface, player.force, entry.poles[index], wide)
+        end
+        if entry.interface then
+          placed = placed + 1
+        end
+      end
+      -- (not even that: the group stays without power, which is said)
       if not entry.interface and entry.poles[1] then
         local pole = entry.poles[1].position
         missing[#missing + 1] = { x = math.floor(pole.x - open.origin.x), y = math.floor(pole.y - open.origin.y), members = entry.members }

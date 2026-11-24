@@ -110,6 +110,12 @@ local function return_player(player, session)
       player.set_controller({ type = defines.controllers.character, character = character })
     end
   end
+  -- A player who opened the edit from the remote view looks through it again, where they were (not at their character).
+  local view = open.view
+  local view_surface = view and game.surfaces[view.surface_index]
+  if player.valid and view_surface and player.character then
+    pcall(player.set_controller, { type = defines.controllers.remote, position = view.position, surface = view_surface })
+  end
   -- Last, so a teleport or a camera change cannot reset the zoom the player had before.
   if player.valid and open.zoom then
     player.zoom = open.zoom

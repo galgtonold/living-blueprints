@@ -812,7 +812,7 @@ local function on_repeat_apply(player, element, tags, name)
   local made = lab.set_loop(player, ref, direction, count, gap, rows, row_gap, row_direction,
     count_param, rows_param)
   if made > 0 then
-    shared.offer_undo(player, { "lb.undo-repeat" }, "loop", { definition = lab.open_for(player), ref = ref, old = old, direction = direction }, true)
+    shared.offer_undo(player, { "lb.undo-repeat" }, "loop", { definition = lab.open_for(player), ref = ref, old = old, direction = direction })
   end
   if made < math.max(1, count) * rows then
     say(player, "msg-repeat-some", made, count * rows)
@@ -887,18 +887,6 @@ local function on_get_tool(player, element, tags, name)
 end
 HANDLERS["lb-get-tool"] = on_get_tool
 
-local function on_undo_do(player)
-  shared.do_undo(player)
-  -- (The lists are drawn again only if the window is open: an undo never opens one.)
-  if player.gui.screen[FRAME] then
-    gui.build(player)
-  end
-  gui.refresh_panel(player)
-end
-HANDLERS["lb-undo-do"] = on_undo_do
-HANDLERS["lb-undo-close"] = function(player)
-  shared.close_undo_bar(player)
-end
 
 
 -- A click on the name of a placement, on the map or in the game view: its full name, for a few seconds.

@@ -116,7 +116,7 @@ def main() -> int:
         game.call("mp_open", me, gone)
         game.call("mp_click", me, "lb-do-deleditor", {"definition": gone})
         t.check("a design is deleted", "Gone" not in game.call("mp_visible", me))
-        game.call("mp_click", me, "lb-undo-do", {})
+        game.call("undo_queue_apply")  # (Ctrl+Z of the player who deleted it)
         t.check("taking the delete back brings it back as its maker's, private", game.call("mp_sharing", gone) == {"owner": me, "shared": False, "enforced": True},
                 game.call("mp_sharing", gone))
 
@@ -132,7 +132,7 @@ def main() -> int:
         t.check("the window asks about the design that differs", listed.get("count") == 1, listed)
         game.call("gui_act", "lb-exchange-window", "lb-import-apply", "click")
         t.check("choosing Replace makes the design what came in", game.call("design_info", undo_me)["parts"] == 1, game.call("design_info", undo_me))
-        game.call("gui_click", "lb-undo-do")
+        game.call("undo_queue_apply")
         t.check("the undo brings it back as it was", game.call("design_info", undo_me)["parts"] == 2, game.call("design_info", undo_me))
         # (Ctrl+Z reaches the import through the game's undo queue: a design edited since is not put back over those edits)
         game.call("gui_click", "lb-exchange", {})

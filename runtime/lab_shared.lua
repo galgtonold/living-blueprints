@@ -150,7 +150,8 @@ end
 local LOADERS = { "loader", "fast-loader", "express-loader", "turbo-loader" }
 local TEST_SET = {}
 for _, name in ipairs({ "infinity-chest", "lb-platform-hub", "infinity-pipe", "lb-infinity-pipe-h", "electric-energy-interface", "heat-interface", "lb-supply",
-  "lb-supply-underground" }) do
+  "lb-supply-underground", "lb-power-pole", "lb-infinity-pipe-under-north", "lb-infinity-pipe-under-east", "lb-infinity-pipe-under-south",
+  "lb-infinity-pipe-under-west" }) do
   TEST_SET[name] = true
 end
 for _, name in ipairs(LOADERS) do

@@ -342,6 +342,53 @@ def main() -> int:
         game.call("gui_click", "lb-discard")
         game.call("gui_click", "lb-do-discard")
 
+        # ---- a tiled smelter whose lines end where their items come up from an underground (a player's blueprint): the drain after such an exit
+        # is a plain one in front of it, not an underground one, and is not taken for the feeder of the next copy's exit
+        text = (pathlib.Path(__file__).parent / "fixtures" / "underground_outputs.txt").read_text().strip()
+        tiled = game.call("import_text", text)["ids"][-1]
+        game.call("lab_open_player", tiled)
+        t.wait_until(lambda: (lambda o: o.get("open") and not o.get("opening"))(game.call("lab_opening")), 120, 0.5)
+        o = game.call("lab_origin", tiled)
+        ox, oy = o["x"], o["y"]
+        tests = "{'lb-supply', 'lb-supply-underground', 'electric-energy-interface'}"
+        # (the blueprint came with the test parts of the editor it was made in: away with them, and wired up afresh)
+        game.run(f"for _, e in pairs(game.surfaces['{LAB}'].find_entities_filtered{{area = {{{{{ox - 60}, {oy - 60}}}, {{{ox + 300}, {oy + 300}}}}}, "
+                 f"name = {tests}}}) do e.destroy() end")
+        report = game.call("wire_run")
+        game.wait_ticks(5)
+        placed = game.run(f"local r = {{}} for _, e in pairs(game.surfaces['{LAB}'].find_entities_filtered{{area = {{{{{ox - 60}, {oy - 60}}}, "
+                          f"{{{ox + 300}, {oy + 300}}}}}, name = {{'lb-supply', 'lb-supply-underground'}}}}) do "
+                          "r[#r + 1] = e.name .. (e.type == 'underground-belt' and ('/' .. e.belt_to_ground_type) or '') end rcon.print(table.concat(r, ' '))").split()
+        t.check("each of the 14 lines that end after an underground exit gets a plain drain, and no underground one",
+                report["outputs"] == 14 and placed.count("lb-supply") == 14 and "lb-supply-underground/output" not in placed, (report, placed))
+        game.call("flow_refresh_now")
+        t.wait_until(lambda: game.last_flow_report().get("machines") is not None and not (game.last_flow_report().get("debug") or {}).get("job"), 600, 0.5)
+        drains = [e for e in game.last_flow_report().get("ends", []) if e.get("drain")]
+        t.check("and iron plates arrive at every one of them", len(drains) == 14 and all("iron-plate" in (e.get("arriving") or "") for e in drains), drains)
+        game.call("gui_click", "lb-discard")
+        game.call("gui_click", "lb-do-discard")
+
+        # ---- the same for a pipe: a chemical plant whose input leaves under ground with no other half is fed below ground
+        game.call("create_definition", "ug_pipe")
+        game.call("edit_definition", "ug_pipe", {"op": "add", "element_id": "plant", "name": "chemical-plant", "x": 10.5, "y": 10.5, "direction": 0,
+                                                 "settings": {"recipe": "lubricant"}})
+        game.call("lab_open_player", "ug_pipe")
+        t.wait_until(lambda: (lambda o: o.get("open") and not o.get("opening"))(game.call("lab_opening")), 120, 0.5)
+        # (on the input's tile, its own side to the plant (south), its underground side away from it)
+        game.call("lab_place", "ug_pipe", "pipe-to-ground", 9.5, 8.5, 8)
+        report = game.call("wire_run")
+        game.wait_ticks(300)
+        o = game.call("lab_origin", "ug_pipe")
+        joined = game.run(f"local s = game.surfaces['{LAB}'] local g = s.find_entities_filtered{{name = 'pipe-to-ground', position = {{{o['x'] + 9.5}, "
+                          f"{o['y'] + 8.5}}}, radius = 0.5}}[1] local r = {{}} for _, c in pairs(g.get_fluid_box_pipe_connections(1)) do "
+                          "if c.connection_type == 'underground' then r[#r + 1] = c.target and c.target.name or 'none' end end "
+                          f"local plant = s.find_entities_filtered{{name = 'chemical-plant', position = {{{o['x'] + 10.5}, {o['y'] + 10.5}}}, radius = 0.5}}[1] "
+                          "rcon.print(table.concat(r, ' ') .. ' ' .. tostring(plant.get_fluid_count('heavy-oil')))").split()
+        t.check("an underground infinity pipe joins the pipe-to-ground below ground, and heavy oil reaches the plant through it",
+                report["fluid_inputs"] == 1 and joined[0] == "lb-infinity-pipe-under-south" and float(joined[1]) > 0, (report, joined))
+        game.call("gui_click", "lb-discard")
+        game.call("gui_click", "lb-do-discard")
+
     return t.summary()
 
 

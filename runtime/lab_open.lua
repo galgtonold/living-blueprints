@@ -349,6 +349,14 @@ local function stage_real(player, ctx, budget)
   return false
 end
 
+-- Where the player was looking from when the edit began, when it was the remote view (the map, or another surface): the edit ends there again,
+-- not at the character. nil for the character's own view.
+local function remote_view(player)
+  if player.valid and player.controller_type == defines.controllers.remote then
+    return { surface_index = player.surface.index, position = { x = player.position.x, y = player.position.y } }
+  end
+end
+
 -- The player switches to the god controller (builds without a character, not limited by reach). The hand is emptied by the switch, so what was
 -- held is put back in it afterwards; gives what was held ({ string } of a blueprint and the like, or { count } of any other item by name and count).
 local function to_god_controller(player)
@@ -432,6 +440,8 @@ local function stage_session(player, ctx)
       surface_index = player.character.surface.index,
       position = { x = player.character.position.x, y = player.character.position.y },
     } or nil),
+    -- (and the remote view the player looked through, if any: see remote_view)
+    view = own("view", remote_view(player)),
     edge = outline_edge,
     outline_key = outline_key,
     -- The whole outline must be on screen; the player's own zoom comes back when the edit ends.
@@ -514,6 +524,7 @@ local function stage_join(player, ctx)
       surface_index = player.character.surface.index,
       position = { x = player.character.position.x, y = player.character.position.y },
     } or nil,
+    view = remote_view(player),
     zoom = player.zoom,
     cheat = player.valid and player.cheat_mode or false,
   }
@@ -618,7 +629,7 @@ function lab.rebuild_session(old, indices)
   local records = {}
   for _, index in ipairs(indices) do
     records[index] = (old.members and old.members[index])
-      or { original_force = old.original_force, cheat = old.cheat, character = old.character, return_to = old.return_to, zoom = old.zoom,
+      or { original_force = old.original_force, cheat = old.cheat, character = old.character, return_to = old.return_to, view = old.view, zoom = old.zoom,
         held = old.held }
     root.open[index] = nil
   end
@@ -646,7 +657,7 @@ function lab.rebuild_session(old, indices)
       root.open[index] = nil
       if player and player.valid then
         shared.return_player(player, { original_force = records[index].original_force, character = records[index].character,
-          return_to = records[index].return_to, zoom = records[index].zoom, cheat = records[index].cheat, held = records[index].held })
+          return_to = records[index].return_to, view = records[index].view, zoom = records[index].zoom, cheat = records[index].cheat, held = records[index].held })
       end
     end
     clear_area(surface(), slot_origin(old.definition))

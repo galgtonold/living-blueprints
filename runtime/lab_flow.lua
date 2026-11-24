@@ -88,7 +88,9 @@ local PASSING_SET = {}
 for _, name in ipairs(PASSING) do
   PASSING_SET[name] = true
 end
-local OWN_PARTS = { ["lb-supply"] = true, ["lb-supply-underground"] = true, ["lb-infinity-pipe-h"] = true, ["lb-platform-hub"] = true }
+local OWN_PARTS = { ["lb-supply"] = true, ["lb-supply-underground"] = true, ["lb-infinity-pipe-h"] = true, ["lb-platform-hub"] = true,
+  ["lb-power-pole"] = true, ["lb-infinity-pipe-under-north"] = true, ["lb-infinity-pipe-under-east"] = true, ["lb-infinity-pipe-under-south"] = true,
+  ["lb-infinity-pipe-under-west"] = true }
 local SIGNATURE_TYPES = {
   "transport-belt", "underground-belt", "splitter", "loader", "loader-1x1", "linked-belt", "inserter", "assembling-machine", "furnace",
   "infinity-pipe", "infinity-container",
@@ -590,7 +592,7 @@ local function flow_summary(surface, area, result, power, origin)
       add(takes, "fluid", fluid, rate)
     end
   end
-  for _, pipe in pairs(surface.find_entities_filtered({ area = box, name = { "infinity-pipe", "lb-infinity-pipe-h" } })) do
+  for _, pipe in pairs(surface.find_entities_filtered({ area = box, name = shared.supply.PIPES })) do
     local fluid = shared.supply.pipe_fluid(pipe)
     if fluid then
       local key = "fluid:" .. fluid
@@ -1106,12 +1108,19 @@ end
 function lab.flow_redraw(player)
   local open = open_of(player)
   local surface = lab.editing_area(player)
-  if open and surface and open.flow_result and not open.flow_stale and not open.flow_job then
+  -- (the figures at hand are drawn again whatever is under way: a recheck that runs on goes on, and figures that are out of date stay dimmed until
+  -- the new ones come; dropping the work under way made a toggle of the machine status start a design's figures over)
+  if open and surface and open.flow_result then
+    local stale = open.flow_stale
+    open.flow_stale = false
     show(player, open, surface, open.flow_result)
+    if stale then
+      set_stale(open, true)
+    end
     if lab.flow_listener and open.flow_report then
       lab.flow_listener(player, open.flow_report)
     end
-  else
+  elseif open and not open.flow_job then
     lab.flow_reset(player)
   end
 end

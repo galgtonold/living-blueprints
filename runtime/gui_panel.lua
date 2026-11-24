@@ -166,11 +166,11 @@ end
 
 -- The tool's area becomes a new design and opens in the editor.
 function gui.build_capture(player, area)
-  -- A design must fit its editing area; a larger capture would be cut off. The size is checked
-  -- first, so nothing is captured for it. The limit applies to the selection itself.
-  local too_big = area.right_bottom.x - area.left_top.x > 120 or area.right_bottom.y - area.left_top.y > 120
-  if too_big then
-    return say(player, "capture-too-big")
+  -- A design must fit its editing area, which grows with it to thousands of tiles; only a larger area is refused (a large one takes longer to
+  -- work out, which is the player's to choose). The size is checked first, so nothing is captured for it.
+  local limit = lab.MAX_SIZE - 100
+  if area.right_bottom.x - area.left_top.x > limit or area.right_bottom.y - area.left_top.y > limit then
+    return say(player, "capture-too-big", limit)
   end
   -- Counted the same way the capture is made (ghosts included), so the number matches what is saved.
   local count = #world.capture(player.surface, player.force, area) + lab.tile_count(player.surface, area)

@@ -80,6 +80,10 @@ local function belt_lines(belts)
       for step = 1, vector and (belt.prototype.max_underground_distance or 5) or 0 do
         behind = belt.surface.find_entities_filtered({ name = supply.NAMES, limit = 1, direction = belt.direction,
           position = { belt.position.x - vector.x * step, belt.position.y - vector.y * step } })[1]
+        -- (not the drain of another line, which a belt runs into: see supply.coupled)
+        if behind and behind.name ~= supply.UNDERGROUND and #behind.belt_neighbours.inputs > 0 then
+          behind = nil
+        end
         if behind then
           break
         end
@@ -497,7 +501,8 @@ local function place_supply(surface, force, line, entries, report, dropped_lanes
           -- (the exit of an underground that comes from the next copy: an underground supply goes where the entrance would, the first free
           -- tile within reach, and looks like one; the belt it passes under is left as it is)
           local name, kind = supply.NAME, nil
-          if start.type == "underground-belt" and not start.underground_belt_neighbour then
+          -- (only an exit: an entrance a line starts at is fed by a plain supply behind it, as a belt is)
+          if start.type == "underground-belt" and start.belt_to_ground_type == "output" and not start.underground_belt_neighbour then
             name, kind = supply.UNDERGROUND, "input"
             for step = 1, start.prototype.max_underground_distance or 5 do
               local spot = { x = tile.x - vector.x * step, y = tile.y - vector.y * step }
@@ -541,9 +546,11 @@ local function place_drain(surface, force, belt, report)
     local at = { x = tile.x + vector.x, y = tile.y + vector.y }
     -- (after an underground entrance with no exit, a drain from an earlier wiring up is kept: the game does not count it as what the belt leads
     -- to; and a new one goes on the first free tile within reach, as the exit would)
+    -- (only after an entrance, whose items go down: at an exit the items come up and on, and a line that ends there ends in a plain drain in front
+    -- of it, as a belt does; an underground drain there was taken for the feeder of the line behind it)
     local standing
     local name, kind = supply.NAME, nil
-    if belt.type == "underground-belt" then
+    if belt.type == "underground-belt" and belt.belt_to_ground_type == "input" then
       name, kind = supply.UNDERGROUND, "output"
       for step = 1, belt.prototype.max_underground_distance or 5 do
         local spot = { x = tile.x + vector.x * step, y = tile.y + vector.y * step }
@@ -683,9 +690,36 @@ local function end_of(connection)
   return tile
 end
 
+-- Where the other half of an underground pipe with none would be (its underground side `connection` open, as in a tiled design whose other half
+-- is in the next copy): the first free tile within its reach, with the underground infinity pipe that faces back to it. nil when there is none.
+local function underground_end(surface, force, entity, connection)
+  local dx, dy = connection.target_position.x - connection.position.x, connection.target_position.y - connection.position.y
+  local length = math.sqrt(dx * dx + dy * dy)
+  if length < 0.1 then
+    return nil
+  end
+  dx, dy = math.floor(dx / length + 0.5), math.floor(dy / length + 0.5)
+  local name = (dx > 0 and supply.PIPE_UNDER.west) or (dx < 0 and supply.PIPE_UNDER.east) or (dy > 0 and supply.PIPE_UNDER.north) or supply.PIPE_UNDER.south
+  local reach = 10
+  pcall(function()
+    for _, prototype in pairs(entity.prototype.fluidbox_prototypes[1].pipe_connections) do
+      if prototype.connection_type == "underground" and prototype.max_underground_distance then
+        reach = prototype.max_underground_distance
+      end
+    end
+  end)
+  for step = 1, reach do
+    local spot = { x = entity.position.x + dx * step, y = entity.position.y + dy * step, under = name }
+    if free(surface, name, spot, 0, force) then
+      return spot
+    end
+  end
+  return nil
+end
+
 local function place_infinity_pipe(surface, force, position, fluid, kind, report)
-  -- It joins front and back only, so it lies along the line the pipe it joins comes from.
-  local name = position.horizontal and supply.PIPE_H or supply.PIPE
+  -- It joins front and back only, so it lies along the line the pipe it joins comes from (the underground one: facing back to its pipe).
+  local name = position.under or (position.horizontal and supply.PIPE_H or supply.PIPE)
   if not free(surface, name, position, 0, force) then
     return false
   end
@@ -707,11 +741,12 @@ end
 -- The pipes joined to a start, and the open ends among them, best first: where an underground pipe comes out above
 -- the ground, then the straight on end of a pipe that is the last of its line, then any other open side. A pipe line
 -- that already holds an infinity pipe has its supply (or drain) and is left alone.
-local function pipe_network(start)
+local function pipe_network(start, surface, force)
   local seen, supplied = {}, false
   -- (the machines the pipes join, besides the pipes: what they make or use of the fluid, see wire_fluids)
   local machines = {}
-  local best, middle, rest = {}, {}, {}
+  -- (an underground pipe whose other half is not there: fed below ground, after a plain end of a line and before any other open side)
+  local best, middle, deep, rest = {}, {}, {}, {}
   local queue = { start }
   seen[start.unit_number] = true
   while #queue > 0 do
@@ -734,6 +769,8 @@ local function pipe_network(start)
           end
         elseif connection.connection_type ~= "underground" then
           open[#open + 1] = connection
+        elseif surface then
+          deep[#deep + 1] = underground_end(surface, force, entity, connection)
         end
       end
     end
@@ -766,7 +803,7 @@ local function pipe_network(start)
     end
   end
   local ends = {}
-  for _, list in ipairs({ best, middle, rest }) do
+  for _, list in ipairs({ best, middle, deep, rest }) do
     for _, position in ipairs(list) do
       ends[#ends + 1] = position
     end
@@ -843,7 +880,7 @@ local function wire_fluids(surface, force, machines, report, ctx, budget)
             end
             report.skipped[#report.skipped + 1] = "no room for the " .. fluid .. " connection of " .. machine.name
           elseif fits and PIPE_TYPES[target.type] then
-            local ends, supplied, seen, joined = pipe_network(target)
+            local ends, supplied, seen, joined = pipe_network(target, surface, force)
             for unit in pairs(seen) do
               done[unit] = true
             end

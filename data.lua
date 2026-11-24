@@ -345,6 +345,31 @@ do
   data:extend({ tunnel, item })
 end
 
+-- The power pole of the editor's power source (see lab.ensure_power): where every pole of a design is walled in by beacons and machines, so the
+-- source finds no free spot in a pole's reach, it stands where there is room with this pole beside it, which reaches far to a pole of the design.
+-- A test part like the source, tinted as the supply.
+do
+  local pole = table.deepcopy(data.raw["electric-pole"]["small-electric-pole"])
+  pole.name = "lb-power-pole"
+  pole.minable = { mining_time = 0.1, result = "lb-power-pole" }
+  pole.placeable_by = { item = "lb-power-pole", count = 1 }
+  pole.localised_name = { "entity-name.lb-power-pole" }
+  pole.localised_description = { "entity-description.lb-power-pole" }
+  pole.maximum_wire_distance = 64
+  pole.fast_replaceable_group = nil
+  pole.next_upgrade = nil
+  tint_supply(pole.pictures)
+  local item = table.deepcopy(data.raw.item["small-electric-pole"])
+  item.name = "lb-power-pole"
+  item.place_result = "lb-power-pole"
+  item.hidden = true
+  item.hidden_in_factoriopedia = true
+  item.localised_name = { "entity-name.lb-power-pole" }
+  item.icons = { { icon = item.icon, icon_size = item.icon_size, tint = SUPPLY_BLUE } }
+  item.icon = nil
+  data:extend({ pole, item })
+end
+
 -- The key that opens the window of an object (F, or what the player set): in the editing area it opens the window of
 -- a supply or an infinity pipe, which have none of their own.
 data:extend({
@@ -404,6 +429,28 @@ do
     sideways.placeable_by = { item = "infinity-pipe", count = 1 }
     sideways.localised_name = { "entity-name.infinity-pipe" }
     data:extend({ sideways })
+    -- The underground infinity pipe, for trying out a tiled blueprint whose pipes end in an underground pipe (the other half is in the next copy):
+    -- it stands where that half would be, joined to the blueprint's pipe below ground, and feeds or drains it as the infinity pipe does. One for
+    -- each way its underground side faces (see runtime/wire.lua); placed by Add inputs and outputs, mined and pipetted as the infinity pipe.
+    local reach = 10
+    local ground = data.raw["pipe-to-ground"] and data.raw["pipe-to-ground"]["pipe-to-ground"]
+    for _, connection in ipairs(ground and ground.fluid_box and ground.fluid_box.pipe_connections or {}) do
+      if connection.connection_type == "underground" and connection.max_underground_distance then
+        reach = connection.max_underground_distance
+      end
+    end
+    for name, direction in pairs({ north = defines.direction.north, east = defines.direction.east, south = defines.direction.south,
+        west = defines.direction.west }) do
+      local under = table.deepcopy(pipe)
+      under.name = "lb-infinity-pipe-under-" .. name
+      under.fluid_box.pipe_connections = { { direction = direction, position = { 0, 0 }, connection_type = "underground",
+        max_underground_distance = reach } }
+      under.fast_replaceable_group = nil
+      under.placeable_by = { item = "infinity-pipe", count = 1 }
+      under.localised_name = { "entity-name.lb-infinity-pipe-under" }
+      under.localised_description = { "entity-description.lb-infinity-pipe-under" }
+      data:extend({ under })
+    end
   end
 end
 

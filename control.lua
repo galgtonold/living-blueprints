@@ -181,6 +181,13 @@ script.on_configuration_changed(function()
   lab.refresh_key_groups()
   library.fill_auto_icons()
   hide_own_surfaces()
+  -- (the undo bar of older versions: undo is the game's own queue now)
+  storage.lb.undo = nil
+  for _, player in pairs(game.players) do
+    if player.gui.top["lb-undo-bar"] then
+      player.gui.top["lb-undo-bar"].destroy()
+    end
+  end
 end)
 
 script.on_event(defines.events.on_permission_group_edited, function(event)
@@ -196,7 +203,7 @@ script.on_event(defines.events.on_player_removed, function(event)
     -- (and what was kept for that player alone: the keys pressed, the picker's state, the production tab's choices, their permission group)
     for _, key in ipairs({ "last_key", "pick_request", "pick_toggle", "picker_closed", "escape_key", "own_group", "prod_filter", "prod_unit",
         "prod_item", "efficiency_view", "map_info", "info_closed", "lab_buttons", "snap_buttons", "map_buttons", "design_view", "tabs", "top",
-        "picker", "rate_unit", "rates_key", "filter", "nav", "snap_corner", "merge", "undo", "placed", "params_ui", "param_drags",
+        "picker", "rate_unit", "rates_key", "filter", "nav", "snap_corner", "merge", "placed", "params_ui", "param_drags",
         "panel", "object_open", "gui_active", "efficiency", "editor_origin", "design_pick", "components_key", "dashboard_key", "dash_tab", "held",
         "following", "folder_pick", "dragged", "claimed_click", "charted_at", "map_mode", "overlay", "hand_before", "binding",
         "renaming_meta", "edit_stack", "leaving", "bar_request", "quick_mining", "gui_click_tick", "merge_part_alt", "info_closed" }) do
@@ -439,7 +446,8 @@ end)
 script.on_event("lb-rotate-pipe", function(event)
   local player = game.get_player(event.player_index)
   local selected = player and player.valid and player.selected
-  if not (selected and selected.valid and supply.is_pipe(selected.name)) then
+  -- (the underground one faces its blueprint's pipe below ground: it is not turned)
+  if not (selected and selected.valid and (selected.name == supply.PIPE or selected.name == supply.PIPE_H)) then
     return
   end
   if player.cursor_stack and player.cursor_stack.valid_for_read or player.cursor_ghost or player.cursor_record then
@@ -1412,9 +1420,6 @@ script.on_nth_tick(2, function(event)
   map_actions.flush(event.tick, gui.click)
   gui.close_stale_object_windows()
   gui.close_stale_params_windows()
-  if storage.lb.undo and next(storage.lb.undo) then
-    gui.expire_undo(event.tick)
-  end
   if storage.lb.param_drags and next(storage.lb.param_drags) then
     gui.flush_param_drags(event.tick)
   end

@@ -9,7 +9,7 @@ local PANEL = "lb-ma-panel"
 -- Windows of the mod that stay on screen without being a dialog: they never take the map's clicks away.
 -- (and the window about a placement, see map.show_info: it shows while the mouse points at a name or a button, and must not keep that button from
 -- being clicked)
-local PERSISTENT = { ["lb-banner"] = true, ["lb-toolbar"] = true, ["lb-return"] = true, ["lb-merge-part"] = true, ["lb-undo-bar"] = true,
+local PERSISTENT = { ["lb-banner"] = true, ["lb-toolbar"] = true, ["lb-return"] = true, ["lb-merge-part"] = true,
   ["lb-bind-strip"] = true, ["lb-map-info"] = true }
 -- Windows that are opened (Escape closes them) but are a report beside the work, not a dialog: the buttons around the parts work while they are
 -- open, outside the window (see under_window).

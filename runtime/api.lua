@@ -2069,7 +2069,8 @@ end
 function api.object_window_set(surface_name, x, y, first, second)
   local player = game.players[1]
   local surface = game.surfaces[surface_name]
-  local entity = surface.find_entities_filtered({ name = { "lb-supply", "lb-supply-underground", "infinity-pipe", "lb-infinity-pipe-h" }, position = { x, y }, radius = 0.6 })[1]
+  local entity = surface.find_entities_filtered({ name = { "lb-supply", "lb-supply-underground", "infinity-pipe", "lb-infinity-pipe-h", "lb-infinity-pipe-under-north",
+    "lb-infinity-pipe-under-east", "lb-infinity-pipe-under-south", "lb-infinity-pipe-under-west" }, position = { x, y }, radius = 0.6 })[1]
     or surface.find_entities_filtered({ type = { "offshore-pump", "mining-drill" }, position = { x, y }, radius = 0.6 })[1]
   gui.open_object_window(player, entity)
   local function window()
@@ -2244,7 +2245,8 @@ end
 function api.object_rate_set(surface_name, x, y, rate)
   local player = game.players[1]
   local surface = game.surfaces[surface_name]
-  local entity = surface.find_entities_filtered({ name = { "lb-supply", "lb-supply-underground", "infinity-pipe", "lb-infinity-pipe-h" }, position = { x, y }, radius = 0.6 })[1]
+  local entity = surface.find_entities_filtered({ name = { "lb-supply", "lb-supply-underground", "infinity-pipe", "lb-infinity-pipe-h", "lb-infinity-pipe-under-north",
+    "lb-infinity-pipe-under-east", "lb-infinity-pipe-under-south", "lb-infinity-pipe-under-west" }, position = { x, y }, radius = 0.6 })[1]
     or surface.find_entities_filtered({ type = "offshore-pump", position = { x, y }, radius = 0.6 })[1]
   gui.open_object_window(player, entity)
   local frame = player.gui.screen["lb-supply-window"] or player.gui.screen["lb-pipe-window"]
@@ -2399,6 +2401,16 @@ end
 -- Where items come in and go out of what fv_build built (asked a moment after it, once the belts and inserters have found their neighbours).
 function api.fv_ends(x1, y1, x2, y2)
   return json(flow_validation.ends({ { x1, y1 }, { x2, y2 } }))
+end
+
+-- What the machines in an area take from outside (no machine there makes it): tools/showcase.py feeds its placements with it.
+function api.fv_externals(x1, y1, x2, y2)
+  return json(flow_validation.externals({ { x1, y1 }, { x2, y2 } }))
+end
+
+-- A power source on every network of the poles in an area (as fv_build gives what it builds).
+function api.fv_power(x1, y1, x2, y2)
+  return json({ sources = flow_validation.power({ { x1, y1 }, { x2, y2 } }) })
 end
 
 function api.fv_build(text, index, x, y)

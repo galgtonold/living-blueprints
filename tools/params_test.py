@@ -210,7 +210,7 @@ def run_editor(game):
     t.check("a bound part that is removed is not bound any more", game.call("lab_params_state")["bound"] == bound_before - 1, (first, bound_before))
     again = game.call("undo_rebuild", first["name"], first["x"], first["y"], first.get("recipe"))
     t.check("built again by the undo, the part is bound again", again["bound"] and game.call("lab_params_state")["bound"] == bound_before, again)
-    # Removing a parameter is in the game's undo queue (and the undo bar): the parameter comes back with what was bound to it.
+    # Removing a parameter is in the game's undo queue: the parameter comes back with what was bound to it.
     victim = game.call("lab_param_add", "recipe", "victim")
     game.call("lab_bind", "pedit", victim["id"], 8, 8, 13, 23)
     count = len(game.call("lab_params_state")["params"])
@@ -1256,7 +1256,8 @@ def run_wire_drains(game):
 
 
 def run_power_no_room(game):
-    """A group of poles with no free spot for its interface is said when wiring up: its buildings would get no power."""
+    """A group of poles with no free spot for its interface beside it (walled in, as by beacons) gets it where there is room, with the test pole of long
+    reach beside it wired to the group: its buildings have power."""
     game.call("ensure_character")
     game.call("create_definition", "pwr3")
     game.call("lab_open_player", "pwr3")
@@ -1270,7 +1271,12 @@ def run_power_no_room(game):
              % (ox + 30.5, oy + 30.5, ox + 31.5, oy + 30.5, ox + 25, ox + 35, oy + 25, oy + 35, ox + 30, oy + 30, ox + 31, oy + 30))
     report = game.call("wire_run")
     said = [reason for reason in report["skipped"] if "No room for a power interface" in reason]
-    t.check("wiring up says when a group of poles has no room for its interface", len(said) == 1 and "30, 30" in said[0], report["skipped"])
+    powered = game.run("local s = game.surfaces['linked-blueprints-lab'] local lamp = s.find_entities_filtered{name='small-lamp', position={%s, %s}, radius=0.5}[1] "
+                       "local pole = s.find_entities_filtered{name='lb-power-pole', area={{%s, %s}, {%s, %s}}}[1] "
+                       "rcon.print(tostring(lamp and lamp.is_connected_to_electric_network()) .. ' ' .. tostring(pole ~= nil))"
+                       % (ox + 31.5, oy + 30.5, ox - 40, oy - 40, ox + 100, oy + 100)).strip()
+    t.check("a group of poles walled in gets its power source where there is room, with the test pole wired to it: its lamp has power",
+            not said and powered == "true true", (report["skipped"], powered))
     game.call("gui_click", "lb-discard")
     game.call("gui_click", "lb-do-discard")
 
@@ -2459,16 +2465,16 @@ def run_design_panel(game):
     t.check("a design with one parameter does not ask for values when placed", game.call("asks_values", "dpanel")["asks"] is False)
     game.call("params_define", "dpanel", {"params": [one, two]})
     t.check("one with two does", game.call("asks_values", "dpanel")["asks"] is True)
-    # Deleting a design (from its editing panel) offers to take it back, and Undo brings it back whole.
+    # Deleting a design (from its editing panel) puts it in the game's undo queue, and Ctrl+Z brings it back whole.
     game.call("create_definition", "undoit")
     game.call("edit_definition", "undoit", {"op": "add", "element_id": "c", "name": "iron-chest", "x": 0.5, "y": 0.5, "direction": 0, "settings": {}})
     game.call("lab_open_player", "undoit")
     game.call("gui_click", "lb-do-deleditor", {"definition": "undoit"})
-    t.check("a design is deleted at once and an undo bar stands there",
+    t.check("a design is deleted at once, with no bar, and is in the game's undo queue",
             game.call("definition", "undoit").get("error") == "unknown definition"
-            and game.call("gui_count", "lb-undo-bar", "lb-undo-do")["count"] == 1)
-    game.call("gui_click", "lb-undo-do")
-    t.check("Undo brings the design back with its parts", len(game.call("definition", "undoit").get("elements", [])) == 1)
+            and game.call("gui_count", "lb-undo-bar", "lb-undo-do")["count"] == 0 and game.call("undo_queue_state").get("tag") is not None)
+    game.call("undo_queue_apply")
+    t.check("Ctrl+Z brings the design back with its parts", len(game.call("definition", "undoit").get("elements", [])) == 1)
     game.run("local f = game.players[1].gui.screen['lb-frame'] if f then f.destroy() end")
 
 
