@@ -8,6 +8,10 @@ Usage: python tools/play_game.py            start the server on the save (made o
        python tools/play_game.py --save     save the game now
        python tools/play_game.py --stop     save, then stop the server and the client
        python tools/play_game.py --new      start again from a fresh world (the old save is kept as play-old.zip)
+       python tools/play_game.py --megabase play the megabase instead (Klonan's 4k trains Megagrid with 26 blueprints and 715 placements
+                                            set up by tools/megabase.py; base and Elevated Rails, no Space Age). Its own save,
+                                            .itest/play/megabase.zip (a copy of the set-up save on the first start), kept like the play save.
+                                            --stop and --save act on whichever of the two is running.
 
 After `python tools/build.py`, do `--stop` and start again to play with the new mod.
 """
@@ -26,6 +30,17 @@ import player_test as pt  # noqa: E402
 
 FOLDER = t.ITEST / "play"
 PLAY_SAVE = FOLDER / "play.zip"
+RUNNING = FOLDER / "running.txt"  # which save the running game is: the play save or the megabase
+MEGABASE_SAVE = FOLDER / "megabase.zip"
+MEGABASE_SET_UP = t.ITEST / "data-m" / "saves" / "lb-megabase-715-placements.zip"
+MEGABASE_MODS = t.ITEST / "mods-mega-play"
+
+
+def use_megabase() -> None:
+    """The megabase in place of the play save: its save and its mods (base, Elevated Rails, this mod)."""
+    global PLAY_SAVE
+    PLAY_SAVE = MEGABASE_SAVE
+    t.MODS = MEGABASE_MODS
 SETTINGS = FOLDER / "map-gen-settings.json"
 MAX = {"frequency": 6, "size": 6, "richness": 6}
 NONE = {"frequency": 0, "size": 0, "richness": 0}
@@ -75,7 +90,7 @@ def start_server() -> "t.Rcon":
         "--mod-directory", str(t.MODS), "--rcon-port", str(t.RCON_PORT), "--rcon-password", t.RCON_PASSWORD, "--port", str(t.GAME_PORT),
     ], stdout=open(t.ITEST / f"server{t.SUFFIX}.out", "w"), stderr=subprocess.STDOUT)
     t.PID_FILE.write_text(str(process.pid))
-    for _ in range(120):
+    for _ in range(600):  # (the megabase takes minutes to load)
         try:
             rcon = connect()
             if rcon.command('/c rcon.print("ready")').strip() == "ready":
@@ -92,7 +107,7 @@ def save(rcon) -> bool:
     three seconds after asking killed it in the middle of saving, and the play save stayed an hour old). True when the file was written."""
     before = PLAY_SAVE.stat().st_mtime if PLAY_SAVE.exists() else 0
     rcon.command("/c game.server_save()")
-    for _ in range(240):
+    for _ in range(1200):  # (the megabase's save takes a while)
         time.sleep(0.5)
         if PLAY_SAVE.exists() and PLAY_SAVE.stat().st_mtime > before:
             # (written: the size settles once the game has finished with it)
@@ -101,7 +116,7 @@ def save(rcon) -> bool:
                 size = PLAY_SAVE.stat().st_size
                 time.sleep(1)
             return True
-    print("(the play save was not written in two minutes)")
+    print("(the play save was not written in ten minutes)")
     return False
 
 
@@ -124,6 +139,9 @@ def stop() -> None:
 
 
 def main() -> int:
+    if "--megabase" in sys.argv or (not {"--new"} & set(sys.argv) and RUNNING.exists() and RUNNING.read_text().strip() == "megabase"
+                                    and {"--stop", "--save"} & set(sys.argv)):
+        use_megabase()
     if "--stop" in sys.argv:
         stop()
         return 0
@@ -138,10 +156,14 @@ def main() -> int:
     if t.PID_FILE.exists() and server_running():
         print("The play game is already running (python tools/play_game.py --stop to stop it).")
         return 0
+    if PLAY_SAVE == MEGABASE_SAVE and not PLAY_SAVE.exists():
+        shutil.copyfile(MEGABASE_SET_UP, PLAY_SAVE)
     made = not PLAY_SAVE.exists()
     if made:
         print("Making the world ...")
         make_world()
+    FOLDER.mkdir(parents=True, exist_ok=True)
+    RUNNING.write_text("megabase" if PLAY_SAVE == MEGABASE_SAVE else "play")
     rcon = start_server()
     # No enemies at all: no expansion, no attacks, whatever the map made.
     rcon.command("/c game.map_settings.enemy_expansion.enabled = false game.map_settings.enemy_evolution.enabled = false")
