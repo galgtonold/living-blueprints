@@ -4126,6 +4126,12 @@ function api.mp_import_kept(index, options)
 end
 
 
+-- (for the tests) an error in a handler stops the game again, as it does without the guard of runtime/perf.lua; and the errors the guard caught
+function api.strict(on)
+  storage.lb.strict = on ~= false
+  return json({ strict = storage.lb.strict, errors = storage.lb.errors or {} })
+end
+
 -- (for the tests: the removal of the building at a spot, as the right mouse button does it)
 function api.quick_mine_at(x, y)
   local player = game.players[1]

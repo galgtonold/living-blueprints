@@ -33,6 +33,7 @@ import player_test as pt  # noqa: E402
 SUITES = [
     "player_test",
     "sync_test",
+    "guard_test",
     "nested_player_test",
     "gui_test",
     "ux_test",

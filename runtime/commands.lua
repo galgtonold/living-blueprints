@@ -429,6 +429,35 @@ local handlers = {
     map.refresh()
     say(player, summary_text(summary))
   end,
+  -- /lb-before-removal: what the mod made for itself is taken out of the save, for removing the mod (a mod that is gone cannot do it): the
+  -- surfaces of the editing area, the help pages and the background work are deleted and the forces it made merged into the player's. Not while
+  -- anyone edits a design.
+  ["lb-before-removal"] = function(player)
+    local editing = storage.lb.lab and storage.lb.lab.open or {}
+    if next(editing) then
+      return say(player, "someone is editing a design: close every edit first")
+    end
+    local surfaces, forces = {}, {}
+    for _, surface in pairs(game.surfaces) do
+      local name = surface.name
+      if name == lab.surface_name() or name:sub(1, 3) == "lb-" then
+        game.delete_surface(name)
+        surfaces[#surfaces + 1] = name
+      end
+    end
+    for _, name in ipairs({ "lb-editor", "lb-preview", "lb-help-scenes" }) do
+      if game.forces[name] then
+        game.merge_forces(name, "player")
+        forces[#forces + 1] = name
+      end
+    end
+    storage.lb.lab = nil
+    -- (and the mod rests, so that its regular work does not make them anew, until a player uses its window, shortcut or keys: see runtime/perf.lua)
+    storage.lb.dormant = true
+    say(player, "removed surfaces: " .. (#surfaces > 0 and table.concat(surfaces, ", ") or "none") .. "; merged forces: "
+      .. (#forces > 0 and table.concat(forces, ", ") or "none") .. ". The mod now rests until its window is opened again: save the game and "
+      .. "remove the mod.")
+  end,
   ["lb-status"] = status,
   ["lb-resolve"] = resolve,
   ["lb-overlay"] = function(player)
@@ -448,7 +477,7 @@ end
 -- Commands that skip the interface's rules (confirmations, the save-only rule for nesting,
 -- the already-tracked check) are for administrators only. Everyone else uses the interface.
 local ADMIN_ONLY = { ["lb-track"] = true, ["lb-link"] = true, ["lb-unlink"] = true, ["lb-capture"] = true,
-  ["lb-commit"] = true, ["lb-open"] = true }
+  ["lb-commit"] = true, ["lb-open"] = true, ["lb-before-removal"] = true }
 
 function commands.dispatch(name, player, text)
   local handler = handlers[name]

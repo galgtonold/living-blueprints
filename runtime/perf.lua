@@ -47,7 +47,44 @@ function perf.stages(prefix)
   end
 end
 
--- `script`, with every handler registered through it timed.
+-- An error in a handler of the mod does not end the game (in multiplayer, for everyone): it is caught, written to the log with where it happened, and
+-- told to the players once an hour for each handler; the game goes on, and so does the handler the next time it is called. The tests set
+-- storage.lb.strict (see api.strict) so that an error stops them, as it would without this.
+local REPORT_EVERY = 60 * 60 * 60
+local function report_error(label, message)
+  log({ "", "linked-blueprints: error in ", label, ": ", tostring(message) })
+  storage.lb.errors = storage.lb.errors or {}
+  local last = storage.lb.errors[label]
+  storage.lb.errors[label] = { tick = game.tick, count = (last and last.count or 0) + 1, message = tostring(message):sub(1, 500) }
+  if not last or game.tick - (last.tick or 0) >= REPORT_EVERY then
+    game.print({ "lb.msg-internal-error", label }, { color = { r = 1, g = 0.5, b = 0.3 } })
+  end
+end
+
+-- `timed` (on_tick, on_nth_tick): it does nothing while the mod rests after /lb-before-removal (storage.lb.dormant), which would otherwise make
+-- the editing area's surface anew; `wakes` (the mod's window, shortcut and keys): it ends the rest.
+local function guarded(label, fn, timed, wakes)
+  return function(...)
+    if storage.lb and storage.lb.dormant then
+      if timed then
+        return
+      end
+      if wakes then
+        storage.lb.dormant = nil
+      end
+    end
+    if not storage.lb or storage.lb.strict then
+      return fn(...)
+    end
+    local results = table.pack(xpcall(fn, debug.traceback, ...))
+    if results[1] then
+      return table.unpack(results, 2, results.n)
+    end
+    report_error(label, results[2])
+  end
+end
+
+-- `script`, with every handler registered through it timed, and guarded (see guarded).
 function perf.timed(bootstrap)
   local proxy = {}
   function proxy.on_event(event, handler, ...)
@@ -62,13 +99,16 @@ function perf.timed(bootstrap)
         end
       end
     end
-    return bootstrap.on_event(event, perf.wrap(label, handler), ...)
+    -- (what a player does with the mod: its GUI, its shortcut, its keys, which are events named by a string)
+    local wakes = type(event) == "string" or label:find("on_gui_", 1, true) ~= nil or label:find("on_lua_shortcut", 1, true) ~= nil
+    return bootstrap.on_event(event, guarded(label, perf.wrap(label, handler), event == defines.events.on_tick, wakes), ...)
   end
   function proxy.on_nth_tick(tick, handler)
     if type(handler) ~= "function" then
       return bootstrap.on_nth_tick(tick, handler)
     end
-    return bootstrap.on_nth_tick(tick, perf.wrap("every " .. tostring(tick) .. " ticks", handler))
+    local label = "every " .. tostring(tick) .. " ticks"
+    return bootstrap.on_nth_tick(tick, guarded(label, perf.wrap(label, handler), true))
   end
   return setmetatable(proxy, { __index = bootstrap })
 end

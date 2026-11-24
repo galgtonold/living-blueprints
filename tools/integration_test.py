@@ -128,6 +128,8 @@ def start_server(from_save=None) -> Rcon:
                 rcon.command('/c if remote.interfaces.freeplay then '
                              'remote.call("freeplay", "set_skip_intro", true) '
                              'remote.call("freeplay", "set_disable_crashsite", true) end')
+                # An error in a handler of the mod stops the test, not only the log (see the guard in runtime/perf.lua).
+                rcon.command('/c local i = remote.interfaces["linked-blueprints"] if i and i.strict then remote.call("linked-blueprints", "strict", true) end')
                 return rcon
             rcon.close()
         except (ConnectionError, OSError):

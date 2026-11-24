@@ -163,6 +163,15 @@ laid out in the script, saved as blueprints to `.itest/loop_blueprints`, and run
 each (about ten minutes for all of them; measurements are cached). Offline, `python tools/settle_cases.py` checks the same kinds of graphs
 against a linear-programming answer in seconds.
 
+## Saves across versions, and errors in play
+`python tools/save_safety_test.py` loads every save in `tools/fixtures/saves` (one made with each release, and one of an older commit before
+the first) with the mod as it is now - designs, placements, a change reaching them, the editing area - and then the game without the mod, after
+`/lb-before-removal`: it loads, and nothing of the mod is left. Each step is a server of its own (no client). **At each release** add its save:
+`python tools/save_safety_test.py --make <mods folder with that release> release-<version>`.
+
+The tests run strict (`api.strict`, set when the harness starts a server): an error in a handler of the mod stops them. In play the guard in
+`runtime/perf.lua` catches it, logs it with its traceback and tells the players once an hour; `guard_test` (in `run_all.py`) checks that.
+
 ## The test instance is separate from the sample game
 
 `python tools/run_all.py` sets `LB_INSTANCE=t`: its own server and client (config `*-t.ini`, data in `.itest/data-t` and
