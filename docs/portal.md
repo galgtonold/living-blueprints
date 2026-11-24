@@ -1,5 +1,16 @@
 <!-- Draft of the mod portal page (the "Information" tab). The portal shows Markdown; images go in the portal's gallery and are linked from it.
-     The short description field (one line, shown in search results) is the first paragraph below the title. -->
+     The short description field (one line, shown in search results) is the first paragraph below the title.
+
+     Gallery (docs/images/gallery, made by `python tools/showcase.py gallery`), in this order, with these captions:
+       01-placements.png              Every copy you place stays linked to its blueprint, each in its box.
+       02-production-in-the-editor.png  What a blueprint makes and uses, and what holds it back, before you build it.
+       03-parameters.png              Parameters: each placement chooses its own (here yellow or red belts, furnaces and poles).
+       04-change-once.png             Steel furnaces in the blueprint: every placement gets its upgrades at once.
+       05-conflict.png                Changed a copy by hand? Choose part by part, with the blueprint's view, the result and the world's.
+       06-production.png              Your whole factory, added up from every placement.
+       07-library.png                 Your library: folders, search, icons and descriptions.
+       08-placements-after.png        A placement with a conflict waits in an amber box.
+     Video: docs/video/showcase.mp4 (`python tools/showcase.py video`); the portal takes a YouTube link in the description. -->
 
 # Living Blueprints
 

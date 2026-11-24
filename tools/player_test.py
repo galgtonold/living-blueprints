@@ -72,7 +72,9 @@ def start_client() -> None:
     use_steam = os.environ.get("LB_CLIENT_STEAM") == "1" or not STANDALONE.exists()
     env = dict(os.environ, SteamAppId="427520", SteamGameId="427520") if use_steam else dict(os.environ)
     client = subprocess.Popen([str(t.FACTORIO if use_steam else STANDALONE), "--config", str(CLIENT_CONFIG), "--mp-connect",
-                               f"127.0.0.1:{t.GAME_PORT}", "--mod-directory", str(t.MODS)], env=env)
+                               f"127.0.0.1:{t.GAME_PORT}", "--mod-directory", str(t.MODS)]
+                              # (a window of a set size, for pictures that look the same every time: tools/showcase.py)
+                              + (["--window-size", os.environ["LB_WINDOW_SIZE"]] if os.environ.get("LB_WINDOW_SIZE") else []), env=env)
     CLIENT_PID.write_text(str(client.pid))
 
 

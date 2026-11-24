@@ -105,10 +105,24 @@ def set_up(game, text, index, x, y):
     externals, setup, failed}, or {skipped: why} when it has no input or no exit."""
     game.run("game.surfaces.nauvis.request_to_generate_chunks({x=%s, y=%s}, 6) game.surfaces.nauvis.force_generate_chunk_requests()" % (x + 40, y + 40))
     built = game.call("fv_build", text, index, x, y)
-    area = built["area"]
     game.wait_ticks(2)  # (the belts and inserters find their neighbours)
+    fed = feed(game, built["area"], built["externals"] if isinstance(built["externals"], list) else [], built.get("counts", {}))
+    if "skipped" not in fed:
+        game.run("game.speed = %d" % SPEED)
+        # (what no pole of the design reaches gets one: the model counts every machine as powered)
+        game.wait_ticks(120)
+        for _ in range(3):
+            if not game.call("fv_power_gaps", *fed["box"]).get("added"):
+                break
+            game.wait_ticks(60)
+    return dict(fed, built=built)
+
+
+def feed(game, area, externals, counts):
+    """What stands in `area` fed as the validation runs it: a supply at every input (what the machines after it take from outside, else plates or
+    ore), a drain at every exit, fluids. Gives {box, inputs, outputs, externals, setup, failed}, or {skipped: why} when it has no input or no exit.
+    (also tools/showcase.py, for the placements of its factory)"""
     ends = game.call("fv_ends", area[0][0], area[0][1], area[1][0], area[1][1])
-    externals = built["externals"] if isinstance(built["externals"], list) else []
     # (items the design's index entry says come from outside too, though a machine of it makes them: the grade 1 ore of tools/loop_validation.py,
     # which its machines also give back)
     externals = externals + [item for item in EXTRA_EXTERNALS if item not in externals]
@@ -130,7 +144,7 @@ def set_up(game, text, index, x, y):
     if not inputs or not outputs:
         return {"skipped": f"{len(inputs)} inputs, {len(outputs)} outputs found"}
     # Smelting designs take ore (their furnaces have no recipe until something is put in them); everything else gets plates.
-    smelting = any("furnace" in name for name in built.get("counts", {}))
+    smelting = any("furnace" in name for name in counts)
     pool = externals or (["iron-ore", "copper-ore"] if smelting else ["iron-plate", "copper-plate"])
     failed = []
     setup = []
@@ -165,14 +179,7 @@ def set_up(game, text, index, x, y):
         game.call("fv_fluids", *box)
     except Exception:
         pass
-    game.run("game.speed = %d" % SPEED)
-    # (what no pole of the design reaches gets one: the model counts every machine as powered)
-    game.wait_ticks(120)
-    for _ in range(3):
-        if not game.call("fv_power_gaps", *box).get("added"):
-            break
-        game.wait_ticks(60)
-    return {"built": built, "box": box, "inputs": inputs, "outputs": outputs, "externals": externals, "setup": setup, "failed": failed}
+    return {"box": box, "inputs": inputs, "outputs": outputs, "externals": externals, "setup": setup, "failed": failed}
 
 
 def validate(game, text, index, label, slot):

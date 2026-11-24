@@ -60,6 +60,19 @@ the import window, fluid figures, a larger interface scale; `tools/ui/` holds th
 `python tools/scene_frames.py` puts the help page's moving scenes on contact sheets, one frame a second. `python tools/make_scenarios.py`
 builds the risky layouts of `tools/scenarios/` for the diagnosis in the game and saves them as blueprint strings.
 
+## Gallery and video for the mod portal (`showcase.py`)
+
+`python tools/showcase.py gallery` makes the portal's pictures (`docs/images/gallery/`, 1920x1080) and `python tools/showcase.py video` the
+showcase video (`docs/video/showcase.mp4`, about a minute, needs ffmpeg), the same way every time: instance `v` (own ports, client window
+2560x1440), a factory laid out on clean grass from fixture blueprints, each placed several times, fed and powered as flow_validation feeds
+its builds, and the scenes played as a player would (the window's buttons, the editor, Save changes and its question). The game takes the
+pictures itself; each is given its own position and zoom (a zoom set on the player by a script doesn't reach the client's screen), and an
+invisible widget over the screen keeps the resting mouse from showing a tooltip. The video's frames are a picture every other tick (slower
+game speed while recording), the camera glides between views, captions and the title and end cards are added with PIL, ffmpeg joins them.
+The instance plays a copy of the mod as of the last commit, taken at start (`.itest/mods-v`): a game of the repository's own files breaks
+with a script mismatch when they are edited while it starts, or plays half-done work (commit what the pictures should show first).
+`python tools/showcase.py world` lays out the factory and leaves it running to look at; `stop` ends it.
+
 ## Real input in Windows Sandbox
 
 Use this when something depends on real mouse or keyboard input: Escape, hotkeys, the shortcut bar,
