@@ -1024,6 +1024,10 @@ local function ensure_character(player)
   if not player.character and lab.open_for(player) then
     return json({ character = true, stored = true })
   end
+  -- (looking through the remote view, as a test that opened an edit from the map is left after it: back to the character, to build with)
+  if player.character and player.controller_type == defines.controllers.remote and not lab.open_for(player) then
+    player.set_controller({ type = defines.controllers.character, character = player.character })
+  end
   if not player.character then
     if player.controller_type ~= defines.controllers.god then
       player.set_controller({ type = defines.controllers.god })

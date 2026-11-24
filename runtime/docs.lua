@@ -117,7 +117,7 @@ local KEYS = {
 -- (page_<page>_row_<setting>).
 local TABLES = {
   ["settings-player"] = { "lb-adopt-blueprints", "lb-confirm-untrack", "lb-ask-params", "lb-chart-for-blueprints" },
-  ["settings-map"] = { "lb-flow-units-per-tick", "lb-flow-max-belts" },
+  ["settings-map"] = { "lb-flow-units-per-tick", "lb-flow-max-belts", "lb-lab-unit-seconds" },
 }
 
 -- The texts, pictures, key tables and live scenes of a page, added to `element`. With `width`, the texts wrap at it (Informatron wraps them itself);

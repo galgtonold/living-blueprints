@@ -391,7 +391,7 @@ local function belt_phases(st)
 
     -- Every belt-like piece, by the tile it fills: a segment is one tile of belt, or one half of a splitter.
     st.segments, st.by_tile, st.list, st.machine_entities, st.inserters, st.splitters, st.chests = {}, {}, {}, {}, {}, {}, {}
-    st.drill_entities, st.boilers = {}, {}
+    st.drill_entities, st.boilers, st.labs = {}, {}, {}
     st.fluid_entities = {} -- infinity pipes, offshore pumps and drills, which put fluid in a network or take it out
     st.unknown_fluid = {} -- other buildings with fluid in them
     st.add_segment = function(entity, half, x, y)
@@ -427,6 +427,8 @@ local function belt_phases(st)
         st.machine_entities[#st.machine_entities + 1] = entity
       elseif entity.type == "boiler" then
         st.boilers[#st.boilers + 1] = entity
+      elseif entity.type == "lab" then
+        st.labs[#st.labs + 1] = entity
       elseif entity.type == "mining-drill" then
         st.drill_entities[#st.drill_entities + 1] = entity
         st.fluid_entities[#st.fluid_entities + 1] = entity
@@ -699,6 +701,69 @@ local function machine_phases(st)
         st.machine_of[boiler.unit_number] = { id = id, entity = boiler, recipe = "boiler", burner = burner, seconds = 1 }
         st.stores[boiler.unit_number] = { { id = id, takes = {}, gives = {} } }
         st.steam_out[boiler.unit_number] = true
+      end
+    end
+
+    -- Labs: a machine that takes one of each science pack it is fed for each unit of research, at its research speed (with its modules, beacons and
+    -- the force's lab research speed) over the seconds a unit takes, which the research of the moment decides: the setting gives the one assumed
+    -- (see flow_graph.lab_unit_seconds). The packs are those it holds, else those its inserters bring (guessed as a furnace's recipe is). A lab fed
+    -- only by other labs (a chain of labs, passing the packs on) is counted with the lab that feeds it: that one takes the packs of both.
+    st.lab_of = {}
+    if #st.labs > 0 then
+      local is_lab, from_labs, from_elsewhere = {}, {}, {}
+      for _, lab in ipairs(st.labs) do
+        is_lab[lab.unit_number] = lab
+      end
+      for _, inserter in ipairs(st.inserters) do
+        local ok, pickup, drop = pcall(function() return inserter.pickup_target, inserter.drop_target end)
+        if ok and drop and is_lab[drop.unit_number] then
+          if pickup and is_lab[pickup.unit_number] then
+            from_labs[drop.unit_number] = from_labs[drop.unit_number] or {}
+            table.insert(from_labs[drop.unit_number], pickup.unit_number)
+          elseif pickup then
+            from_elsewhere[drop.unit_number] = true
+          end
+        end
+      end
+      -- (each lab fed only by labs, to the first lab up its chain that is fed from elsewhere)
+      local function head_of(unit, seen)
+        if from_elsewhere[unit] then
+          return unit
+        end
+        seen = seen or {}
+        seen[unit] = true
+        local feeders = from_labs[unit] or {}
+        table.sort(feeders)
+        for _, feeder in ipairs(feeders) do
+          if not seen[feeder] then
+            local head = head_of(feeder, seen)
+            if head then
+              return head
+            end
+          end
+        end
+        return nil
+      end
+      local speed_of, packs_of = {}, {}
+      for _, lab in ipairs(st.labs) do
+        local head = head_of(lab.unit_number)
+        if head then
+          speed_of[head] = (speed_of[head] or 0) + flow_graph.lab_speed(lab)
+          packs_of[head] = packs_of[head] or {}
+          -- (what it holds says what the research takes)
+          local ok, contents = pcall(function() return lab.get_inventory(defines.inventory.lab_input).get_contents() end)
+          for _, stack in ipairs(ok and contents or {}) do
+            packs_of[head][stack.name] = true
+          end
+        end
+      end
+      -- (the labs that research for their chains, with their speed and the packs they hold; the packs their belts bring are added once those are
+      -- known, see st.lab_machines in the items)
+      st.lab_heads = {}
+      for _, lab in ipairs(st.labs) do
+        if speed_of[lab.unit_number] then
+          st.lab_heads[#st.lab_heads + 1] = { entity = lab, speed = speed_of[lab.unit_number], packs = packs_of[lab.unit_number] }
+        end
       end
     end
 
@@ -1069,6 +1134,43 @@ local function item_phases(st)
       return found_here
     end
     st.relay_belts()
+    -- The labs, now that what the belts bring is known: the packs a lab takes are those it holds and those that reach the belts its inserters take
+    -- from. Each is a machine of the graph from here (see the labs in the machines).
+    for _, head in ipairs(st.lab_heads or {}) do
+      local lab, unit = head.entity, head.entity.unit_number
+      local ok_inputs, accepted = pcall(function() return lab.prototype.lab_inputs end)
+      local takes_pack = {}
+      for _, pack in ipairs(ok_inputs and accepted or {}) do
+        takes_pack[pack] = true
+      end
+      for _, inserter in ipairs(st.inserters) do
+        local ok, pickup, drop = pcall(function() return inserter.pickup_target, inserter.drop_target end)
+        if ok and pickup and drop and drop.unit_number == unit and is_belt_like(pickup) then
+          local spot = inserter.pickup_position
+          local segment = st.by_tile[tile_key(spot.x, spot.y)]
+          for item in pairs(segment and st.items_upstream(segment) or {}) do
+            local name = item_key.split(item)
+            if takes_pack[name] then
+              head.packs[item] = true
+            end
+          end
+        end
+      end
+      if next(head.packs) then
+        local inputs, takes = {}, {}
+        for pack in pairs(head.packs) do
+          inputs[pack] = 1
+          takes[#takes + 1] = pack
+        end
+        table.sort(takes)
+        local id = "l" .. unit
+        local seconds = flow_graph.lab_unit_seconds()
+        st.graph:machine(id, { inputs = inputs, outputs = {}, time = seconds, speed = head.speed })
+        st.machine_of[unit] = { id = id, entity = lab, recipe = "research", seconds = seconds / math.max(head.speed, 1e-9), lab = true }
+        st.stores[unit] = { { id = id, takes = takes, gives = {} } }
+        st.lab_of[unit] = st.machine_of[unit]
+      end
+    end
     local grew, rounds_left = #st.recyclers > 0, 8
     while grew and rounds_left > 0 do
       grew, rounds_left = false, rounds_left - 1
@@ -2323,6 +2425,23 @@ function flow_graph.guess_from(built, solution)
     return nil
   end
   return chosen
+end
+
+-- The seconds one unit of research takes in the figures of labs: what the research of the moment asks for is not known, so it is assumed (the
+-- setting; 30 seconds, as the most of the early and middle research).
+function flow_graph.lab_unit_seconds()
+  local setting = settings.global["lb-lab-unit-seconds"]
+  return math.max(1, setting and setting.value or 30)
+end
+
+-- How fast a lab researches: its research speed, with its modules and beacons and the force's lab speed research.
+function flow_graph.lab_speed(lab)
+  local ok, speed = pcall(function()
+    local base = lab.prototype.get_researching_speed(lab.quality) or 1
+    local effects = lab.effects or {}
+    return base * math.max(0.2, 1 + (effects.speed or 0)) * (1 + (lab.force.laboratory_speed_modifier or 0))
+  end)
+  return ok and speed or 1
 end
 
 function flow_graph.build_guessing(surface, area, options)

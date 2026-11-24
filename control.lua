@@ -1581,6 +1581,8 @@ script.on_nth_tick(60, function()
   -- The interfaces of the editing area give and take power: each second they are brought back to half full (see runtime/lab_power.lua).
   if storage.lb and storage.lb.lab and next(storage.lb.lab.open or {}) then
     lab.keep_grids()
+    -- (and the labs use their packs, see lab.run_labs)
+    lab.run_labs()
     -- A rocket that is ready goes up in the editing area once it is full (nobody is there to send it, and its next one is built only after), so
     -- what the silo does can be followed as the figures say it: full by weight, or, with nothing loaded into it for five seconds, a rocket of no
     -- cargo. (Sent up as soon as it was ready, it went with a few of the 2000 iron sticks it was to lift.)

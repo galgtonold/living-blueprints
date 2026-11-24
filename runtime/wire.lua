@@ -626,14 +626,27 @@ end
 
 -- Which lane each item of a line goes on. The heaviest items are placed first, each on the lane with less demand so
 -- far; an item one lane cannot carry goes on both. Warns where a lane still cannot carry what is wanted.
+-- Where an item stands in the game's lists (its group, subgroup and order): items that are wanted alike go on a belt in that order (a lab's packs:
+-- red and green first, as research goes, when only two fit).
+local function item_rank(name)
+  local ok, rank = pcall(function()
+    local item = prototypes.item[name]
+    return item.group.order .. "|" .. item.subgroup.order .. "|" .. item.order
+  end)
+  return ok and rank or "~"
+end
+
 local function plan_lanes(line, report)
   local items = {}
   for name, rate in pairs(line.items) do
-    items[#items + 1] = { item = name, rate = rate }
+    items[#items + 1] = { item = name, rate = rate, rank = item_rank(name) }
   end
   table.sort(items, function(a, b)
     if a.rate ~= b.rate then
       return a.rate > b.rate
+    end
+    if a.rank ~= b.rank then
+      return a.rank < b.rank
     end
     return a.item < b.item
   end)

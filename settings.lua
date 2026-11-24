@@ -25,6 +25,15 @@ data:extend({
     order = "d",
   },
   {
+    type = "int-setting",
+    name = "lb-lab-unit-seconds",
+    setting_type = "runtime-global",
+    default_value = 30,
+    minimum_value = 1,
+    maximum_value = 3600,
+    order = "e",
+  },
+  {
     type = "bool-setting",
     name = "lb-adopt-blueprints",
     setting_type = "runtime-per-user",

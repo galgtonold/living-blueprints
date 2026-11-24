@@ -389,6 +389,45 @@ def main() -> int:
         game.call("gui_click", "lb-discard")
         game.call("gui_click", "lb-do-discard")
 
+        # ---- labs: a lab fed from a belt passes its packs on to a second lab. Wiring up feeds red and green science (the first packs, in the game's
+        # order); the figures count the two labs as one consumer of both packs, at their research speed over the seconds of a unit; in the editor the
+        # labs use their packs at that pace
+        game.call("create_definition", "ug_labs")
+        game.call("lab_open_player", "ug_labs")
+        t.wait_until(lambda: (lambda o: o.get("open") and not o.get("opening"))(game.call("lab_opening")), 120, 0.5)
+        o = game.call("lab_origin", "ug_labs")
+        ox, oy = o["x"], o["y"]
+
+        def place(name, x, py, direction=0):
+            return game.run(f"local s=game.surfaces['{LAB}'] local e=s.create_entity{{name='{name}', position={{x={ox + x},y={oy + py}}}, "
+                            f"force=game.players[1].force, direction={direction}, raise_built=true}} rcon.print(e and e.name or 'none')").strip()
+
+        placed = [place("lab", 20.5, 20.5), place("lab", 24.5, 20.5), place("medium-electric-pole", 22.5, 22.5),
+                  place("inserter", 20.5, 22.5, 8), place("inserter", 22.5, 20.5, 12)]
+        for x in range(17, 29):
+            place("transport-belt", x + 0.5, 23.5, EAST)
+        t.check("two labs, a pole, the belt's inserter and the one between the labs are built", "none" not in placed, placed)
+        report = game.call("wire_run")
+        t.check("wiring up feeds the labs red and green science", report["items"] == ["automation-science-pack", "logistic-science-pack"], report)
+        game.wait_ticks(300)
+        game.call("flow_refresh_now")
+        t.wait_until(lambda: game.last_flow_report().get("machines") is not None and not (game.last_flow_report().get("debug") or {}).get("job"), 300, 0.5)
+        labs = [m for m in game.last_flow_report().get("machines", []) if m.get("recipe") == "research"]
+        speed = float(game.run(f"local l = game.surfaces['{LAB}'].find_entities_filtered{{type='lab', position={{{ox + 20.5}, {oy + 20.5}}}, radius=0.5}}[1] "
+                               "rcon.print(tostring(l.prototype.get_researching_speed(l.quality) * (1 + l.force.laboratory_speed_modifier)))").strip())
+        seconds = int(game.run("rcon.print(tostring(settings.global['lb-lab-unit-seconds'].value))").strip())
+        t.check("the figures: one consumer for the chain, of both packs, at the two labs' speed over the seconds of a unit",
+                len(labs) == 1 and set(labs[0].get("takes", {})) == {"automation-science-pack", "logistic-science-pack"}
+                and abs(labs[0]["max"] - 2 * speed / seconds) < 0.005 * 2 * speed / seconds, (labs, speed, seconds))
+        game.wait_ticks(1800)
+        done = game.rcon.command("/sc __linked-blueprints__ local n, labs = 0, 0 for _, units in pairs(storage.lb.lab.lab_done or {}) do n = n + units "
+                                 "labs = labs + 1 end rcon.print(n .. ' ' .. labs)").split()
+        expected = 2 * speed / seconds * 35  # (some 35 s of research in the 35 s since the packs came)
+        t.check("in the editor both labs research, using their packs at about that pace", int(done[1]) == 2 and 0.5 * expected <= int(done[0]) <= 1.5 * expected,
+                (done, expected))
+        game.call("gui_click", "lb-discard")
+        game.call("gui_click", "lb-do-discard")
+
     return t.summary()
 
 

@@ -1,6 +1,7 @@
 local shared = require("runtime.lab_shared")
 local lab, state_root, surface, insert_plans = shared.lab, shared.state_root, shared.surface, shared.insert_plans
 local library = shared.library
+local flow_graph = require("runtime.flow_graph")
 
 -- Modules (and fuel) a ghost asks for are put into the building at once: nobody would deliver them here.
 local function deliver_requests(entity, requests)
@@ -799,6 +800,54 @@ local function far_source(lab_surface, force, pole, limits)
     end
   end
   return nil
+end
+
+-- Labs in the editing area use their science packs as the figures say (see flow_graph's labs): the editor's force has researched everything, so a
+-- lab there never researches and would only fill up. Once a second each lab with power takes one of each pack it has been given for every unit
+-- of research it does at its speed (a unit of the seconds the setting gives); without one of them it waits, as a lab waits for a pack the
+-- research needs. So a lab setup is tried out with its belts and inserters moving as they would. (The labs remember the packs they were given:
+-- one run empty of a pack waits for it.)
+function lab.run_labs()
+  local lab_surface = game.surfaces[lab.surface_name()]
+  if not lab_surface then
+    return
+  end
+  local root = state_root()
+  -- (the packs each lab has been given, the part of a unit it is into, and the units it has done: see the tests)
+  root.lab_packs, root.lab_units, root.lab_done = root.lab_packs or {}, root.lab_units or {}, root.lab_done or {}
+  local seconds = flow_graph.lab_unit_seconds()
+  local seen = {}
+  for _, open in pairs(root.open or {}) do
+    if open.origin and not seen[open.origin] then
+      seen[open.origin] = true
+      for _, entity in pairs(lab_surface.find_entities_filtered({ area = shared.area_at(open.origin), type = "lab" })) do
+        local inventory = entity.get_inventory(defines.inventory.lab_input)
+        local unit = entity.unit_number
+        local packs = root.lab_packs[unit] or {}
+        root.lab_packs[unit] = packs
+        for _, stack in ipairs(inventory and inventory.get_contents() or {}) do
+          packs[stack.name] = true
+        end
+        if inventory and next(packs) and entity.energy > 0 then
+          -- (what is left of a unit carries over, but no more than a second's worth: a lab that waited does not catch up)
+          local rate = flow_graph.lab_speed(entity) / seconds
+          local due = math.min((root.lab_units[unit] or 0) + rate, 1 + rate)
+          local whole = math.floor(due)
+          for pack in pairs(packs) do
+            whole = math.min(whole, inventory.get_item_count(pack))
+          end
+          if whole > 0 then
+            for pack in pairs(packs) do
+              inventory.remove({ name = pack, count = whole })
+            end
+            due = due - whole
+            root.lab_done[unit] = (root.lab_done[unit] or 0) + whole
+          end
+          root.lab_units[unit] = due
+        end
+      end
+    end
+  end
 end
 
 -- Every group of poles in the editing area that has nothing making electricity gets a power source (the test part
