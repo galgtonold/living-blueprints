@@ -417,6 +417,101 @@ function sync.lay_foundation_for(instance, element_state)
   lay_foundation(surface, force, tiles, element_state)
 end
 
+-- A building with an upgrade ordered (by an earlier sync, see order_upgrade below) is taken as what it is being upgraded to: the robots are on
+-- their way, nothing is to be done about it meanwhile.
+local function take_upgrades_under_way(world_entities, locals)
+  for element_id, entity in pairs(world_entities) do
+    if locals[element_id] and entity and entity.valid and entity.type ~= "entity-ghost" then
+      local ok, wanted, quality = pcall(function()
+        if entity.to_be_upgraded() then
+          return entity.get_upgrade_target()
+        end
+      end)
+      if ok and wanted then
+        local state = {}
+        for key, value in pairs(locals[element_id]) do
+          state[key] = value
+        end
+        state.name = wanted.name
+        state.quality = quality and quality.name or state.quality
+        locals[element_id] = state
+      end
+    end
+  end
+end
+
+-- A part the design replaced (a new id: an assembler swapped for a better one in the editor) that the world got already the same way (the old
+-- part upgraded in place, modules and all): the new part is the one standing there, not a part blocked by the old one, which the design no
+-- longer has and which was changed in the world. Matched by place and by being the very same.
+local function match_replaced_parts(instance, base_view, full_master, master, locals, world_entities)
+  local gone = {}
+  for element_id, state in pairs(base_view) do
+    if not full_master[element_id] and locals[element_id] then
+      local p = state.position
+      gone[p.x .. "," .. p.y] = gone[p.x .. "," .. p.y] or {}
+      table.insert(gone[p.x .. "," .. p.y], element_id)
+    end
+  end
+  if next(gone) then
+    for element_id, wanted in pairs(master) do
+      local here = not instance.base[element_id] and not locals[element_id] and gone[wanted.position.x .. "," .. wanted.position.y]
+      -- (in a check of a region the view of the base is a part of it, kept apart: both are changed)
+      if here then
+        for index, old in ipairs(here) do
+          if plain(locals[old]) == plain(wanted) then
+            table.remove(here, index)
+            locals[element_id], world_entities[element_id] = locals[old], world_entities[old]
+            locals[old], world_entities[old] = nil, nil
+            instance.base[old] = nil
+            instance.base[element_id] = wanted
+            base_view[old], base_view[element_id] = nil, wanted
+            if instance.pending then
+              instance.pending[old] = nil
+            end
+            break
+          end
+        end
+      end
+    end
+  end
+end
+
+-- A part marked for removal by an earlier replacement, which the design now wants again exactly as it
+-- stands there, is kept: the removal is called off. Found by place, since a part swapped and swapped back
+-- in the editor has a new id.
+local function call_off_wanted_removals(surface, force, instance, master, locals, world_entities)
+  for element_id, wanted in pairs(master) do
+    if not locals[element_id] then
+      local marked = marked_at(surface, force, wanted)
+      if marked and marked.valid and marked.direction == (wanted.direction or defines.direction.north) then
+        marked.cancel_deconstruction(force)
+        world.apply_settings(surface, force, instance.definition, element_id, wanted)
+        instance.base[element_id] = wanted
+        locals[element_id] = wanted
+        world_entities[element_id] = marked
+      end
+    end
+  end
+end
+
+-- Name the blocking entity in conflicts, so players see what is in the way.
+local function name_blockers(plan, extras, locals)
+  for _, item in ipairs(plan.conflicts) do
+    if item.code == "blocked" then
+      local extra_index = tonumber(string.match(item.blocker_id or "", "^extra:(%d+)$"))
+      local blocker = nil
+      if extra_index and extras[extra_index] then
+        blocker = extras[extra_index]
+      elseif item.blocker_id and locals[item.blocker_id] then
+        blocker = locals[item.blocker_id]
+      end
+      if blocker then
+        item.blocker = blocker.name
+      end
+    end
+  end
+end
+
 -- Applies one instance. Returns the plan that was executed.
 -- `region` ({ left, top, right, bottom }, optional): only the parts of the placement in it are looked at, and only what stands there; what is known of
 -- the others stays as it is. For a check after the player built or removed something there: checking all of a large placement for each change held the
@@ -581,61 +676,8 @@ function sync.instance(instance_id, definitions, region, with_tiles)
     base_view, full_base = instance.base, instance.base
   end
   local locals, world_entities, extras = match_locals(base_view, master, entries)
-  -- A building with an upgrade ordered (by an earlier sync, see order_upgrade below) is taken as what it is being upgraded to: the robots are on
-  -- their way, nothing is to be done about it meanwhile.
-  for element_id, entity in pairs(world_entities) do
-    if locals[element_id] and entity and entity.valid and entity.type ~= "entity-ghost" then
-      local ok, wanted, quality = pcall(function()
-        if entity.to_be_upgraded() then
-          return entity.get_upgrade_target()
-        end
-      end)
-      if ok and wanted then
-        local state = {}
-        for key, value in pairs(locals[element_id]) do
-          state[key] = value
-        end
-        state.name = wanted.name
-        state.quality = quality and quality.name or state.quality
-        locals[element_id] = state
-      end
-    end
-  end
-  -- A part the design replaced (a new id: an assembler swapped for a better one in the editor) that the world got already the same way (the old
-  -- part upgraded in place, modules and all): the new part is the one standing there, not a part blocked by the old one, which the design no
-  -- longer has and which was changed in the world. Matched by place and by being the very same.
-  do
-    local gone = {}
-    for element_id, state in pairs(base_view) do
-      if not full_master[element_id] and locals[element_id] then
-        local p = state.position
-        gone[p.x .. "," .. p.y] = gone[p.x .. "," .. p.y] or {}
-        table.insert(gone[p.x .. "," .. p.y], element_id)
-      end
-    end
-    if next(gone) then
-      for element_id, wanted in pairs(master) do
-        local here = not instance.base[element_id] and not locals[element_id] and gone[wanted.position.x .. "," .. wanted.position.y]
-        -- (in a check of a region the view of the base is a part of it, kept apart: both are changed)
-        if here then
-          for index, old in ipairs(here) do
-            if plain(locals[old]) == plain(wanted) then
-              table.remove(here, index)
-              locals[element_id], world_entities[element_id] = locals[old], world_entities[old]
-              locals[old], world_entities[old] = nil, nil
-              instance.base[old] = nil
-              instance.base[element_id] = wanted
-              base_view[old], base_view[element_id] = nil, wanted
-              if instance.pending then
-                instance.pending[old] = nil
-              end
-              break
-            end
-          end
-        end
-      end
-    end
-  end
+  take_upgrades_under_way(world_entities, locals)
+  match_replaced_parts(instance, base_view, full_master, master, locals, world_entities)
   stage("matching")
   -- Everything that was built from it is gone (removed, not destroyed: what is destroyed leaves a ghost) and nothing is waiting: there is nothing left
   -- to follow the design. The placement is let go of by the sweep (see control.lua, check_placement); the game's undo brings it back with its parts.
@@ -646,21 +688,7 @@ function sync.instance(instance_id, definitions, region, with_tiles)
     return { actions = {}, conflicts = {}, base_updates = {}, local_changes = {}, emptied = true, done = 0 }
   end
 
-  -- A part marked for removal by an earlier replacement, which the design now wants again exactly as it
-  -- stands there, is kept: the removal is called off. Found by place, since a part swapped and swapped back
-  -- in the editor has a new id.
-  for element_id, wanted in pairs(master) do
-    if not locals[element_id] then
-      local marked = marked_at(surface, force, wanted)
-      if marked and marked.valid and marked.direction == (wanted.direction or defines.direction.north) then
-        marked.cancel_deconstruction(force)
-        world.apply_settings(surface, force, instance.definition, element_id, wanted)
-        instance.base[element_id] = wanted
-        locals[element_id] = wanted
-        world_entities[element_id] = marked
-      end
-    end
-  end
+  call_off_wanted_removals(surface, force, instance, master, locals, world_entities)
 
   -- A replacement waits until the old element is gone (deconstructed by the player or bots);
   -- only then is the new element built.
@@ -746,21 +774,7 @@ function sync.instance(instance_id, definitions, region, with_tiles)
   }, { overlaps = world.overlaps, half_extents = world.half_extents, same = same_value })
 
   stage("planning")
-  -- Name the blocking entity in conflicts, so players see what is in the way.
-  for _, item in ipairs(plan.conflicts) do
-    if item.code == "blocked" then
-      local extra_index = tonumber(string.match(item.blocker_id or "", "^extra:(%d+)$"))
-      local blocker = nil
-      if extra_index and extras[extra_index] then
-        blocker = extras[extra_index]
-      elseif item.blocker_id and locals[item.blocker_id] then
-        blocker = locals[item.blocker_id]
-      end
-      if blocker then
-        item.blocker = blocker.name
-      end
-    end
-  end
+  name_blockers(plan, extras, locals)
 
   for _, failure in ipairs(pending_failures) do
     plan.conflicts[#plan.conflicts + 1] = failure

@@ -696,15 +696,7 @@ end
 HANDLERS["lb-do-delfolder"] = on_do_delfolder
 
 
--- The folder window, to put a design of the list (or the design being edited) in a folder.
-local function on_move_def(player, element, tags, name)
-  local definition = library.read(tags.definition)
-  if definition then
-    gui.build_folder_picker(player, { definition = tags.definition }, folders.of(definition))
-  end
-end
-HANDLERS["lb-move-def"] = on_move_def
-
+-- The folder window, to put the design being edited in a folder (saved with it).
 local function on_group_pick(player, element, tags, name)
   local meta = lab.meta(player)
   if meta then
@@ -749,12 +741,8 @@ local function on_fp_apply(player, element, tags, name)
   if not pick then
     return
   end
-  if pick.target.editor then
-    lab.set_meta(player, "group", pick.path)
-    gui.build_banner(player)
-  elseif pick.target.definition then
-    library.set_meta(pick.target.definition, { group = pick.path })
-  end
+  lab.set_meta(player, "group", pick.path)
+  gui.build_banner(player)
   close_window(player, FOLDER)
   if player.gui.screen[FRAME] then
     gui.build(player)
@@ -1055,12 +1043,6 @@ end
 HANDLERS["lb-new-design"] = function(player)
   gui.new_design(player)
 end
-
-local function on_child_unlink(player, element, tags, name)
-  lab.remove_saved_link(player, tags.link)
-  gui.build_banner(player)
-end
-HANDLERS["lb-child-unlink"] = on_child_unlink
 
 -- Ends the player's own part in the edit they are in so that they can go elsewhere. With others in the design the working copy stays for them;
 -- alone, the player only gets here when nothing was changed (or after the changes were answered for).

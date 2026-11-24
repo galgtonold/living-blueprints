@@ -5,29 +5,9 @@
 require("__core__/lualib/story")
 
 local surface = game.surfaces[1]
-surface.build_checkerboard({ { -40, -20 }, { 40, 20 } })
+local follow_camera = require("__linked-blueprints__/simulations/scene_start")({ stand = { 0, 9 }, zoom = 1.1, cursor = { 0, 6 } })
 -- (the copper cable the scene sets is made at once, whatever the research)
 game.forces.player.recipes["copper-cable"].enabled = true
-player = game.simulation.create_test_player({ name = "Engineer" })
-player.teleport({ 0, 9 })
-game.simulation.camera_player = player
-game.simulation.camera_zoom = 1.1
-game.simulation.camera_alt_info = true
-game.simulation.camera_player_cursor_position = { 0, 6 }
-
--- The camera: on the line in the world, and on the player in the editor (where the blueprint opens), as the player goes there and back. (A camera
--- that only follows the player shows what is around the player, who stands below the line.)
-local WORLD = { 0, -0.5 }
-game.simulation.camera_position = WORLD
-local function follow_camera()
-  if player.surface.index == 1 then
-    game.simulation.camera_surface_index = 1
-    game.simulation.camera_position = WORLD
-  else
-    game.simulation.camera_surface_index = player.surface.index
-    game.simulation.camera_position = player.position
-  end
-end
 
 local corners = remote.call("linked-blueprints", "simulation_line", -8, -4, 4, true)
 local area = { left_top = { x = corners[1].x + 0.2, y = corners[1].y + 0.2 }, right_bottom = { x = corners[1].x + 3.8, y = corners[1].y + 6.8 } }

@@ -129,10 +129,12 @@ def main() -> int:
 
         # 6c. The folder window of a design.
         game.call("gui_click", "lb-toggle")
-        game.call("gui_click", "lb-move-def", {"definition": design})
+        game.call("lab_open_player", design)
+        game.call("gui_click", "lb-meta-group-pick")
         time.sleep(1)
         mark(game, "06c-folder-window")
         game.call("gui_click", "lb-fp-cancel")
+        game.call("discard_player")
         game.call("gui_click", "lb-close-window")
 
         # 7. Select the placement with the tool: its panel lists the decision.

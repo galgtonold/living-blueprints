@@ -358,8 +358,8 @@ end
 
 local FOLDER = "lb-folder-window"
 
--- Where a design is put: the folders as in the designs list, with a way to make a new one. `target` is
--- { definition = id } (a design of the list) or { editor = true } (the design being edited); `path` is the folder shown.
+-- Where the design being edited is put (saved with it): the folders as in the designs list, with a way to make a new one. `target` is
+-- { editor = true }; `path` is the folder shown.
 function gui.build_folder_picker(player, target, path)
   destroy(player, FOLDER)
   storage.lb.folder_pick = storage.lb.folder_pick or {}

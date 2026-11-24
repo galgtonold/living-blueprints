@@ -6,29 +6,7 @@
 require("__core__/lualib/story")
 
 local surface = game.surfaces[1]
-surface.build_checkerboard({ { -40, -20 }, { 40, 20 } })
-
--- The player the camera follows (into the editor and back), and whose cursor moves: a simulation's cursor belongs to its camera's player.
-player = game.simulation.create_test_player({ name = "Engineer" })
-player.teleport({ 0, 9 })
-game.simulation.camera_player = player
-game.simulation.camera_zoom = 1.1
-game.simulation.camera_alt_info = true
-game.simulation.camera_player_cursor_position = { 0, 6 }
-
--- The camera: on the line in the world, and on the player in the editor (where the blueprint opens), as the player goes there and back. (A camera
--- that only follows the player shows what is around the player, who stands below the line.)
-local WORLD = { 0, -0.5 }
-game.simulation.camera_position = WORLD
-local function follow_camera()
-  if player.surface.index == 1 then
-    game.simulation.camera_surface_index = 1
-    game.simulation.camera_position = WORLD
-  else
-    game.simulation.camera_surface_index = player.surface.index
-    game.simulation.camera_position = player.position
-  end
-end
+local follow_camera = require("__linked-blueprints__/simulations/scene_start")({ stand = { 0, 9 }, zoom = 1.1, cursor = { 0, 6 } })
 
 -- The line: the cells at x = -8, -4, 0, 4; the belts reach on beyond them, out of view, as they would from the rest of the factory.
 local CELLS = { { x = -8, y = -4 }, { x = -4, y = -4 }, { x = 0, y = -4 }, { x = 4, y = -4 } }

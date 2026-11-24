@@ -33,7 +33,11 @@ STAND_IN = (
     "    drag = nil end }, "
     "  { __newindex = function(_, key, value) if key == 'camera_player' then has_player = value ~= nil end storage.sim_view[key] = value end }) "
     "local fake_game = setmetatable({ simulation = simulation }, { __index = function(_, key) return game[key] end }) "
-    "local env = setmetatable({ game = fake_game, require = function() end }, { __index = _G }) "
+    # (a scene's own require of the opening all scenes share, simulations/scene_start.lua, gives that file run in the same stand-in; any other
+    # require - the story's library - is loaded below as its own chunk)
+    "local started "
+    "local env = setmetatable({ game = fake_game, require = function(path) if path:find('scene_start', 1, true) then return started end end }, "
+    "  { __index = _G }) "
 )
 
 
@@ -44,14 +48,16 @@ def lua_string(text: str) -> str:
 def run(game, scene: str) -> None:
     # (the chunks are sent in pieces: a console command has a length limit)
     game.run("storage.sim_chunks = {}")
-    for name, text in (("story", STORY.read_text(encoding="utf-8")), ("scene", (SCENES / (scene + ".lua")).read_text(encoding="utf-8"))):
+    for name, text in (("story", STORY.read_text(encoding="utf-8")), ("scene_start", (SCENES / "scene_start.lua").read_text(encoding="utf-8")),
+                       ("scene", (SCENES / (scene + ".lua")).read_text(encoding="utf-8"))):
         for start in range(0, len(text), 3000):
             game.run("storage.sim_chunks[#storage.sim_chunks + 1] = { %s, %s }" % (lua_string(name), lua_string(text[start:start + 3000])))
     loaded = game.run(
         "local texts, order = {}, {} for _, c in ipairs(storage.sim_chunks) do if not texts[c[1]] then texts[c[1]] = {} order[#order + 1] = c[1] end "
         "table.insert(texts[c[1]], c[2]) end " + STAND_IN +
         "for _, name in ipairs(order) do local chunk, err = load(table.concat(texts[name]), name, 't', env) "
-        "  if not chunk then rcon.print('LOAD ' .. err) return end local ok, run_err = pcall(chunk) if not ok then rcon.print('RUN ' .. tostring(run_err)) return end end "
+        "  if not chunk then rcon.print('LOAD ' .. err) return end local ok, run_err = pcall(chunk) if not ok then rcon.print('RUN ' .. tostring(run_err)) return end "
+        "  if name == 'scene_start' then started = run_err end end "
         "rcon.print('ok')").strip()
     t.check(f"{scene}: the scene's script loads and runs", loaded == "ok", loaded)
 

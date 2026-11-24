@@ -4129,7 +4129,14 @@ end
 -- (for the tests: the removal of the building at a spot, as the right mouse button does it)
 function api.quick_mine_at(x, y)
   local player = game.players[1]
-  local target = player.surface.find_entities_filtered({ position = { x, y }, radius = 0.4, limit = 1 })[1]
+  -- (the building there, not the invisible click targets of the boxes of designs inside, which stand over their parts)
+  local target
+  for _, entity in pairs(player.surface.find_entities_filtered({ position = { x, y }, radius = 0.4 })) do
+    if not entity.name:find("^lb%-hit%-") then
+      target = entity
+      break
+    end
+  end
   local name = target and target.name or "wooden-chest"
   local before = player.undo_redo_stack.get_undo_item_count()
   lab.quick_mine(player, target)

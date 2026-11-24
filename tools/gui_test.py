@@ -200,14 +200,17 @@ def main() -> int:
         def cards():
             return len(game.call("gui_names", "lb-frame", "lb-slot-")["names"])
 
-        # Folders: a design is put in a folder through the folder window, and the list is explored like a file browser.
-        game.call("gui_click", "lb-move-def", {"definition": "gcell"})
-        t.check("the folder window opens for a design",
+        # Folders: a design is put in a folder through the folder window of its editing panel (saved with the design), and the list is explored
+        # like a file browser.
+        game.call("lab_open_player", "gcell")
+        game.call("gui_click", "lb-meta-group-pick")
+        t.check("the folder window opens for the design being edited",
                 game.run("rcon.print(game.players[1].gui.screen['lb-folder-window'] and 1 or 0)").strip() == "1")
         game.call("gui_type", "lb-folder-window", "lb-fp-name", "Smelting/Iron")
         game.call("gui_click", "lb-fp-new")
         game.call("gui_click", "lb-fp-apply")
-        t.check("the design is in the folder that was made",
+        game.call("lab_commit_player")
+        t.check("the design is in the folder that was made, once saved",
                 game.call("definition", "gcell")["group"] == "Smelting/Iron", game.call("definition", "gcell")["group"])
         game.call("design_view", "", "name")
         t.check("the list shows the folder, not the design, at the top",
@@ -222,9 +225,11 @@ def main() -> int:
         game.call("design_view", "gcell", "name")
         t.check("a search finds the design in any folder", cards() == 1)
         game.call("design_view", "", "name")
-        game.call("gui_click", "lb-move-def", {"definition": "gcell"})
+        game.call("lab_open_player", "gcell")
+        game.call("gui_click", "lb-meta-group-pick")
         game.call("gui_click", "lb-fp-up", {"path": ""})
         game.call("gui_click", "lb-fp-apply")
+        game.call("lab_commit_player")
         t.check("moving to the top folder takes the design out again", game.call("definition", "gcell")["group"] == "")
         game.call("design_view", "", "name")
         t.check("and it is back in the top list", cards() == 1)

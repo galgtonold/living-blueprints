@@ -143,7 +143,7 @@ def main() -> int:
         t.check("the blueprint carries the grid and absolute snapping",
                 mirror_snap.get("x") == 4 and mirror_snap.get("y") == 2 and mirror_snap.get("absolute") is True, mirror_snap)
 
-        # A saved child is taken out of the design from the editing panel, on Save.
+        # A saved child is taken out of the design by taking its parts out of the editing area (as the right mouse button does), on Save.
         game.call("clear_area", 480, 40, 520, 70)
         game.call("place", "transport-belt", 485.5, 44.5, 0)
         holder = game.call("create_design", "Holder", 480, 40, 490, 50)["id"]
@@ -152,8 +152,12 @@ def main() -> int:
         links_now = game.call("links", holder)["links"]
         t.check("the design contains a child to remove", len(links_now) == 1, links_now)
         game.call("lab_open_player", holder)
-        game.call("gui_click", "lb-child-unlink", {"link": links_now[0]["id"]})
-        t.check("removing a child counts as a change", game.call("lab_meta", None, None, None)["changes"] is True)
+        game.wait_ticks(90)  # (the editing area sees the child's parts first, as it does while a player looks)
+        origin, link = game.call("lab_origin", holder), links_now[0]
+        for part in game.call("definition", child)["elements"]:
+            game.call("quick_mine_at", origin["x"] + link["position"]["x"] + part["x"], origin["y"] + link["position"]["y"] + part["y"])
+        game.wait_ticks(90)
+        t.check("taking a child's parts out counts as a change", game.call("lab_meta", None, None, None)["changes"] is True)
         game.call("lab_commit_player")
         t.check("the removed child is gone after Save", len(game.call("links", holder)["links"]) == 0,
                 game.call("links", holder))

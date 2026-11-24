@@ -73,7 +73,8 @@ def main() -> int:
         shots.mark(game, "main-20-repeat")
         game.call("gui_click", "lb-discard")
         game.call("gui_click", "lb-toggle")
-        game.call("gui_click", "lb-move-def", {"definition": parent})
+        game.call("lab_open_player", parent)
+        game.call("gui_click", "lb-meta-group-pick")
         shots.mark(game, "main-21-folder-picker")
         print(shots.pick_pictures())
     finally:

@@ -23,7 +23,7 @@ import integration_test as t
 import player_test as pt
 
 PIECE = 3000
-WITH_CLIENT = os.environ.get("LB_INSTANCE", "") != "p"
+WITH_CLIENT = os.environ.get("LB_INSTANCE", "") != "p" and os.environ.get("LB_HEADLESS") != "1"  # (LB_HEADLESS=1: the server alone)
 
 
 def decode(text: str):

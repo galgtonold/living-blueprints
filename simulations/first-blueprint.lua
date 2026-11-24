@@ -3,28 +3,7 @@
 -- The mod's own scripts run here, driven through its remote interface (see runtime/simulation.lua).
 require("__core__/lualib/story")
 
-local surface = game.surfaces[1]
-surface.build_checkerboard({ { -40, -20 }, { 40, 20 } })
-player = game.simulation.create_test_player({ name = "Engineer" })
-player.teleport({ 0, 7 })
-game.simulation.camera_player = player
-game.simulation.camera_zoom = 1.3
-game.simulation.camera_alt_info = true
-game.simulation.camera_player_cursor_position = { 0, 5 }
-
--- The camera: on the line in the world, and on the player in the editor (where the blueprint opens), as the player goes there and back. (A camera
--- that only follows the player shows what is around the player, who stands below the line.)
-local WORLD = { 0, -0.5 }
-game.simulation.camera_position = WORLD
-local function follow_camera()
-  if player.surface.index == 1 then
-    game.simulation.camera_surface_index = 1
-    game.simulation.camera_position = WORLD
-  else
-    game.simulation.camera_surface_index = player.surface.index
-    game.simulation.camera_position = player.position
-  end
-end
+local follow_camera = require("__linked-blueprints__/simulations/scene_start")({ stand = { 0, 7 }, zoom = 1.3, cursor = { 0, 5 } })
 
 local corners = remote.call("linked-blueprints", "simulation_line", -2, -4, 1)
 local corner = corners[1]
