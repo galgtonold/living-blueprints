@@ -7,7 +7,7 @@ local folders = require("runtime.folders")
 local params = require("core.params")
 local parametrize = require("runtime.parametrize")
 local gui, open_window, destroy, find_named, title_bar = shared.gui, shared.open_window, shared.destroy, shared.find_named, shared.title_bar
-local dialog_content, dialog_footer, tool_button, muted = shared.dialog_content, shared.dialog_footer, shared.tool_button, shared.muted
+local dialog_content, tool_button, muted = shared.dialog_content, shared.tool_button, shared.muted
 local lab, library, instances = shared.lab, shared.library, shared.instances
 
 
@@ -87,38 +87,8 @@ local function build_design_picker(player, target, path)
   storage.lb.design_pick = storage.lb.design_pick or {}
   path = folders.clean(path)
   storage.lb.design_pick[player.index] = { target = target, path = path }
-  local frame = player.gui.screen.add({ type = "frame", name = DESIGN_PICK, direction = "vertical" })
-  frame.auto_center = true
-  title_bar(frame, { "lb.dpick-title" })
-  open_window(player, frame)
-  local inner = dialog_content(frame)
-  frame.style.width = shared.PICKER_WIDTH
-  local steps = folders.split(path)
-  local trail = inner.add({ type = "flow", direction = "horizontal" })
-  trail.style.vertical_align = "center"
-  trail.style.horizontal_spacing = 4
-  trail.style.minimal_height = 32
-  trail.style.bottom_margin = 8
-  local up = trail.add({ type = "sprite-button", name = "lb-pm-dp-go", sprite = "utility/left_arrow", style = "tool_button",
-    tooltip = { "lb.folder-up" }, tags = { path = folders.join(steps, #steps - 1) } })
-  up.enabled = #steps > 0
-  for index = 0, #steps do
-    if index > 0 then
-      muted(trail.add({ type = "label", caption = "›" }))
-    end
-    local crumb = trail.add({ type = "button", name = "lb-pm-dp-crumb-" .. index, caption = index == 0 and { "lb.folder-root" } or steps[index],
-      tags = { path = folders.join(steps, index) }, style = "list_box_item" })
-    crumb.style.minimal_width = 0
-    crumb.style.height = 28
-    crumb.style.horizontally_stretchable = false
-    crumb.enabled = index < #steps
-  end
-  local list = inner.add({ type = "frame", style = "deep_frame_in_shallow_frame", direction = "vertical" })
-  list.style.horizontally_stretchable = true
-  local scroll = list.add({ type = "scroll-pane", style = "naked_scroll_pane", horizontal_scroll_policy = "never" })
-  scroll.style.minimal_height = shared.PICKER_LIST_HEIGHT
-  scroll.style.maximal_height = shared.PICKER_LIST_HEIGHT
-  scroll.style.horizontally_stretchable = true
+  local frame, inner, scroll = shared.folder_window(player, { window = DESIGN_PICK, up = "lb-pm-dp-go", crumb = "lb-pm-dp-crumb-" },
+    { "lb.dpick-title" }, path)
   -- (what may be chosen: the designs this parameter allows, that are not this one or one that holds it)
   local param
   for _, candidate in ipairs(lab.open_for(player) and lab.params(player) or {}) do
@@ -134,15 +104,7 @@ local function build_design_picker(player, target, path)
   local definitions = library.read_all()
   local shown = 0
   for _, child in ipairs(folders.children(path, shared.sharing.visible_definitions(player))) do
-    local row = scroll.add({ type = "flow", direction = "horizontal" })
-    row.style.vertical_align = "center"
-    row.style.horizontal_spacing = 8
-    row.style.left_margin = 8
-    local book = row.add({ type = "sprite", sprite = "item/blueprint-book" })
-    book.style.size = 24
-    book.style.stretch_image_to_widget_size = true
-    local open = row.add({ type = "button", name = "lb-pm-dp-go", caption = child.name, tags = { path = child.path }, style = "list_box_item" })
-    open.style.horizontally_stretchable = true
+    shared.folder_row(scroll, "lb-pm-dp-go", child.name, child.path)
     shown = shown + 1
   end
   local entries = {}
@@ -383,25 +345,6 @@ local function condition_row(cell, list, candidates, where, condition)
   end
   shared.filler(row)
   tool_button(row, "lb-pm-cond-del", "utility/trash", { "lb.pm-cond-del" }, tags)
-end
-
-local function condition_entries(list)
-  local entries = {}
-  for _, param in ipairs(list) do
-    if param.type == "boolean" then
-      entries[#entries + 1] = { label = { "lb.pm-when-on", param.name }, condition = { param = param.id, op = "truthy" } }
-      entries[#entries + 1] = { label = { "lb.pm-when-off", param.name }, condition = { param = param.id, op = "falsy" } }
-    elseif param.type == "choice" then
-      for _, option in ipairs(param.options or {}) do
-        entries[#entries + 1] = { label = { "", param.name, " = ", option }, condition = { param = param.id, op = "==", value = option } }
-      end
-    end
-  end
-  return entries
-end
-
-local function same_condition(a, b)
-  return a and b and a.param == b.param and (a.op or "==") == (b.op or "==") and a.value == b.value
 end
 
 -- The parameters of one type, for a dropdown: { ids, labels } after a first entry that means "none".
@@ -1377,6 +1320,20 @@ end
 
 gui.finish_params_renames = finish_renames
 
+-- The number of a condition, as typed (see lb-pm-cond-number): it is the value of that condition of each part it is set on.
+local function set_condition_number(player, element)
+  local tags = element.tags
+  local number = tonumber(element.text)
+  if number ~= nil then
+    each_conditions(player, tags, function(when)
+      local current = when[tags.index]
+      if current then
+        current.value = number
+      end
+    end)
+  end
+end
+
 -- A text field of one of the two windows changed.
 function gui.params_text(player, element)
   local name = element.name
@@ -1396,16 +1353,7 @@ function gui.params_text(player, element)
   end
   if name == "lb-pm-cond-number" then
     -- (the number of a condition is taken as it is typed, not only on Enter: leaving the field by a click must keep it)
-    local tags = element.tags
-    local number = tonumber(element.text)
-    if number ~= nil then
-      each_conditions(player, tags, function(when)
-        local current = when[tags.index]
-        if current then
-          current.value = number
-        end
-      end)
-    end
+    set_condition_number(player, element)
     return true
   end
   local param, list = param_of(player, element)
@@ -1465,16 +1413,7 @@ function gui.params_confirmed(player, element)
     return true
   end
   if name == "lb-pm-cond-number" then
-    local tags = element.tags
-    local number = tonumber(element.text)
-    if number ~= nil then
-      each_conditions(player, tags, function(when)
-        local current = when[tags.index]
-        if current then
-          current.value = number
-        end
-      end)
-    end
+    set_condition_number(player, element)
     return true
   end
   if name:sub(1, 6) == "lb-pm-" then
@@ -1640,13 +1579,7 @@ function gui.params_selected(player, element)
           kind, nil, nil, nil, nil, nil, nil, nil
         param.categories = nil
         param.rules = nil
-        if kind == "number" then
-          param.default, param.min, param.integer = 1, 1, true
-        elseif kind == "boolean" then
-          param.default = false
-        elseif kind == "choice" then
-          param.options, param.default = { "a", "b" }, "a"
-        end
+        lab.param_starts(param, kind)
         gui.refresh_params_editor(player)
       end
     end
@@ -1666,12 +1599,6 @@ function gui.params_selected(player, element)
       gui.refresh_params_editor(player)
     end
     return true
-  elseif name == "lb-pm-default-design" then
-    local param = param_of(player, element)
-    if param then
-      lab.update_param(player, param.id, "default", tags.ids[index])
-    end
-    return true
   elseif name == "lb-pm-cond" then
     local param = param_of(player, element)
     if param then
@@ -1680,11 +1607,11 @@ function gui.params_selected(player, element)
     end
     return true
   end
-  if name == "lb-pm-rule-choice" or name == "lb-pm-rule-design" then
+  if name == "lb-pm-rule-choice" then
     local param = param_of(player, element)
     local rule = param and param.rules and param.rules[tags.rule]
     if rule then
-      rule.value = name == "lb-pm-rule-design" and tags.ids[index] or (param.options or {})[index]
+      rule.value = (param.options or {})[index]
     end
     return true
   end

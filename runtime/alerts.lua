@@ -2,7 +2,6 @@
 -- they show at the top right with an icon, and clicking one goes to the placement. They are refreshed
 -- while the conflict lasts and disappear when it is resolved.
 local library = require("runtime.library")
-local instances = require("runtime.instances")
 local map = require("runtime.map")
 
 local alerts = {}

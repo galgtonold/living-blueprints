@@ -88,7 +88,7 @@ local function ensure_storage()
   -- bar requests, held items, overlay, ...) are created by the code that first writes them, and every reader
   -- copes with one missing, as does a save made before the key existed.
   for _, key in ipairs({ "top", "stack", "merge", "filter", "tabs", "panel", "design_view", "rate_unit", "picker",
-      "edit_stack", "unlinking", "renaming_meta" }) do
+      "edit_stack", "renaming_meta" }) do
     storage.lb[key] = storage.lb[key] or {}
   end
 end
@@ -196,9 +196,9 @@ script.on_event(defines.events.on_player_removed, function(event)
     -- (and what was kept for that player alone: the keys pressed, the picker's state, the production tab's choices, their permission group)
     for _, key in ipairs({ "last_key", "pick_request", "pick_toggle", "picker_closed", "escape_key", "own_group", "prod_filter", "prod_unit",
         "prod_item", "efficiency_view", "map_info", "info_closed", "lab_buttons", "snap_buttons", "map_buttons", "design_view", "tabs", "top",
-        "picker", "rate_unit", "rates_key", "filter", "nav", "snap_corner", "merge", "undo", "selection", "placed", "params_ui", "param_drags",
+        "picker", "rate_unit", "rates_key", "filter", "nav", "snap_corner", "merge", "undo", "placed", "params_ui", "param_drags",
         "panel", "object_open", "gui_active", "efficiency", "editor_origin", "design_pick", "components_key", "dashboard_key", "dash_tab", "held",
-        "following", "folder_pick", "dragged", "claimed_click", "charted_at", "map_mode", "overlay", "hand_before", "binding", "unlinking",
+        "following", "folder_pick", "dragged", "claimed_click", "charted_at", "map_mode", "overlay", "hand_before", "binding",
         "renaming_meta", "edit_stack", "leaving", "bar_request", "quick_mining", "gui_click_tick", "merge_part_alt", "info_closed" }) do
       if type(storage.lb[key]) == "table" then
         storage.lb[key][event.player_index] = nil
@@ -261,8 +261,6 @@ script.on_event(defines.events.on_gui_inventory_action, function(event)
   if not (player and event.element and event.element.valid and (event.element.name:sub(1, 8) == "lb-peek-" or event.element.name:sub(1, 8) == "lb-slot-")) then
     return
   end
-  log("linked-blueprints: slot action " .. tostring(event.action) .. " button " .. tostring(event.button))
-  storage.lb.slot_last = { name = event.element.name, action = event.action, button = event.button, tick = event.tick }
   local actions = defines.inventory_actions
   local right = event.action == actions.cursor_split or event.action == actions.stack_split or event.action == actions.inventory_split
     or event.action == actions.open_item or event.action == actions.open_mod_item
@@ -295,8 +293,6 @@ end)
 -- The pointer on a design icon of the list: the whole icon is shown as hovered, not only the one of its four slots the pointer is on.
 local function highlight_icon(event, on)
   local element = event.element
-  storage.lb.hover_seen = (storage.lb.hover_seen or 0) + 1
-  storage.lb.hover_last = (element and element.valid and element.name or "?") .. (on and " in" or " out")
   if element and element.valid and element.tags and element.tags.definition and element.parent and element.parent.parent
       and element.parent.parent.valid then
     local backing = element.parent.parent["lb-hl-" .. element.tags.definition]
@@ -368,56 +364,6 @@ script.on_event("lb-open-object", function(event)
   end
 end)
 
--- In the editing area a building under the cursor is taken away at once by the right mouse button, whatever is in the
--- hand; what is mined is not kept, since editing has unlimited items.
-local function quick_mine(player, target)
-  local selected = target or player.selected
-  -- Ore and springs are not taken by the instant removal: they are laid and taken away through their drill's window.
-  if not (selected and selected.valid) or selected.type == "resource" then
-    return
-  end
-  -- With something in the hand too: the game mines slowly then, and this is instant.
-  if selected.type == "entity-ghost" or selected.type == "tile-ghost" then
-    selected.destroy({ raise_destroy = true })
-  elseif selected.minable then
-    -- Mined by script at once (the game's own mining of a big building, a rocket silo, is slow), which still puts it in the undo queue, so
-    -- Ctrl+Z builds it again. What is mined is not kept: editing has unlimited items, so whatever came into the inventory goes again.
-    local inventory = player.get_main_inventory()
-    local before = {}
-    if inventory then
-      for _, stack in pairs(inventory.get_contents()) do
-        local key = stack.name .. "/" .. (stack.quality or "normal")
-        before[key] = (before[key] or 0) + stack.count
-      end
-    end
-    local ok, mined = pcall(function()
-      return player.mine_entity(selected, true)
-    end)
-    if not (ok and mined) and selected.valid then
-      selected.destroy({ raise_destroy = true })
-    end
-    if inventory then
-      for _, stack in pairs(inventory.get_contents()) do
-        local extra = stack.count - (before[stack.name .. "/" .. (stack.quality or "normal")] or 0)
-        if extra > 0 then
-          inventory.remove({ name = stack.name, count = extra, quality = stack.quality })
-        end
-      end
-    end
-  end
-end
-
--- (for the tests: the removal of the building at a spot, as the right mouse button does it)
-function api.quick_mine_at(x, y)
-  local player = game.players[1]
-  local target = player.surface.find_entities_filtered({ position = { x, y }, radius = 0.4, limit = 1 })[1]
-  local name = target and target.name or "wooden-chest"
-  local before = player.undo_redo_stack.get_undo_item_count()
-  quick_mine(player, target)
-  return helpers.table_to_json({ gone = not (target and target.valid), undo_items = player.undo_redo_stack.get_undo_item_count() - before,
-    kept = player.get_main_inventory().get_item_count(name) })
-end
-
 script.on_event("lb-quick-mine", function(event)
   local player = game.get_player(event.player_index)
   if not (player and player.valid and lab.open_for(player) and player.surface.name == lab.surface_name()) then
@@ -427,7 +373,7 @@ script.on_event("lb-quick-mine", function(event)
   if opened ~= nil and not (opened.object_name == "LuaGuiElement" and opened.name == "lb-banner") then
     return
   end
-  quick_mine(player)
+  lab.quick_mine(player)
   -- Held down and dragged over more buildings: each one under the cursor goes while the button stays down.
   storage.lb.quick_mining = storage.lb.quick_mining or {}
   storage.lb.quick_mining[event.player_index] = event.tick
@@ -459,7 +405,7 @@ script.on_event(defines.events.on_selected_entity_changed, function(event)
   end
   local mining = storage.lb and storage.lb.quick_mining
   if mining and mining[event.player_index] and still_held(event.player_index, event.tick) then
-    quick_mine(game.get_player(event.player_index))
+    lab.quick_mine(game.get_player(event.player_index))
   end
 end)
 
@@ -783,7 +729,7 @@ script.on_event(defines.events.on_pre_player_left_game, function(event)
 end)
 
 -- Escape closes the mod's windows, as it does for vanilla windows.
-local CLOSABLE = { ["lb-frame"] = true, ["lb-capture"] = true, ["lb-panel"] = true,
+local CLOSABLE = { ["lb-frame"] = true, ["lb-panel"] = true,
   ["lb-confirm"] = true, ["lb-merge"] = true, ["lb-merge-part"] = true, ["lb-supply-window"] = true, ["lb-pipe-window"] = true, ["lb-belt-end-window"] = true,
   ["lb-picker"] = true, ["lb-repeat"] = true, ["lb-exchange-window"] = true, ["lb-tree-window"] = true,
   ["lb-folder-edit"] = true, ["lb-params"] = true, ["lb-pp"] = true, ["lb-research"] = true, ["lb-dashboard"] = true,
@@ -856,7 +802,7 @@ script.on_event(defines.events.on_tick, function(event)
   if mining and next(mining) then
     for player_index in pairs(mining) do
       if still_held(player_index, event.tick) then
-        quick_mine(game.get_player(player_index))
+        lab.quick_mine(game.get_player(player_index))
       else
         mining[player_index] = nil
       end
@@ -1429,10 +1375,6 @@ script.on_nth_tick(RESOLVE_INTERVAL, function()
   end
   -- (the drills of a pasted blueprint, once the game has placed the rest of it)
   local pasted_drills, pasting_index = perf.measure("30: finish_paste", lab.finish_paste, game.tick)
-  if #pasted_drills > 0 then
-    local group = storage.lb.adopt and storage.lb.adopt[pasting_index]
-    storage.lb.finish_debug = { made = #pasted_drills, tick = game.tick, index = pasting_index, group_tick = group and group.tick, parts = group and #group.parts }
-  end
   for _, entity in ipairs(pasted_drills) do
     adopt.join(pasting_index, entity)
     mark_changed(entity)

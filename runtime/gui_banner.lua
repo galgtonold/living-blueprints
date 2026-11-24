@@ -6,7 +6,7 @@ local folders = require("runtime.folders")
 local sharing = require("runtime.sharing")
 local library, lab, rates, gui, BANNER, ICON = shared.library, shared.lab, shared.rates, shared.gui, shared.BANNER, shared.ICON
 local open_window, tool_button, destroy, find_named, plain, dialog_footer = shared.open_window, shared.tool_button, shared.destroy, shared.find_named, shared.plain, shared.dialog_footer
-local design_sprite, short, muted, RATE_UNITS = shared.design_sprite, shared.short, shared.muted, shared.RATE_UNITS
+local short, muted, RATE_UNITS = shared.short, shared.muted, shared.RATE_UNITS
 
 -- One block of the panel: a recessed frame holding a heading and its content, as the blueprint dialog groups them.
 -- (the heading is the frame's own caption, which the style draws as its title, as the game's bordered frames do)

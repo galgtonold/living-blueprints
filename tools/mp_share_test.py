@@ -103,12 +103,7 @@ def main() -> int:
     game = t.Game(rcon)
     try:
         pt.start_client()
-        wait_ok = False
-        try:
-            pt.wait_for_player(game)
-            wait_ok = True
-        finally:
-            pass
+        pt.wait_for_player(game)
         start_second_client()
         wait_for_players(game, 2)
         found = players(game)
@@ -365,9 +360,7 @@ def main() -> int:
         pt.stop_old_clients()
         stop_second_client()
 
-    failed = [name for name, ok, _ in t.RESULTS if not ok]
-    print(f"\n{len(t.RESULTS) - len(failed)} passed, {len(failed)} failed")
-    return 1 if failed else 0
+    return t.summary()
 
 
 if __name__ == "__main__":

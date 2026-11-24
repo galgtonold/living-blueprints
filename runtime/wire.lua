@@ -1788,4 +1788,6 @@ function wire.abort(player_index)
   end
 end
 
+wire.useful_start = useful_start
+
 return wire

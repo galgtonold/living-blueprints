@@ -14,11 +14,7 @@ FAR = (150.5, 20.5)
 
 
 def main() -> int:
-    rcon = t.start_server()
-    game = t.Game(rcon)
-    try:
-        pt.start_client()
-        pt.wait_for_player(game)
+    with pt.joined_game() as game:
         game.call("ensure_character")
 
         game.call("clear_area", 0, 0, 40, 40)
@@ -36,14 +32,8 @@ def main() -> int:
         reopened = game.call("lab_open_player", design)
         t.check("the design opens for editing again afterwards", reopened.get("ok") is True, reopened)
         game.call("discard_player")
-    finally:
-        rcon.close()
-        t.stop_server()
-        pt.subprocess.run(["taskkill", "/PID", pt.CLIENT_PID.read_text().strip(), "/F"], capture_output=True)
 
-    failed = [name for name, ok, _ in t.RESULTS if not ok]
-    print(f"\n{len(t.RESULTS) - len(failed)} passed, {len(failed)} failed")
-    return 1 if failed else 0
+    return t.summary()
 
 
 if __name__ == "__main__":

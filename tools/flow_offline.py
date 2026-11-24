@@ -6,9 +6,8 @@ Usage: python tools/flow_offline.py [--match TEXT] [--verbose] [--latest]
 import json
 import pathlib
 import sys
-import time
 
-from lupa import LuaRuntime
+from lua_bridge import new_runtime
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 import os
@@ -19,10 +18,7 @@ def main() -> int:
     argv = sys.argv[1:]
     match = argv[argv.index("--match") + 1] if "--match" in argv else None
     verbose = "--verbose" in argv
-    lua = LuaRuntime(unpack_returned_tuples=True)
-    lua.execute("package.path = package.path .. ';%s/?.lua'" % ROOT.as_posix())
-    if os.environ.get("FLOW_NO_PROBE"):
-        lua.execute("FLOW_NO_PROBE = true")
+    lua = new_runtime()
     solve = lua.eval("function(path) local g = dofile(path) local flow = require('core.flow') local t = os.clock() "
                      "local r = flow.solve(g, { work = 200000 }) local out = {} "
                      "for id, m in pairs(r.machines) do local w = g.where and g.where[id] "

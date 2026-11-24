@@ -5,8 +5,6 @@ Each is taken plain and with the game's GUI inspector (Ctrl+F5, posted to the te
 Output: .itest/ui/raw/<name>.png, docs/ui/shots/vanilla/<name>.jpg and <name>-inspector.jpg
 Usage: python tools/ui/shot_circuits_trains.py [name ...]
 """
-import ctypes
-import ctypes.wintypes as wt
 import os
 import pathlib
 import sys
@@ -131,7 +129,7 @@ def main(argv) -> int:
     finally:
         rcon.close()
         t.stop_server()
-        pt.subprocess.run(["taskkill", "/PID", pt.CLIENT_PID.read_text().strip(), "/F"], capture_output=True)
+        pt.stop_client()
     return 0
 
 

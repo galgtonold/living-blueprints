@@ -845,27 +845,39 @@ function lab.grow_for_built(entity)
   end
 end
 
--- A pole was built in the editing area: whether it left poles without power is looked at soon (not at once: a row of
--- poles is built one after another).
-function lab.check_power_soon(player_index, tick)
-  local open = state_root().open[player_index]
-  if open then
-    open.power_check = tick + 30
+-- In the editing area a building under the cursor is taken away at once by the right mouse button, whatever is in the
+-- hand; what is mined is not kept, since editing has unlimited items.
+function lab.quick_mine(player, target)
+  local selected = target or player.selected
+  -- Ore and springs are not taken by the instant removal: they are laid and taken away through their drill's window.
+  if not (selected and selected.valid) or selected.type == "resource" then
+    return
   end
-end
-
--- Called often: the checks that are due are made.
-function lab.run_power_checks(tick)
-  for player_index, open in pairs(state_root().open) do
-    if open.power_check and tick >= open.power_check then
-      open.power_check = nil
-      local player = game.get_player(player_index)
-      if player and player.valid then
-        -- (A source put in here is not a change the player made, unless they had changed the test parts themselves.)
-        local unchanged = open.tests_key and lab.tests_key(open) == open.tests_key
-        lab.ensure_power(player)
-        if unchanged then
-          open.tests_key = lab.tests_key(open)
+  -- With something in the hand too: the game mines slowly then, and this is instant.
+  if selected.type == "entity-ghost" or selected.type == "tile-ghost" then
+    selected.destroy({ raise_destroy = true })
+  elseif selected.minable then
+    -- Mined by script at once (the game's own mining of a big building, a rocket silo, is slow), which still puts it in the undo queue, so
+    -- Ctrl+Z builds it again. What is mined is not kept: editing has unlimited items, so whatever came into the inventory goes again.
+    local inventory = player.get_main_inventory()
+    local before = {}
+    if inventory then
+      for _, stack in pairs(inventory.get_contents()) do
+        local key = stack.name .. "/" .. (stack.quality or "normal")
+        before[key] = (before[key] or 0) + stack.count
+      end
+    end
+    local ok, mined = pcall(function()
+      return player.mine_entity(selected, true)
+    end)
+    if not (ok and mined) and selected.valid then
+      selected.destroy({ raise_destroy = true })
+    end
+    if inventory then
+      for _, stack in pairs(inventory.get_contents()) do
+        local extra = stack.count - (before[stack.name .. "/" .. (stack.quality or "normal")] or 0)
+        if extra > 0 then
+          inventory.remove({ name = stack.name, count = extra, quality = stack.quality })
         end
       end
     end

@@ -199,7 +199,7 @@ def main() -> int:
             game.call("research_restore", snapshot)
         rcon.close()
         t.stop_server()
-        pt.subprocess.run(["taskkill", "/PID", pt.CLIENT_PID.read_text().strip(), "/F"], capture_output=True)
+        pt.stop_client()
     held = [r for r in results if r[3] == "holds"]
     tried = [r for r in results if r[3] in ("holds", "partly", "not seen")]
     print(f"\n{len(held)} of {len(tried)} causes tried in the game hold, {sum(1 for r in tried if r[3] == 'partly')} partly "

@@ -686,7 +686,6 @@ def async_open(game):
              "s.create_entity{name = 'transport-belt', position = {x = %s + x + 0.5, y = %s + y + 0.5}, direction = defines.direction.east, force = f} end end"
              % (ox, oy))
     design = game.call("create_design", "Many belts", ox, oy, ox + 60, oy + 67)["id"]
-    parts = len(game.call("library_definition", design)["elements"]) if False else None
     started = game.call("lab_open_player_async", design)
     t.check("a large design starts to open", started.get("ok") is True, str(started))
     seen = {"bar": False, "steps": 0}
@@ -735,24 +734,14 @@ def async_open(game):
 
 
 def main() -> int:
-    rcon = t.start_server()
-    game = t.Game(rcon)
-    try:
-        pt.start_client()
-        pt.wait_for_player(game)
+    with pt.joined_game() as game:
         STEPS = [splitter, priority_and_filter, side_load, machine, stores, loop, underground_curve, sideload_priority, underground_sideload, splitter_pickup, linked_belt, mining, fuel, drills_and_furnaces, furnace_without_recipe, fluid, pumpjack, boiler, plastic, in_line, display, async_open]
         names = {step.__name__ for step in STEPS}
         wanted = [a for a in sys.argv[1:] if a in names]
         for step in STEPS:
             if not wanted or step.__name__ in wanted:
                 step(game)
-    finally:
-        rcon.close()
-        t.stop_server()
-        fc.subprocess.run(["taskkill", "/PID", pt.CLIENT_PID.read_text().strip(), "/F"], capture_output=True)
-    failed = [name for name, ok, _ in t.RESULTS if not ok]
-    print(f"\n{len(t.RESULTS) - len(failed)} passed, {len(failed)} failed")
-    return 1 if failed else 0
+    return t.summary()
 
 
 if __name__ == "__main__":

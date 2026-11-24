@@ -87,9 +87,7 @@ def release(game) -> None:
 
 def shutdown() -> None:
     t.stop_server()
-    if pt.CLIENT_PID.exists():
-        subprocess.run(["taskkill", "/PID", pt.CLIENT_PID.read_text().strip(), "/F"], capture_output=True)
-        pt.CLIENT_PID.unlink()
+    pt.stop_client()
     SESSION.unlink(missing_ok=True)
 
 

@@ -1125,4 +1125,6 @@ function library.remove(definition_id)
   refresh_all_mirrors()
 end
 
+library.extent = extent_of
+
 return library

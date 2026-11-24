@@ -15,23 +15,14 @@ PLACE_AT = (540.0, 4.0)
 FIGURE_SPEED = 16
 
 
-def wait_for(read, seconds: int = 30):
-    deadline = time.time() + seconds
-    value = read()
-    while not value and time.time() < deadline:
-        time.sleep(0.1)
-        value = read()
-    return value
-
-
 def figures_for(game, read, seconds: int = 30):
-    """As wait_for, for figures worked out a slice a tick (the editing area's, a placement's in the background): the game runs faster meanwhile
+    """As t.wait_until, for figures worked out a slice a tick (the editing area's, a placement's in the background): the game runs faster meanwhile
     (what a tick does is the same at any speed), then at the speed it had. Not for a part that times its ticks by the clock (the variant figures):
     a fast game leaves the computer less time between ticks."""
     before = game.run("rcon.print(tostring(game.speed))").strip() or "1"
     game.run("game.speed = math.max(game.speed, %d)" % FIGURE_SPEED)
     try:
-        return wait_for(read, seconds)
+        return t.wait_until(read, seconds)
     finally:
         game.run("game.speed = %s" % before)
 
@@ -89,7 +80,7 @@ def run(game):
     game.run("local p = game.players[1] p.cursor_stack.clear() p.get_main_inventory().clear()")
     game.call("give", "pdesign")
     game.call("place_from_cursor", PLACE_AT[0], PLACE_AT[1], 0)
-    listed = wait_for(lambda: [i for i in game.call("instances") if i["definition"] == "pdesign"])
+    listed = t.wait_until(lambda: [i for i in game.call("instances") if i["definition"] == "pdesign"])
     t.check("the placed design is tracked", len(listed) == 1, listed)
     instance = listed[0]["id"]
     t.check("with its defaults there is no pole, one machine of the child, and no conflict",
@@ -101,7 +92,7 @@ def run(game):
     # A recipe, a belt tier, the optional part and the count are changed through the placement and followed at once.
     changed = game.call("params_set", instance, {"p1": "copper-cable", "p2": "fast-transport-belt", "p3": True, "p4": 3})
     t.check("changing the values leaves no conflict", changed.get("conflicts") == 0, changed)
-    state = wait_for(lambda: parts(game, "small-electric-pole") and len(parts(game, "assembling-machine-1")) == 3)
+    state = t.wait_until(lambda: parts(game, "small-electric-pole") and len(parts(game, "assembling-machine-1")) == 3)
     t.check("the optional pole appears and the loop has three machines", bool(state), parts(game))
     machines = parts(game, "assembling-machine-2") + parts(game, "assembling-machine-1")
     t.check("every machine takes the new recipe, the child's from the parent's value",
@@ -137,7 +128,7 @@ def run(game):
     t.check("choosing a recipe in the window puts it on the machines",
             all(m.get("recipe") == "copper-cable" for m in parts(game, "assembling-machine-2")), parts(game, "assembling-machine-2"))
     game.call("gui_act", "lb-pp", "lb-pp-bool", "check", True)
-    t.check("switching the option on places the pole", bool(wait_for(lambda: parts(game, "small-electric-pole"))), parts(game))
+    t.check("switching the option on places the pole", bool(t.wait_until(lambda: parts(game, "small-electric-pole"))), parts(game))
     # A slider is not built again while it is dragged: the same slider stands there afterwards, and a second drag works.
     before = game.run("local f = game.players[1].gui.screen['lb-pp'] local function find(e) if e.name == 'lb-pp-slider' then return e end for _, c in pairs(e.children) do local r = find(c) if r then return r end end end rcon.print(find(f).index)").strip()
     game.call("gui_act", "lb-pp", "lb-pp-slider", "drag", 2)
@@ -146,21 +137,20 @@ def run(game):
     t.check("dragging the slider keeps the very same slider in the window", before == after, (before, after))
     # (Quick changes of a dragged slider are made at most a few times a second; the last one comes when it pauses.)
     t.check("and the placement follows the drag, the number beside it shows it",
-            bool(wait_for(lambda: game.call("params_state", instance)["values"]["p4"] == 4
+            bool(t.wait_until(lambda: game.call("params_state", instance)["values"]["p4"] == 4
                           and game.call("gui_act", "lb-pp", "lb-pp-number", "none", None).get("value") == "4")),
             game.call("params_state", instance))
     game.call("gui_act", "lb-pp", "lb-pp-slider", "slide", 3)
-    t.check("moving the slider changes the count", bool(wait_for(lambda: len(parts(game, "assembling-machine-1")) == 3)), parts(game))
+    t.check("moving the slider changes the count", bool(t.wait_until(lambda: len(parts(game, "assembling-machine-1")) == 3)), parts(game))
     game.call("gui_act", "lb-pp", "lb-pp-number", "text", "2")
     game.call("gui_act", "lb-pp", "lb-pp-number", "confirm")
-    t.check("a number typed and confirmed is taken", bool(wait_for(lambda: len(parts(game, "assembling-machine-1")) == 2)), parts(game))
+    t.check("a number typed and confirmed is taken", bool(t.wait_until(lambda: len(parts(game, "assembling-machine-1")) == 2)), parts(game))
     game.call("gui_act", "lb-pp", "lb-pp-reset", "click")
     game.wait_ticks(10)
     t.check("back to defaults from the window", not parts(game, "small-electric-pole") and len(parts(game, "assembling-machine-1")) == 1
             and parts(game, "assembling-machine-2")[0].get("recipe") == "iron-gear-wheel", parts(game))
     # "Apply to all placements" gives the others what this one has; before it is pressed they keep their own.
     game.call("track", "pdesign", 560.5, 14.5, 0)
-    others = [i["id"] for i in game.call("instances") if i["definition"] == "pdesign" and i["id"] != instance]
     game.call("gui_act", "lb-pp", "lb-pp-value", "elem", "copper-cable", 1)
     t.check("a value chosen in the window is on this placement only until the button is pressed",
             game.call("params_count_with", "pdesign", "p1", "copper-cable")["count"] == 1, game.call("params_count_with", "pdesign", "p1", "copper-cable"))
@@ -332,7 +322,7 @@ def run_editor(game):
     t.check("the frames stay while the tool is in the hand", game.call("lab_highlights")["count"] > 0)
     game.call("clear_cursor")
     t.check("putting the tool away brings the window back where the binding was",
-            bool(wait_for(lambda: game.call("gui_count", "lb-params", "lb-pm-bind")["count"] == 1)))
+            bool(t.wait_until(lambda: game.call("gui_count", "lb-params", "lb-pm-bind")["count"] == 1)))
     t.check("and the tool is no longer armed", game.call("armed_binding")["armed"] is False)
     game.call("gui_act", "lb-params", "lb-pm-back", "click")
     count = game.call("gui_count", "lb-params", "lb-pm-edit")["count"]
@@ -383,7 +373,7 @@ def run_links(game):
     t.check("the parent opens for editing", game.call("lab_open_player", "plparent").get("ok") is True)
     game.call("lab_place", "plparent", "small-electric-pole", 5.5, 5.5, 0)
     game.call("lab_place_child", "plparent", "plchild", 20, 20)
-    t.check("the placed child is noticed", bool(wait_for(lambda: game.call("lab_pending_now")["pending"] >= 1)))
+    t.check("the placed child is noticed", bool(t.wait_until(lambda: game.call("lab_pending_now")["pending"] >= 1)))
     t.check("laid again as a row of three", game.call("lab_loop", "east", 3)["added"] == 3)
     recipe = game.call("lab_param_add", "recipe", "recipe")
     show = game.call("lab_param_add", "boolean", "show")
@@ -409,12 +399,12 @@ def run_links(game):
     game.call("gui_act", "lb-params", "lb-pm-back", "click")
     game.call("gui_act", "lb-params", "lb-pm-edit", "click", None, 1)
     game.call("gui_act", "lb-params", "lb-pm-default", "elem", "copper-cable")
-    t.check("changing the parameter's default shows on the design inside at once", bool(wait_for(lambda: child_recipes() == ["copper-cable"] * 3)),
+    t.check("changing the parameter's default shows on the design inside at once", bool(t.wait_until(lambda: child_recipes() == ["copper-cable"] * 3)),
             child_recipes())
     game.call("gui_act", "lb-params", "lb-pm-back", "click")
     game.call("gui_act", "lb-params", "lb-pm-link-edit", "click")
     game.call("gui_act", "lb-params", "lb-pm-link-param", "select", 1)
-    t.check("and so does passing it on differently", bool(wait_for(lambda: child_recipes() == ["iron-gear-wheel"] * 3)), child_recipes())
+    t.check("and so does passing it on differently", bool(t.wait_until(lambda: child_recipes() == ["iron-gear-wheel"] * 3)), child_recipes())
     game.call("gui_act", "lb-params", "lb-pm-link-param", "select", 2)
     game.call("gui_act", "lb-params", "lb-pm-link-count", "select", 2)
     game.call("gui_act", "lb-params", "lb-pm-cond-add", "click")
@@ -525,7 +515,7 @@ def run_cut_paste(game):
     game.call("lab_open_player", "ptparent")
     origin = game.call("lab_origin", "ptparent")
     game.call("lab_place_child", "ptparent", "ptchild", 20, 20)
-    t.check("the child is placed", bool(wait_for(lambda: game.call("lab_pending_now")["pending"] >= 1)))
+    t.check("the child is placed", bool(t.wait_until(lambda: game.call("lab_pending_now")["pending"] >= 1)))
     machines = lambda: [e for e in game.call("lab_entities", "ptparent") if e["name"] == "assembling-machine-1" and not e["ghost"]]
     start = game.call("lab_pending_now")["positions"][0]
     before = machines()
@@ -607,7 +597,7 @@ def run_repeat_features(game):
     game.call("create_definition", "rpparent")
     game.call("lab_open_player", "rpparent")
     game.call("lab_place_child", "rpparent", "rpchild", 20, 20)
-    t.check("the child is placed", bool(wait_for(lambda: game.call("lab_pending_now")["pending"] >= 1)))
+    t.check("the child is placed", bool(t.wait_until(lambda: game.call("lab_pending_now")["pending"] >= 1)))
     first = game.call("pending_link_ids")[0]
 
     def set_text(element, text):
@@ -693,7 +683,7 @@ def run_rules(game):
     game.call("create_definition", "rphold")
     game.call("params_define", "rphold", {"params": [{"id": "x", "name": "which", "type": "design", "default": "rpchld"}]})
     game.call("lab_open_player", "rphold")
-    origin = game.call("lab_origin", "rphold")
+    game.call("lab_origin", "rphold")
     game.call("params_editor_open")
     game.call("gui_act", "lb-params", "lb-pm-edit", "click", None, 1)
     game.call("gui_act", "lb-params", "lb-pm-design-place", "click")
@@ -745,9 +735,9 @@ def run_switch(game):
     game.run("local p = game.players[1] p.cursor_stack.clear() p.get_main_inventory().clear()")
     game.call("give", "dsparent")
     game.call("place_from_cursor", PLACE_AT[0], PLACE_AT[1], 0)
-    listed = wait_for(lambda: [i for i in game.call("instances") if i["definition"] == "dsparent"])
+    listed = t.wait_until(lambda: [i for i in game.call("instances") if i["definition"] == "dsparent"])
     instance = listed[0]["id"]
-    wait_for(lambda: parts(game, "assembling-machine-1"))
+    t.wait_until(lambda: parts(game, "assembling-machine-1"))
     for choice, name in (("dsb", "assembling-machine-2"), ("dsa", "assembling-machine-1"), ("dsb", "assembling-machine-2")):
         game.call("params_set", instance, {"x": choice})
         seen = []
@@ -755,7 +745,7 @@ def run_switch(game):
             game.wait_ticks(5)
             seen.append(len(game.call("instance", instance)["conflicts"]))
         t.check("switching the design a parameter picks shows no conflict while the old parts go (" + choice + ")", not any(seen), seen)
-        t.check("and the chosen design's parts stand there (" + choice + ")", bool(wait_for(lambda: parts(game, name))), parts(game))
+        t.check("and the chosen design's parts stand there (" + choice + ")", bool(t.wait_until(lambda: parts(game, name))), parts(game))
 
 
 def run_restructure(game):
@@ -775,9 +765,9 @@ def run_restructure(game):
     game.run("local p = game.players[1] p.cursor_stack.clear() p.get_main_inventory().clear()")
     game.call("give", "rsouter")
     game.call("place_from_cursor", PLACE_AT[0], PLACE_AT[1], 0)
-    listed = wait_for(lambda: [i for i in game.call("instances") if i["definition"] == "rsouter"])
+    listed = t.wait_until(lambda: [i for i in game.call("instances") if i["definition"] == "rsouter"])
     instance = listed[0]["id"]
-    wait_for(lambda: parts(game, "assembling-machine-1") and parts(game, "transport-belt"))
+    t.wait_until(lambda: parts(game, "assembling-machine-1") and parts(game, "transport-belt"))
     units = lambda: game.run("local u = {} for _, e in pairs(game.surfaces.nauvis.find_entities_filtered{area={{530,0},{600,25}}}) do "
                              "if e.type ~= 'character' then u[#u + 1] = e.unit_number or 0 end end table.sort(u) rcon.print(table.concat(u, ','))").strip()
     before = units()
@@ -1033,11 +1023,11 @@ def run_emptied_ghosts(game):
     game.call("give", "emp2")
     game.call("place_from_cursor", 730.5, 30.5, 0)
     game.run("game.players[1].clear_cursor()")
-    t.check("the blueprint put down as ghosts is a placement", bool(wait_for(lambda: count() == 1, 10)), game.call("instances"))
+    t.check("the blueprint put down as ghosts is a placement", bool(t.wait_until(lambda: count() == 1, 10)), game.call("instances"))
     game.run("local p = game.players[1] for _, g in pairs(game.surfaces.nauvis.find_entities_filtered{area={{720, 20}, {745, 40}}, type='entity-ghost'}) do "
              "g.order_deconstruction(p.force, p) end")
     left = game.run("rcon.print(tostring(#game.surfaces.nauvis.find_entities_filtered{area={{720, 20}, {745, 40}}, type='entity-ghost'}))").strip()
-    t.check("taking the ghosts away (as Alt+D does) lets go of the placement by itself", left == "0" and bool(wait_for(lambda: count() == 0, 15)),
+    t.check("taking the ghosts away (as Alt+D does) lets go of the placement by itself", left == "0" and bool(t.wait_until(lambda: count() == 0, 15)),
             (left, game.call("instances")))
     game.call("clear_area", 700, 20, 760, 40)
 
@@ -1308,7 +1298,7 @@ def run_flipped(game):
         game.call("place_from_cursor", at, 30.5, 0, horizontal, vertical)
         game.run("game.players[1].clear_cursor()")
         before = len(mine())
-        placed = wait_for(lambda: len(mine()) > before, 30)
+        placed = t.wait_until(lambda: len(mine()) > before, 30)
         ghosts = lambda: game.run("rcon.print(tostring(#game.surfaces.nauvis.find_entities_filtered{area={{%s, 15}, {%s, 50}}, type='entity-ghost'}))"
                                   % (at - 20, at + 20)).strip()
         game.wait_ticks(60)
@@ -1344,7 +1334,7 @@ def run_child_over_tests(game):
     ox, oy = origin["x"], origin["y"]
     lab = "game.surfaces['linked-blueprints-lab']"
     game.call("lab_place_child", "ovt2", "ovt1", 20, 20)
-    wait_for(lambda: game.call("lab_pending_now")["pending"] >= 1)
+    t.wait_until(lambda: game.call("lab_pending_now")["pending"] >= 1)
     first = game.call("pending_link_ids")[0]
     # a row of supplies east of it (it stands at 19.5 to 20.5, on row 20.5), where the copies will go
     for x in range(21, 31):
@@ -1560,8 +1550,6 @@ def run_design_summary(game):
     game.wait_ticks(600)
     game.call("lab_commit_player")
     summary = game.call("design_summary", "sum1")
-    takes = [entry["name"] for entry in summary.get("takes", [])] if isinstance(summary, dict) else []
-    makes = [entry["name"] for entry in summary.get("makes", [])] if isinstance(summary, dict) else []
     rate = lambda entries, name: next((entry["rate"] for entry in entries if entry["name"] == name), None)
     # (a gear of two plates, each drain counted once: as many gears as half the plates, however fast the inserters of the editing area's research are)
     plates, gears = (rate(summary.get("takes", []), "iron-plate") or 0, rate(summary.get("makes", []), "iron-gear-wheel") or 0) if isinstance(summary, dict) else (0, 0)
@@ -1617,7 +1605,7 @@ def run_variant_figures(game):
     mark = log_path.stat().st_size
     first = game.call("variant_of", placed, True)
     t.check("until its figures are in, the placement shows the design's, said so", first["kind"] == "defaults", first)
-    done = wait_for(lambda: game.call("variant_of", placed)["kind"] == "values", 60)
+    done = t.wait_until(lambda: game.call("variant_of", placed)["kind"] == "values", 60)
     game.call("perf_enable", False)
     result = game.call("variant_of", placed)
     stages = {}
@@ -1633,14 +1621,14 @@ def run_variant_figures(game):
             > rate(base, "iron-plate") * 1.3, (rate(base, "iron-plate"), result))
     # (timed by the clock: one tick may be held up by the computer or the collection of garbage, as other handlers are in the same time)
     t.check("no tick of the work takes more than 4 ms, but for one", times and sum(1 for value in times if value > 4.0) <= 1, worst)
-    wait_for(lambda: game.call("variant_of", placed)["stage"] == "", 10)
+    t.wait_until(lambda: game.call("variant_of", placed)["stage"] == "", 10)
     t.check("the copy is taken down when the figures are in", game.call("variant_of", placed)["standing"] == 0, game.call("variant_of", placed))
     # The same work taken up again in the middle (as after a load, or on a machine that joined): the same figures.
     game.call("variants_reset")
     game.call("variant_of", placed, True)
-    wait_for(lambda: game.call("variant_of", placed)["stage"] in ("read", "solve"), 30)
+    t.wait_until(lambda: game.call("variant_of", placed)["stage"] in ("read", "solve"), 30)
     game.call("variants_forget_running")
-    wait_for(lambda: game.call("variant_of", placed)["kind"] == "values", 60)
+    t.wait_until(lambda: game.call("variant_of", placed)["kind"] == "values", 60)
     again = game.call("variant_of", placed)
     t.check("taken up again in the middle, the work gives the same figures", rate(again["summary"], "iron-plate") == rate(result["summary"], "iron-plate"),
             (again, result))
@@ -1685,8 +1673,8 @@ def run_spike_probe(game):
     for _ in range(10):
         game.call("variants_reset")
         game.call("variant_of", placed, True)
-        wait_for(lambda: game.call("variant_of", placed)["kind"] == "values", 60)
-        wait_for(lambda: game.call("variant_of", placed)["stage"] == "", 10)
+        t.wait_until(lambda: game.call("variant_of", placed)["kind"] == "values", 60)
+        t.wait_until(lambda: game.call("variant_of", placed)["stage"] == "", 10)
     game.call("perf_enable", False)
     rows = []
     with open(log_path, "r", errors="ignore") as handle:
@@ -1784,8 +1772,8 @@ def run_variant_large(game):
     game.call("perf_enable", True)
     mark = log_path.stat().st_size
     game.call("variant_of", placed, True)
-    done = wait_for(lambda: game.call("variant_of", placed)["kind"] == "values", 180)
-    wait_for(lambda: game.call("variant_of", placed)["stage"] == "", 30)
+    done = t.wait_until(lambda: game.call("variant_of", placed)["kind"] == "values", 180)
+    t.wait_until(lambda: game.call("variant_of", placed)["stage"] == "", 30)
     game.call("perf_enable", False)
     stages = {}
     with open(log_path, "r", errors="ignore") as handle:
@@ -1794,7 +1782,6 @@ def run_variant_large(game):
             match = re.search(r"linked-blueprints: perf variants\.(?:step )?(\w+) Duration: ([0-9.]+)ms", line)
             if match:
                 stages.setdefault(match.group(1), []).append(float(match.group(2)))
-    worst = {stage: (round(max(values), 2), len(values)) for stage, values in stages.items()}
     times = sorted(value for values in stages.values() for value in values)
     t.check("a large design's figures for a placement's values are worked out", bool(done), game.call("variant_of", placed))
     # (timed by the clock: a tick here and there is held up by the computer or the collection of garbage, as other handlers of the mod are in the same
@@ -1965,7 +1952,7 @@ def run_science_inserters(game):
     did = game.call("import_text", text, {"copies": True})["ids"][-1]
     game.call("lab_open_player", did)
     game.call("wire_run")
-    origin = game.call("lab_origin", did)
+    game.call("lab_origin", did)
     summary = lambda: game.call("lab_flow_summary")
     gear = lambda: [m for m in summary().get("machines", []) if m["recipe"] == "iron-gear-wheel" and m["y"] < 6]
     figures_for(game, lambda: gear() and isinstance(gear()[0].get("diagnosis"), dict) and gear()[0]["diagnosis"].get("kind") == "inserter", 180)
@@ -2039,7 +2026,7 @@ def run_too_few_makers(game):
     summary = lambda: game.call("lab_flow_summary")
     short = lambda: [m for m in summary().get("machines", []) if m["recipe"] == "military-science-pack" and isinstance(m.get("diagnosis"), dict)
                      and m["diagnosis"].get("kind") == "short"]
-    wait_for(lambda: short(), 120)
+    t.wait_until(lambda: short(), 120)
     found = short()[0] if short() else {}
     maker = [m for m in summary().get("machines", []) if m["recipe"] == "piercing-rounds-magazine"]
     origin = game.call("lab_origin", did)
@@ -2144,7 +2131,7 @@ def run_output_inserter(game):
     game.call("wire_run")
     origin = game.call("lab_origin", name)
     gear = lambda: [m for m in game.call("lab_flow_summary").get("machines", []) if m["recipe"] == "iron-gear-wheel"]
-    wait_for(lambda: gear() and isinstance(gear()[0].get("diagnosis"), dict) and gear()[0]["diagnosis"].get("kind") == "inserter", 60)
+    t.wait_until(lambda: gear() and isinstance(gear()[0].get("diagnosis"), dict) and gear()[0]["diagnosis"].get("kind") == "inserter", 60)
     found = gear()[0] if gear() else {}
     diagnosis = found.get("diagnosis") if isinstance(found.get("diagnosis"), dict) else {}
     at = diagnosis.get("at") or []
@@ -2249,7 +2236,7 @@ def run_snap_oracle(game):
     game.call("create_definition", "snpar")
     game.call("lab_open_player", "snpar")
     game.call("lab_place_child", "snpar", "snoracle", 20, 20)
-    waiting = wait_for(lambda: game.call("pending_link_ids"))
+    waiting = t.wait_until(lambda: game.call("pending_link_ids"))
     game.call("gui_click", "lb-loop-set", {"pending": waiting[0], "direction": "east"})
     texts = game.run("local function find(e, n) if e.name == n then return e end for _, c in pairs(e.children) do local f = find(c, n) if f then return f end end end "
                      "local f = game.players[1].gui.screen['lb-repeat'] rcon.print(find(f, 'lb-repeat-gap').text .. ',' .. find(f, 'lb-repeat-row-gap').text)").strip()
@@ -2270,7 +2257,7 @@ def run_relayout(game):
     game.call("create_definition", "rlparent")
     game.call("lab_open_player", "rlparent")
     game.call("lab_place_child", "rlparent", "rlchild", 20, 20)
-    first = wait_for(lambda: game.call("pending_link_ids"))[0]
+    first = t.wait_until(lambda: game.call("pending_link_ids"))[0]
     game.call("gui_click", "lb-loop-set", {"pending": first, "direction": "east"})
     game.run("local function find(e, n) if e.name == n then return e end for _, c in pairs(e.children) do local f = find(c, n) if f then return f end end end "
              "local f = game.players[1].gui.screen['lb-repeat'] find(f, 'lb-repeat-count').text = '3' find(f, 'lb-repeat-gap').text = '0'")
@@ -2287,8 +2274,8 @@ def run_relayout(game):
     game.run("local p = game.players[1] p.cursor_stack.clear() p.get_main_inventory().clear()")
     game.call("give", "rlparent")
     game.call("place_from_cursor", PLACE_AT[0], PLACE_AT[1], 0)
-    placed = wait_for(lambda: [i for i in game.call("instances") if i["definition"] == "rlparent"])
-    wait_for(lambda: len(parts(game, "assembling-machine-1")) == 3)
+    placed = t.wait_until(lambda: [i for i in game.call("instances") if i["definition"] == "rlparent"])
+    t.wait_until(lambda: len(parts(game, "assembling-machine-1")) == 3)
     # The repeated design grows (a belt beside the machine): the copies are laid out again, the first stays where it was.
     game.call("edit_definition", "rlchild", {"op": "add", "element_id": "rlbelt", "name": "transport-belt", "x": 8.5, "y": 5.5, "direction": 0, "settings": {}})
     after, start_after = spacing()
@@ -2311,7 +2298,7 @@ def run_wire_between(game):
     game.call("create_definition", "wparent")
     game.call("lab_open_player", "wparent")
     game.call("lab_place_child", "wparent", "wchild", 20, 20)
-    wait_for(lambda: game.call("lab_pending_now")["pending"] >= 1)
+    t.wait_until(lambda: game.call("lab_pending_now")["pending"] >= 1)
     game.call("lab_build_by_hand", "wparent", "small-electric-pole", 24.5, 20.5)
     game.wait_ticks(30)
     game.call("lab_commit_player")
@@ -2352,9 +2339,9 @@ def run_child_poles(game):
     game.call("create_definition", "cpparent")
     game.call("lab_open_player", "cpparent")
     game.call("lab_place_child", "cpparent", "cpchild", 20, 20)
-    wait_for(lambda: game.call("lab_pending_now")["pending"] >= 1)
+    t.wait_until(lambda: game.call("lab_pending_now")["pending"] >= 1)
     game.call("lab_place_child", "cpparent", "cpchild", 30, 20)
-    wait_for(lambda: game.call("lab_pending_now")["pending"] >= 2)
+    t.wait_until(lambda: game.call("lab_pending_now")["pending"] >= 2)
     game.call("lab_snap_state", True)
     game.wait_ticks(20)
     game.call("lab_snap_state", True)
@@ -2371,10 +2358,10 @@ def run_child_poles(game):
     # parent, and the new poles are joined again.
     game.call("refresh_containers", "cpchild")
     game.wait_ticks(5)
-    found = wait_for(lambda: (lambda n: n.isdigit() and int(n) >= 6 and n)(wires())) or wires()
+    found = t.wait_until(lambda: (lambda n: n.isdigit() and int(n) >= 6 and n)(wires())) or wires()
     t.check("after the design inside changed, its redrawn poles are joined again", found.isdigit() and int(found) >= 6, found)
     game.call("lab_commit_player")
-    wait_for(lambda: game.call("blueprint_wire_count", "cpparent")["wires"] >= 3)
+    t.wait_until(lambda: game.call("blueprint_wire_count", "cpparent")["wires"] >= 3)
     t.check("the saved parent's blueprint joins the copies", game.call("blueprint_wire_count", "cpparent")["wires"] >= 3,
             game.call("blueprint_wire_count", "cpparent"))
     # A pole moved inside the design inside gets a new id: the parent's stored wire to the old one points at nothing.
@@ -2404,7 +2391,7 @@ def run_power(game):
     game.call("lab_place", "pwr1", "small-lamp", 61.5, 11.5, 0)
     t.check("with a lamp on it, it gets its own", game.call("lab_ensure_power")["placed"] == 1
             and len(sources("electric-energy-interface", "pwr1")) == 2, sources("electric-energy-interface", "pwr1"))
-    t.check("the machine is powered", bool(wait_for(lambda: game.call("lab_machine_powered", "pwr1")["powered"])))
+    t.check("the machine is powered", bool(t.wait_until(lambda: game.call("lab_machine_powered", "pwr1")["powered"])))
     power = game.call("lab_power")
     machine = [g for g in power["groups"] if abs(g["x"] - game.call("lab_origin", "pwr1")["x"] - 10) < 6]
     t.check("the group of the idle machine uses what it draws standing, up to it working",
@@ -2421,7 +2408,7 @@ def run_power(game):
              "p.set_infinity_pipe_filter({name='steam', percentage=1, temperature=165}) "
              "s.create_entity{name='small-electric-pole', position={%s, %s}, force=f}" % (lab, origin["x"] + 20.5, origin["y"] + 20.5, origin["x"] + 22.5, origin["y"] + 20.5))
     t.check("a group of poles with a generator gets an interface too", game.call("lab_ensure_power")["placed"] == 1)
-    made = wait_for(lambda: game.call("lab_power")["generated"] > 800000, 10)
+    made = t.wait_until(lambda: game.call("lab_power")["generated"] > 800000, 10)
     power = game.call("lab_power")
     t.check("the steam engine runs at full: the interface takes what it makes", bool(made) and power["generated"] > 800000, power)
     t.check("and the figures say what it makes, and that it runs all the time",
@@ -2458,9 +2445,9 @@ def run_design_panel(game):
     game.call("create_definition", "dpanel")
     game.call("edit_definition", "dpanel", {"op": "add", "element_id": "c", "name": "iron-chest", "x": 0.5, "y": 0.5, "direction": 0, "settings": {}})
     opened = game.call("design_panel_open", "dpanel")
-    t.check("a design's blueprint opened in the game's window gets the design's panel", bool(wait_for(lambda: game.call("design_panel_state")["panel"])), opened)
+    t.check("a design's blueprint opened in the game's window gets the design's panel", bool(t.wait_until(lambda: game.call("design_panel_state")["panel"])), opened)
     game.run("game.players[1].opened = nil")
-    t.check("and it goes with the window", bool(wait_for(lambda: not game.call("design_panel_state")["panel"])))
+    t.check("and it goes with the window", bool(t.wait_until(lambda: not game.call("design_panel_state")["panel"])))
     game.run("game.players[1].clear_cursor()")
     # Placing asks for the values only when the design has more than one parameter, unless its author chose.
     one = {"id": "a", "name": "a", "type": "number", "default": 1}
@@ -2469,10 +2456,11 @@ def run_design_panel(game):
     t.check("a design with one parameter does not ask for values when placed", game.call("asks_values", "dpanel")["asks"] is False)
     game.call("params_define", "dpanel", {"params": [one, two]})
     t.check("one with two does", game.call("asks_values", "dpanel")["asks"] is True)
-    # Deleting a design asks nothing, offers to take it back, and Undo brings it back whole.
+    # Deleting a design (from its editing panel) offers to take it back, and Undo brings it back whole.
     game.call("create_definition", "undoit")
     game.call("edit_definition", "undoit", {"op": "add", "element_id": "c", "name": "iron-chest", "x": 0.5, "y": 0.5, "direction": 0, "settings": {}})
-    game.call("gui_click", "lb-delete", {"definition": "undoit"})
+    game.call("lab_open_player", "undoit")
+    game.call("gui_click", "lb-do-deleditor", {"definition": "undoit"})
     t.check("a design is deleted at once and an undo bar stands there",
             game.call("definition", "undoit").get("error") == "unknown definition"
             and game.call("gui_count", "lb-undo-bar", "lb-undo-do")["count"] == 1)
@@ -2623,7 +2611,7 @@ def run_types(game):
     game.call("params_define", "pform", {"params": [{"id": "n", "name": "stack", "type": "number", "default": 3, "formula": "1 + 1"}],
                                         "bindings": {"ins": {"sets": [{"path": "settings.override_stack_size", "param": "n"}]}}})
     game.call("lab_open_player", "pform")
-    shown = game.run("local s = game.surfaces['linked-blueprints-lab'] local o = storage and 0 rcon.print(tostring(#s.find_entities_filtered{name='inserter', area={{-100000,-100000},{100000,100000}}}))")
+    game.run("local s = game.surfaces['linked-blueprints-lab'] local o = storage and 0 rcon.print(tostring(#s.find_entities_filtered{name='inserter', area={{-100000,-100000},{100000,100000}}}))")
     stack = game.run("local s = game.surfaces['linked-blueprints-lab'] for _, e in pairs(s.find_entities_filtered{name='inserter'}) do rcon.print(tostring(e.inserter_stack_size_override)) end")
     t.check("the editing area shows the stored value, not the derived one", stack.strip().splitlines()[-1] == "3", stack)
     game.call("gui_click", "lb-discard")
@@ -2640,24 +2628,14 @@ def run_types(game):
 
 
 def main() -> int:
-    rcon = t.start_server()
-    game = t.Game(rcon)
-    try:
-        pt.start_client()
-        pt.wait_for_player(game)
+    with pt.joined_game() as game:
         # (`LB_ONLY=run_snap,run_rules` runs only those parts: each makes its own designs, so what was just changed is tested alone and not the rest)
         only = [name for name in os.environ.get("LB_ONLY", "").split(",") if name]
         for part in (run, run_editor, run_links, run_mismatch, run_cut_paste, run_repeat_features, run_rules, run_switch, run_restructure, run_snap,
                      run_snap_layout, run_snap_more, run_emptied, run_emptied_ghosts, run_snap_grid0, run_belt_family, run_param_markers, run_give_temporary, run_supply_steady, run_wire_boiler, run_wire_drains, run_power_no_room, run_flipped, run_child_over_tests, run_interface_unchanged, run_map_zoom, run_rich_names, run_name_tip, run_design_summary, run_variant_figures, run_spike_probe, run_variant_large, run_science_wiring, run_steel_guess, run_build_stutter, run_science_inserters, run_green_inserter, run_too_few_makers, run_blue_engines, run_slow_design, run_output_inserter, run_research_follows_game, run_furnace_guess, run_part_overrides, run_snap_oracle, run_relayout, run_wire_between, run_child_poles, run_stale_blueprint, run_power, run_design_panel, run_types):
             if not only or part.__name__ in only:
                 part(game)
-    finally:
-        rcon.close()
-        t.stop_server()
-        pt.subprocess.run(["taskkill", "/PID", pt.CLIENT_PID.read_text().strip(), "/F"], capture_output=True)
-    failed = [name for name, ok, _ in t.RESULTS if not ok]
-    print(f"\n{len(t.RESULTS) - len(failed)} passed, {len(failed)} failed")
-    return 1 if failed else 0
+    return t.summary()
 
 
 if __name__ == "__main__":

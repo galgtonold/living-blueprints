@@ -1,6 +1,6 @@
 local shared = require("runtime.lab_shared")
-local library, expand, lab, SLOT_SIZE, MARGIN, state_root = shared.library, shared.expand, shared.lab, shared.SLOT_SIZE, shared.MARGIN, shared.state_root
-local editor_force, research_everything, make_test_part, surface, ensure_ground, beyond_outline = shared.editor_force, shared.research_everything, shared.make_test_part, shared.surface, shared.ensure_ground, shared.beyond_outline
+local library, expand, lab, SLOT_SIZE, state_root = shared.library, shared.expand, shared.lab, shared.SLOT_SIZE, shared.state_root
+local editor_force, research_everything, make_test_part, surface, beyond_outline = shared.editor_force, shared.research_everything, shared.make_test_part, shared.surface, shared.beyond_outline
 local slot_origin, clear_area, OUTLINE_ZOOM, FRAME_PAD, MAX_FRAME_ZOOM, content_box = shared.slot_origin, shared.clear_area, shared.OUTLINE_ZOOM, shared.FRAME_PAD, shared.MAX_FRAME_ZOOM, shared.content_box
 local draw_outline = shared.draw_outline
 local grow_area, needed_size = shared.grow_area, shared.needed_size
@@ -335,6 +335,31 @@ local function stage_real(player, ctx, budget)
   return false
 end
 
+-- The player switches to the god controller (builds without a character, not limited by reach). The hand is emptied by the switch, so what was
+-- held is put back in it afterwards; gives what was held ({ string } of a blueprint and the like, or { count } of any other item by name and count).
+local function to_god_controller(player)
+  local held = player.cursor_stack
+  local held_string, held_count
+  if held and held.valid_for_read then
+    -- Only blueprints and the like can be written out; any other item is kept by name and count.
+    local ok, exported = pcall(held.export_stack)
+    if ok then
+      held_string = exported
+    else
+      held_count = { name = held.name, count = held.count }
+    end
+  end
+  player.set_controller({ type = defines.controllers.god })
+  if player.cursor_stack and not player.cursor_stack.valid_for_read then
+    if held_string then
+      player.cursor_stack.import_stack(held_string)
+    elseif held_count then
+      player.cursor_stack.set_stack(held_count)
+    end
+  end
+  return { string = held_string, count = held_count }
+end
+
 -- Stage 4: drills and pumps, the outline, the session, the player's view.
 local function stage_session(player, ctx)
   local timer = helpers.create_profiler()
@@ -422,27 +447,7 @@ local function stage_session(player, ctx)
   -- The player builds from the god controller: the character stays where it is, and the editing
   -- area has no visible character on it. Building is not limited by reach there.
   if player.valid and not ctx.reopen and player.controller_type ~= defines.controllers.god then
-    -- The hand is emptied by the switch, so the held item is put back in it afterwards.
-    local held = player.cursor_stack
-    local held_string, held_count
-    if held and held.valid_for_read then
-      -- Only blueprints and the like can be written out; any other item is kept by name and count.
-      local ok, exported = pcall(held.export_stack)
-      if ok then
-        held_string = exported
-      else
-        held_count = { name = held.name, count = held.count }
-      end
-    end
-    session.held = { string = held_string, count = held_count }
-    player.set_controller({ type = defines.controllers.god })
-    if player.cursor_stack and not player.cursor_stack.valid_for_read then
-      if held_string then
-        player.cursor_stack.import_stack(held_string)
-      elseif held_count then
-        player.cursor_stack.set_stack(held_count)
-      end
-    end
+    session.held = to_god_controller(player)
   end
   timer.stop()
   log({ "", "linked-blueprints: opening, bindings and markers: ", timer })
@@ -512,25 +517,7 @@ local function stage_join(player, ctx)
   root.open[player.index] = session
   root.opening[player.index] = nil
   if player.valid and player.controller_type ~= defines.controllers.god then
-    local held = player.cursor_stack
-    local held_string, held_count
-    if held and held.valid_for_read then
-      local ok, exported = pcall(held.export_stack)
-      if ok then
-        held_string = exported
-      else
-        held_count = { name = held.name, count = held.count }
-      end
-    end
-    member.held = { string = held_string, count = held_count }
-    player.set_controller({ type = defines.controllers.god })
-    if player.cursor_stack and not player.cursor_stack.valid_for_read then
-      if held_string then
-        player.cursor_stack.import_stack(held_string)
-      elseif held_count then
-        player.cursor_stack.set_stack(held_count)
-      end
-    end
+    member.held = to_god_controller(player)
   end
   -- Stand over what is built, and see all of it.
   local box = content_box(lab_surface, origin)
@@ -620,8 +607,6 @@ function lab.rebuild_session(old, indices)
       or { original_force = old.original_force, cheat = old.cheat, character = old.character, return_to = old.return_to, zoom = old.zoom,
         held = old.held }
     root.open[index] = nil
-    -- (the rings around slow inserters were drawn for the working copy that is gone)
-    lab.clear_slow_marks(index)
   end
   shared.release_drawings(old, indices[1])
   local host = game.get_player(indices[1])

@@ -17,11 +17,7 @@ EAST = 4
 
 
 def main() -> int:
-    rcon = t.start_server()
-    game = t.Game(rcon)
-    try:
-        pt.start_client()
-        pt.wait_for_player(game)
+    with pt.joined_game() as game:
         game.call("ensure_character")
 
         # ---- fed from below, drained below
@@ -138,7 +134,7 @@ def main() -> int:
         # The bar of the figures, worked out again after a change: it never goes back, and ends full.
         game.run(f"game.surfaces['{LAB}'].create_entity{{name='wooden-chest', position={{x={ox + 20.5},y={oy + 20.5}}}, force=game.players[1].force}}")
         game.call("progress_log", True)
-        rcon.command("/c __linked-blueprints__ storage.lb.flow_change_log = true")
+        game.rcon.command("/c __linked-blueprints__ storage.lb.flow_change_log = true")
         game.call("flow_refresh_now")
         t.wait_until(lambda: (report().get("debug") or {}).get("job"), 30)
         t.wait_until(lambda: not report()["debug"].get("job"), 120)
@@ -345,14 +341,8 @@ def main() -> int:
         game.call("research_restore", snapshot)
         game.call("gui_click", "lb-discard")
         game.call("gui_click", "lb-do-discard")
-    finally:
-        rcon.close()
-        t.stop_server()
-        pt.subprocess.run(["taskkill", "/PID", pt.CLIENT_PID.read_text().strip(), "/F"], capture_output=True)
 
-    failed = [name for name, ok, _ in t.RESULTS if not ok]
-    print(f"\n{len(t.RESULTS) - len(failed)} passed, {len(failed)} failed")
-    return 1 if failed else 0
+    return t.summary()
 
 
 if __name__ == "__main__":

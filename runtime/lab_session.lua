@@ -1,8 +1,7 @@
 local shared = require("runtime.lab_shared")
-local world, lab, MARGIN, TEST_SET, test_names = shared.world, shared.lab, shared.MARGIN, shared.TEST_SET, shared.test_names
+local world, lab, TEST_SET, test_names = shared.world, shared.lab, shared.TEST_SET, shared.test_names
 local read_test_part, clear_children = shared.read_test_part, shared.clear_children
 local state_root, EDITOR_FORCE, surface, clear_area = shared.state_root, shared.EDITOR_FORCE, shared.surface, shared.clear_area
-local size_at = shared.size_at
 
 -- Removes what an edit has drawn (its outline, the boxes of the designs inside, the flow figures).
 local function release_drawings(session, index)

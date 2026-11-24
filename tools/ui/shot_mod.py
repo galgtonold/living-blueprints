@@ -120,7 +120,7 @@ def main() -> int:
         # Select with the tool: the panel of a placement.
         game.call("tool", "select", 18, 16, 36, 30)
         snap(game, "panel", [("lb-panel", "screen")])
-        game.call("gui_click", "lb-close-panel")
+        game.call("gui_click", "lb-close-window", {"window": "lb-panel"})
 
         # A conflict, and the window that settles it.
         game.call("place", "small-electric-pole", 31.5, 22.5, 0)
@@ -174,7 +174,6 @@ def main() -> int:
 
         # Parameters: the example with formulas.
         game.call("import_text", FORMULA.read_text().strip())
-        designs = {d["name"]: d for d in game.call("designs_overview")}
         parent = [d["id"] for d in game.call("designs_overview") if len(d["params"]) == 4][0]
         game.call("gui_click", "lb-open-def", {"definition": parent})
         time.sleep(2)
@@ -208,7 +207,7 @@ def main() -> int:
     finally:
         rcon.close()
         t.stop_server()
-        pt.subprocess.run(["taskkill", "/PID", pt.CLIENT_PID.read_text().strip(), "/F"], capture_output=True)
+        pt.stop_client()
     return 0
 
 

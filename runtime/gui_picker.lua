@@ -1,5 +1,5 @@
 local shared = require("runtime.gui_shared")
-local lab, gui, TOOLBAR_WIDTH, PICKER, tool_button, destroy = shared.lab, shared.gui, shared.TOOLBAR_WIDTH, shared.PICKER, shared.tool_button, shared.destroy
+local lab, gui, TOOLBAR_WIDTH, PICKER, destroy = shared.lab, shared.gui, shared.TOOLBAR_WIDTH, shared.PICKER, shared.destroy
 local find_named, title_bar = shared.find_named, shared.title_bar
 
 -- The bar at the top centre of the editing area: the item picker (the parts for trying a design out are a group in it),
@@ -149,11 +149,6 @@ end
 
 local PICKER_COLUMNS = 10
 local PICKER_GROUPS_PER_ROW = 6
--- Ten slots of 40 with the same room on both sides; the scroll bar takes 12 more only when there are more rows than fit. The tabs above are six to a
--- row and share exactly the width of what is below them.
-local PICKER_SCROLL_BAR = 12
-local PICKER_BODY_WIDTH = 408 -- (ten slots of 40 and 4 around them: the width of the flow the slots lie in, fixed, as in the game's own chooser)
-local PICKER_TABS_EXTRA = 16 -- (what the pane around the flow adds)
 local SETUPS_GROUP = "lb-setups"
 
 local function picker_slot(parent, name, quality)

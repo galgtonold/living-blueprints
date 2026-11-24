@@ -114,11 +114,7 @@ def near(value, expected, tolerance):
 
 
 def main() -> int:
-    rcon = t.start_server()
-    game = t.Game(rcon)
-    try:
-        pt.start_client()
-        pt.wait_for_player(game)
+    with pt.joined_game() as game:
         game.call("ensure_character")
         area = (X - 6, -3, X + 12, 16)
         game.call("clear_area", *area)
@@ -212,7 +208,7 @@ def main() -> int:
         game.call("flow_refresh_now")
         game.wait_ticks(120)
         t.wait_until(lambda: bl.settled(game), 300)
-        ends = game.call("belt_end_windows")
+        game.call("belt_end_windows")
         drain = [e for e in game.call("lab_flow_summary")["ends"] if e.get("drain") and "legendary" in (e["arriving"] + e["up_to"])]
         print("legendary loop drain", drain)
         t.check("a splitter that filters by quality alone sends only the legendary plates to the drain",
@@ -548,14 +544,8 @@ def main() -> int:
         t.check("wiring up puts a drain on each belt a recycler puts what it makes on", len(drains) == 2, supplies)
         t.check("and gives the second recycler a supply of what the first recycles", len(steel) == 2, supplies)
         bl.close(game)
-    finally:
-        rcon.close()
-        t.stop_server()
-        pt.subprocess.run(["taskkill", "/PID", pt.CLIENT_PID.read_text().strip(), "/F"], capture_output=True)
 
-    failed = [name for name, ok, _ in t.RESULTS if not ok]
-    print(f"\n{len(t.RESULTS) - len(failed)} passed, {len(failed)} failed")
-    return 1 if failed else 0
+    return t.summary()
 
 
 if __name__ == "__main__":

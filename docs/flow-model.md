@@ -332,8 +332,7 @@ How the comparison is made, and its biases:
   them. This pushes the game towards the model's state in designs with more than one steady state; it is a bias.
 * The game side is kept in `.itest/flow_truth` by set-up, so only changed set-ups are measured again (`--remeasure` forces it; `--quick` runs
   a handful of designs). The game is run at its top speed, about 29 times real time.
-* `tools/flow_trace.py` counts the items on every lane of every belt tile and maps where model and game differ; `tools/flow_dump.py` writes a
-  design's graph as Lua so that a difference can be replayed away from the game; `tools/flow_validation.py` now saves every graph next to the
+* `tools/flow_trace.py` counts the items on every lane of every belt tile and maps where model and game differ; `tools/flow_validation.py` saves every graph next to the
   game's figures (`.itest/flow_truth/*.lua`), `tools/flow_offline.py` replays them, `tools/flow_render.py` draws the blueprints, `tools/lab_session.py`
   keeps one test game running between runs, and `tools/flow_fetch_py.py` collects the Pyanodon blueprints (`FLOW_SOURCE=py_blueprints LB_INSTANCE=p`).
 

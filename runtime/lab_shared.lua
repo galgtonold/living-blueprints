@@ -174,7 +174,7 @@ local function test_names()
   return names
 end
 
--- The single parts offered in the bar (the input and output setups come as blueprints, see part_entities).
+-- The single parts offered in the bar (the input and output setups come as blueprints).
 function lab.test_parts()
   local parts = { "lb-supply", "infinity-chest", "infinity-pipe", "electric-energy-interface", "heat-interface" }
   -- (and, with Space Age, the stand-in for a platform's hub: see data-final-fixes.lua)
@@ -182,14 +182,6 @@ function lab.test_parts()
     parts[#parts + 1] = "lb-platform-hub"
   end
   return parts
-end
-
--- A blueprint for a test setup placed as one: an input or an output for a belt. Both are the supply (a belt tile,
--- see supply.lua) facing east; R turns them like any blueprint.
-function lab.part_entities()
-  -- Both are the same belt tile: the input feeds the belt it faces, the output takes away what comes in. Which items
-  -- go on which lane is set in its window; a lane with no item takes away what comes in.
-  return { { entity_number = 1, name = "lb-supply", position = { x = 0.5, y = 0.5 }, direction = defines.direction.east } }
 end
 
 -- What a test part is set to, as plain data.
@@ -284,10 +276,6 @@ end
 -- was held; when the tool is put away, release_tool gives the held item back. Every tool does the same, and nothing is lost on the way.
 local OUR_TOOLS = { ["lb-selection-tool"] = true, ["lb-bind-tool"] = true }
 
-function lab.is_our_tool(name)
-  return OUR_TOOLS[name] == true
-end
-
 -- Puts the tool in the player's hand. Returns false (and leaves the hand as it was) when the hand cannot be emptied.
 function lab.hold_tool(player, name)
   local stack = player.cursor_stack
@@ -345,6 +333,10 @@ shared.SLOT_SPACING = SLOT_SPACING
 shared.SLOT_SIZE = SLOT_SIZE
 shared.MARGIN = MARGIN
 shared.state_root = state_root
+-- (the edit a player is in, or nil)
+shared.open_of = function(player)
+  return state_root().open[player.index]
+end
 shared.hide_from_surface_list = hide_from_surface_list
 shared.EDITOR_FORCE = EDITOR_FORCE
 shared.editor_force = editor_force

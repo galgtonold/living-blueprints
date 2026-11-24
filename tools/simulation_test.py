@@ -146,9 +146,7 @@ def main() -> int:
                 pass
             t.stop_server()
             pt.stop_old_clients()
-    failed = [name for name, ok, _ in t.RESULTS if not ok]
-    print(f"\n{len(t.RESULTS) - len(failed)} passed, {len(failed)} failed")
-    return 1 if failed else 0
+    return t.summary()
 
 
 if __name__ == "__main__":

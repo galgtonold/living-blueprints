@@ -25,10 +25,8 @@ ALLOWED_LINES = (re.compile(r"^\[?lab\b"), re.compile(r"entity-name"), re.compil
 
 def main() -> int:
     found = []
-    section = ""
     for number, line in enumerate((ROOT / "locale" / "en" / "locale.cfg").read_text(encoding="utf-8").splitlines(), 1):
         if line.startswith("["):
-            section = line
             continue
         if "=" not in line or any(pattern.search(line) for pattern in ALLOWED_LINES):
             continue

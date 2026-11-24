@@ -1,5 +1,5 @@
 local shared = require("runtime.gui_shared")
-local instances, library, map, expand, gui = shared.instances, shared.library, shared.map, shared.expand, shared.gui
+local map, gui = shared.map, shared.gui
 local PICKER, FRAME = shared.PICKER, shared.FRAME
 
 -- Ctrl+F: the search field of the window on top (the item picker, else the main window's designs list) opens.
@@ -62,33 +62,4 @@ end
 function gui.on_join(player)
   -- Rebuilt only when an edit is still open (a session can survive a host restart).
   gui.build_banner(player)
-end
-
--- Opens the panel for the tracked placements inside an area (used by the selection tool).
-function gui.show_selection(player, area)
-  local inside = {}
-  local definitions = library.read_all()
-  for _, instance in ipairs(instances.sorted()) do
-    if definitions[instance.definition] and instance.surface_index == player.surface.index then
-      local placed = expand.instance_elements(definitions, instance.definition, instances.transform(instance))
-      for _, state_value in pairs(placed) do
-        if state_value.position.x >= area.left_top.x and state_value.position.x <= area.right_bottom.x
-          and state_value.position.y >= area.left_top.y and state_value.position.y <= area.right_bottom.y then
-          inside[#inside + 1] = instance
-          break
-        end
-      end
-    end
-  end
-  if #inside == 0 then
-    return false
-  end
-  storage.lb.panel = storage.lb.panel or {}
-  local ids = {}
-  for _, instance in ipairs(inside) do
-    ids[#ids + 1] = instance.id
-  end
-  storage.lb.panel[player.index] = ids
-  gui.build_panel(player, inside)
-  return true
 end

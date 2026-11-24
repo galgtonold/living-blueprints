@@ -17,7 +17,7 @@ today's function (belts, machines and drills, fluids, chests and fuel, inserters
 long loops of a phase (the belts, the inserters, the lanes) go through their list a few thousand entries a step. `step()` returns when it has used
 its share of work. The graph is the same as today's, entry by entry.
 
-Proof that nothing changed: the graph text of every saved design (`tools/flow_dump.py`, `.itest/flow_truth*/*.lua`) is compared between the whole
+Proof that nothing changed: the graph text of every saved design (`.itest/flow_truth*/*.lua`, saved by `tools/flow_validation.py`) is compared between the whole
 reader and the sliced one. This is mechanical and it catches any difference.
 
 Multiplayer: a builder cannot be kept in the save (closures). Like the solver, a builder that is lost (a load, a joining player) is made again and

@@ -62,11 +62,7 @@ rcon.print('ok')
 
 
 def main() -> int:
-    rcon = t.start_server()
-    game = t.Game(rcon)
-    try:
-        pt.start_client()
-        pt.wait_for_player(game)
+    with pt.joined_game() as game:
         game.call("ensure_character")
         lua = SILO % (X, "nil", 0, "fast-inserter")
         machines = bl.open_design(game, "silo", lua, (X - 6, -5, X + 14, 15))
@@ -136,14 +132,8 @@ def main() -> int:
                 t.check("and the line under it says it waits for that cargo", "[item=%s] cargo" % cargo in " ".join(m.get("lines") or []), m.get("lines"))
             t.check("and the status names the cargo a second (%s)" % cargo, "[item=%s]" % cargo in line and "/s" in line, m.get("lines"))
             bl.close(game)
-    finally:
-        rcon.close()
-        t.stop_server()
-        pt.subprocess.run(["taskkill", "/PID", pt.CLIENT_PID.read_text().strip(), "/F"], capture_output=True)
 
-    failed = [name for name, ok, _ in t.RESULTS if not ok]
-    print(f"\n{len(t.RESULTS) - len(failed)} passed, {len(failed)} failed")
-    return 1 if failed else 0
+    return t.summary()
 
 
 if __name__ == "__main__":

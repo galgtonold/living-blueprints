@@ -6,7 +6,6 @@ Usage: python tools/mp_play.py          start (replaces a running test game of i
 """
 import os
 import sys
-import time
 
 os.environ.setdefault("LB_INSTANCE", "t")  # its own game, never the sample game
 

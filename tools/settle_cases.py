@@ -19,7 +19,7 @@ import sys
 import time
 
 import numpy as np
-from lupa import LuaRuntime
+from lua_bridge import new_runtime, to_lua, to_py
 from scipy.optimize import linprog
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -98,23 +98,6 @@ return function(case)
   return out
 end
 """
-
-
-def to_lua(lua, value):
-    if isinstance(value, dict):
-        return lua.table_from({k: to_lua(lua, v) for k, v in value.items()})
-    if isinstance(value, (list, tuple)):
-        return lua.table_from([to_lua(lua, v) for v in value])
-    return value
-
-
-def to_py(value):
-    if hasattr(value, "items"):
-        keys = list(value.keys())
-        if keys and all(isinstance(k, int) for k in keys):
-            return [to_py(value[k]) for k in sorted(keys)]
-        return {k: to_py(v) for k, v in value.items()}
-    return value
 
 
 def truth(case: dict) -> dict:
@@ -359,9 +342,8 @@ def main() -> int:
     match = argv[argv.index("--match") + 1] if "--match" in argv else None
     work = int(argv[argv.index("--work") + 1]) if "--work" in argv else 200000
     verbose = "--verbose" in argv
-    lua = LuaRuntime(unpack_returned_tuples=True)
-    lua.execute("package.path = package.path .. ';%s/?.lua'" % ROOT.as_posix())
-    lua.execute("FLOW_NO_PROBE = true")
+    lua = new_runtime()
+
     solve = lua.execute(LUA)
     good = 0
     chosen = [c for c in cases() if not match or match in c["name"]]

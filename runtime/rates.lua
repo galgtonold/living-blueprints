@@ -98,7 +98,8 @@ function rates.of_area(surface, area)
           local bonus_speed, bonus_productivity = module_effects(ok and requests or {})
           speed, productivity = base * (1 + bonus_speed), bonus_productivity
         else
-          speed, productivity = entity.crafting_speed, entity.productivity_bonus or 0
+          -- (its own productivity and the force's research for the recipe, as the flow figures count it)
+          speed, productivity = entity.crafting_speed, flow_graph.productivity_of(entity, recipe)
         end
         local crafts = speed / recipe.energy
         machines = machines + 1
@@ -108,11 +109,8 @@ function rates.of_area(surface, area)
         end
         -- (a rocket silo's parts go into its rockets: nothing comes out)
         for _, product in pairs((ghost and entity.ghost_type or entity.type) ~= "rocket-silo" and recipe.products or {}) do
-          local chance = product.probability or 1
-          local amount = (product.amount or ((product.amount_min + product.amount_max) / 2)) * chance
-          local ignored = math.min(amount, (product.ignored_by_productivity or 0) * chance)
           local key = key_of(product)
-          net[key] = (net[key] or 0) + ((amount - ignored) * (1 + productivity) + ignored) * crafts
+          net[key] = (net[key] or 0) + flow_graph.product_amount(product, productivity) * crafts
         end
       end
     end

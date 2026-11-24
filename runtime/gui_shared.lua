@@ -20,6 +20,7 @@ local sync = require("runtime.sync")
 local expand = require("core.expand")
 local world = require("runtime.world")
 local rates = require("runtime.rates")
+local folders = require("runtime.folders")
 local production = require("runtime.production")
 local dependencies = require("runtime.dependencies")
 local wire = require("runtime.wire")
@@ -156,7 +157,6 @@ local MERGE = "lb-merge"
 local TOGGLE = "lb-toggle"
 local FRAME = "lb-frame"
 local BANNER = "lb-banner"
-local CAPTURE = "lb-capture"
 local PANEL = "lb-panel"
 local CONFIRM = "lb-confirm"
 local RETURN = "lb-return"
@@ -596,14 +596,6 @@ local function destroy(player, name)
       end
     end
   end
-  -- The selection outline lives as long as the capture dialog it belongs to.
-  if name == CAPTURE and storage.lb.selection and storage.lb.selection[player.index] then
-    local drawing = storage.lb.selection[player.index]
-    if drawing.valid then
-      drawing.destroy()
-    end
-    storage.lb.selection[player.index] = nil
-  end
 end
 
 -- Depth-first search for elements with a given name inside an element.
@@ -1035,7 +1027,7 @@ local function ask(player, text, action, tags, confirm_key, cancel_key, title_ke
   question.style.single_line = false
   question.style.maximal_width = 420
   -- Destructive actions get the red style, so the choice reads as a warning.
-  local destructive = action == "discard" or action == "editchild" or action == "detach" or action == "unlink" or action == "delete" or action == "delfolder" or action == "deleditor"
+  local destructive = action == "discard" or action == "detach" or action == "delfolder" or action == "deleditor"
   dialog_footer(frame, { name = "lb-confirm-no", caption = { cancel_key or "lb.cancel" } }, {
     name = "lb-do-" .. action,
     caption = { confirm_key or "lb.confirm" },
@@ -1091,7 +1083,6 @@ shared.MERGE = MERGE
 shared.TOGGLE = TOGGLE
 shared.FRAME = FRAME
 shared.BANNER = BANNER
-shared.CAPTURE = CAPTURE
 shared.PANEL = PANEL
 shared.CONFIRM = CONFIRM
 shared.RETURN = RETURN
@@ -1383,5 +1374,74 @@ shared.muted = muted
 shared.search_of = search_of
 shared.answers = answers
 shared.RATE_UNITS = RATE_UNITS
+
+
+-- A window that browses the folders of designs (the folder window, the design picker of a parameter): the frame, a trail of the folders down to
+-- `path` (an up button, then one button a step, the last one where it is), and an empty list of a fixed height. `names`: { window, up, crumb (a
+-- prefix: the step's index follows) }. Gives the frame, its content and the list to fill.
+function shared.folder_window(player, names, title, path)
+  local frame = player.gui.screen.add({ type = "frame", name = names.window, direction = "vertical" })
+  frame.auto_center = true
+  title_bar(frame, title)
+  open_window(player, frame)
+  local inner = dialog_content(frame)
+  -- Always the same size, whatever the folder shows.
+  frame.style.width = shared.PICKER_WIDTH
+  local steps = folders.split(path)
+  local trail = inner.add({ type = "flow", direction = "horizontal" })
+  trail.style.vertical_align = "center"
+  trail.style.horizontal_spacing = 4
+  trail.style.minimal_height = 32
+  trail.style.bottom_margin = 8
+  local up = trail.add({ type = "sprite-button", name = names.up, sprite = "utility/left_arrow", style = "tool_button",
+    tooltip = { "lb.folder-up" }, tags = { path = folders.join(steps, #steps - 1) } })
+  up.enabled = #steps > 0
+  for index = 0, #steps do
+    if index > 0 then
+      muted(trail.add({ type = "label", caption = "›" }))
+    end
+    local crumb = trail.add({ type = "button", name = names.crumb .. index, caption = index == 0 and { "lb.folder-root" } or steps[index],
+      tags = { path = folders.join(steps, index) }, style = "list_box_item" })
+    crumb.style.minimal_width = 0
+    crumb.style.height = 28
+    crumb.style.horizontally_stretchable = false
+    crumb.enabled = index < #steps
+  end
+  local list = inner.add({ type = "frame", style = "deep_frame_in_shallow_frame", direction = "vertical" })
+  list.style.horizontally_stretchable = true
+  local scroll = list.add({ type = "scroll-pane", style = "naked_scroll_pane", horizontal_scroll_policy = "never" })
+  scroll.style.minimal_height = shared.PICKER_LIST_HEIGHT
+  scroll.style.maximal_height = shared.PICKER_LIST_HEIGHT
+  scroll.style.horizontally_stretchable = true
+  return frame, inner, scroll
+end
+
+-- A row of such a list for a folder inside: a book icon and a button that goes into it (named `name`, its caption `caption`).
+function shared.folder_row(scroll, name, caption, path)
+  local row = scroll.add({ type = "flow", direction = "horizontal" })
+  row.style.vertical_align = "center"
+  row.style.horizontal_spacing = 8
+  row.style.left_margin = 8
+  local book = row.add({ type = "sprite", sprite = "item/blueprint-book" })
+  book.style.size = 24
+  book.style.stretch_image_to_widget_size = true
+  local open = row.add({ type = "button", name = name, caption = caption, tags = { path = path }, style = "list_box_item" })
+  open.style.horizontally_stretchable = true
+  return row
+end
+
+
+-- The folder dialog's icons, as { type, name } in slot order.
+function shared.folder_icons(frame)
+  local icons = {}
+  for slot = 1, 4 do
+    local button = find_named(frame, "lb-fe-icon-" .. slot)[1]
+    local value = button and button.elem_value
+    if value then
+      icons[#icons + 1] = { type = value.type or "item", name = value.name }
+    end
+  end
+  return icons
+end
 
 return shared

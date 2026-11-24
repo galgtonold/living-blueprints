@@ -9,6 +9,7 @@ Only the server and client started here are stopped; the user's own game is not 
 Usage: python tools/player_test.py
 """
 import pathlib
+import contextlib
 import subprocess
 import sys
 import time
@@ -34,6 +35,29 @@ def stop_old_clients() -> None:
 
 
 STANDALONE = pathlib.Path("C:/Users/Philipp/factorio-standalone/bin/x64/factorio.exe")
+
+
+@contextlib.contextmanager
+def joined_game():
+    """A server of this instance with the test client joined, for a suite: gives its Game; the connection, the server and the client are closed
+    afterwards (run_all.py keeps its shared ones: it makes these steps do nothing)."""
+    rcon = t.start_server()
+    game = t.Game(rcon)
+    try:
+        start_client()
+        wait_for_player(game)
+        yield game
+    finally:
+        rcon.close()
+        t.stop_server()
+        stop_client()
+
+
+def stop_client() -> None:
+    """Closes the test client this instance started, if it runs (run_all.py makes this do nothing while its shared client runs the suites)."""
+    if CLIENT_PID.exists():
+        subprocess.run(["taskkill", "/PID", CLIENT_PID.read_text().strip(), "/F"], capture_output=True)
+        CLIENT_PID.unlink(missing_ok=True)
 
 
 def start_client() -> None:
@@ -163,13 +187,9 @@ def main() -> int:
     finally:
         rcon.close()
         t.stop_server()
-        if CLIENT_PID.exists():
-            subprocess.run(["taskkill", "/PID", CLIENT_PID.read_text().strip(), "/F"], capture_output=True)
-            CLIENT_PID.unlink()
+        stop_client()
 
-    failed = [name for name, ok, _ in t.RESULTS if not ok]
-    print(f"\n{len(t.RESULTS) - len(failed)} passed, {len(failed)} failed")
-    return 1 if failed else 0
+    return t.summary()
 
 
 if __name__ == "__main__":

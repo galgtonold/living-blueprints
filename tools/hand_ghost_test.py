@@ -7,18 +7,13 @@ one, and saving must link the child once.
 Usage: python tools/hand_ghost_test.py
 """
 import sys
-import time
 
 import integration_test as t
 import player_test as pt
 
 
 def main() -> int:
-    rcon = t.start_server()
-    game = t.Game(rcon)
-    try:
-        pt.start_client()
-        pt.wait_for_player(game)
+    with pt.joined_game() as game:
         game.call("ensure_character")
 
         game.call("clear_area", 0, 0, 60, 60)
@@ -45,14 +40,8 @@ def main() -> int:
         t.check("the child's buildings are not saved as parts of the parent", own == ["inserter"], own)
         links = game.call("links", "hand_parent")["links"]
         t.check("the child is linked once", len(links) == 1, links)
-    finally:
-        rcon.close()
-        t.stop_server()
-        pt.subprocess.run(["taskkill", "/PID", pt.CLIENT_PID.read_text().strip(), "/F"], capture_output=True)
 
-    failed = [name for name, ok, _ in t.RESULTS if not ok]
-    print(f"\n{len(t.RESULTS) - len(failed)} passed, {len(failed)} failed")
-    return 1 if failed else 0
+    return t.summary()
 
 
 if __name__ == "__main__":

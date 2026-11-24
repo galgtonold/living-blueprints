@@ -32,7 +32,7 @@ import player_test as pt  # noqa: E402
 # headless suite has placed its own designs there.
 SUITES = [
     "player_test",
-    "integration_test",
+    "sync_test",
     "nested_player_test",
     "gui_test",
     "ux_test",
@@ -88,18 +88,18 @@ AFFECTS = {
     "runtime/alerts.lua": ["gui_test", "ux_test"],
     "runtime/lab.lua": ["ux_test", "nested_player_test", "hand_ghost_test", "dropped_items_test",
                         "empty_design_test", "reach_test", "editor_test"],
-    "runtime/world.lua": ["foundation_test", "integration_test", "ux_test", "roundtrip_test"],
+    "runtime/world.lua": ["foundation_test", "sync_test", "ux_test", "roundtrip_test"],
     "runtime/library.lua": ["roundtrip_test", "ux_test", "gui_test", "exchange_test"],
     "runtime/exchange.lua": ["roundtrip_test", "exchange_test", "sharing_test", "params_test", "editor_test"],
     "core/fingerprint.lua": ["exchange_test"],
     "runtime/sharing.lua": ["sharing_test", "exchange_test", "ux_test", "gui_test"],
-    "core/expand.lua": ["roundtrip_test", "integration_test", "params_test"],
+    "core/expand.lua": ["roundtrip_test", "sync_test", "params_test"],
     "core/params.lua": ["params_test"],
     "runtime/parametrize.lua": ["params_test"],
     "runtime/adopt.lua": ["ux_test", "nested_player_test", "player_test", "dropped_items_test"],
     "runtime/supply.lua": ["underground_supply_test", "fixture_test", "flow_test"],
     "runtime/wire.lua": ["underground_supply_test", "wire_lane_test", "fixture_test"],
-    "runtime/sync.lua": ["integration_test", "ux_test", "resave_test", "nested_player_test", "subpart_test", "foundation_test"],
+    "runtime/sync.lua": ["sync_test", "ux_test", "resave_test", "nested_player_test", "subpart_test", "foundation_test"],
 }
 MOD_FILES = ["control.lua", "data.lua", "settings.lua", "info.json", "locale/en/locale.cfg"]
 
@@ -248,11 +248,13 @@ def main() -> int:
         return 0
     print(f"== suites: {', '.join(suites)}", flush=True)
     started = time.time()
-    real_run = subprocess.run
     real_stop_server = t.stop_server
     client_pid = None
     failures = 0
     game_up = False
+    # (the code the game runs: taken before it starts, and kept as that, so that code changed while the suites run is not
+    # taken for loaded - the next run then reused a game with the old code)
+    loaded = fingerprint()
     try:
         kept = running_game()
         if kept:
@@ -275,31 +277,24 @@ def main() -> int:
         client_pid = pt.CLIENT_PID.read_text().strip()
         game_up = True
 
-        # The suites ask for a server and a client as usual. These return the shared ones, and
-        # taskkill calls made by the suites are ignored, so they cannot close the game between suites.
+        # The suites ask for a server and a client as usual. These return the shared ones, and do not close them,
+        # so a suite cannot close the game between suites.
         t.start_server = connect
         t.stop_server = lambda: None
         pt.start_client = lambda: None
+        pt.stop_client = lambda: None
         pt.wait_for_player = lambda _game: None
-
-        def ignore_taskkill(args, *rest, **kwargs):
-            if args and args[0] == "taskkill":
-                return None
-            return real_run(args, *rest, **kwargs)
-
-        subprocess.run = ignore_taskkill
         failures = run_suites(t.Game(connect()), client_pid, suites)
     finally:
-        subprocess.run = real_run
         # The game stays up for the next run, so a run without mod changes skips the start-up.
         # Pass --stop to shut it down.
         if "--stop" in sys.argv or not game_up:
             if client_pid:
-                real_run(["taskkill", "/PID", client_pid, "/F"], capture_output=True)
+                subprocess.run(["taskkill", "/PID", client_pid, "/F"], capture_output=True)
             real_stop_server()
             KEEP.unlink(missing_ok=True)
         elif client_pid:
-            KEEP.write_text(json.dumps({"fingerprint": fingerprint()}))
+            KEEP.write_text(json.dumps({"fingerprint": loaded}))
 
     # The client joined the server like a second machine of a multiplayer game: neither log may speak of a desync.
     if game_up:
@@ -308,7 +303,7 @@ def main() -> int:
         failures += 0 if not found else 1
     # The texts: one word for one thing (docs/ui/glossary.md), and the game's own words where we name its things and its interface.
     for checker in ("glossary_test.py", "game_terms_test.py"):
-        result = real_run([sys.executable, str(pathlib.Path(__file__).with_name(checker))], capture_output=True, text=True)
+        result = subprocess.run([sys.executable, str(pathlib.Path(__file__).with_name(checker))], capture_output=True, text=True)
         t.check(f"the texts pass {checker}", result.returncode == 0, result.stdout.strip().splitlines()[-5:])
         failures += 0 if result.returncode == 0 else 1
     total = len(t.RESULTS)

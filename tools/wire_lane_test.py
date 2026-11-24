@@ -6,22 +6,17 @@ same belt. Wiring up feeds the free lane only: it must not put anything on the s
 Usage: python tools/wire_lane_test.py
 """
 import sys
-import time
 
 import integration_test as t
 import player_test as pt
 
 
 def main() -> int:
-    rcon = t.start_server()
-    game = t.Game(rcon)
-    try:
-        pt.start_client()
-        pt.wait_for_player(game)
+    with pt.joined_game() as game:
         game.call("ensure_character")
         game.call("create_definition", "lanes")
         game.call("lab_open_player", "lanes")
-        time.sleep(3)
+        game.wait_ticks(60)  # (the editing area and the client settle)
         o = game.call("lab_origin", "lanes")
         ox, oy = o["x"], o["y"]
 
@@ -58,7 +53,7 @@ def main() -> int:
         # north lane, goes on the south lane, which is free, instead of being left out.
         game.call("create_definition", "lanes2")
         game.call("lab_open_player", "lanes2")
-        time.sleep(3)
+        game.wait_ticks(60)  # (the editing area and the client settle)
         o = game.call("lab_origin", "lanes2")
         ox, oy = o["x"], o["y"]
         for x in range(30, 50):
@@ -81,7 +76,7 @@ def main() -> int:
         # with what the design puts into a provider chest itself (copper cable made beside, for the circuits).
         game.call("create_definition", "requesters")
         game.call("lab_open_player", "requesters")
-        time.sleep(3)
+        game.wait_ticks(60)  # (the editing area and the client settle)
         o = game.call("lab_origin", "requesters")
         ox, oy = o["x"], o["y"]
         west = 12
@@ -111,14 +106,8 @@ def main() -> int:
                 and chests[1].split(":")[2].split("/")[0] not in ("", "0"), chests)
         t.check("but not with what the design puts into a provider chest (the copper cable)", chests[1].split(":")[2].split("/")[1] == "0"
                 and "copper-cable" not in chests[1].split(":")[1], chests)
-    finally:
-        rcon.close()
-        t.stop_server()
-        pt.subprocess.run(["taskkill", "/PID", pt.CLIENT_PID.read_text().strip(), "/F"], capture_output=True)
 
-    failed = [name for name, ok, _ in t.RESULTS if not ok]
-    print(f"\n{len(t.RESULTS) - len(failed)} passed, {len(failed)} failed")
-    return 1 if failed else 0
+    return t.summary()
 
 
 if __name__ == "__main__":

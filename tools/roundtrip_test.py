@@ -227,7 +227,7 @@ def main() -> int:
 
         # The editing area shows the train and keeps it on saving.
         t.check("the player opens the design with a train", game.call("lab_open_player", design).get("ok") is True)
-        origin = game.call("lab_origin", design)
+        game.call("lab_origin", design)
         inside = game.run("rcon.print(#game.surfaces['linked-blueprints-lab'].find_entities_filtered{type={'locomotive', 'cargo-wagon'}})").strip()
         t.check("the train stands in the editing area", inside == "2", inside)
         t.wait_until(lambda: game.run("local l = game.surfaces['linked-blueprints-lab'].find_entities_filtered{type='locomotive'}[1] "
@@ -241,11 +241,9 @@ def main() -> int:
     finally:
         rcon.close()
         t.stop_server()
-        pt.subprocess.run(["taskkill", "/PID", pt.CLIENT_PID.read_text().strip(), "/F"], capture_output=True)
+        pt.stop_client()
 
-    failed = [name for name, ok, _ in t.RESULTS if not ok]
-    print(f"\n{len(t.RESULTS) - len(failed)} passed, {len(failed)} failed")
-    return 1 if failed else 0
+    return t.summary()
 
 
 if __name__ == "__main__":

@@ -100,7 +100,7 @@ def main() -> int:
         game.call("place_from_cursor", ANCHOR[0], ANCHOR[1], 0)
         time.sleep(6)
         game.call("gui_overlay", True)
-        game.call("gui_click", "lb-close")
+        game.call("gui_click", "lb-close-window")
         move(game, 20, 14)
         mark(game, "03-placed-with-map-boxes")
 
@@ -108,7 +108,7 @@ def main() -> int:
         game.call("gui_click", "lb-toggle")
         game.call("gui_tab", 2)
         mark(game, "04-placements-tab")
-        game.call("gui_click", "lb-close")
+        game.call("gui_click", "lb-close-window")
 
         # 5. A conflict: the design adds an inserter where a player's pole stands.
         game.call("place", "small-electric-pole", CONFLICT_POS[0], CONFLICT_POS[1], 0)
@@ -117,7 +117,7 @@ def main() -> int:
         time.sleep(2)
         game.call("gui_click", "lb-toggle")
         mark(game, "05-conflict-in-placements")
-        game.call("gui_click", "lb-close")
+        game.call("gui_click", "lb-close-window")
         mark(game, "06-conflict-on-map")
 
         # 6b. A click on the ringed part: the visual merge with its three pictures.
@@ -133,12 +133,12 @@ def main() -> int:
         time.sleep(1)
         mark(game, "06c-folder-window")
         game.call("gui_click", "lb-fp-cancel")
-        game.call("gui_click", "lb-close")
+        game.call("gui_click", "lb-close-window")
 
         # 7. Select the placement with the tool: its panel lists the decision.
         game.call("tool", "select", 18, 16, 36, 30)
         mark(game, "07-tool-select-panel")
-        game.call("gui_click", "lb-close-panel")
+        game.call("gui_click", "lb-close-window", {"window": "lb-panel"})
 
         # 8. Alt-select an area with buildings in it: the capture dialog. (An empty area gets
         # its reason in chat and no dialog, so the area is given a building first.)
@@ -218,18 +218,12 @@ def main() -> int:
         game.call("gui_click", "lb-discard")
         game.call("gui_click", "lb-do-discard")
         game.call("gui_click", "lb-toggle")
-
-        # 12. Unlinking: Remove asks first, and the child is taken out only after the player confirms.
-        link_id = game.call("links", design)["links"][0]["id"]
-        game.call("gui_click", "lb-unlink", {"parent": design, "link": link_id})
-        mark(game, "12-unlink-asked")
-        game.call("gui_click", "lb-cancel-unlink")
-        game.call("gui_click", "lb-close")
+        game.call("gui_click", "lb-close-window")
         time.sleep(30)
     finally:
         rcon.close()
         t.stop_server()
-        pt.subprocess.run(["taskkill", "/PID", pt.CLIENT_PID.read_text().strip(), "/F"], capture_output=True)
+        pt.stop_client()
 
     names = pick_pictures()
     print("\nscreenshots:", sorted(names))

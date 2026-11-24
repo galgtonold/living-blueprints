@@ -78,4 +78,16 @@ function format.in_unit(rate, factor, write)
   return write(shown)
 end
 
+-- Electric power, in the unit that suits it (W, kW, MW, GW).
+function format.watts(value)
+  if value >= 1e9 then
+    return string.format("%.2f GW", value / 1e9)
+  elseif value >= 1e6 then
+    return string.format("%.2f MW", value / 1e6)
+  elseif value >= 1e3 then
+    return string.format("%.1f kW", value / 1e3)
+  end
+  return string.format("%d W", math.floor(value + 0.5))
+end
+
 return format

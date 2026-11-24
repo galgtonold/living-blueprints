@@ -6,6 +6,7 @@ local shared = require("runtime.gui_shared")
 local gui, open_window, destroy, title_bar = shared.gui, shared.open_window, shared.destroy, shared.title_bar
 local lab = shared.lab
 local root_cause = require("runtime.root_cause")
+local flow_graph = require("runtime.flow_graph")
 
 local item_key = require("runtime.item_key")
 local WINDOW = "lb-dashboard"
@@ -60,11 +61,8 @@ local function flows_of(machine)
   if not recipe then
     return made, used
   end
-  local function amount(entry)
-    return (entry.amount or ((entry.amount_min or 0) + (entry.amount_max or 0)) / 2) * (entry.probability or 1)
-  end
   for _, product in ipairs(recipe.products or {}) do
-    local per = amount(product)
+    local per = flow_graph.product_amount(product)
     made[product.name] = { actual = per * (machine.crafts or 0), max = per * (machine.max or 0) }
   end
   for _, ingredient in ipairs(recipe.ingredients or {}) do
@@ -83,7 +81,7 @@ local function analyse(report)
       local made, used = flows_of(machine)
       local entry = { machine = machine, fraction = fraction, lost = 1 - fraction, made = made, used = used, reason = reason_of(machine) }
       machines[#machines + 1] = entry
-      if fraction >= 0.95 then
+      if fraction >= root_cause.HELD then
         working = working + 1
       end
       for name, flow in pairs(made) do
@@ -194,7 +192,7 @@ local function summary_tab(column, result)
   local by_kind = {}
   for _, entry in ipairs(machines) do
     sum = sum + entry.fraction
-    if entry.fraction >= 0.95 then
+    if entry.fraction >= root_cause.HELD then
       full = full + 1
     end
     local kind = by_kind[entry.machine.name] or { name = entry.machine.name, count = 0, sum = 0 }
@@ -517,4 +515,26 @@ lab.flow_listener = function(player, report)
   storage.lb.dashboard_key = storage.lb.dashboard_key or {}
   storage.lb.dashboard_key[player.index] = key
   fill(player, frame)
+end
+
+-- How far the figures of the editing area are (see set_progress in lab_flow.lua): the thin bar of the top panel and the one at the top of the
+-- overview. (Their colour: orange while the figures are worked out, green once they are there; at 99.9% in orange it looked done when it was not.)
+local BAR_WORKING = { r = 1, g = 0.6, b = 0.1 }
+local BAR_DONE = { r = 43 / 255, g = 227 / 255, b = 39 / 255 }
+lab.progress_listener = function(player, value)
+  local color = value >= 1 and BAR_DONE or BAR_WORKING
+  local toolbar = player.gui.screen["lb-toolbar"]
+  local bar = toolbar and toolbar["lb-flow-bar"]
+  if bar and bar.valid then
+    bar.value = value
+    bar.style.color = color
+  end
+  local dashboard = player.gui.screen["lb-dashboard"]
+  local body = dashboard and dashboard["lb-dashboard-body"]
+  local deep = body and body["lb-dash-deep"]
+  local dash_bar = deep and deep["lb-dash-bar"]
+  if dash_bar and dash_bar.valid then
+    dash_bar.value = value
+    dash_bar.style.color = color
+  end
 end

@@ -2,7 +2,6 @@ local shared = require("runtime.lab_shared")
 local lab = shared.lab
 local flow_graph = require("runtime.flow_graph")
 local item_key = require("runtime.item_key")
-local library = shared.library
 local flow_core = require("core.flow")
 local perf = require("runtime.perf")
 local root_cause = require("runtime.root_cause")
@@ -13,9 +12,7 @@ local ARRIVING = { r = 1, g = 1, b = 1 }
 local UP_TO = { r = 0.62, g = 0.62, b = 0.62 }
 local DEAD_END = { r = 1, g = 0.6, b = 0.4 }
 
-local function open_of(player)
-  return shared.state_root().open[player.index]
-end
+local open_of = shared.open_of
 
 local function number(rate)
   -- (a slow belt says 0.033/s, not 0/s: two significant digits below one, see format.rate)
@@ -208,11 +205,6 @@ local function signature(surface, area)
   end)
   table.sort(conditions)
   return table.concat(parts, ",") .. "|" .. hands .. "|" .. table.concat(conditions, ",")
-end
-
--- (for tests: what tells a change of the design, see api.flow_signature)
-lab.flow_signature = function(surface, area)
-  return signature(surface, area)
 end
 
 -- The signature of a large design is read a band at a time: reading all of it took tens of milliseconds (a stutter every second and a half while a
@@ -467,7 +459,7 @@ end
 -- Where the trouble of a machine is, to draw a line to: the machines at the bottom of it (see root_cause.lua), or the ends of belts its products
 -- pile up at (from the diagnosis). Positions { x, y }; none for a machine that is fine or whose trouble is in itself.
 function lab.machine_trouble_places(machine)
-  if not machine.recipe or (machine.max or 0) <= 0 or (machine.crafts or 0) >= machine.max * 0.95 then
+  if not machine.recipe or (machine.max or 0) <= 0 or (machine.crafts or 0) >= machine.max * root_cause.HELD then
     return {}
   end
   local diagnosis = machine.diagnosis
@@ -860,30 +852,15 @@ end
 -- A thin bar in the top panel of the editing area, always there: full when the figures are current, and while they follow a change it says how far
 -- along the new ones are (by how much work the last figures took; it stays just short of full until they are done). The regular check that the
 -- figures are still right does not touch it.
--- (the bar's colour: orange while the figures are worked out, green once they are there; at 99.9% in orange it looked done when it was not)
-local BAR_WORKING = { r = 1, g = 0.6, b = 0.1 }
-local BAR_DONE = { r = 43 / 255, g = 227 / 255, b = 39 / 255 }
+-- (the bars that show it are the GUI's: see lab.progress_listener in gui_dashboard.lua)
 local function set_progress(player, value)
-  local color = value >= 1 and BAR_DONE or BAR_WORKING
   if storage.lb and storage.lb.progress_log then
-    -- (for measuring how the bar goes: the tick and the value of every step)
+    -- (for measuring how the bar goes, see underground_supply_test.py: the tick and the value of every step)
     local log = storage.lb.progress_log
     log[#log + 1] = { game.tick, math.floor(value * 1000) / 1000 }
   end
-  local toolbar = player and player.valid and player.gui.screen["lb-toolbar"]
-  local bar = toolbar and toolbar["lb-flow-bar"]
-  if bar and bar.valid then
-    bar.value = value
-    bar.style.color = color
-  end
-  local dashboard = player and player.valid and player.gui.screen["lb-dashboard"]
-  -- (at the top of its content: see gui_dashboard.lua)
-  local body = dashboard and dashboard["lb-dashboard-body"]
-  local deep = body and body["lb-dash-deep"]
-  local dash_bar = deep and deep["lb-dash-bar"]
-  if dash_bar and dash_bar.valid then
-    dash_bar.value = value
-    dash_bar.style.color = color
+  if lab.progress_listener and player and player.valid then
+    lab.progress_listener(player, value)
   end
 end
 
@@ -1292,167 +1269,11 @@ function lab.flow_step()
   end
 end
 
--- A design that has no name of its own ("Design 2") is named after what it makes as soon as the figures say so, while it is edited: named only
--- when it was saved, the question on leaving asked to save "Design 2", which was then called "Low density structure" after all.
-function lab.name_from_figures(player, open, summary)
-  local definition = open.definition and library.peek(open.definition)
-  local meta = open.meta
-  -- (only while the name in the panel is still one nobody chose: the design's own default, or one made like this before)
-  if not (definition and meta and library.default_name(definition)
-      and (meta.name == definition.name or meta.auto_name or library.default_name({ name = meta.name }))) then
-    return
-  end
-  -- How far along the chain of the design each item is made: what a machine makes is one step after the furthest of what it takes that the
-  -- design makes itself (a science pack from intermediates from crushed asteroid chunks is three or four steps on; the iron ore the crushing
-  -- gives off too is one). The design is named after the furthest: "Iron ore and 3 more" was the name of a space science design.
-  local makers = {}
-  for _, machine in ipairs(open.flow_report and open.flow_report.machines or {}) do
-    if (machine.crafts or 0) > 0 then
-      for key in pairs(machine.gives or {}) do
-        local name = item_key.name(key)
-        makers[name] = makers[name] or {}
-        table.insert(makers[name], machine)
-      end
-    end
-  end
-  local depth, visiting = {}, {}
-  local function depth_of(name)
-    if depth[name] then
-      return depth[name]
-    end
-    if visiting[name] or not makers[name] then
-      return 0
-    end
-    visiting[name] = true
-    local best = 0
-    for _, machine in ipairs(makers[name]) do
-      local before = 0
-      for key in pairs(machine.takes or {}) do
-        local input = item_key.name(key)
-        if input ~= name and makers[input] then
-          before = math.max(before, depth_of(input))
-        end
-      end
-      best = math.max(best, before + 1)
-    end
-    visiting[name] = nil
-    depth[name] = best
-    return best
-  end
-  -- (by item, the qualities of one item together; the furthest along first, then the most)
-  local rates, order = {}, {}
-  for _, entry in ipairs(summary.makes or {}) do
-    local name = item_key.name(entry.name)
-    if (entry.type == "item" or entry.type == "fluid") and (entry.rate or 0) > 1e-9 then
-      local key = entry.type .. "/" .. name
-      if not rates[key] then
-        order[#order + 1] = { type = entry.type, name = name }
-      end
-      rates[key] = (rates[key] or 0) + entry.rate
-    end
-  end
-  for _, output in ipairs(order) do
-    output.rate = rates[output.type .. "/" .. output.name]
-  end
-  for _, output in ipairs(order) do
-    output.depth = depth_of(output.name)
-  end
-  table.sort(order, function(a, b)
-    if a.depth ~= b.depth then
-      return a.depth > b.depth
-    end
-    if math.abs(a.rate - b.rate) > 1e-9 then
-      return a.rate > b.rate
-    end
-    return a.name < b.name
-  end)
-  -- (only the furthest along name it: what is given off on the way is no part of the name)
-  local named = {}
-  for _, output in ipairs(order) do
-    if output.depth == order[1].depth then
-      named[#named + 1] = output
-    end
-  end
-  -- (kept with the figures, so the saved design is named and shown the same way: see production.outputs_of)
-  summary.ranked = {}
-  for _, output in ipairs(order) do
-    summary.ranked[#summary.ranked + 1] = output.type .. "/" .. output.name
-  end
-  -- (and its icon is that item, unless icons were chosen for it)
-  if #order > 0 and (#(meta.icons or {}) == 0 or meta.auto_icons) then
-    local top = order[1]
-    local icon = { { type = top.type, name = top.name } }
-    if not (meta.icons and meta.icons[1] and meta.icons[1].name == top.name and #meta.icons == 1) then
-      meta.icons, meta.auto_icons = icon, true
-      if lab.renamed_listener then
-        pcall(lab.renamed_listener, player)
-      end
-    end
-  end
-  local name = #named > 0 and library.name_from(named, open.definition)
-  if name and name ~= meta.name then
-    -- (the edit's name: saving keeps it, see lab_commit.lua; leaving without saving leaves the design as it was)
-    meta.name, meta.auto_name = name, true
-    -- (the editing panel's title and the windows that show it: see gui_session.lua)
-    if lab.renamed_listener then
-      pcall(lab.renamed_listener, player)
-    end
-  end
-end
-
--- A design that has no name of its own is named after what its machines make by their recipes, the furthest along its chain (see
--- production.outputs_of), as soon as it is changed: the figures, which name it better (what really comes out), take a while, and a save asked
--- before them was still about "Design 2". A name made from the figures is kept.
-function lab.name_from_parts(player)
-  local open = shared.state_root().open[player.index]
-  local definition = open and open.definition and library.peek(open.definition)
-  local meta = open and open.meta
-  if not (definition and meta and not meta.auto_name and library.default_name(definition)
-      and (meta.name == definition.name or library.default_name({ name = meta.name }))) then
-    return
-  end
-  if not library.outputs_hook then
-    return
-  end
-  local lab_surface, area = shared.surface(), shared.area_at(open.origin)
-  local elements = {}
-  for index, entry in ipairs(shared.capture_parts(lab_surface, player.force, area)) do
-    elements["p" .. index] = entry.state
-  end
-  -- (by the recipes alone: a design id with no figures kept)
-  local ok, outputs = pcall(library.outputs_hook, "lb-naming", elements)
-  if not (ok and outputs and outputs[1]) then
-    return
-  end
-  local name = library.name_from(outputs, open.definition)
-  if name and name ~= meta.name then
-    meta.name, meta.auto_name = name, true
-    if #(meta.icons or {}) == 0 or meta.auto_icons then
-      meta.icons, meta.auto_icons = { { type = outputs[1].type, name = outputs[1].name } }, true
-    end
-    if lab.renamed_listener then
-      pcall(lab.renamed_listener, player)
-    end
-  end
-end
-
 -- The edit is left with nothing changed: the account of its figures is the design's (see map.show_info).
 function lab.keep_flow_summary(player)
   local open = shared.state_root().open[player.index]
   if open and open.flow_summary and not open.flow_stale then
     storage.lb.summaries = storage.lb.summaries or {}
     storage.lb.summaries[open.definition] = open.flow_summary
-  end
-end
-
--- Takes the figures down (when the editing area closes).
-function lab.clear_flow(open)
-  for _, object in ipairs(open and open.flow_marks or {}) do
-    if object.valid then
-      object.destroy()
-    end
-  end
-  if open then
-    open.flow_marks, open.flow_key, open.flow_job = nil, nil, nil
   end
 end

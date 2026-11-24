@@ -16,7 +16,7 @@ import player_test as pt  # noqa: E402
 
 def main() -> int:
     key, want = sys.argv[1], sys.argv[2]
-    load = float(sys.argv[sys.argv.index("--load") + 1]) if "--load" in sys.argv else 0.0
+    fv.LOAD = float(sys.argv[sys.argv.index("--load") + 1]) if "--load" in sys.argv else 0.0
     text = (fv.SOURCE / f"{key}.txt").read_text()
     rcon = t.start_server()
     game = t.Game(rcon)
@@ -26,23 +26,12 @@ def main() -> int:
             pt.wait_for_player(game)
         listed = game.call("fv_list", text)
         index = [e["index"] for e in listed if want in (e.get("label") or "")][0]
-        x, y = 700.0, 1400.0
-        game.run("game.surfaces.nauvis.request_to_generate_chunks({x=%s, y=%s}, 6) game.surfaces.nauvis.force_generate_chunk_requests()" % (x + 40, y + 40))
-        built = game.call("fv_build", text, index, x, y)
-        area = built["area"]
-        box = (area[0][0] - 3, area[0][1] - 3, area[1][0] + 3, area[1][1] + 3)
-        pool = built["externals"] if built["externals"] else ["iron-plate", "copper-plate"]
-        inputs = built["ends"]["inputs"]
-        for number, spot in enumerate(inputs):
-            rate = round(load * spot.get("capacity", 7.5), 3) if load else 0
-            game.call("supply_make", spot["x"], spot["y"], fv.DIRECTIONS[spot["direction"]], [pool[(2 * number) % len(pool)]],
-                      [pool[(2 * number + 1) % len(pool)]] if len(pool) > 1 else [], rate, rate)
-        for spot in game.call("flow_report", *box).get("open_ends", []):
-            try:
-                game.call("supply_make", spot["x"], spot["y"], fv.DIRECTIONS[spot["direction"]], [], [], 0, 0)
-            except Exception:
-                pass
-        game.run("game.speed = 8")
+        # (built, fed and drained as the validation does it, see flow_validation.set_up)
+        ready = fv.set_up(game, text, index, 700.0, 1400.0)
+        if "skipped" in ready:
+            print("skipped:", ready["skipped"])
+            return 1
+        box = ready["box"]
         for _ in range(int(os.environ.get("FLOW_WARM", fv.WARM)) // 600):
             game.call("fv_fuel", *box)
             game.wait_ticks(600)
@@ -100,7 +89,7 @@ def main() -> int:
         rcon.close()
         t.stop_server()
         if os.environ.get("LB_INSTANCE") != "p":
-            fv.subprocess.run(["taskkill", "/PID", pt.CLIENT_PID.read_text().strip(), "/F"], capture_output=True)
+            pt.stop_client()
     return 0
 
 

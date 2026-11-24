@@ -1,8 +1,8 @@
 local shared = require("runtime.lab_shared")
 local library, world, expand, canonical, lab, SURFACE_NAME = shared.library, shared.world, shared.expand, shared.canonical, shared.lab, shared.SURFACE_NAME
-local MARGIN, state_root, surface, slot_origin, clear_area = shared.MARGIN, shared.state_root, shared.surface, shared.slot_origin, shared.clear_area
+local state_root, surface, slot_origin, clear_area = shared.state_root, shared.surface, shared.slot_origin, shared.clear_area
 local close_session, return_player, capture_parts, tiles_in, tiles_key, test_parts_in = shared.close_session, shared.return_player, shared.capture_parts, shared.tiles_in, shared.tiles_key, shared.test_parts_in
-local size_at, TEST_SET = shared.size_at, shared.TEST_SET
+local TEST_SET = shared.TEST_SET
 
 -- The surface and the area of the design being edited, or nil. The area reaches the margin around the design's square (the same as what is
 -- saved and compared: parts can stand there too, and wiring up, clearing and the figures must see them).
@@ -401,20 +401,7 @@ end
 
 -- The outer edges of a design's parts, in its own coordinates: left, top, right, bottom; nil for an empty design.
 function lab.extent(definition_id)
-  local ok, contents = pcall(expand.local_elements, library.read_all(), definition_id, nil, true)
-  if not ok then
-    return nil
-  end
-  local left, top, right, bottom = math.huge, math.huge, -math.huge, -math.huge
-  for _, element_state in pairs(contents) do
-    local half_x, half_y = world.half_extents(element_state)
-    left, top = math.min(left, element_state.position.x - half_x), math.min(top, element_state.position.y - half_y)
-    right, bottom = math.max(right, element_state.position.x + half_x), math.max(bottom, element_state.position.y + half_y)
-  end
-  if left == math.huge then
-    return nil
-  end
-  return left, top, right, bottom
+  return library.extent(library.read_all(), definition_id)
 end
 
 -- Draws a child design as its plan (ghosts) in the editing area, with its own origin at the world position `anchor`

@@ -1,9 +1,9 @@
 local shared = require("runtime.gui_shared")
-local instances, library, commands, lab, map, nesting = shared.instances, shared.library, shared.commands, shared.lab, shared.map, shared.nesting
-local sync, wire, exchange, gui, counted, flash = shared.sync, shared.wire, shared.exchange, shared.gui, shared.counted, shared.flash
+local instances, library, commands, lab, map = shared.instances, shared.library, shared.commands, shared.lab, shared.map
+local sync, wire, exchange, gui, counted = shared.sync, shared.wire, shared.exchange, shared.gui, shared.counted
 local sharing = require("runtime.sharing")
-local delete_blocker, name_taken, PICKER, MERGE, TOGGLE, FRAME = shared.delete_blocker, shared.name_taken, shared.PICKER, shared.MERGE, shared.TOGGLE, shared.FRAME
-local BANNER, CAPTURE, PANEL, CONFIRM, RETURN = shared.BANNER, shared.CAPTURE, shared.PANEL, shared.CONFIRM, shared.RETURN
+local delete_blocker, name_taken, MERGE, TOGGLE, FRAME = shared.delete_blocker, shared.name_taken, shared.MERGE, shared.TOGGLE, shared.FRAME
+local BANNER, CONFIRM = shared.BANNER, shared.CONFIRM
 local entity_caption, say, destroy, find_named, plain, ask = shared.entity_caption, shared.say, shared.destroy, shared.find_named, shared.plain, shared.ask
 local FOLDER_EDIT, production = shared.FOLDER_EDIT, shared.production
 local EXCHANGE, REPEAT, ghost_in_hand, look_at, text_in = shared.EXCHANGE, shared.REPEAT, shared.ghost_in_hand, shared.look_at, shared.text_in
@@ -65,7 +65,6 @@ local function on_close(player, element, tags, name)
     storage.lb.filter[player.index] = nil
   end
 end
-HANDLERS["lb-close"] = on_close
 HANDLERS["lb-close-window"] = on_close
 
 local function on_search_toggle(player, element, tags, name)
@@ -78,11 +77,6 @@ local function on_search_toggle(player, element, tags, name)
   end
 end
 HANDLERS["lb-search-toggle"] = on_search_toggle
-
-local function on_close_panel(player, element, tags, name)
-  close_window(player, PANEL)
-end
-HANDLERS["lb-close-panel"] = on_close_panel
 
 local function on_confirm_no(player, element, tags, name)
   destroy(player, CONFIRM)
@@ -264,11 +258,6 @@ local function on_clear_filter(player, element, tags, name)
   gui.rebuild_tab(player, 2)
 end
 HANDLERS["lb-clear-filter"] = on_clear_filter
-
-local function on_open_picker(player, element, tags, name)
-  gui.open_picker(player)
-end
-HANDLERS["lb-open-picker"] = on_open_picker
 
 -- What is said and marked after wiring up (at once, or when a wiring done in steps has ended: gui.wired).
 local function after_wire(player, report)
@@ -553,12 +542,6 @@ local function design_view(player)
   return storage.lb.design_view[player.index]
 end
 
-local function list_changed(player)
-  if gui.refresh_design_list then
-    gui.refresh_design_list(player)
-  end
-end
-
 local function on_view_mode(player, element, tags, name)
   design_view(player).mode = tags.mode
   gui.rebuild_tab(player, 1)
@@ -578,18 +561,7 @@ local function on_folder_rename(player, element, tags)
 end
 HANDLERS["lb-folder-rename"] = on_folder_rename
 
--- The folder dialog's icons, as { type, name } in slot order.
-local function folder_icons(frame)
-  local icons = {}
-  for slot = 1, 4 do
-    local button = find_named(frame, "lb-fe-icon-" .. slot)[1]
-    local value = button and button.elem_value
-    if value then
-      icons[#icons + 1] = { type = value.type or "item", name = value.name }
-    end
-  end
-  return icons
-end
+local folder_icons = shared.folder_icons
 
 local function on_fe_apply(player, element, tags)
   local frame = player.gui.screen[FOLDER_EDIT]
@@ -723,11 +695,6 @@ local function on_do_delfolder(player, element, tags, name)
 end
 HANDLERS["lb-do-delfolder"] = on_do_delfolder
 
-local function on_folder_remove(player, element, tags, name)
-  folders.remove_empty(tags.path, library.read_all())
-  gui.build(player)
-end
-HANDLERS["lb-folder-remove"] = on_folder_remove
 
 -- The folder window, to put a design of the list (or the design being edited) in a folder.
 local function on_move_def(player, element, tags, name)
@@ -911,7 +878,6 @@ local function on_row(player, element, tags, name)
     commands.dispatch("lb-give", player, tags.definition)
   end
 end
-HANDLERS["lb-row"] = on_row
 PREFIX_HANDLERS[#PREFIX_HANDLERS + 1] = { "lb-slot-", on_row }
 PREFIX_HANDLERS[#PREFIX_HANDLERS + 1] = { "lb-peek-", on_row }
 
@@ -946,76 +912,6 @@ HANDLERS["lb-undo-close"] = function(player)
   shared.close_undo_bar(player)
 end
 
-local function on_delete(player, element, tags, name)
-  local id = tags.definition
-  local design = library.read(id)
-  if not design then
-    return
-  end
-  local blocked_key, blocked_arg = delete_blocker(id, library.read_all())
-  if blocked_key then
-    return say(player, blocked_key, blocked_arg)
-  end
-  -- Nothing places or contains it (checked above), so it can be taken back: no question, an undo bar.
-  design.lb_owner, design.lb_shared = sharing.owner(id), sharing.is_shared(id)
-  library.remove(id)
-  map.refresh()
-  gui.build(player)
-  shared.offer_undo(player, { "lb.undo-deleted", design.name }, "definition", design)
-end
-HANDLERS["lb-delete"] = on_delete
-
-local function on_do_delete(player, element, tags, name)
-  -- Checked again at confirmation: placements or containing designs may have appeared since.
-  local id = tags.definition
-  local blocked_key, blocked_arg = delete_blocker(id)
-  if blocked_key then
-    return say(player, blocked_key, blocked_arg)
-  end
-  library.remove(id)
-  map.refresh()
-  gui.build(player)
-end
-HANDLERS["lb-do-delete"] = on_do_delete
-
-local function on_unlink(player, element, tags, name)
-  -- Unlinking keeps the child design, so it is done at once and offered back.
-  local before = library.read(tags.parent)
-  storage.lb.unlinking = storage.lb.unlinking or {}
-  storage.lb.unlinking[player.index] = { parent = tags.parent, link = tags.link, members = tags.members }
-  HANDLERS["lb-do-unlink"](player, element, tags, name)
-  if before then
-    shared.offer_undo(player, { "lb.undo-unlinked" }, "definition", before)
-  end
-end
-HANDLERS["lb-unlink"] = on_unlink
-
-local function on_cancel_unlink(player, element, tags, name)
-  if storage.lb.unlinking then
-    storage.lb.unlinking[player.index] = nil
-  end
-  gui.build(player)
-end
-HANDLERS["lb-cancel-unlink"] = on_cancel_unlink
-
-local function on_do_unlink(player, element, tags, name)
-  if storage.lb.unlinking then
-    storage.lb.unlinking[player.index] = nil
-  end
-  -- A loop is taken out as one: every copy of it.
-  local summary, err
-  for _, link_id in ipairs(tags.members or { tags.link }) do
-    summary, err = nesting.unlink(tags.parent, link_id)
-  end
-  if summary then
-    map.refresh()
-    say(player, "msg-unlinked")
-  else
-    say(player, "msg-text", err)
-  end
-  gui.build(player)
-end
-HANDLERS["lb-do-unlink"] = on_do_unlink
 
 -- A click on the name of a placement, on the map or in the game view: its full name, for a few seconds.
 HANDLERS["lb-map-name"] = function(player, element, tags)
@@ -1296,11 +1192,6 @@ local function on_do_follow(player, element, tags, name)
 end
 HANDLERS["lb-do-follow"] = on_do_follow
 
-local function on_drop_link(player, element, tags, name)
-  lab.remove_pending_link(player, tags.link)
-  gui.build_banner(player)
-end
-HANDLERS["lb-drop-link"] = on_drop_link
 
 local function on_commit(player, element, tags, name)
   -- (the Save button is a fresh intent: no way out that was asked about earlier is carried out after it)
@@ -1652,8 +1543,6 @@ function gui.confirmed(player, element)
   if element.name == "lb-meta-name" then
     -- Enter in the name of the design being edited takes it, as the check mark does.
     button = player.gui.screen[BANNER] and find_named(player.gui.screen[BANNER], "lb-meta-name-ok")[1]
-  elseif element.name == "lb-capture-name" then
-    button = player.gui.screen[CAPTURE] and find_named(player.gui.screen[CAPTURE], "lb-create")[1]
   elseif element.name == "lb-fp-name" then
     button = player.gui.screen[FOLDER] and find_named(player.gui.screen[FOLDER], "lb-fp-new")[1]
   elseif element.name == "lb-fe-name" then

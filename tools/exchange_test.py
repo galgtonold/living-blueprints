@@ -12,19 +12,15 @@ def info(game, design):
     return game.call("design_info", design)
 
 
-def add(game, design, element_id, name, x, y, settings=None):
-    game.call("edit_definition", design, {"op": "add", "element_id": element_id, "name": name, "x": x, "y": y, "direction": 0, "settings": settings or {}})
-
-
 def main() -> int:
     rcon = t.start_server()
     game = t.Game(rcon)
     try:
         game.call("create_definition", "ex_child")
-        add(game, "ex_child", "c1", "inserter", 0.5, 0.5)
-        add(game, "ex_child", "c2", "wooden-chest", 1.5, 0.5)
+        game.add_part("ex_child", "c1", "inserter", 0.5, 0.5)
+        game.add_part("ex_child", "c2", "wooden-chest", 1.5, 0.5)
         game.call("create_definition", "ex_parent")
-        add(game, "ex_parent", "p1", "assembling-machine-2", 1.5, 1.5, {"recipe": "iron-gear-wheel"})
+        game.add_part("ex_parent", "p1", "assembling-machine-2", 1.5, 1.5, {"recipe": "iron-gear-wheel"})
         linked = game.call("link", "ex_parent", "ex_child", 8, 0, 0)
         t.check("the child is linked into the parent", "error" not in linked, linked)
         game.call("rename", "ex_child", "Ex child")
@@ -41,7 +37,7 @@ def main() -> int:
 
         # The child is changed here: the import is a conflict, and nothing happens until it is decided.
         before = info(game, "ex_child")
-        add(game, "ex_child", "c3", "iron-chest", 2.5, 0.5)
+        game.add_part("ex_child", "c3", "iron-chest", 2.5, 0.5)
         changed = info(game, "ex_child")
         asked = game.call("import_kept", {})
         t.check("a design with other content is a conflict", asked["reason"] == "msg-import-conflicts" and len(asked["conflicts"]) == 1, asked)
@@ -91,10 +87,10 @@ def main() -> int:
 
         # Replacing with a design that now holds a design that is new here, whose name sorts after the replaced one's.
         game.call("create_definition", "ex_p")
-        add(game, "ex_p", "p1", "inserter", 0.5, 0.5)
+        game.add_part("ex_p", "p1", "inserter", 0.5, 0.5)
         game.call("rename", "ex_p", "Aa parent")
         game.call("create_definition", "ex_x")
-        add(game, "ex_x", "x1", "wooden-chest", 0.5, 0.5)
+        game.add_part("ex_x", "x1", "wooden-chest", 0.5, 0.5)
         game.call("rename", "ex_x", "Zz child")
         game.call("link", "ex_p", "ex_x", 6, 0, 0)
         text = game.call("export_text_json", ["ex_p"])["text"]
@@ -114,7 +110,7 @@ def main() -> int:
         old = game.call("export_text_json", [keep])["text"]
         keep_uuid = info(game, keep)["uuid"]
         before = {(e["x"], e["y"]): e["unit"] for e in game.call("entities", 295, 295, 315, 310) if e["name"] == "wooden-chest" and not e["ghost"]}
-        add(game, keep, "k3", "wooden-chest", 4.5, 0.5)
+        game.add_part(keep, "k3", "wooden-chest", 4.5, 0.5)
         game.wait_ticks(30)
         back = game.call("import_text", old, {"decisions": {keep_uuid: "replace"}})
         t.check("a placed design is replaced", back["replaced"] == 1 and back["blocked"] == 0, back)
@@ -125,7 +121,7 @@ def main() -> int:
 
         # A design that holds only designs (a factory made of cells): replacing it keeps its links where they are.
         game.call("create_definition", "ex_cell")
-        add(game, "ex_cell", "k1", "wooden-chest", 0.5, 0.5)
+        game.add_part("ex_cell", "k1", "wooden-chest", 0.5, 0.5)
         game.call("rename", "ex_cell", "Cell")
         game.call("create_definition", "ex_factory")
         game.call("link", "ex_factory", "ex_cell", 4, 6, 0)
@@ -156,9 +152,7 @@ def main() -> int:
         rcon.close()
         t.stop_server()
 
-    failed = [name for name, ok, _ in t.RESULTS if not ok]
-    print(f"\n{len(t.RESULTS) - len(failed)} passed, {len(failed)} failed")
-    return 1 if failed else 0
+    return t.summary()
 
 
 if __name__ == "__main__":

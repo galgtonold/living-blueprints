@@ -53,7 +53,7 @@ def main() -> int:
     finally:
         rcon.close()
         t.stop_server()
-        pt.subprocess.run(["taskkill", "/PID", pt.CLIENT_PID.read_text().strip(), "/F"], capture_output=True)
+        pt.stop_client()
     return 0
 
 

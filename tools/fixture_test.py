@@ -26,15 +26,10 @@ def load(game, name):
     game.wait_ticks(120)
     game.call("flow_refresh_now")
     # (until the figures are worked out: done a slice a tick, they take longer on a large design than a fixed wait)
-    t.wait_until(lambda: report(game).get("machines") and not (report(game).get("debug") or {}).get("job"), 180)
+    t.wait_until(lambda: game.last_flow_report().get("machines") and not (game.last_flow_report().get("debug") or {}).get("job"), 180)
     game.wait_ticks(60)
-    t.wait_until(lambda: report(game).get("machines") and not (report(game).get("debug") or {}).get("job"), 180)
+    t.wait_until(lambda: game.last_flow_report().get("machines") and not (game.last_flow_report().get("debug") or {}).get("job"), 180)
     return design
-
-
-def report(game):
-    r = game.call("flow_last_report")
-    return r if isinstance(r, dict) else {}
 
 
 def main() -> int:
@@ -51,7 +46,7 @@ def main() -> int:
         snapshot = game.call("research_snapshot")
         game.call("research_set", {"inserter": 3, "stack_inserter": 11, "belt_stack": 3})
         load(game, "circuit_belt_loop.txt")
-        machines = report(game).get("machines", [])
+        machines = game.last_flow_report().get("machines", [])
         held = [m for m in machines if m["max"] > 0 and m["crafts"] < m["max"] * 0.95]
         t.check("some machines are held back in the faulty design", len(held) >= 3, len(held))
         circuits = [m for m in held if m["recipe"] == "electronic-circuit"]
@@ -68,7 +63,7 @@ def main() -> int:
         game.call("gui_click", "lb-do-discard")
 
         load(game, "circuit_splitter_output.txt")
-        ends = report(game).get("ends", [])
+        ends = game.last_flow_report().get("ends", [])
         circuit_ends = [e for e in ends if "electronic-circuit" in e.get("arriving", "") or "electronic-circuit" in e.get("up_to", "")]
         t.check("the end of the output belt shows what is made, and no more than the machines make at most",
                 circuit_ends and "10/s" in circuit_ends[0]["up_to"] and "10/s" in circuit_ends[0]["arriving"], circuit_ends)
@@ -153,7 +148,7 @@ def main() -> int:
         game.call("wire_run")
         game.wait_ticks(60)
         game.call("flow_refresh_now")
-        t.wait_until(lambda: report(game).get("machines") and not (report(game).get("debug") or {}).get("job"), 300)
+        t.wait_until(lambda: game.last_flow_report().get("machines") and not (game.last_flow_report().get("debug") or {}).get("job"), 300)
         game.wait_ticks(30)
         supplies = game.call("lab_flow_summary").get("supplies", [])
         circuits = [s for s in supplies if "electronic-circuit" in (s.get("left") or []) + (s.get("right") or [])]
@@ -162,16 +157,16 @@ def main() -> int:
                 len(circuits) == 1 and len((circuits[0].get("left") or []) + (circuits[0].get("right") or [])) == 1, supplies)
         t.check("and the lower belt brings steel alone", len(steel) == 1 and set((steel[0].get("left") or []) + (steel[0].get("right") or [])) == {"steel-plate"},
                 supplies)
-        frames = [m for m in report(game).get("machines", []) if m["recipe"] == "flying-robot-frame"]
+        frames = [m for m in game.last_flow_report().get("machines", []) if m["recipe"] == "flying-robot-frame"]
         t.check("so the batteries get on, and both frame makers work", len(frames) == 2 and all(m["crafts"] >= m["max"] * 0.95 for m in frames), frames)
         # A frame maker without the inserter that takes its frames out: that is what it is told, not that it waits for batteries.
         o = game.call("lab_origin", design)
         game.run("for _, e in pairs(game.surfaces['linked-blueprints-lab'].find_entities_filtered{name='inserter', position={%s, %s}, radius=0.3}) do e.destroy() end"
                  % (o["x"] + 23.5, o["y"] + 7.5))
         game.call("flow_refresh_now")
-        t.wait_until(lambda: report(game).get("debug") and not report(game)["debug"].get("job"), 300)
+        t.wait_until(lambda: game.last_flow_report().get("debug") and not game.last_flow_report()["debug"].get("job"), 300)
         game.wait_ticks(30)
-        stopped = [m for m in report(game).get("machines", []) if m["recipe"] == "flying-robot-frame" and m["crafts"] < m["max"] * 0.5]
+        stopped = [m for m in game.last_flow_report().get("machines", []) if m["recipe"] == "flying-robot-frame" and m["crafts"] < m["max"] * 0.5]
         t.check("a frame maker with nothing to take its frames out is told so",
                 len(stopped) == 1 and (stopped[0].get("diagnosis") or {}).get("kind") == "no_output", stopped)
         # Taken away, its figure goes at once (not dimmed until the new figures are in).
@@ -212,7 +207,7 @@ def main() -> int:
         # ---- purple science with one furnace maker for twelve science makers: the science names the furnaces, not the rails it also waits for; the
         # rail makers, which make more than is used, are told they do as much as is used, not that their belt ends in a dead end
         load(game, "purple_science_furnaces.txt")
-        machines = report(game).get("machines", [])
+        machines = game.last_flow_report().get("machines", [])
         waiting = [m for m in machines if m["recipe"] == "production-science-pack" and m["crafts"] < m["max"] * 0.95]
         t.check("science makers that wait name the electric furnaces", waiting and all((m.get("diagnosis") or {}).get("item") == "electric-furnace"
                 for m in waiting), waiting)
@@ -236,7 +231,7 @@ def main() -> int:
         # sticks), and the stick maker by the rail makers, not by its sticks (with no hand bonus, as the game it was seen in)
         game.call("research_set", {"inserter": 0, "stack_inserter": 0, "belt_stack": 0})
         load(game, "rails_one_inserter.txt")
-        machines = report(game).get("machines", [])
+        machines = game.last_flow_report().get("machines", [])
         rails = [m for m in machines if m["recipe"] == "rail"]
         sticks = [m for m in machines if m["recipe"] == "iron-stick"]
         t.check("the rail makers are held back by the inserters that take their rails out", rails and all(
@@ -255,11 +250,9 @@ def main() -> int:
             game.call("research_restore", snapshot)
         rcon.close()
         t.stop_server()
-        pt.subprocess.run(["taskkill", "/PID", pt.CLIENT_PID.read_text().strip(), "/F"], capture_output=True)
+        pt.stop_client()
 
-    failed = [name for name, ok, _ in t.RESULTS if not ok]
-    print(f"\n{len(t.RESULTS) - len(failed)} passed, {len(failed)} failed")
-    return 1 if failed else 0
+    return t.summary()
 
 
 if __name__ == "__main__":

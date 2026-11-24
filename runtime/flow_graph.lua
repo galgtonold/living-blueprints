@@ -15,7 +15,6 @@ local diagnoser = require("runtime.flow_explain").stepper
 
 local flow_graph = {}
 
-local SUPPLY = "lb-supply"
 -- (the supplies: the belt tile, and the underground one that stands in for the other half of an underground belt, see supply.lua)
 local IS_SUPPLY = { ["lb-supply"] = true, ["lb-supply-underground"] = true }
 local CRAFTERS = { ["assembling-machine"] = true, furnace = true, ["rocket-silo"] = true }
@@ -50,28 +49,9 @@ local function endless_filters(chest)
   return {}
 end
 local BELT_TYPES = { ["transport-belt"] = true, ["underground-belt"] = true, splitter = true, ["linked-belt"] = true }
--- Items a second an inserter moves from a belt into a machine and back, one item to a swing (a stack bonus multiplies it).
-local INSERTER_RATE = { inserter = 0.86, ["long-handed-inserter"] = 1.23, ["fast-inserter"] = 2.52, ["bulk-inserter"] = 2.52,
-  ["burner-inserter"] = 0.6, ["stack-inserter"] = 2.52 }  -- (bulk and stack inserters swing as fast as the fast one; measured chest to belt, bulk: 2.5)
-
--- The rotation speed the rates above were measured with (the game's own inserters: a mod may change an inserter's speed, see data-final-fixes.lua).
+-- The rotation speed the measured rates were taken with (see inserter_rates.lua) (the game's own inserters: a mod may change an inserter's speed, see data-final-fixes.lua).
 local BASE_ROTATION = { inserter = 0.014, ["long-handed-inserter"] = 0.02, ["fast-inserter"] = 0.04, ["bulk-inserter"] = 0.04,
   ["burner-inserter"] = 0.013, ["stack-inserter"] = 0.04 }
-
--- Items a second an inserter of this kind swings at one item to a swing: the measured rate, scaled by how much faster (or slower) a mod has made
--- its rotation; an inserter the base game does not have is as fast as the basic one at its rotation speed.
-local function swing_rate(name)
-  local data = prototypes.mod_data and prototypes.mod_data["lb-inserter-speeds"]
-  local speed = data and data.data and data.data[name]
-  local rotation = speed and speed.rotation
-  if not rotation then
-    return INSERTER_RATE[name] or 0.86
-  end
-  if INSERTER_RATE[name] and BASE_ROTATION[name] then
-    return INSERTER_RATE[name] * rotation / BASE_ROTATION[name]
-  end
-  return INSERTER_RATE.inserter * rotation / BASE_ROTATION.inserter
-end
 
 -- Items a second an inserter moves in the long run, from what was measured in the game (tools/inserter_matrix.py, runtime/inserter_rates.lua): by kind,
 -- by the hand it has (the force's stack size bonus, the bulk capacity bonus for bulk and stack inserters, or the hand it is set to) and by what is at
@@ -395,6 +375,19 @@ function flow_graph.builder(surface, area, chosen)
   local asked_here, held_here -- (what requester chests of the design ask for, what its provider chests hold: see the robots phase)
   local with_inserters, splitter_halves, items_of, ends, open_ends, found, recyclers, recycler_gives
   local phases, result = {}, nil
+  -- (the items that can reach what an inserter picks up from: a belt's, a machine's products, a chest's; once the phases have read them)
+  local function items_picked_up(inserter, pickup)
+    if is_belt_like(pickup) then
+      local spot = inserter.pickup_position
+      local segment = by_tile[tile_key(spot.x, spot.y)]
+      return segment and items_upstream(segment) or {}
+    elseif machine_of[pickup.unit_number] then
+      return outputs_of(machine_of[pickup.unit_number].id)
+    elseif chest_items[pickup.unit_number] then
+      return chest_items[pickup.unit_number]
+    end
+    return {}
+  end
   local cursor = 1 -- (where the phase that goes through a long list is in it; each such phase puts it back to 1 when done)
   phases[#phases + 1] = function(budget)
     stage = perf.stages("building the flow graph")
@@ -1236,16 +1229,7 @@ function flow_graph.builder(surface, area, chosen)
       for _, inserter in ipairs(inserters) do
         local pickup, drop = inserter.pickup_target, inserter.drop_target
         if pickup and drop and chest_items[drop.unit_number] then
-          local arriving = {}
-          if is_belt_like(pickup) then
-            local spot = inserter.pickup_position
-            local segment = by_tile[tile_key(spot.x, spot.y)]
-            arriving = segment and items_upstream(segment) or {}
-          elseif machine_of[pickup.unit_number] then
-            arriving = outputs_of(machine_of[pickup.unit_number].id)
-          elseif chest_items[pickup.unit_number] then
-            arriving = chest_items[pickup.unit_number]
-          end
+          local arriving = items_picked_up(inserter, pickup)
           for item in pairs(arriving) do
             if not chest_items[drop.unit_number][item] then
               chest_items[drop.unit_number][item] = true
@@ -1340,16 +1324,7 @@ function flow_graph.builder(surface, area, chosen)
         for _, inserter in ipairs(inserters) do
           local pickup, drop = inserter.pickup_target, inserter.drop_target
           if pickup and drop == silo then
-            local arriving = {}
-            if is_belt_like(pickup) then
-              local spot = inserter.pickup_position
-              local segment = by_tile[tile_key(spot.x, spot.y)]
-              arriving = segment and items_upstream(segment) or {}
-            elseif machine_of[pickup.unit_number] then
-              arriving = outputs_of(machine_of[pickup.unit_number].id)
-            elseif chest_items[pickup.unit_number] then
-              arriving = chest_items[pickup.unit_number]
-            end
+            local arriving = items_picked_up(inserter, pickup)
             local moves = false
             for item in pairs(arriving) do
               if not ingredients[item] and prototypes.item[item_key.name(item)] then
@@ -2199,6 +2174,8 @@ function flow_graph.guess_from(built, solution)
   -- as the furnaces that are to take them have no recipe, flow nowhere, and a furnace beside their belt would never be seen to get them).
   local graph = built.graph
   local readers, put = {}, {}
+  -- (each side on its own, not core/flow.lua's node_edges: this runs for every node of every lane while the figures are finished, and building
+  -- both lists each time is work it does not need)
   local function outputs_of(node)
     local spec = node.spec
     if node.kind == "source" then
@@ -2427,7 +2404,7 @@ function flow_graph.prepare(surface, area, options)
 end
 
 
--- The same in one go.
+-- What holds each machine of a solved graph back, in one go (see flow_explain.lua for the stepper).
 local function diagnose(built, solution)
   local stepper = diagnoser(built, solution)
   while not stepper.step() do
@@ -2723,7 +2700,5 @@ function flow_graph.solve(surface, area, options)
   return flow_graph.finish(prepared.built, solution)
 end
 
--- (for tests) the diagnosis in one go
-flow_graph.diagnose = function(built, solution) return diagnose(built, solution) end
 
 return flow_graph

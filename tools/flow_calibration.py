@@ -11,10 +11,7 @@ import sys
 
 os.environ.setdefault("LB_INSTANCE", "t")  # its own game, never the sample game
 
-import integration_test as t  # noqa: E402
 import lab_session  # noqa: E402
-import player_test as pt  # noqa: E402
-import subprocess  # noqa: E402
 
 WARM, MEASURE = 900, 900  # ticks
 RESULTS = []

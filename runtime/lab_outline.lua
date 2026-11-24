@@ -2,9 +2,8 @@ local shared = require("runtime.lab_shared")
 local perf = require("runtime.perf")
 local hits = require("runtime.hits")
 local richname = require("runtime.richname")
-local library, map, lab, MARGIN, state_root = shared.library, shared.map, shared.lab, shared.MARGIN, shared.state_root
+local library, map, lab, state_root = shared.library, shared.map, shared.lab, shared.state_root
 local TEST_SET, surface = shared.TEST_SET, shared.surface
-local size_at = shared.size_at
 
 -- The pending links that still refer to a design that exists.
 local function live_links(links)
@@ -829,37 +828,6 @@ local function clear_children(session, player_index)
   session.child_draw, session.child_key = nil, nil
 end
 
--- The rings around inserters that are too slow for what they feed (see wire.lua): shown to the player who wired up, and
--- removed when they stop editing or wire up again.
-function lab.clear_slow_marks(player_index)
-  local marks = storage.lb.slow_marks and storage.lb.slow_marks[player_index]
-  for _, object in ipairs(marks or {}) do
-    if object.valid then
-      object.destroy()
-    end
-  end
-  if storage.lb.slow_marks then
-    storage.lb.slow_marks[player_index] = nil
-  end
-end
-
-function lab.mark_slow(player, inserters)
-  lab.clear_slow_marks(player.index)
-  local marks = {}
-  for _, inserter in pairs(inserters) do
-    if inserter.valid then
-      for _, mode in ipairs({ "game", "chart" }) do
-        marks[#marks + 1] = rendering.draw_circle({ color = { r = 1, g = 0.2, b = 0.15 }, radius = 0.9, width = 4, filled = false,
-          target = inserter.position, surface = inserter.surface, players = { player }, render_mode = mode })
-        marks[#marks + 1] = rendering.draw_circle({ color = { r = 1, g = 0.2, b = 0.15, a = 0.25 }, radius = 0.9, filled = true,
-          target = inserter.position, surface = inserter.surface, players = { player }, render_mode = mode })
-      end
-    end
-  end
-  storage.lb.slow_marks = storage.lb.slow_marks or {}
-  storage.lb.slow_marks[player.index] = marks
-end
-
 -- Something was built in the editing area: the box (and the grid's ghost copies) is looked at again at the next round. Their number alone does not
 -- tell: a building put on a ghost takes the ghost's place.
 function lab.note_built(player)
@@ -872,11 +840,6 @@ end
 -- Keeps every open editing outline around what is placed in it. Called on a timer.
 function lab.update_outlines()
   local stage = perf.stages("outlines")
-  for index in pairs(storage.lb.slow_marks or {}) do
-    if not state_root().open[index] then
-      lab.clear_slow_marks(index)
-    end
-  end
   -- (ghost copies of the snapping grid drawn before their force was the editor's friend are made seen, once)
   if not storage.lb.preview_friend and game.forces[PREVIEW_FORCE] then
     storage.lb.preview_friend = true

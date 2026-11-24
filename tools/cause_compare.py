@@ -21,7 +21,6 @@ import sys
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 TRUTH = ROOT / ".itest" / ("flow_truth" if os.environ.get("FLOW_SOURCE", "flow_blueprints") == "flow_blueprints" else "flow_truth_" + os.environ["FLOW_SOURCE"])
 
-LANE_KINDS = {"lane", "supply", "blocked"}
 
 
 def oracle_causes_of(oracle: dict, machine_id: str) -> list:

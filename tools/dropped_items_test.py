@@ -14,11 +14,7 @@ STAND_AT = (444.0, 6.0)
 
 
 def main() -> int:
-    rcon = t.start_server()
-    game = t.Game(rcon)
-    try:
-        pt.start_client()
-        pt.wait_for_player(game)
+    with pt.joined_game() as game:
 
         game.call("ensure_character")
         game.run("game.players[1].teleport({x=%f, y=%f})" % STAND_AT)
@@ -48,14 +44,8 @@ def main() -> int:
         # Nothing is left on the editing area's own surface: the building was removed, not kept.
         in_lab = game.call("ground_items", 0, 0, 100000, "linked-blueprints-lab")
         t.check("no items were left in the editing area", in_lab.get("count", 0) == 0, in_lab)
-    finally:
-        rcon.close()
-        t.stop_server()
-        pt.subprocess.run(["taskkill", "/PID", pt.CLIENT_PID.read_text().strip(), "/F"], capture_output=True)
 
-    failed = [name for name, ok, _ in t.RESULTS if not ok]
-    print(f"\n{len(t.RESULTS) - len(failed)} passed, {len(failed)} failed")
-    return 1 if failed else 0
+    return t.summary()
 
 
 if __name__ == "__main__":

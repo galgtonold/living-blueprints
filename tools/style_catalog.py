@@ -7,7 +7,6 @@ It is read from the game's own data/core/prototypes/style.lua (run in a small Lu
 Usage: python tools/style_catalog.py [--find TEXT]   (--find prints the styles whose name contains TEXT)
 """
 import sys
-from pathlib import Path
 
 from lupa import LuaRuntime
 

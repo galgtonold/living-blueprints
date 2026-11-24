@@ -3,7 +3,8 @@
 -- machines, or holds them back far, loses much: the problem with the biggest loss is the one whose fixing brings the most.
 local root_cause = {}
 
-local HELD = 0.95
+local HELD = require("core.flow_cause").HELD
+root_cause.HELD = HELD -- (a machine below this share of its full speed is held back: one threshold for the report, the figures and the overview)
 
 -- Takes the machines of a flow report (each with recipe, crafts, max, diagnosis). Gives
 --   causes: a list { kind, item, lost, count, direct, machines = { entry } }, the one that loses most first; kind is "supply" (an item that comes from

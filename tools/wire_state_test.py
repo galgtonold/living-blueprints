@@ -14,11 +14,7 @@ TEXT = "".join((pathlib.Path(__file__).parent / "data" / "noisy_wire.txt").read_
 
 
 def main() -> int:
-    rcon = t.start_server()
-    game = t.Game(rcon)
-    try:
-        pt.start_client()
-        pt.wait_for_player(game)
+    with pt.joined_game() as game:
         game.call("ensure_character")
         for start in range(0, len(TEXT), PIECE):
             game.call("corpus_append", TEXT[start:start + PIECE], start == 0)
@@ -72,14 +68,8 @@ def main() -> int:
         t.check("an offshore pump away from the water is left as a ghost", pump["ok"] and pump["ghost"], pump)
         lake = game.call("foundation_probe", 820.5, 820.5)
         t.check("a part standing in water gets landfill under it (9 tiles), a pump none", lake["ghosts"] == 9 and lake["pump_added"] == 0, lake)
-    finally:
-        rcon.close()
-        t.stop_server()
-        pt.subprocess.run(["taskkill", "/PID", pt.CLIENT_PID.read_text().strip(), "/F"], capture_output=True)
 
-    failed = [name for name, ok, _ in t.RESULTS if not ok]
-    print(f"\n{len(t.RESULTS) - len(failed)} passed, {len(failed)} failed")
-    return 1 if failed else 0
+    return t.summary()
 
 
 if __name__ == "__main__":

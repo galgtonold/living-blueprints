@@ -18,6 +18,7 @@ local cause = {}
 
 local TIGHT = 0.03   -- within this share of a limit counts as at it
 local HELD = 0.95    -- a machine below this share of its full speed is held back
+cause.HELD = HELD    -- (the one threshold: the report, the figures and the overview use it too)
 local EPS = 1e-6
 local UNLIMITED = 1000 -- (a supply of this much a second or more gives whatever is asked)
 
@@ -29,7 +30,8 @@ local function total(vector)
   return sum
 end
 
--- The lanes a node reads and the lanes it writes.
+-- The lanes a node reads and the lanes it writes (as core/flow.lua's node_edges; a copy of its own, local to the walks below, which call it
+-- for every node they pass: with the shared one the slow design's figures went over their tick budget now and then, see params_test.py).
 local function ends_of(node)
   local spec = node.spec
   local kind = node.kind
@@ -38,23 +40,13 @@ local function ends_of(node)
   elseif kind == "sink" then
     return { spec.from }, {}
   elseif kind == "splitter" then
-    local outs = {}
-    for _, lane in pairs(spec.to or {}) do
-      outs[#outs + 1] = lane
-    end
-    return { spec.from }, outs
+    return { spec.from }, { spec.to[1], spec.to[2] }
   elseif kind == "merge" then
     return { spec.main, spec.side }, { spec.to }
   elseif kind == "join" then
     return { spec.a, spec.b }, { spec.to }
   end
   return { spec.from }, { spec.to }
-end
-
--- (for finding out why a machine gets the cause it gets: a function called with what is decided at each inserter, see tools/cause_bench.py)
-local TRACE = nil
-function cause.trace(fn)
-  TRACE = fn
 end
 
 -- A stepper: `step(count)` goes through the next `count` machines of a pass (two passes, see pass below) and says whether all is done, then
@@ -702,14 +694,8 @@ function cause.explainer(graph, result)
             local passes = math.min(beyond(spec.to, item, id, 0), left_over(spec.to, item, {}, 0))
             if passes > some and not tight then
               short = false
-              if TRACE then TRACE(id, item, tap, "passes", passes) end
             else
               local back, slack = why_less(spec.from, item, {}, 0, id)
-              if TRACE then
-                local keys = {}
-                for k in pairs(back) do keys[#keys + 1] = k end
-                TRACE(id, item, tap, tight and "tight" or "", slack and "slack" or "", table.concat(keys, " "))
-              end
               if flow_of(spec.from, item) > EPS or next(back) or slack then
                 any = true
               end
@@ -736,11 +722,7 @@ function cause.explainer(graph, result)
             local spec = graph.nodes[drop].spec
             local here = graph.nodes[drop].spec.to
             -- (no room: a full lane, or one whose takers take no more - unless a taker further on is short of this very item and takes all it gets)
-            if TRACE then
-            TRACE(id, item, drop, "out", group_tight(spec.group or drop) and "tight" or "", full(here) and "full" or "", backed(here) and "backed" or "",
-              wanted(here, item, {}, 0) and "wanted" or "")
-          end
-          if not group_tight(spec.group or drop) and not full(here) and (not backed(here) or wanted(here, item, {}, 0)) then
+            if not group_tight(spec.group or drop) and not full(here) and (not backed(here) or wanted(here, item, {}, 0)) then
               stuck = false
             end
             mine[#mine + 1] = drop

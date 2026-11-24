@@ -8,12 +8,9 @@ on the same tick with the same figures.
 
 Usage: python tools/mp_test.py
 """
-import pathlib
+import os
 import shutil
 import sys
-
-import flow_calibration as fc
-import os
 
 os.environ.setdefault("LB_INSTANCE", "t")  # its own game, never the sample game
 
@@ -52,7 +49,6 @@ def finish_state(game, saved_tick):
 def main() -> int:
     rcon = t.start_server()
     game = t.Game(rcon)
-    saved = None
     try:
         pt.start_client()
         pt.wait_for_player(game)
@@ -66,7 +62,6 @@ def main() -> int:
                  % (origin["x"] + 10.5 + 8, origin["y"] + 10.5))
         started = t.wait_until(lambda: game.call("flow_job")["active"] and game.call("flow_job")["yields"] >= 6, 15)
         t.check("a job is under way and has had some slices", started, str(game.call("flow_job")))
-        before = t.SAVE.stat().st_mtime if t.SAVE.exists() else 0
         saved_tick = int(game.run("rcon.print(game.tick)").strip())
         saved_yields = game.call("flow_job")["yields"]
         print("before the save:", game.call("flow_debug"))
@@ -110,9 +105,7 @@ def main() -> int:
             pass
         t.stop_server()
         pt.stop_old_clients()
-    failed = [name for name, ok, _ in t.RESULTS if not ok]
-    print(f"\n{len(t.RESULTS) - len(failed)} passed, {len(failed)} failed")
-    return 1 if failed else 0
+    return t.summary()
 
 
 def make_big_design(game):

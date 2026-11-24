@@ -19,6 +19,9 @@ Prerequisites: `pip install lupa pillow`, the Steam install of Factorio (path in
   designs, so a new check goes into its own `run_*` part and is tested alone). The big linear suites (`gui_test`, `ux_test`) are not split like this:
   put new checks in a part of `params_test`, or a small suite of their own, and leave them out of the broad ones.
 - Runs every suite in one session; each suite also runs alone (`python tools/ux_test.py`).
+- A suite's frame comes from the harness: `with pt.joined_game() as game:` (a server of the instance with the client joined, closed
+  afterwards; `run_all.py` keeps its shared ones), checks with `t.check(...)`, and `return t.summary()` at the end. Shared helpers live there
+  too (`game.add_part`, `game.last_flow_report`, `pt.stop_client`); the Lua of the offline flow tools comes from `tools/lua_bridge.py`.
 - While iterating, run only what you touched; run everything once before handing over:
   `python tools/run_all.py ux_test gui_test` (named suites), `python tools/run_all.py --changed`
   (the suites covering the files changed since the last fully green run, via the `AFFECTS` table in
@@ -52,6 +55,10 @@ the ground (mining drills) are left out; the cases set plain grass first so wate
 The probe mod in `.itest/mods` saves screenshots only after `/lb-probe on` (at most five minutes,
 into `.itest/client-data/script-output/lb-probe/`) and is cleared at the start of each run, so the
 folder does not grow. `python tools/screenshots.py` runs a tour and writes `screenshots/`.
+The `tools/shot_*.py` scripts each take the pictures of one window or page (the main window, help, research, report, production numbers,
+the import window, fluid figures, a larger interface scale; `tools/ui/` holds the ones for the UI comparison in `docs/ui/`), and
+`python tools/scene_frames.py` puts the help page's moving scenes on contact sheets, one frame a second. `python tools/make_scenarios.py`
+builds the risky layouts of `tools/scenarios/` for the diagnosis in the game and saves them as blueprint strings.
 
 ## Real input in Windows Sandbox
 

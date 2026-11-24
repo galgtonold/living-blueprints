@@ -704,16 +704,7 @@ end
 -- (see format.rate: two significant digits below one)
 local rate_text = require("runtime.format").rate
 
-local function watts(value)
-  if value >= 1e9 then
-    return string.format("%.2f GW", value / 1e9)
-  elseif value >= 1e6 then
-    return string.format("%.2f MW", value / 1e6)
-  elseif value >= 1e3 then
-    return string.format("%.1f kW", value / 1e3)
-  end
-  return string.format("%d W", math.floor(value + 0.5))
-end
+local watts = require("runtime.format").watts
 
 -- The account of a design, in sections: { key = locale key of its name, cells = { text, ... } }, and notes above them (localised).
 local function info_sections(definitions, instance, factor)
@@ -858,6 +849,38 @@ local function info_sections(definitions, instance, factor)
   return sections, notes
 end
 
+-- The body of a placement's window (see map.show_info, map.show_child_info): its notes, then a row a section - its name on the left, its items
+-- in cells of one width on the right, so the icons and figures of the rows line up.
+local function fill_info(frame, sections, notes)
+  for _, note in ipairs(notes) do
+    local label = frame.add({ type = "label", caption = note, style = "tooltip_label" })
+    label.style.single_line = false
+  end
+  local grid = frame.add({ type = "table", column_count = 2 })
+  grid.style.horizontal_spacing = 12
+  grid.style.vertical_spacing = 4
+  grid.style.top_margin = 4
+  for _, section in ipairs(sections) do
+    grid.add({ type = "label", caption = { "lb-map." .. section.key }, style = "tooltip_heading_label_category" })
+    local cells = grid.add({ type = "table", column_count = 4 })
+    cells.style.horizontal_spacing = 8
+    cells.style.vertical_spacing = 4
+    for _, text in ipairs(section.cells) do
+      local cell = cells.add({ type = "label", caption = text })
+      cell.style.minimal_width = section.key == "info-machines" and 96 or 72
+    end
+  end
+end
+
+-- The window at a point of the screen, kept on it, and remembered (`about`: { kind, instance or child }; a clicked one goes after a while).
+local function place_info(player, frame, at, about)
+  local resolution = player.display_resolution
+  frame.location = { x = math.max(0, math.min(at.x, resolution.width - 400)), y = math.max(0, math.min(at.y, resolution.height - 200)) }
+  storage.lb.map_info = storage.lb.map_info or {}
+  storage.lb.map_info[player.index] = { kind = about.kind, until_tick = about.kind == "click" and game.tick + INFO_SECONDS * 60 or nil,
+    instance = about.instance, child = about.child }
+end
+
 -- Shows the window for a placement (`kind`: "hover" while pointed at, "click" for a few seconds), or a hint for one of its buttons (`hint`).
 function map.show_info(player, instance_id, kind, hint, near)
   local instance = instances.get(instance_id)
@@ -881,34 +904,12 @@ function map.show_info(player, instance_id, kind, hint, near)
     -- category colour)
     local head = frame.add({ type = "frame", style = "tooltip_title_frame_light" })
     head.add({ type = "label", caption = definition.name, style = "tooltip_heading_label" })
-    local sections, notes = info_sections(definitions, instance)
-    for _, note in ipairs(notes) do
-      local label = frame.add({ type = "label", caption = note, style = "tooltip_label" })
-      label.style.single_line = false
-    end
-    -- (a row a section: its name on the left, its items in cells of one width on the right, so the icons and figures of the rows line up)
-    local grid = frame.add({ type = "table", column_count = 2 })
-    grid.style.horizontal_spacing = 12
-    grid.style.vertical_spacing = 4
-    grid.style.top_margin = 4
-    for _, section in ipairs(sections) do
-      grid.add({ type = "label", caption = { "lb-map." .. section.key }, style = "tooltip_heading_label_category" })
-      local cells = grid.add({ type = "table", column_count = 4 })
-      cells.style.horizontal_spacing = 8
-      cells.style.vertical_spacing = 4
-      for _, text in ipairs(section.cells) do
-        local cell = cells.add({ type = "label", caption = text })
-        cell.style.minimal_width = section.key == "info-machines" and 96 or 72
-      end
-    end
+    fill_info(frame, info_sections(definitions, instance))
   end
   -- (just below the name, in the game view a little below its plate; a hint just below the button it is about, `near`; kept on the screen)
   local at = near and screen_at(player, { x = near.x, y = near.y + 0.6 })
     or screen_at(player, { x = left, y = top + (player.render_mode == defines.render_mode.chart and 4 or 0.4) })
-  local resolution = player.display_resolution
-  frame.location = { x = math.max(0, math.min(at.x, resolution.width - 400)), y = math.max(0, math.min(at.y, resolution.height - 200)) }
-  storage.lb.map_info = storage.lb.map_info or {}
-  storage.lb.map_info[player.index] = { kind = kind, until_tick = kind == "click" and game.tick + INFO_SECONDS * 60 or nil, instance = instance_id }
+  place_info(player, frame, at, { kind = kind, instance = instance_id })
   return true
 end
 
@@ -926,31 +927,9 @@ function map.show_child_info(player, tags, kind)
   frame.ignored_by_interaction = true
   local head = frame.add({ type = "frame", style = "tooltip_title_frame_light" })
   head.add({ type = "label", caption = count > 1 and { "", definition.name, " ×", count } or definition.name, style = "tooltip_heading_label" })
-  local sections, notes = info_sections(definitions, { definition = tags.definition, conflicts = {}, anchor = { x = tags.x or 0, y = tags.y or 0 },
-    rotation = 0, surface_index = player.surface.index }, count)
-  for _, note in ipairs(notes) do
-    local label = frame.add({ type = "label", caption = note, style = "tooltip_label" })
-    label.style.single_line = false
-  end
-  local grid = frame.add({ type = "table", column_count = 2 })
-  grid.style.horizontal_spacing = 12
-  grid.style.vertical_spacing = 4
-  grid.style.top_margin = 4
-  for _, section in ipairs(sections) do
-    grid.add({ type = "label", caption = { "lb-map." .. section.key }, style = "tooltip_heading_label_category" })
-    local cells = grid.add({ type = "table", column_count = 4 })
-    cells.style.horizontal_spacing = 8
-    cells.style.vertical_spacing = 4
-    for _, text in ipairs(section.cells) do
-      local cell = cells.add({ type = "label", caption = text })
-      cell.style.minimal_width = section.key == "info-machines" and 96 or 72
-    end
-  end
-  local at = screen_at(player, { x = tags.x or 0, y = (tags.y or 0) + 0.6 })
-  local resolution = player.display_resolution
-  frame.location = { x = math.max(0, math.min(at.x, resolution.width - 400)), y = math.max(0, math.min(at.y, resolution.height - 200)) }
-  storage.lb.map_info = storage.lb.map_info or {}
-  storage.lb.map_info[player.index] = { kind = kind, until_tick = kind == "click" and game.tick + INFO_SECONDS * 60 or nil, child = tags.definition }
+  fill_info(frame, info_sections(definitions, { definition = tags.definition, conflicts = {}, anchor = { x = tags.x or 0, y = tags.y or 0 },
+    rotation = 0, surface_index = player.surface.index }, count))
+  place_info(player, frame, screen_at(player, { x = tags.x or 0, y = (tags.y or 0) + 0.6 }), { kind = kind, child = tags.definition })
   return true
 end
 

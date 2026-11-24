@@ -1,7 +1,7 @@
 local shared = require("runtime.gui_shared")
 local perf = require("runtime.perf")
 local instances, library, commands, lab, map, sync = shared.instances, shared.library, shared.commands, shared.lab, shared.map, shared.sync
-local gui, flash, MERGE, FRAME, BANNER = shared.gui, shared.flash, shared.MERGE, shared.FRAME, shared.BANNER
+local gui, MERGE, FRAME, BANNER = shared.gui, shared.MERGE, shared.FRAME, shared.BANNER
 local entity_caption, say, open_window, destroy, find_named, title_bar = shared.entity_caption, shared.say, shared.open_window, shared.destroy, shared.find_named, shared.title_bar
 local dialog_content, dialog_footer, ask = shared.dialog_content, shared.dialog_footer, shared.ask
 local open_for_editing = shared.open_for_editing

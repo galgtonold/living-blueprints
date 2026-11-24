@@ -18,10 +18,6 @@ import screenshots as shots  # noqa: E402
 shots.SHOTS = t.ITEST / f"client-data{t.SUFFIX}" / "script-output" / "lb-probe"
 
 
-def add(game, design, element_id, name, x, y, settings=None):
-    game.call("edit_definition", design, {"op": "add", "element_id": element_id, "name": name, "x": x, "y": y, "direction": 0, "settings": settings or {}})
-
-
 def main() -> int:
     rcon = t.start_server()
     game = t.Game(rcon)
@@ -31,15 +27,15 @@ def main() -> int:
         time.sleep(3)
         game.call("ensure_character")
         game.call("create_definition", "ex_child")
-        add(game, "ex_child", "c1", "inserter", 0.5, 0.5)
-        add(game, "ex_child", "c2", "wooden-chest", 1.5, 0.5)
+        game.add_part("ex_child", "c1", "inserter", 0.5, 0.5)
+        game.add_part("ex_child", "c2", "wooden-chest", 1.5, 0.5)
         game.call("rename", "ex_child", "Gear cell")
         game.call("create_definition", "ex_parent")
-        add(game, "ex_parent", "p1", "assembling-machine-2", 1.5, 1.5, {"recipe": "iron-gear-wheel"})
+        game.add_part("ex_parent", "p1", "assembling-machine-2", 1.5, 1.5, {"recipe": "iron-gear-wheel"})
         game.call("link", "ex_parent", "ex_child", 8, 0, 0)
         game.call("rename", "ex_parent", "Gear line")
         game.call("keep_export", ["ex_parent"])
-        add(game, "ex_child", "c3", "iron-chest", 2.5, 0.5)
+        game.add_part("ex_child", "c3", "iron-chest", 2.5, 0.5)
         game.rcon.command("/lb-probe on")
         game.call("gui_click", "lb-exchange", {})
         time.sleep(1)
@@ -63,7 +59,7 @@ def main() -> int:
     finally:
         rcon.close()
         t.stop_server()
-        pt.subprocess.run(["taskkill", "/PID", pt.CLIENT_PID.read_text().strip(), "/F"], capture_output=True)
+        pt.stop_client()
     return 0
 
 

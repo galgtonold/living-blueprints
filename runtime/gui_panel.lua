@@ -1,8 +1,8 @@
 local shared = require("runtime.gui_shared")
 local sharing = require("runtime.sharing")
 local instances, library, lab, map, expand, world = shared.instances, shared.library, shared.lab, shared.map, shared.expand, shared.world
-local gui, planet_of, MERGE, FRAME, BANNER = shared.gui, shared.planet_of, shared.MERGE, shared.FRAME, shared.BANNER
-local PANEL, RETURN, ICON, say, open_window = shared.PANEL, shared.RETURN, shared.ICON, shared.say, shared.open_window
+local gui, planet_of, FRAME, BANNER = shared.gui, shared.planet_of, shared.FRAME, shared.BANNER
+local PANEL, say, open_window = shared.PANEL, shared.say, shared.open_window
 local destroy, find_named, title_bar, list_frame = shared.destroy, shared.find_named, shared.title_bar, shared.list_frame
 local list_row, muted, placement_body, placement_actions = shared.list_row, shared.muted, shared.placement_body, shared.placement_actions
 local open_for_editing, next_design_name = shared.open_for_editing, shared.next_design_name
@@ -87,7 +87,7 @@ function gui.meta_text_changed(player, element)
     gui.refresh_name_validity(player)
   elseif element.name:sub(1, 12) == "lb-research-" then
     gui.research_changed(player, element)
-  elseif element.name == "lb-supply-LR" or element.name == "lb-supply-LS" or element.name == "lb-supply-RR" or element.name == "lb-pipe-rate" or element.name == "lb-pump-rate" then
+  elseif element.name == "lb-supply-LR" or element.name == "lb-supply-LS" or element.name == "lb-pipe-rate" or element.name == "lb-pump-rate" then
     gui.object_changed(player, element)
   elseif element.name == "lb-meta-desc" then
     lab.set_meta(player, "description", element.text)
@@ -140,15 +140,7 @@ function gui.meta_icon_changed(player, element)
     local frame = player.gui.screen["lb-folder-edit"]
     local preview = frame and find_named(frame, "lb-fe-preview")[1]
     if preview then
-      local icons = {}
-      for slot = 1, 4 do
-        local button = find_named(frame, "lb-fe-icon-" .. slot)[1]
-        local value = button and button.elem_value
-        if value then
-          icons[#icons + 1] = { type = value.type or "item", name = value.name }
-        end
-      end
-      gui.fill_icon_preview(preview, icons, 64, "item/blueprint-book", 0.7)
+      gui.fill_icon_preview(preview, shared.folder_icons(frame), 64, "item/blueprint-book", 0.7)
     end
     return
   end

@@ -16,11 +16,6 @@ shots.SHOTS = t.ITEST / f"client-data{t.SUFFIX}" / "script-output" / "lb-probe"
 FIXTURES = pathlib.Path(__file__).with_name("fixtures")
 
 
-def report(game):
-    r = game.call("flow_last_report")
-    return r if isinstance(r, dict) else {}
-
-
 def main() -> int:
     name = next((a for a in sys.argv[1:] if a.endswith(".txt")), "science_red_green.txt")
     rcon = t.start_server()
@@ -36,7 +31,7 @@ def main() -> int:
         game.call("wire_run")
         game.wait_ticks(300)
         game.call("flow_refresh_now")
-        t.wait_until(lambda: report(game).get("machines") and not (report(game).get("debug") or {}).get("job"), 240)
+        t.wait_until(lambda: game.last_flow_report().get("machines") and not (game.last_flow_report().get("debug") or {}).get("job"), 240)
         # (the camera on the middle of what is built, a little out)
         origin = game.call("lab_origin", design)
         # (--right: close on the right end of the blueprint, where the numbers at the belt ends are; otherwise all of it)
@@ -53,7 +48,7 @@ def main() -> int:
     finally:
         rcon.close()
         t.stop_server()
-        pt.subprocess.run(["taskkill", "/PID", pt.CLIENT_PID.read_text().strip(), "/F"], capture_output=True)
+        pt.stop_client()
     return 0
 
 

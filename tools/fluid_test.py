@@ -7,24 +7,18 @@ the plant waits, and nothing arrives.
 Usage: python tools/fluid_test.py
 """
 import json
-import os
 import sys
-import time
 
 import integration_test as t
 import player_test as pt
 
 
 def main() -> int:
-    rcon = t.start_server()
-    game = t.Game(rcon)
-    try:
-        pt.start_client()
-        pt.wait_for_player(game)
+    with pt.joined_game() as game:
         game.call("ensure_character")
         game.call("create_definition", "fluidlab")
         game.call("lab_open_player", "fluidlab")
-        time.sleep(3)
+        game.wait_ticks(60)  # (the editing area and the client settle)
         origin = game.call("lab_origin", "fluidlab")
         ox, oy = origin["x"], origin["y"]
 
@@ -167,14 +161,8 @@ def main() -> int:
                  "s.create_entity{name='fast-inserter', position={x=%s,y=%s}, force=game.players[1].force, direction=0}" % (ox + 35.5, oy + 99.5, ox + 35.5, oy + 99.5))
         t.wait_until(lambda: report().get("debug", {}).get("last", 0) > before, 6)
         t.check("swapping an inserter for a faster one starts new figures at once", report().get("debug", {}).get("last", 0) > before, report().get("debug"))
-    finally:
-        rcon.close()
-        t.stop_server()
-        pt.subprocess.run(["taskkill", "/PID", pt.CLIENT_PID.read_text().strip(), "/F"], capture_output=True)
 
-    failed = [name for name, ok, _ in t.RESULTS if not ok]
-    print(f"\n{len(t.RESULTS) - len(failed)} passed, {len(failed)} failed")
-    return 1 if failed else 0
+    return t.summary()
 
 
 if __name__ == "__main__":

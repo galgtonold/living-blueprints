@@ -33,9 +33,7 @@ end
 
 lab.copy_value = copy
 
-local function open_of(player)
-  return state_root().open[player.index]
-end
+local open_of = shared.open_of
 
 -- What the parameters window shows for this edit (which parameter or design inside it is open): a new edit starts at the list.
 function lab.session_ui(player)
@@ -94,13 +92,8 @@ function lab.add_param(player, kind, wanted_name)
   end
   open.meta.param_counter = number + 1
   local param = { id = "p" .. (number + 1), type = kind, name = unique_name(list, wanted_name or kind) }
-  if kind == "number" then
-    param.default, param.min, param.integer = 1, 1, true
-  elseif kind == "boolean" then
-    param.default = false
-  elseif kind == "choice" then
-    param.options, param.default = { "a", "b" }, "a"
-  elseif kind == "design" then
+  lab.param_starts(param, kind)
+  if kind == "design" then
     -- The first design that can stand in the place of one inside this one.
     local definitions = library.read_all()
     local names = {}
@@ -327,9 +320,8 @@ function lab.refresh_categories(player)
   end
 end
 
--- Lets go of every part bound to a parameter (the parameter stays).
-function lab.release_param(player, id)
-  local open = open_of(player)
+-- The parts of an edit bound to a parameter let go of it: its settings and its conditions; a part with none left is bound to nothing.
+local function unbind(open, id)
   for key, bound in pairs(open and open.bound or {}) do
     local sets, whens = {}, {}
     for _, set in ipairs(bound.sets or {}) do
@@ -347,6 +339,23 @@ function lab.release_param(player, id)
       open.bound[key] = nil
     end
   end
+end
+
+-- What a new parameter of a kind starts with: a number 1 (whole, at least 1), a switch off, a choice of "a" or "b".
+function lab.param_starts(param, kind)
+  if kind == "number" then
+    param.default, param.min, param.integer = 1, 1, true
+  elseif kind == "boolean" then
+    param.default = false
+  elseif kind == "choice" then
+    param.options, param.default = { "a", "b" }, "a"
+  end
+end
+
+-- Lets go of every part bound to a parameter (the parameter stays).
+function lab.release_param(player, id)
+  local open = open_of(player)
+  unbind(open, id)
   if open then
     lab.refresh_categories(player)
     lab.refresh_markers(player)
@@ -421,23 +430,7 @@ function lab.remove_param(player, id)
     return false
   end
   table.remove(list, index)
-  for key, bound in pairs(open.bound or {}) do
-    local sets, whens = {}, {}
-    for _, set in ipairs(bound.sets or {}) do
-      if set.param ~= id then
-        sets[#sets + 1] = set
-      end
-    end
-    for _, condition in ipairs(bound.when or {}) do
-      if condition.param ~= id then
-        whens[#whens + 1] = condition
-      end
-    end
-    bound.sets, bound.when = sets, whens
-    if #sets == 0 and #whens == 0 then
-      open.bound[key] = nil
-    end
-  end
+  unbind(open, id)
   lab.clear_param_links(player, id)
   lab.refresh_markers(player)
   return true

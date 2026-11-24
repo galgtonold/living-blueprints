@@ -50,7 +50,7 @@ interface; a player's game never loads it.
 
 ## Verified
 
-- Headless (`integration_test.py`, 30 checks): capture, sync, conflicts, replacements,
+- Headless (`sync_test.py`, 30 checks): capture, sync, conflicts, replacements,
   editor edit and save (including a save with no changes), nesting, link and
   unlink, cycle refusal.
 - Real joined player (`player_test.py`, 22; `nested_player_test.py`, 4; `ux_test.py`, 13;

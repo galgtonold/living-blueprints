@@ -6,7 +6,6 @@ Usage: python tools/flow_fetch_blueprints.py [how_many]
 """
 import json
 import pathlib
-import re
 import sys
 import urllib.parse
 import urllib.request

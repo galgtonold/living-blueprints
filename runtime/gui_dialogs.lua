@@ -1,6 +1,6 @@
 local shared = require("runtime.gui_shared")
 local library, dependencies, exchange, gui, open_window, destroy = shared.library, shared.dependencies, shared.exchange, shared.gui, shared.open_window, shared.destroy
-local title_bar, dialog_content, dialog_footer, design_sprite, short, muted = shared.title_bar, shared.dialog_content, shared.dialog_footer, shared.design_sprite, shared.short, shared.muted
+local title_bar, dialog_content, dialog_footer, short, muted = shared.title_bar, shared.dialog_content, shared.dialog_footer, shared.short, shared.muted
 local item_label, lab = shared.item_label, shared.lab
 local folders = require("runtime.folders")
 local sharing = require("runtime.sharing")
@@ -365,54 +365,13 @@ function gui.build_folder_picker(player, target, path)
   storage.lb.folder_pick = storage.lb.folder_pick or {}
   path = folders.clean(path)
   storage.lb.folder_pick[player.index] = { target = target, path = path }
-  local frame = player.gui.screen.add({ type = "frame", name = FOLDER, direction = "vertical" })
-  frame.auto_center = true
-  title_bar(frame, { "lb.folder-title" })
-  open_window(player, frame)
-  local inner = dialog_content(frame)
-  -- Always the same size, whatever the folder shows.
-  frame.style.width = shared.PICKER_WIDTH
-  local steps = folders.split(path)
-  local trail = inner.add({ type = "flow", direction = "horizontal" })
-  trail.style.vertical_align = "center"
-  trail.style.horizontal_spacing = 4
-  trail.style.minimal_height = 32
-  trail.style.bottom_margin = 8
-  local up = trail.add({ type = "sprite-button", name = "lb-fp-up", sprite = "utility/left_arrow", style = "tool_button",
-    tooltip = { "lb.folder-up" }, tags = { path = folders.join(steps, #steps - 1) } })
-  up.enabled = #steps > 0
-  for index = 0, #steps do
-    if index > 0 then
-      muted(trail.add({ type = "label", caption = "›" }))
-    end
-    local crumb = trail.add({ type = "button", name = "lb-fp-crumb-" .. index, caption = index == 0 and { "lb.folder-root" } or steps[index],
-      tags = { path = folders.join(steps, index) }, style = "list_box_item" })
-    crumb.style.minimal_width = 0
-    crumb.style.height = 28
-    crumb.style.horizontally_stretchable = false
-    crumb.enabled = index < #steps
-  end
-  local list = inner.add({ type = "frame", style = "deep_frame_in_shallow_frame", direction = "vertical" })
-  list.style.horizontally_stretchable = true
-  local scroll = list.add({ type = "scroll-pane", style = "naked_scroll_pane", horizontal_scroll_policy = "never" })
-  scroll.style.minimal_height = shared.PICKER_LIST_HEIGHT
-  scroll.style.maximal_height = shared.PICKER_LIST_HEIGHT
-  scroll.style.horizontally_stretchable = true
+  local frame, inner, scroll = shared.folder_window(player, { window = FOLDER, up = "lb-fp-up", crumb = "lb-fp-crumb-" }, { "lb.folder-title" }, path)
   local children = folders.children(path, sharing.visible_definitions(player))
   if #children == 0 then
     muted(scroll.add({ type = "label", caption = { "lb.folder-none-inside" } })).style.margin = 8
   end
   for _, child in ipairs(children) do
-    local row = scroll.add({ type = "flow", direction = "horizontal" })
-    row.style.vertical_align = "center"
-    row.style.horizontal_spacing = 8
-    row.style.left_margin = 8
-    local book = row.add({ type = "sprite", sprite = "item/blueprint-book" })
-    book.style.size = 24
-    book.style.stretch_image_to_widget_size = true
-    local open = row.add({ type = "button", name = "lb-fp-go-" .. child.name, caption = short(child.name, 34),
-      tags = { path = child.path }, style = "list_box_item" })
-    open.style.horizontally_stretchable = true
+    shared.folder_row(scroll, "lb-fp-go-" .. child.name, short(child.name, 34), child.path)
   end
   local create = inner.add({ type = "flow", direction = "horizontal" })
   create.style.vertical_align = "center"

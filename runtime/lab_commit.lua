@@ -1,6 +1,6 @@
 local shared = require("runtime.lab_shared")
 local library, world, sync, model, expand, lab = shared.library, shared.world, shared.sync, shared.model, shared.expand, shared.lab
-local MARGIN, state_root, surface, inside_outline, beyond_outline = shared.MARGIN, shared.state_root, shared.surface, shared.inside_outline, shared.beyond_outline
+local state_root, surface, inside_outline, beyond_outline = shared.state_root, shared.surface, shared.inside_outline, shared.beyond_outline
 local clear_area, live_links, close_session, return_player, capture_parts, tiles_in = shared.clear_area, shared.live_links, shared.close_session, shared.return_player, shared.capture_parts, shared.tiles_in
 local test_parts_in, next_element_id, reuse_finder = shared.test_parts_in, shared.next_element_id, shared.reuse_finder
 local size_at = shared.size_at

@@ -113,7 +113,8 @@ def main() -> int:
 
         # --- a deleted private design is private again when the delete is taken back
         gone = game.call("mp_create_design", me, "Gone", 650, 600, 654, 602)["id"]
-        game.call("mp_click", me, "lb-delete", {"definition": gone})
+        game.call("mp_open", me, gone)
+        game.call("mp_click", me, "lb-do-deleditor", {"definition": gone})
         t.check("a design is deleted", "Gone" not in game.call("mp_visible", me))
         game.call("mp_click", me, "lb-undo-do", {})
         t.check("taking the delete back brings it back as its maker's, private", game.call("mp_sharing", gone) == {"owner": me, "shared": False, "enforced": True},
@@ -163,11 +164,9 @@ def main() -> int:
             pass
         rcon.close()
         t.stop_server()
-        pt.subprocess.run(["taskkill", "/PID", pt.CLIENT_PID.read_text().strip(), "/F"], capture_output=True)
+        pt.stop_client()
 
-    failed = [name for name, ok, _ in t.RESULTS if not ok]
-    print(f"\n{len(t.RESULTS) - len(failed)} passed, {len(failed)} failed")
-    return 1 if failed else 0
+    return t.summary()
 
 
 if __name__ == "__main__":

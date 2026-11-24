@@ -268,6 +268,20 @@ data:extend({
   { type = "custom-input", name = "lb-picker-key", key_sequence = "E", consuming = "none", action = "lua" },
 })
 
+-- The light blue of the supplies (the belt tile and the underground one below), over every picture of a prototype but its shadows and lights.
+local SUPPLY_BLUE = { r = 0.55, g = 0.8, b = 1 }
+local function tint_supply(node)
+  if type(node) ~= "table" then
+    return
+  end
+  if node.filename and not (node.draw_as_shadow or node.draw_as_light) then
+    node.tint = SUPPLY_BLUE
+  end
+  for _, child in pairs(node) do
+    tint_supply(child)
+  end
+end
+
 -- The supply for trying designs out (see runtime/supply.lua): a belt tile that puts the item chosen for each lane on
 -- the belt and, in a lane with no item chosen, takes away whatever comes in. It is as fast as the fastest belt, so
 -- it never holds a belt back, and tinted blue like an infinity pipe.
@@ -284,20 +298,8 @@ do
   supply.next_upgrade = nil
   supply.related_underground_belt = nil
 
-  local blue = { r = 0.55, g = 0.8, b = 1 }
-  local function tint(node)
-    if type(node) ~= "table" then
-      return
-    end
-    if node.filename and not (node.draw_as_shadow or node.draw_as_light) then
-      node.tint = blue
-    end
-    for _, child in pairs(node) do
-      tint(child)
-    end
-  end
-  tint(supply.belt_animation_set)
-  tint(supply.animations)
+  tint_supply(supply.belt_animation_set)
+  tint_supply(supply.animations)
 
   local item = table.deepcopy(data.raw.item["transport-belt"])
   item.name = "lb-supply"
@@ -306,7 +308,7 @@ do
   item.hidden_in_factoriopedia = true
   item.localised_name = { "entity-name.lb-supply" }
   item.localised_description = { "entity-description.lb-supply" }
-  item.icons = { { icon = item.icon, icon_size = item.icon_size, tint = blue } }
+  item.icons = { { icon = item.icon, icon_size = item.icon_size, tint = SUPPLY_BLUE } }
   item.icon = nil
   data:extend({ supply, item })
 end
@@ -328,20 +330,8 @@ do
   tunnel.next_upgrade = nil
   tunnel.max_distance = 1
 
-  local blue = { r = 0.55, g = 0.8, b = 1 }
-  local function tint(node)
-    if type(node) ~= "table" then
-      return
-    end
-    if node.filename and not (node.draw_as_shadow or node.draw_as_light) then
-      node.tint = blue
-    end
-    for _, child in pairs(node) do
-      tint(child)
-    end
-  end
-  tint(tunnel.belt_animation_set)
-  tint(tunnel.structure)
+  tint_supply(tunnel.belt_animation_set)
+  tint_supply(tunnel.structure)
 
   local item = table.deepcopy(data.raw.item["underground-belt"])
   item.name = "lb-supply-underground"
@@ -350,7 +340,7 @@ do
   item.hidden_in_factoriopedia = true
   item.localised_name = { "entity-name.lb-supply-underground" }
   item.localised_description = { "entity-description.lb-supply-underground" }
-  item.icons = { { icon = item.icon, icon_size = item.icon_size, tint = blue } }
+  item.icons = { { icon = item.icon, icon_size = item.icon_size, tint = SUPPLY_BLUE } }
   item.icon = nil
   data:extend({ tunnel, item })
 end

@@ -9,7 +9,6 @@ Usage: python tools/gui_test.py [--keep]
   --keep  leave the server and window running afterwards so the result can be looked at.
 """
 import sys
-import time
 
 import integration_test as t
 import player_test as pt
@@ -396,7 +395,7 @@ def main() -> int:
                 undone.get("undone", 0) > 0 and undone["tracked"] is False
                 and not [i for i in game.call("instances") if i["definition"] == "gcell"], undone)
 
-        state = game.call("gui_click", "lb-close")
+        state = game.call("gui_click", "lb-close-window")
         t.check("close button hides the frame", state["frame"] is False, state)
 
         # An assembler upgraded in the world, and then the same upgrade made in the design (in the editor it is a new part): the same machine on
@@ -476,11 +475,9 @@ def main() -> int:
         rcon.close()
         if not keep:
             t.stop_server()
-            pt.subprocess.run(["taskkill", "/PID", pt.CLIENT_PID.read_text().strip(), "/F"], capture_output=True)
+            pt.stop_client()
 
-    failed = [name for name, ok, _ in t.RESULTS if not ok]
-    print(f"\n{len(t.RESULTS) - len(failed)} passed, {len(failed)} failed")
-    return 1 if failed else 0
+    return t.summary()
 
 
 if __name__ == "__main__":

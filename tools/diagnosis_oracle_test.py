@@ -96,7 +96,7 @@ def main() -> int:
             game.call("research_restore", snapshot)
         rcon.close()
         t.stop_server()
-        pt.subprocess.run(["taskkill", "/PID", pt.CLIENT_PID.read_text().strip(), "/F"], capture_output=True)
+        pt.stop_client()
     judged = totals["agree"] + totals["disagree"] + totals["missing"]
     print(f"\nOf {judged} held-back machines with a single cause the editor agrees on {totals['agree']}, names another for {totals['disagree']}, "
           f"none for {totals['missing']}. Joint {totals['joint']}, unexplained {totals['unexplained']}.")

@@ -11,11 +11,7 @@ ORIGIN = 500
 
 
 def main() -> int:
-    rcon = t.start_server()
-    game = t.Game(rcon)
-    try:
-        pt.start_client()
-        pt.wait_for_player(game)
+    with pt.joined_game() as game:
         game.call("ensure_character")
         game.run("game.surfaces.nauvis.request_to_generate_chunks({x=%d,y=%d}, 3) game.surfaces.nauvis.force_generate_chunk_requests()"
                  % (ORIGIN, ORIGIN))
@@ -168,7 +164,7 @@ def main() -> int:
             if game.call("lab_state")["open"] == child:
                 game.call("gui_click", "lb-discard")
         if game.run("rcon.print(game.players[1].gui.screen['lb-dashboard'] and 1 or 0)").strip() == "1":
-            game.call("gui_click", "lb-close", {"window": "lb-dashboard"})
+            game.call("gui_click", "lb-close-window", {"window": "lb-dashboard"})
 
         # With unsaved changes there is a choice of three; saving comes first.
         game.call("lab_build_from_cursor", parent, "wooden-chest", 40.5, 40.5, 0)
@@ -830,7 +826,7 @@ def main() -> int:
                               "local d = find(game.players[1].gui.screen['lb-frame'], 'lb-prod-surface') rcon.print(d and #d.items or 0)").strip()
         t.check("with placements on two surfaces the tab offers all, or each of them", has_choice == "3", has_choice)
         game.call("gui_click", "lb-toggle")
-        opened = game.call("gui_click", "lb-toggle")
+        game.call("gui_click", "lb-toggle")
         game.call("gui_click", "lb-prod-unit-hour", {"unit": "hour"})
         shown = game.run("local function find(e, n) if e.name == n then return e end for _, c in pairs(e.children) do local r = find(c, n) if r then return r end end end "
                          "local b = find(game.players[1].gui.screen['lb-frame'], 'lb-prod-unit-hour') rcon.print(b and tostring(b.toggled) or 'none')").strip()
@@ -844,7 +840,7 @@ def main() -> int:
         game.call("gui_click", "lb-prod-show-all")
         cleared = game.run(find + "rcon.print(tostring(find(f, 'lb-prod-show-all') ~= nil))").strip()
         t.check("and the button shows all again", cleared == "false", cleared)
-        game.call("gui_click", "lb-close")
+        game.call("gui_click", "lb-close-window")
 
         # ---- dependencies: what a design contains, what contains it, who makes what it needs
         game.call("create_definition", "dep_plates")
@@ -891,14 +887,8 @@ def main() -> int:
         game.call("gui_click", "lb-detach", {"instance": instance})
         hit = game.call("map_click", stop["x"], stop["y"])
         t.check("a map button is not pressed while a dialog is open", hit["pressed"] is False, hit)
-    finally:
-        rcon.close()
-        t.stop_server()
-        pt.subprocess.run(["taskkill", "/PID", pt.CLIENT_PID.read_text().strip(), "/F"], capture_output=True)
 
-    failed = [name for name, ok, _ in t.RESULTS if not ok]
-    print(f"\n{len(t.RESULTS) - len(failed)} passed, {len(failed)} failed")
-    return 1 if failed else 0
+    return t.summary()
 
 
 if __name__ == "__main__":

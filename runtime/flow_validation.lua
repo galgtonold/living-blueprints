@@ -104,30 +104,7 @@ local function occupied(surface, spot)
   return #surface.find_entities_filtered({ area = { { spot.x - 0.2, spot.y - 0.2 }, { spot.x + 0.2, spot.y + 0.2 } } }) > 0
 end
 
--- Whether what is put on a belt is worth putting there (see wire.lua): not when it only reaches belts that machines put items on (a dummy belt
--- that makes another a side-load, with nothing taking from where it leads). A belt that leads to an inserter that takes from it, or to
--- nothing at all, is kept.
-local function useful_start(start, picked, dropped)
-  local seen, stack = {}, { start }
-  local reaches_dropped = false
-  while #stack > 0 do
-    local belt = table.remove(stack)
-    if belt.valid and not seen[belt.unit_number] then
-      seen[belt.unit_number] = true
-      if picked[belt.unit_number] then
-        return 2
-      end
-      reaches_dropped = reaches_dropped or dropped[belt.unit_number] == true
-      for _, other in ipairs(belt.belt_neighbours.outputs) do
-        stack[#stack + 1] = other
-      end
-      if belt.type == "underground-belt" and belt.belt_to_ground_type == "input" and belt.underground_belt_neighbour then
-        stack[#stack + 1] = belt.underground_belt_neighbour
-      end
-    end
-  end
-  return reaches_dropped and 0 or 1
-end
+local useful_start = require("runtime.wire").useful_start
 
 function validation.ends(area)
   local surface = game.surfaces.nauvis

@@ -42,6 +42,17 @@ local function same_part(name_a, name_b)
   return ok and group_a ~= nil and group_a == group_b
 end
 
+-- What a placed part is, leaving out whether it stands as a ghost: the text two parts are compared by.
+local function plain(state_value)
+  local copy = {}
+  for key, value in pairs(state_value) do
+    if key ~= "ghost" then
+      copy[key] = value
+    end
+  end
+  return canonical.of(copy)
+end
+
 -- Whether the building standing there can be upgraded in place to the one the design wants (the game's upgrade: same size, one fast-replace
 -- group or the same building at another quality), and the state it has once that is done: what it is now, with the new name and quality. The
 -- settings the design has beyond that (modules, say) follow when it stands, as any change of settings does.
@@ -594,15 +605,6 @@ function sync.instance(instance_id, definitions, region, with_tiles)
   -- part upgraded in place, modules and all): the new part is the one standing there, not a part blocked by the old one, which the design no
   -- longer has and which was changed in the world. Matched by place and by being the very same.
   do
-    local function plain(state_value)
-      local copy = {}
-      for key, value in pairs(state_value) do
-        if key ~= "ghost" then
-          copy[key] = value
-        end
-      end
-      return canonical.of(copy)
-    end
     local gone = {}
     for element_id, state in pairs(base_view) do
       if not full_master[element_id] and locals[element_id] then
@@ -666,15 +668,6 @@ function sync.instance(instance_id, definitions, region, with_tiles)
   local pending_failures = {}
   -- (a state as it is compared: whether it is a ghost or built does not count)
   local function same_state(a, b)
-    local function plain(state_value)
-      local copy = {}
-      for key, value in pairs(state_value) do
-        if key ~= "ghost" then
-          copy[key] = value
-        end
-      end
-      return canonical.of(copy)
-    end
     return plain(a) == plain(b)
   end
   for element_id in pairs(instance.pending) do
@@ -958,15 +951,6 @@ function sync.instance(instance_id, definitions, region, with_tiles)
   -- A conflict whose two sides agree is none: the design and the world have the same part (a ghost of it, or the built one), so whichever the player
   -- chose would change nothing. It is dropped, and the part counts as in step with the design.
   do
-    local function plain(state_value)
-      local copy = {}
-      for key, value in pairs(state_value) do
-        if key ~= "ghost" then
-          copy[key] = value
-        end
-      end
-      return canonical.of(copy)
-    end
     local kept = {}
     for _, item in ipairs(plan.conflicts) do
       local element_id = item.element_id
@@ -1135,5 +1119,7 @@ function sync.definition_changed(definition_id, budget)
   end
   return summary
 end
+
+sync.same_part = same_part
 
 return sync

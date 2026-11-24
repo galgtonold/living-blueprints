@@ -9,7 +9,6 @@ import hashlib
 import json
 import os
 import pathlib
-import subprocess
 import sys
 
 os.environ.setdefault("LB_INSTANCE", "t")  # its own game, never the sample game
@@ -64,10 +63,6 @@ def total(flow):
 REMEASURE = False
 
 
-def index_of(text, label):
-    return label  # (the label names the design within its string)
-
-
 def measure(game, box, inputs, outputs, stuck):
     """Runs the game and reads what it did: crafts that went somewhere for every machine, what every exit took, what every input put on."""
     if stuck:
@@ -104,8 +99,10 @@ def measure(game, box, inputs, outputs, stuck):
             "drains": [game.call("supply_removed", spot["x"], spot["y"], False) for spot in outputs]}
 
 
-def validate(game, text, index, label, slot):
-    x, y = 700.0 + (slot % 6) * 160, 1400.0 + (slot // 6) * 160
+def set_up(game, text, index, x, y):
+    """Builds design `index` of a blueprint string at (x, y) as the validation runs it: a supply at every input (what the machines after it
+    take from outside, else plates or ore), a drain at every exit, fluids, power, the game at full speed. Gives {built, box, inputs, outputs,
+    externals, setup, failed}, or {skipped: why} when it has no input or no exit."""
     game.run("game.surfaces.nauvis.request_to_generate_chunks({x=%s, y=%s}, 6) game.surfaces.nauvis.force_generate_chunk_requests()" % (x + 40, y + 40))
     built = game.call("fv_build", text, index, x, y)
     area = built["area"]
@@ -131,7 +128,7 @@ def validate(game, text, index, label, slot):
     taken_spots = {(round(s["x"], 1), round(s["y"], 1)) for s in inputs}
     outputs = [s for s in outputs if (round(s["x"], 1), round(s["y"], 1)) not in taken_spots]
     if not inputs or not outputs:
-        return {"label": label, "skipped": f"{len(inputs)} inputs, {len(outputs)} outputs found"}
+        return {"skipped": f"{len(inputs)} inputs, {len(outputs)} outputs found"}
     # Smelting designs take ore (their furnaces have no recipe until something is put in them); everything else gets plates.
     smelting = any("furnace" in name for name in built.get("counts", {}))
     pool = externals or (["iron-ore", "copper-ore"] if smelting else ["iron-plate", "copper-plate"])
@@ -175,6 +172,15 @@ def validate(game, text, index, label, slot):
         if not game.call("fv_power_gaps", *box).get("added"):
             break
         game.wait_ticks(60)
+    return {"built": built, "box": box, "inputs": inputs, "outputs": outputs, "externals": externals, "setup": setup, "failed": failed}
+
+
+def validate(game, text, index, label, slot):
+    ready = set_up(game, text, index, 700.0 + (slot % 6) * 160, 1400.0 + (slot // 6) * 160)
+    if "skipped" in ready:
+        return {"label": label, "skipped": ready["skipped"]}
+    built, box, inputs, outputs = ready["built"], ready["box"], ready["inputs"], ready["outputs"]
+    externals, setup, failed = ready["externals"], ready["setup"], ready["failed"]
     # (a short settle first in either mode: furnaces take their recipe from what arrives, and the model reads it)
     for _ in range(WARM // 600):
         game.call("fv_fuel", *box)
@@ -311,7 +317,7 @@ def main() -> int:
     match = argv[argv.index("--match") + 1] if "--match" in argv else None
     # (--from N: the first N designs passed over, as a run cut short left them done; designs come in the same order every time)
     start_at = int(argv[argv.index("--from") + 1]) if "--from" in argv else 0
-    global LOAD, WARM, MEASURE, SPEED, QUICK, REMEASURE, LONG, MODELS
+    global LOAD, WARM, MEASURE, QUICK, REMEASURE, LONG, MODELS
     MODELS = "--models" in argv
     LONG = "--long" in argv
     REMEASURE = "--remeasure" in argv

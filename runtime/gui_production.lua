@@ -29,11 +29,6 @@ end
 local UNIT_SUFFIX = { second = "/s", minute = "/min", hour = "/h" }
 local EPSILON = 1e-6
 
--- An item or fluid as rich text, and its name.
--- (an item of a quality is its own row: "iron-plate@rare", see item_key)
-local function item_text(type_name, name)
-  return item_key.rich(type_name, name)
-end
 local function item_name(type_name, name)
   return item_key.localised(type_name, name)
 end

@@ -9,7 +9,7 @@ each graph as <graph>.causes.json, and are the labels the diagnosis is measured 
 A machine held back that no single raised limit helps is "joint" when raising every limit near it at once does (two limits at once, each alone gains
 nothing), else "unexplained" (the solver's steady state is below what the limits allow, or a loop holds itself down).
 
-Usage: python tools/cause_oracle.py [--match TEXT] [--graph FILE] [--limit N] [--force] [--with-model] [--workers N] [--verbose]
+Usage: python tools/cause_oracle.py [--match TEXT] [--graph FILE] [--limit N] [--force] [--with-model] [--workers N]
 """
 import json
 import os
@@ -17,7 +17,7 @@ import pathlib
 import sys
 import time
 
-from lupa import LuaRuntime
+from lua_bridge import new_runtime, to_lua, to_py
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 TRUTH = ROOT / ".itest" / ("flow_truth" if os.environ.get("FLOW_SOURCE", "flow_blueprints") == "flow_blueprints" else "flow_truth_" + os.environ["FLOW_SOURCE"])
@@ -270,27 +270,8 @@ return oracle
 """
 
 
-def to_py(value):
-    if hasattr(value, "items"):
-        keys = list(value.keys())
-        if keys and all(isinstance(k, int) for k in keys) and sorted(keys) == list(range(1, len(keys) + 1)):
-            return [to_py(value[k]) for k in sorted(keys)]
-        return {k: to_py(v) for k, v in value.items()}
-    return value
-
-
-def to_lua(lua, value):
-    if isinstance(value, dict):
-        return lua.table_from({k: to_lua(lua, v) for k, v in value.items()})
-    if isinstance(value, list):
-        return lua.table_from([to_lua(lua, v) for v in value])
-    return value
-
-
 def make_runtime():
-    lua = LuaRuntime(unpack_returned_tuples=True)
-    lua.execute("package.path = package.path .. ';%s/?.lua'" % ROOT.as_posix())
-    lua.execute("FLOW_NO_PROBE = true")
+    lua = new_runtime()
     lua.execute("FACTOR = %d WORK = %d" % (FACTOR, WORK))
     return lua, lua.execute(LUA)
 

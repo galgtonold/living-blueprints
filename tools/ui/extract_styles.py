@@ -60,7 +60,6 @@ def is_looks(value):
 
 def main() -> int:
     styles = load()
-    default = {k: v for k, v in styles.items() if not isinstance(v, dict) or k in ("type", "name")}
     named = {k: v for k, v in styles.items() if isinstance(v, dict) and "type" in v}
 
     def chain(name):

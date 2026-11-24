@@ -15,12 +15,11 @@ os.environ["LB_HEADLESS"] = "0"  # (a client draws the pictures)
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import cause_bench as cb  # noqa: E402
-import cause_compare as cc  # noqa: E402
 import flow_validation as fv  # noqa: E402
 import integration_test as t  # noqa: E402
 import lab_session  # noqa: E402
 
-from lupa import LuaRuntime  # noqa: E402
+from lua_bridge import new_runtime, to_py  # noqa: E402
 from PIL import Image, ImageDraw, ImageFont  # noqa: E402
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -66,9 +65,8 @@ end
 
 
 def places_of(graph: str) -> dict:
-    lua = LuaRuntime(unpack_returned_tuples=True)
-    lua.execute("package.path = package.path .. ';%s/?.lua'" % ROOT.as_posix())
-    return cb.to_py(lua.execute(PLACES)(graph))
+    lua = new_runtime()
+    return to_py(lua.execute(PLACES)(graph))
 
 
 def where_of(kind: str, key, places: dict, tiles=None):
@@ -141,7 +139,7 @@ def open_cases(match=None) -> list:
         if "error" in r:
             continue
         oracle = json.loads(label.read_text())
-        solved = cb.to_py(cb.runtime()(str(graph)))
+        solved = to_py(cb.runtime()(str(graph)))
         for mid, v in r["verdicts"].items():
             if v["verdict"] in ("disagree", "missing"):
                 m = solved["machines"][mid]

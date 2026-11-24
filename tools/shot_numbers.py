@@ -17,11 +17,6 @@ FIXTURES = pathlib.Path(__file__).with_name("fixtures")
 OUT = pathlib.Path(__file__).resolve().parent.parent / "graphics" / "help" / "numbers.png"
 
 
-def report(game):
-    r = game.call("flow_last_report")
-    return r if isinstance(r, dict) else {}
-
-
 def main() -> int:
     rcon = t.start_server()
     game = t.Game(rcon)
@@ -36,7 +31,7 @@ def main() -> int:
         game.call("wire_run")
         game.wait_ticks(300)
         game.call("flow_refresh_now")
-        t.wait_until(lambda: report(game).get("machines") and not (report(game).get("debug") or {}).get("job"), 240)
+        t.wait_until(lambda: game.last_flow_report().get("machines") and not (game.last_flow_report().get("debug") or {}).get("job"), 240)
         game.wait_ticks(120)
         # (the right end of the blueprint: where its belts leave, with the numbers of what arrives there)
         where = game.rcon.command(
@@ -56,7 +51,7 @@ def main() -> int:
     finally:
         rcon.close()
         t.stop_server()
-        pt.subprocess.run(["taskkill", "/PID", pt.CLIENT_PID.read_text().strip(), "/F"], capture_output=True)
+        pt.stop_client()
     return 0
 
 

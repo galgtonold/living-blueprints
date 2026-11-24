@@ -12,11 +12,7 @@ import player_test as pt
 
 
 def main() -> int:
-    rcon = t.start_server()
-    game = t.Game(rcon)
-    try:
-        pt.start_client()
-        pt.wait_for_player(game)
+    with pt.joined_game() as game:
         game.call("ensure_character")
 
         game.call("create_definition", "empty_design")
@@ -28,14 +24,8 @@ def main() -> int:
         t.check("discarding an empty edit succeeds", discarded.get("ok") is True, discarded)
         edges = game.call("lab_edge_count")
         t.check("the outline is removed after discarding", edges.get("edges") == 0, edges)
-    finally:
-        rcon.close()
-        t.stop_server()
-        pt.subprocess.run(["taskkill", "/PID", pt.CLIENT_PID.read_text().strip(), "/F"], capture_output=True)
 
-    failed = [name for name, ok, _ in t.RESULTS if not ok]
-    print(f"\n{len(t.RESULTS) - len(failed)} passed, {len(failed)} failed")
-    return 1 if failed else 0
+    return t.summary()
 
 
 if __name__ == "__main__":

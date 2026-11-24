@@ -11,7 +11,6 @@ Usage: python tools/real_click_test.py
 import os
 import subprocess
 import sys
-import time
 
 os.environ.setdefault("LB_INSTANCE", "t")  # its own game, never the sample game
 
@@ -71,23 +70,15 @@ Start-Sleep -Milliseconds 60
 '''
 
 
-def add(game, design, element_id, name, x, y, settings=None):
-    game.call("edit_definition", design, {"op": "add", "element_id": element_id, "name": name, "x": x, "y": y, "direction": 0, "settings": settings or {}})
-
-
 def main() -> int:
-    rcon = t.start_server()
-    game = t.Game(rcon)
-    try:
-        pt.start_client()
-        pt.wait_for_player(game)
-        time.sleep(3)
+    with pt.joined_game() as game:
+        game.wait_ticks(60)  # (the editing area and the client settle)
         game.call("ensure_character")
         game.call("create_definition", "rc_a")
-        add(game, "rc_a", "a1", "inserter", 0.5, 0.5)
+        game.add_part("rc_a", "a1", "inserter", 0.5, 0.5)
         game.call("rename", "rc_a", "Real click design")
         game.call("keep_export", ["rc_a"])
-        add(game, "rc_a", "a2", "wooden-chest", 1.5, 0.5)
+        game.add_part("rc_a", "a2", "wooden-chest", 1.5, 0.5)
         game.call("gui_click", "lb-exchange", {})
         game.call("exchange_fill_kept")
         game.call("gui_act", "lb-exchange-window", "lb-import-apply", "click")
@@ -105,7 +96,8 @@ def main() -> int:
         game.call("clear_area", 900, 900, 930, 920)
         game.call("place", "transport-belt", 900.5, 900.5, 0)
         gone = game.call("create_design", "Real undo design", 900, 900, 904, 902)["id"]
-        game.call("gui_click", "lb-delete", {"definition": gone})
+        game.call("lab_open_player", gone)
+        game.call("gui_click", "lb-do-deleditor", {"definition": gone})
         t.check("the design is deleted", game.call("design_info", gone)["exists"] is False)
         result = subprocess.run(["powershell", "-NoProfile", "-Command", KEYS % {"pid": pid, "fx": 0.5, "fy": 0.5}], capture_output=True, text=True)
         print(result.stdout.strip(), result.stderr.strip()[:300])
@@ -114,26 +106,20 @@ def main() -> int:
 
         # A real click on the share button of the editing panel (green when shared): the design becomes shared, then private again.
         game.call("create_definition", "rc_share")
-        add(game, "rc_share", "s1", "inserter", 0.5, 0.5)
+        game.add_part("rc_share", "s1", "inserter", 0.5, 0.5)
         game.call("rename", "rc_share", "Real share design")
         game.call("mp_enforce", True)
         me = game.call("mp_players")[0]["index"]
         game.call("mp_claim", me, "rc_share")
         game.call("gui_click", "lb-open-def", {"definition": "rc_share"})
-        time.sleep(3)
+        game.wait_ticks(60)  # (the editing area and the client settle)
         t.check("the design is private before the click", game.call("mp_sharing", "rc_share")["shared"] is False)
         for expected in (True, False):
             subprocess.run(["powershell", "-NoProfile", "-Command", CLICK % {"pid": pid, "fx": SHARE_BUTTON[0], "fy": SHARE_BUTTON[1]}], capture_output=True, text=True)
             done = t.wait_until(lambda: game.call("mp_sharing", "rc_share")["shared"] is expected, 10)
             t.check(f"a real click on the share button makes it {'shared' if expected else 'private again'}", bool(done), game.call("mp_sharing", "rc_share"))
         game.call("mp_enforce", False)
-    finally:
-        rcon.close()
-        t.stop_server()
-        pt.subprocess.run(["taskkill", "/PID", pt.CLIENT_PID.read_text().strip(), "/F"], capture_output=True)
-    failed = [name for name, ok, _ in t.RESULTS if not ok]
-    print(f"\n{len(t.RESULTS) - len(failed)} passed, {len(failed)} failed")
-    return 1 if failed else 0
+    return t.summary()
 
 
 if __name__ == "__main__":

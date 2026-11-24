@@ -15,7 +15,7 @@ import sys
 import time
 from multiprocessing import Pool
 
-from lupa import LuaRuntime
+from lua_bridge import new_runtime, to_py
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import cause_compare as cc  # noqa: E402
@@ -44,21 +44,11 @@ end
 RUNTIME = None
 
 
-def to_py(value):
-    if hasattr(value, "items"):
-        keys = list(value.keys())
-        if keys and all(isinstance(k, int) for k in keys) and sorted(keys) == list(range(1, len(keys) + 1)):
-            return [to_py(value[k]) for k in sorted(keys)]
-        return {k: to_py(v) for k, v in value.items()}
-    return value
-
-
 def runtime():
     global RUNTIME
     if RUNTIME is None:
-        lua = LuaRuntime(unpack_returned_tuples=True)
-        lua.execute("package.path = package.path .. ';%s/?.lua'" % ROOT.as_posix())
-        lua.execute("FLOW_NO_PROBE = true WORK = %d" % WORK)
+        lua = new_runtime()
+        lua.execute("WORK = %d" % WORK)
         RUNTIME = lua.execute(LUA)
     return RUNTIME
 

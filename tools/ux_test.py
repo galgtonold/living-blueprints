@@ -5,18 +5,13 @@ A windowed client joins the headless server, so the lab placement is a real play
 Usage: python tools/ux_test.py
 """
 import sys
-import time
 
 import integration_test as t
 import player_test as pt
 
 
 def main() -> int:
-    rcon = t.start_server()
-    game = t.Game(rcon)
-    try:
-        pt.start_client()
-        pt.wait_for_player(game)
+    with pt.joined_game() as game:
         game.call("ensure_character")
         game.run("game.players[1].teleport({x=20, y=20})")
 
@@ -95,12 +90,12 @@ def main() -> int:
         game.call("lab_open_player", holder2)
         game.call("lab_prune")
         t.check("a child that still has its parts is kept", len(game.call("links", holder2)["links"]) == 1)
-        rcon.command("/c __linked-blueprints__ local s = game.surfaces['linked-blueprints-lab'] local o = storage.lb.lab.slots['%s'] "
+        game.rcon.command("/c __linked-blueprints__ local s = game.surfaces['linked-blueprints-lab'] local o = storage.lb.lab.slots['%s'] "
                      "for _, e in pairs(s.find_entities_filtered{area={{o.x+8,o.y+8},{o.x+30,o.y+30}}}) do "
                      "if e.type ~= 'character' then e.destroy() end end" % holder2)
         # The editor's own timer may drop it first; either way the link must be gone.
         game.call("lab_prune")
-        left = int(rcon.command("/c __linked-blueprints__ local o = storage.lb.lab.open[1] local n = 0 "
+        left = int(game.rcon.command("/c __linked-blueprints__ local o = storage.lb.lab.open[1] local n = 0 "
                                 "for id in pairs(storage.lb.definitions['%s'].children) do if not o.removed[id] then n = n + 1 end end "
                                 "rcon.print(n)" % holder2).strip())
         gone = left == 0
@@ -134,7 +129,6 @@ def main() -> int:
                 len(game.call("links", holder3)["links"]) == 0 and any(e["name"] == "assembling-machine-1" for e in kept), kept)
 
         # A new empty design can be started from the window.
-        before_new = len(game.run("local n = {} for id in pairs(storage.lb.definitions) do n[#n+1] = id end rcon.print(#n)") or "")
         game.call("gui_click", "lb-new-design")
         t.check("New design opens an empty design in the editing area", game.call("lab_state")["open"] not in (False, None))
         game.call("gui_click", "lb-discard")
@@ -178,14 +172,14 @@ def main() -> int:
 
         # Placing the same plain blueprint again reuses its design instead of making Blueprint 2, 3...
         def blueprint_designs():
-            return int(rcon.command("/c __linked-blueprints__ local n=0 for _,d in pairs(storage.lb.definitions) do "
+            return int(game.rcon.command("/c __linked-blueprints__ local n=0 for _,d in pairs(storage.lb.definitions) do "
                                     "if d.name:find('^Blueprint') then n=n+1 end end rcon.print(n)").strip())
         game.call("lab_open_player", parent)
         origin = game.call("lab_origin", parent)
         known = blueprint_designs()
         counts = []
         for spot in (95, 115):
-            rcon.command('/c local p = game.players[1] p.clear_cursor() p.cursor_stack.set_stack{name="blueprint"} '
+            game.rcon.command('/c local p = game.players[1] p.clear_cursor() p.cursor_stack.set_stack{name="blueprint"} '
                          'p.cursor_stack.set_blueprint_entities{{entity_number=1,name="transport-belt",position={x=0.5,y=0.5}},'
                          '{entity_number=2,name="transport-belt",position={x=1.5,y=0.5}},'
                          '{entity_number=3,name="inserter",position={x=3.5,y=0.5}}}')
@@ -210,11 +204,10 @@ def main() -> int:
         game.call("lab_commit_player")
         t.check("leaving the editing area gives the player their own force back",
                 game.run("rcon.print(game.players[1].force.name)").strip() == "player")
-        stored = rcon.command("/c __linked-blueprints__ local d = storage.lb.definitions['%s'] local n = {} "
+        stored = game.rcon.command("/c __linked-blueprints__ local d = storage.lb.definitions['%s'] local n = {} "
                               "for _, e in pairs(d.elements) do n[#n+1] = e.name end rcon.print(#(d.tests or {}) .. ' ' .. table.concat(n, ','))"
                               % parent).strip()
         t.check("test parts are stored apart from the design's parts", stored.startswith("2 ") and "infinity" not in stored, stored)
-        mirror_names = game.run("local s = remote.call('linked-blueprints', 'mirror_names', '%s') rcon.print(s)" % parent).strip() if False else None
         game.call("lab_open_player", parent)
         back = [e["name"] for e in game.call("lab_entities", parent)]
         t.check("the test parts are there again when the design is opened", "infinity-chest" in back and "electric-energy-interface" in back, back)
@@ -226,9 +219,9 @@ def main() -> int:
         game.call("lab_open_player", parent)
         origin = game.call("lab_origin", parent)
         def waiting_links():
-            return int(rcon.command("/c __linked-blueprints__ rcon.print(#(storage.lb.lab.open[1].links or {}))").strip())
+            return int(game.rcon.command("/c __linked-blueprints__ rcon.print(#(storage.lb.lab.open[1].links or {}))").strip())
         before_links = waiting_links()
-        rcon.command('/c local p = game.players[1] p.clear_cursor() p.cursor_stack.set_stack{name="blueprint"} '
+        game.rcon.command('/c local p = game.players[1] p.clear_cursor() p.cursor_stack.set_stack{name="blueprint"} '
                      'p.cursor_stack.set_blueprint_entities{{entity_number=1,name="electric-mining-drill",position={x=0,y=0}},'
                      '{entity_number=2,name="electric-mining-drill",position={x=0,y=6}},'
                      '{entity_number=3,name="transport-belt",position={x=3.5,y=0.5}}}')
@@ -250,7 +243,7 @@ def main() -> int:
         t.check("tiles placed on the ground are captured into a design and its blueprint",
                 counts["stored"] == 4 and counts["carried"] == 4, counts)
         game.call("lab_open_player", tiled)
-        tile_back = rcon.command("/c __linked-blueprints__ local s = game.surfaces['linked-blueprints-lab'] local o = storage.lb.lab.slots['%s'] "
+        tile_back = game.rcon.command("/c __linked-blueprints__ local s = game.surfaces['linked-blueprints-lab'] local o = storage.lb.lab.slots['%s'] "
                              "local n = 0 for _, tile in pairs(s.find_tiles_filtered{area={{o.x-5,o.y-5},{o.x+30,o.y+30}}}) do "
                              "if tile.name == 'concrete' then n = n + 1 end end rcon.print(n)" % tiled).strip()
         t.check("the design's tiles are there as real tiles in the editing area", tile_back == "4", repr(tile_back))
@@ -261,7 +254,7 @@ def main() -> int:
         # A plain blueprint pasted in the editing area nests: it becomes a design inside the open one.
         game.call("lab_open_player", parent)
         origin = game.call("lab_origin", parent)
-        rcon.command('/c local p = game.players[1] p.clear_cursor() p.cursor_stack.set_stack{name="blueprint"} '
+        game.rcon.command('/c local p = game.players[1] p.clear_cursor() p.cursor_stack.set_stack{name="blueprint"} '
                      'p.cursor_stack.set_blueprint_entities{{entity_number=1,name="transport-belt",position={x=0.5,y=0.5}},'
                      '{entity_number=2,name="transport-belt",position={x=1.5,y=0.5}},'
                      '{entity_number=3,name="inserter",position={x=3.5,y=0.5}}} '
@@ -283,7 +276,7 @@ def main() -> int:
         # made the blueprint inside's own). The game's undo cannot be pressed from a script: its newest step is handed to the mod as undone.
         game.call("lab_open_player", parent)
         before_pending = len(game.call("pending_link_ids"))
-        rcon.command('/c local p = game.players[1] p.clear_cursor() p.cursor_stack.set_stack{name="blueprint"} '
+        game.rcon.command('/c local p = game.players[1] p.clear_cursor() p.cursor_stack.set_stack{name="blueprint"} '
                      'p.cursor_stack.set_blueprint_entities{{entity_number=1,name="transport-belt",position={x=0.5,y=0.5}},'
                      '{entity_number=2,name="transport-belt",position={x=1.5,y=0.5}},'
                      '{entity_number=3,name="inserter",position={x=3.5,y=0.5}}} ')
@@ -302,7 +295,7 @@ def main() -> int:
         # (as for a player who never had one linked: the game the suites share may have shown it already)
         game.rcon.command("/sc __linked-blueprints__ storage.lb.adopt_explained = nil")
         game.call("clear_area", 600, 0, 660, 40)
-        rcon.command('/c local p = game.players[1] p.clear_cursor() p.cursor_stack.set_stack{name="blueprint"} '
+        game.rcon.command('/c local p = game.players[1] p.clear_cursor() p.cursor_stack.set_stack{name="blueprint"} '
                      'p.cursor_stack.set_blueprint_entities{{entity_number=1,name="transport-belt",position={x=0.5,y=0.5}},'
                      '{entity_number=2,name="transport-belt",position={x=1.5,y=0.5}},'
                      '{entity_number=3,name="inserter",position={x=3.5,y=0.5}}} '
@@ -361,7 +354,7 @@ def main() -> int:
         t.check("and the scene plays: the copies are upgraded", upgraded)
         game.run("game.players[1].gui.screen['lb-help'].destroy()")
         game.call("gui_click", "lb-toggle")
-        rcon.command('/c local p = game.players[1] p.clear_cursor() p.cursor_stack.set_stack{name="blueprint"} '
+        game.rcon.command('/c local p = game.players[1] p.clear_cursor() p.cursor_stack.set_stack{name="blueprint"} '
                      'p.cursor_stack.set_blueprint_entities{{entity_number=1,name="transport-belt",position={x=0.5,y=0.5}}} '
                      '')
         game.call("place_from_cursor", 640.5, 10.5, 0)
@@ -371,7 +364,7 @@ def main() -> int:
         # Copy and paste (a temporary blueprint in the hand) is never turned into a design.
         before_copy = len(game.call("instances"))
         game.call("clear_area", 500, 0, 560, 40)
-        rcon.command('/c local p = game.players[1] p.clear_cursor() p.cursor_stack.set_stack{name="blueprint"} '
+        game.rcon.command('/c local p = game.players[1] p.clear_cursor() p.cursor_stack.set_stack{name="blueprint"} '
                      'p.cursor_stack.set_blueprint_entities{{entity_number=1,name="transport-belt",position={x=0.5,y=0.5}},'
                      '{entity_number=2,name="transport-belt",position={x=1.5,y=0.5}},'
                      '{entity_number=3,name="inserter",position={x=3.5,y=0.5}}} p.cursor_stack_temporary = true')
@@ -385,7 +378,7 @@ def main() -> int:
         game.call("lab_open_player", parent)
         origin = game.call("lab_origin", parent)
         links_before = len(game.call("links", parent)["links"])
-        rcon.command('/c local p = game.players[1] p.clear_cursor() p.cursor_stack.set_stack{name="blueprint"} '
+        game.rcon.command('/c local p = game.players[1] p.clear_cursor() p.cursor_stack.set_stack{name="blueprint"} '
                      'p.cursor_stack.set_blueprint_entities{{entity_number=1,name="transport-belt",position={x=0.5,y=0.5}},'
                      '{entity_number=2,name="transport-belt",position={x=1.5,y=0.5}}} p.cursor_stack_temporary = true')
         game.call("place_from_cursor", origin["x"] + 55.5, origin["y"] + 55.5, 0)
@@ -405,7 +398,7 @@ def main() -> int:
                 and any(e["name"] == "assembling-machine-1" and not e["ghost"] for e in lab_all), lab_all)
         origin = game.call("lab_origin", parent)
         bx, by = origin["x"] + 60.5, origin["y"] + 60.5
-        rcon.command('/c local p = game.players[1] p.clear_cursor() p.cursor_stack.set_stack{name="blueprint"} '
+        game.rcon.command('/c local p = game.players[1] p.clear_cursor() p.cursor_stack.set_stack{name="blueprint"} '
                      'p.cursor_stack.set_blueprint_entities{{entity_number=1,name="electric-mining-drill",position={x=0,y=0}},'
                      '{entity_number=2,name="assembling-machine-1",position={x=6,y=0},recipe="iron-gear-wheel"}} '
                      # A copy (Ctrl+C, Ctrl+V), not a blueprint item: its parts are built as they are.
@@ -422,21 +415,21 @@ def main() -> int:
         t.check("a mining drill from a blueprint is built without ore under it",
                 any(e["name"] == "electric-mining-drill" and not e["ghost"] for e in game.call("lab_entities", parent)),
                 game.call("lab_entities", parent))
-        rcon.command('/c local p = game.players[1] p.clear_cursor() p.cursor_stack.set_stack{name="offshore-pump",count=1}')
+        game.rcon.command('/c local p = game.players[1] p.clear_cursor() p.cursor_stack.set_stack{name="offshore-pump",count=1}')
         game.call("pre_build", bx + 20, by, 0)
         t.wait_until(lambda: any(e["name"] == "offshore-pump" and not e["ghost"] for e in game.call("lab_entities", parent)), 4)
         t.check("an offshore pump from the hand is built without water",
                 any(e["name"] == "offshore-pump" and not e["ghost"] for e in game.call("lab_entities", parent)),
                 game.call("lab_entities", parent))
         # What the game only lets be built on a space platform is built in the editing area as well, wherever the player puts it.
-        rcon.command('/c local p = game.players[1] p.clear_cursor() p.cursor_stack.set_stack{name="thruster",count=1}')
+        game.rcon.command('/c local p = game.players[1] p.clear_cursor() p.cursor_stack.set_stack{name="thruster",count=1}')
         game.call("pre_build", bx + 10, by + 40, 0)
         t.wait_until(lambda: any(e["name"] == "thruster" and not e["ghost"] for e in game.call("lab_entities", parent)), 4)
         t.check("a thruster, which the game builds only on a space platform, is built in the editing area",
                 any(e["name"] == "thruster" and not e["ghost"] for e in game.call("lab_entities", parent)), game.call("lab_entities", parent))
         # A blueprint of drills with belts and poles between them: the drills are put where the game centred the blueprint, so they do not stand in
         # the way of the belts and poles (all of them are there, and all of them in the design made of it).
-        rcon.command('/c local p = game.players[1] p.clear_cursor() p.cursor_stack.set_stack{name="blueprint"} '
+        game.rcon.command('/c local p = game.players[1] p.clear_cursor() p.cursor_stack.set_stack{name="blueprint"} '
                      'p.cursor_stack.set_blueprint_entities{'
                      '{entity_number=1,name="electric-mining-drill",position={x=1.5,y=1.5}},'
                      '{entity_number=2,name="electric-mining-drill",position={x=4.5,y=1.5}},'
@@ -460,7 +453,7 @@ def main() -> int:
                 and counts.get("medium-electric-pole", 0) >= 2 and counts.get("transport-belt", 0) >= 4, counts)
         # The blueprint of a design from another game (its tags name parts this game does not have) is a plain blueprint: its parts are built, not left
         # as ghosts waiting for a design that is not there.
-        rcon.command('/c local p = game.players[1] p.clear_cursor() p.cursor_stack.set_stack{name="blueprint"} '
+        game.rcon.command('/c local p = game.players[1] p.clear_cursor() p.cursor_stack.set_stack{name="blueprint"} '
                      'p.cursor_stack.set_blueprint_entities{'
                      '{entity_number=1,name="transport-belt",position={x=0.5,y=0.5},tags={lb_def="gone",lb_el="e1",lb_total=3}},'
                      '{entity_number=2,name="transport-belt",position={x=1.5,y=0.5},tags={lb_def="gone",lb_el="e2",lb_total=3}},'
@@ -480,7 +473,7 @@ def main() -> int:
             game.call("edit_definition", "asym", {"op": "add", "element_id": "p%d" % number, "name": name, "x": x, "y": y, "direction": 0, "settings": {}})
         opened_asym = game.call("lab_open_player", "asym")
         t.wait_until(lambda: len(game.call("lab_entities", "asym")) >= 5, 8)
-        origin_asym = game.call("lab_origin", "asym")
+        game.call("lab_origin", "asym")
         standing = {(e["name"], round(e["x"], 1), round(e["y"], 1)) for e in game.call("lab_entities", "asym") if e["name"] != "iron-ore"}
         wanted = {(e["name"], round(e["x"], 1), round(e["y"], 1)) for e in game.call("definition", "asym")["elements"]}
         t.check("a design of drills, belts and poles opens with every part where the design has it", standing == wanted, [opened_asym, sorted(standing), sorted(wanted)])
@@ -563,7 +556,7 @@ def main() -> int:
         # A replacement that is called off: the design goes back to what stands there, and the removal is cancelled.
         def swap_machine(new_name, recipe=None):
             game.call("lab_open_player", recipe_design)
-            rcon.command("/c __linked-blueprints__ local s = game.surfaces['linked-blueprints-lab'] "
+            game.rcon.command("/c __linked-blueprints__ local s = game.surfaces['linked-blueprints-lab'] "
                          "for _, e in pairs(s.find_entities_filtered{name={'assembling-machine-1','assembling-machine-2'}}) do e.destroy() end")
             game.call("lab_place", recipe_design, new_name, 5.5, 5.5, 0, recipe)
             game.call("lab_commit_player")
@@ -628,7 +621,7 @@ def main() -> int:
         tracked = game.call("track", parent, 710, 0, 0)["instance"]
 
         def checked_tick():
-            return int(rcon.command(f"/c __linked-blueprints__ rcon.print(storage.lb.instances[{tracked}].checked_tick or 0)").strip())
+            return int(game.rcon.command(f"/c __linked-blueprints__ rcon.print(storage.lb.instances[{tracked}].checked_tick or 0)").strip())
         before_tick = checked_tick()
         part = game.call("definition", parent)["elements"][0]
         # (on the tile of one of its parts: what is built beside its parts is no conflict with it, and does not make it be checked)
@@ -800,14 +793,8 @@ def main() -> int:
         # No map tags: the names are drawn with the boxes, so they scale with the zoom.
         tags = game.run("rcon.print(#game.forces.player.find_chart_tags(game.surfaces.nauvis))").strip()
         t.check("the map has no chart tags for placements", tags == "0", tags)
-    finally:
-        rcon.close()
-        t.stop_server()
-        pt.subprocess.run(["taskkill", "/PID", pt.CLIENT_PID.read_text().strip(), "/F"], capture_output=True)
 
-    failed = [name for name, ok, _ in t.RESULTS if not ok]
-    print(f"\n{len(t.RESULTS) - len(failed)} passed, {len(failed)} failed")
-    return 1 if failed else 0
+    return t.summary()
 
 
 if __name__ == "__main__":

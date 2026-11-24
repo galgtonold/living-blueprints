@@ -7,6 +7,7 @@ local instances = require("runtime.instances")
 local expand = require("core.expand")
 local canonical = require("core.canonical")
 local rates = require("runtime.rates")
+local flow_graph = require("runtime.flow_graph")
 local variants = require("runtime.variants")
 
 local production = {}
@@ -256,7 +257,11 @@ function production.translation(instance, flows)
       local design, world = prototypes.recipe[design_recipe], prototypes.recipe[world_recipe]
       local function per_second(recipe, list, index)
         local entry = recipe[list][index]
-        return entry and ((entry.amount or ((entry.amount_min or 0) + (entry.amount_max or 0)) / 2) * (entry.probability or 1)) / math.max(recipe.energy, 1e-6)
+        if not entry then
+          return nil
+        end
+        local per = list == "products" and flow_graph.product_amount(entry) or entry.amount
+        return per / math.max(recipe.energy, 1e-6)
       end
       for _, list in ipairs({ "products", "ingredients" }) do
         for index = 1, math.min(#design[list], #world[list]) do

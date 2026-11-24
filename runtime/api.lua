@@ -14,7 +14,6 @@ local wire = require("runtime.wire")
 local root_cause = require("runtime.root_cause")
 local supply = require("runtime.supply")
 local flow_graph = require("runtime.flow_graph")
-local flow_core_debug = require("core.flow")
 local flow_validation = require("runtime.flow_validation")
 local exchange = require("runtime.exchange")
 local sharing = require("runtime.sharing")
@@ -29,6 +28,7 @@ local map_actions = require("runtime.map_actions")
 local console = require("runtime.commands")
 local gui = require("runtime.gui")
 local gui_shared = require("runtime.gui_shared")
+local find_named = gui_shared.find_named
 local nesting = require("runtime.nesting")
 local tool = require("runtime.tool")
 local parametrize = require("runtime.parametrize")
@@ -284,45 +284,6 @@ function api.belt_end_windows()
   return json(out)
 end
 
--- (for pictures of the panel) opens the window of a belt end, as the open key would: the `which`-th end (0 first, by position), its supply or
--- drain if there is one, else its last belt.
-function api.panel_open_end(which)
-  local player = game.players[1]
-  local open = storage.lb.lab.open[player.index]
-  local ends = {}
-  for _, entry in ipairs(open and open.flow_ends or {}) do
-    ends[#ends + 1] = entry
-  end
-  table.sort(ends, function(a, b) return a.x < b.x or (a.x == b.x and a.y < b.y) end)
-  local entry = ends[(which or 0) + 1]
-  if not entry then
-    return json({ ends = #ends })
-  end
-  local surface = player.surface
-  local part = surface.find_entities_filtered({ name = supply.NAMES, position = { entry.x, entry.y }, radius = 1.7 })[1]
-  local belt = surface.find_entities_filtered({ type = { "transport-belt", "underground-belt" }, position = { entry.x, entry.y }, radius = 0.3 })[1]
-  gui.open_object_window(player, part or belt)
-  local items = 0
-  for _ in pairs(entry.flow or {}) do items = items + 1 end
-  return json({ ends = #ends, x = entry.x - open.origin.x, y = entry.y - open.origin.y, part = part ~= nil, keys = items })
-end
-
--- (for debugging) the graph of the editing area: its machines, and each belt piece with its feeders and splitter partner.
-function api.debug_graph()
-  local surface, area = lab.editing_area(game.players[1])
-  local built = flow_graph.build(surface, { { area.left_top.x, area.left_top.y }, { area.right_bottom.x, area.right_bottom.y } })
-  local machines = {}
-  for id in pairs(built.graph.machines) do machines[#machines + 1] = id end
-  table.sort(machines)
-  local segments = {}
-  for _, segment in ipairs(built.list) do
-    local feeders = {}
-    for _, feeder in ipairs(segment.feeders) do feeders[#feeders + 1] = feeder.id end
-    segments[#segments + 1] = { id = segment.id, x = segment.x, y = segment.y, feeders = feeders, partner = segment.partner and segment.partner.id or false, sides = #segment.sides }
-  end
-  return json({ machines = machines, segments = segments })
-end
-
 -- (for tests) sets the account kept of a design's figures.
 function api.set_design_summary(definition_id, summary)
   storage.lb.summaries = storage.lb.summaries or {}
@@ -564,8 +525,9 @@ function api.lab_build_from_cursor(definition_id, name, x, y, direction)
   return json({ placed = #found > 0 })
 end
 
--- Places a building at a local point past the outline, standing next to it so the player can reach.
-function api.lab_build_beyond(definition_id, name, x, y)
+-- The joined player builds `name` from the hand at a point of a design's editing area (local to its slot), standing next to it so that it is in
+-- reach. Gives the player and the point.
+local function build_by_hand(definition_id, name, x, y)
   local player = game.players[1]
   local slot = storage.lb.lab.slots[definition_id]
   local position = { x = slot.x + x, y = slot.y + y }
@@ -574,6 +536,12 @@ function api.lab_build_beyond(definition_id, name, x, y)
   player.cursor_stack.set_stack({ name = name, count = 1 })
   player.build_from_cursor({ position = position, direction = defines.direction.north })
   player.clear_cursor()
+  return player, position
+end
+
+-- Places a building at a local point past the outline, standing next to it so the player can reach.
+function api.lab_build_beyond(definition_id, name, x, y)
+  local _, position = build_by_hand(definition_id, name, x, y)
   local found = game.surfaces["linked-blueprints-lab"].find_entities_filtered({
     name = name, position = position, radius = 0.5,
   })
@@ -629,19 +597,6 @@ function api.lab_pending_now()
   return json({ pending = lab.pending_link_count(game.players[1]), positions = positions })
 end
 
--- Position and name of the first ghost inside a design's editing area.
-function api.lab_first_ghost(parent_id)
-  local slot = storage.lb.lab.slots[parent_id]
-  local ghosts = game.surfaces["linked-blueprints-lab"].find_entities_filtered({
-    type = "entity-ghost", area = { left_top = { x = slot.x - 40, y = slot.y - 40 },
-      right_bottom = { x = slot.x + 180, y = slot.y + 180 } } })
-  local ghost = ghosts[1]
-  if not ghost then
-    return json({ found = false })
-  end
-  return json({ found = true, name = ghost.ghost_name, x = ghost.position.x - slot.x, y = ghost.position.y - slot.y })
-end
-
 -- Builds one item by hand at a point inside a design's editing area.
 -- Builds a ghost from the hand (an item chosen in the picker), as a player does; the editing area makes it real.
 function api.lab_build_ghost(definition_id, name, x, y)
@@ -655,14 +610,7 @@ function api.lab_build_ghost(definition_id, name, x, y)
 end
 
 function api.lab_build_by_hand(parent_id, name, x, y)
-  local player = game.players[1]
-  local slot = storage.lb.lab.slots[parent_id]
-  local position = { x = slot.x + x, y = slot.y + y }
-  player.teleport({ x = position.x - 2, y = position.y }, game.surfaces["linked-blueprints-lab"])
-  player.clear_cursor()
-  player.cursor_stack.set_stack({ name = name, count = 1 })
-  player.build_from_cursor({ position = position, direction = defines.direction.north })
-  player.clear_cursor()
+  local player = build_by_hand(parent_id, name, x, y)
   return json({ pending = lab.pending_link_count(player) })
 end
 
@@ -1006,22 +954,6 @@ function api.snap_set(definition_id, snap)
     return grid and { x = grid.x, y = grid.y } end)() })
 end
 
-function api.snap_probe(definition_id, x, y, build_mode)
-  local player = game.players[1]
-  local stack = library.stack(definition_id)
-  local built = stack.build_blueprint({ surface = game.surfaces.nauvis, force = player.force, position = { x = x, y = y },
-    build_mode = build_mode == "normal" and defines.build_mode.normal or defines.build_mode.forced, raise_built = false })
-  local list = {}
-  for _, entity in pairs(built or {}) do
-    if entity.valid then
-      list[#list + 1] = { name = entity.ghost_name or entity.name, x = entity.position.x, y = entity.position.y }
-      entity.destroy()
-    end
-  end
-  table.sort(list, function(a, b) return a.name < b.name end)
-  return json(list)
-end
-
 function api.mirror_snap(definition_id)
   local stack = library.stack(definition_id)
   local grid = stack and stack.valid_for_read and stack.blueprint_snap_to_grid
@@ -1085,11 +1017,9 @@ function api.lab_commit()
   return json(summary)
 end
 
--- Player-path tests: give the joined player the blueprint, then place it from the cursor.
-function api.ensure_character()
-  local player = game.players[1]
-  -- (a design is open: the player is the editor, and the character is put away until it is closed. Making another one here left a stray character
-  -- in the world for each suite that started with a design still open.)
+-- A player with a character to build with (a test starts from one). (A design is open: the player is the editor, and the character is put away
+-- until it is closed. Making another one here left a stray character in the world for each suite that started with a design still open.)
+local function ensure_character(player)
   if not player.character and lab.open_for(player) then
     return json({ character = true, stored = true })
   end
@@ -1100,6 +1030,11 @@ function api.ensure_character()
     player.create_character()
   end
   return json({ character = player.character ~= nil })
+end
+
+-- Player-path tests: give the joined player the blueprint, then place it from the cursor.
+function api.ensure_character()
+  return ensure_character(game.players[1])
 end
 
 function api.give(definition_id)
@@ -1133,14 +1068,6 @@ end
 
 -- A blueprint pasted as in the real game: the pre-build event (which builds the drills at once), then the blueprint's ghosts with their build events.
 -- The machine and fluid figures of the last flow solving in the open editing area.
--- (for measuring the flow progress bar) starts the log of its steps, or returns it.
-function api.progress_log(start)
-  if start then
-    storage.lb.progress_log = {}
-    return json({ started = true })
-  end
-  return json(storage.lb.progress_log or {})
-end
 
 -- (for tests) the problems at the bottom of the given machines' shortfalls: { { kind, item, lost, count } }, the biggest first.
 function api.root_causes(machines)
@@ -1150,23 +1077,6 @@ function api.root_causes(machines)
     list[#list + 1] = { kind = cause.kind, item = cause.item, lost = cause.lost, count = cause.count }
   end
   return json(list)
-end
-
--- (for tests) the figures of the open design worked out in one go: how many machines have a diagnosis, by kind.
-function api.debug_diagnose()
-  local player = game.players[1]
-  local surface, area = lab.editing_area(player)
-  local prepared = flow_graph.prepare(surface, { { area.left_top.x, area.left_top.y }, { area.right_bottom.x, area.right_bottom.y } }, {})
-  local solution = flow_core_debug.solve(prepared.built.graph, {})
-  local diagnosis = flow_graph.diagnose(prepared.built, solution)
-  local kinds, under = {}, 0
-  for _, d in pairs(diagnosis) do
-    kinds[d.kind] = (kinds[d.kind] or 0) + 1
-  end
-  for id, result in pairs(solution.machines) do
-    if result.crafts < (prepared.built.graph.machines[id].max * 0.95) then under = under + 1 end
-  end
-  return json({ kinds = kinds, under = under })
 end
 
 function api.flow_last_report()
@@ -1183,21 +1093,18 @@ function api.flow_last_report()
   return json(report)
 end
 
-function api.finish_debug()
-  return json(storage.lb.finish_debug or {})
-end
-
-function api.lab_pending_count()
-  return json({ count = #(storage.lb.lab_pending or {}) })
+-- (for measuring the flow progress bar) starts the log of its steps, or returns it.
+function api.progress_log(start)
+  if start then
+    storage.lb.progress_log = {}
+    return json({ started = true })
+  end
+  return json(storage.lb.progress_log or {})
 end
 
 function api.flow_refresh_now()
   local ok, err = pcall(lab.refresh_flow, game.players[1])
   return json({ ok = ok, error = not ok and tostring(err) or nil })
-end
-
-function api.slot_last()
-  return json(storage.lb.slot_last or {})
 end
 
 function api.pending_link_ids()
@@ -1573,42 +1480,6 @@ function api.refresh_main_window()
   return json({ before = before, after = shown() })
 end
 
--- Where the open main window differs from one built anew (for finding what keeps a refresh from leaving it alone).
-function api.main_window_diff()
-  local player = game.players[1]
-  local open = player.gui.screen["lb-frame"]
-  local candidate = gui.build(player, true)
-  local one, two = gui.dump_window(open, {}), gui.dump_window(candidate, {})
-  candidate.destroy()
-  local out = {}
-  for index = 1, math.max(#one, #two) do
-    if helpers.table_to_json(one[index] or {}) ~= helpers.table_to_json(two[index] or {}) then
-      out[#out + 1] = { index = index, open = one[index], built = two[index] }
-      if #out >= 3 then
-        break
-      end
-    end
-  end
-  return json({ counts = { #one, #two }, differences = out })
-end
-
--- The wires a design stores (between its own parts and parts of designs inside it) and where its poles stand (for looking at what is connected).
-function api.definition_wires(definition_id)
-  local definition = library.read(definition_id)
-  local poles = {}
-  for id, state in pairs(definition and definition.elements or {}) do
-    if state.name:find("pole") or state.name:find("substation") then
-      poles[#poles + 1] = { id = id, name = state.name, x = state.position.x, y = state.position.y }
-    end
-  end
-  local links = {}
-  for id, link in pairs(definition and definition.children or {}) do
-    links[#links + 1] = { id = id, definition = link.definition, x = link.position.x, y = link.position.y, loop = link.loop and link.loop.index }
-  end
-  table.sort(links, function(a, b) return a.id < b.id end)
-  return json({ wires = definition and definition.wires or {}, poles = poles, links = links })
-end
-
 -- How many wires the blueprint of a design has, and how many of its poles have none (for tests).
 function api.blueprint_wire_count(definition_id)
   local stack = library.stack(definition_id)
@@ -1620,20 +1491,6 @@ function api.blueprint_wire_count(definition_id)
     end
   end
   return json({ wires = ends / 2, bare_poles = bare })
-end
-
--- The conflicts of a placement with the states each side has (design, world, base) and where they are (for looking at what a conflict is).
-function api.conflict_states(instance_id)
-  local instance = instances.get(instance_id)
-  local list = {}
-  for _, item in ipairs(instance and instance.conflicts or {}) do
-    local function at(state)
-      return state and { name = state.name, x = state.position.x, y = state.position.y } or nil
-    end
-    local states = item.states or {}
-    list[#list + 1] = { id = item.element_id, reason = item.reason, design = at(states.design), mine = at(states.mine), base = at(states.base) }
-  end
-  return json(list)
 end
 
 -- Every design with its name, parts, designs inside and parameters (for finding what an import made).
@@ -1683,22 +1540,6 @@ function api.set_lab_recipe(definition_id, x, y, recipe)
     end
   end
   return json({ ok = false })
-end
-
-function api.lab_debug_states(definition_id)
-  local slot = storage.lb.lab.slots[definition_id]
-  local out = {}
-  for _, entry in ipairs(world.capture(game.surfaces["linked-blueprints-lab"], game.players[1].force,
-      { left_top = { x = slot.x, y = slot.y }, right_bottom = { x = slot.x + 40, y = slot.y + 40 } }, true)) do
-    local state = entry.state
-    state.position = { x = state.position.x - slot.x, y = state.position.y - slot.y }
-    out[#out + 1] = canonical.of(state)
-  end
-  local stored = {}
-  for _, element_state in pairs(library.read(definition_id).elements) do
-    stored[#stored + 1] = canonical.of(element_state)
-  end
-  return json({ now = out, stored = stored })
 end
 
 -- The parameters of the design the joined player is editing (see runtime/lab_params.lua), for tests.
@@ -1787,17 +1628,6 @@ function api.instances()
 end
 
 -- GUI tests: inspect and click the joined player's interface.
-local function find_named(element, name, found)
-  found = found or {}
-  if element.name == name then
-    found[#found + 1] = element
-  end
-  for _, child in pairs(element.children) do
-    find_named(child, name, found)
-  end
-  return found
-end
-
 -- Acts on an element of one of the mod's windows as the player would: `action` is click, text, confirm, elem, select, check
 -- or slide; `nth` picks among elements of the same name (the cards of a list). Returns how many there are.
 function api.gui_act(frame_name, element_name, action, value, nth)
@@ -2036,10 +1866,6 @@ end
 -- What a folder carries: its description and icons.
 function api.folder_meta(path)
   return json(folders.meta(path))
-end
-
-function api.hover_seen()
-  return json({ count = storage.lb.hover_seen or 0, last = storage.lb.hover_last })
 end
 
 function api.folder_set_meta(path, description, icons)
@@ -2554,15 +2380,6 @@ function api.flow_set_max_belts(belts)
   return json({ ok = true })
 end
 
--- Sets one of the mod's map settings (a setting can only be changed by the mod that made it, not from the console), and says what it is now.
-function api.set_map_setting(name, value)
-  if not (type(name) == "string" and name:sub(1, 3) == "lb-" and settings.global[name]) then
-    return json({ error = "no such setting" })
-  end
-  settings.global[name] = { value = value }
-  return json({ value = settings.global[name].value })
-end
-
 function api.flow_set_units(units)
   storage.lb.flow_units_override = units > 0 and units or nil
   return json({ ok = true })
@@ -2722,12 +2539,6 @@ function api.lab_set_surface(name)
   local surface = game.surfaces["linked-blueprints-lab"]
   return json({ gravity = surface.get_property("gravity"), pressure = surface.get_property("pressure"),
     places = #lab.locations() })
-end
-
--- (for tests) the signature of the design being edited, which tells a change of it (see lab_flow.lua).
-function api.flow_signature()
-  local surface, area = lab.editing_area(game.players[1])
-  return json({ signature = surface and lab.flow_signature(surface, area) or "" })
 end
 
 function api.lab_flow_dump(name)
@@ -3059,7 +2870,6 @@ local function perf_player()
   if real then
     return real
   end
-  storage.lb.perf_player = storage.lb.perf_player or nil
   return { index = 1000, force = game.forces.player, teleport = function() end }
 end
 
@@ -3488,11 +3298,6 @@ function api.import_text(text, options)
   return json(out)
 end
 
--- The text an export of these designs gives.
-function api.export_text(ids)
-  return exchange.export_string(ids) or ""
-end
-
 -- A string that is a blueprint with the data of an export in a shape no export gives: the import must refuse it quietly.
 function api.crafted_import(kind)
   local inventory = game.create_inventory(1)
@@ -3639,12 +3444,6 @@ function api.gui_names(window, prefix)
   end
   table.sort(found)
   return json({ names = found })
-end
-
--- Types into a text field of a window, as the player does (without confirming).
--- Resolves one conflict of a placement, as the merge window does when it is applied.
-function api.resolve(instance_id, element_id, choice)
-  return json(console.resolve_element(instance_id, element_id, choice))
 end
 
 -- Enter in a text field of a window.
@@ -4057,17 +3856,7 @@ function api.mp_players()
 end
 
 function api.mp_ensure_character(index)
-  local player = mp_player(index)
-  if not player.character and lab.open_for(player) then
-    return json({ character = true, stored = true })
-  end
-  if not player.character then
-    if player.controller_type ~= defines.controllers.god then
-      player.set_controller({ type = defines.controllers.god })
-    end
-    player.create_character()
-  end
-  return json({ character = player.character ~= nil })
+  return ensure_character(mp_player(index))
 end
 
 -- A design made from an area of the world by a player: it is theirs, and private.
@@ -4199,12 +3988,6 @@ function api.mp_views(index)
   return json({ views = count })
 end
 
--- Whether the edit holds unsaved changes, and what about.
-function api.mp_changes(index)
-  local changed, why = lab.has_changes(mp_player(index))
-  return json({ changed = changed and true or false, why = why or false })
-end
-
 -- The windows of the mod on a player's screen.
 function api.mp_screen(index)
   local names = {}
@@ -4249,14 +4032,6 @@ function api.mp_set_meta_name(index, name)
   meta.name = name
   storage.lb.gui_active = storage.lb.gui_active or {}
   storage.lb.gui_active[index] = game.tick
-  return json({ ok = true })
-end
-
-function api.mp_commit(index)
-  local summary, err = lab.commit(mp_player(index))
-  if not summary then
-    return json({ error = err })
-  end
   return json({ ok = true })
 end
 
@@ -4350,36 +4125,16 @@ function api.mp_import_kept(index, options)
     replaced = report and report.replaced or 0, blocked = report and report.blocked or 0 })
 end
 
-function api.mp_import_item_text(index, text, options)
-  local player = mp_player(index)
-  local created, reason, report = exchange.import(text, options)
-  if created then
-    for _, id in ipairs(created) do
-      sharing.claim(id, player)
-    end
-  end
-  return json({ created = created, reason = reason, new = report and report.new, same = report and report.same })
-end
 
--- A hash of what the mod keeps in storage that the games must agree on (the designs and the sharing), for a check that the machines of a game
--- hold the same: the text is the same on every machine when nothing has diverged.
-function api.mp_state_text()
-  local ids = {}
-  for id in pairs(library.peek_all()) do
-    ids[#ids + 1] = id
-  end
-  table.sort(ids)
-  local parts = {}
-  for _, id in ipairs(ids) do
-    local definition = library.peek(id)
-    parts[#parts + 1] = id .. ":" .. tostring(definition.version) .. ":" .. tostring(sharing.owner(id)) .. ":" .. tostring(sharing.is_shared(id))
-  end
-  local locked = {}
-  for index, open in pairs(storage.lb.lab and storage.lb.lab.open or {}) do
-    locked[#locked + 1] = index .. "=" .. tostring(open.definition)
-  end
-  table.sort(locked)
-  return json({ designs = table.concat(parts, ","), editing = table.concat(locked, ","), instances = #instances.sorted() })
+-- (for the tests: the removal of the building at a spot, as the right mouse button does it)
+function api.quick_mine_at(x, y)
+  local player = game.players[1]
+  local target = player.surface.find_entities_filtered({ position = { x, y }, radius = 0.4, limit = 1 })[1]
+  local name = target and target.name or "wooden-chest"
+  local before = player.undo_redo_stack.get_undo_item_count()
+  lab.quick_mine(player, target)
+  return json({ gone = not (target and target.valid), undo_items = player.undo_redo_stack.get_undo_item_count() - before,
+    kept = player.get_main_inventory().get_item_count(name) })
 end
 
 return api

@@ -67,19 +67,14 @@ end
 rcon.print('ok')"""
 
 
-def report(game):
-    r = game.call("flow_last_report")
-    return r if isinstance(r, dict) else {}
-
-
 def settled(game):
-    r = report(game)
+    r = game.last_flow_report()
     return bool(r.get("machines")) and not (r.get("debug") or {}).get("job")
 
 
 def figured(game):
     """Whether the editing area has finished its figures once since it opened (with or without machines)."""
-    debug = report(game).get("debug") or {}
+    debug = game.last_flow_report().get("debug") or {}
     return bool(debug.get("done")) and not debug.get("job")
 
 
@@ -122,11 +117,7 @@ def line(m):
 
 
 def main() -> int:
-    rcon = t.start_server()
-    game = t.Game(rcon)
-    try:
-        pt.start_client()
-        pt.wait_for_player(game)
+    with pt.joined_game() as game:
         game.call("ensure_character")
 
         machines = open_design(game, "belt-a", STACK % (1000, 16, "transport-belt", "express-transport-belt", "electric-furnace", "nil", "nil"),
@@ -221,14 +212,8 @@ def main() -> int:
         t.check("F: none of them points at the furnaces as held back", not [m for m in gears if kind(m) == "supplier_blocked"],
                 [(kind(m), line(m)) for m in gears])
         close(game)
-    finally:
-        rcon.close()
-        t.stop_server()
-        pt.subprocess.run(["taskkill", "/PID", pt.CLIENT_PID.read_text().strip(), "/F"], capture_output=True)
 
-    failed = [name for name, ok, _ in t.RESULTS if not ok]
-    print(f"\n{len(t.RESULTS) - len(failed)} passed, {len(failed)} failed")
-    return 1 if failed else 0
+    return t.summary()
 
 
 if __name__ == "__main__":

@@ -101,16 +101,4 @@ function parametrize.copy_to_others(instance_id)
   return changed
 end
 
--- Sets one parameter on every placement of a design (those that are being edited by hand are not special: the sync
--- tells conflicts as it always does). Returns how many placements changed.
-function parametrize.set_everywhere(definition_id, changes)
-  local changed = 0
-  for _, instance in ipairs(instances.of_definition(definition_id)) do
-    if parametrize.set(instance.id, changes) then
-      changed = changed + 1
-    end
-  end
-  return changed
-end
-
 return parametrize

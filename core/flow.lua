@@ -150,6 +150,8 @@ local function node_edges(node)
   end
   return { spec.from }, { spec.to }
 end
+-- (the lanes a node reads and writes, for the modules that walk the graph too: core/flow_cause.lua, runtime/flow_graph.lua)
+flow.node_edges = node_edges
 
 -- The nodes in the order the items meet them. A loop is cut open at one lane per turn (a "feedback" lane): the order is as if that lane were
 -- read before it is written, and the solver repeats until what it gets back equals what it put in. Worked out in steps: `step(count)` goes
@@ -255,13 +257,6 @@ local function ordered_stepper(graph)
     return false
   end
   return self
-end
-
-local function ordered(graph)
-  local stepper = ordered_stepper(graph)
-  while not stepper.step(math.huge) do
-  end
-  return stepper.order, stepper.feedback
 end
 
 -- Chains of plain pass-through nodes (a belt tile after belt tile) do nothing but carry a lane on, so each chain is replaced by one pass node
@@ -386,13 +381,6 @@ local function contract_stepper(graph, feedback)
     return false
   end
   return self
-end
-
-local function contract(graph, feedback)
-  local stepper = contract_stepper(graph, feedback)
-  while not stepper.step(math.huge) do
-  end
-  return stepper.graph, stepper.chains
 end
 
 -- Vectors: item -> rate.
@@ -825,7 +813,6 @@ local function accepts(graph, order, crafts, feedback, before, ent)
       end
     end
   end
-  local previous_take = before and before.tap_take or {}
   local function previous_lane(edge)
     return before and before.lanes and before.lanes[edge] or {}
   end
@@ -1456,7 +1443,20 @@ end
 -- Which items can reach each lane at all: from the supplies, and from the machines that can still make something (`running`), along every way
 -- on (an inserter that takes from a lane lets the rest go on). Whether, not how much: what machines before a machine on a belt take does not
 -- count, so it is no bound that sharing can make too low. { lane = { item = true } }.
-local function reachable(graph, running)
+-- Who reads each lane: { lane = { node, ... } }. (Made by each pass that walks the lanes and handed on, not kept with the graph: a cache of them
+-- lived on until the garbage collector came, and a long game's ticks went over their budget.)
+local function readers_of(graph)
+  local readers = {}
+  for _, node in pairs(graph.nodes) do
+    for _, lane in ipairs((node_edges(node))) do
+      readers[lane] = readers[lane] or {}
+      readers[lane][#readers[lane] + 1] = node
+    end
+  end
+  return readers
+end
+
+local function reachable(graph, running, readers)
   local reach, todo = {}, {}
   local function add(lane, item)
     if lane and not (reach[lane] and reach[lane][item]) then
@@ -1465,12 +1465,8 @@ local function reachable(graph, running)
       todo[#todo + 1] = { lane, item }
     end
   end
-  local readers = {}
-  for id, node in pairs(graph.nodes) do
-    for _, lane in ipairs((node_edges(node))) do
-      readers[lane] = readers[lane] or {}
-      readers[lane][#readers[lane] + 1] = node
-    end
+  readers = readers or readers_of(graph)
+  for _, node in pairs(graph.nodes) do
     if node.kind == "source" then
       for item, rate in pairs(node.spec.items or {}) do
         if rate > 0 then
@@ -1505,19 +1501,15 @@ end
 -- hour (tools/loop_validation.py). `crafts`/`why` are a settled state. Gives { id = "output:item" } of the maker and the machines that put back,
 -- or nil. (A loop topped up by a supply, or one where the maker runs short of something else, is not counted: only room holds the maker.)
 local function loop_locks(graph, crafts, why)
-  local readers, drops = {}, {}
+  local readers, drops = readers_of(graph), {}
   for _, node in pairs(graph.nodes) do
-    for _, lane in ipairs((node_edges(node))) do
-      readers[lane] = readers[lane] or {}
-      readers[lane][#readers[lane] + 1] = node
-    end
     if node.kind == "drop" and node.spec.machine then
       drops[node.spec.machine] = drops[node.spec.machine] or {}
       table.insert(drops[node.spec.machine], node)
     end
   end
-  -- (the lanes the item can go on to from a lane, past what takes it; false when it can reach a drain)
-  local function round(lane, item)
+  -- (the lanes an item can go on to from a lane, past what takes it; false when it can reach a drain)
+  local function round(lane)
     local seen, stack = {}, { lane }
     while #stack > 0 do
       local here = table.remove(stack)
@@ -1547,7 +1539,7 @@ local function loop_locks(graph, crafts, why)
     local item = tostring(why[id] or ""):match("^output:(.+)$")
     if item and not m.store and not m.spill and not (m.inputs or {})[item] and (m.outputs or {})[item] then
       for _, drop in ipairs(drops[id] or {}) do
-        local lanes = (not drop.spec.only or drop.spec.only[item]) and round(drop.spec.to, item)
+        local lanes = (not drop.spec.only or drop.spec.only[item]) and round(drop.spec.to)
         if lanes then
           local back = {}
           for _, other in ipairs(ids) do
@@ -1583,12 +1575,8 @@ end
 local function dead_machines(graph)
   local ring = machine_rings(graph)
   local dead, why = {}, {}
-  local readers, taps, drops = {}, {}, {}
-  for id, node in pairs(graph.nodes) do
-    for _, lane in ipairs((node_edges(node))) do
-      readers[lane] = readers[lane] or {}
-      readers[lane][#readers[lane] + 1] = node
-    end
+  local readers, taps, drops = readers_of(graph), {}, {}
+  for _, node in pairs(graph.nodes) do
     local machine = (node.kind == "tap" or node.kind == "drop") and node.spec.machine
     if machine then
       local list = node.kind == "tap" and taps or drops
@@ -1632,7 +1620,7 @@ local function dead_machines(graph)
     for _, id in ipairs(ids) do
       running[id] = not dead[id]
     end
-    local reach = reachable(graph, running)
+    local reach = reachable(graph, running, readers)
     local found = false
     for _, id in ipairs(ids) do
       local m = graph.machines[id]
@@ -2100,7 +2088,7 @@ local function solve_one(graph, options, prepared)
     end
   end
   -- (a budget of work, in nodes handled: a round costs about as much as the graph is big; once it is used up the answer so far is given)
-  local sweeps, budget = 0, (options and options.work and options.work / math.max(node_count, 1)) or (options and options.rounds) or 3000
+  local sweeps, budget = 0, (options and options.work and options.work / math.max(node_count, 1)) or 3000
   -- (and a ceiling on the work itself, in units: a round of a graph with loops in it takes many passes, and the polishing gives each machine that
   -- is short a round of its own. A scrap recycler of five qualities, some sixty machines on one looped belt, went on for millions of units, in the
   -- game minutes of a third of every tick. Past the ceiling the answer so far is finished off and is unsettled.)
@@ -2490,9 +2478,9 @@ local function solve_one(graph, options, prepared)
       end
     elseif phase == "bisect" then
       bisecting = bisecting + 1
-      -- (FLOW_NO_PROBE, a global set by tools/flow_offline.py to compare, leaves the halving as it was) (the first try is just above what it got: when even that is more than it can have, as when what it waits for is short everywhere, the
+      -- (the first try is just above what it got: when even that is more than it can have, as when what it waits for is short everywhere, the
       -- search ends there instead of halving nine times to find the same; a fiftieth of the way is all it can miss by)
-      local middle = (bisecting == 1 and not FLOW_NO_PROBE) and (low + (high - low) * 0.02) or (low + high) / 2
+      local middle = bisecting == 1 and (low + (high - low) * 0.02) or (low + high) / 2
       iterations = iterations + 2
       budget = budget - 2
       offer[id], wanted[id] = middle, middle
@@ -2514,7 +2502,7 @@ local function solve_one(graph, options, prepared)
       else
         high = middle
       end
-      if bisecting >= 9 or (bisecting == 1 and not feasible and not FLOW_NO_PROBE) then
+      if bisecting >= 9 or (bisecting == 1 and not feasible) then
         value = low
         finish_machine()
       else
@@ -2532,9 +2520,6 @@ local function solve_one(graph, options, prepared)
     elseif phase == "quick_done" then
       return true
     elseif phase == "sweep_end" then
-      if options and options.trace then
-        options.trace(sweeps, crafts)
-      end
       local short_of_room = false
       if one_sweep and count == 1 then
         for _, machine_id in ipairs(sequence) do
@@ -2618,7 +2603,7 @@ local function solve_one(graph, options, prepared)
         start_round(crafts, nil, "cut_short")
         return false
       end
-      if polishing > ((options and options.no_polish) and 0 or 40) or over then
+      if polishing > (40) or over then
         change = 0
         phase = "final"
         return false
@@ -2861,8 +2846,8 @@ end
 -- Parts of a graph that share no lane and no machine do not affect each other, and a round costs as much as the graph is big: so each is solved on
 -- its own (a part of ten nodes is not gone through again for every round of a part of a thousand), and the answers are put together. The parts
 -- keep the order they were declared in, so each gives what it would give in the whole graph.
--- The parts of a graph that nothing joins (see components), worked out a piece at a time: `step(count)` goes through about `count` nodes and says
--- whether it is done, then `parts` is the answer, the same as components gives. (In one go it held a tick up for tens of milliseconds in a large
+-- The parts of a graph that nothing joins, worked out a piece at a time: `step(count)` goes through about `count` nodes and says
+-- whether it is done, then `parts` is the answer. (In one go it held a tick up for tens of milliseconds in a large
 -- design.)
 local function components_stepper(graph)
   local parent = {}
@@ -2957,13 +2942,6 @@ local function components_stepper(graph)
     return false
   end
   return stepper
-end
-
--- The parts of a graph that nothing joins: { { ids = node ids, machines = machine ids }, ... }.
-local function components(graph)
-  local stepper = components_stepper(graph)
-  stepper.step(math.huge)
-  return stepper.parts
 end
 
 -- A text that says what a part is made of (the same text for the same part, however its tables were built).
@@ -3377,17 +3355,7 @@ function flow.job(graph, options)
   local own = setmetatable({ meter = meter }, { __index = options })
   -- (the parts are found in the first slices, a piece a slice: see components_stepper; a node that names a machine not declared is an error there)
   local parts = nil
-  local splitting = nil
-  if options.whole then
-    for id, node in pairs(graph.nodes) do
-      if (node.kind == "tap" or node.kind == "drop") and not graph.machines[node.spec.machine] then
-        error("node " .. id .. " refers to machine " .. tostring(node.spec.machine) .. ", which is not declared")
-      end
-    end
-    parts = { false }
-  else
-    splitting = components_stepper(graph)
-  end
+  local splitting = components_stepper(graph)
   local cache = options.cache
   if cache then
     cache.old, cache.new = cache.last or {}, {}
