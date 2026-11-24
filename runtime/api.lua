@@ -656,6 +656,7 @@ function api.reset_all()
   storage.lb.filter = {}
   storage.lb.placed = {}
   storage.lb.sweep = nil
+  storage.lb.sweep_background = nil
   storage.lb.sweep_changed = nil
   storage.lb.suppress_tracking = false
   storage.lb.lab_pending = {}

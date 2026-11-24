@@ -188,6 +188,8 @@ local function stage_build(player, ctx)
     if lab.is_direct_part(prototype) then
       drills[#drills + 1] = { name = element_state.name, position = { x = element_state.position.x, y = element_state.position.y },
         direction = element_state.direction }
+      -- (not counted among what the blueprint must build: a design of drills alone builds nothing here, and opened all the same)
+      expected = expected - 1
     end
   end
   -- Tiles count for the blueprint's size as well.
@@ -198,6 +200,18 @@ local function stage_build(player, ctx)
   local centre = left < math.huge and { x = (left + right) / 2, y = (top + bottom) / 2 }
     or { x = size / 2, y = size / 2 }
   local build_at = { x = origin.x + centre.x, y = origin.y + centre.y }
+
+  -- The design's own tiles are laid first, as real tiles: a part that stands only on such a floor (a space building of Space Exploration, on its
+  -- platform scaffold) cannot be built as a ghost over a tile that is itself only a ghost yet, and the design did not open.
+  local floor = {}
+  for _, tile in ipairs(definition.tiles or {}) do
+    if prototypes.tile[tile.name] then
+      floor[#floor + 1] = { name = tile.name, position = { x = origin.x + tile.x, y = origin.y + tile.y } }
+    end
+  end
+  if #floor > 0 then
+    pcall(lab_surface.set_tiles, floor, true, false, true, false)
+  end
 
   -- The design's grid snapping would move its parts when it is built; it is switched off for this build.
   local grid, absolute = stack.blueprint_snap_to_grid, stack.blueprint_absolute_snapping

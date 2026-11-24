@@ -639,18 +639,38 @@ function map.tiles_for(definitions, instance)
   return tiles
 end
 
-function map.box_worked_out(definitions, instance)
-  local placed = expand.instance_elements(definitions, instance.definition, instances.transform(instance))
-  local left, top, right, bottom = math.huge, math.huge, -math.huge, -math.huge
-  for _, element_state in pairs(placed) do
-    local box = element_box(element_state)
-    left, top = math.min(left, box.left), math.min(top, box.top)
-    right, bottom = math.max(right, box.right), math.max(bottom, box.bottom)
+-- The box of a design as placed at the origin, for each design, version, turn and values: a placement's box is that moved to its anchor. Worked out
+-- once for all the copies of a design (after a load every placement's box is asked for again: with 715 placements of 26 designs in a megabase,
+-- working each out held one tick up for 0.6 seconds).
+local shape_cache = {}
+local function shape_of(definitions, instance)
+  local definition = definitions[instance.definition]
+  local key = table.concat({ tostring(instance.definition), tostring(definition and definition.version),
+    tostring(library.reach_stamp(instance.definition, instance.params)), tostring(instance.rotation), tostring(instance.mirror),
+    instance.params and next(instance.params) and serpent.line(instance.params, { comment = false, sortkeys = true }) or "" }, "|")
+  local shape = shape_cache[key]
+  if shape == nil then
+    local placed = expand.instance_elements(definitions, instance.definition,
+      { position = { x = 0, y = 0 }, rotation = instance.rotation, mirror = instance.mirror, params = instance.params })
+    local left, top, right, bottom = math.huge, math.huge, -math.huge, -math.huge
+    for _, element_state in pairs(placed) do
+      local box = element_box(element_state)
+      left, top = math.min(left, box.left), math.min(top, box.top)
+      right, bottom = math.max(right, box.right), math.max(bottom, box.bottom)
+    end
+    shape = left ~= math.huge and { left = left, top = top, right = right, bottom = bottom } or false
+    shape_cache[key] = shape
   end
-  if left == math.huge then
+  return shape
+end
+
+function map.box_worked_out(definitions, instance)
+  local shape = shape_of(definitions, instance)
+  if not shape then
     return nil
   end
-  return left, top, right, bottom
+  local x, y = instance.anchor.x, instance.anchor.y
+  return shape.left + x, shape.top + y, shape.right + x, shape.bottom + y
 end
 
 -- The box a design covers as the game counts it for a blueprint: the collision boxes of its parts rounded out to whole tiles (the same measure as the orange

@@ -86,7 +86,12 @@ are taken out of the save. Your buildings stay as they are; they are simply no l
 ## Compatibility
 
 - Space Age, Quality and Elevated Rails.
-- Checked with Pyanodon's mods, and with: *(the list from the compatibility check goes here)*.
+- Checked entity by entity (placed, made into a blueprint, its production worked out, opened and saved in the editor, placed again):
+  **Space Exploration** with AAI Industry, AAI Containers, AAI Signal Transmission, Shield Projector, Equipment Gantry and Robot Attrition,
+  and **Cargo Bays and Unloaders**. Space Exploration's space and spaceship designs open in the editor on their own floor.
+- Run alongside without trouble: Bottleneck Lite, Rate Calculator, Helmod, FNEI, Task List, Milestones, AutoDeconstruct, Far Reach and
+  Logistic Request Helper.
+- The production figures were checked against the game on Pyanodon's blueprints.
 - Mods that add their own machines, belts or inserters usually work: the mod reads what the game says about every entity.
 
 ## Reporting a problem

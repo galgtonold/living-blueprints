@@ -172,6 +172,20 @@ the first) with the mod as it is now - designs, placements, a change reaching th
 The tests run strict (`api.strict`, set when the harness starts a server): an error in a handler of the mod stops them. In play the guard in
 `runtime/perf.lua` catches it, logs it with its traceback and tells the players once an hour; `guard_test` (in `run_all.py`) checks that.
 
+## Performance on a megabase
+`python tools/megabase.py download | setup | profile | bench` measures the mod on Klonan's "4k trains Megagrid" (10k SPM, base game and
+Elevated Rails, 3.5 million entities; 127 MB from factoriobench.com, kept in `.itest/megabase`): `setup` makes 26 designs of its repeating rows
+of machines and tracks all 715 rows as their placements, `profile` lists the mod's handlers by their worst tick, `bench` runs the game's own
+benchmark without the mod, with it and no designs, and with the placements. Instance m, no client. Three mods folders, each a `mod-list.json`
+with base and Elevated Rails on and Space Age, Quality and Recycler off: `.itest/mods-mega` (this mod and lb-screenshot-probe, as junctions:
+the test interface for `setup` and `profile`), `.itest/mods-mega-play` (this mod alone) and `.itest/mods-mega-bare` (this mod off).
+
+## Other mods (compatibility smoke test)
+`python tools/compat_test.py MODS_DIR` puts every buildable entity of the mods in that folder through the mod's main paths (placed, captured,
+figures, editor, a placement built from ghosts) and lists what fails, by mod. The folder holds the mods (hard links of the zips in the
+game's own mods folder do), this mod and lb-screenshot-probe as junctions, and a `mod-list.json`. `.itest/mods-se`: Space Exploration with its
+dependencies and the quality-of-life mods; `.itest/mods-p`: Pyanodon.
+
 ## The test instance is separate from the sample game
 
 `python tools/run_all.py` sets `LB_INSTANCE=t`: its own server and client (config `*-t.ini`, data in `.itest/data-t` and

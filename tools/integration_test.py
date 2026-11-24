@@ -97,8 +97,8 @@ def start_server(from_save=None) -> Rcon:
         shutil.copyfile(from_save, SAVE)
     else:
         generation = dict(FLAT_MAP_GEN)
-        if INSTANCE in ("p", "q"):
-            generation.pop("autoplace_controls")  # (the control names of the base game are not all valid with the Pyanodon mods)
+        if INSTANCE in ("p", "q", "c"):
+            generation.pop("autoplace_controls")  # (the control names of the base game are not all valid with overhaul mods: Pyanodon, compat_test)
         MAP_GEN.write_text(json.dumps(generation, indent=2), encoding="utf-8")
         subprocess.run([str(FACTORIO), "--config", str(CONFIG), "--create", str(SAVE), "--mod-directory", str(MODS),
                         "--map-gen-settings", str(MAP_GEN)], check=True, capture_output=True)

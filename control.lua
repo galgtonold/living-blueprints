@@ -1508,9 +1508,13 @@ local function sweep_id(item)
   return type(item) == "table" and item.id or item
 end
 
+-- Every placement checked whole, now and then, for what went unnoticed: a queue of its own (storage.lb.sweep_background), taken a placement at a
+-- time, at most one every BACKGROUND_STEP ticks and only when nothing that was seen to change waits (storage.lb.sweep). In a megabase with 715
+-- placements, checking them all every minute cost a millisecond and a quarter a tick, and what had changed waited behind them; at one every half
+-- second a round takes some six minutes there. An unfinished round is kept; a new one starts only when the last has finished.
+local BACKGROUND_STEP = 30
 script.on_nth_tick(SYNC_INTERVAL, function()
-  -- An unfinished sweep is kept; a new one starts only when the last has finished.
-  if storage.lb.sweep and #storage.lb.sweep > 0 then
+  if storage.lb.sweep_background and #storage.lb.sweep_background > 0 then
     return
   end
   local queue = {}
@@ -1519,7 +1523,7 @@ script.on_nth_tick(SYNC_INTERVAL, function()
     -- (checked whole: this is for what went unnoticed)
     queue_whole(queue, nil, instance)
   end
-  storage.lb.sweep = queue
+  storage.lb.sweep_background = queue
 end)
 
 -- Checks one placement. Protected: one bad placement must not stop a sweep for everyone, so a failure is
@@ -1729,7 +1733,14 @@ local SWEEP_HOLD = 120
 script.on_nth_tick(SWEEP_STEP, function()
   local queue = storage.lb.sweep
   if not queue or #queue == 0 then
-    return
+    -- (nothing that was seen to change waits: the next placement of the round for what went unnoticed, when its turn has come)
+    local background = storage.lb.sweep_background
+    if not (background and #background > 0 and game.tick >= (storage.lb.sweep_background_next or 0)) then
+      return
+    end
+    storage.lb.sweep_background_next = game.tick + BACKGROUND_STEP
+    queue = { table.remove(background, 1) }
+    storage.lb.sweep = queue
   end
   -- (the placements still being built on are passed over and stay in the queue; when every one waits, nothing is read)
   local hold = storage.lb.sweep_hold or {}
