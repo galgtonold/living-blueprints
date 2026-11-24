@@ -184,7 +184,11 @@ the test interface for `setup` and `profile`), `.itest/mods-mega-play` (this mod
 `python tools/compat_test.py MODS_DIR` puts every buildable entity of the mods in that folder through the mod's main paths (placed, captured,
 figures, editor, a placement built from ghosts) and lists what fails, by mod. The folder holds the mods (hard links of the zips in the
 game's own mods folder do), this mod and lb-screenshot-probe as junctions, and a `mod-list.json`. `.itest/mods-se`: Space Exploration with its
-dependencies and the quality-of-life mods; `.itest/mods-p`: Pyanodon.
+dependencies and the quality-of-life mods; `.itest/mods-p`: Pyanodon; `.itest/mods-k2`: Krastorio 2; `.itest/mods-bobangel`: Bob's and
+Angel's; `.itest/mods-misc`: Factorissimo 3, AAI Loaders, Miniloader Redux, Cargo Ships; `.itest/mods-planets`: Maraxsis, Cerys, Moshine
+with Space Age. The zips came from the mod portal (signed in, checked against its sha1) and are kept in `.itest/mod-downloads`. Water spots
+get landfill, a planet's building gets its planet's surface conditions on nauvis for its turn, and the cell grows with the building.
+What still can't stand anywhere on nauvis (a sea pump at the shore, Maraxsis's trench duct) is listed as a test limit.
 
 ## The test instance is separate from the sample game
 

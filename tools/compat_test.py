@@ -53,6 +53,12 @@ rcon.print(helpers.table_to_json(out))
 
 
 
+# nauvis's surface properties as they are, and how to set them back (a planet's building is placed with its planet's conditions)
+RECORD = ("storage.lb_compat_properties = {} "
+          "for name in pairs(prototypes.surface_property) do storage.lb_compat_properties[name] = game.surfaces.nauvis.get_property(name) end")
+RESTORE = "for name, value in pairs(storage.lb_compat_properties or {}) do game.surfaces.nauvis.set_property(name, value) end"
+
+
 def guarded_errors(game):
     state = game.call("strict", False)
     return {label: e.get("count", 0) for label, e in (state.get("errors") or {}).items()}
@@ -72,22 +78,29 @@ def main() -> int:
         entities = json.loads(game.run(LIST % (t.lua_value(TYPES), t.lua_value({name: True for name in OWN}))))
         entities = [e for e in entities if not only or e["mod"] == only][:limit]
         print(f"{len(entities)} entities of {len({e['mod'] for e in entities})} mods to check ({surface_ok})", flush=True)
+        game.run(RECORD)
         x0, y0 = 2000, 2000
         for index, entity in enumerate(entities):
-            x, y = x0 + (index % 20) * 40, y0 + (index // 20) * 40
+            x, y = x0 + (index % 20) * 80, y0 + (index // 20) * 60
             before = guarded_errors(game)
             step = "place"
             try:
-                game.call("clear_area", x - 2, y - 2, x + 34, y + 20)
+                # (the cell and its placement beside it, as big as the building: Py's pastures are larger than a cell)
+                game.call("clear_area", x - 2, y - 2, x + max(34, 2 * (8 + entity["w"]) + 4), y + max(20, 12 + entity["h"]))
                 game.run(f"game.surfaces.nauvis.request_to_generate_chunks({{{x}, {y}}}, 2) game.surfaces.nauvis.force_generate_chunk_requests()")
                 cx, cy = x + 4 + entity["w"] / 2, y + 4 + entity["h"] / 2
-                # Placed where a player could place it: on the ground, or on a floor of the mod it comes from (Space Exploration's space
+                # Placed where a player could place it: on the ground (landfill where the spot is water), or on a floor of the mod it comes from (Space Exploration's space
                 # buildings stand on its platform scaffold, which a design made in space carries as its tiles). What no floor makes placeable
-                # (a core miner needs a core fissure) is a limit of the test, not a fault.
+                # (a core miner needs a core fissure) is a limit of the test, not a fault. A building of one planet (its surface conditions: Cerys,
+                # Moshine) gets those conditions on nauvis for its turn: the properties are set back before the next.
+                game.run(RESTORE)
                 floor = game.run(
                     "local s, name, at = game.surfaces.nauvis, %s, {%s, %s} "
                     "if s.can_place_entity{name = name, position = at, force = 'player'} then rcon.print('ground') return end "
-                    "for _, tile in ipairs({'se-space-platform-scaffold', 'se-space-platform-plating', 'se-spaceship-floor'}) do "
+                    "for _, c in pairs(prototypes.entity[name].surface_conditions or {}) do "
+                    "  s.set_property(c.property, c.min ~= nil and c.min > -1e300 and c.min or c.max) end "
+                    "if s.can_place_entity{name = name, position = at, force = 'player'} then rcon.print('conditions') return end "
+                    "for _, tile in ipairs({'landfill', 'se-space-platform-scaffold', 'se-space-platform-plating', 'se-spaceship-floor'}) do "
                     "  if prototypes.tile[tile] then local tiles = {} "
                     "    for tx = %d, %d do for ty = %d, %d do tiles[#tiles + 1] = {name = tile, position = {tx, ty}} end end "
                     "    s.set_tiles(tiles) "
@@ -122,7 +135,7 @@ def main() -> int:
                     if isinstance(saved, dict) and saved.get("error"):
                         problems[entity["mod"]].append((entity["name"], f"save: {saved['error']}"))
                 step = "placement"
-                game.call("track", design["id"], x + 16, y, 0)
+                game.call("track", design["id"], x + max(16, 8 + entity["w"] + 2), y, 0)
                 game.wait_ticks(120)
                 after = guarded_errors(game)
                 caught = {label: n - before.get(label, 0) for label, n in after.items() if n > before.get(label, 0)}

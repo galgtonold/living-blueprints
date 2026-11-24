@@ -87,8 +87,10 @@ are taken out of the save. Your buildings stay as they are; they are simply no l
 
 - Space Age, Quality and Elevated Rails.
 - Checked entity by entity (placed, made into a blueprint, its production worked out, opened and saved in the editor, placed again):
-  **Space Exploration** with AAI Industry, AAI Containers, AAI Signal Transmission, Shield Projector, Equipment Gantry and Robot Attrition,
-  and **Cargo Bays and Unloaders**. Space Exploration's space and spaceship designs open in the editor on their own floor.
+  **Space Exploration** with AAI Industry, AAI Containers, AAI Signal Transmission, Shield Projector, Equipment Gantry and Robot Attrition;
+  **Pyanodon**; **Krastorio 2**; **Bob's** and **Angel's**; **Factorissimo 3**, **AAI Loaders**, **Miniloader Redux**, **Cargo Ships**;
+  the Space Age planets **Maraxsis**, **Cerys** and **Moshine**; and **Cargo Bays and Unloaders**. Space Exploration's space and spaceship
+  blueprints open in the editor on their own floor.
 - Run alongside without trouble: Bottleneck Lite, Rate Calculator, Helmod, FNEI, Task List, Milestones, AutoDeconstruct, Far Reach and
   Logistic Request Helper.
 - The production figures were checked against the game on Pyanodon's blueprints.
