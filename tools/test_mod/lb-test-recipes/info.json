@@ -1,0 +1,9 @@
+{
+  "name": "lb-test-recipes",
+  "version": "0.1.0",
+  "title": "Living Blueprints test recipes",
+  "author": "linked-blueprints tests",
+  "description": "Only for the flow model's tests (tools/loop_validation.py): a catalyst that comes back short of whole and ore grades with byproducts going back, built from our own items so that no large mod has to be loaded.",
+  "factorio_version": "2.1",
+  "dependencies": ["base >= 2.1.0"]
+}

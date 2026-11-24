@@ -38,6 +38,7 @@ LOAD = 0.0  # 0: inputs as full as the belt takes them; otherwise this share of 
 SKIP_WORDS = ["pump", "rail", "train", "locomotive", "wagon", "roboport", "arithmetic", "decider", "selector", "radar",
               "boiler", "steam", "offshore", "centrifuge", "reactor", "rocket", "mining-drill", "power-switch",
               "programmable", "combinator", "turret", "lab", "requester", "provider", "storage-chest", "buffer-chest", "foundry", "recycler", "biochamber"]
+EXTRA_EXTERNALS = []  # (set per design from its index entry's "externals", see validate)
 DIRECTIONS = {0: "north", 4: "east", 8: "south", 12: "west"}
 
 
@@ -111,6 +112,9 @@ def validate(game, text, index, label, slot):
     game.wait_ticks(2)  # (the belts and inserters find their neighbours)
     ends = game.call("fv_ends", area[0][0], area[0][1], area[1][0], area[1][1])
     externals = built["externals"] if isinstance(built["externals"], list) else []
+    # (items the design's index entry says come from outside too, though a machine of it makes them: the grade 1 ore of tools/loop_validation.py,
+    # which its machines also give back)
+    externals = externals + [item for item in EXTRA_EXTERNALS if item not in externals]
     def unique(spots):
         seen, kept = set(), []
         for spot in spots if isinstance(spots, list) else []:
@@ -329,6 +333,8 @@ def main() -> int:
             if slot >= limit:
                 break
             text = (SOURCE / f"{key}.txt").read_text()
+            global EXTRA_EXTERNALS
+            EXTRA_EXTERNALS = list(meta.get("externals") or [])
             try:
                 listed = game.call("fv_list", text)
             except Exception as error:  # a string the game cannot read

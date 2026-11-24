@@ -37,7 +37,16 @@ come back to where they were two sweeps before: the turns top a full loop up a l
 or runs dry one lap a round, so a loop that loses 1 in 100 takes a few thousand rounds to empty. Checked in `tools/settle_cases.py`: a
 catalyst that comes back 99 or 90 times in 100 (topped up by a saw maker: as much as the loop loses; none: nothing runs; the saws sent to a
 belt that ends: nothing runs), and ore grades with byproducts going back to the start. The cases use filter inserters; an inserter that puts
-everything a machine makes onto a closed loop fills it with the main product, which jams it, as in the game.
+everything a machine makes onto a closed loop fills it with the main product, which jams it, as in the game. A closed loop jams in the game when something tops it up faster than it loses: a
+saw maker on the saw loop, or a supply side-loaded onto a loop of ore that machines give back. Full, the top-up takes the gaps that the
+machines putting the item back need; they keep it in their output and stop, and so does everything (after an hour of game time every
+machine stood still, the loop packed). The long-run balance would have the top-up held to what the loop loses; the model instead finds,
+after settling, a machine that only makes the item and is held back by room on a loop with no drain for it, where other machines put it
+back (`loop_locks`), and settles again with those machines at nothing. A top-up short of something else (a saw maker with too little iron)
+does not jam it, and runs at what the loop loses. Checked in the game by `tools/loop_validation.py`: the designs are built from the recipes of a
+test-only mod (`tools/test_mod/lb-test-recipes`, in instance r: .itest/mods-r), run through `tools/flow_validation.py` for an hour of game time,
+and all five agree with the model (the two topped-up saw loops and the ore grades jam; a saw loop with no saw maker stands still; saws sent
+out of the design keep one plank maker going at what the saw maker makes).
 
 Before the settling, the machines that cannot run in the long run at all are found (`dead_machines`): one an ingredient can reach from no
 supply and no machine that runs, or whose products can reach no way out (a drain, or a machine that runs and takes them; a chest nothing can
@@ -271,7 +280,7 @@ Reading it plainly (the claim this supports, and no more):
   game version no longer has) the design is not exercised the way it would be in a factory.
 * Inserter stack bonus: a hand of 2 gives 1.9 times the rate and a hand of 3 gives 2.6 times (measured, calibration script). Larger hands are
   extrapolated (0.6 more per extra item) and not measured.
-* Not validated at all: robots, requester/provider/buffer chests, loops that contain machines, fluids. The base-game set excludes those on
+* Not validated at all: robots, requester/provider/buffer chests, fluids. (Loops that contain machines: five designs of tools/loop_validation.py, see "A loop of lanes".) The base-game set excludes those on
   purpose (`SKIP_WORDS` in `tools/flow_validation.py`). Chests and machine-to-machine inserters are checked in `tools/flow_test.py` against
   hand-computed figures, not against measurements.
 

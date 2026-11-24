@@ -1498,6 +1498,83 @@ local function reachable(graph, running)
   return reach
 end
 
+-- Loops that lock up: a machine that only makes an item puts it onto a belt that goes round with no way off for it (no drain; only machines
+-- take it), machines on that belt put the item back (a catalyst: a saw that comes back from the plank makers), and what holds the maker back
+-- is the room on that belt. It adds more than the loop loses, so the loop fills; full, the maker takes the gaps the machines that put back
+-- need, they keep the item in their output and stop, and so does everything: in the game a saw maker feeding a saw loop jammed it within an
+-- hour (tools/loop_validation.py). `crafts`/`why` are a settled state. Gives { id = "output:item" } of the maker and the machines that put back,
+-- or nil. (A loop topped up by a supply, or one where the maker runs short of something else, is not counted: only room holds the maker.)
+local function loop_locks(graph, crafts, why)
+  local readers, drops = {}, {}
+  for _, node in pairs(graph.nodes) do
+    for _, lane in ipairs((node_edges(node))) do
+      readers[lane] = readers[lane] or {}
+      readers[lane][#readers[lane] + 1] = node
+    end
+    if node.kind == "drop" and node.spec.machine then
+      drops[node.spec.machine] = drops[node.spec.machine] or {}
+      table.insert(drops[node.spec.machine], node)
+    end
+  end
+  -- (the lanes the item can go on to from a lane, past what takes it; false when it can reach a drain)
+  local function round(lane, item)
+    local seen, stack = {}, { lane }
+    while #stack > 0 do
+      local here = table.remove(stack)
+      if here and not seen[here] then
+        seen[here] = true
+        for _, node in ipairs(readers[here] or {}) do
+          if node.kind == "sink" and node.spec.drain ~= false and not node.spec.hand then
+            return false
+          end
+          local _, outs = node_edges(node)
+          for _, out in ipairs(outs or {}) do
+            stack[#stack + 1] = out
+          end
+        end
+      end
+    end
+    return seen
+  end
+  local ids = {}
+  for id in pairs(graph.machines) do
+    ids[#ids + 1] = id
+  end
+  table.sort(ids, function(a, b) return tostring(a) < tostring(b) end)
+  local locked
+  for _, id in ipairs(ids) do
+    local m = graph.machines[id]
+    local item = tostring(why[id] or ""):match("^output:(.+)$")
+    if item and not m.store and not m.spill and not (m.inputs or {})[item] and (m.outputs or {})[item] then
+      for _, drop in ipairs(drops[id] or {}) do
+        local lanes = (not drop.spec.only or drop.spec.only[item]) and round(drop.spec.to, item)
+        if lanes then
+          local back = {}
+          for _, other in ipairs(ids) do
+            local o = graph.machines[other]
+            if other ~= id and (o.inputs or {})[item] and (o.outputs or {})[item] and (crafts[other] or 0) > 0 then
+              for _, d in ipairs(drops[other] or {}) do
+                if lanes[d.spec.to] and (not d.spec.only or d.spec.only[item]) then
+                  back[#back + 1] = other
+                  break
+                end
+              end
+            end
+          end
+          if #back > 0 then
+            locked = locked or {}
+            locked[id] = "output:" .. item
+            for _, other in ipairs(back) do
+              locked[other] = "output:" .. item
+            end
+          end
+        end
+      end
+    end
+  end
+  return locked
+end
+
 -- The machines that cannot run in the long run, whatever the belts carry: an ingredient that can reach them from no supply and no machine that
 -- runs, or products that can reach no way out - a drain or a machine that runs and takes them. A chest that nothing takes from is no way out,
 -- nor is the end of a belt: in the long run both are full. Whether, not how much, so that a belt shared with others cannot
@@ -2200,6 +2277,7 @@ local function solve_one(graph, options, prepared)
   end
 
   local polishing, finals = 0, 0
+  local lock_checked = false -- (see loop_locks)
   local flagged, flag_index
   -- A phase that needs a round starts it and names the phase that goes on with its answer: the phase "round" then does a pass a step until it is
   -- done. (What a phase does before its round is done once, and what it does with the answer once, as when the round was done in one go.)
@@ -2615,6 +2693,21 @@ local function solve_one(graph, options, prepared)
     elseif phase == "final_after" then
       if change < 1e-7 or budget < -20 or finals >= 100 or over then
         settled = settled and change < 1e-7 and not over
+        -- (a loop that fills until it jams, see loop_locks: its machines stand still, and the rest is settled again around them; once)
+        local locked = not lock_checked and not fixed and not over and next(feedback) and loop_locks(graph, crafts, why)
+        lock_checked = true
+        if locked then
+          dead, dead_why = dead or {}, dead_why or {}
+          for machine_id, reason in pairs(locked) do
+            dead[machine_id], dead_why[machine_id] = true, reason
+          end
+          for machine_id, v in pairs(crafts) do
+            start[machine_id] = dead[machine_id] and 0 or v
+          end
+          after_settle, polishing, finals = "after_first", 0, 0
+          phase = "settle"
+          return false
+        end
         return true
       end
       phase = "final"

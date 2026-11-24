@@ -293,7 +293,7 @@ def belts_through_chest(rate=2.3, iron=7.5):
             "compare": ["gear", "belt", "ug"]}
 
 
-def saw_loop(saw_makers=1, back=0.99, blocked=False, rate=2.3):
+def saw_loop(saw_makers=1, back=0.99, blocked=False, rate=2.3, iron=7.5):
     """A catalyst that comes back short of whole: wood made from logs with a saw, which comes back 99 times in 100 onto a loop that brings it
     to the next craft; a saw maker tops the loop up (`saw_makers` 0: none, the loop runs dry). `blocked`: the saws that come back go to a belt
     that ends, not back into the loop (the inserter set the wrong way)."""
@@ -309,14 +309,21 @@ def saw_loop(saw_makers=1, back=0.99, blocked=False, rate=2.3):
         saws["into"] = "saws"
         saws["ends"] = None
     lanes = [{"name": "logs", "supply": {"log": 15}, "ends": "dead", "steps": [("tap", f"w{i}", rate) for i in range(3)]},
-             {"name": "iron", "supply": {"iron-plate": 7.5}, "ends": "dead", "steps": [("tap", f"s{i}", rate) for i in range(saw_makers)]},
+             {"name": "iron", "supply": {"iron-plate": iron}, "ends": "dead", "steps": [("tap", f"s{i}", rate) for i in range(saw_makers)]},
              saws,
              {"name": "wood", "ends": "drain", "steps": [("drop", f"w{i}", rate, {"wood": True}) for i in range(3)]}]
     if blocked:
         lanes.append({"name": "lost_saws", "ends": "dead", "steps": [("drop", f"w{i}", rate, SAW_ONLY) for i in range(3)]})
-    return {"name": f"catalyst: saw back {back:.2f}, {saw_makers} saw maker(s){', saws sent away' if blocked else ''}",
+    case = {"name": f"catalyst: saw back {back:.2f}, {saw_makers} saw maker(s){', saws sent away' if blocked else ''}"
+                    f"{f', iron {iron:g} a second' if iron != 7.5 else ''}",
             "recipes": {"wood": WOOD, "saw_maker": SAW}, "machines": m, "lanes": lanes, "compare": ["wood", "saw_maker"],
             "value": {"saw": 0}}
+    if saw_makers and not blocked and iron >= 7.5:
+        # A saw maker that can put more saws onto the closed loop than it loses fills it, and full it jams: the plank makers cannot put their
+        # saws back and stop (tools/loop_validation.py: every machine at nothing after an hour of game time). The long-run balance would have it
+        # held to what the loop loses; the game has it take the gaps the others need.
+        case["game"] = {name: 0.0 for name in m}
+    return case
 
 
 def grades(rate=2.3):
@@ -343,7 +350,7 @@ def cases():
             gears_and_belts(4, 4, rate=0.83, name="hold: 4 gear, 4 belt makers, slow inserters"),
             circuits_and_inserters(), circuits_and_inserters(cables=2, circuits=4, gears=1, inserters=6),
             belts_through_chest(),
-            saw_loop(1), saw_loop(0), saw_loop(1, blocked=True), saw_loop(2, back=0.9),
+            saw_loop(1), saw_loop(0), saw_loop(1, blocked=True), saw_loop(2, back=0.9), saw_loop(1, iron=0.02),
             grades()]
 
 
@@ -359,7 +366,8 @@ def main() -> int:
     good = 0
     chosen = [c for c in cases() if not match or match in c["name"]]
     for case in chosen:
-        want = truth(case)
+        # (a case can carry what the game does instead, where the long-run balance is not what happens: a loop that jams)
+        want = case.get("game") or truth(case)
         if "error" in want:
             print(f"{case['name'][:70]:<70} truth: {want['error']}")
             continue

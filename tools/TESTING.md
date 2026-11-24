@@ -148,6 +148,14 @@ writes `.itest/corpus_report.json` and prints a summary: errors, designs that co
 added more, and the most common reasons things were not wired. A design of more than 3000 parts is skipped (opening it
 stops the server long enough for the client to be dropped). The client is started again when the server drops it.
 
+## Loops in the game (test-only recipes)
+`python tools/loop_validation.py [--match TEXT] [--remeasure]` checks the flow model on loops with machines in them: a catalyst that comes
+back short of whole (a saw back 99 or 90 times in 100) and ore grades whose byproduct goes back. Its recipes come from a test-only mod,
+`tools/test_mod/lb-test-recipes`, loaded only in instance r (`.itest/mods-r`, made when missing), so no large mod is needed. The scenes are
+laid out in the script, saved as blueprints to `.itest/loop_blueprints`, and run through `flow_validation.py` with an hour of game time
+each (about ten minutes for all of them; measurements are cached). Offline, `python tools/settle_cases.py` checks the same kinds of graphs
+against a linear-programming answer in seconds.
+
 ## The test instance is separate from the sample game
 
 `python tools/run_all.py` sets `LB_INSTANCE=t`: its own server and client (config `*-t.ini`, data in `.itest/data-t` and
