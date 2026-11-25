@@ -872,7 +872,12 @@ end
 function lab.commit_step(player, ctx, budget)
   local timer = helpers.create_profiler()
   local stage = ctx.stage
-  local done = COMMIT_STAGES[stage](player, ctx, budget or CLEAR_PER_STEP)
+  -- (a step that fails ends the save: its record goes, so the player is not told "save first" from then on, and they hear it did not work)
+  local ok, done = pcall(COMMIT_STAGES[stage], player, ctx, budget or CLEAR_PER_STEP)
+  if not ok then
+    log("linked-blueprints: saving failed in step " .. stage .. ": " .. tostring(done))
+    ctx.result = { reason = { "lb.msg-click-failed" } }
+  end
   timer.stop()
   log({ "", "linked-blueprints: saving, step ", stage, ": ", timer })
   if ctx.result then

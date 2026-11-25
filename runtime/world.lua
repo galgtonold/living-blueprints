@@ -389,7 +389,7 @@ function world.apply_settings(surface, force, definition_id, element_id, element
   }) then
     return false
   end
-  storage.lb.suppress_tracking = true
+  storage.lb.suppress_tracking = game.tick
   local ok = pcall(function()
     stack.build_blueprint({
       surface = surface,
@@ -399,7 +399,7 @@ function world.apply_settings(surface, force, definition_id, element_id, element
       raise_built = false,
     })
   end)
-  storage.lb.suppress_tracking = false
+  storage.lb.suppress_tracking = nil
   return ok
 end
 
@@ -410,12 +410,12 @@ function world.build_quietly(surface, force, element_state)
   if not pcall(stack.set_blueprint_entities, { state.to_blueprint_entity(element_state, 1, {}) }) then
     return nil
   end
-  storage.lb.suppress_tracking = true
+  storage.lb.suppress_tracking = game.tick
   local ok, result = pcall(function()
     return stack.build_blueprint({ surface = surface, force = force, position = element_state.position, build_mode = defines.build_mode.forced,
       raise_built = false })
   end)
-  storage.lb.suppress_tracking = false
+  storage.lb.suppress_tracking = nil
   local built
   for _, ghost in pairs(ok and result or {}) do
     if ghost.valid and ghost.type == "entity-ghost" then
@@ -449,7 +449,7 @@ function world.build_element(surface, force, definition_id, element_id, element_
     return false, "could_not_build"
   end
   -- Our own builds must not be picked up as new player placements.
-  storage.lb.suppress_tracking = true
+  storage.lb.suppress_tracking = game.tick
   local ok, result = pcall(function()
     return stack.build_blueprint({
       surface = surface,
@@ -459,7 +459,7 @@ function world.build_element(surface, force, definition_id, element_id, element_
       raise_built = true,
     })
   end)
-  storage.lb.suppress_tracking = false
+  storage.lb.suppress_tracking = nil
   -- A drill without ore or a pump away from the water cannot be built, but the plan for it can stand: it is left as a
   -- ghost. If even that is refused, the caller reports it as a conflict.
   local kind = prototypes.entity[element_state.name] and prototypes.entity[element_state.name].type

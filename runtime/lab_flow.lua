@@ -1131,7 +1131,26 @@ function lab.flow_forget_running()
 end
 
 -- One slice of every solving under way; the one that finishes shows its answer.
+local flow_step_all
+
+-- A tick of the figures' jobs. A job that fails (an error in the reading, the solving or the finishing) would fail again every tick: all the jobs
+-- under way are stopped instead, and written to the log; each starts again with the next change to its design.
 function lab.flow_step()
+  if storage.lb.strict then
+    return flow_step_all()
+  end
+  local ok, message = pcall(flow_step_all)
+  if not ok then
+    log("linked-blueprints: the figures' work failed and is stopped: " .. tostring(message))
+    for index, open in pairs(shared.state_root().open or {}) do
+      if open.flow_job then
+        stop_job(index, open)
+      end
+    end
+  end
+end
+
+flow_step_all = function()
   -- (players editing the same design share one session and its job, which gets one slice a tick, not one for each of them: a machine that joins
   -- the game takes up a job by repeating exactly the slices it has had)
   local stepped_sessions = {}

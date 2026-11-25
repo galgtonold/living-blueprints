@@ -105,7 +105,9 @@ local function tags_of(entity, event_tags)
 end
 
 local function track(entity, tags, tick, player_index, stack)
-  if storage.lb.suppress_tracking or not tags or not tags.lb_def then
+  -- (builds of the mod's own, which set the tick they run in: only that tick counts, so a build that failed half way cannot leave the
+  -- tracking of placed blueprints off)
+  if storage.lb.suppress_tracking == game.tick or not tags or not tags.lb_def then
     return
   end
   if not (entity and entity.valid) then
@@ -781,30 +783,31 @@ end
 -- Decides what closed the editing panel: Escape discards, another window just takes over for a while.
 script.on_event(defines.events.on_tick, function(event)
   -- Every tick: a belt moves its items on in a tick or two, and a supply served less often leaves gaps on the fastest ones.
+  -- (each piece guarded on its own: one that fails, every tick, does not stop the ones after it, see perf.step)
   if storage.lb then
-    perf.measure("supply.tick", supply.tick, event.tick)
+    perf.step("supply.tick", supply.tick, event.tick)
   end
   if storage.lb then
-    perf.measure("lab.flow_step", lab.flow_step)
-    local ended = perf.measure("lab.open_tick", lab.open_tick)
+    perf.step("lab.flow_step", lab.flow_step)
+    local ended = perf.step("lab.open_tick", lab.open_tick)
     for _, result in ipairs(ended or {}) do
-      gui.opened(result.player, result.ok, result.reason)
+      perf.step("gui.opened", gui.opened, result.player, result.ok, result.reason)
     end
-    for _, result in ipairs(perf.measure("lab.commit_tick", lab.commit_tick) or {}) do
-      gui.committed(result.player, result.summary, result.reason)
+    for _, result in ipairs(perf.step("lab.commit_tick", lab.commit_tick) or {}) do
+      perf.step("gui.committed", gui.committed, result.player, result.summary, result.reason)
     end
-    for _, result in ipairs(perf.measure("wire.tick", wire.tick) or {}) do
-      gui.wired(result.player, result.report)
+    for _, result in ipairs(perf.step("wire.tick", wire.tick) or {}) do
+      perf.step("gui.wired", gui.wired, result.player, result.report)
     end
-    perf.measure("lab.background_research", lab.background_research)
+    perf.step("lab.background_research", lab.background_research)
     -- (who may open the character's window, checked now and then as well: an edit opened or ended without a change of surface or controller)
     if event.tick % 30 == 0 then
       for _, player in pairs(game.connected_players) do
-        lab.sync_key_permissions(player)
+        perf.step("lab.sync_key_permissions", lab.sync_key_permissions, player)
       end
     end
     -- (the figures of placements with values of their own, a little a tick, see runtime/variants.lua)
-    variants.tick(event.tick)
+    perf.step("variants.tick", variants.tick, event.tick)
   end
   local mining = storage.lb and storage.lb.quick_mining
   if mining and next(mining) then
@@ -1127,7 +1130,7 @@ script.on_event(defines.events.on_built_entity, function(event)
   -- Editing has unlimited items: what a build used is given back.
   if event.entity and event.entity.valid and event.entity.surface.name == lab.surface_name() then
     lab.note_built(builder_away)
-    lab.apply_pasted(event.entity, event.tick)
+    lab.apply_pasted(event.entity, event.tick, event.player_index)
     local built = event.entity
     local pasted_tags = tags_of(event.entity, event.tags)
     -- (A build is what the game's undo takes back next, not a design inside that was removed before it.)
@@ -1135,11 +1138,11 @@ script.on_event(defines.events.on_built_entity, function(event)
     if builder and not (pasted_tags and pasted_tags.lb_link) then
       lab.forget_removed_links(builder)
     end
-    lab.note_paste_ghost(event.entity, event.tick)
+    lab.note_paste_ghost(event.entity, event.tick, event.player_index)
     if event.entity.type == "entity-ghost" or event.entity.type == "tile-ghost" then
       -- Made real at once; what the pasted blueprint said about the part is applied to the building.
       built = lab.realise(event.player_index, event.entity)
-      lab.apply_pasted(built, event.tick)
+      lab.apply_pasted(built, event.tick, event.player_index)
       lab.grow_for_built(built)
     else
       lab.grow_for_built(event.entity)
@@ -1382,10 +1385,11 @@ script.on_nth_tick(RESOLVE_INTERVAL, function()
     end
   end
   -- (the drills of a pasted blueprint, once the game has placed the rest of it)
-  local pasted_drills, pasting_index = perf.measure("30: finish_paste", lab.finish_paste, game.tick)
-  for _, entity in ipairs(pasted_drills) do
-    adopt.join(pasting_index, entity)
-    mark_changed(entity)
+  for _, pasted in ipairs(perf.measure("30: finish_paste", lab.finish_paste, game.tick)) do
+    for _, entity in ipairs(pasted.made) do
+      adopt.join(pasted.index, entity)
+      mark_changed(entity)
+    end
   end
   if perf.measure("30: adopt", adopt.resolve, game.tick) > 0 then
     map.refresh()

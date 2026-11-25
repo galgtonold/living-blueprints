@@ -359,6 +359,12 @@ function lab.discard(player)
   if not open then
     return false, { "lb.reason-none-open" }
   end
+  -- Not while it is being saved, a few steps a tick: the save would go on with the area cleared under it.
+  for _, saving in pairs(root.committing or {}) do
+    if saving.definition_id == open.definition then
+      return false, { "lb.reason-saving" }
+    end
+  end
   -- Others in the same edit go on in it: for this player the editing only ends (what they built stays for the rest); the area is cleared and the
   -- edit thrown away when the last one leaves.
   if shared.others_in(root, player.index, open) then
@@ -433,7 +439,7 @@ function lab.draw_child_plan(player, child_id, anchor, rotation, key, overrides,
       end
     end
   end
-  storage.lb.suppress_tracking = true
+  storage.lb.suppress_tracking = game.tick
   local child_stack = overrides and library.stack_with_values(child_id, overrides) or library.stack(child_id)
   if not child_stack then
     return
@@ -513,7 +519,7 @@ function lab.draw_child_plan(player, child_id, anchor, rotation, key, overrides,
     end
     built = kept
   end
-  storage.lb.suppress_tracking = false
+  storage.lb.suppress_tracking = nil
   if ok_built and key then
     lab.adopt_ghosts(player, key, built)
   end

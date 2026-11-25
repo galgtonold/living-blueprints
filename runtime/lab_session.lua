@@ -102,13 +102,26 @@ local function return_player(player, session)
   if player.valid and target then
     player.teleport(back.position, target)
   end
+  local held = open.held
   if player.valid and character and character.valid then
     if target then
       character.teleport(back.position, target)
     end
+    -- (it could not be killed while parked, see to_god_controller)
+    if held and held.destructible ~= nil then
+      character.destructible = held.destructible
+    end
     if player.controller_type ~= defines.controllers.character then
       player.set_controller({ type = defines.controllers.character, character = character })
     end
+  elseif player.valid and open.character ~= nil and player.controller_type ~= defines.controllers.character then
+    -- The player had a character, and it is gone (a save from before it was kept safe, or another mod removed it): a new one where the
+    -- player comes back, or at the spawn when that place is gone too.
+    if not target then
+      local nauvis = game.surfaces.nauvis
+      player.teleport(player.force.get_spawn_position(nauvis), nauvis)
+    end
+    pcall(player.create_character)
   end
   -- A player who opened the edit from the remote view looks through it again, where they were (not at their character).
   local view = open.view
@@ -125,9 +138,25 @@ local function return_player(player, session)
   end
   -- Taking the character back can bring its force along; the player's own is set again last.
   restore_force()
-  -- The hand holds again what it held before the editing started.
-  local held = open.held
-  if player.valid and held and player.cursor_stack and not player.cursor_stack.valid_for_read then
+  -- The hand holds again what it held before the editing started: the stack itself, put away when the edit began (see to_god_controller).
+  local parked = held and held.parked
+  if parked and parked.valid then
+    local stack = parked[1]
+    if player.valid and stack.valid_for_read then
+      if player.cursor_stack and not player.cursor_stack.valid_for_read then
+        player.cursor_stack.swap_stack(stack)
+      else
+        -- (the hand is not free: into the inventory, else on the ground at the player)
+        local inserted = player.insert(stack)
+        if inserted < stack.count then
+          stack.count = stack.count - inserted
+          player.surface.spill_item_stack({ position = player.position, stack = stack, force = player.force, allow_belts = false })
+        end
+      end
+    end
+    parked.destroy()
+  elseif player.valid and held and player.cursor_stack and not player.cursor_stack.valid_for_read then
+    -- (a session of a save from before: what it kept of the hand)
     if held.string then
       player.cursor_stack.import_stack(held.string)
     elseif held.count then

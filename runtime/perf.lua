@@ -36,9 +36,13 @@ function perf.measure(name, fn, ...)
   return perf.wrap(name, fn)(...)
 end
 
--- Times the stages of a long operation one after the other: `local stage = perf.stages("committing")`, then `stage("capturing")` after each. Always
--- logged (the stages are few), which is how the slow ones are found.
+-- Times the stages of a long operation one after the other: `local stage = perf.stages("committing")`, then `stage("capturing")` after each.
+-- Logged only while profiling is on (/lb-profile): some run for every placement checked, and the log would grow by lines a second.
+local function quiet() end
 function perf.stages(prefix)
+  if not enabled() then
+    return quiet
+  end
   local profiler = helpers.create_profiler()
   return function(name)
     profiler.stop()
@@ -61,16 +65,50 @@ local function report_error(label, message)
   end
 end
 
+-- One stage of a handler that does several things, guarded on its own (see guarded): when it fails, the stages after it still run. Its
+-- results, or nothing when it failed.
+function perf.step(label, fn, ...)
+  if not storage.lb or storage.lb.strict then
+    return perf.measure(label, fn, ...)
+  end
+  local results = table.pack(xpcall(perf.measure, debug.traceback, label, fn, ...))
+  if results[1] then
+    return table.unpack(results, 2, results.n)
+  end
+  report_error(label, results[2])
+end
+
+-- What wakes the mod from its rest after /lb-before-removal (see guarded): its own window and shortcut, and a click or change on one of its own
+-- elements. Not any click in the world or any key (Escape, the map click, which every press of the mouse button raises): those came while the
+-- admin saved the game to remove the mod, and woke it again.
+local WAKING = { ["lb-toggle-window"] = true }
+local function wakes_up(event)
+  if type(event) ~= "table" then
+    return false
+  end
+  if event.input_name then
+    return WAKING[event.input_name] == true
+  end
+  if event.prototype_name then
+    return event.prototype_name == "lb-window"
+  end
+  local element = event.element
+  return element ~= nil and element.valid and element.name:sub(1, 3) == "lb-"
+end
+
 -- `timed` (on_tick, on_nth_tick): it does nothing while the mod rests after /lb-before-removal (storage.lb.dormant), which would otherwise make
--- the editing area's surface anew; `wakes` (the mod's window, shortcut and keys): it ends the rest.
+-- the editing area's surface anew; `wakes` (the mod's window, shortcut and keys): those that use the mod end the rest (see wakes_up); while it
+-- rests, the others do nothing either.
 local function guarded(label, fn, timed, wakes)
   return function(...)
     if storage.lb and storage.lb.dormant then
       if timed then
         return
       end
-      if wakes then
+      if wakes and wakes_up(...) then
         storage.lb.dormant = nil
+      else
+        return
       end
     end
     if not storage.lb or storage.lb.strict then

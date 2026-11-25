@@ -29,12 +29,15 @@ def main() -> int:
         state = game.call("strict", True)
         now = int(game.run("rcon.print(tostring(game.tick))").strip())
         t.check("with a handler failing every tick, the game goes on", now >= start + 120, (start, now))
-        caught = (state.get("errors") or {}).get("event on_tick") or {}
-        t.check("the errors are caught and counted for that handler", caught.get("count", 0) >= 100 and "a test error" in caught.get("message", ""),
-                caught)
+        # (each piece of the tick handler is guarded on its own: the error is counted for that piece, and the pieces after it still ran)
+        errors = state.get("errors") or {}
+        caught = errors.get("supply.tick") or {}
+        t.check("the errors are caught and counted for that piece of the handler", caught.get("count", 0) >= 100
+                and "a test error" in caught.get("message", ""), errors)
+        t.check("the rest of the tick handler went on (no error for the handler as a whole)", "event on_tick" not in errors, errors)
         game.wait_ticks(30)
         t.check("mended, the handler runs again without errors",
-                (game.call("strict", True).get("errors") or {}).get("event on_tick", {}).get("count") == caught.get("count"))
+                (game.call("strict", True).get("errors") or {}).get("supply.tick", {}).get("count") == caught.get("count"))
     return t.summary()
 
 

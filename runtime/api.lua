@@ -1137,7 +1137,7 @@ function api.paste_held(x, y)
       if ghost_tags and ghost_tags.lb_def then
         nesting.note_lab_placement(1, ghost_tags, ghost, game.tick)
       end
-      lab.note_paste_ghost(ghost, game.tick)
+      lab.note_paste_ghost(ghost, game.tick, game.players[1].index)
       lab.realise(1, ghost)
     end
   end

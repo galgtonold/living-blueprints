@@ -216,7 +216,7 @@ local function stage_build(player, ctx)
   -- The design's grid snapping would move its parts when it is built; it is switched off for this build.
   local grid, absolute = stack.blueprint_snap_to_grid, stack.blueprint_absolute_snapping
   stack.blueprint_snap_to_grid = nil
-  storage.lb.suppress_tracking = true
+  storage.lb.suppress_tracking = game.tick
   local ok, built = pcall(function()
     return stack.build_blueprint({
       surface = lab_surface,
@@ -248,7 +248,7 @@ local function stage_build(player, ctx)
       end)
     end
   end
-  storage.lb.suppress_tracking = false
+  storage.lb.suppress_tracking = nil
   if grid then
     stack.blueprint_snap_to_grid = grid
     stack.blueprint_absolute_snapping = absolute
@@ -361,15 +361,25 @@ end
 -- held is put back in it afterwards; gives what was held ({ string } of a blueprint and the like, or { count } of any other item by name and count).
 local function to_god_controller(player)
   local held = player.cursor_stack
-  local held_string, held_count
+  local held_string, held_count, parked
   if held and held.valid_for_read then
-    -- Only blueprints and the like can be written out; any other item is kept by name and count.
+    -- The stack itself is put away in an inventory of the mod's, as it is (quality, health, spoilage), and comes back when the edit ends; the
+    -- hand in the editing area holds a copy (a blueprint written out and read in again; any other item by name, count and quality).
     local ok, exported = pcall(held.export_stack)
     if ok then
       held_string = exported
     else
-      held_count = { name = held.name, count = held.count }
+      held_count = { name = held.name, count = held.count, quality = held.quality and held.quality.name or nil }
     end
+    parked = game.create_inventory(1)
+    parked[1].swap_stack(held)
+  end
+  -- The character left standing cannot be killed while its player edits (biters, a train, a volcano): the player would come back without one.
+  local character = player.character
+  local destructible
+  if character and character.valid then
+    destructible = character.destructible
+    character.destructible = false
   end
   player.set_controller({ type = defines.controllers.god })
   if player.cursor_stack and not player.cursor_stack.valid_for_read then
@@ -379,7 +389,7 @@ local function to_god_controller(player)
       player.cursor_stack.set_stack(held_count)
     end
   end
-  return { string = held_string, count = held_count }
+  return { parked = parked, destructible = destructible }
 end
 
 -- Stage 4: drills and pumps, the outline, the session, the player's view.
@@ -570,7 +580,13 @@ function lab.open_step(player, ctx, budget)
     return true, ok, why
   end
   local stage = ctx.stage
-  local done, why = STAGES[stage](player, ctx, budget or REAL_PER_STEP)
+  local ran, done, why = pcall(STAGES[stage], player, ctx, budget or REAL_PER_STEP)
+  if not ran then
+    -- (a stage that fails ends the opening: its record and its part-built area go, the player's force comes back)
+    log("linked-blueprints: opening failed in stage " .. stage .. ": " .. tostring(done))
+    lab.open_abort(player.index)
+    return true, false, { "lb.msg-click-failed" }
+  end
   if done == false and why ~= nil then
     return true, false, why -- (stage_build refused: fail() gave the reason as its second value)
   end

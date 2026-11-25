@@ -521,7 +521,10 @@ function lab.pre_build(event, remember_only)
     end
     local centre = { x = (left + right) / 2, y = (top + bottom) / 2 }
     local turns = (event.direction or 0) / 4
-    storage.lb.paste = { tick = event.tick, entries = {} }
+    -- (one record for each player: two players pasting in their edits in the same moments do not take each other's)
+    storage.lb.pastes = storage.lb.pastes or {}
+    local paste = { tick = event.tick, entries = {} }
+    storage.lb.pastes[event.player_index] = paste
     -- A blueprint with other parts besides drills and pumps: the game puts those where it centres the blueprint, which is not exactly where the
     -- middle of the parts' positions is, so the drills built there would stand in the way of the belts and poles. They are made once the game has
     -- placed the others (see lab.finish_paste), at the place those have. (With nothing else in it, they are made here.)
@@ -534,7 +537,7 @@ function lab.pre_build(event, remember_only)
     end
     local later = others > 0 and not remember_only
     if later then
-      storage.lb.paste.later = { player_index = event.player_index, drills = {}, others = {}, ghosts = {}, direction = event.direction or 0,
+      paste.later = { player_index = event.player_index, drills = {}, others = {}, ghosts = {}, direction = event.direction or 0,
         flip_horizontal = event.flip_horizontal, flip_vertical = event.flip_vertical, centre = centre, position = event.position }
     end
     for _, entity in pairs(entities) do
@@ -550,18 +553,18 @@ function lab.pre_build(event, remember_only)
       -- kept to be applied when it is built: a building made at once does not take it from the blueprint.
       if entity.infinity_settings or entity.items or (entity.tags and entity.tags.lb_setup)
           or (prototype and prototype.type == "loader") then
-        local entries = storage.lb.paste.entries
+        local entries = paste.entries
         entries[#entries + 1] = { x = position.x, y = position.y, name = entity.name, blueprint = entity }
       end
       if direct_part(prototype) and not remember_only then
         if later then
-          local drills = storage.lb.paste.later.drills
+          local drills = paste.later.drills
           drills[#drills + 1] = { name = entity.name, x = entity.position.x, y = entity.position.y, direction = entity.direction or 0, quality = entity.quality }
         else
           made[#made + 1] = direct_build(player, entity.name, position, ((entity.direction or 0) + (event.direction or 0)) % 16, entity.quality)
         end
       elseif later then
-        local others_list = storage.lb.paste.later.others
+        local others_list = paste.later.others
         others_list[#others_list + 1] = { name = entity.name, x = entity.position.x, y = entity.position.y }
       end
     end
@@ -631,22 +634,32 @@ function lab.build_shift(ghosts, contents, expected)
   return nil
 end
 
+local finish_one
+
 -- A ghost the game placed for the blueprint pasted just now (see pre_build): where it stands tells where the game put the blueprint.
-function lab.note_paste_ghost(entity, tick)
-  local paste = storage.lb.paste
+function lab.note_paste_ghost(entity, tick, player_index)
+  local paste = storage.lb.pastes and storage.lb.pastes[player_index]
   local later = paste and paste.later
   if later and tick == paste.tick and entity and entity.valid and entity.type == "entity-ghost" then
     later.ghosts[#later.ghosts + 1] = { name = entity.ghost_name, x = entity.position.x, y = entity.position.y }
   end
 end
 
--- The drills and pumps of a pasted blueprint, made after the game has placed the rest of it. Returns what was made.
+-- The drills and pumps of the blueprints pasted (one for each player at most), made after the game has placed the rest of them. Returns, for each,
+-- { made = what was made, index = the player's index }.
 function lab.finish_paste(tick)
-  local paste = storage.lb.paste
-  local later = paste and paste.later
-  if not (later and tick > paste.tick) then
-    return {}, nil
+  local done = {}
+  for index, paste in pairs(storage.lb.pastes or {}) do
+    if paste.later and tick > paste.tick then
+      local made, player_index = finish_one(paste, tick)
+      done[#done + 1] = { made = made, index = player_index or index }
+    end
   end
+  return done
+end
+
+finish_one = function(paste, tick)
+  local later = paste.later
   paste.later = nil
   local player = game.get_player(later.player_index)
   local made = {}
@@ -694,8 +707,8 @@ function lab.finish_paste(tick)
 end
 
 -- Applies what the pasted blueprint said about a part that was just built (see pre_build).
-function lab.apply_pasted(entity, tick)
-  local paste = storage.lb.paste
+function lab.apply_pasted(entity, tick, player_index)
+  local paste = storage.lb.pastes and storage.lb.pastes[player_index]
   if not (paste and entity and entity.valid and entity.type ~= "entity-ghost" and tick - paste.tick <= 2) then
     return
   end

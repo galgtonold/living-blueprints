@@ -798,52 +798,64 @@ function supply.removed(entity, reset)
   return result
 end
 
--- Serves every supply and every infinity pipe; called every few ticks.
+-- Serves one supply or infinity pipe (see supply.tick).
+local function serve_one(unit, entry, tick)
+  local entity = entry.entity
+  if not entity.valid then
+    if entry.proxy and entry.proxy.valid then
+      entry.proxy.destroy()
+    end
+    registry()[unit] = nil
+    settings()[unit] = nil
+  elseif entity.type == "logistic-container" or entity.name == "lb-platform-hub" then
+    if tick % 60 == unit % 60 then
+      fill_requester(entity)
+    end
+  elseif entity.type == "asteroid-collector" then
+    if tick % 20 == unit % 20 then
+      stock_collector(entity)
+    end
+  elseif supply.is_supply(entity.name) then
+    -- (for tests: what stands on the supply's tile before and after it is served, see api.supply_trace)
+    local trace = storage.lb.supply_trace
+    local before = trace and trace.unit == unit and entity.get_transport_line(1).get_item_count() .. "/" .. entity.get_transport_line(2).get_item_count()
+    serve_belt(entry, tick)
+    if before and #trace.counts < trace.ticks then
+      trace.counts[#trace.counts + 1] = before .. ">" .. entity.get_transport_line(1).get_item_count() .. "/" .. entity.get_transport_line(2).get_item_count()
+    end
+  elseif entity.type == "offshore-pump" then
+    local fluid = supply.pump_fluid(entity)
+    if fluid then
+      local rate = supply.pump_rate(entity)
+      local elapsed = tick - (entry.last or tick)
+      entry.last = tick
+      entity.insert_fluid({ name = fluid, amount = rate > 0 and rate * elapsed / 60 or FLUID_AMOUNT })
+    end
+  else
+    local rate = supply.pipe_rate(entity)
+    if rate > 0 then
+      -- Fed what the rate allows since the last time (the pipe holds nothing else: it has no filter of its own).
+      local elapsed = tick - (entry.last or tick)
+      entry.last = tick
+      local fluid = supply.pipe_fluid(entity)
+      if fluid and elapsed > 0 then
+        entity.insert_fluid({ name = fluid, amount = rate * elapsed / 60 })
+      end
+    elseif tick % 6 == 0 and not entity.get_infinity_pipe_filter() then
+      entity.clear_fluid_inside()
+    end
+  end
+end
+
+-- Serves every supply and every infinity pipe; called every few ticks. One that cannot be served (set to an item or fluid of a mod that is gone)
+-- is written to the log once and left alone from then on; the others go on.
 function supply.tick(tick)
   for unit, entry in pairs(registry()) do
-    local entity = entry.entity
-    if not entity.valid then
-      if entry.proxy and entry.proxy.valid then
-        entry.proxy.destroy()
-      end
-      registry()[unit] = nil
-      settings()[unit] = nil
-    elseif entity.type == "logistic-container" or entity.name == "lb-platform-hub" then
-      if tick % 60 == unit % 60 then
-        fill_requester(entity)
-      end
-    elseif entity.type == "asteroid-collector" then
-      if tick % 20 == unit % 20 then
-        stock_collector(entity)
-      end
-    elseif supply.is_supply(entity.name) then
-      -- (for tests: what stands on the supply's tile before and after it is served, see api.supply_trace)
-      local trace = storage.lb.supply_trace
-      local before = trace and trace.unit == unit and entity.get_transport_line(1).get_item_count() .. "/" .. entity.get_transport_line(2).get_item_count()
-      serve_belt(entry, tick)
-      if before and #trace.counts < trace.ticks then
-        trace.counts[#trace.counts + 1] = before .. ">" .. entity.get_transport_line(1).get_item_count() .. "/" .. entity.get_transport_line(2).get_item_count()
-      end
-    elseif entity.type == "offshore-pump" then
-      local fluid = supply.pump_fluid(entity)
-      if fluid then
-        local rate = supply.pump_rate(entity)
-        local elapsed = tick - (entry.last or tick)
-        entry.last = tick
-        entity.insert_fluid({ name = fluid, amount = rate > 0 and rate * elapsed / 60 or FLUID_AMOUNT })
-      end
-    else
-      local rate = supply.pipe_rate(entity)
-      if rate > 0 then
-        -- Fed what the rate allows since the last time (the pipe holds nothing else: it has no filter of its own).
-        local elapsed = tick - (entry.last or tick)
-        entry.last = tick
-        local fluid = supply.pipe_fluid(entity)
-        if fluid and elapsed > 0 then
-          entity.insert_fluid({ name = fluid, amount = rate * elapsed / 60 })
-        end
-      elseif tick % 6 == 0 and not entity.get_infinity_pipe_filter() then
-        entity.clear_fluid_inside()
+    if not entry.failed then
+      local ok, message = pcall(serve_one, unit, entry, tick)
+      if not ok then
+        entry.failed = true
+        log("linked-blueprints: a supply could not be served and is left alone: " .. tostring(message))
       end
     end
   end

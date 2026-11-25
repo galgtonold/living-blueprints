@@ -3,7 +3,7 @@
 Factorio requires an exact major.minor match, so the same sources are packaged
 once per target version. Tests and tools are not shipped.
 
-Usage: python tools/build.py [2.1 2.0]
+Usage: python tools/build.py [2.1] [2.0]    (2.1 when none is named)
 """
 import json
 import pathlib
@@ -20,7 +20,8 @@ SHIPPED = ["control.lua", "data.lua", "data-final-fixes.lua", "settings.lua", "l
 def build(target: str) -> pathlib.Path:
     info = json.loads((ROOT / "info.json").read_text(encoding="utf-8"))
     info["factorio_version"] = target
-    info["dependencies"] = [f"base >= {target}.0"]
+    # (only the base game's version follows the target: the optional and hidden ones, Informatron and the load order, stay as info.json has them)
+    info["dependencies"] = [f"base >= {target}.0"] + [d for d in info.get("dependencies", []) if d.split()[0] != "base"]
     folder_name = f"{info['name']}_{info['version']}"
     staging = DIST / target / folder_name
     if staging.exists():
@@ -44,7 +45,8 @@ def build(target: str) -> pathlib.Path:
 
 
 def main(argv: list[str]) -> int:
-    targets = argv or ["2.1", "2.0"]
+    # (2.1 unless asked: the mod is for 2.1; `python tools/build.py 2.0` still makes the other)
+    targets = argv or ["2.1"]
     for target in targets:
         print(build(target))
     return 0
