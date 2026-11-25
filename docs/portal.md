@@ -2,14 +2,17 @@
      The short description field (one line, shown in search results) is the first paragraph below the title.
 
      Gallery (docs/images/gallery, made by `python tools/showcase.py gallery` on a megabase), in this order, with these captions:
-       01-placements.png           Every copy you place stays linked to its blueprint. The amber one was changed by hand.
-       02-change-spreads.png       Change the blueprint once: every copy gets its upgrades, and your robots build them.
-       03-belt-ends.png            In the editor, every belt end tells you what comes out of it.
-       04-performance-report.png   The performance report: how fast it runs, and what holds it back.
-       05-conflict.png             Changed a copy by hand? Choose part by part what to keep.
-       06-parameters.png           Parameters: each copy chooses its own, here the recipe.
-       07-production.png           Your whole factory, added up from every placement.
-       08-library.png              Your library: folders, icons, descriptions and search.
+       01-placements.png           Every copy you place stays linked to its blueprint; point at a name to see what that copy makes.
+       02-fix-spreads.png          Fix the blueprint once: every copy gets the fix, and your robots build it.
+       03-belt-ends.png            Add inputs and outputs with one click: every belt end tells you what comes out.
+       04-machine-status.png       The machine status shows what holds each machine back: this one never gets plates.
+       05-performance-report.png   The performance report: how fast it runs, and the biggest problems.
+       06-conflict.png             Changed a copy by hand? Choose part by part what to keep.
+       07-line-parameters.png      Parameters: one number chosen, the others follow by formula.
+       08-line-scaled.png          One slider: the circuit line grows with furnaces, cable and circuit assemblers in their ratio.
+       09-balancer.png             Two sliders, and the blueprint picks the balancer that fits.
+       10-production.png           Your whole factory, added up from every placement.
+       11-library.png              Your library: folders, icons, descriptions and search.
      Video: docs/video/showcase.mp4 (`python tools/showcase.py video`); the portal takes a YouTube link in the description. -->
 
 # Living Blueprints
