@@ -4,7 +4,7 @@ local state_root, surface, inside_outline, beyond_outline = shared.state_root, s
 local clear_area, live_links, close_session, return_player, capture_parts, tiles_in = shared.clear_area, shared.live_links, shared.close_session, shared.return_player, shared.capture_parts, shared.tiles_in
 local test_parts_in, next_element_id, reuse_finder = shared.test_parts_in, shared.next_element_id, shared.reuse_finder
 local size_at = shared.size_at
-local progress = require("runtime.progress")
+local jobs = require("runtime.jobs")
 local sharing = require("runtime.sharing")
 
 -- The parts of placements brought in step with a saved design in the tick of the save; the other placements follow a few a step.
@@ -938,30 +938,13 @@ end
 
 -- Every tick: a step of each save under way. Returns the ones that ended, { player =, summary =, reason = }.
 function lab.commit_tick()
-  local root = state_root()
-  if not root.committing or next(root.committing) == nil then
-    return nil
-  end
-  local ended
-  for index, ctx in pairs(root.committing) do
-    local player = ctx.async and game.get_player(index)
-    if player and player.valid and not player.connected and not storage.lb.keep_editor_sessions then
-      root.committing[index] = nil
-    elseif player and player.valid and not ctx.shown then
-      ctx.shown = true
-      progress.show(player, { "lb.saving-on", COMMIT_NAMES[1] }, 0)
-    elseif player and player.valid then
-      if lab.commit_step(player, ctx, per_step()) then
-        progress.hide(player)
-        ended = ended or {}
-        ended[#ended + 1] = { player = player, summary = ctx.result.summary, reason = ctx.result.reason }
-      else
-        local fraction, what = lab.commit_progress(ctx)
-        progress.show(player, { "lb.saving-on", what }, fraction)
-      end
-    end
-  end
-  return ended
+  return jobs.run(state_root().committing, {
+    label = "lab.commit_step", title = "lb.saving-on", first = COMMIT_NAMES[1],
+    step = function(player, ctx)
+      return lab.commit_step(player, ctx, per_step()) and { summary = ctx.result.summary, reason = ctx.result.reason } or nil
+    end,
+    progress = lab.commit_progress,
+  })
 end
 
 -- A fresh element id (for designs made from outside the editing area, such as an import).

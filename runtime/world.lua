@@ -438,7 +438,7 @@ function world.build_quietly(surface, force, element_state)
 end
 
 -- Builds one element as a real entity. Returns true, or false and a reason.
-function world.build_element(surface, force, definition_id, element_id, element_state, as_real, mode)
+function world.build_element(surface, force, definition_id, element_id, element_state, mode)
   ensure_chunk(surface, element_state.position)
   local stack = scratch()
   local tags = { lb_def = definition_id, lb_el = element_id }
@@ -478,25 +478,6 @@ function world.build_element(surface, force, definition_id, element_id, element_
   end
   if not result or #result == 0 then
     return false, "nothing was built"
-  end
-  -- A new part is left as a ghost, as a blueprint is. A replacement waiting for its old part is
-  -- placed as the real entity, so it is built and not left for someone to build the ghost.
-  if as_real and result[1].type == "entity-ghost" then
-    result[1].destroy()
-    local real = surface.create_entity({
-      name = element_state.name,
-      position = element_state.position,
-      direction = element_state.direction or defines.direction.north,
-      force = force,
-      raise_built = true,
-    })
-    if not real then
-      return false, "could not place " .. element_state.name
-    end
-    local recipe = element_state.settings and element_state.settings.recipe
-    if recipe and real.set_recipe then
-      real.set_recipe(recipe)
-    end
   end
   return true
 end

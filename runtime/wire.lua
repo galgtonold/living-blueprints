@@ -12,7 +12,7 @@ local flow_graph = require("runtime.flow_graph")
 local supply = require("runtime.supply")
 
 local perf = require("runtime.perf")
-local progress = require("runtime.progress")
+local jobs = require("runtime.jobs")
 local function shared_root()
   return storage.lb.lab
 end
@@ -1797,34 +1797,14 @@ end
 
 -- Every tick: a step of each wiring under way. Returns the ones that ended, { player =, report = }.
 function wire.tick()
-  local root = shared_root()
-  if not root.wiring or next(root.wiring) == nil then
-    return nil
-  end
-  local ended
-  for index, ctx in pairs(root.wiring) do
-    local player = ctx.async and game.get_player(index)
-    if player and player.valid then
-      if not player.connected and not storage.lb.keep_editor_sessions then
-        root.wiring[index] = nil
-      elseif not ctx.shown then
-        -- (the bar is up for a tick before the first, long step, so that it is on the screen while the game works)
-        ctx.shown = true
-        progress.show(player, { "lb.wiring-on", { "lb.stage-reading" } }, 0)
-      else
-        local report = wire.step(player, ctx, storage.lb.parts_per_step or FLUIDS_PER_STEP)
-        if report then
-          progress.hide(player)
-          ended = ended or {}
-          ended[#ended + 1] = { player = player, report = report }
-        else
-          local fraction, what = wire.progress(ctx)
-          progress.show(player, { "lb.wiring-on", what }, fraction)
-        end
-      end
-    end
-  end
-  return ended
+  return jobs.run(shared_root().wiring, {
+    label = "wire.step", title = "lb.wiring-on", first = { "lb.stage-reading" },
+    step = function(player, ctx)
+      local report = wire.step(player, ctx, storage.lb.parts_per_step or FLUIDS_PER_STEP)
+      return report and { report = report } or nil
+    end,
+    progress = wire.progress,
+  })
 end
 
 -- Drops a wiring that is under way (the player left).

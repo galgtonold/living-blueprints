@@ -117,14 +117,11 @@ function lab.connect_pole(entity)
   if not (entity and entity.valid and entity.type == "electric-pole") then
     return
   end
-  local mine = entity.get_wire_connector(defines.wire_connector_id.pole_copper, true)
+  local mine = shared.pole_connector(entity)
   if not mine or mine.connection_count > 0 then
     return
   end
-  local ok_reach, reach = pcall(function()
-    return entity.prototype.get_max_wire_distance(entity.quality)
-  end)
-  reach = ok_reach and reach or 7.5
+  local reach = shared.pole_reach(entity)
   local near = entity.surface.find_entities_filtered({ type = "electric-pole", position = entity.position, radius = reach })
   table.sort(near, function(a, b)
     local da = (a.position.x - entity.position.x) ^ 2 + (a.position.y - entity.position.y) ^ 2
@@ -136,7 +133,7 @@ function lab.connect_pole(entity)
     local network = other.electric_network_id or ("pole" .. other.unit_number)
     if other ~= entity and other.valid and not joined[network] then
       local ok = pcall(function()
-        return mine.connect_to(other.get_wire_connector(defines.wire_connector_id.pole_copper, true))
+        return mine.connect_to(shared.pole_connector(other))
       end)
       if ok then
         joined[network] = true

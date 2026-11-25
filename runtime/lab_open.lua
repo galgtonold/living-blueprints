@@ -5,6 +5,7 @@ local slot_origin, clear_area, OUTLINE_ZOOM, FRAME_PAD, MAX_FRAME_ZOOM, content_
 local draw_outline = shared.draw_outline
 local grow_area, needed_size = shared.grow_area, shared.needed_size
 local progress = require("runtime.progress")
+local jobs = require("runtime.jobs")
 local sharing = require("runtime.sharing")
 
 -- Opening an editing area is done in steps, so that a very large design does not stop the game for seconds: `lab.open` does all of them at once
@@ -734,31 +735,12 @@ end
 
 -- Every tick: a step of each opening under way. Returns the ones that ended, { player =, ok =, reason = }, for whoever asked to open them.
 function lab.open_tick()
-  local root = state_root()
-  if not root.opening or next(root.opening) == nil then
-    return nil
-  end
-  local ended
-  for index, ctx in pairs(root.opening) do
-    local player = ctx.async and game.get_player(index)
-    if player and player.valid then
-      if not player.connected and not storage.lb.keep_editor_sessions then
-        lab.open_abort(index)
-      elseif not ctx.shown then
-        ctx.shown = true
-        progress.show(player, { "lb.working-on", STAGE_NAMES[1] }, 0)
-      else
-        local finished, ok, reason = lab.open_step(player, ctx, per_step())
-        if finished then
-          progress.hide(player)
-          ended = ended or {}
-          ended[#ended + 1] = { player = player, ok = ok, reason = reason }
-        else
-          local fraction, what = lab.open_progress(ctx)
-          progress.show(player, { "lb.working-on", what }, fraction)
-        end
-      end
-    end
-  end
-  return ended
+  return jobs.run(state_root().opening, {
+    label = "lab.open_step", title = "lb.working-on", first = STAGE_NAMES[1], abort = lab.open_abort,
+    step = function(player, ctx)
+      local finished, ok, reason = lab.open_step(player, ctx, per_step())
+      return finished and { ok = ok, reason = reason } or nil
+    end,
+    progress = lab.open_progress,
+  })
 end

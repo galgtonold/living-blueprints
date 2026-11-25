@@ -6,7 +6,8 @@ local library = require("runtime.library")
 local words = require("runtime.words")
 local map = require("runtime.map")
 local console = require("runtime.commands")
-local api = require("runtime.api")
+-- (the test functions: only in a test run, with the probe mod; see the remote interface at the end)
+local api = script.active_mods["lb-screenshot-probe"] and require("runtime.api") or nil
 local gui = require("runtime.gui")
 local tool = require("runtime.tool")
 local lab = require("runtime.lab")
@@ -1678,17 +1679,19 @@ script.on_nth_tick(help_scenes.STEP, function()
 end)
 
 -- (test sampling of belts, see runtime/flow_validation.lua)
-local flow_validation = require("runtime.flow_validation")
+local flow_validation = script.active_mods["lb-screenshot-probe"] and require("runtime.flow_validation") or nil
 -- Where the other players of an edit are looking.
 script.on_nth_tick(4, function()
   lab.update_views()
 end)
 
-script.on_nth_tick(7, function()
-  if storage.fv_sample then
-    flow_validation.sample_tick()
-  end
-end)
+if flow_validation then
+  script.on_nth_tick(7, function()
+    if storage.fv_sample then
+      flow_validation.sample_tick()
+    end
+  end)
+end
 
 -- (the figures at the belt ends follow a change within a fraction of a second)
 script.on_nth_tick(15, function(event)
@@ -1975,7 +1978,7 @@ if in_simulation or script.active_mods["lb-screenshot-probe"] then
     interface[name] = handler
   end
 end
-if script.active_mods["lb-screenshot-probe"] then
+if api then
   for name, handler in pairs(api) do
     interface[name] = handler
   end

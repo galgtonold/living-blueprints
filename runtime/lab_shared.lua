@@ -364,4 +364,20 @@ shared.test_names = test_names
 shared.read_test_part = read_test_part
 shared.make_test_part = make_test_part
 
+-- A pole's copper connector (a ghost's too), or nil; and how far its wires reach (7.5 when that cannot be read).
+function shared.pole_connector(pole)
+  local ok, connector = pcall(function()
+    return pole.get_wire_connector(defines.wire_connector_id.pole_copper, true)
+  end)
+  return ok and connector or nil
+end
+
+function shared.pole_reach(pole)
+  local ok, reach = pcall(function()
+    local prototype = pole.type == "entity-ghost" and pole.ghost_prototype or pole.prototype
+    return prototype.get_max_wire_distance(pole.quality)
+  end)
+  return ok and reach or 7.5
+end
+
 return shared

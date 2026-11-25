@@ -28,9 +28,6 @@ local function release_drawings(session, index)
       object.destroy()
     end
   end
-  if session.fill and session.fill.valid then
-    session.fill.destroy()
-  end
   for _, view in pairs(session.views or {}) do
     for _, object in ipairs({ view.rect, view.label }) do
       if object and object.valid then
@@ -237,18 +234,7 @@ local function next_element_id()
   return "e" .. storage.lb.element_counter
 end
 
--- Element ids are reused for entities that are still at the same place.
-local function reuse_id(previous, element_state)
-  for element_id, old in pairs(previous) do
-    if old.name == element_state.name and math.abs(old.position.x - element_state.position.x) < 0.01
-      and math.abs(old.position.y - element_state.position.y) < 0.01 then
-      return element_id
-    end
-  end
-  return nil
-end
-
--- The same as reuse_id for many parts of one design: the previous elements are indexed once by name and place (a design of tens of
+-- Element ids are reused for parts that are still at the same place: the previous elements are indexed once by name and place (a design of tens of
 -- thousands of parts took minutes to save when each part looked through all of them).
 local function reuse_finder(previous)
   local index = {}
@@ -335,7 +321,6 @@ shared.tiles_in = tiles_in
 shared.tiles_key = tiles_key
 shared.test_parts_in = test_parts_in
 shared.next_element_id = next_element_id
-shared.reuse_id = reuse_id
 shared.reuse_finder = reuse_finder
 
 -- In the editing area E is the item picker's key. The game itself would open the character's window for it as well, which the picker then

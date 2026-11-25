@@ -254,7 +254,7 @@ local function resolve_core(instance, element_id, choice, batch)
     if not built then
       -- Something the blueprint capture does not see is in the way (a rock, a tree): the way a blueprint is placed over it with Ctrl+Shift, it is
       -- marked for deconstruction and the part is placed as a plan.
-      built, reason = world.build_element(surface, force, instance.definition, element_id, master, false, defines.build_mode.superforced)
+      built, reason = world.build_element(surface, force, instance.definition, element_id, master, defines.build_mode.superforced)
     end
     if not built then
       return { ok = false, key = "msg-could-not-build", detail = tostring(reason) }

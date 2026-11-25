@@ -750,19 +750,7 @@ local function connect_child_poles(session, lab_surface)
   if #poles == 0 then
     return
   end
-  local function connector_of(pole)
-    local ok, connector = pcall(function()
-      return pole.get_wire_connector(defines.wire_connector_id.pole_copper, true)
-    end)
-    return ok and connector or nil
-  end
-  local function reach_of(pole)
-    local ok, reach = pcall(function()
-      local prototype = pole.type == "entity-ghost" and pole.ghost_prototype or pole.prototype
-      return prototype.get_max_wire_distance(pole.quality)
-    end)
-    return ok and reach or 7.5
-  end
+  local connector_of, reach_of = shared.pole_connector, shared.pole_reach
   -- The networks the poles are in now (by the wires between them), to join no two that are one already.
   local component, next_component = {}, 0
   local function key_of(pole)

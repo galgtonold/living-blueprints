@@ -141,16 +141,6 @@ local function signature(surface, area)
       for _, filter in ipairs(ok and filters or {}) do
         text = text .. filter.name .. tostring(filter.count) .. tostring(filter.mode)
       end
-    elseif type == "asteroid-collector" then
-      -- (its chunk filter: what the editing area gives it, see supply.collector_chunks)
-      pcall(function()
-        for slot = 1, entity.filter_slot_count do
-          local filter = entity.get_filter(slot)
-          if filter then
-            text = text .. slot .. tostring(filter.name or filter)
-          end
-        end
-      end)
     elseif type == "inserter" then
       text = text .. tostring(entity.inserter_filter_mode) .. tostring(entity.inserter_stack_size_override) .. tostring(entity.use_filters)
       for slot = 1, entity.filter_slot_count do
