@@ -62,16 +62,23 @@ builds the risky layouts of `tools/scenarios/` for the diagnosis in the game and
 
 ## Gallery and video for the mod portal (`showcase.py`)
 
-`python tools/showcase.py gallery` makes the portal's pictures (`docs/images/gallery/`, 1920x1080) and `python tools/showcase.py video` the
-showcase video (`docs/video/showcase.mp4`, about a minute, needs ffmpeg), the same way every time: instance `v` (own ports, client window
-2560x1440), a factory laid out on clean grass from fixture blueprints, each placed several times, fed and powered as flow_validation feeds
-its builds, and the scenes played as a player would (the window's buttons, the editor, Save changes and its question). The game takes the
-pictures itself; each is given its own position and zoom (a zoom set on the player by a script doesn't reach the client's screen), and an
-invisible widget over the screen keeps the resting mouse from showing a tooltip. The video's frames are a picture every other tick (slower
-game speed while recording), the camera glides between views, captions and the title and end cards are added with PIL, ffmpeg joins them.
-The instance plays a copy of the mod as of the last commit, taken at start (`.itest/mods-v`): a game of the repository's own files breaks
-with a script mismatch when they are edited while it starts, or plays half-done work (commit what the pictures should show first).
-`python tools/showcase.py world` lays out the factory and leaves it running to look at; `stop` ends it.
+`python tools/showcase.py gallery` makes the portal's pictures (`docs/images/gallery/`, 1920x1080, about 10 minutes) and
+`python tools/showcase.py video` the showcase video (`docs/video/showcase.mp4`, about 35 seconds, needs ffmpeg), the same way every time.
+They are played on a real base: a fresh copy of the megabase save of `tools/megabase.py` (`.itest/data-m/saves/lb-megabase-715-placements.zip`,
+made by `megabase.py setup`; base game and Elevated Rails) on instance `v` (own ports, client window 2560x1440, own mods folder
+`.itest/mods-v-mega`). The megabase's author is removed before the client joins, so the joined player is player 1 for the test interface.
+`prepare` sorts the library into folders, takes out the copper cable rows (they lie inside the advanced circuit rows and were counted twice),
+puts roboports in the lanes of the gear district (powered from the blocks' own poles; the base's robots are slowed to a mid-game speed so the
+upgrades can be seen) and mends one gear row's belt by hand with yellow belt, which the blueprint's change then runs into. The story is told with
+"Iron gear wheel row 1" (36 placements): its figures in the editor, its report, its belts made express belts once, the upgrades spreading and
+the robots, the hand change's conflict, and a recipe parameter. The scenes are played as a player would (the window's buttons, the editor,
+Save changes and its question); the game takes the pictures itself, each with its own position and zoom (a zoom set on the player by a script
+doesn't reach the client's screen), and an invisible widget over the screen keeps the resting mouse from showing a tooltip. The video's frames
+are a picture every other tick (game speed 0.3 so the client keeps up; faster with fewer pictures for the robots' time-lapse), the camera
+glides with eased zooms, and the captions and the title are drawn on afterwards with PIL as Factorio windows in the game's own font
+(Lilittium, from the game's `data/core/fonts`); ffmpeg joins them. The instance plays a copy of the mod as of the last commit, taken at start: a
+game of the repository's own files breaks with a script mismatch when they are edited while it starts, or plays half-done work (commit what
+the pictures should show first). `python tools/showcase.py world` sets the scene up and leaves it running to look at; `stop` ends it.
 
 ## Real input in Windows Sandbox
 
