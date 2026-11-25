@@ -50,8 +50,12 @@ end
 -- The force of the scenes' buildings: one of their own, so what their machines make is not in the players' production statistics.
 local function scene_force()
   local force = game.forces["lb-help-scenes"] or game.create_force("lb-help-scenes")
-  force.recipes["iron-gear-wheel"].enabled = true
-  force.recipes["copper-cable"].enabled = true
+  -- (an overhaul mod may have neither: the scenes then show what they can, see build_cell)
+  for _, name in ipairs({ "iron-gear-wheel", "copper-cable" }) do
+    if force.recipes[name] then
+      force.recipes[name].enabled = true
+    end
+  end
   return force
 end
 
@@ -60,10 +64,16 @@ local function build_cell(where, corner, force)
   local function at(x, y)
     return { corner.x + x, corner.y + y }
   end
-  where.create_entity({ name = "inserter", position = at(1.5, 1.5), direction = defines.direction.north, force = force })
-  where.create_entity({ name = "assembling-machine-1", position = at(1.5, 3.5), force = force, recipe = "iron-gear-wheel" })
-  where.create_entity({ name = "inserter", position = at(1.5, 5.5), direction = defines.direction.north, force = force })
-  where.create_entity({ name = "medium-electric-pole", position = at(3.5, 2.5), force = force })
+  -- (each part only when the game has it: an overhaul mod may have removed or renamed the base game's machines and their recipe)
+  local function put(spec)
+    if prototypes.entity[spec.name] and (not spec.recipe or prototypes.recipe[spec.recipe]) then
+      pcall(where.create_entity, spec)
+    end
+  end
+  put({ name = "inserter", position = at(1.5, 1.5), direction = defines.direction.north, force = force })
+  put({ name = "assembling-machine-1", position = at(1.5, 3.5), force = force, recipe = "iron-gear-wheel" })
+  put({ name = "inserter", position = at(1.5, 5.5), direction = defines.direction.north, force = force })
+  put({ name = "medium-electric-pole", position = at(3.5, 2.5), force = force })
 end
 
 local function cells(scene)
@@ -302,8 +312,15 @@ function help_scenes.watch(player, scene)
   end
   local state = root()
   if not state.built[scene] then
-    build(scene)
-    reset(scene)
+    -- (a scene that cannot be built, in a game whose mods changed the base game's machines, is not shown: the help window opens all the same)
+    local ok, message = pcall(function()
+      build(scene)
+      reset(scene)
+    end)
+    if not ok then
+      log("linked-blueprints: a help scene could not be built: " .. tostring(message))
+      return nil
+    end
   end
   state.viewers[player.index] = scene
   return surface(), SCENES[scene]
@@ -326,7 +343,15 @@ function help_scenes.tick()
   end
   for scene in pairs(watched) do
     if state.built[scene] then
-      step(scene)
+      -- (a step that fails stops that scene, not the others: see watch)
+      if not pcall(step, scene) then
+        state.built[scene] = nil
+        for index, watching in pairs(state.viewers) do
+          if watching == scene then
+            state.viewers[index] = nil
+          end
+        end
+      end
     end
   end
 end

@@ -123,6 +123,11 @@ local function return_player(player, session)
     end
     pcall(player.create_character)
   end
+  -- A player who had no character (god, or the game's map editor) gets that controller back, where they were.
+  if player.valid and open.character == nil and open.controller == defines.controllers.editor
+      and player.controller_type ~= defines.controllers.editor then
+    pcall(player.set_controller, { type = defines.controllers.editor })
+  end
   -- A player who opened the edit from the remote view looks through it again, where they were (not at their character).
   local view = open.view
   local view_surface = view and game.surfaces[view.surface_index]
@@ -278,8 +283,12 @@ function lab.abandon(player_index)
   end
   -- The character goes back to where the edit started, leaving camera view first, so the player
   -- does not rejoin stranded on the editing ground.
+  -- (guarded: a player the game no longer has connected may refuse some of it, and the session is closed all the same)
   if leaving and leaving.valid then
-    return_player(leaving, open)
+    local ok, message = pcall(return_player, leaving, open)
+    if not ok then
+      log("linked-blueprints: bringing a player back from an edit that ended without them: " .. tostring(message))
+    end
   end
   close_session(root, player_index)
   if last then

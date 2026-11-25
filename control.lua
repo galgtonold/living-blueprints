@@ -634,7 +634,8 @@ end)
 -- was just removed, and with it the link and what it was given.
 script.on_event("lb-undo", function(event)
   local player = game.get_player(event.player_index)
-  if player and lab.open_for(player) and lab.undo_removed_links(player) > 0 then
+  -- (only in the editor itself: from the remote view, looking at another surface, Ctrl+Z is the game's own there)
+  if player and lab.open_for(player) and lab.player_in_area(player) and lab.undo_removed_links(player) > 0 then
     gui.build_banner(player)
   end
 end)
@@ -1307,6 +1308,18 @@ local function research_reset(event)
     lab.apply_research_settings(editor, force)
   end
 end
+-- Two forces merged (by a mod or a command): the placements of the one that goes are the other's, and go on following their blueprints.
+script.on_event(defines.events.on_forces_merged, function(event)
+  local destination = event.destination and event.destination.valid and event.destination.name
+  if not destination then
+    return
+  end
+  for _, instance in pairs(storage.lb.instances or {}) do
+    if instance.force == event.source_name then
+      instance.force = destination
+    end
+  end
+end)
 for _, name in ipairs({ "on_force_reset", "on_technology_effects_reset" }) do
   if defines.events[name] then
     script.on_event(defines.events[name], research_reset)
@@ -1601,6 +1614,21 @@ script.on_nth_tick(SYNC_INTERVAL, function()
   -- (what the caches kept of placements that are gone: see map.prune_caches)
   map.prune_caches()
   sync.prune_cache()
+  -- (the edits of players who are not in the game: after a server restart the game says nothing of their leaving, and their edits held their
+  -- blueprints locked and their supplies running)
+  if not storage.lb.keep_editor_sessions then
+    local gone = {}
+    for index in pairs(storage.lb.lab and storage.lb.lab.open or {}) do
+      local player = game.get_player(index)
+      if not (player and player.valid and player.connected) then
+        gone[#gone + 1] = index
+      end
+    end
+    table.sort(gone)
+    for _, index in ipairs(gone) do
+      perf.step("ending the edit of a player who is gone", lab.abandon, index)
+    end
+  end
   if storage.lb.sweep_background and #storage.lb.sweep_background > 0 then
     return
   end

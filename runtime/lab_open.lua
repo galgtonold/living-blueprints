@@ -36,9 +36,12 @@ function lab.open_begin(player, definition_id)
   if not library.exists(definition_id) then
     return nil, { "lb.reason-gone" }
   end
-  -- Without a character, or inside a vehicle, the player cannot be moved to the editing area and
-  -- back again. (The test interface's stand-in player is not a game object, so it is not checked.)
-  if player.valid and (not player.character or player.driving) then
+  -- Inside a vehicle the player cannot be moved to the editing area and back again; without a character only as god or in the game's map editor
+  -- (sandbox games, scenarios), who are brought back to where they were and to that controller. (The test interface's stand-in player is not a
+  -- game object, so it is not checked.)
+  local without_character = player.valid and not player.character
+    and (player.controller_type == defines.controllers.god or player.controller_type == defines.controllers.editor)
+  if player.valid and (player.driving or (not player.character and not without_character)) then
     return nil, { "lb.reason-cannot-edit-here" }
   end
   local root = state_root()
@@ -449,7 +452,9 @@ local function stage_session(player, ctx)
     return_to = own("return_to", player.character and {
       surface_index = player.character.surface.index,
       position = { x = player.character.position.x, y = player.character.position.y },
-    } or nil),
+    } or (player.valid and { surface_index = player.surface.index, position = { x = player.position.x, y = player.position.y } }) or nil),
+    -- (the controller of a player with no character, god or the map editor, given back when the edit ends)
+    controller = own("controller", player.valid and not player.character and player.controller_type or nil),
     -- (and the remote view the player looked through, if any: see remote_view)
     view = own("view", remote_view(player)),
     edge = outline_edge,
@@ -530,10 +535,11 @@ local function stage_join(player, ctx)
   local member = {
     original_force = player.force.name,
     character = player.valid and player.character or nil,
+    controller = player.valid and not player.character and player.controller_type or nil,
     return_to = player.character and {
       surface_index = player.character.surface.index,
       position = { x = player.character.position.x, y = player.character.position.y },
-    } or nil,
+    } or (player.valid and { surface_index = player.surface.index, position = { x = player.position.x, y = player.position.y } }) or nil,
     view = remote_view(player),
     zoom = player.zoom,
     cheat = player.valid and player.cheat_mode or false,
@@ -646,7 +652,7 @@ function lab.rebuild_session(old, indices)
   for _, index in ipairs(indices) do
     records[index] = (old.members and old.members[index])
       or { original_force = old.original_force, cheat = old.cheat, character = old.character, return_to = old.return_to, view = old.view, zoom = old.zoom,
-        held = old.held }
+        held = old.held, controller = old.controller }
     root.open[index] = nil
   end
   shared.release_drawings(old, indices[1])
@@ -673,7 +679,8 @@ function lab.rebuild_session(old, indices)
       root.open[index] = nil
       if player and player.valid then
         shared.return_player(player, { original_force = records[index].original_force, character = records[index].character,
-          return_to = records[index].return_to, view = records[index].view, zoom = records[index].zoom, cheat = records[index].cheat, held = records[index].held })
+          return_to = records[index].return_to, view = records[index].view, zoom = records[index].zoom, cheat = records[index].cheat, held = records[index].held,
+          controller = records[index].controller })
       end
     end
     clear_area(surface(), slot_origin(old.definition))

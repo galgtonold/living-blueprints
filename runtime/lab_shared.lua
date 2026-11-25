@@ -46,7 +46,9 @@ local function editor_force()
   -- as one's own, not as an enemy's (red when selected), and can be copied, opened and picked up.
   for _, other in pairs(game.forces) do
     -- (the force of the ghost copies the snapping grid shows too: a player sees only the ghosts of friends)
-    if other ~= editor and other.name ~= "enemy" and other.name ~= "neutral" then
+    -- (only forces players play in, and the mod's own: a force another mod made for its enemies or its own machinery is left as it is)
+    local played = other.name == "player" or #other.players > 0 or other.name:sub(1, 3) == "lb-"
+    if other ~= editor and other.name ~= "enemy" and other.name ~= "neutral" and played then
       pcall(function()
         editor.set_friend(other, true)
         other.set_friend(editor, true)
@@ -81,6 +83,14 @@ local function technologies_left(editor)
   end
   table.sort(left)
   return left
+end
+
+-- Every technology of a force researched but those that must not be (see ENDS_THE_GAME): for a force of the mod's own other than the editor's (the
+-- preview's, whose ghosts keep their recipes), with none of the editor's bookkeeping.
+function shared.research_safely(force)
+  for _, name in ipairs(technologies_left(force)) do
+    force.technologies[name].researched = true
+  end
 end
 
 local function research_everything(editor)
@@ -130,6 +140,11 @@ function lab.background_research()
     end
   end
   local editor = game.forces[EDITOR_FORCE]
+  -- (the editor's force merged away or deleted since the queue was made, by /lb-before-removal or another mod: made anew with the next edit)
+  if not (editor and editor.valid) then
+    root.research_queue = nil
+    return
+  end
   local queue = root.research_queue
   local last = math.min(#queue, root.research_next + RESEARCH_PER_TICK - 1)
   for index = root.research_next, last do

@@ -79,7 +79,11 @@ end
 
 function flow_graph.inserter_rate(inserter)
   local override = inserter.inserter_stack_size_override
-  local big = inserter.name == "bulk-inserter" or inserter.name == "stack-inserter"
+  -- (a bulk inserter by what the game says of it, a mod's own as well: its hand takes the bulk bonus)
+  local is_bulk, flag = pcall(function()
+    return inserter.prototype.bulk
+  end)
+  local big = (is_bulk and flag == true) or inserter.name == "bulk-inserter" or inserter.name == "stack-inserter"
   local hand = math.max(1, (override and override > 0) and override
     or (1 + ((big and inserter.force.bulk_inserter_capacity_bonus or inserter.force.inserter_stack_size_bonus) or 0)))
   local function belt_end(target)

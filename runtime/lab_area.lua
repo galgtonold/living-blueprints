@@ -427,7 +427,8 @@ function lab.draw_child_plan(player, child_id, anchor, rotation, key, overrides,
   -- The design's parts go before the editing area's test parts (supplies, infinity pipes and chests, power interfaces, loaders): one in the way is
   -- taken away, so that every part of the design stands (wiring up puts what is needed back). Other buildings are left: the plan is built over them
   -- as the game builds a blueprint.
-  local lab_surface = player.surface
+  -- (the editor's surface, not the player's: one who looks at another surface through the remote view has that as theirs)
+  local lab_surface = surface()
   for _, element_state in pairs(contents) do
     local at = expand.rotate_position(element_state.position, rotation)
     local half_x, half_y = world.half_extents({ name = element_state.name, direction = expand.placed_direction(element_state, rotation) })
@@ -448,7 +449,7 @@ function lab.draw_child_plan(player, child_id, anchor, rotation, key, overrides,
   child_stack.blueprint_snap_to_grid = nil
   local ok_built, built = pcall(function()
     return child_stack.build_blueprint({
-      surface = player.surface,
+      surface = lab_surface,
       force = player.force,
       position = { x = anchor.x + centre.x, y = anchor.y + centre.y },
       direction = rotation * 4,
@@ -471,7 +472,7 @@ function lab.draw_child_plan(player, child_id, anchor, rotation, key, overrides,
       end
       ok_built, built = pcall(function()
         return child_stack.build_blueprint({
-          surface = player.surface,
+          surface = lab_surface,
           force = player.force,
           position = { x = anchor.x + centre.x - shift.x, y = anchor.y + centre.y - shift.y },
           direction = rotation * 4,

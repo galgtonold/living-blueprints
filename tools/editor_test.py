@@ -888,6 +888,19 @@ def main() -> int:
         hit = game.call("map_click", stop["x"], stop["y"])
         t.check("a map button is not pressed while a dialog is open", hit["pressed"] is False, hit)
 
+        # ---- a player with no character (god, as in a sandbox game) edits too, and is god again where they were afterwards
+        game.run("local p = game.players[1] for _, name in pairs({'lb-confirm', 'lb-frame'}) do if p.gui.screen[name] then p.gui.screen[name].destroy() end end")
+        game.call("ensure_character")
+        game.run("local p = game.players[1] storage.parked_character = p.character p.set_controller{type=defines.controllers.god} "
+                 "p.teleport({x=%d, y=%d}, game.surfaces.nauvis)" % (ORIGIN + 30, ORIGIN + 30))
+        opened = game.call("lab_open_player", parent)
+        t.check("a player in god mode, with no character, opens a blueprint in the editor", opened.get("ok") is True, opened)
+        game.call("gui_click", "lb-discard")
+        back = game.run("local p = game.players[1] rcon.print(tostring(p.controller_type == defines.controllers.god) .. ',' .. p.surface.name .. ',' "
+                        ".. math.floor(p.position.x) .. ',' .. math.floor(p.position.y))").strip()
+        t.check("...and is back as god, where they were", back == "true,nauvis,%d,%d" % (ORIGIN + 30, ORIGIN + 30), back)
+        game.run("local p = game.players[1] local c = storage.parked_character if c and c.valid then p.set_controller{type=defines.controllers.character, character=c} end")
+
     return t.summary()
 
 

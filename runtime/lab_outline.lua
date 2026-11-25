@@ -352,6 +352,10 @@ local RAIL_TYPES = { "straight-rail", "curved-rail-a", "curved-rail-b", "half-di
 -- The copies around are real ghosts of the design, built from a blueprint of its parts (recipes, directions, wires and all), on a force of their own
 -- (lb-preview, a friend of the editor's force so that it sees them): saving and the blueprints made there leave them out,
 -- the box and the wiring look past them, and building over them is allowed (a ghost of another force is no obstacle). At most this many parts in all.
+-- The words on the buttons of the snapping grid, in English: how wide each button is drawn (the text itself is the locale's, lb.<key>).
+local SNAP_WORDS = { ["snap-on"] = "Snap to grid", ["snap-fit"] = "Fit", ["snap-click-corner"] = "click the corner…", ["snap-set-corner"] = "Set corner",
+  ["snap-make-relative"] = "Make relative", ["snap-make-absolute"] = "Make absolute", ["snap-off"] = "Snap off" }
+
 local GHOST_LIMIT = 2400
 local PREVIEW_FORCE = "lb-preview"
 shared.PREVIEW_FORCE = PREVIEW_FORCE
@@ -360,8 +364,8 @@ local function preview_force()
   local force = game.forces[PREVIEW_FORCE]
   if not force then
     force = game.create_force(PREVIEW_FORCE)
-    -- (every recipe known, so the ghosts of machines keep theirs)
-    pcall(function() force.research_all_technologies() end)
+    -- (every recipe known, so the ghosts of machines keep theirs; not what must stay unresearched, see shared.research_safely)
+    pcall(shared.research_safely, force)
   end
   -- A friend of the editor's force: a player sees only the ghosts of their own force and its friends. (A friend's ghosts are also taken into a
   -- blueprint made there: world.capture and the blueprints a player makes in the editing area leave them out again, see world.strip_preview.)
@@ -588,8 +592,11 @@ local function draw_snap(lab_surface, box, snap, origin, rails, armed, parts)
       target = { x = x, y = y }, alignment = alignment or "left", vertical_alignment = "middle", surface = lab_surface, forces = forces })
   end
   -- A button with a caption, its left edge at x and its middle at y. Returns where it ends.
+  -- (the caption is a key of the locale's snap texts: drawn in the player's language, sized by the English one, which SNAP_WORDS keeps)
   local function button(x, y, caption, action, tags)
-    local width = math.max(0.9, #caption * 0.2 + 0.5)
+    local english = SNAP_WORDS[caption] or caption
+    local width = math.max(0.9, #english * 0.2 + 0.5)
+    caption = SNAP_WORDS[caption] and { "lb." .. caption } or caption
     rectangle(x, y - 0.4, x + width, y + 0.4, BUTTON_BACK, true)
     rectangle(x, y - 0.4, x + width, y + 0.4, GRID_COLOR, false)
     text(x + width / 2, y, caption, "center")
@@ -601,7 +608,7 @@ local function draw_snap(lab_surface, box, snap, origin, rails, armed, parts)
   local label_y = box.bottom + 0.9
   if not snap then
     text(box.left, label_y, width .. "×" .. height)
-    button(box.left + #(width .. "×" .. height) * 0.19 + 0.6, label_y, "Snap to grid", "lb-snap-on", {})
+    button(box.left + #(width .. "×" .. height) * 0.19 + 0.6, label_y, "snap-on", "lb-snap-on", {})
     return objects, buttons
   end
   local w, h = snap.x, snap.y
@@ -681,14 +688,14 @@ local function draw_snap(lab_surface, box, snap, origin, rails, armed, parts)
   x = button(x, row_y, "W+", "lb-snap-size", { axis = "x", delta = 1 }) + 0.45
   x = button(x, row_y, "H-", "lb-snap-size", { axis = "y", delta = -1 }) + 0.15
   x = button(x, row_y, "H+", "lb-snap-size", { axis = "y", delta = 1 }) + 0.45
-  x = button(x, row_y, "Fit", "lb-snap-fit", {}) + 0.15
-  button(x, row_y, armed and "click the corner…" or "Set corner", "lb-snap-corner", {})
+  x = button(x, row_y, "snap-fit", "lb-snap-fit", {}) + 0.15
+  button(x, row_y, armed and "snap-click-corner" or "snap-set-corner", "lb-snap-corner", {})
   -- Above them, the way of snapping and switching it off.
   local mode_y = row_y - 1.0
-  x = button(box.left, mode_y, snap.absolute and "Make relative" or "Make absolute", "lb-snap-mode", {}) + 0.45
-  button(x, mode_y, "Snap off", "lb-snap-off", {})
+  x = button(box.left, mode_y, snap.absolute and "snap-make-relative" or "snap-make-absolute", "lb-snap-mode", {}) + 0.45
+  button(x, mode_y, "snap-off", "lb-snap-off", {})
   -- The line under the box: its size and the grid's.
-  local caption = width .. "×" .. height .. " · cell " .. w .. "×" .. h .. " · rel"
+  local caption = { "lb.snap-caption-relative", width, height, w, h }
   if snap.absolute then
     -- Absolute snapping: where the map's grid has its cell, marked at its corner (the cell the design's top left corner lies in), and the
     -- blueprint's position on that grid, as the game's blueprint window shows it (0, 0 when the cell starts at the design's corner: see Fit).
@@ -700,11 +707,11 @@ local function draw_snap(lab_surface, box, snap, origin, rails, armed, parts)
       surface = lab_surface, forces = forces })
     objects[#objects + 1] = rendering.draw_circle({ color = marker, radius = 0.18, filled = true, target = { x = corner_x, y = corner_y },
       surface = lab_surface, forces = forces })
-    caption = width .. "×" .. height .. " · cell " .. w .. "×" .. h .. " · abs, grid position " .. ((box.left - corner_x) % w) .. "," .. ((box.top - corner_y) % h)
+    caption = { "lb.snap-caption-absolute", width, height, w, h, (box.left - corner_x) % w, (box.top - corner_y) % h }
   end
   -- Rails, signals and train stops sit on a grid of two tiles: odd sizes or offsets shift the copies by one.
   if rails and (w % 2 == 1 or h % 2 == 1 or rx % 2 == 1 or ry % 2 == 1) then
-    caption = caption .. " · ⚠ rails need even sizes and offsets"
+    caption = { "", caption, { "lb.snap-rails-warning" } }
   end
   text(box.left, label_y, caption)
   return objects, buttons
