@@ -184,10 +184,24 @@ end
 
 -- A design that already holds exactly these parts and nothing else, so a blueprint placed again is not
 -- made into a second design (Blueprint 2, 3...) but is the same one.
+-- (the key of each stored design kept with its version: every paste of a plain blueprint compared it with all of them, writing each one's parts
+-- out again. Not saved, and only ever worked out from the stored designs, so a machine that joins later comes to the same keys.)
+local stored_keys = {}
+local function stored_key(id, definition)
+  local kept = stored_keys[id]
+  -- (the same version and the very same table of parts: a design written again, by an import say, is a new table)
+  if kept and kept.version == definition.version and kept.elements == definition.elements then
+    return kept.key
+  end
+  local key = content_key(definition)
+  stored_keys[id] = { version = definition.version, elements = definition.elements, key = key }
+  return key
+end
+
 local function same_design(definition)
   local wanted = content_key(definition)
   for id, other in pairs(library.peek_all()) do
-    if id ~= definition.id and next(other.children or {}) == nil and content_key(other) == wanted then
+    if id ~= definition.id and next(other.children or {}) == nil and stored_key(id, other) == wanted then
       return other
     end
   end

@@ -30,14 +30,33 @@ local function overlap_count(definitions, definition_id)
   for _, element_state in pairs(elements) do
     list[#list + 1] = element_state
   end
-  if #list > 1500 then
+  if #list > 20000 then
     return 0
   end
-  local count = 0
-  for i = 1, #list do
-    for j = i + 1, #list do
-      if world.overlaps(list[i], list[j]) then
-        count = count + 1
+  -- (each part put in the tiles its box covers, and only parts that share a tile compared: every part against every other was a held tick at a
+  -- few thousand parts, twice for each blueprint that holds the one saved)
+  local cells, count, compared = {}, 0, {}
+  for index, element_state in ipairs(list) do
+    local hx, hy = world.half_extents(element_state)
+    local x, y = element_state.position.x, element_state.position.y
+    for cx = math.floor(x - hx + 0.01), math.floor(x + hx - 0.01) do
+      for cy = math.floor(y - hy + 0.01), math.floor(y + hy - 0.01) do
+        local key = cx .. ":" .. cy
+        local here = cells[key]
+        if here then
+          for _, other in ipairs(here) do
+            local pair = other .. ":" .. index
+            if not compared[pair] then
+              compared[pair] = true
+              if world.overlaps(list[other], element_state) then
+                count = count + 1
+              end
+            end
+          end
+          here[#here + 1] = index
+        else
+          cells[key] = { index }
+        end
       end
     end
   end

@@ -195,6 +195,25 @@ function lab.set_loop(player, ref, direction, count, gap, rows, row_gap, row_dir
   end
   local added, added_in_row, row_loops = 0, {}, {}
   local lab_surface = game.surfaces[SURFACE_NAME]
+  -- The editing area grown once, as far as the last copy of the last row needs, right and down and left and up (grown for each copy, it was looked
+  -- at hundreds of times in one tick).
+  do
+    local far_x, far_y, near_x, near_y = -math.huge, -math.huge, math.huge, math.huge
+    for _, row in ipairs({ 0, rows - 1 }) do
+      for _, copy in ipairs({ 0, count - 1 }) do
+        local x = start.x + row_vector.x * row_pitch * row + step_direction.x * pitch * copy
+        local y = start.y + row_vector.y * row_pitch * row + step_direction.y * pitch * copy
+        far_x, far_y = math.max(far_x, x + max_x), math.max(far_y, y + max_y)
+        near_x, near_y = math.min(near_x, x + min_x), math.min(near_y, y + min_y)
+      end
+    end
+    local reach = math.max(far_x, far_y)
+    if reach + 40 > size_at(open.origin) then
+      grow_area(lab_surface, open.origin, reach + 40)
+    end
+    shared.grow_lead(lab_surface, open.origin, -near_x + 4, -near_y + 4)
+  end
+  local size, lead = size_at(open.origin), shared.lead_at(open.origin)
   for row = 0, rows - 1 do
     local this_loop = loop_id
     if row > 0 then
@@ -206,16 +225,9 @@ function lab.set_loop(player, ref, direction, count, gap, rows, row_gap, row_dir
     local row_start = { x = start.x + row_vector.x * row_pitch * row, y = start.y + row_vector.y * row_pitch * row }
     for copy = 0, count - 1 do
       local position = { x = row_start.x + step_direction.x * pitch * copy, y = row_start.y + step_direction.y * pitch * copy }
-      -- The editing area grows as far as the copies need.
-      local reach = math.max(position.x + max_x, position.y + max_y)
-      if reach + 40 > size_at(open.origin) then
-        grow_area(lab_surface, open.origin, reach + 40)
-      end
-      -- (and to the left and up as far as the copies need, up to the limit of the area)
-      shared.grow_lead(lab_surface, open.origin, -(position.x + min_x) + 4, -(position.y + min_y) + 4)
-      local lead = shared.lead_at(open.origin)
-      if not inside_outline({ x = position.x + min_x, y = position.y + min_y }, size_at(open.origin), lead)
-          or not inside_outline({ x = position.x + max_x, y = position.y + max_y }, size_at(open.origin), lead) then
+      -- (a copy past what the area could grow to, up to its limit, is not laid: the row stops there)
+      if not inside_outline({ x = position.x + min_x, y = position.y + min_y }, size, lead)
+          or not inside_outline({ x = position.x + max_x, y = position.y + max_y }, size, lead) then
         break
       end
       if lab.add_pending_link(player, child_id, position.x, position.y, rotation) then

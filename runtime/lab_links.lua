@@ -187,11 +187,29 @@ function lab.prune_links(player)
     if not elements or next(elements) == nil then
       return true -- nothing to compare with: left alone
     end
+    -- (one search over the area the parts take, and each part looked up in what it found by name and place: a search for each part, in a large
+    -- design inside, held the tick up)
+    local left, top, right, bottom = math.huge, math.huge, -math.huge, -math.huge
     for _, element_state in pairs(elements) do
-      for _, found in ipairs(lab_surface.find_entities_filtered({ position = element_state.position, radius = 0.5 })) do
-        local name = found.type == "entity-ghost" and found.ghost_name or found.name
-        if name == element_state.name then
-          return true
+      local p = element_state.position
+      left, top, right, bottom = math.min(left, p.x), math.min(top, p.y), math.max(right, p.x), math.max(bottom, p.y)
+    end
+    -- (by name and half tile: parts stand on the half-tile grid, and one within half a tile of its place counts, as the search by radius did)
+    local function key(name, x, y)
+      return name .. "@" .. math.floor(x * 2 + 0.5) .. "," .. math.floor(y * 2 + 0.5)
+    end
+    local standing = {}
+    for _, found in ipairs(lab_surface.find_entities_filtered({ area = { { left - 1, top - 1 }, { right + 1, bottom + 1 } } })) do
+      local name = found.type == "entity-ghost" and found.ghost_name or found.name
+      standing[key(name, found.position.x, found.position.y)] = true
+    end
+    for _, element_state in pairs(elements) do
+      local p = element_state.position
+      for dx = -0.5, 0.5, 0.5 do
+        for dy = -0.5, 0.5, 0.5 do
+          if standing[key(element_state.name, p.x + dx, p.y + dy)] then
+            return true
+          end
         end
       end
     end

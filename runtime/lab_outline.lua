@@ -790,17 +790,46 @@ local function connect_child_poles(session, lab_surface)
     flood(pole)
   end
   local open = session
+  -- (networks joined by a wire made here are one from then on: each points on to the one it joined, see root)
+  local parent = {}
+  local function root(id)
+    while parent[id] do
+      id = parent[id]
+    end
+    return id
+  end
+  -- (the poles by cells as wide as the longest wire: a pole looks only at the poles of its cell and the cells around it, not at every pole, which
+  -- in a large design of many copies was a held tick)
+  local reaches, order, cell = {}, {}, 8
+  for index, pole in ipairs(poles) do
+    reaches[pole], order[pole] = reach_of(pole), index
+    cell = math.max(cell, math.ceil(reaches[pole]))
+  end
+  local cells = {}
+  for _, pole in ipairs(poles) do
+    local key = math.floor(pole.position.x / cell) .. ":" .. math.floor(pole.position.y / cell)
+    cells[key] = cells[key] or {}
+    table.insert(cells[key], pole)
+  end
   for _, pole in ipairs(poles) do
     if lab.is_child_part(open, pole) then
       local own = connector_of(pole)
-      local reach = reach_of(pole)
+      local reach = reaches[pole]
+      local mine = root(component[key_of(pole)])
       local best, best_distance
-      for _, other in ipairs(poles) do
-        if other ~= pole and component[key_of(other)] ~= component[key_of(pole)] then
-          local dx, dy = other.position.x - pole.position.x, other.position.y - pole.position.y
-          local distance = math.sqrt(dx * dx + dy * dy)
-          if distance <= math.min(reach, reach_of(other)) and (not best_distance or distance < best_distance) then
-            best, best_distance = other, distance
+      local cx, cy = math.floor(pole.position.x / cell), math.floor(pole.position.y / cell)
+      for dx = -1, 1 do
+        for dy = -1, 1 do
+          for _, other in ipairs(cells[(cx + dx) .. ":" .. (cy + dy)] or {}) do
+            if other ~= pole and root(component[key_of(other)]) ~= mine then
+              local ox, oy = other.position.x - pole.position.x, other.position.y - pole.position.y
+              local distance = math.sqrt(ox * ox + oy * oy)
+              -- (ties go to the pole first in the list of poles, as before: the order the cells are looked at must not decide)
+              if distance <= math.min(reach, reaches[other]) and (not best_distance or distance < best_distance
+                  or (distance == best_distance and order[other] < order[best])) then
+                best, best_distance = other, distance
+              end
+            end
           end
         end
       end
@@ -811,11 +840,9 @@ local function connect_child_poles(session, lab_surface)
         end)
         if ok then
           -- (the two networks are one now)
-          local from, to = component[key_of(best)], component[key_of(pole)]
-          for key, id in pairs(component) do
-            if id == from then
-              component[key] = to
-            end
+          local from, to = root(component[key_of(best)]), mine
+          if from ~= to then
+            parent[from] = to
           end
         end
       end
