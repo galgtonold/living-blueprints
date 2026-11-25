@@ -3570,7 +3570,9 @@ function flow.job(graph, options)
         local sub = sub_of(parts[job.index])
         -- (a part's key is a copy of all of it in text: made for a large part, it held a tick up for a fifth of a second, and a large part is seldom
         -- one that is there twice; the cache is for the small ones a design of repeated cells is made of)
-        key = cache and #sub.order <= CACHE_PART_NODES and key_of(sub, options.work)
+        -- (the weight of a pass is in the key too: a part's marks recorded under another weight would put the ends of its steps elsewhere, and a
+        -- machine that joined the game later, with no cache, would solve it fresh and finish on another tick than the others)
+        key = cache and #sub.order <= CACHE_PART_NODES and key_of(sub, tostring(options.work) .. "|" .. tostring(own.weight))
         local hit = key and (cache.old[key] or (follow_rounds > 0 and cache.new[key]))
         if hit then
           cache.new[key] = hit

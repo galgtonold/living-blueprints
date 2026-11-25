@@ -253,12 +253,15 @@ script.on_event(defines.events.on_player_removed, function(event)
   if storage.lb then
     sharing.release_owner(event.player_index)
     -- (and what was kept for that player alone: the keys pressed, the picker's state, the production tab's choices, their permission group)
-    for _, key in ipairs({ "last_key", "pick_request", "pick_toggle", "picker_closed", "escape_key", "own_group", "prod_filter", "prod_unit",
-        "prod_item", "efficiency_view", "map_info", "info_closed", "lab_buttons", "snap_buttons", "map_buttons", "design_view", "tabs", "top",
-        "picker", "rate_unit", "rates_key", "filter", "nav", "snap_corner", "merge", "placed", "params_ui", "param_drags",
-        "panel", "object_open", "gui_active", "efficiency", "editor_origin", "design_pick", "components_key", "dashboard_key", "dash_tab", "held",
-        "following", "folder_pick", "dragged", "claimed_click", "charted_at", "map_mode", "overlay", "hand_before", "binding",
-        "renaming_meta", "edit_stack", "leaving", "bar_request", "quick_mining", "gui_click_tick", "merge_part_alt", "info_closed" }) do
+    -- (one list for all of them, kept in step with what the mod keeps per player: grep "storage.lb.<name>[player.index]")
+    for _, key in ipairs({ "adopt_explain", "adopt_explained", "bar_request", "belt_end_view", "binding", "charted_at", "claimed_click", "components_key",
+        "dash_go", "dash_tab", "dashboard_key", "design_pick", "design_view", "dragged", "edit_stack", "editor_origin", "efficiency",
+        "efficiency_view", "escape_key", "filter", "folder_pick", "following", "gui_active", "gui_click_tick", "hand_before", "held",
+        "info_closed", "lab_buttons", "last_key", "leaving", "map_buttons", "map_info", "map_mode", "merge", "merge_part",
+        "merge_part_alt", "merge_part_location", "nav", "object_open", "object_request", "overlay", "own_group", "panel",
+        "param_drags", "params_ui", "pastes", "pending_escape", "pick_request", "pick_toggle", "picker", "picker_closed", "placed",
+        "prod_filter", "prod_item", "prod_show_excluded", "prod_sort", "prod_surface", "prod_unit", "quick_mining", "rate_unit",
+        "rates_key", "renaming_meta", "reopen_main", "snap_buttons", "snap_corner", "tabs", "top" }) do
       if type(storage.lb[key]) == "table" then
         storage.lb[key][event.player_index] = nil
       end
@@ -345,8 +348,14 @@ script.on_event(defines.events.on_gui_inventory_action, function(event)
   end
   gui.click_button = right and defines.mouse_button_type.right or defines.mouse_button_type.left
   gui.click_alt = event.alt
-  gui.click(player, event.element)
+  -- (as a click on a button: a failure is told and logged, and the button state is cleared whatever happened, so the next click is not read as a
+  -- right click or with Alt)
+  local ok, err = pcall(gui.click, player, event.element)
   gui.click_button, gui.click_alt = nil, nil
+  if not ok then
+    log("linked-blueprints: click failed: " .. tostring(err))
+    gui.print_message(player, { "lb.msg-click-failed" }, "error")
+  end
 end)
 
 -- The pointer on a design icon of the list: the whole icon is shown as hovered, not only the one of its four slots the pointer is on.
@@ -1699,8 +1708,10 @@ script.on_nth_tick(60, function()
     local surface = game.surfaces[lab.surface_name()]
     storage.lb.silo_ready = storage.lb.silo_ready or {}
     local ready_since = storage.lb.silo_ready
+    local present = {}
     for _, silo in pairs(surface and surface.find_entities_filtered({ type = "rocket-silo" }) or {}) do
       local unit = silo.unit_number
+      present[unit] = true
       if silo.rocket_silo_status == defines.rocket_silo_status.rocket_ready then
         local cargo = silo.get_inventory(defines.inventory.rocket_silo_rocket)
         local count = cargo and cargo.get_item_count() or 0
@@ -1724,6 +1735,12 @@ script.on_nth_tick(60, function()
           ready_since[unit] = nil
         end
       else
+        ready_since[unit] = nil
+      end
+    end
+    -- (and what was noted of silos that are gone: the edit they stood in ended)
+    for unit in pairs(ready_since) do
+      if not present[unit] then
         ready_since[unit] = nil
       end
     end

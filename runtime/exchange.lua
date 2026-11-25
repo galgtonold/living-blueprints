@@ -729,7 +729,10 @@ local function design_from(stack, path, context)
     -- A blueprint copied in the editing area, test parts and all (no data of the mod with it): its supplies, infinity pipes and power interface are
     -- the design's test parts again, set as they were (the tag a copy keeps, see supply.tag_blueprint), not parts of the design; they came as parts,
     -- and the supplies without their items.
-    if not meta and IMPORTED_TEST_PARTS[entity.name] then
+    -- (the game's own infinity pipe only when a copy from the editing area tagged it: one in a plain blueprint, from the map editor say, is a part
+    -- like any other)
+    local tagged_test = not (entity.name == "infinity-pipe" and not (entity.tags and entity.tags.lb_supply))
+    if not meta and IMPORTED_TEST_PARTS[entity.name] and tagged_test then
       local settings = entity.tags and plain_copy(entity.tags.lb_supply, 0) or {}
       local data = {}
       if settings.kind == "belt" then

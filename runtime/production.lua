@@ -371,8 +371,30 @@ function production.surfaces()
   return list
 end
 
+-- What production.translation says of a placement, kept for a while: it looks at the world under the placement's drills and in its furnaces, up to
+-- two dozen searches each, and the Production tab adds every placement up again each time it is drawn. Kept in the save (the tab is built the
+-- same way on every machine of a game), and dropped for placements that are gone.
+local TRANSLATION_TICKS = 600
+local function cached_translation(instance, flows, base_key)
+  storage.lb.translations = storage.lb.translations or {}
+  local cache = storage.lb.translations
+  local kept = cache[instance.id]
+  if kept and kept.key == base_key and game.tick - kept.tick < TRANSLATION_TICKS then
+    return kept.value or nil
+  end
+  local value = production.translation(instance, flows)
+  cache[instance.id] = { key = base_key, tick = game.tick, value = value or false }
+  return value
+end
+
 -- `surface_index`: only the placements on that surface (a planet, a space platform); nil, all of them.
 function production.totals(surface_index)
+  -- (what was kept of placements that are gone goes: see cached_translation)
+  for id in pairs(storage.lb.translations or {}) do
+    if not instances.get(id) then
+      storage.lb.translations[id] = nil
+    end
+  end
   -- (the stored designs, not copies: only read here)
   local definitions = library.peek_all()
   local per_design = {}
@@ -401,7 +423,7 @@ function production.totals(surface_index)
       end
       -- (and one whose drills stand on another ore, or whose furnaces smelt something else, than the design was worked out with: see
       -- production.translation)
-      local translation = production.translation(instance, design.flows)
+      local translation = cached_translation(instance, design.flows, base_key)
       local key = base_key .. (translation and ("|" .. translation.label) or "")
       local entry = per_design[key .. "|entry"]
       if not entry then

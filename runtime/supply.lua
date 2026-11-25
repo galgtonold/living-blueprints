@@ -139,7 +139,8 @@ function supply.register(entity)
     -- Pumps and drills of the editing area start with water, or with the ground their kind of drill works on.
     local fresh = settings()[entity.unit_number] == nil
     if entity.type == "offshore-pump" then
-      settings()[entity.unit_number] = settings()[entity.unit_number] or { fluid = "water" }
+      -- (water, or in a game whose mods have none, the first fluid there is: it is chosen in the pump's window)
+      settings()[entity.unit_number] = settings()[entity.unit_number] or { fluid = prototypes.fluid["water"] and "water" or next(prototypes.fluid) }
       registry()[entity.unit_number] = { entity = entity, turn = { 0, 0 } }
     elseif fresh then
       settings()[entity.unit_number] = { drill = true }

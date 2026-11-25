@@ -154,10 +154,8 @@ local function stage_prepare(player, ctx)
     -- Remembered outside the session too, so a player never stays on the editor force.
     storage.lb.editor_origin = storage.lb.editor_origin or {}
     storage.lb.editor_origin[player.index] = ctx.original_force
-    player.force = editor
-    timer.stop()
-    log({ "", "linked-blueprints: opening, changing the force: ", timer })
-    timer.reset()
+    -- (the player takes the editor's force only when the opening is done and they are in it, see stage_session: until then they walk their
+    -- own world, where a force with every technology would let them craft what their own has not researched)
   end
   return true
 end
@@ -223,7 +221,7 @@ local function stage_build(player, ctx)
   local ok, built = pcall(function()
     return stack.build_blueprint({
       surface = lab_surface,
-      force = player.force,
+      force = editor,
       position = build_at,
       build_mode = defines.build_mode.forced,
       raise_built = false,
@@ -243,7 +241,7 @@ local function stage_build(player, ctx)
       ok, built = pcall(function()
         return stack.build_blueprint({
           surface = lab_surface,
-          force = player.force,
+          force = editor,
           position = { x = build_at.x - shift.x, y = build_at.y - shift.y },
           build_mode = defines.build_mode.forced,
           raise_built = false,
@@ -409,7 +407,7 @@ local function stage_session(player, ctx)
     local position = { x = origin.x + drill.position.x, y = origin.y + drill.position.y }
     if #lab_surface.find_entities_filtered({ name = drill.name, position = position, radius = 0.6 }) == 0 then
       local made = lab_surface.create_entity({ name = drill.name, position = position,
-        direction = drill.direction or 0, force = player.force, raise_built = false })
+        direction = drill.direction or 0, force = player.index > 0 and editor_force() or player.force, raise_built = false })
       shared.supply.register(made)
     end
   end
@@ -488,6 +486,11 @@ local function stage_session(player, ctx)
   if player.valid and not ctx.reopen and player.controller_type ~= defines.controllers.god then
     session.held = to_god_controller(player)
   end
+  -- Then the editor's force, which has every technology (see stage_prepare): set with no character under the player, so the character left
+  -- standing keeps its own.
+  if player.valid and player.index > 0 then
+    player.force = editor_force()
+  end
   timer.stop()
   log({ "", "linked-blueprints: opening, bindings and markers: ", timer })
   timer.reset()
@@ -548,7 +551,6 @@ local function stage_join(player, ctx)
     pcall(function() player.clear_recipe_notifications() end)
     storage.lb.editor_origin = storage.lb.editor_origin or {}
     storage.lb.editor_origin[player.index] = member.original_force
-    player.force = editor_force()
   end
   if player.valid then
     player.cheat_mode = true
@@ -559,6 +561,10 @@ local function stage_join(player, ctx)
   root.opening[player.index] = nil
   if player.valid and player.controller_type ~= defines.controllers.god then
     member.held = to_god_controller(player)
+  end
+  -- (the editor's force after the controller, as for the one who opened it: the character left standing keeps its own)
+  if player.valid and player.index > 0 then
+    player.force = editor_force()
   end
   -- Stand over what is built, and see all of it.
   local box = content_box(lab_surface, origin)

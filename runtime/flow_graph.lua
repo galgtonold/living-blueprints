@@ -701,7 +701,20 @@ local function machine_phases(st)
       local burner = burner_of(boiler)
       if burner then
         local id = "b" .. boiler.unit_number
-        st.graph:machine(id, { inputs = { water = 60 }, outputs = { steam = 60 }, time = 1, speed = 1 })
+        -- (what it takes and gives, and how much a second, as the game says for this boiler: its fluid boxes' filters, its power and the heat
+        -- it puts into the fluid; water to steam, 60 a second, the base game's, when that cannot be read)
+        local takes, gives, rate = "water", "steam", 60
+        pcall(function()
+          local input, output = boiler.fluidbox.get_filter(1), boiler.fluidbox.get_filter(2)
+          takes, gives = input and input.name or takes, output and output.name or gives
+          local fluid = prototypes.fluid[gives]
+          local rise = boiler.prototype.target_temperature - (prototypes.fluid[takes] and prototypes.fluid[takes].default_temperature or 15)
+          local per_second = boiler.prototype.get_max_energy_usage(boiler.quality) * 60 / (fluid.heat_capacity * rise)
+          if per_second > 0 and per_second < math.huge then
+            rate = per_second
+          end
+        end)
+        st.graph:machine(id, { inputs = { [takes] = rate }, outputs = { [gives] = rate }, time = 1, speed = 1 })
         st.machine_of[boiler.unit_number] = { id = id, entity = boiler, recipe = "boiler", burner = burner, seconds = 1 }
         st.stores[boiler.unit_number] = { { id = id, takes = {}, gives = {} } }
         st.steam_out[boiler.unit_number] = true

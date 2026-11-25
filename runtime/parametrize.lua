@@ -52,9 +52,14 @@ function parametrize.set(instance_id, changes, replace, batch)
   instance.params = next(kept) ~= nil and kept or nil
   local ok, failure = pcall(sync.instance, instance_id, definitions)
   if not ok then
-    -- The values did not make a design that can be built: the placement stays as it was.
+    -- The values did not make a design that can be built: the placement stays as it was. What the failed attempt had begun (parts ordered
+    -- removed) is put in line again by a sync with the values it had.
     instance.params = before
     log("linked-blueprints: parameter change failed: " .. tostring(failure))
+    local restored, again = pcall(sync.instance, instance_id, library.read_lazily())
+    if not restored then
+      log("linked-blueprints: and the placement could not be brought back in line: " .. tostring(again))
+    end
     return nil, tostring(failure)
   end
   -- (`batch`: one of many in a row, and the map is drawn again once after them, not after each: that drew every placement of the game each time)
