@@ -146,6 +146,18 @@ local function loop_links(members, count, loop_id)
   return list
 end
 
+-- How many copies a repeat has for a value of its count: a whole number from 0 to MAX_REPEATS. A count with no maximum of its own could be typed or
+-- worked out as millions (or as infinite), and every expansion of the design, on every machine of a game, would make that many.
+local MAX_REPEATS = 1000
+local function repeats(value)
+  local number = tonumber(value) or 0
+  if number ~= number or number < 0 then
+    return 0
+  end
+  return math.min(MAX_REPEATS, math.floor(number))
+end
+expand.MAX_REPEATS = MAX_REPEATS
+
 -- The links of a definition as they stand for the given parameter values: those whose conditions fail are left out,
 -- loops with a count parameter have as many copies as it says. `edit` shows everything the design holds.
 local function active_links(definition, values, edit)
@@ -166,7 +178,7 @@ local function active_links(definition, values, edit)
     end
   end
   for loop_id, loop in pairs(loops) do
-    local count = math.max(0, math.floor(tonumber(values[loop.count_param]) or 0))
+    local count = repeats(values[loop.count_param])
     for _, member in ipairs(loop_links(loop.members, count, loop_id)) do
       list[#list + 1] = member
     end
@@ -195,7 +207,7 @@ local function active_links(definition, values, edit)
   end
   for grid_id, entry in pairs(grids) do
     table.sort(entry.order)
-    local wanted = math.max(0, math.floor(tonumber(values[entry.param]) or 0))
+    local wanted = repeats(values[entry.param])
     for rank, row in ipairs(entry.order) do
       if rank <= wanted then
         for _, member in ipairs(entry.rows[row]) do

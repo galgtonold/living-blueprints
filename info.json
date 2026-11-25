@@ -4,9 +4,18 @@
   "title": "Living Blueprints",
   "author": "Philipp",
   "factorio_version": "2.1",
-  "description": "Blueprints that stay linked: change one and every placement follows, and see what each blueprint produces before you build it. Blueprints inside blueprints, parameters, an editing area with live production figures, and an overview of the whole factory.",
+  "description": "Blueprints that stay linked: change one and every placement follows, and see what each blueprint produces before you place it. Blueprints inside blueprints, parameters, an editor with live production numbers, and an overview of the whole factory.",
   "dependencies": [
     "base >= 2.1.0",
-    "? informatron"
+    "? informatron",
+    "(?) space-age",
+    "(?) quality",
+    "(?) elevated-rails",
+    "(?) space-exploration",
+    "(?) Krastorio2",
+    "(?) Krastorio2-spaced-out",
+    "(?) pypostprocessing",
+    "(?) bobplates",
+    "(?) angelsrefining"
   ]
 }

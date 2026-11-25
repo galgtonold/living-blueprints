@@ -411,23 +411,27 @@ data:extend({
 
 -- The infinity pipe of the editing area joins only front and back, and has an orientation: this one runs north to south,
 -- a copy of it east to west. R turns the pipe under the cursor from one to the other (see control.lua). A pipe that
--- also joined sideways would connect to neighbours a design does not mean it to.
+-- also joined sideways would connect to neighbours a design does not mean it to. They are copies of the game's infinity pipe, which is left as it
+-- is (the map editor and other mods' test setups use it); one built in the editing area from the item is made the mod's (see supply.own_pipe).
 do
-  local pipe = data.raw["infinity-pipe"] and data.raw["infinity-pipe"]["infinity-pipe"]
-  if pipe and pipe.fluid_box then
+  local original = data.raw["infinity-pipe"] and data.raw["infinity-pipe"]["infinity-pipe"]
+  if original and original.fluid_box then
     local function connections(first, second)
       return { { direction = first, position = { 0, 0 }, hide_connection_info = true },
         { direction = second, position = { 0, 0 }, hide_connection_info = true } }
     end
+    local pipe = table.deepcopy(original)
+    pipe.name = "lb-infinity-pipe"
+    pipe.placeable_by = { item = "infinity-pipe", count = 1 }
+    pipe.localised_name = { "entity-name.infinity-pipe" }
+    pipe.localised_description = original.localised_description
     local sideways = table.deepcopy(pipe)
     pipe.fluid_box.pipe_connections = connections(defines.direction.north, defines.direction.south)
     pipe.fast_replaceable_group = "lb-infinity-pipe"
+    data:extend({ pipe })
     sideways.name = "lb-infinity-pipe-h"
     sideways.fluid_box.pipe_connections = connections(defines.direction.east, defines.direction.west)
     sideways.fast_replaceable_group = "lb-infinity-pipe"
-    -- Built, mined and pipetted as the ordinary infinity pipe.
-    sideways.placeable_by = { item = "infinity-pipe", count = 1 }
-    sideways.localised_name = { "entity-name.infinity-pipe" }
     data:extend({ sideways })
     -- The underground infinity pipe, for trying out a tiled blueprint whose pipes end in an underground pipe (the other half is in the next copy):
     -- it stands where that half would be, joined to the blueprint's pipe below ground, and feeds or drains it as the infinity pipe does. One for

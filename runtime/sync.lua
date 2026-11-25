@@ -210,6 +210,16 @@ local ROW_REACH = 6
 -- What each placement's design made of it last time (see sync.instance).
 local master_cache = {}
 
+-- The entries of placements that are gone, dropped (see map.prune_caches).
+function sync.prune_cache()
+  local live = storage.lb and storage.lb.instances or {}
+  for id in pairs(master_cache) do
+    if live[id] == nil then
+      master_cache[id] = nil
+    end
+  end
+end
+
 -- Parts the design now makes under other ids or in other places (a part became a part of a design inside it, the copies of a repeated design
 -- moved): the very same part (name, place, direction, settings) that stands in the base under one id and is wanted under another is the same
 -- part: it keeps what was known of it under the new id. Nothing is ordered removed and built again on a spot that is wanted as it stands.
@@ -226,7 +236,7 @@ local function same_value(a, b)
     return false
   end
   if kind == "number" then
-    return format("%.6g", a) == format("%.6g", b)
+    return format("%.12g", a) == format("%.12g", b) -- (as canonical.of writes them)
   end
   if kind ~= "table" then
     return false

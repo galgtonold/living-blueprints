@@ -329,8 +329,12 @@ function params.coerce(param, value, definitions)
   local kind = param.type
   if kind == "number" then
     local number = tonumber(value)
-    if number == nil or number ~= number then
+    -- (not a number, or not a finite one: a formula giving 10^999, a value typed as 1e400)
+    if number == nil or number ~= number or number == math.huge or number == -math.huge then
       number = tonumber(param.default) or 0
+      if number ~= number or number == math.huge or number == -math.huge then
+        number = 0
+      end
     end
     if param.min and number < param.min then
       number = param.min

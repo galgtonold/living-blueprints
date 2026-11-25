@@ -1180,7 +1180,7 @@ def run_wire_boiler(game):
         return origin["x"], origin["y"]
 
     def pipes():
-        return game.run("local out = {} for _, e in pairs(%s.find_entities_filtered{name={'infinity-pipe','lb-infinity-pipe-h'}}) do "
+        return game.run("local out = {} for _, e in pairs(%s.find_entities_filtered{name={'lb-infinity-pipe','lb-infinity-pipe-h'}}) do "
                         "local f = e.get_infinity_pipe_filter() out[#out + 1] = f and f.name or 'drain' end table.sort(out) rcon.print(table.concat(out, ','))" % lab).strip()
 
     def done():
@@ -1200,7 +1200,7 @@ def run_wire_boiler(game):
              "local ux, uy = (dx > 0.5 and 1 or dx < -0.5 and -1 or 0), (dy > 0.5 and 1 or dy < -0.5 and -1 or 0) "
              "for k = 0, 2 do s.create_entity{name='pipe', position={tp.x + ux * k, tp.y + uy * k}, force=game.players[1].force} end" % (lab, ox + 10.5, oy + 10))
     report = game.call("wire_run")
-    far = game.run("local n = 0 for _, e in pairs(%s.find_entities_filtered{name={'infinity-pipe','lb-infinity-pipe-h'}}) do "
+    far = game.run("local n = 0 for _, e in pairs(%s.find_entities_filtered{name={'lb-infinity-pipe','lb-infinity-pipe-h'}}) do "
                    "local f = e.get_infinity_pipe_filter() if f and f.name == 'water' and #%s.find_entities_filtered{name='boiler', position=e.position, radius=2.2} == 0 then n = n + 1 end end "
                    "rcon.print(tostring(n))" % (lab, lab)).strip()
     t.check("with a pipe from the boiler, the water goes in at the pipe's far end", report["fluid_inputs"] == 1 and far == "1", (report, pipes(), far))
@@ -2413,7 +2413,7 @@ def run_power(game):
     origin = game.call("lab_origin", "pwr2")
     lab = "game.surfaces['linked-blueprints-lab']"
     game.run("local s = %s local f = game.players[1].force local e = s.create_entity{name='steam-engine', position={%s, %s}, force=f} "
-             "local c = e.get_fluid_box_pipe_connections(1)[1] local p = s.create_entity{name='infinity-pipe', position=c.target_position, force=f} "
+             "local c = e.get_fluid_box_pipe_connections(1)[1] local p = s.create_entity{name='lb-infinity-pipe', position=c.target_position, force=f} "
              "p.set_infinity_pipe_filter({name='steam', percentage=1, temperature=165}) "
              "s.create_entity{name='small-electric-pole', position={%s, %s}, force=f}" % (lab, origin["x"] + 20.5, origin["y"] + 20.5, origin["x"] + 22.5, origin["y"] + 20.5))
     t.check("a group of poles with a generator gets an interface too", game.call("lab_ensure_power")["placed"] == 1)

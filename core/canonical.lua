@@ -15,7 +15,9 @@ local function serialise(value, out, n)
     out[n] = value and "true" or "false"
   elseif kind == "number" then
     n = n + 1
-    out[n] = format("%.6g", value)
+    -- (twelve digits: a count of a million and one differs from a million, and a position far out keeps its half tile; the noise of arithmetic,
+    -- 2.4999999999999996 for 2.5, does not count)
+    out[n] = format("%.12g", value)
   elseif kind == "string" then
     n = n + 1
     out[n] = format("%q", value)

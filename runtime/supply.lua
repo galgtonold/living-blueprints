@@ -19,7 +19,7 @@ local RICH = 1000000 -- what a solid resource tile of the editing area holds
 local SPRING = 300000 -- what a fluid spring holds (full yield)
 
 local NAME = "lb-supply"
-local PIPE = "infinity-pipe"
+local PIPE = "lb-infinity-pipe"
 -- The infinity pipe joins front and back only (see data.lua): this one runs north to south, the other east to west.
 local PIPE_H = "lb-infinity-pipe-h"
 supply.NAME = NAME
@@ -39,6 +39,22 @@ local UNDER = { north = "lb-infinity-pipe-under-north", east = "lb-infinity-pipe
 supply.PIPE_UNDER = UNDER
 -- Every infinity pipe of the editing area, by name.
 supply.PIPES = { PIPE, PIPE_H, UNDER.north, UNDER.east, UNDER.south, UNDER.west }
+
+-- The game's infinity pipe built in the editing area (from its item, which the mod's pipes are placed by) made the mod's: the game's own joins on all
+-- four sides, and is left as it is for the map editor and other mods. Its filter comes along. Returns the mod's pipe, or nil when nothing was done.
+function supply.own_pipe(entity)
+  if not (entity and entity.valid and entity.name == "infinity-pipe") then
+    return nil
+  end
+  local surface, position, force, direction = entity.surface, entity.position, entity.force, entity.direction
+  local filter = entity.get_infinity_pipe_filter()
+  entity.destroy()
+  local pipe = surface.create_entity({ name = PIPE, position = position, force = force, direction = direction, raise_built = false })
+  if pipe and filter then
+    pcall(pipe.set_infinity_pipe_filter, filter)
+  end
+  return pipe
+end
 local PIPE_SET = {}
 for _, name in ipairs(supply.PIPES) do
   PIPE_SET[name] = true

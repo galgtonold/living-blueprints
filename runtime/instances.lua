@@ -283,17 +283,39 @@ function instances.resolve_pending()
   local definitions = library.read_all()
   local created, owners = {}, {}
 
-  -- An entry already explained by a tracked instance (e.g. a ghost built later) is skipped.
+  -- An entry already explained by a tracked instance (e.g. a ghost built later) is skipped. A fix spreading to a hundred placements has robots build
+  -- many of their parts in the same moments: each part is checked against what its placement had built there (in the world's positions, nothing to
+  -- work out), and a placement's parts are worked out at most once in a pass when that does not tell.
+  local of_definition, expanded = {}, {}
+  local function placements_of(definition_id)
+    local list = of_definition[definition_id]
+    if not list then
+      list = instances.of_definition(definition_id)
+      of_definition[definition_id] = list
+    end
+    return list
+  end
+  local function parts_of(instance)
+    local parts = expanded[instance.id]
+    if parts == nil then
+      parts = expand.instance_elements(definitions, instance.definition, instances.transform(instance)) or false
+      expanded[instance.id] = parts
+    end
+    return parts or nil
+  end
   local function covered(entry)
-    for _, instance in ipairs(instances.of_definition(entry.definition)) do
-      if instance.surface_index ~= entry.surface_index then
-        goto continue
+    for _, instance in ipairs(placements_of(entry.definition)) do
+      if instance.surface_index == entry.surface_index then
+        local known = instance.base and instance.base[entry.element_id]
+        if known and known.position and same_point(known.position, entry.position) and known.direction == entry.direction then
+          return true
+        end
+        local parts = parts_of(instance)
+        local placed = parts and parts[entry.element_id]
+        if placed and same_point(placed.position, entry.position) and placed.direction == entry.direction then
+          return true
+        end
       end
-      local placed = expand.instance_elements(definitions, entry.definition, instances.transform(instance))[entry.element_id]
-      if placed and same_point(placed.position, entry.position) and placed.direction == entry.direction then
-        return true
-      end
-      ::continue::
     end
     return false
   end
@@ -302,6 +324,22 @@ function instances.resolve_pending()
   -- the design no longer has them, and they fall into clusters of their own: the largest cluster of a placing is the placement, and what is left over is
   -- of the old blueprint: taken away (a plan is destroyed, a building ordered removed), and the placement builds what the design has now.
   local clusters = instances.cluster(definitions, pending, covered)
+  -- A cluster with every part of the design is a whole copy (two copies of a blueprint pasted at once, from a copy of two placed ones): it is a
+  -- placement of its own, not what is left of an old blueprint.
+  local sizes = {}
+  local function whole(cluster)
+    local size = sizes[cluster.definition]
+    if size == nil then
+      size = 0
+      local parts = expand.instance_elements(definitions, cluster.definition,
+        instances.transform({ anchor = cluster.anchor, rotation = cluster.rotation, mirror = cluster.mirror })) or {}
+      for _ in pairs(parts) do
+        size = size + 1
+      end
+      sizes[cluster.definition] = size
+    end
+    return size > 0 and #cluster.members >= size
+  end
   local largest = {}
   for _, cluster in ipairs(clusters) do
     local first = pending[cluster.members[1]]
@@ -312,7 +350,7 @@ function instances.resolve_pending()
     end
   end
   for _, cluster in ipairs(clusters) do
-    if cluster.player_index and largest[cluster.batch] ~= cluster then
+    if cluster.player_index and largest[cluster.batch] ~= cluster and not whole(cluster) then
       for _, index in ipairs(cluster.members) do
         local entity = pending[index].entity
         if entity and entity.valid then
@@ -329,7 +367,7 @@ function instances.resolve_pending()
   end
 
   for _, cluster in ipairs(clusters) do
-    if cluster.player_index and largest[cluster.batch] ~= cluster then
+    if cluster.player_index and largest[cluster.batch] ~= cluster and not whole(cluster) then
       goto skip_cluster
     end
     -- The player placing the design again on purpose is a new decision: it is tracked.

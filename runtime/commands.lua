@@ -68,8 +68,11 @@ end
 local function list(player)
   local definitions = library.read_all()
   local ids = {}
-  for id in pairs(definitions) do
-    ids[#ids + 1] = id
+  for id, definition in pairs(definitions) do
+    -- (another player's private blueprint is not theirs to see)
+    if sharing.visible(definition, player) then
+      ids[#ids + 1] = id
+    end
   end
   table.sort(ids)
   if #ids == 0 then
@@ -303,9 +306,10 @@ end
 
 local function resolve(player, parts)
   local instance = tonumber(parts[1]) and instances.get(tonumber(parts[1]))
-  local element_id, choice = parts[2], parts[3]
+  -- (the words of the help, "blueprint" and "mine", and the older ones)
+  local element_id, choice = parts[2], ({ blueprint = "master", mine = "local" })[parts[3]] or parts[3]
   if not (instance and element_id and (choice == "master" or choice == "local")) then
-    return say(player, "usage: /lb-resolve <instance> <element> master|local")
+    return say(player, "usage: /lb-resolve <placement> <part> blueprint|mine")
   end
   local result = resolve_core(instance, element_id, choice)
   if result.ok then
@@ -317,6 +321,11 @@ end
 -- Puts a copy of the definition's blueprint on the cursor. Its entities carry the
 -- definition and element tags, which is what placement tracking reads.
 local function give(player, parts)
+  -- (another player's private blueprint cannot be taken by its id: placing it would share it)
+  local wanted = library.peek(parts[1] or "")
+  if wanted and not sharing.visible(wanted, player) then
+    return say(player, "usage: /lb-give <id>")
+  end
   local stack = library.stack(parts[1] or "")
   if not (stack and stack.valid_for_read) then
     return say(player, "usage: /lb-give <id>")
@@ -403,7 +412,7 @@ local handlers = {
       return say(player, "definition is invalid: " .. table.concat(summary.problems, "; "))
     end
     map.refresh()
-    say(player, "committed; " .. summary_text(summary))
+    say(player, { "", "committed; ", summary_text(summary) })
     if (summary.ignored_child_entities or 0) > 0 then
       say(player, string.format("%d child entit%s in the lab belong to other definitions and were left alone",
         summary.ignored_child_entities, summary.ignored_child_entities == 1 and "y" or "ies"))
@@ -433,21 +442,29 @@ local handlers = {
   -- surfaces of the editing area, the help pages and the background work are deleted and the forces it made merged into the player's. Not while
   -- anyone edits a design.
   ["lb-before-removal"] = function(player)
-    local editing = storage.lb.lab and storage.lb.lab.open or {}
-    if next(editing) then
+    -- (nor while a design is being opened or saved, a few steps a tick)
+    local root = storage.lb.lab or {}
+    if next(root.open or {}) or next(root.opening or {}) or next(root.committing or {}) then
       return say(player, "someone is editing a design: close every edit first")
+    end
+    -- Only the mod's own surfaces (another mod's may begin with "lb-" too): the editing area, the help pages' scenes, the figures of placements
+    -- with values of their own, the pictures of the merge window.
+    local function own_surface(name)
+      return name == lab.surface_name() or name == "lb-variants" or name:find("^lb%-help%-scenes") ~= nil or name:find("^lb%-merge%-view%-") ~= nil
     end
     local surfaces, forces = {}, {}
     for _, surface in pairs(game.surfaces) do
       local name = surface.name
-      if name == lab.surface_name() or name:sub(1, 3) == "lb-" then
+      if own_surface(name) then
         game.delete_surface(name)
         surfaces[#surfaces + 1] = name
       end
     end
+    -- (into the players' force; a game without one named so takes the force of the administrator who removes the mod)
+    local into = game.forces.player and "player" or player.force.name
     for _, name in ipairs({ "lb-editor", "lb-preview", "lb-help-scenes" }) do
-      if game.forces[name] then
-        game.merge_forces(name, "player")
+      if game.forces[name] and name ~= into then
+        game.merge_forces(name, into)
         forces[#forces + 1] = name
       end
     end
@@ -476,8 +493,10 @@ end
 
 -- Commands that skip the interface's rules (confirmations, the save-only rule for nesting,
 -- the already-tracked check) are for administrators only. Everyone else uses the interface.
+-- (and those that change how the mod runs for everyone: profiling makes every machine of the game write to its log every tick, the flow limit turns
+-- the figures off for all, and a forced sync of everything is work for the whole game)
 local ADMIN_ONLY = { ["lb-track"] = true, ["lb-link"] = true, ["lb-unlink"] = true, ["lb-capture"] = true,
-  ["lb-commit"] = true, ["lb-open"] = true, ["lb-before-removal"] = true }
+  ["lb-commit"] = true, ["lb-open"] = true, ["lb-before-removal"] = true, ["lb-profile"] = true, ["lb-flow-limit"] = true, ["lb-sync"] = true }
 
 function commands.dispatch(name, player, text)
   local handler = handlers[name]

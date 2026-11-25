@@ -376,7 +376,7 @@ def main() -> int:
                  "position={x=%s, y=%s}, force=game.players[1].force} m.set_recipe('sulfur')" % (ox + 30.5, oy + 30.5))
         fluid = game.call("wire_run")
         t.check("open fluid connections of a machine get infinity pipes", fluid["fluid_inputs"] >= 2, fluid)
-        pipes = game.run("local out = {} for _, e in pairs(game.surfaces['linked-blueprints-lab'].find_entities_filtered{name={'infinity-pipe','lb-infinity-pipe-h'}}) do "
+        pipes = game.run("local out = {} for _, e in pairs(game.surfaces['linked-blueprints-lab'].find_entities_filtered{name={'lb-infinity-pipe','lb-infinity-pipe-h'}}) do "
                          "local f = e.get_infinity_pipe_filter() out[#out + 1] = f and f.name or 'none' end table.sort(out) rcon.print(table.concat(out, ','))").strip()
         t.check("the pipes carry the fluids of the recipe", "water" in pipes and "petroleum-gas" in pipes, pipes)
         # Pipes already leading away from a machine: the supply or drain goes on an open end of those pipes.
@@ -385,7 +385,7 @@ def main() -> int:
                  "local r = s.create_entity{name='oil-refinery', position={x=%s, y=%s}, force=f} r.set_recipe('basic-oil-processing') "
                  "for i = 3, 5 do s.create_entity{name='pipe', position={x=%s, y=%s - i}, force=f} end" % (rx + 0.5, ry + 0.5, rx + 2.5, ry + 0.5))
         game.call("wire_run")
-        drains = game.run("local out = {} for _, e in pairs(game.surfaces['linked-blueprints-lab'].find_entities_filtered{name={'infinity-pipe','lb-infinity-pipe-h'}, "
+        drains = game.run("local out = {} for _, e in pairs(game.surfaces['linked-blueprints-lab'].find_entities_filtered{name={'lb-infinity-pipe','lb-infinity-pipe-h'}, "
                           "area={{%s, %s}, {%s, %s}}}) do local f = e.get_infinity_pipe_filter() out[#out + 1] = f and (f.name .. ':' .. f.percentage) or 'drain' end "
                           "table.sort(out) rcon.print(table.concat(out, ','))" % (rx - 8, ry - 12, rx + 8, ry + 8)).strip()
         t.check("an oil refinery with pipes leading away gets its crude oil in and its gas drained at the pipes' end",
@@ -415,7 +415,7 @@ def main() -> int:
         game.call("object_rate_set", "linked-blueprints-lab", cx - 4.5, cy - 2.5, 4)
         probe = game.call("supply_window_probe", None, None)
         t.check("a rate typed in the field moves the slider", probe.get("rate_slider") == 4, probe)
-        game.run("game.surfaces['linked-blueprints-lab'].create_entity{name='infinity-pipe', position={x=%s, y=%s}, force=game.players[1].force}"
+        game.run("game.surfaces['linked-blueprints-lab'].create_entity{name='lb-infinity-pipe', position={x=%s, y=%s}, force=game.players[1].force}"
                  % (rx - 9.5, ry + 8.5))
         pipe_set = game.call("object_window_set", "linked-blueprints-lab", rx - 9.5, ry + 8.5, "crude-oil", None)
         t.check("the window of an infinity pipe sets its fluid", pipe_set.get("fluid") == "crude-oil", pipe_set)

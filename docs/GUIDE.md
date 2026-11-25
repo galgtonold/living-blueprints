@@ -46,8 +46,8 @@ the balance (shortfalls first), machines, the most power, and placements with co
 shows what it contains, what contains it, which blueprints make what it needs and which use what it makes.
 
 ## Managing blueprints
-The Blueprints tab searches by name or group, sorts (name, most placed, biggest) and groups blueprints (set in the rename
-dialog); the copy button makes a copy. Export shows a blueprint string and puts a book in your hand to drop in the
+The Blueprints tab searches by name or folder, sorts (name, most placed, biggest) and keeps blueprints in folders (Move...
+in the editor panel); the copy button makes a copy. Export shows a blueprint string and puts a book in your hand to drop in the
 blueprint library ("My blueprints" is kept by the game between saves and over Steam; a script cannot add to it).
 Import makes a Living Blueprint of every blueprint in a string, in a book, or in the item in your hand ("Import what's in my
 hand": a book taken from your blueprint library, say), with its snapping, tiles, circuit wires, parameters and the
@@ -121,13 +121,21 @@ parameter placeholders in imported blueprints are not converted.
   parts wait for the old one to be removed.
 - A part you changed yourself is a conflict. In the Placements tab: use the blueprint's version or keep yours, for one part,
   for all, or side by side in **Merge**. Where the ground is missing (water), the blueprint's landfill is laid as foundation.
-- Placements with conflicts are checked again every few seconds, and a build, removal, turn or pasted setting checks
+- Placements with conflicts are checked again every 30 seconds, and a build, removal, turn or pasted setting checks
   the placements around it.
 
 ## Settings
-- Link every plain blueprint I place (per player).
-- Ask before I stop tracking a placement (per player).
-- Ask for the parameters when a blueprint that has them is placed (per player).
+Per player:
+- Link every plain blueprint I place (on by default).
+- Ask for parameter values when placing a blueprint that has parameters (on).
+- Ask before I stop tracking a placement (off).
+- Chart the map around me while I hold a blueprint (on).
+
+For the whole game:
+- Production numbers: largest blueprint, in belts (20000; 0 turns production numbers off).
+- Production numbers: work per tick (1500, about 3 ms on a fast computer).
+- Labs: seconds of a research unit (30).
 
 ## Help in the game
-With the Informatron mod installed (optional), press I: the guide is there as "Living Blueprints".
+The **?** in the title bar of each window opens its help. With the Informatron mod installed (optional), press I: the guide is
+there as "Living Blueprints".

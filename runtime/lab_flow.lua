@@ -88,7 +88,7 @@ local PASSING_SET = {}
 for _, name in ipairs(PASSING) do
   PASSING_SET[name] = true
 end
-local OWN_PARTS = { ["lb-supply"] = true, ["lb-supply-underground"] = true, ["lb-infinity-pipe-h"] = true, ["lb-platform-hub"] = true,
+local OWN_PARTS = { ["lb-supply"] = true, ["lb-supply-underground"] = true, ["lb-infinity-pipe"] = true, ["lb-infinity-pipe-h"] = true, ["lb-platform-hub"] = true,
   ["lb-power-pole"] = true, ["lb-infinity-pipe-under-north"] = true, ["lb-infinity-pipe-under-east"] = true, ["lb-infinity-pipe-under-south"] = true,
   ["lb-infinity-pipe-under-west"] = true }
 local SIGNATURE_TYPES = {

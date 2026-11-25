@@ -195,7 +195,7 @@ def main() -> int:
         game.call("lab_open_player", design)
         game.wait_ticks(120)
         wired = game.call("wire_run")
-        fluids = game.run("local n = {} for _, e in pairs(game.surfaces['linked-blueprints-lab'].find_entities_filtered{name={'lb-infinity-pipe-h','infinity-pipe'}}) do "
+        fluids = game.run("local n = {} for _, e in pairs(game.surfaces['linked-blueprints-lab'].find_entities_filtered{name={'lb-infinity-pipe-h','lb-infinity-pipe'}}) do "
                           "local f = e.get_infinity_pipe_filter() n[#n+1] = f and f.name or '-' end table.sort(n) rcon.print(table.concat(n, ' '))").strip()
         t.check("wiring up brings the acid plant its water, at a free side of its open pipe", "water" in fluids.split()
                 and not any("water" in reason for reason in wired["skipped"]), (fluids, wired["skipped"]))

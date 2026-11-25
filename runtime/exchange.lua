@@ -284,7 +284,8 @@ local function scalars(source)
 end
 
 -- The test parts of the editing area, which a blueprint copied there has among its parts.
-local IMPORTED_TEST_PARTS = { ["lb-supply"] = true, ["lb-supply-underground"] = true, ["lb-infinity-pipe-h"] = true, ["infinity-pipe"] = true,
+local IMPORTED_TEST_PARTS = { ["lb-supply"] = true, ["lb-supply-underground"] = true, ["lb-infinity-pipe"] = true, ["lb-infinity-pipe-h"] = true,
+  ["infinity-pipe"] = true,
   ["electric-energy-interface"] = true, ["lb-power-pole"] = true, ["lb-infinity-pipe-under-north"] = true, ["lb-infinity-pipe-under-east"] = true,
   ["lb-infinity-pipe-under-south"] = true, ["lb-infinity-pipe-under-west"] = true }
 
@@ -1273,6 +1274,10 @@ local function run(stack, options)
   end
   stage("writing the designs")
   for _, id in ipairs(replaced) do
+    -- (the figures kept of the design before are not the new one's: its placements count it at full speed until it is opened in the editor)
+    if storage.lb.summaries then
+      storage.lb.summaries[id] = nil
+    end
     local ok, err = pcall(sync.definition_changed, id)
     if not ok then
       log("linked-blueprints: bringing placements up to date after an import failed: " .. tostring(err))

@@ -52,8 +52,21 @@ end
 
 -- Changes in the world (a building placed, mined or destroyed) queue the placements they touch for a
 -- check, so a conflict appears and goes away without anyone pressing Recheck.
+-- What is never a part of a placement: trees and rocks felled, corpses and remnants, ore, and what other forces build or lose (biters' nests and
+-- worms, a neutral wreck). Their removal anywhere in the world, all the time, made a check of every placement's box every half second.
+local NEVER_PARTS = { tree = true, ["simple-entity"] = true, corpse = true, ["character-corpse"] = true, fish = true, resource = true,
+  ["entity-ghost"] = false, ["item-entity"] = true, ["deconstructible-tile-proxy"] = true, explosion = true, smoke = true, projectile = true,
+  ["unit-spawner"] = true, unit = true, turret = false, ["spider-unit"] = true, segment = true, ["segmented-unit"] = true, ["asteroid"] = true }
+
 local function mark_changed(entity)
   if not (entity and entity.valid) or entity.surface.name == lab.surface_name() then
+    return
+  end
+  if NEVER_PARTS[entity.type] then
+    return
+  end
+  local force = entity.force
+  if force and (force.name == "enemy" or force.name == "neutral") then
     return
   end
   -- (what a sync of a placement builds and removes itself is in step with the design already: see sync.instance)
@@ -170,6 +183,43 @@ script.on_init(function()
 end)
 script.on_event(defines.events.on_surface_created, function()
   hide_own_surfaces()
+end)
+-- A surface deleted (a space platform destroyed, a modded surface taken away): the placements on it are forgotten, so they no longer count in the
+-- factory's totals or stand in the list. The editing area's own surface deleted (by another mod or a command): every edit ends, the players go back
+-- to where they were, and what the mod knew of the area goes (it is made anew, empty, the next time it is needed).
+script.on_event(defines.events.on_pre_surface_deleted, function(event)
+  if not storage.lb then
+    return
+  end
+  local surface = game.surfaces[event.surface_index]
+  if surface and surface.name == lab.surface_name() then
+    local root = storage.lb.lab or {}
+    root.committing = {}
+    for index in pairs(root.opening or {}) do
+      lab.open_abort(index)
+    end
+    local editing = {}
+    for index in pairs(root.open or {}) do
+      editing[#editing + 1] = index
+    end
+    table.sort(editing)
+    for _, index in ipairs(editing) do
+      lab.abandon(index)
+    end
+    root.tiled = {}
+  end
+  local forgotten = 0
+  for _, instance in ipairs(instances.sorted()) do
+    if instance.surface_index == event.surface_index then
+      sync.cancel_waiting(instance)
+      instances.discard(instance.id)
+      forgotten = forgotten + 1
+    end
+  end
+  if forgotten > 0 then
+    map.refresh()
+    gui.refresh_open()
+  end
 end)
 script.on_event(defines.events.on_force_created, function()
   hide_own_surfaces()
@@ -743,7 +793,7 @@ local CLOSABLE = { ["lb-frame"] = true, ["lb-panel"] = true,
   ["lb-confirm"] = true, ["lb-merge"] = true, ["lb-merge-part"] = true, ["lb-supply-window"] = true, ["lb-pipe-window"] = true, ["lb-belt-end-window"] = true,
   ["lb-picker"] = true, ["lb-repeat"] = true, ["lb-exchange-window"] = true, ["lb-tree-window"] = true,
   ["lb-folder-edit"] = true, ["lb-params"] = true, ["lb-pp"] = true, ["lb-research"] = true, ["lb-dashboard"] = true,
-  ["lb-adopt-explain"] = true, ["lb-help"] = true }
+  ["lb-adopt-explain"] = true, ["lb-help"] = true, ["lb-area-export"] = true, ["lb-folder-window"] = true, ["lb-dpick"] = true }
 -- Which game control was pressed this tick (see gui.key_pressed in gui_picker.lua): E in the editing area is the item picker's.
 for key in pairs({ library = true, inventory = true, escape = true }) do
   script.on_event("lb-key-" .. key, function(event)
@@ -1118,6 +1168,10 @@ script.on_event(defines.events.on_built_entity, function(event)
   if platform_placed(event) then
     return
   end
+  -- (the game's infinity pipe, built in the editing area from its item: the mod's own, which joins front and back only, takes its place)
+  if event.entity and event.entity.valid and event.entity.surface.name == lab.surface_name() then
+    event.entity = supply.own_pipe(event.entity) or event.entity
+  end
   supply.register(event.entity)
   -- (a supply or infinity part pasted from a blueprint is set as the one copied was)
   local pasted = event.tags or (event.entity and event.entity.valid and event.entity.type ~= "entity-ghost" and tags_of(event.entity))
@@ -1142,6 +1196,10 @@ script.on_event(defines.events.on_built_entity, function(event)
     if event.entity.type == "entity-ghost" or event.entity.type == "tile-ghost" then
       -- Made real at once; what the pasted blueprint said about the part is applied to the building.
       built = lab.realise(event.player_index, event.entity)
+      if built and built.valid and built.name == "infinity-pipe" then
+        built = supply.own_pipe(built) or built
+        supply.register(built)
+      end
       lab.apply_pasted(built, event.tick, event.player_index)
       lab.grow_for_built(built)
     else
@@ -1210,7 +1268,7 @@ end)
 -- force gets it too, the figures of the designs and placements are worked out again in the background (see variants.research_count), and an open
 -- editing area works its figures out again.
 local FIGURE_EFFECTS = { ["change-recipe-productivity"] = true, ["mining-drill-productivity-bonus"] = true, ["inserter-stack-size-bonus"] = true,
-  ["bulk-inserter-capacity-bonus"] = true, ["belt-stack-size-bonus"] = true }
+  ["bulk-inserter-capacity-bonus"] = true, ["belt-stack-size-bonus"] = true, ["unlock-quality"] = true }
 local function research_changed(event)
   local research = event.research
   local force = research and research.valid and research.force
@@ -1237,6 +1295,23 @@ local function research_changed(event)
 end
 script.on_event(defines.events.on_research_finished, research_changed)
 script.on_event(defines.events.on_research_reversed, research_changed)
+-- (a force's research reset or its effects taken back all at once, by a mod or a command: the figures are all looked at again)
+local function research_reset(event)
+  local force = event.force
+  local editor = game.forces[lab_shared.EDITOR_FORCE]
+  if not (force and force.valid) or (editor and force == editor) then
+    return
+  end
+  storage.lb.research_epoch = (storage.lb.research_epoch or 0) + 1
+  if editor then
+    lab.apply_research_settings(editor, force)
+  end
+end
+for _, name in ipairs({ "on_force_reset", "on_technology_effects_reset" }) do
+  if defines.events[name] then
+    script.on_event(defines.events[name], research_reset)
+  end
+end
 
 -- Undoing the placing of a design (Ctrl+Z) forgets the placement and its map box (see runtime/undo.lua).
 script.on_event(defines.events.on_undo_applied, function(event)
@@ -1523,6 +1598,9 @@ end
 -- second a round takes some six minutes there. An unfinished round is kept; a new one starts only when the last has finished.
 local BACKGROUND_STEP = 30
 script.on_nth_tick(SYNC_INTERVAL, function()
+  -- (what the caches kept of placements that are gone: see map.prune_caches)
+  map.prune_caches()
+  sync.prune_cache()
   if storage.lb.sweep_background and #storage.lb.sweep_background > 0 then
     return
   end
@@ -1835,9 +1913,16 @@ end)
 -- The interface carries the help pages for Informatron (it ignores a mod without them, and the interface costs
 -- nothing when Informatron is not there); in a test run it carries the test functions as well.
 local interface = require("runtime.docs").interface()
--- (and what the mod's tips-and-tricks simulations ask of it, see runtime/simulation.lua)
-for name, handler in pairs(require("runtime.simulation").interface()) do
-  interface[name] = handler
+-- (and what the mod's tips-and-tricks simulations ask of it, see runtime/simulation.lua: only there, and in a test run. Among them is one that forgets
+-- every placement and blueprint, which no other mod or console command of a real game may call)
+local in_simulation = false
+pcall(function()
+  in_simulation = script.level.is_simulation == true
+end)
+if in_simulation or script.active_mods["lb-screenshot-probe"] then
+  for name, handler in pairs(require("runtime.simulation").interface()) do
+    interface[name] = handler
+  end
 end
 if script.active_mods["lb-screenshot-probe"] then
   for name, handler in pairs(api) do
@@ -1846,11 +1931,12 @@ if script.active_mods["lb-screenshot-probe"] then
 end
 remote.add_interface("linked-blueprints", interface)
 
+-- (each with its own help, which /help shows; and guarded as the event handlers are: a command that fails says so and the game goes on)
 for _, name in ipairs(console.names()) do
-  commands.add_command(name, "linked-blueprints command", function(command)
+  commands.add_command(name, { "lb-command." .. name }, function(command)
     local player = command.player_index and game.get_player(command.player_index)
     if player then
-      console.dispatch(name, player, command.parameter)
+      perf.step("command " .. name, console.dispatch, name, player, command.parameter)
     end
   end)
 end

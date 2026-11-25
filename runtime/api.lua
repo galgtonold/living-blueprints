@@ -2073,7 +2073,7 @@ end
 function api.object_window_set(surface_name, x, y, first, second)
   local player = game.players[1]
   local surface = game.surfaces[surface_name]
-  local entity = surface.find_entities_filtered({ name = { "lb-supply", "lb-supply-underground", "infinity-pipe", "lb-infinity-pipe-h", "lb-infinity-pipe-under-north",
+  local entity = surface.find_entities_filtered({ name = { "lb-supply", "lb-supply-underground", "infinity-pipe", "lb-infinity-pipe", "lb-infinity-pipe-h", "lb-infinity-pipe-under-north",
     "lb-infinity-pipe-under-east", "lb-infinity-pipe-under-south", "lb-infinity-pipe-under-west" }, position = { x, y }, radius = 0.6 })[1]
     or surface.find_entities_filtered({ type = { "offshore-pump", "mining-drill" }, position = { x, y }, radius = 0.6 })[1]
   gui.open_object_window(player, entity)
@@ -2249,7 +2249,7 @@ end
 function api.object_rate_set(surface_name, x, y, rate)
   local player = game.players[1]
   local surface = game.surfaces[surface_name]
-  local entity = surface.find_entities_filtered({ name = { "lb-supply", "lb-supply-underground", "infinity-pipe", "lb-infinity-pipe-h", "lb-infinity-pipe-under-north",
+  local entity = surface.find_entities_filtered({ name = { "lb-supply", "lb-supply-underground", "infinity-pipe", "lb-infinity-pipe", "lb-infinity-pipe-h", "lb-infinity-pipe-under-north",
     "lb-infinity-pipe-under-east", "lb-infinity-pipe-under-south", "lb-infinity-pipe-under-west" }, position = { x, y }, radius = 0.6 })[1]
     or surface.find_entities_filtered({ type = "offshore-pump", position = { x, y }, radius = 0.6 })[1]
   gui.open_object_window(player, entity)
@@ -2669,13 +2669,13 @@ function api.pipe_rate_setup(x, y, fluid, rate, keep)
   for _, entity in pairs(keep and {} or surface.find_entities_filtered({ area = { { x - 2, y - 2 }, { x + 3, y + 3 } } })) do
     entity.destroy()
   end
-  local pipe = surface.create_entity({ name = "infinity-pipe", position = { x = x + 0.5, y = y + 0.5 }, force = game.forces.player })
+  local pipe = surface.create_entity({ name = "lb-infinity-pipe", position = { x = x + 0.5, y = y + 0.5 }, force = game.forces.player })
   supply.set_pipe_fluid(pipe, fluid, rate)
   return json({ rate = supply.pipe_rate(pipe), fluid = supply.pipe_fluid(pipe) })
 end
 
 function api.pipe_rate_amount(x, y)
-  local pipe = game.surfaces.nauvis.find_entities_filtered({ name = "infinity-pipe", position = { x + 0.5, y + 0.5 }, radius = 0.5 })[1]
+  local pipe = game.surfaces.nauvis.find_entities_filtered({ name = "lb-infinity-pipe", position = { x + 0.5, y + 0.5 }, radius = 0.5 })[1]
   return json({ amount = pipe and pipe.get_fluid_count() or -1, rate = pipe and supply.pipe_rate(pipe) or -1 })
 end
 
@@ -3737,7 +3737,7 @@ end
 -- Turns the infinity pipe at a place, as R over it does; says its new name and what it joins.
 function api.pipe_turn(surface_name, x, y)
   local surface = game.surfaces[surface_name]
-  local pipe = surface.find_entities_filtered({ name = { "infinity-pipe", "lb-infinity-pipe-h" }, position = { x, y }, radius = 0.4 })[1]
+  local pipe = surface.find_entities_filtered({ name = { "infinity-pipe", "lb-infinity-pipe", "lb-infinity-pipe-h" }, position = { x, y }, radius = 0.4 })[1]
   if not pipe then
     return json({ error = "no pipe" })
   end

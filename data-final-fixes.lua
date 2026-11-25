@@ -34,7 +34,8 @@ do
   if hub and pad then
     local stand = table.deepcopy(pad)
     stand.name = "lb-platform-hub"
-    stand.icon, stand.icons, stand.icon_size = hub.icon, nil, hub.icon_size or 64
+    -- (a mod may give the hub layered icons instead of one)
+    stand.icon, stand.icons, stand.icon_size = hub.icon, table.deepcopy(hub.icons), hub.icon_size or 64
     stand.collision_box = table.deepcopy(hub.collision_box)
     stand.selection_box = table.deepcopy(hub.selection_box)
     stand.inventory_size = hub.inventory_size or stand.inventory_size
@@ -45,7 +46,7 @@ do
     stand.radar_range = 0
     local item = table.deepcopy(data.raw["item"]["cargo-landing-pad"] or data.raw["item"]["infinity-chest"])
     item.name = "lb-platform-hub"
-    item.icon, item.icons, item.icon_size = hub.icon, nil, hub.icon_size or 64
+    item.icon, item.icons, item.icon_size = hub.icon, table.deepcopy(hub.icons), hub.icon_size or 64
     item.place_result = "lb-platform-hub"
     item.order = "z[lb-platform-hub]"
     item.subgroup = data.raw["item"]["infinity-chest"].subgroup

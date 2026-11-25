@@ -29,7 +29,7 @@ end
 
 -- Sets values for the parameters of a placement ({ [id] = value }; a value of nil takes the parameter back to its
 -- default) and puts the placement in sync. Returns the number of conflicts the change left, or nil and a reason.
-function parametrize.set(instance_id, changes, replace)
+function parametrize.set(instance_id, changes, replace, batch)
   local instance = instances.get(instance_id)
   if not instance then
     return nil, "no instance"
@@ -57,7 +57,10 @@ function parametrize.set(instance_id, changes, replace)
     log("linked-blueprints: parameter change failed: " .. tostring(failure))
     return nil, tostring(failure)
   end
-  map.refresh()
+  -- (`batch`: one of many in a row, and the map is drawn again once after them, not after each: that drew every placement of the game each time)
+  if not batch then
+    map.refresh()
+  end
   return #instances.get(instance_id).conflicts
 end
 
@@ -93,11 +96,12 @@ function parametrize.copy_to_others(instance_id)
       for id, value in pairs(instance.params or {}) do
         overrides[id] = value
       end
-      if parametrize.set(other.id, overrides, true) then
+      if parametrize.set(other.id, overrides, true, true) then
         changed = changed + 1
       end
     end
   end
+  map.refresh()
   return changed
 end
 

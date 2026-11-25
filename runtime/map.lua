@@ -259,7 +259,8 @@ local function draw_connections(player, instance, definition, surface)
         end
         lanes_of(sprites(left), sprites(right))
       end
-    elseif supply.is_pipe(part.name) then
+    -- (a test part kept by a save from before the mod had its own infinity pipe has the game's name)
+    elseif supply.is_pipe(part.name) or part.name == "infinity-pipe" then
       local fluid = data.fluid or (type(data.filter) == "table" and data.filter.name) or nil
       local sprite = fluid and ("fluid/" .. fluid)
       if not sprite then
@@ -643,6 +644,18 @@ end
 -- once for all the copies of a design (after a load every placement's box is asked for again: with 715 placements of 26 designs in a megabase,
 -- working each out held one tick up for 0.6 seconds).
 local shape_cache = {}
+
+-- The entries of placements that are gone, dropped from the caches above (they are not saved, but a long game places and removes many).
+function map.prune_caches()
+  local live = storage.lb and storage.lb.instances or {}
+  for _, cache in ipairs({ box_cache, tiles_cache, shape_cache }) do
+    for id in pairs(cache) do
+      if live[id] == nil then
+        cache[id] = nil
+      end
+    end
+  end
+end
 local function shape_of(definitions, instance)
   local definition = definitions[instance.definition]
   local key = table.concat({ tostring(instance.definition), tostring(definition and definition.version),

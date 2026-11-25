@@ -273,13 +273,20 @@ def main() -> int:
                 and "lb-folder-go-Factory" not in game.call("gui_names", "lb-frame", "lb-folder-go-")["names"],
                 game.call("gui_names", "lb-frame", "lb-folder-go-"))
 
-        # The limit of the flow figures can be set by anyone, from the chat.
+        # The limit of the flow figures is set from the chat, by an administrator only (it turns the figures off for everyone).
+        was_admin = game.run("rcon.print(tostring(game.players[1].admin))").strip() == "true"
+        game.run("game.players[1].admin = false")
+        game.call("command", "lb-flow-limit", "777")
+        t.check("/lb-flow-limit is refused to a player who is no administrator", not game.call("flow_max_belts_now"),
+                game.call("flow_max_belts_now"))
+        game.run("game.players[1].admin = true")
         game.call("command", "lb-flow-limit", "777")
         t.check("/lb-flow-limit sets the largest design the figures are worked out for",
                 game.call("flow_max_belts_now") == {"belts": 777}, game.call("flow_max_belts_now"))
         game.call("command", "lb-flow-limit", "default")
         t.check("and 'default' goes back to the mod setting",
                 not game.call("flow_max_belts_now"))
+        game.run("game.players[1].admin = %s" % ("true" if was_admin else "false"))
 
         # Enter in the search opens the first design shown for editing.
         game.call("design_view", "gcell", "name")

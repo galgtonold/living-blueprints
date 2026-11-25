@@ -63,7 +63,7 @@ Living Blueprints makes the blueprint the one place where a design lives:
 
 ## Getting started
 
-1. Open the window with the button in the top bar, or **Ctrl+Shift+B**.
+1. Open the window with its button in the shortcut bar, or **Ctrl+Shift+B**.
 2. Take the selection tool from the **Blueprints** tab and drag over something you have built. It opens in the editor: name it and press
    **Save changes**. The area you took it from is its first placement.
 3. Take the blueprint in your hand from the list and place it. From now on, change it in the editor and every placement follows.

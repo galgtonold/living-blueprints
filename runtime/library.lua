@@ -406,12 +406,6 @@ local function refresh_mirror(definition_id, editing, overrides)
   end)
 end
 
-local function refresh_all_mirrors()
-  for definition_id in pairs(definitions()) do
-    refresh_mirror(definition_id)
-  end
-end
-
 -- Whether the mirror of a design holds the other one (it links it, directly or through others), or may hold it by a choice made by a value.
 local function mirror_holds(definition_id, target, seen)
   if definition_id == target then
@@ -737,6 +731,12 @@ end
 -- Only a blueprint made up entirely of one design's own parts, and with all of them, is replaced: a copy
 -- of a few parts, or a blueprint mixed with other buildings, is left as the player made it.
 local function update_blueprint(holder)
+  -- (first the tag of its first part alone: a player's library can hold thousands of blueprints, and reading all the parts of each, at every save of
+  -- a design, was a cost that grew with it; one that is no design's is left at once)
+  local tagged, design_tag = pcall(holder.get_blueprint_entity_tag, 1, "lb_def")
+  if tagged and design_tag == nil then
+    return
+  end
   local entities = holder.get_blueprint_entities()
   if not entities or #entities == 0 then
     return
@@ -786,6 +786,13 @@ end
 
 local function update_record(record)
   if not (record and record.valid) then
+    return
+  end
+  -- (a record that cannot be written, such as one of the game's read-only libraries, is not read either)
+  local readable, writable = pcall(function()
+    return record.valid_for_write
+  end)
+  if readable and writable == false then
     return
   end
   if record.type == "blueprint-book" then
@@ -1116,13 +1123,23 @@ function library.remove(definition_id)
     editing.destroy()
   end
   edit_mirrors()[definition_id] = nil
+  -- (and the blueprint with values of its own, and the figures kept of it: a design made later under the same id must not take them)
+  local valued = value_mirrors()[definition_id]
+  if valued and valued.valid then
+    valued.destroy()
+  end
+  value_mirrors()[definition_id] = nil
+  if storage.lb.summaries then
+    storage.lb.summaries[definition_id] = nil
+  end
   definitions()[definition_id] = nil
   sharing.forget(definition_id)
   storage.lb.library_epoch = (storage.lb.library_epoch or 0) + 1
   if storage.lb.write_epochs then
     storage.lb.write_epochs[definition_id] = storage.lb.library_epoch
   end
-  refresh_all_mirrors()
+  -- (only the mirrors that held it change: refreshing all of them, for every blueprint removed, grew with the library)
+  refresh_mirrors_holding(definition_id)
 end
 
 library.extent = extent_of

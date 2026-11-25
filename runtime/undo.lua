@@ -25,12 +25,41 @@ local function placement_remains(instance)
   return false
 end
 
-local function touches(instance, spots)
+-- The undone spots by surface and by half-tile cell (an undo of a large paste lists hundreds, and a base has hundreds of placements of hundreds of
+-- parts each: a part is looked up in its cell and the ones beside it, not compared with every spot).
+local function cell_of(x, y)
+  return math.floor(x * 2 + 0.5), math.floor(y * 2 + 0.5)
+end
+
+local function index_spots(spots)
+  local by_surface = {}
   for _, spot in ipairs(spots) do
-    if spot.surface_index == instance.surface_index then
-      for _, state in pairs(instance.base) do
-        if state.position and math.abs(state.position.x - spot.x) < 0.6 and math.abs(state.position.y - spot.y) < 0.6 then
-          return true
+    local cells = by_surface[spot.surface_index] or {}
+    by_surface[spot.surface_index] = cells
+    local cx, cy = cell_of(spot.x, spot.y)
+    local key = cx .. ":" .. cy
+    cells[key] = cells[key] or {}
+    table.insert(cells[key], spot)
+  end
+  return by_surface
+end
+
+local function touches(instance, by_surface)
+  local cells = by_surface[instance.surface_index]
+  if not cells then
+    return false
+  end
+  for _, state in pairs(instance.base) do
+    local p = state.position
+    if p then
+      local cx, cy = cell_of(p.x, p.y)
+      for dx = -1, 1 do
+        for dy = -1, 1 do
+          for _, spot in ipairs(cells[(cx + dx) .. ":" .. (cy + dy)] or {}) do
+            if math.abs(p.x - spot.x) < 0.6 and math.abs(p.y - spot.y) < 0.6 then
+              return true
+            end
+          end
         end
       end
     end
@@ -50,8 +79,9 @@ function undo.apply(actions)
     return 0
   end
   local forgotten = 0
+  local by_surface = index_spots(spots)
   for _, instance in ipairs(instances.sorted()) do
-    if touches(instance, spots) and not placement_remains(instance) then
+    if touches(instance, by_surface) and not placement_remains(instance) then
       sync.cancel_waiting(instance)
       instances.discard(instance.id)
       forgotten = forgotten + 1

@@ -149,7 +149,7 @@ end
 -- editing area every time it is opened, and are never part of the design the world gets.
 local LOADERS = { "loader", "fast-loader", "express-loader", "turbo-loader" }
 local TEST_SET = {}
-for _, name in ipairs({ "infinity-chest", "lb-platform-hub", "infinity-pipe", "lb-infinity-pipe-h", "electric-energy-interface", "heat-interface", "lb-supply",
+for _, name in ipairs({ "infinity-chest", "lb-platform-hub", "infinity-pipe", "lb-infinity-pipe", "lb-infinity-pipe-h", "electric-energy-interface", "heat-interface", "lb-supply",
   "lb-supply-underground", "lb-power-pole", "lb-infinity-pipe-under-north", "lb-infinity-pipe-under-east", "lb-infinity-pipe-under-south",
   "lb-infinity-pipe-under-west" }) do
   TEST_SET[name] = true
@@ -231,7 +231,9 @@ local function make_test_part(lab_surface, force, origin, part)
   -- (settings that are not a table, from an imported string, are none)
   local data = type(part.data) == "table" and part.data or {}
   -- A part of a mod or expansion that is not loaded now (a loader, say) is left out, not an error.
-  local ok, entity = pcall(lab_surface.create_entity, { name = part.name, position = { x = origin.x + part.x, y = origin.y + part.y },
+  -- (a save from before the mod had its own infinity pipe kept the game's name for it)
+  local name = part.name == "infinity-pipe" and "lb-infinity-pipe" or part.name
+  local ok, entity = pcall(lab_surface.create_entity, { name = name, position = { x = origin.x + part.x, y = origin.y + part.y },
     direction = part.direction, force = force, raise_built = false,
     type = data.loader_type })
   if not (ok and entity) then
@@ -252,7 +254,7 @@ local function make_test_part(lab_surface, force, origin, part)
       if data.supply then
         shared.supply.configure(entity, data.supply.left, data.supply.right, data.supply.stack, data.supply.rate)
       end
-    elseif shared.supply.is_pipe(part.name) then
+    elseif shared.supply.is_pipe(name) then
       shared.supply.register(entity)
       if data.rate and data.rate > 0 and data.fluid then
         shared.supply.set_pipe_fluid(entity, data.fluid, data.rate)

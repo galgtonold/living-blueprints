@@ -182,6 +182,27 @@ function variants.scan(tick)
   if tick % SCAN_TICKS ~= 0 then
     return
   end
+  -- (once research has gone on, what was queued and worked out under the research before is dropped: those figures are not shown again)
+  local state = root()
+  local epoch = variants.research_count()
+  if state.epoch ~= epoch then
+    state.epoch = epoch
+    local current = "|r" .. epoch .. "|"
+    local kept_queue = {}
+    for _, key in ipairs(state.queue) do
+      if key:find(current, 1, true) then
+        kept_queue[#kept_queue + 1] = key
+      else
+        state.wanted[key] = nil
+      end
+    end
+    state.queue = kept_queue
+    for key in pairs(state.results) do
+      if not key:find(current, 1, true) then
+        state.results[key] = nil
+      end
+    end
+  end
   local registry = storage.lb.instances
   if not registry then
     return
@@ -239,6 +260,12 @@ local function begin(state)
     state.wanted[key] = nil
     local definitions = library.peek_all()
     local definition = wanted and definitions[wanted.definition]
+    -- (a key that is no longer what its placement's values give, the design or the research having moved on since it was queued, is dropped: its
+    -- figures would be worked out for nothing)
+    local current = definition and key_of(definitions, wanted.definition, wanted.params)
+    if current ~= key then
+      definition = nil
+    end
     if definition and not state.results[key] then
       local ok, elements = pcall(expand.local_elements, definitions, wanted.definition, wanted.params)
       if ok then

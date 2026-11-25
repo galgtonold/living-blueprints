@@ -36,10 +36,10 @@ def main() -> int:
             return game.call("flow_last_report")
 
         put("chemical-plant", 30.5, 30.5, recipe="light-oil-cracking")
-        put("infinity-pipe", 29.5, 28.5, fluid="water")
-        put("infinity-pipe", 31.5, 28.5, fluid="light-oil")
-        put("infinity-pipe", 29.5, 32.5)
-        put("infinity-pipe", 31.5, 32.5)
+        put("lb-infinity-pipe", 29.5, 28.5, fluid="water")
+        put("lb-infinity-pipe", 31.5, 28.5, fluid="light-oil")
+        put("lb-infinity-pipe", 29.5, 32.5)
+        put("lb-infinity-pipe", 31.5, 32.5)
         t.wait_until(lambda: report().get("fluid_ends"), 20)
         ends = report().get("fluid_ends", [])
         t.check("a drain shows the fluid that arrives at it", len(ends) == 1 and ends[0]["fluid"] == "petroleum-gas" and ends[0]["flow"] > 0, ends)
@@ -53,7 +53,7 @@ def main() -> int:
                 wanted > 0 and abs(takes.get("light-oil", 0) - wanted) < 0.1 and abs(takes.get("water", 0) - wanted) < 0.1, (takes, wanted))
 
         # The light oil stops coming: the plant waits for it and nothing arrives at the drain.
-        game.run(f"local s=game.surfaces['linked-blueprints-lab'] for _, e in pairs(s.find_entities_filtered{{name='infinity-pipe', position={{x={ox + 31.5},y={oy + 28.5}}}, radius=0.4}}) do e.destroy() end")
+        game.run(f"local s=game.surfaces['linked-blueprints-lab'] for _, e in pairs(s.find_entities_filtered{{name='lb-infinity-pipe', position={{x={ox + 31.5},y={oy + 28.5}}}, radius=0.4}}) do e.destroy() end")
         t.wait_until(lambda: [m for m in report().get("machines", []) if m["name"] == "chemical-plant" and m["crafts"] == 0], 20)
         plant = [m for m in report().get("machines", []) if m["name"] == "chemical-plant"]
         t.check("without the light oil the plant waits for it", plant and plant[0]["crafts"] == 0 and plant[0]["limited_by"] == "input:light-oil", plant)
