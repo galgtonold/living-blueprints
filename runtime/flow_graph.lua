@@ -978,528 +978,551 @@ local function fluid_phases(st)
   end
 end
 
--- (the phases of flow_graph.builder) What items can be where: on each belt, in each chest; recyclers, fuel, the rocket silo.
-local function item_phases(st)
-  st.phases[#st.phases + 1] = function(budget)
-    -- Every item that can be on a belt or in a chest here.
-    st.item_names = {}
-    for _, entry in pairs(st.machine_of) do
-      -- (a recycler is no machine of the graph itself: its recipes are, see the recyclers below)
-      for item in pairs(st.graph.machines[entry.id] and st.graph.machines[entry.id].inputs or {}) do st.item_names[item] = true end
-      for item in pairs(st.graph.machines[entry.id] and st.graph.machines[entry.id].outputs or {}) do st.item_names[item] = true end
+-- (the pieces of item_phases, one after the other on the same state `st`)
+local function item_names(st)
+  -- Every item that can be on a belt or in a chest here.
+  st.item_names = {}
+  for _, entry in pairs(st.machine_of) do
+    -- (a recycler is no machine of the graph itself: its recipes are, see the recyclers below)
+    for item in pairs(st.graph.machines[entry.id] and st.graph.machines[entry.id].inputs or {}) do st.item_names[item] = true end
+    for item in pairs(st.graph.machines[entry.id] and st.graph.machines[entry.id].outputs or {}) do st.item_names[item] = true end
+  end
+  for _, segment in ipairs(st.list) do
+    if IS_SUPPLY[segment.entity.name] then
+      local settings = supply.read(segment.entity)
+      for _, side in ipairs({ settings.left, settings.right }) do
+        for _, item in ipairs(side) do st.item_names[item.name] = true end
+      end
     end
-    for _, segment in ipairs(st.list) do
-      if IS_SUPPLY[segment.entity.name] then
-        local settings = supply.read(segment.entity)
-        for _, side in ipairs({ settings.left, settings.right }) do
-          for _, item in ipairs(side) do st.item_names[item.name] = true end
+  end
+  for _, chest in ipairs(st.chests) do
+    if chest.type == "logistic-container" or chest.type == "cargo-landing-pad" then
+      pcall(function()
+        for _, filter in pairs(chest.get_requester_point().filters or {}) do
+          st.item_names[item_key.of(filter.name, filter.quality)] = true
+        end
+      end)
+    end
+  end
+  for _, chest in ipairs(st.chests) do
+    for _, filter in pairs(endless_filters(chest)) do
+      st.item_names[item_key.of(filter.name, filter.quality)] = true
+    end
+  end
+  -- A chest that nothing takes from (no inserter, not a logistic chest) is where its items end up: it takes all that comes, as a drain does.
+  st.has_exit = {}
+  for _, inserter in ipairs(st.inserters) do
+    local source = inserter.pickup_target
+    if source and CHESTS[source.type] then
+      st.has_exit[source.unit_number] = true
+    end
+  end
+end
+
+local function item_reach(st)
+  -- Which items can reach each chest (so that it is not given a pseudo-machine for every item there is): what its inserters can pick up,
+  -- worked out by following belts back to the supplies and machines that put things on them, and chests into chests until nothing new turns up.
+  st.outputs_of = function(machine_id)
+    if st.recycler_gives[machine_id] then
+      return st.recycler_gives[machine_id]
+    end
+    local result = {}
+    for item in pairs(st.graph.machines[machine_id].outputs) do
+      result[item] = true
+    end
+    return result
+  end
+  st.put_on = {} -- segment id -> items that machines' inserters put on it
+  for _, inserter in ipairs(st.inserters) do
+    local pickup, drop = inserter.pickup_target, inserter.drop_target
+    if pickup and drop and st.machine_of[pickup.unit_number] and is_belt_like(drop) then
+      local spot = inserter.drop_position
+      local segment = st.by_tile[tile_key(spot.x, spot.y)]
+      if segment then
+        st.put_on[segment.id] = st.put_on[segment.id] or {}
+        for item in pairs(st.outputs_of(st.machine_of[pickup.unit_number].id)) do
+          st.put_on[segment.id][item] = true
         end
       end
     end
-    for _, chest in ipairs(st.chests) do
-      if chest.type == "logistic-container" or chest.type == "cargo-landing-pad" then
-        pcall(function()
-          for _, filter in pairs(chest.get_requester_point().filters or {}) do
-            st.item_names[item_key.of(filter.name, filter.quality)] = true
+  end
+  -- Inserters from a belt to a belt put on the belt they drop on what they can pick up and their filters let through (a quality filter sends the
+  -- legendary plates of an upcycling loop out and the rest back). Over and over, as what they pass on can come round to them again.
+  local belt_pairs = nil -- (the inserters from a belt to a belt, found once: most designs have none)
+  st.relay_belts = function()
+    if not belt_pairs then
+      belt_pairs = {}
+      for _, inserter in ipairs(st.inserters) do
+        local pickup, drop = inserter.pickup_target, inserter.drop_target
+        if pickup and drop and is_belt_like(pickup) and is_belt_like(drop) then
+          local from = st.by_tile[tile_key(inserter.pickup_position.x, inserter.pickup_position.y)]
+          local to = st.by_tile[tile_key(inserter.drop_position.x, inserter.drop_position.y)]
+          if from and to then
+            belt_pairs[#belt_pairs + 1] = { inserter = inserter, from = from, to = to }
           end
-        end)
+        end
       end
     end
-    for _, chest in ipairs(st.chests) do
-      for _, filter in pairs(endless_filters(chest)) do
-        st.item_names[item_key.of(filter.name, filter.quality)] = true
+    if #belt_pairs == 0 then
+      return false
+    end
+    local grew_any = false
+    for _ = 1, 8 do
+      local grew_now = false
+      for _, pair in ipairs(belt_pairs) do
+        local inserter, from, to = pair.inserter, pair.from, pair.to
+        do
+            local found, list = st.items_upstream(from), {}
+            for item in pairs(found) do
+              list[#list + 1] = item
+            end
+            table.sort(list)
+            local allowed = inserter_filtered(inserter, list)
+            st.put_on[to.id] = st.put_on[to.id] or {}
+            for _, item in ipairs(list) do
+              if (not allowed or allowed[item]) and not st.put_on[to.id][item] then
+                st.put_on[to.id][item] = true
+                grew_now = true
+              end
+            end
+        end
+      end
+      grew_any = grew_any or grew_now
+      if not grew_now then
+        break
       end
     end
-    -- A chest that nothing takes from (no inserter, not a logistic chest) is where its items end up: it takes all that comes, as a drain does.
-    st.has_exit = {}
-    for _, inserter in ipairs(st.inserters) do
-      local source = inserter.pickup_target
-      if source and CHESTS[source.type] then
-        st.has_exit[source.unit_number] = true
+    return grew_any
+  end
+  st.items_upstream = function(start)
+    local found, seen, queue = {}, { [start.id] = true }, { start }
+    while #queue > 0 do
+      local segment = table.remove(queue)
+      if IS_SUPPLY[segment.entity.name] then
+        local settings = supply.read(segment.entity)
+        for _, side in ipairs({ settings.left, settings.right }) do
+          for _, item in ipairs(side) do found[item.name] = true end
+        end
+      end
+      for item in pairs(st.put_on[segment.id] or {}) do
+        found[item] = true
+      end
+      local before = {}
+      for _, feeder in ipairs(segment.feeders) do before[#before + 1] = feeder end
+      for _, side in ipairs(segment.sides) do before[#before + 1] = side.segment end
+      -- (a splitter mixes what comes into its two halves: what is fed into the other half can come out of this one too, as the plates of an
+      -- upcycling loop that come back into the half beside the supply's)
+      if segment.partner then before[#before + 1] = segment.partner end
+      for _, feeder in ipairs(before) do
+        if not seen[feeder.id] then
+          seen[feeder.id] = true
+          queue[#queue + 1] = feeder
+        end
       end
     end
-    -- Which items can reach each chest (so that it is not given a pseudo-machine for every item there is): what its inserters can pick up,
-    -- worked out by following belts back to the supplies and machines that put things on them, and chests into chests until nothing new turns up.
-    st.outputs_of = function(machine_id)
-      if st.recycler_gives[machine_id] then
-        return st.recycler_gives[machine_id]
-      end
-      local result = {}
-      for item in pairs(st.graph.machines[machine_id].outputs) do
-        result[item] = true
-      end
-      return result
-    end
-    st.put_on = {} -- segment id -> items that machines' inserters put on it
+    return found
+  end
+end
+
+local function recyclers_and_labs(st)
+  -- Recyclers: a recycler takes whatever its inserters bring that it can recycle, each item (of each quality) with a recipe of its own, one after the
+  -- other as they come. So each item it can get is a machine of its own, and they share the recycler's time: a lane of its own carries its seconds
+  -- of work (as many a second as its speed), which each recipe takes as one more ingredient (its seconds a craft), and what is not used is let go.
+  -- How much of it is used is how busy the recycler is. (Given by a machine that works as much as its recipes ask, the time held them all at
+  -- nothing in an upcycling loop: the recipes asked for time only once gears came, and the gears came only once the recycler took them.) What can reach it is found as for a chest, over and over, since what it gives can come back to it (an upcycling
+  -- loop: the gears it does not keep go back to the recycler, the plates it gives back to the assembler).
+  local function arriving_at(entity, seen)
+    local found_here = {}
+    seen[entity.unit_number] = true
     for _, inserter in ipairs(st.inserters) do
       local pickup, drop = inserter.pickup_target, inserter.drop_target
-      if pickup and drop and st.machine_of[pickup.unit_number] and is_belt_like(drop) then
-        local spot = inserter.drop_position
+      if pickup and drop and drop.unit_number == entity.unit_number then
+        local items = {}
+        if is_belt_like(pickup) then
+          local spot = inserter.pickup_position
+          local segment = st.by_tile[tile_key(spot.x, spot.y)]
+          items = segment and st.items_upstream(segment) or {}
+        elseif st.machine_of[pickup.unit_number] then
+          items = st.outputs_of(st.machine_of[pickup.unit_number].id)
+        elseif CHESTS[pickup.type] and not seen[pickup.unit_number] then
+          -- (a chest: what its own inserters bring it)
+          items = arriving_at(pickup, seen)
+        end
+        for item in pairs(items) do
+          found_here[item] = true
+        end
+      end
+    end
+    return found_here
+  end
+  st.relay_belts()
+  -- The labs, now that what the belts bring is known: the packs a lab takes are those it holds and those that reach the belts its inserters take
+  -- from. Each is a machine of the graph from here (see the labs in the machines).
+  for _, head in ipairs(st.lab_heads or {}) do
+    local lab, unit = head.entity, head.entity.unit_number
+    local ok_inputs, accepted = pcall(function() return lab.prototype.lab_inputs end)
+    local takes_pack = {}
+    for _, pack in ipairs(ok_inputs and accepted or {}) do
+      takes_pack[pack] = true
+    end
+    for _, inserter in ipairs(st.inserters) do
+      local ok, pickup, drop = pcall(function() return inserter.pickup_target, inserter.drop_target end)
+      if ok and pickup and drop and drop.unit_number == unit and is_belt_like(pickup) then
+        local spot = inserter.pickup_position
         local segment = st.by_tile[tile_key(spot.x, spot.y)]
+        for item in pairs(segment and st.items_upstream(segment) or {}) do
+          local name = item_key.split(item)
+          if takes_pack[name] then
+            head.packs[item] = true
+          end
+        end
+      end
+    end
+    if next(head.packs) then
+      local inputs, takes = {}, {}
+      for pack in pairs(head.packs) do
+        inputs[pack] = 1
+        takes[#takes + 1] = pack
+      end
+      table.sort(takes)
+      local id = "l" .. unit
+      local seconds = flow_graph.lab_unit_seconds()
+      st.graph:machine(id, { inputs = inputs, outputs = {}, time = seconds, speed = head.speed })
+      st.machine_of[unit] = { id = id, entity = lab, recipe = "research", seconds = seconds / math.max(head.speed, 1e-9), lab = true }
+      st.stores[unit] = { { id = id, takes = takes, gives = {} } }
+      st.lab_of[unit] = st.machine_of[unit]
+    end
+  end
+  local grew, rounds_left = #st.recyclers > 0, 8
+  while grew and rounds_left > 0 do
+    grew, rounds_left = false, rounds_left - 1
+    for _, entity in ipairs(st.recyclers) do
+      local made = st.machine_of[entity.unit_number]
+      for key in pairs(arriving_at(entity, {})) do
+        if made.recycles[key] == nil and key ~= flow_graph.TIME then
+          made.recycles[key] = false
+          local name, quality = item_key.split(key)
+          local recipe_name
+          for category in pairs(entity.prototype.crafting_categories) do
+            recipe_name = recipe_name or recipes_taking(category)[name]
+          end
+          local recipe = recipe_name and prototypes.recipe[recipe_name]
+          if recipe and (recipe.energy or 0) > 0 then
+            local inputs, outputs = recipe_flows(entity, recipe, quality)
+            local per_craft = inputs[key] or 1
+            inputs[flow_graph.TIME] = recipe.energy
+            local sub = made.id .. "_" .. (#made.subs + 1)
+            -- (what it makes is put down by a twin of it that follows it: as many crafts as it did when the graph was last solved, solved again
+            -- until that holds still, see flow.follow. The plates of an upcycling loop go back to the machine that makes the gears the
+            -- recycler takes, and solved in one with the loop closed, the settling lowered each machine of the loop for the others until all
+            -- stood still)
+            local follower = sub .. "_out"
+            st.graph:machine(sub, { inputs = inputs, outputs = {}, time = recipe.energy, speed = entity.crafting_speed or 1 })
+            st.graph:machine(follower, { inputs = {}, outputs = outputs, time = 1, speed = 0 })
+            st.graph:follow(follower, sub)
+            st.graph:one_at_a_time(sub, made.id)
+            made.subs[#made.subs + 1] = { id = sub, follower = follower, item = key, recipe = recipe.name, per_craft = per_craft }
+            made.recycles[key] = true
+            local gives = {}
+            for item in pairs(outputs) do
+              gives[#gives + 1] = item
+              st.recycler_gives[made.id][item] = true
+              st.item_names[item] = true
+            end
+            table.sort(gives)
+            local entries = st.stores[entity.unit_number]
+            entries[#entries + 1] = { id = sub, takes = { key }, gives = {} }
+            entries[#entries + 1] = { id = follower, takes = {}, gives = gives }
+            grew = true
+          end
+        end
+      end
+    end
+    if grew then
+      -- (what the recyclers give is on the belts they put it on, or their inserters drop it on, for what comes after them)
+      for _, entity in ipairs(st.recyclers) do
+        local spot = place_spot(entity)
+        local segment = spot and st.by_tile[tile_key(spot.x, spot.y)]
         if segment then
           st.put_on[segment.id] = st.put_on[segment.id] or {}
-          for item in pairs(st.outputs_of(st.machine_of[pickup.unit_number].id)) do
+          for item in pairs(st.recycler_gives[st.machine_of[entity.unit_number].id]) do
             st.put_on[segment.id][item] = true
           end
         end
       end
-    end
-    -- Inserters from a belt to a belt put on the belt they drop on what they can pick up and their filters let through (a quality filter sends the
-    -- legendary plates of an upcycling loop out and the rest back). Over and over, as what they pass on can come round to them again.
-    local belt_pairs = nil -- (the inserters from a belt to a belt, found once: most designs have none)
-    st.relay_belts = function()
-      if not belt_pairs then
-        belt_pairs = {}
-        for _, inserter in ipairs(st.inserters) do
-          local pickup, drop = inserter.pickup_target, inserter.drop_target
-          if pickup and drop and is_belt_like(pickup) and is_belt_like(drop) then
-            local from = st.by_tile[tile_key(inserter.pickup_position.x, inserter.pickup_position.y)]
-            local to = st.by_tile[tile_key(inserter.drop_position.x, inserter.drop_position.y)]
-            if from and to then
-              belt_pairs[#belt_pairs + 1] = { inserter = inserter, from = from, to = to }
-            end
-          end
-        end
-      end
-      if #belt_pairs == 0 then
-        return false
-      end
-      local grew_any = false
-      for _ = 1, 8 do
-        local grew_now = false
-        for _, pair in ipairs(belt_pairs) do
-          local inserter, from, to = pair.inserter, pair.from, pair.to
-          do
-              local found, list = st.items_upstream(from), {}
-              for item in pairs(found) do
-                list[#list + 1] = item
-              end
-              table.sort(list)
-              local allowed = inserter_filtered(inserter, list)
-              st.put_on[to.id] = st.put_on[to.id] or {}
-              for _, item in ipairs(list) do
-                if (not allowed or allowed[item]) and not st.put_on[to.id][item] then
-                  st.put_on[to.id][item] = true
-                  grew_now = true
-                end
-              end
-          end
-        end
-        grew_any = grew_any or grew_now
-        if not grew_now then
-          break
-        end
-      end
-      return grew_any
-    end
-    st.items_upstream = function(start)
-      local found, seen, queue = {}, { [start.id] = true }, { start }
-      while #queue > 0 do
-        local segment = table.remove(queue)
-        if IS_SUPPLY[segment.entity.name] then
-          local settings = supply.read(segment.entity)
-          for _, side in ipairs({ settings.left, settings.right }) do
-            for _, item in ipairs(side) do found[item.name] = true end
-          end
-        end
-        for item in pairs(st.put_on[segment.id] or {}) do
-          found[item] = true
-        end
-        local before = {}
-        for _, feeder in ipairs(segment.feeders) do before[#before + 1] = feeder end
-        for _, side in ipairs(segment.sides) do before[#before + 1] = side.segment end
-        -- (a splitter mixes what comes into its two halves: what is fed into the other half can come out of this one too, as the plates of an
-        -- upcycling loop that come back into the half beside the supply's)
-        if segment.partner then before[#before + 1] = segment.partner end
-        for _, feeder in ipairs(before) do
-          if not seen[feeder.id] then
-            seen[feeder.id] = true
-            queue[#queue + 1] = feeder
-          end
-        end
-      end
-      return found
-    end
-    -- Recyclers: a recycler takes whatever its inserters bring that it can recycle, each item (of each quality) with a recipe of its own, one after the
-    -- other as they come. So each item it can get is a machine of its own, and they share the recycler's time: a lane of its own carries its seconds
-    -- of work (as many a second as its speed), which each recipe takes as one more ingredient (its seconds a craft), and what is not used is let go.
-    -- How much of it is used is how busy the recycler is. (Given by a machine that works as much as its recipes ask, the time held them all at
-    -- nothing in an upcycling loop: the recipes asked for time only once gears came, and the gears came only once the recycler took them.) What can reach it is found as for a chest, over and over, since what it gives can come back to it (an upcycling
-    -- loop: the gears it does not keep go back to the recycler, the plates it gives back to the assembler).
-    local function arriving_at(entity, seen)
-      local found_here = {}
-      seen[entity.unit_number] = true
       for _, inserter in ipairs(st.inserters) do
         local pickup, drop = inserter.pickup_target, inserter.drop_target
-        if pickup and drop and drop.unit_number == entity.unit_number then
-          local items = {}
-          if is_belt_like(pickup) then
-            local spot = inserter.pickup_position
-            local segment = st.by_tile[tile_key(spot.x, spot.y)]
-            items = segment and st.items_upstream(segment) or {}
-          elseif st.machine_of[pickup.unit_number] then
-            items = st.outputs_of(st.machine_of[pickup.unit_number].id)
-          elseif CHESTS[pickup.type] and not seen[pickup.unit_number] then
-            -- (a chest: what its own inserters bring it)
-            items = arriving_at(pickup, seen)
-          end
-          for item in pairs(items) do
-            found_here[item] = true
-          end
-        end
-      end
-      return found_here
-    end
-    st.relay_belts()
-    -- The labs, now that what the belts bring is known: the packs a lab takes are those it holds and those that reach the belts its inserters take
-    -- from. Each is a machine of the graph from here (see the labs in the machines).
-    for _, head in ipairs(st.lab_heads or {}) do
-      local lab, unit = head.entity, head.entity.unit_number
-      local ok_inputs, accepted = pcall(function() return lab.prototype.lab_inputs end)
-      local takes_pack = {}
-      for _, pack in ipairs(ok_inputs and accepted or {}) do
-        takes_pack[pack] = true
-      end
-      for _, inserter in ipairs(st.inserters) do
-        local ok, pickup, drop = pcall(function() return inserter.pickup_target, inserter.drop_target end)
-        if ok and pickup and drop and drop.unit_number == unit and is_belt_like(pickup) then
-          local spot = inserter.pickup_position
+        local made = pickup and st.machine_of[pickup.unit_number]
+        if made and made.recycler and drop and is_belt_like(drop) then
+          local spot = inserter.drop_position
           local segment = st.by_tile[tile_key(spot.x, spot.y)]
-          for item in pairs(segment and st.items_upstream(segment) or {}) do
-            local name = item_key.split(item)
-            if takes_pack[name] then
-              head.packs[item] = true
-            end
-          end
-        end
-      end
-      if next(head.packs) then
-        local inputs, takes = {}, {}
-        for pack in pairs(head.packs) do
-          inputs[pack] = 1
-          takes[#takes + 1] = pack
-        end
-        table.sort(takes)
-        local id = "l" .. unit
-        local seconds = flow_graph.lab_unit_seconds()
-        st.graph:machine(id, { inputs = inputs, outputs = {}, time = seconds, speed = head.speed })
-        st.machine_of[unit] = { id = id, entity = lab, recipe = "research", seconds = seconds / math.max(head.speed, 1e-9), lab = true }
-        st.stores[unit] = { { id = id, takes = takes, gives = {} } }
-        st.lab_of[unit] = st.machine_of[unit]
-      end
-    end
-    local grew, rounds_left = #st.recyclers > 0, 8
-    while grew and rounds_left > 0 do
-      grew, rounds_left = false, rounds_left - 1
-      for _, entity in ipairs(st.recyclers) do
-        local made = st.machine_of[entity.unit_number]
-        for key in pairs(arriving_at(entity, {})) do
-          if made.recycles[key] == nil and key ~= flow_graph.TIME then
-            made.recycles[key] = false
-            local name, quality = item_key.split(key)
-            local recipe_name
-            for category in pairs(entity.prototype.crafting_categories) do
-              recipe_name = recipe_name or recipes_taking(category)[name]
-            end
-            local recipe = recipe_name and prototypes.recipe[recipe_name]
-            if recipe and (recipe.energy or 0) > 0 then
-              local inputs, outputs = recipe_flows(entity, recipe, quality)
-              local per_craft = inputs[key] or 1
-              inputs[flow_graph.TIME] = recipe.energy
-              local sub = made.id .. "_" .. (#made.subs + 1)
-              -- (what it makes is put down by a twin of it that follows it: as many crafts as it did when the graph was last solved, solved again
-              -- until that holds still, see flow.follow. The plates of an upcycling loop go back to the machine that makes the gears the
-              -- recycler takes, and solved in one with the loop closed, the settling lowered each machine of the loop for the others until all
-              -- stood still)
-              local follower = sub .. "_out"
-              st.graph:machine(sub, { inputs = inputs, outputs = {}, time = recipe.energy, speed = entity.crafting_speed or 1 })
-              st.graph:machine(follower, { inputs = {}, outputs = outputs, time = 1, speed = 0 })
-              st.graph:follow(follower, sub)
-              st.graph:one_at_a_time(sub, made.id)
-              made.subs[#made.subs + 1] = { id = sub, follower = follower, item = key, recipe = recipe.name, per_craft = per_craft }
-              made.recycles[key] = true
-              local gives = {}
-              for item in pairs(outputs) do
-                gives[#gives + 1] = item
-                st.recycler_gives[made.id][item] = true
-                st.item_names[item] = true
-              end
-              table.sort(gives)
-              local entries = st.stores[entity.unit_number]
-              entries[#entries + 1] = { id = sub, takes = { key }, gives = {} }
-              entries[#entries + 1] = { id = follower, takes = {}, gives = gives }
-              grew = true
-            end
-          end
-        end
-      end
-      if grew then
-        -- (what the recyclers give is on the belts they put it on, or their inserters drop it on, for what comes after them)
-        for _, entity in ipairs(st.recyclers) do
-          local spot = place_spot(entity)
-          local segment = spot and st.by_tile[tile_key(spot.x, spot.y)]
           if segment then
             st.put_on[segment.id] = st.put_on[segment.id] or {}
-            for item in pairs(st.recycler_gives[st.machine_of[entity.unit_number].id]) do
+            for item in pairs(st.recycler_gives[made.id]) do
               st.put_on[segment.id][item] = true
             end
           end
         end
-        for _, inserter in ipairs(st.inserters) do
-          local pickup, drop = inserter.pickup_target, inserter.drop_target
-          local made = pickup and st.machine_of[pickup.unit_number]
-          if made and made.recycler and drop and is_belt_like(drop) then
-            local spot = inserter.drop_position
-            local segment = st.by_tile[tile_key(spot.x, spot.y)]
-            if segment then
-              st.put_on[segment.id] = st.put_on[segment.id] or {}
-              for item in pairs(st.recycler_gives[made.id]) do
-                st.put_on[segment.id][item] = true
-              end
-            end
-          end
-        end
-        st.relay_belts()
       end
+      st.relay_belts()
     end
-    for _, entity in ipairs(st.recyclers) do
-      local made = st.machine_of[entity.unit_number]
-      if #made.subs > 0 then
-        local at = { x = entity.position.x, y = entity.position.y }
-        local between = st.edge(st.new_id("clock"), 1e6)
-        st.graph:source(st.new_id("clock_time"), { out = between, items = { [flow_graph.TIME] = made.speed } })
-        for _, sub in ipairs(made.subs) do
-          local after = st.edge(st.new_id("clock"), 1e6)
-          st.graph:tap(st.new_id("clock_tap"), { from = between, to = after, machine = sub.id, rate = 1e6, group = st.new_id("clock"), at = at })
-          between = after
-        end
-        st.graph:sink(st.new_id("clock_end"), { from = between, drain = true, hand = true })
+  end
+  for _, entity in ipairs(st.recyclers) do
+    local made = st.machine_of[entity.unit_number]
+    if #made.subs > 0 then
+      local at = { x = entity.position.x, y = entity.position.y }
+      local between = st.edge(st.new_id("clock"), 1e6)
+      st.graph:source(st.new_id("clock_time"), { out = between, items = { [flow_graph.TIME] = made.speed } })
+      for _, sub in ipairs(made.subs) do
+        local after = st.edge(st.new_id("clock"), 1e6)
+        st.graph:tap(st.new_id("clock_tap"), { from = between, to = after, machine = sub.id, rate = 1e6, group = st.new_id("clock"), at = at })
+        between = after
       end
+      st.graph:sink(st.new_id("clock_end"), { from = between, drain = true, hand = true })
     end
-    -- A burner machine uses fuel while it works: its power times the time of a craft, over the energy of the fuel it burns. Where an inserter brings
-    -- it items that can burn (the best of them), they become one more ingredient, so a lane that runs out of fuel starves the machine. A machine
-    -- that no belt or chest brings fuel to is taken to be fuelled by hand.
-    st.fuelled = {} -- unit number -> true
-    st.assign_fuel = function(entity, entry, available)
-      local made = st.machine_of[entity.unit_number]
-      if not (made and made.burner) or st.fuelled[entity.unit_number] then
-        return
-      end
-      local best, best_value
-      for item in pairs(available) do
-        local prototype = prototypes.item[item_key.name(item)]
-        if prototype and (prototype.fuel_value or 0) > 0 then
-          for _, category in ipairs(type(prototype.fuel_categories) == "table" and prototype.fuel_categories or {}) do
-            if made.burner.categories[category] and (not best_value or prototype.fuel_value > best_value) then
-              best, best_value = item, prototype.fuel_value
-            end
+  end
+end
+
+local function burner_fuel(st)
+  -- A burner machine uses fuel while it works: its power times the time of a craft, over the energy of the fuel it burns. Where an inserter brings
+  -- it items that can burn (the best of them), they become one more ingredient, so a lane that runs out of fuel starves the machine. A machine
+  -- that no belt or chest brings fuel to is taken to be fuelled by hand.
+  st.fuelled = {} -- unit number -> true
+  st.assign_fuel = function(entity, entry, available)
+    local made = st.machine_of[entity.unit_number]
+    if not (made and made.burner) or st.fuelled[entity.unit_number] then
+      return
+    end
+    local best, best_value
+    for item in pairs(available) do
+      local prototype = prototypes.item[item_key.name(item)]
+      if prototype and (prototype.fuel_value or 0) > 0 then
+        for _, category in ipairs(type(prototype.fuel_categories) == "table" and prototype.fuel_categories or {}) do
+          if made.burner.categories[category] and (not best_value or prototype.fuel_value > best_value) then
+            best, best_value = item, prototype.fuel_value
           end
         end
       end
-      if best then
-        st.fuelled[entity.unit_number] = true
-        local machine = st.graph.machines[made.id]
-        local burnt = made.burner.power * made.seconds / (best_value * made.burner.effectivity)
-        machine.inputs[best] = (machine.inputs[best] or 0) + burnt
-        -- (a fuel that leaves something behind when it burns, such as ash: one for each item burnt, and it has to be taken out like a product)
-        local leaves = prototypes.item[item_key.name(best)].burnt_result
-        if leaves then
-          machine.outputs[leaves.name] = (machine.outputs[leaves.name] or 0) + burnt
-        end
-        entry.takes[#entry.takes + 1] = best
+    end
+    if best then
+      st.fuelled[entity.unit_number] = true
+      local machine = st.graph.machines[made.id]
+      local burnt = made.burner.power * made.seconds / (best_value * made.burner.effectivity)
+      machine.inputs[best] = (machine.inputs[best] or 0) + burnt
+      -- (a fuel that leaves something behind when it burns, such as ash: one for each item burnt, and it has to be taken out like a product)
+      local leaves = prototypes.item[item_key.name(best)].burnt_result
+      if leaves then
+        machine.outputs[leaves.name] = (machine.outputs[leaves.name] or 0) + burnt
+      end
+      entry.takes[#entry.takes + 1] = best
+    end
+  end
+  st.chest_items = {}
+  for _, chest in ipairs(st.chests) do
+    st.chest_items[chest.unit_number] = {}
+    do
+      for _, filter in pairs(endless_filters(chest)) do
+        st.chest_items[chest.unit_number][item_key.of(filter.name, filter.quality)] = true
       end
     end
-    st.chest_items = {}
-    for _, chest in ipairs(st.chests) do
-      st.chest_items[chest.unit_number] = {}
-      do
-        for _, filter in pairs(endless_filters(chest)) do
+    if chest.type == "logistic-container" or chest.type == "cargo-landing-pad" then
+      pcall(function()
+        for _, filter in pairs(chest.get_requester_point().filters or {}) do
           st.chest_items[chest.unit_number][item_key.of(filter.name, filter.quality)] = true
         end
-      end
-      if chest.type == "logistic-container" or chest.type == "cargo-landing-pad" then
-        pcall(function()
-          for _, filter in pairs(chest.get_requester_point().filters or {}) do
-            st.chest_items[chest.unit_number][item_key.of(filter.name, filter.quality)] = true
-          end
-        end)
-      end
+      end)
     end
-    -- (what a recycler puts into a chest in front of it)
-    for _, entity in ipairs(st.recyclers) do
-      local spot = place_spot(entity)
-      if spot and not st.by_tile[tile_key(spot.x, spot.y)] then
-        for _, found_here in pairs(st.surface.find_entities_filtered({ area = { { spot.x - 0.05, spot.y - 0.05 }, { spot.x + 0.05, spot.y + 0.05 } } })) do
-          if found_here.unit_number and st.chest_items[found_here.unit_number] then
-            for item in pairs(st.recycler_gives[st.machine_of[entity.unit_number].id]) do
-              st.chest_items[found_here.unit_number][item] = true
-            end
+  end
+  -- (what a recycler puts into a chest in front of it)
+  for _, entity in ipairs(st.recyclers) do
+    local spot = place_spot(entity)
+    if spot and not st.by_tile[tile_key(spot.x, spot.y)] then
+      for _, found_here in pairs(st.surface.find_entities_filtered({ area = { { spot.x - 0.05, spot.y - 0.05 }, { spot.x + 0.05, spot.y + 0.05 } } })) do
+        if found_here.unit_number and st.chest_items[found_here.unit_number] then
+          for item in pairs(st.recycler_gives[st.machine_of[entity.unit_number].id]) do
+            st.chest_items[found_here.unit_number][item] = true
           end
         end
       end
     end
-    st.changed = true
-    st.rounds = 0
-    while st.changed and st.rounds < #st.chests + 2 do
-      st.changed = false
-      st.rounds = st.rounds + 1
+  end
+  st.changed = true
+  st.rounds = 0
+  while st.changed and st.rounds < #st.chests + 2 do
+    st.changed = false
+    st.rounds = st.rounds + 1
+    for _, inserter in ipairs(st.inserters) do
+      local pickup, drop = inserter.pickup_target, inserter.drop_target
+      if pickup and drop and st.chest_items[drop.unit_number] then
+        local arriving = items_picked_up(st, inserter, pickup)
+        for item in pairs(arriving) do
+          if not st.chest_items[drop.unit_number][item] then
+            st.chest_items[drop.unit_number][item] = true
+            st.changed = true
+          end
+        end
+      end
+    end
+  end
+end
+
+local function robot_chests(st)
+  -- Robots between the chests of the design: what its requester (and buffer) chests ask for, and what can reach its provider chests. A
+  -- provider chest whose item a requester of the design asks for hands it on to that requester; one whose item nothing here asks for is a chest
+  -- like any other (it fills up, or what takes from it takes it); a requester whose item no provider here holds gets it from outside.
+  st.asked_here, st.held_here = {}, {}
+  for _, chest in ipairs(st.chests) do
+    if chest.type == "logistic-container" then
+      local _, mode = pcall(function()
+        return chest.prototype.logistic_mode
+      end)
+      if mode == "requester" or mode == "buffer" then
+        pcall(function()
+          for _, filter in pairs(chest.get_requester_point().filters or {}) do
+            st.asked_here[item_key.of(filter.name, filter.quality)] = true
+          end
+        end)
+      elseif mode == "passive-provider" or mode == "active-provider" then
+        for item in pairs(st.chest_items[chest.unit_number] or {}) do
+          st.held_here[item] = true
+        end
+      end
+    end
+  end
+  for _, chest in ipairs(st.chests) do
+    local filters = {}
+    do
+      for _, filter in pairs(endless_filters(chest)) do
+        filters[item_key.of(filter.name, filter.quality)] = filter
+      end
+    end
+    -- A requester (or buffer) chest has what it asks for from outside, as many robots as it takes, unless a provider chest of the design holds
+    -- it: then it gets what that provider is given (see the robots phase). A provider chest hands on to the requesters of the design what they
+    -- ask for; what nothing here asks for stays in it, as in any chest. A storage chest takes all it is given.
+    local mode
+    if chest.type == "logistic-container" then
+      pcall(function()
+        mode = chest.prototype.logistic_mode
+      end)
+    end
+    local asks = {}
+    if mode == "requester" or mode == "buffer" or chest.type == "cargo-landing-pad" then
+      pcall(function()
+        for _, filter in pairs(chest.get_requester_point().filters or {}) do
+          asks[item_key.of(filter.name, filter.quality)] = true
+        end
+      end)
+    end
+    local provider = mode == "passive-provider" or mode == "active-provider"
+    local provides = mode == "storage" or chest.type == "cargo-landing-pad"
+    local entries = {}
+    for item in pairs(st.chest_items[chest.unit_number]) do
+      local id = "c" .. chest.unit_number .. "_" .. item
+      local filter = filters[item]
+      local makes = filter and (filter.mode == "exactly" or filter.mode == "at-least") and (filter.count or 0) > 0
+      makes = makes or (asks[item] and not st.held_here[item]) or false
+      local voids = filter and (filter.mode == "at-most" or (filter.mode == "exactly" and (filter.count or 0) == 0))
+      voids = voids or provides or ((not provider or not st.asked_here[item]) and not st.has_exit[chest.unit_number]
+        and (chest.type ~= "logistic-container" or provider))
+      st.graph:machine(id, { inputs = (not makes) and { [item] = 1 } or {}, outputs = (not voids) and { [item] = 1 } or {}, time = 1e-3, store = true })
+      entries[#entries + 1] = { id = id, takes = (not makes) and { item } or {}, gives = (not voids) and { item } or {} }
+    end
+    st.stores[chest.unit_number] = entries
+  end
+end
+
+local function silo_cargo(st)
+  -- A rocket silo's cargo: what its inserters bring that is not an ingredient of its rocket parts. For each item a loading takes a whole rocket
+  -- (its parts, which the silo hands over) and as many of the item as a rocket lifts (by weight: 1000 kg in Space Age), so a rocket of mixed cargo
+  -- is shared by weight. Cargo that does not come fast enough holds the finished rockets, and the silo stops building, as it does in the game.
+  local lift
+  pcall(function()
+    lift = prototypes.utility_constants.rocket_lift_weight
+  end)
+  -- (the game does not tell it to a mod: what a rocket of Space Age lifts, in grams)
+  lift = lift or 1000000
+  for unit_number, made in pairs(st.machine_of) do
+    if made.rocket_parts and made.entity.valid then
+      local silo = made.entity
+      local ingredients = {}
+      for item in pairs(st.graph.machines[made.id].inputs) do
+        ingredients[item] = true
+      end
+      local cargo = {}
+      -- (what the inserters into the silo move of each item a second: cargo goes in only while a rocket stands on the pad, see below)
+      local loading = {}
       for _, inserter in ipairs(st.inserters) do
         local pickup, drop = inserter.pickup_target, inserter.drop_target
-        if pickup and drop and st.chest_items[drop.unit_number] then
+        if pickup and drop == silo then
           local arriving = items_picked_up(st, inserter, pickup)
+          local moves = false
           for item in pairs(arriving) do
-            if not st.chest_items[drop.unit_number][item] then
-              st.chest_items[drop.unit_number][item] = true
-              st.changed = true
+            if not ingredients[item] and prototypes.item[item_key.name(item)] then
+              cargo[item] = true
+              moves = true
             end
           end
-        end
-      end
-    end
-    -- Robots between the chests of the design: what its requester (and buffer) chests ask for, and what can reach its provider chests. A
-    -- provider chest whose item a requester of the design asks for hands it on to that requester; one whose item nothing here asks for is a chest
-    -- like any other (it fills up, or what takes from it takes it); a requester whose item no provider here holds gets it from outside.
-    st.asked_here, st.held_here = {}, {}
-    for _, chest in ipairs(st.chests) do
-      if chest.type == "logistic-container" then
-        local _, mode = pcall(function()
-          return chest.prototype.logistic_mode
-        end)
-        if mode == "requester" or mode == "buffer" then
-          pcall(function()
-            for _, filter in pairs(chest.get_requester_point().filters or {}) do
-              st.asked_here[item_key.of(filter.name, filter.quality)] = true
-            end
-          end)
-        elseif mode == "passive-provider" or mode == "active-provider" then
-          for item in pairs(st.chest_items[chest.unit_number] or {}) do
-            st.held_here[item] = true
-          end
-        end
-      end
-    end
-    for _, chest in ipairs(st.chests) do
-      local filters = {}
-      do
-        for _, filter in pairs(endless_filters(chest)) do
-          filters[item_key.of(filter.name, filter.quality)] = filter
-        end
-      end
-      -- A requester (or buffer) chest has what it asks for from outside, as many robots as it takes, unless a provider chest of the design holds
-      -- it: then it gets what that provider is given (see the robots phase). A provider chest hands on to the requesters of the design what they
-      -- ask for; what nothing here asks for stays in it, as in any chest. A storage chest takes all it is given.
-      local mode
-      if chest.type == "logistic-container" then
-        pcall(function()
-          mode = chest.prototype.logistic_mode
-        end)
-      end
-      local asks = {}
-      if mode == "requester" or mode == "buffer" or chest.type == "cargo-landing-pad" then
-        pcall(function()
-          for _, filter in pairs(chest.get_requester_point().filters or {}) do
-            asks[item_key.of(filter.name, filter.quality)] = true
-          end
-        end)
-      end
-      local provider = mode == "passive-provider" or mode == "active-provider"
-      local provides = mode == "storage" or chest.type == "cargo-landing-pad"
-      local entries = {}
-      for item in pairs(st.chest_items[chest.unit_number]) do
-        local id = "c" .. chest.unit_number .. "_" .. item
-        local filter = filters[item]
-        local makes = filter and (filter.mode == "exactly" or filter.mode == "at-least") and (filter.count or 0) > 0
-        makes = makes or (asks[item] and not st.held_here[item]) or false
-        local voids = filter and (filter.mode == "at-most" or (filter.mode == "exactly" and (filter.count or 0) == 0))
-        voids = voids or provides or ((not provider or not st.asked_here[item]) and not st.has_exit[chest.unit_number]
-          and (chest.type ~= "logistic-container" or provider))
-        st.graph:machine(id, { inputs = (not makes) and { [item] = 1 } or {}, outputs = (not voids) and { [item] = 1 } or {}, time = 1e-3, store = true })
-        entries[#entries + 1] = { id = id, takes = (not makes) and { item } or {}, gives = (not voids) and { item } or {} }
-      end
-      st.stores[chest.unit_number] = entries
-    end
-
-    -- A rocket silo's cargo: what its inserters bring that is not an ingredient of its rocket parts. For each item a loading takes a whole rocket
-    -- (its parts, which the silo hands over) and as many of the item as a rocket lifts (by weight: 1000 kg in Space Age), so a rocket of mixed cargo
-    -- is shared by weight. Cargo that does not come fast enough holds the finished rockets, and the silo stops building, as it does in the game.
-    local lift
-    pcall(function()
-      lift = prototypes.utility_constants.rocket_lift_weight
-    end)
-    -- (the game does not tell it to a mod: what a rocket of Space Age lifts, in grams)
-    lift = lift or 1000000
-    for unit_number, made in pairs(st.machine_of) do
-      if made.rocket_parts and made.entity.valid then
-        local silo = made.entity
-        local ingredients = {}
-        for item in pairs(st.graph.machines[made.id].inputs) do
-          ingredients[item] = true
-        end
-        local cargo = {}
-        -- (what the inserters into the silo move of each item a second: cargo goes in only while a rocket stands on the pad, see below)
-        local loading = {}
-        for _, inserter in ipairs(st.inserters) do
-          local pickup, drop = inserter.pickup_target, inserter.drop_target
-          if pickup and drop == silo then
-            local arriving = items_picked_up(st, inserter, pickup)
-            local moves = false
+          if moves then
+            local rate = flow_graph.inserter_rate(inserter)
             for item in pairs(arriving) do
-              if not ingredients[item] and prototypes.item[item_key.name(item)] then
-                cargo[item] = true
-                moves = true
-              end
-            end
-            if moves then
-              local rate = flow_graph.inserter_rate(inserter)
-              for item in pairs(arriving) do
-                if cargo[item] then
-                  loading[item] = (loading[item] or 0) + rate
-                end
+              if cargo[item] then
+                loading[item] = (loading[item] or 0) + rate
               end
             end
           end
-        end
-        local items = {}
-        for item in pairs(cargo) do
-          items[#items + 1] = item
-        end
-        table.sort(items)
-        if #items > 0 then
-          -- (the silo gives out its parts, to be loaded into rockets with the cargo)
-          st.graph.machines[made.id].outputs["rocket-part"] = made.parts_per_craft or 1
-          made.cargo = {}
-          local start = st.edge(st.new_id("rocket"), 1e6)
-          st.graph:source(st.new_id("rocket_empty"), { out = start, items = {} })
-          local between = st.edge(st.new_id("rocket"), 1e6)
-          st.graph:drop(st.new_id("rocket_drop"), { from = start, to = between, machine = made.id, rate = 1e6, group = st.new_id("silo"),
-            only = { ["rocket-part"] = true }, at = { x = silo.position.x, y = silo.position.y } })
-          for _, item in ipairs(items) do
-            local weight = prototypes.item[item_key.name(item)].weight
-            local per_rocket = (lift and weight and weight > 0) and math.max(1, math.floor(lift / weight + 1e-9)) or prototypes.item[item_key.name(item)].stack_size
-            local id = "r" .. unit_number .. "_" .. item
-            -- Cargo goes in only while a rocket stands on the pad: from the start of a launch until the next rocket stands there (about 27
-            -- seconds, measured: the launch, the doors, the rising) nothing is loaded, and a rocket waits until it is full. So a rocket at
-            -- most every 27 seconds and the time its inserters take to fill it; loaded the whole time, 2000 iron sticks were shown going up
-            -- at 0.9 rockets a minute where the game sent 0.6.
-            local load_rate = loading[item] or 0
-            local speed = 1000
-            if load_rate > 0 then
-              speed = 1e-3 / math.max(SILO_CYCLE_SECONDS, PAD_AWAY_SECONDS + per_rocket / load_rate)
-            end
-            st.graph:machine(id, { inputs = { ["rocket-part"] = made.rocket_parts, [item] = per_rocket }, outputs = {}, time = 1e-3, speed = speed })
-            made.cargo[#made.cargo + 1] = { id = id, item = item, per_rocket = per_rocket }
-            local entries = st.stores[unit_number]
-            entries[#entries + 1] = { id = id, takes = { item }, gives = {} }
-            local after = st.edge(st.new_id("rocket"), 1e6)
-            st.graph:tap(st.new_id("rocket_tap"), { from = between, to = after, machine = id, rate = 1e6, group = st.new_id("silo"),
-              at = { x = silo.position.x, y = silo.position.y } })
-            between = after
-          end
-          st.graph:sink(st.new_id("rocket_end"), { from = between, drain = false, hand = true })
         end
       end
+      local items = {}
+      for item in pairs(cargo) do
+        items[#items + 1] = item
+      end
+      table.sort(items)
+      if #items > 0 then
+        -- (the silo gives out its parts, to be loaded into rockets with the cargo)
+        st.graph.machines[made.id].outputs["rocket-part"] = made.parts_per_craft or 1
+        made.cargo = {}
+        local start = st.edge(st.new_id("rocket"), 1e6)
+        st.graph:source(st.new_id("rocket_empty"), { out = start, items = {} })
+        local between = st.edge(st.new_id("rocket"), 1e6)
+        st.graph:drop(st.new_id("rocket_drop"), { from = start, to = between, machine = made.id, rate = 1e6, group = st.new_id("silo"),
+          only = { ["rocket-part"] = true }, at = { x = silo.position.x, y = silo.position.y } })
+        for _, item in ipairs(items) do
+          local weight = prototypes.item[item_key.name(item)].weight
+          local per_rocket = (lift and weight and weight > 0) and math.max(1, math.floor(lift / weight + 1e-9)) or prototypes.item[item_key.name(item)].stack_size
+          local id = "r" .. unit_number .. "_" .. item
+          -- Cargo goes in only while a rocket stands on the pad: from the start of a launch until the next rocket stands there (about 27
+          -- seconds, measured: the launch, the doors, the rising) nothing is loaded, and a rocket waits until it is full. So a rocket at
+          -- most every 27 seconds and the time its inserters take to fill it; loaded the whole time, 2000 iron sticks were shown going up
+          -- at 0.9 rockets a minute where the game sent 0.6.
+          local load_rate = loading[item] or 0
+          local speed = 1000
+          if load_rate > 0 then
+            speed = 1e-3 / math.max(SILO_CYCLE_SECONDS, PAD_AWAY_SECONDS + per_rocket / load_rate)
+          end
+          st.graph:machine(id, { inputs = { ["rocket-part"] = made.rocket_parts, [item] = per_rocket }, outputs = {}, time = 1e-3, speed = speed })
+          made.cargo[#made.cargo + 1] = { id = id, item = item, per_rocket = per_rocket }
+          local entries = st.stores[unit_number]
+          entries[#entries + 1] = { id = id, takes = { item }, gives = {} }
+          local after = st.edge(st.new_id("rocket"), 1e6)
+          st.graph:tap(st.new_id("rocket_tap"), { from = between, to = after, machine = id, rate = 1e6, group = st.new_id("silo"),
+            at = { x = silo.position.x, y = silo.position.y } })
+          between = after
+        end
+        st.graph:sink(st.new_id("rocket_end"), { from = between, drain = false, hand = true })
+      end
     end
+  end
+end
 
+-- (the phases of flow_graph.builder) What items can be where: on each belt, in each chest; recyclers, fuel, the rocket silo.
+local function item_phases(st)
+  st.phases[#st.phases + 1] = function(budget)
+    item_names(st)
+    item_reach(st)
+    recyclers_and_labs(st)
+    burner_fuel(st)
+    robot_chests(st)
+    silo_cargo(st)
     st.stage("chests and fuel")
     return true
   end

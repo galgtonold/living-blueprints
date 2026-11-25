@@ -481,11 +481,7 @@ local function ghost_copies(lab_surface, box, steps, w, h, objects, conflicts)
       if ghost_x < math.huge then
         shift = { x = ghost_x - (source_x + dx), y = ghost_y - (source_y + dy) }
         if math.abs(shift.x) > 0.01 or math.abs(shift.y) > 0.01 then
-          for _, ghost in pairs(built) do
-            if ghost.valid then
-              ghost.destroy()
-            end
-          end
+          lab.destroy_all(built)
           built = build(dx, dy)
         end
       end

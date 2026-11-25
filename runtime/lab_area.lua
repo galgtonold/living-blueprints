@@ -447,41 +447,14 @@ function lab.draw_child_plan(player, child_id, anchor, rotation, key, overrides,
   end
   local grid = child_stack.blueprint_snap_to_grid
   child_stack.blueprint_snap_to_grid = nil
-  local ok_built, built = pcall(function()
-    return child_stack.build_blueprint({
-      surface = lab_surface,
-      force = player.force,
-      position = { x = anchor.x + centre.x, y = anchor.y + centre.y },
-      direction = rotation * 4,
-      build_mode = defines.build_mode.forced,
-      raise_built = false,
-    })
-  end)
   -- (the game centres the blueprint on its parts' boxes, not on the middle of their positions: if that put the plan to one side, it is drawn again
   -- shifted back, so that it lies where the design has its parts)
-  if ok_built and ok then
-    local shift = lab.build_shift(built, contents, function(element)
-      local at = expand.rotate_position(element.position, rotation)
-      return { x = anchor.x + at.x, y = anchor.y + at.y }
-    end)
-    if shift then
-      for _, ghost in pairs(built or {}) do
-        if ghost.valid then
-          ghost.destroy()
-        end
-      end
-      ok_built, built = pcall(function()
-        return child_stack.build_blueprint({
-          surface = lab_surface,
-          force = player.force,
-          position = { x = anchor.x + centre.x - shift.x, y = anchor.y + centre.y - shift.y },
-          direction = rotation * 4,
-          build_mode = defines.build_mode.forced,
-          raise_built = false,
-        })
-      end)
-    end
-  end
+  local ok_built, built = lab.build_aligned(child_stack, { surface = lab_surface, force = player.force,
+    position = { x = anchor.x + centre.x, y = anchor.y + centre.y }, direction = rotation * 4, build_mode = defines.build_mode.forced,
+    raise_built = false }, ok and contents or nil, function(element)
+    local at = expand.rotate_position(element.position, rotation)
+    return { x = anchor.x + at.x, y = anchor.y + at.y }
+  end)
   -- What the design containing it changed of its parts (see expand.lua, part_overrides): turned, or made another of the same size, as it was saved.
   if ok_built and part_overrides and next(part_overrides) then
     local kept = {}

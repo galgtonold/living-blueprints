@@ -2068,6 +2068,107 @@ local function sweep_order(graph, order, feedback)
   return position, sequence, node_count, one_sweep, preds_of, taps_of
 end
 
+-- The answer of solve_one put together a few hundred lanes and nodes a step (in one go it held a tick up for milliseconds in a large part): the
+-- figures of each lane, the lanes inside the contracted chains, what went astray, and each machine. `a`: the solved graph and its rounds (graph,
+-- E, up_to, chains, original, crafts, why, settled). `step(count)` -> done, how much it went through; `result` is the answer being filled in.
+local function result_assembler(a)
+  local graph, E, up_to, chains, original, crafts, why = a.graph, a.E, a.up_to, a.chains, a.original, a.crafts, a.why
+  if not a.settled then
+    E.notes[#E.notes + 1] = { kind = "unsettled" }
+  end
+  local result = { lanes = {}, machines = {}, notes = E.notes, iterations = E.iterations, lost = {} }
+  local stage, key, index = "lanes", nil, 1
+  local self = { result = result }
+  function self.step(count)
+    local went = 0
+    while went < count do
+      if stage == "lanes" then
+        local id, edge = next(graph.edges, key)
+        if id == nil then
+          stage, index = "chains", 1
+        else
+          key = id
+          local arriving = E.lanes[id] or {}
+          local possible = up_to[id] or {}
+          -- (and how much more the nodes after it could take away, as the last round found it: none left is a lane backed up, the ledger the
+          -- causes are read from, see core/flow_cause.lua)
+          local most = E.last and E.last.totals and E.last.totals[id]
+          result.lanes[id] = { flow = arriving, total = total(arriving), up_to = possible, up_to_total = total(possible), capacity = edge.capacity,
+            room = most and math.max(0, most - total(arriving)) or nil }
+          went = went + 1
+        end
+      elseif stage == "chains" then
+        -- The lanes inside a contracted chain carry what the chain carries; what could reach them is found by going along the chain.
+        local chain = chains[index]
+        if chain == nil then
+          stage, key = "nodes", nil
+        else
+          index = index + 1
+          local last = result.lanes[chain.edges[#chain.edges]]
+          local possible = result.lanes[chain.from] and result.lanes[chain.from].up_to or {}
+          for position = 1, #chain.edges - 1 do
+            local edge = original.edges[chain.edges[position]] or { capacity = original.default_capacity }
+            possible = scaled(possible, fraction_through(possible, nil, edge.capacity))
+            result.lanes[chain.edges[position]] = { flow = last.flow, total = last.total, up_to = possible, up_to_total = total(possible),
+              capacity = edge.capacity, room = last.room and math.min(last.room, math.max(0, edge.capacity - last.total)) or nil }
+          end
+          -- (and the last lane's capacity is its own)
+          last.capacity = original.edges[chain.edges[#chain.edges]] and original.edges[chain.edges[#chain.edges]].capacity or last.capacity
+          went = went + #chain.edges
+        end
+      elseif stage == "nodes" then
+        -- Where items went in and did not come out, or reached a dead end that cannot hold them, or where a machine took or placed other than
+        -- its crafts say: signs that the answer is only roughly right.
+        local id, node = next(graph.nodes, key)
+        if id == nil then
+          stage, key = "machines", nil
+        else
+          key = id
+          if node.kind == "pass" or node.kind == "join" or node.kind == "merge" or node.kind == "splitter" then
+            local ins, outs = node_edges(node)
+            local into, out = 0, 0
+            for _, edge in ipairs(ins) do into = into + (result.lanes[edge] and result.lanes[edge].total or 0) end
+            for _, edge in ipairs(outs) do out = out + (result.lanes[edge] and result.lanes[edge].total or 0) end
+            if into - out > 1e-6 then
+              result.lost[#result.lost + 1] = { node = id, kind = node.kind, where = node.spec.where, into = into, out = out }
+            end
+          elseif node.kind == "sink" and node.spec.drain == false then
+            local arrived = result.lanes[node.spec.from] and result.lanes[node.spec.from].total or 0
+            if arrived > 1e-6 then
+              result.lost[#result.lost + 1] = { node = id, kind = "dead end", where = node.spec.where, into = arrived, out = 0 }
+            end
+          end
+          went = went + 1
+        end
+      else
+        local id, machine = next(graph.machines, key)
+        if id == nil then
+          return true, went
+        end
+        key = id
+        local by_input = input_limit(machine, crafts[id], E.taken[id] or {})
+        local by_room = output_limit(machine, crafts[id], E.placed[id] or {})
+        local tolerance = 1e-5 * math.max(1, machine.max)
+        if by_input < crafts[id] - tolerance or by_room < crafts[id] - tolerance then
+          result.lost[#result.lost + 1] = { node = id, kind = "machine", into = crafts[id], out = math.min(by_input, by_room) }
+        end
+        local reason = "speed"
+        if crafts[id] < machine.max - 1e-6 * math.max(1, machine.max) then
+          reason = why[id] or "speed"
+        end
+        if machine.locked or machine.held then
+          reason = "output:" .. (machine.locked or machine.held)
+        end
+        result.machines[id] = { crafts = crafts[id], max = machine.base_max or machine.max, limited_by = reason, locked = machine.locked,
+          no_room = machine.spill and (E.placed[id] or {})[NO_ROOM] or nil, taken = E.taken[id], placed = E.placed[id] }
+        went = went + 2
+      end
+    end
+    return false, went
+  end
+  return self
+end
+
 local function solve_one(graph, options, prepared)
   for id, node in pairs(graph.nodes) do
     if (node.kind == "tap" or node.kind == "drop") and not graph.machines[node.spec.machine] then
@@ -2749,106 +2850,9 @@ local function solve_one(graph, options, prepared)
   local actual
   local result, assemble
 
-  -- The answer put together a few hundred lanes and nodes a step (in one go it held a tick up for milliseconds in a large part): the figures of
-  -- each lane, the lanes inside the contracted chains, what went astray, and each machine. Each step is charged for what it went through, so that
-  -- the steps fall on ticks of their own as the rounds do.
+  -- (the answer is put together a few hundred items a step, see result_assembler; each step is charged for what it went through, so that the
+  -- steps fall on ticks of their own as the rounds do)
   local RESULT_ITEMS = 400
-  local function assembler()
-    if not settled then
-      E.notes[#E.notes + 1] = { kind = "unsettled" }
-    end
-    result = { lanes = {}, machines = {}, notes = E.notes, iterations = E.iterations, lost = {} }
-    local stage, key, index = "lanes", nil, 1
-    local self = {}
-    function self.step(count)
-      local went = 0
-      while went < count do
-        if stage == "lanes" then
-          local id, edge = next(graph.edges, key)
-          if id == nil then
-            stage, index = "chains", 1
-          else
-            key = id
-            local arriving = E.lanes[id] or {}
-            local possible = up_to[id] or {}
-            -- (and how much more the nodes after it could take away, as the last round found it: none left is a lane backed up, the ledger the
-            -- causes are read from, see core/flow_cause.lua)
-            local most = E.last and E.last.totals and E.last.totals[id]
-            result.lanes[id] = { flow = arriving, total = total(arriving), up_to = possible, up_to_total = total(possible), capacity = edge.capacity,
-              room = most and math.max(0, most - total(arriving)) or nil }
-            went = went + 1
-          end
-        elseif stage == "chains" then
-          -- The lanes inside a contracted chain carry what the chain carries; what could reach them is found by going along the chain.
-          local chain = chains[index]
-          if chain == nil then
-            stage, key = "nodes", nil
-          else
-            index = index + 1
-            local last = result.lanes[chain.edges[#chain.edges]]
-            local possible = result.lanes[chain.from] and result.lanes[chain.from].up_to or {}
-            for position = 1, #chain.edges - 1 do
-              local edge = original.edges[chain.edges[position]] or { capacity = original.default_capacity }
-              possible = scaled(possible, fraction_through(possible, nil, edge.capacity))
-              result.lanes[chain.edges[position]] = { flow = last.flow, total = last.total, up_to = possible, up_to_total = total(possible),
-                capacity = edge.capacity, room = last.room and math.min(last.room, math.max(0, edge.capacity - last.total)) or nil }
-            end
-            -- (and the last lane's capacity is its own)
-            last.capacity = original.edges[chain.edges[#chain.edges]] and original.edges[chain.edges[#chain.edges]].capacity or last.capacity
-            went = went + #chain.edges
-          end
-        elseif stage == "nodes" then
-          -- Where items went in and did not come out, or reached a dead end that cannot hold them, or where a machine took or placed other than
-          -- its crafts say: signs that the answer is only roughly right.
-          local id, node = next(graph.nodes, key)
-          if id == nil then
-            stage, key = "machines", nil
-          else
-            key = id
-            if node.kind == "pass" or node.kind == "join" or node.kind == "merge" or node.kind == "splitter" then
-              local ins, outs = node_edges(node)
-              local into, out = 0, 0
-              for _, edge in ipairs(ins) do into = into + (result.lanes[edge] and result.lanes[edge].total or 0) end
-              for _, edge in ipairs(outs) do out = out + (result.lanes[edge] and result.lanes[edge].total or 0) end
-              if into - out > 1e-6 then
-                result.lost[#result.lost + 1] = { node = id, kind = node.kind, where = node.spec.where, into = into, out = out }
-              end
-            elseif node.kind == "sink" and node.spec.drain == false then
-              local arrived = result.lanes[node.spec.from] and result.lanes[node.spec.from].total or 0
-              if arrived > 1e-6 then
-                result.lost[#result.lost + 1] = { node = id, kind = "dead end", where = node.spec.where, into = arrived, out = 0 }
-              end
-            end
-            went = went + 1
-          end
-        else
-          local id, machine = next(graph.machines, key)
-          if id == nil then
-            return true, went
-          end
-          key = id
-          local by_input = input_limit(machine, crafts[id], E.taken[id] or {})
-          local by_room = output_limit(machine, crafts[id], E.placed[id] or {})
-          local tolerance = 1e-5 * math.max(1, machine.max)
-          if by_input < crafts[id] - tolerance or by_room < crafts[id] - tolerance then
-            result.lost[#result.lost + 1] = { node = id, kind = "machine", into = crafts[id], out = math.min(by_input, by_room) }
-          end
-          local reason = "speed"
-          if crafts[id] < machine.max - 1e-6 * math.max(1, machine.max) then
-            reason = why[id] or "speed"
-          end
-          if machine.locked or machine.held then
-            reason = "output:" .. (machine.locked or machine.held)
-          end
-          result.machines[id] = { crafts = crafts[id], max = machine.base_max or machine.max, limited_by = reason, locked = machine.locked,
-            no_room = machine.spill and (E.placed[id] or {})[NO_ROOM] or nil, taken = E.taken[id], placed = E.placed[id] }
-          went = went + 2
-        end
-      end
-      return false, went
-    end
-    return self
-  end
 
   local function step_all()
     if not solved then
@@ -2873,7 +2877,11 @@ local function solve_one(graph, options, prepared)
       up_done = shift < 1e-7 or budget < -40 or up_rounds >= 100 or (over and up_rounds >= 20)
       return false
     end
-    assemble = assemble or assembler()
+    if not assemble then
+      assemble = result_assembler({ graph = graph, E = E, up_to = up_to, chains = chains, original = original, crafts = crafts, why = why,
+        settled = settled })
+      result = assemble.result
+    end
     local done, went = assemble.step(RESULT_ITEMS)
     if meter then
       meter.total = meter.total + math.ceil(went / 2)

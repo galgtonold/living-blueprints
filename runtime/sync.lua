@@ -522,6 +522,86 @@ local function name_blockers(plan, extras, locals)
   end
 end
 
+-- (pieces of sync.instance)
+-- The design's circuit wires are connected between the parts that stand there (buildings or their ghosts): in a region, those that end in it
+-- (`master` is the part of the design in the region, `full_master` all of it). Worked out once while the design stays as it is, kept with its
+-- parts: see master_cache.
+local function connect_design_wires(instance, definitions, master_key, master, full_master, region, surface, force)
+  local kept = master_cache[instance.id]
+  local ok_wires, wires = true, kept and kept.key == master_key and kept.wires
+  if not wires then
+    ok_wires, wires = pcall(expand.local_wires, definitions, instance.definition, instance.params)
+    if ok_wires then
+      wires = world.with_child_pole_wires(full_master, wires)
+      if kept and kept.key == master_key then
+        kept.wires = wires
+      end
+    end
+  end
+  if ok_wires and region then
+    local touching = {}
+    for _, wire in ipairs(wires) do
+      if master[wire.a] or master[wire.b] then
+        touching[#touching + 1] = wire
+      end
+    end
+    wires = touching
+  end
+  if ok_wires and #wires > 0 then
+    -- (the parts only looked up by id: not copied)
+    world.connect_wires(surface, force, wires, full_master)
+  end
+end
+
+-- After a check of a region: what is known of the parts outside it (`outside(element_id)`) stays, their conflicts and changes are kept, those of
+-- the region are the new ones of `plan`.
+local function keep_outside_region(instance, plan, outside)
+  local conflicts, changes = {}, {}
+  for _, item in ipairs(instance.conflicts or {}) do
+    if outside(item.element_id) then
+      conflicts[#conflicts + 1] = item
+    end
+  end
+  for _, item in ipairs(plan.conflicts) do
+    conflicts[#conflicts + 1] = item
+  end
+  for _, element_id in ipairs(instance.local_changes or {}) do
+    if outside(element_id) then
+      changes[#changes + 1] = element_id
+    end
+  end
+  for _, element_id in ipairs(plan.local_changes) do
+    changes[#changes + 1] = element_id
+  end
+  table.sort(changes)
+  instance.conflicts = conflicts
+  instance.local_changes = changes
+end
+
+-- A conflict whose two sides agree is none: the design and the world have the same part (a ghost of it, or the built one), so whichever the player
+-- chose would change nothing. It is dropped, and the part counts as in step with the design (`agreed(element_id, design)` is told). Every
+-- conflict left keeps its three sides, so they can be shown side by side: what was built from the design before, what the design says now, and
+-- what stands in the world.
+local function settle_conflicts(plan, instance, master, locals, agreed)
+  local kept = {}
+  for _, item in ipairs(plan.conflicts) do
+    local element_id = item.element_id
+    local design, mine = element_id and master[element_id], element_id and locals[element_id]
+    if design and mine and plain(design) == plain(mine) then
+      agreed(element_id, design)
+    else
+      kept[#kept + 1] = item
+    end
+  end
+  plan.conflicts = kept
+  for _, item in ipairs(plan.conflicts) do
+    local element_id = item.element_id
+    if element_id then
+      item.states = { base = instance.base[element_id], design = master[element_id], mine = locals[element_id] }
+    end
+  end
+end
+
 -- Applies one instance. Returns the plan that was executed.
 -- `region` ({ left, top, right, bottom }, optional): only the parts of the placement in it are looked at, and only what stands there; what is known of
 -- the others stays as it is. For a check after the player built or removed something there: checking all of a large placement for each change held the
@@ -972,84 +1052,18 @@ function sync.instance(instance_id, definitions, region, with_tiles)
     end
   end
 
-  -- A conflict whose two sides agree is none: the design and the world have the same part (a ghost of it, or the built one), so whichever the player
-  -- chose would change nothing. It is dropped, and the part counts as in step with the design.
-  do
-    local kept = {}
-    for _, item in ipairs(plan.conflicts) do
-      local element_id = item.element_id
-      local design, mine = element_id and master[element_id], element_id and locals[element_id]
-      if design and mine and plain(design) == plain(mine) then
-        writable()[element_id] = design
-      else
-        kept[#kept + 1] = item
-      end
-    end
-    plan.conflicts = kept
-  end
-  -- Every conflict keeps its three sides, so they can be shown side by side: what was built from the design
-  -- before, what the design says now, and what stands in the world.
-  for _, item in ipairs(plan.conflicts) do
-    local element_id = item.element_id
-    if element_id then
-      item.states = { base = instance.base[element_id], design = master[element_id], mine = locals[element_id] }
-    end
-  end
+  settle_conflicts(plan, instance, master, locals, function(element_id, design)
+    writable()[element_id] = design
+  end)
   stage("applying")
   instance.base = new_base
-  -- The design's circuit wires are connected between the parts that stand there (buildings or their ghosts): in a region, those that end in it.
-  -- (worked out once while the design stays as it is, kept with its parts: see master_cache)
-  local kept = master_cache[instance.id]
-  local ok_wires, wires = true, kept and kept.key == master_key and kept.wires
-  if not wires then
-    ok_wires, wires = pcall(expand.local_wires, definitions, instance.definition, instance.params)
-    if ok_wires then
-      wires = world.with_child_pole_wires(full_master, wires)
-      if kept and kept.key == master_key then
-        kept.wires = wires
-      end
-    end
-  end
-  if ok_wires and region then
-    local touching = {}
-    for _, wire in ipairs(wires) do
-      if master[wire.a] or master[wire.b] then
-        touching[#touching + 1] = wire
-      end
-    end
-    wires = touching
-  end
-  if ok_wires and #wires > 0 then
-    -- (the parts only looked up by id: not copied)
-    world.connect_wires(surface, force, wires, full_master)
-  end
+  connect_design_wires(instance, definitions, master_key, master, full_master, region, surface, force)
   stage("wires")
   if region then
-    -- What is known of the parts outside the region stays: their conflicts and changes are kept, those of the region are the new ones.
-    local function outside(element_id)
+    keep_outside_region(instance, plan, function(element_id)
       local state = element_id and (full_master[element_id] or full_base[element_id])
       return not (state and inside(state))
-    end
-    local conflicts, changes = {}, {}
-    for _, item in ipairs(instance.conflicts or {}) do
-      if outside(item.element_id) then
-        conflicts[#conflicts + 1] = item
-      end
-    end
-    for _, item in ipairs(plan.conflicts) do
-      conflicts[#conflicts + 1] = item
-    end
-    for _, element_id in ipairs(instance.local_changes or {}) do
-      if outside(element_id) then
-        changes[#changes + 1] = element_id
-      end
-    end
-    for _, element_id in ipairs(plan.local_changes) do
-      changes[#changes + 1] = element_id
-    end
-    table.sort(changes)
-    instance.conflicts = conflicts
-    instance.local_changes = changes
+    end)
   else
     instance.conflicts = plan.conflicts
     instance.local_changes = plan.local_changes

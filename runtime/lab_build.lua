@@ -380,7 +380,8 @@ function lab.paste_on_hub(player, direction)
     local offset = { near.x - corner.x + step[1], near.y - corner.y + step[2] }
     local at = { x = corner.x + offset[1], y = corner.y + offset[2] }
     local trial = build(at, true)
-    local votes, best_count = {}, 0
+    -- (the parts carry no ids here: each ghost is matched with every part of its name, and the shift most of them agree on is the one)
+    local votes = lab.shift_votes()
     for index, ghost in ipairs(trial) do
       if index > 30 then
         break
@@ -389,22 +390,13 @@ function lab.paste_on_hub(player, direction)
         for _, entity in ipairs(others) do
           if entity.name == ghost.ghost_name then
             local want = from_hub(entity)
-            local shift = { x = ghost.position.x - (want.x + offset[1]), y = ghost.position.y - (want.y + offset[2]) }
-            local key = string.format("%.2f:%.2f", shift.x, shift.y)
-            votes[key] = votes[key] or { shift = shift, count = 0 }
-            votes[key].count = votes[key].count + 1
-            if votes[key].count > best_count then
-              best, best_count = votes[key].shift, votes[key].count
-            end
+            votes.add(ghost.position.x - (want.x + offset[1]), ghost.position.y - (want.y + offset[2]))
           end
         end
       end
     end
-    for _, ghost in pairs(trial) do
-      if ghost.valid then
-        ghost.destroy()
-      end
-    end
+    best = votes.best
+    lab.destroy_all(trial)
     if best then
       break
     end
@@ -604,31 +596,71 @@ end
 -- (a drill is three tiles wide and a belt one), so a design built at the middle of its positions stands a little to one side. `expected` gives where
 -- an element of the design should stand, `contents` is the design's elements by id (the ids the ghosts carry as the tag lb_el).
 function lab.build_shift(ghosts, contents, expected)
-  local votes, best, best_count, seen = {}, nil, 0, 0
+  local votes = lab.shift_votes()
   for _, ghost in pairs(ghosts or {}) do
     if ghost.valid and ghost.type == "entity-ghost" then
       local tags = ghost.tags
       local element = tags and tags.lb_el and contents[tags.lb_el]
       if element then
         local want = expected(element)
-        local shift = { x = ghost.position.x - want.x, y = ghost.position.y - want.y }
-        local key = string.format("%.2f:%.2f", shift.x, shift.y)
-        votes[key] = votes[key] or { shift = shift, count = 0 }
-        votes[key].count = votes[key].count + 1
-        if votes[key].count > best_count then
-          best, best_count = votes[key].shift, votes[key].count
-        end
-        seen = seen + 1
-        if seen >= 60 then
+        if votes.add(ghost.position.x - want.x, ghost.position.y - want.y) >= 60 then
           break
         end
       end
     end
   end
+  local best = votes.best
   if best and (math.abs(best.x) > 0.01 or math.abs(best.y) > 0.01) then
     return best
   end
   return nil
+end
+
+-- A count of the shifts ghosts were found at, for the one most agree on: `add(dx, dy)` counts one and returns how many were counted; `best` is
+-- the shift with the most so far (the first of those, on a tie).
+function lab.shift_votes()
+  local votes = { seen = 0 }
+  local by_key, best_count = {}, 0
+  function votes.add(dx, dy)
+    local key = string.format("%.2f:%.2f", dx, dy)
+    local vote = by_key[key]
+    if not vote then
+      vote = { shift = { x = dx, y = dy }, count = 0 }
+      by_key[key] = vote
+    end
+    vote.count = vote.count + 1
+    if vote.count > best_count then
+      votes.best, best_count = vote.shift, vote.count
+    end
+    votes.seen = votes.seen + 1
+    return votes.seen
+  end
+  return votes
+end
+
+-- Destroys what is still valid of a list of entities (the ghosts of a build that is done again).
+function lab.destroy_all(entities)
+  for _, entity in pairs(entities or {}) do
+    if entity.valid then
+      entity.destroy()
+    end
+  end
+end
+
+-- Builds the blueprint of a design so that its parts stand where `expected(element)` says (see lab.build_shift): built once at
+-- `options.position`, and when the game put it to one side, built again shifted back. `contents` nil: built once, not measured. Returns as
+-- pcall does: ok, and the entities built or the error.
+function lab.build_aligned(stack, options, contents, expected)
+  local at = options.position
+  local ok, built = pcall(stack.build_blueprint, options)
+  local shift = ok and contents and lab.build_shift(built, contents, expected)
+  if shift then
+    lab.destroy_all(built)
+    options.position = { x = at.x - shift.x, y = at.y - shift.y }
+    ok, built = pcall(stack.build_blueprint, options)
+    options.position = at
+  end
+  return ok, built
 end
 
 local finish_one
