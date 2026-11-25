@@ -276,6 +276,17 @@ local function try_values(list)
   return values
 end
 
+-- Why a formula has no value, in words (see params.reason_parts; a reason without a code of its own, an error of the calculation, as it is).
+local FORMULA_CODES = { ["open-text"] = true, unexpected = true, ["not-number"] = true, empty = true, ["end"] = true, paren = true,
+  ["unknown-function"] = true, unknown = true, zero = true }
+local function formula_reason(reason)
+  local code, detail = params.reason_parts(reason)
+  if FORMULA_CODES[code] then
+    return { "lb.formula-" .. code, detail }
+  end
+  return { "lb.pm-formula-bad", tostring(reason) }
+end
+
 local function show_formula_state(root, list, param)
   local label = find_named(root, "lb-pm-formula-state")[1]
   if not label then
@@ -283,7 +294,7 @@ local function show_formula_state(root, list, param)
   end
   if param.formula and param.formula ~= "" then
     local _, reason = params.evaluate(param.formula, try_values(list))
-    label.caption = reason and { "lb.pm-formula-bad", reason } or ""
+    label.caption = reason and formula_reason(reason) or ""
   else
     label.caption = ""
   end

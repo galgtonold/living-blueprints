@@ -8,6 +8,7 @@ local expand = require("core.expand")
 local world = require("runtime.world")
 local nesting = require("runtime.nesting")
 local sharing = require("runtime.sharing")
+local words = require("runtime.words")
 
 local commands = {}
 
@@ -50,10 +51,10 @@ local function capture(player, parts)
   local definition_id = parts[1]
   local x1, y1, x2, y2 = tonumber(parts[2]), tonumber(parts[3]), tonumber(parts[4]), tonumber(parts[5])
   if not (definition_id and x1 and y1 and x2 and y2) then
-    return say(player, "usage: /lb-capture <id> <x1> <y1> <x2> <y2>")
+    return say(player, { "lb.cmd-usage", "/lb-capture <id> <x1> <y1> <x2> <y2>" })
   end
   if library.exists(definition_id) then
-    return say(player, "definition " .. definition_id .. " already exists")
+    return say(player, { "lb.cmd-exists", definition_id })
   end
   local area = { left_top = { x = math.min(x1, x2), y = math.min(y1, y2) }, right_bottom = { x = math.max(x1, x2), y = math.max(y1, y2) } }
   local definition = lab.capture(player.surface, player.force, definition_id, definition_id, area)
@@ -62,7 +63,7 @@ local function capture(player, parts)
   for _ in pairs(definition.elements) do
     count = count + 1
   end
-  say(player, string.format("captured %s with %d element(s)", definition_id, count))
+  say(player, { "lb.cmd-captured", definition_id, count })
 end
 
 local function list(player)
@@ -76,7 +77,7 @@ local function list(player)
   end
   table.sort(ids)
   if #ids == 0 then
-    return say(player, "no definitions yet; use /lb-capture")
+    return say(player, { "lb.cmd-none-yet" })
   end
   for _, id in ipairs(ids) do
     local definition = definitions[id]
@@ -85,7 +86,7 @@ local function list(player)
     for _, instance in ipairs(tracked) do
       conflicts = conflicts + #instance.conflicts
     end
-    say(player, string.format("%s v%d: %d instance(s), %d conflict(s)", id, definition.version, #tracked, conflicts))
+    say(player, { "lb.cmd-list-line", id, definition.version, #tracked, conflicts })
   end
 end
 
@@ -93,46 +94,46 @@ local function link(player, parts)
   local parent, child = parts[1], parts[2]
   local x, y, rotation = tonumber(parts[3]), tonumber(parts[4]), tonumber(parts[5] or 0)
   if not (parent and child and x and y) then
-    return say(player, "usage: /lb-link <parent> <child> <x> <y> [quarter_turns]")
+    return say(player, { "lb.cmd-usage", "/lb-link <parent> <child> <x> <y> [quarter turns]" })
   end
   local summary, info = nesting.link(parent, child, x, y, rotation)
   if not summary then
-    return say(player, { "", "cannot link: ", info })
+    return say(player, { "lb.cmd-cannot-link", info })
   end
-  say(player, { "", string.format("linked %s into %s as %s; ", child, parent, info), summary_text(summary) })
+  say(player, { "lb.cmd-linked", child, parent, info, summary_text(summary) })
 end
 
 local function unlink(player, parts)
   local parent, link_id = parts[1], parts[2]
   if not (parent and link_id) then
-    return say(player, "usage: /lb-unlink <parent> <link>")
+    return say(player, { "lb.cmd-usage", "/lb-unlink <parent> <link>" })
   end
   local summary, err = nesting.unlink(parent, link_id)
   if not summary then
-    return say(player, { "", "cannot unlink: ", err })
+    return say(player, { "lb.cmd-cannot-unlink", err })
   end
-  say(player, { "", string.format("unlinked %s from %s; ", link_id, parent), summary_text(summary) })
+  say(player, { "lb.cmd-unlinked", link_id, parent, summary_text(summary) })
 end
 
 local function track(player, parts)
   local definition_id, x, y, rotation = parts[1], tonumber(parts[2]), tonumber(parts[3]), tonumber(parts[4] or 0)
   if not (definition_id and x and y and library.exists(definition_id)) then
-    return say(player, "usage: /lb-track <id> <x> <y> [quarter_turns]")
+    return say(player, { "lb.cmd-usage", "/lb-track <id> <x> <y> [quarter turns]" })
   end
   local definitions = library.read_all()
   local instance = instances.register(definitions, definition_id, player.surface, player.force.name,
     { x = x, y = y }, rotation % 4)
   map.refresh()
-  say(player, "tracking instance #" .. instance.id .. " of " .. definition_id)
+  say(player, { "lb.cmd-tracking", instance.id, definition_id })
 end
 
 local function describe(player, instance)
-  say(player, string.format("instance #%d of %s, %d conflict(s)", instance.id, instance.definition, #instance.conflicts))
+  say(player, { "lb.cmd-status-line", instance.id, instance.definition, #instance.conflicts })
   for _, item in ipairs(instance.conflicts) do
-    say(player, string.format("  %s: %s", item.element_id, item.reason))
+    say(player, { "lb.cmd-conflict-line", item.element_id, words.conflict(item) })
   end
   for _, element_id in ipairs(instance.local_changes or {}) do
-    say(player, "  local change kept: " .. element_id)
+    say(player, { "lb.cmd-kept-line", element_id })
   end
 end
 
@@ -142,13 +143,13 @@ local function status(player, parts)
   if instance_id then
     local instance = instances.get(instance_id)
     if not instance then
-      return say(player, "no instance #" .. instance_id)
+      return say(player, { "lb.cmd-no-placement", instance_id })
     end
     return describe(player, instance)
   end
   local all = instances.sorted()
   if #all == 0 then
-    return say(player, "no tracked instances yet")
+    return say(player, { "lb.cmd-no-placements" })
   end
   for _, instance in ipairs(all) do
     describe(player, instance)
@@ -309,13 +310,13 @@ local function resolve(player, parts)
   -- (the words of the help, "blueprint" and "mine", and the older ones)
   local element_id, choice = parts[2], ({ blueprint = "master", mine = "local" })[parts[3]] or parts[3]
   if not (instance and element_id and (choice == "master" or choice == "local")) then
-    return say(player, "usage: /lb-resolve <placement> <part> blueprint|mine")
+    return say(player, { "lb.cmd-usage", "/lb-resolve <placement> <part> blueprint|mine" })
   end
   local result = resolve_core(instance, element_id, choice)
   if result.ok then
-    return say(player, element_id .. " resolved with " .. choice .. (result.pending and " (rebuilding)" or ""))
+    return say(player, { result.pending and "lb.cmd-resolved-rebuilding" or "lb.cmd-resolved", element_id, { choice == "master" and "lb.cmd-word-blueprint" or "lb.cmd-word-mine" } })
   end
-  say(player, "could not resolve " .. element_id .. ": " .. (result.detail or result.key))
+  say(player, { "lb.cmd-not-resolved", element_id, result.key and { "lb." .. result.key } or "" })
 end
 
 -- Puts a copy of the definition's blueprint on the cursor. Its entities carry the
@@ -324,11 +325,11 @@ local function give(player, parts)
   -- (another player's private blueprint cannot be taken by its id: placing it would share it)
   local wanted = library.peek(parts[1] or "")
   if wanted and not sharing.visible(wanted, player) then
-    return say(player, "usage: /lb-give <id>")
+    return say(player, { "lb.cmd-usage", "/lb-give <id>" })
   end
   local stack = library.stack(parts[1] or "")
   if not (stack and stack.valid_for_read) then
-    return say(player, "usage: /lb-give <id>")
+    return say(player, { "lb.cmd-usage", "/lb-give <id>" })
   end
   local entities = stack.get_blueprint_entities()
   -- A design of floor tiles only has no parts, but it is a blueprint all the same.
@@ -376,7 +377,7 @@ local handlers = {
   ["lb-profile"] = function(player, parts)
     local on = parts[1] ~= "off"
     storage.lb.perf = on and true or nil
-    say(player, "profiling " .. (on and "on: lines 'linked-blueprints: perf ...' go to the log" or "off"))
+    say(player, { on and "lb.cmd-profiling-on" or "lb.cmd-profiling-off" })
   end,
   -- /lb-flow-limit [belts]: the largest design (in belts) that the flow figures are worked out for. Anyone may set it (it is kept in the save, so
   -- every player sees the same figures); with no number it says what it is; "default" goes back to the mod setting.
@@ -387,18 +388,18 @@ local handlers = {
     elseif given then
       local belts = tonumber(given)
       if not belts or belts < 0 then
-        return say(player, "usage: /lb-flow-limit <belts>|default (0 turns the figures off)")
+        return say(player, { "lb.cmd-usage", "/lb-flow-limit <belts>|default" })
       end
       storage.lb.flow_max_belts_override = math.floor(belts)
     end
     local setting = settings.global["lb-flow-max-belts"]
-    say(player, "flow figures are worked out for designs of up to " .. (storage.lb.flow_max_belts_override or (setting and setting.value) or 500)
-      .. " belts" .. (storage.lb.flow_max_belts_override and " (set with this command)" or " (the mod setting)"))
+    say(player, { storage.lb.flow_max_belts_override and "lb.cmd-flow-limit-set" or "lb.cmd-flow-limit-setting",
+      storage.lb.flow_max_belts_override or (setting and setting.value) or 500 })
   end,
   ["lb-open"] = function(player, parts)
     local ok, err = lab.open(player, parts[1] or "")
     if ok then
-      say(player, "opened " .. parts[1] .. " in the lab; run /lb-commit when done")
+      say(player, { "lb.cmd-opened", parts[1] })
     else
       say(player, err)
     end
@@ -409,13 +410,12 @@ local handlers = {
       return say(player, err)
     end
     if summary.problems then
-      return say(player, "definition is invalid: " .. table.concat(summary.problems, "; "))
+      return say(player, { "lb.cmd-invalid", table.concat(summary.problems, "; ") })
     end
     map.refresh()
-    say(player, { "", "committed; ", summary_text(summary) })
+    say(player, { "lb.cmd-saved", summary_text(summary) })
     if (summary.ignored_child_entities or 0) > 0 then
-      say(player, string.format("%d child entit%s in the lab belong to other definitions and were left alone",
-        summary.ignored_child_entities, summary.ignored_child_entities == 1 and "y" or "ies"))
+      say(player, { "lb.cmd-left-alone", summary.ignored_child_entities })
     end
   end,
   ["lb-track"] = track,
@@ -445,7 +445,7 @@ local handlers = {
     -- (nor while a design is being opened or saved, a few steps a tick)
     local root = storage.lb.lab or {}
     if next(root.open or {}) or next(root.opening or {}) or next(root.committing or {}) then
-      return say(player, "someone is editing a design: close every edit first")
+      return say(player, { "lb.cmd-someone-editing" })
     end
     -- Only the mod's own surfaces (another mod's may begin with "lb-" too): the editing area, the help pages' scenes, the figures of placements
     -- with values of their own, the pictures of the merge window.
@@ -471,14 +471,13 @@ local handlers = {
     storage.lb.lab = nil
     -- (and the mod rests, so that its regular work does not make them anew, until a player uses its window, shortcut or keys: see runtime/perf.lua)
     storage.lb.dormant = true
-    say(player, "removed surfaces: " .. (#surfaces > 0 and table.concat(surfaces, ", ") or "none") .. "; merged forces: "
-      .. (#forces > 0 and table.concat(forces, ", ") or "none") .. ". The mod now rests until its window is opened again: save the game and "
-      .. "remove the mod.")
+    say(player, { "lb.cmd-removed", #surfaces > 0 and table.concat(surfaces, ", ") or { "lb.cmd-word-none" },
+      #forces > 0 and table.concat(forces, ", ") or { "lb.cmd-word-none" } })
   end,
   ["lb-status"] = status,
   ["lb-resolve"] = resolve,
   ["lb-overlay"] = function(player)
-    say(player, "overlay " .. (map.toggle(player) and "on" or "off"))
+    say(player, { map.toggle(player) and "lb.cmd-overlay-on" or "lb.cmd-overlay-off" })
   end,
 }
 
@@ -504,7 +503,7 @@ function commands.dispatch(name, player, text)
     return
   end
   if ADMIN_ONLY[name] and player and player.admin == false then
-    return say(player, "this command is for administrators; use the Living Blueprints window instead")
+    return say(player, { "lb.cmd-admin-only" })
   end
   handler(player, split(text))
 end

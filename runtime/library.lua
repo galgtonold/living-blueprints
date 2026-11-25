@@ -10,6 +10,7 @@
 -- no item tags and cannot take a description while it is empty, and a parent that
 -- only links children is empty as a blueprint. Storage avoids both limits.
 local state = require("runtime.state")
+local words = require("runtime.words")
 local model = require("core.model")
 local expand = require("core.expand")
 local params = require("core.params")
@@ -175,7 +176,7 @@ function library.duplicate(definition_id)
     return nil
   end
   local id = library.next_id()
-  local definition = model.new_definition(id, library.unused_name(source.name .. " copy"))
+  local definition = model.new_definition(id, library.unused_name(words.name("copy", source.name)))
   for _, field in ipairs({ "elements", "children", "tiles", "tests", "trains", "wires", "description", "icons", "snap", "group", "params", "bindings", "param_counter" }) do
     definition[field] = copy(source[field])
   end
@@ -1006,9 +1007,9 @@ function library.name_from(outputs, definition_id)
   ask_words(outputs)
   local base = words_for(outputs[1])
   if #outputs == 2 then
-    base = base .. " and " .. words_for(outputs[2]):lower()
+    base = words.name("two", base, words_for(outputs[2]):lower())
   elseif #outputs > 2 then
-    base = base .. " and " .. (#outputs - 1) .. " more"
+    base = words.name("more", base, #outputs - 1)
   end
   local taken = {}
   for id, definition in pairs(definitions()) do

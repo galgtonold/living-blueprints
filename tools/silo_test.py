@@ -129,7 +129,7 @@ def main() -> int:
             else:
                 t.check("%s through one %s: fewer go up than rockets could take, and the silo waits for them" % (cargo, inserter),
                         0 < sent.get(cargo, 0) < 1000 / 150 - 0.5 and m.get("crafts", 1) < 0.3, (sent, m.get("crafts"), m.get("lines")))
-                t.check("and the line under it says it waits for that cargo", "[item=%s] cargo" % cargo in " ".join(m.get("lines") or []), m.get("lines"))
+                t.check("and the line under it says it waits for that cargo", "[item=%s])" % cargo in " ".join(m.get("lines") or []) and "lb.flow-cargo(" in " ".join(m.get("lines") or []), m.get("lines"))
             t.check("and the status names the cargo a second (%s)" % cargo, "[item=%s]" % cargo in line and "/s" in line, m.get("lines"))
             bl.close(game)
 

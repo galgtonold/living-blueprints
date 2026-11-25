@@ -50,7 +50,7 @@ local function tokenize(text)
     elseif char == '"' then
       local close = text:find('"', index + 1, true)
       if not close then
-        return nil, "unterminated text"
+        return nil, "open-text"
       end
       tokens[#tokens + 1] = { kind = "string", value = text:sub(index + 1, close - 1) }
       index = close + 1
@@ -63,7 +63,7 @@ local function tokenize(text)
         tokens[#tokens + 1] = { kind = "op", value = char }
         index = index + 1
       else
-        return nil, "unexpected " .. char
+        return nil, "unexpected|" .. char
       end
     end
   end
@@ -83,10 +83,18 @@ local function number_of(value)
   elseif value == false then
     return 0
   end
-  error("not a number")
+  error("not-number")
 end
 
--- Evaluates an expression. `vars` maps names to values. Returns the value, or nil and a reason.
+-- Why a formula has no value, as a code and what it names: "unknown|count" -> "unknown", "count". The codes: open-text (a " that is not closed),
+-- unexpected (a character or word where it does not belong), not-number, empty, end (the formula stops too soon), paren (a missing ")"),
+-- unknown-function, unknown (a name no parameter has), zero (a division by zero). The locale has a text for each (lb.formula-<code>).
+function params.reason_parts(reason)
+  local code, detail = tostring(reason or ""):match("^([%w%-]+)|(.*)$")
+  return code or tostring(reason or ""), detail or ""
+end
+
+-- Evaluates an expression. `vars` maps names to values. Returns the value, or nil and a reason (see params.reason_parts).
 function params.evaluate(text, vars)
   local tokens, problem = tokenize(text or "")
   if not tokens then
@@ -116,7 +124,7 @@ function params.evaluate(text, vars)
   local function primary()
     local token = take()
     if not token then
-      error("unexpected end")
+      error("end")
     end
     if token.kind == "number" or token.kind == "string" then
       return token.value
@@ -158,7 +166,7 @@ function params.evaluate(text, vars)
             end
           until not accept("op", ",")
           if not accept("op", ")") then
-            error("missing )")
+            error("paren")
           end
         end
         if token.value == "if" then
@@ -170,7 +178,7 @@ function params.evaluate(text, vars)
         end
         local fn = FUNCTIONS[token.value]
         if not fn then
-          error("unknown function " .. token.value)
+          error("unknown-function|" .. token.value)
         end
         local numbers = {}
         for i, argument in ipairs(args) do
@@ -180,17 +188,17 @@ function params.evaluate(text, vars)
       end
       local value = vars and vars[token.value]
       if value == nil then
-        error("unknown " .. token.value)
+        error("unknown|" .. token.value)
       end
       return value
     elseif token.kind == "op" and token.value == "(" then
       local value = parse_or()
       if not accept("op", ")") then
-        error("missing )")
+        error("paren")
       end
       return value
     end
-    error("unexpected " .. tostring(token.value))
+    error("unexpected|" .. tostring(token.value))
   end
 
   local function unary()
@@ -215,13 +223,13 @@ function params.evaluate(text, vars)
       elseif accept("op", "/") then
         local divisor = number_of(unary())
         if divisor == 0 then
-          error("division by zero")
+          error("zero")
         end
         value = number_of(value) / divisor
       elseif accept("op", "%") then
         local divisor = number_of(unary())
         if divisor == 0 then
-          error("division by zero")
+          error("zero")
         end
         value = number_of(value) % divisor
       else
@@ -286,7 +294,7 @@ function params.evaluate(text, vars)
   local ok, result = pcall(function()
     local value = parse_or()
     if peek() then
-      error("unexpected " .. tostring(peek().value))
+      error("unexpected|" .. tostring(peek().value))
     end
     return value
   end)

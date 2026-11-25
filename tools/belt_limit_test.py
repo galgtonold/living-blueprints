@@ -126,7 +126,7 @@ def main() -> int:
         t.check("A: furnaces at the end of a yellow input belt that is too slow are held back", len(starved) >= 4, len(starved))
         t.check("A: they name the transport belt, full, not the ore alone", starved and all(
             kind(m) == "belt" and m["diagnosis"].get("belt") == "transport-belt" and m["diagnosis"].get("item") == "iron-ore"
-            and "[entity=transport-belt] full" in line(m) for m in starved), [(kind(m), line(m)) for m in starved])
+            and "lb.flow-full(" in line(m) and "[entity=transport-belt])" in line(m) for m in starved), [(kind(m), line(m)) for m in starved])
         t.check("A: and their line goes to where the ore runs out on it", starved and all(m["diagnosis"].get("at") for m in starved), starved[:1])
         shown = game.call("lab_rates_shown")
         ore = [e for e in shown.get("inputs", []) if e["name"] == "iron-ore"]
@@ -140,7 +140,7 @@ def main() -> int:
                                (1090, -2, 1112, 50))
         starved = held(machines)
         t.check("B: furnaces whose yellow output lane is full say so and name the belt", starved and all(
-            kind(m) == "lane_full" and "[entity=transport-belt] full" in line(m) for m in starved), [(kind(m), line(m)) for m in starved])
+            kind(m) == "lane_full" and "lb.flow-full(" in line(m) and "[entity=transport-belt])" in line(m) for m in starved), [(kind(m), line(m)) for m in starved])
         close(game)
 
         machines = open_design(game, "belt-d", STACK % (1300, 16, "express-transport-belt", "express-transport-belt", "electric-furnace", "nil",

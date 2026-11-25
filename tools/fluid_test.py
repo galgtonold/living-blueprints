@@ -129,10 +129,12 @@ def main() -> int:
         game.call("gui_click", "lb-dashboard-open")
         game.wait_ticks(10)
         text = game.run("local f=game.players[1].gui.screen['lb-dashboard'] if not f then rcon.print('none') return end local out={} "
-                        "local function walk(e) if e.type=='label' then out[#out+1]=tostring(type(e.caption)=='table' and e.caption[1]..'|'..tostring(e.caption[2]) or e.caption) end "
+                        "local function flat(c) if type(c)~='table' then return tostring(c) end local p={} for i=2,#c do p[#p+1]=flat(c[i]) end "
+                        "if c[1]=='' then return table.concat(p) end return c[1]..'('..table.concat(p, ',')..')' end "
+                        "local function walk(e) if e.type=='label' then out[#out+1]=flat(e.caption) end "
                         "for _, c in pairs(e.children) do walk(c) end end walk(f) rcon.print(table.concat(out, ' ## '))")
         t.check("the analysis window opens", text.strip() != "none", text)
-        t.check("it lists a group for the circuit machine that has nowhere to put its circuits", "[item=electronic-circuit] stuck" in text, text)
+        t.check("it lists a group for the circuit machine that has nowhere to put its circuits", "lb.flow-stuck([virtual-signal=right-arrow][item=electronic-circuit]" in text, text)
         # The machines tab: machines alike are one row, with a button that takes the view to them, the next one at each press.
         rows = game.run("local f=game.players[1].gui.screen['lb-dashboard'] local function find(e) if e.name=='lb-dash-machines' then return e end "
                         "for _, c in pairs(e.children) do local r=find(c) if r then return r end end end local g=find(f) local n, most=0, 0 "

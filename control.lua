@@ -3,6 +3,7 @@ local instances = require("runtime.instances")
 local sync = require("runtime.sync")
 local undo = require("runtime.undo")
 local library = require("runtime.library")
+local words = require("runtime.words")
 local map = require("runtime.map")
 local console = require("runtime.commands")
 local api = require("runtime.api")
@@ -269,8 +270,12 @@ script.on_event(defines.events.on_player_removed, function(event)
   end
 end)
 
--- The words of an item a design is named after, in the player's language (see library.name_from).
+-- The words of an item a design is named after, in the player's language (see library.name_from), and the patterns of the names the mod gives
+-- (see words.name).
 script.on_event(defines.events.on_string_translated, function(event)
+  if storage.lb and words.translated(event) then
+    return
+  end
   if storage.lb and library.translated(event) then
     for _, player in pairs(game.connected_players) do
       gui.refresh_main(player)
@@ -288,6 +293,7 @@ script.on_event(defines.events.on_player_joined_game, function(event)
     lab.restore_force(player)
     gui.add_button(player)
     gui.on_join(player)
+    words.ask_names(player)
     -- Boxes are drawn for the player straight away, not after the next refresh.
     map.refresh()
   end

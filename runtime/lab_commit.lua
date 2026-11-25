@@ -862,8 +862,9 @@ local function stage_close(player, ctx)
 end
 
 local COMMIT_STAGES = { stage_prepare, stage_capture, stage_match, stage_extras, stage_check, stage_write, stage_clear, stage_close }
-local COMMIT_NAMES = { "reading the design", "reading the parts", "matching the parts", "reading tiles and test parts", "checking the design",
-  "storing the design", "clearing the editing area", "updating the placements" }
+-- (what the bar says of each step: the locale's stage-* texts)
+local COMMIT_NAMES = { { "lb.stage-reading" }, { "lb.stage-reading-parts" }, { "lb.stage-matching" }, { "lb.stage-reading-extras" },
+  { "lb.stage-checking" }, { "lb.stage-storing" }, { "lb.stage-clearing" }, { "lb.stage-updating" } }
 
 -- Checks that the open design can be saved; nil and the reason, or the job to go on with.
 function lab.commit_begin(player, force_overlaps)

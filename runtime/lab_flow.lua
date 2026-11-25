@@ -7,6 +7,8 @@ local perf = require("runtime.perf")
 local root_cause = require("runtime.root_cause")
 local format_rate = require("runtime.format").rate
 local format_kept = require("runtime.format").kept
+local words = require("runtime.words")
+local flat = words.flat
 
 local ARRIVING = { r = 1, g = 1, b = 1 }
 local UP_TO = { r = 0.62, g = 0.62, b = 0.62 }
@@ -63,7 +65,7 @@ local function line_of(left, right)
   local parts = {}
   for index, item in ipairs(names) do
     if index > LINE_ITEMS then
-      parts[#parts + 1] = "+ " .. (#names - LINE_ITEMS) .. " more"
+      parts[#parts + 1] = { "lb.flow-more", #names - LINE_ITEMS }
       break
     end
     local count = 0
@@ -72,9 +74,10 @@ local function line_of(left, right)
     end
     local only = count == 1 and next(qualities[item]) or nil
     local icon = item_key.icon(item_key.of(item, only ~= "normal" and only or nil))
-    parts[#parts + 1] = icon .. " " .. number(by_name[item]) .. "/s" .. (count > 1 and (" (" .. count .. " qualities)") or "")
+    local text = icon .. " " .. number(by_name[item]) .. "/s"
+    parts[#parts + 1] = count > 1 and { "", text, " ", { "lb.flow-qualities", count } } or text
   end
-  return table.concat(parts, "  ")
+  return words.join(parts, "  ")
 end
 
 -- A short text that changes when something that matters to the figures changes without anything being built or removed: a belt turned, a
@@ -390,7 +393,7 @@ function lab.machine_efficiency_lines(machine)
     and not (machine.cargo and machine.limited_by == "output:rocket-part")
   if percent < 100 and fine then
     -- (it does as much as is used of what it makes: nothing to fix)
-    lines[2] = "as used"
+    lines[2] = { "lb.flow-as-used" }
   elseif percent < 100 then
     local text
     local root = diagnosis and diagnosis.root
@@ -402,17 +405,17 @@ function lab.machine_efficiency_lines(machine)
       for _, load in ipairs(machine.cargo) do
         items[#items + 1] = load.item
       end
-      text = IN .. icons(items) .. " cargo"
+      text = { "lb.flow-cargo", IN .. icons(items) }
       root, own = nil, true
     elseif diagnosis and diagnosis.kind == "stuck" then
-      text = OUT .. icons(diagnosis.items) .. " stuck"
+      text = { "lb.flow-stuck", OUT .. icons(diagnosis.items) }
     elseif diagnosis and diagnosis.kind == "lane_full" then
       -- (the belt it is put on carries all it can: named, so a faster one is seen to be the fix)
-      text = OUT .. icons(diagnosis.root) .. (diagnosis.belt and (" [entity=" .. diagnosis.belt .. "]") or "") .. " full"
+      text = { "lb.flow-full", OUT .. icons(diagnosis.root) .. (diagnosis.belt and (" [entity=" .. diagnosis.belt .. "]") or "") }
       root = nil
     elseif diagnosis and diagnosis.kind == "belt" then
       -- (the belt that brings it carries all it can, and more could be put on it: the belt is too slow; the line goes to where the item runs out)
-      text = IN .. icons({ diagnosis.item }) .. " [entity=" .. tostring(diagnosis.belt) .. "] full"
+      text = { "lb.flow-full", IN .. icons({ diagnosis.item }) .. " [entity=" .. tostring(diagnosis.belt) .. "]" }
       root, own = nil, true
     elseif diagnosis and diagnosis.kind == "inserter" then
       -- (the item is there on the belt; the inserters that take it are too slow: the inserter is shown, and the line goes to it)
@@ -428,14 +431,14 @@ function lab.machine_efficiency_lines(machine)
       root, own = nil, true
     elseif diagnosis and diagnosis.kind == "missing" then
       -- (nothing in the design gives it: no supply, no machine)
-      text = IN .. icons(diagnosis.items) .. " none"
+      text = { "lb.flow-none", IN .. icons(diagnosis.items) }
       root, own = nil, true
     elseif diagnosis and diagnosis.kind == "no_output" then
       -- (nothing takes its product out: an inserter is missing)
       text = OUT .. icons(diagnosis.items) .. " [entity=inserter]?"
       root = nil
     elseif diagnosis and diagnosis.kind == "no_taker" then
-      text = OUT .. icon .. " unused"
+      text = { "lb.flow-unused", OUT .. icon }
     elseif diagnosis and (diagnosis.kind == "output_dead_end" or diagnosis.kind == "consumer_blocked") then
       text = OUT .. icon
     elseif diagnosis and diagnosis.kind == "supplier_blocked" then
@@ -449,7 +452,7 @@ function lab.machine_efficiency_lines(machine)
     local bottom = not own and (machine.cause_item and not machine.cause_direct and machine.cause_item or (root and root[1]))
     -- (a cause named by a recipe, a machine too slow by itself, has no item to show)
     if text and bottom and bottom ~= name and item_key.prototype(bottom) then
-      text = text .. " · " .. icons({ bottom })
+      text = { "", text, " · " .. icons({ bottom }) }
     end
     lines[2] = text
   end
@@ -487,19 +490,6 @@ function lab.machine_trouble_places(machine)
     end
   end
   return places
-end
-
--- The same as one text: { "", "62%", "reason" } (the reason in several lines separated by line breaks), and its colour.
-function lab.machine_efficiency_text(machine)
-  local lines, color = lab.machine_efficiency_lines(machine)
-  if not lines then
-    return nil
-  end
-  local reason = {}
-  for index = 2, #lines do
-    reason[#reason + 1] = lines[index]
-  end
-  return { "", lines[1], table.concat(reason, "\n") }, color
 end
 
 -- Draws the answer at the belt ends.
@@ -661,7 +651,7 @@ local function show(player, open, surface, result, provisional)
       local arriving, up_to = line_of(tile.left.flow, tile.right.flow), line_of(tile.left.up_to, tile.right.up_to)
       -- (a figure the solver could not make consistent is marked as roughly right)
       if result.approximate and arriving ~= "" then
-        arriving = "~ " .. arriving
+        arriving = { "", "~ ", arriving }
       end
       -- (every item and quality that arrives, for the window of the supply or drain at the end: see gui.open_object_window)
       open.flow_ends = open.flow_ends or {}
@@ -687,7 +677,7 @@ local function show(player, open, surface, result, provisional)
     for _, machine in ipairs(result.machines or {}) do
       local lines, color = lab.machine_efficiency_lines(machine)
       if lines and provisional then
-        lines = { "~ " .. lines[1] }
+        lines = { { "", "~ ", lines[1] } }
       end
       if lines then
         -- (on the machine's upper part, not above it: above, a figure was taken for the machine to the north of it)
@@ -713,15 +703,11 @@ local function show(player, open, surface, result, provisional)
     local lines = {}
     local function line(word, value, most)
       if most > 0 then
-        local text = word .. " " .. lab.watts(value)
-        if value < most * 0.995 then
-          text = text .. " (up to " .. lab.watts(most) .. ")"
-        end
-        lines[#lines + 1] = text
+        lines[#lines + 1] = value < most * 0.995 and { word .. "-most", lab.watts(value), lab.watts(most) } or { word, lab.watts(value) }
       end
     end
-    line("makes", group.makes, group.makes_max)
-    line("uses", group.uses, group.uses_max)
+    line("lb.flow-power-makes", group.makes, group.makes_max)
+    line("lb.flow-power-uses", group.uses, group.uses_max)
     if #lines > 0 then
       power_labels[#power_labels + 1] = { x = group.x, y = group.y - 1.3 - 0.4 * (#lines - 1), lines = lines }
     end
@@ -735,16 +721,16 @@ local function show(player, open, surface, result, provisional)
   end
   local parts = {}
   for _, label in ipairs(labels) do
-    parts[#parts + 1] = label.x .. "," .. label.y .. "," .. label.arriving .. "," .. label.up_to
+    parts[#parts + 1] = label.x .. "," .. label.y .. "," .. flat(label.arriving) .. "," .. flat(label.up_to)
   end
   for _, label in ipairs(machine_labels) do
-    parts[#parts + 1] = "m:" .. label.x .. "," .. label.y .. "," .. table.concat(label.lines, "|")
+    parts[#parts + 1] = "m:" .. label.x .. "," .. label.y .. "," .. flat(words.join(label.lines, "|"))
     for _, place in ipairs(label.places or {}) do
       parts[#parts + 1] = ">" .. place.x .. "," .. place.y
     end
   end
   for _, label in ipairs(power_labels) do
-    parts[#parts + 1] = "p:" .. label.x .. "," .. label.y .. "," .. table.concat(label.lines, "|")
+    parts[#parts + 1] = "p:" .. label.x .. "," .. label.y .. "," .. flat(words.join(label.lines, "|"))
   end
   for _, entry in ipairs(result.trapped or {}) do
     parts[#parts + 1] = "t:" .. entry.x .. "," .. entry.y .. "," .. entry.item .. "," .. entry.kind
@@ -835,7 +821,7 @@ local function show(player, open, surface, result, provisional)
   for _, label in ipairs(labels) do
     -- (a drain that nothing reaches is no dead end: it only shows what could arrive)
     local dead = label.arriving == "" and not label.drain
-    local same = label.up_to == label.arriving
+    local same = flat(label.up_to) == flat(label.arriving)
     open.flow_marks[#open.flow_marks + 1] = rendering.draw_text({
       text = dead and { "lb.flow-dead-end" } or label.arriving, surface = surface, target = { x = label.x, y = label.y - 0.35 },
       color = dead and DEAD_END or ARRIVING, scale = 0.9, alignment = "center", forces = { shared.EDITOR_FORCE }, use_rich_text = true,

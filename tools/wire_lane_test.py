@@ -45,7 +45,7 @@ def main() -> int:
         entities = game.call("lab_entities", "lanes")
         supplies = [e for e in entities if e["name"] == "lb-supply"]
         t.check("a supply was placed for the free lane", len(supplies) >= 1, supplies)
-        t.check("what the belt cannot carry is told", any("inserter" in line for line in wired.get("skipped", [])), wired)
+        t.check("what the belt cannot carry is told", any(key in str(line) for line in wired.get("skipped", []) for key in ("lb.wire-inserter-side", "lb.wire-lane-taken", "lb.wire-two-items")), wired)
         game.call("gui_click", "lb-discard")
         game.call("gui_click", "lb-do-discard")
 

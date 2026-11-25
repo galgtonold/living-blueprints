@@ -1270,7 +1270,7 @@ def run_power_no_room(game):
              "s.create_entity{name='stone-wall', position={x + 0.5, y + 0.5}, force=f} end end end"
              % (ox + 30.5, oy + 30.5, ox + 31.5, oy + 30.5, ox + 25, ox + 35, oy + 25, oy + 35, ox + 30, oy + 30, ox + 31, oy + 30))
     report = game.call("wire_run")
-    said = [reason for reason in report["skipped"] if "No room for a power interface" in reason]
+    said = [reason for reason in report["skipped"] if "lb.wire-no-room-power" in str(reason)]
     powered = game.run("local s = game.surfaces['linked-blueprints-lab'] local lamp = s.find_entities_filtered{name='small-lamp', position={%s, %s}, radius=0.5}[1] "
                        "local pole = s.find_entities_filtered{name='lb-power-pole', area={{%s, %s}, {%s, %s}}}[1] "
                        "rcon.print(tostring(lamp and lamp.is_connected_to_electric_network()) .. ' ' .. tostring(pole ~= nil))"

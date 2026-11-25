@@ -11,6 +11,7 @@
 --
 -- Every button calls the same code the chat commands use.
 local instances = require("runtime.instances")
+local words = require("runtime.words")
 local library = require("runtime.library")
 local commands = require("runtime.commands")
 local lab = require("runtime.lab")
@@ -548,14 +549,7 @@ end
 
 -- Plain-language version of a conflict reason, for players.
 -- Players see wording chosen by the conflict's code; the blocker is shown by its localised name.
-local CONFLICT_TEXT = {
-  blocked = "lb.reason-blocked",
-  changed_both = "lb.reason-changed-both",
-  master_removed = "lb.reason-master-removed",
-  world_removed = "lb.reason-world-removed",
-  could_not_build = "lb.reason-could-not",
-  different_entity = "lb.reason-else",
-}
+local CONFLICT_TEXT = words.CONFLICT
 
 local function plain(item, name)
   if item.code == "blocked" and item.blocker then
@@ -1059,10 +1053,10 @@ shared.ask = ask
 -- The name for a design made without one: "Design" and the first number nobody has used.
 local function next_design_name()
   local number = 1
-  while name_taken("Blueprint " .. number) do
+  while name_taken(words.name("blueprint", number)) do
     number = number + 1
   end
-  return "Blueprint " .. number
+  return words.name("blueprint", number)
 end
 
 -- What unsaved changes are about, for a question: the reason lab.has_changes gives ("meta", "parts:iron-chest", ...) as words.

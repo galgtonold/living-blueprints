@@ -3,6 +3,7 @@
 -- problems first (machines grouped by what holds them back, with how much of a machine each loses), then the machines, then what the design makes and
 -- uses of each item.
 local shared = require("runtime.gui_shared")
+local words = require("runtime.words")
 local gui, open_window, destroy, title_bar = shared.gui, shared.open_window, shared.destroy, shared.title_bar
 local lab = shared.lab
 local root_cause = require("runtime.root_cause")
@@ -47,11 +48,11 @@ end
 
 -- One line of text for the reason a machine is held back (the overlay's own text, on one line).
 local function reason_of(machine)
-  local text = lab.machine_efficiency_text(machine)
-  if not text then
+  local lines = lab.machine_efficiency_lines(machine)
+  if not lines then
     return ""
   end
-  return (tostring(text[3]):gsub("\n", " "))
+  return words.join({ table.unpack(lines, 2) }, " ")
 end
 
 -- What a machine makes and takes, a second, at the rate it works and at the most it could: { item = { actual, max } } for each side.
@@ -285,7 +286,7 @@ local function machines_tab(column, result)
   for _, entry in ipairs(result.machines) do
     local machine = entry.machine
     local key = table.concat({ machine.name, machine.recipe or "", tostring(machine.quality or ""), math.floor(entry.fraction * 100 + 0.5),
-      flows_text(entry.made), flows_text(entry.used), entry.reason }, "|")
+      flows_text(entry.made), flows_text(entry.used), words.flat(entry.reason) }, "|")
     local row = by_key[key]
     if not row then
       row = { entry = entry, positions = {} }

@@ -87,7 +87,9 @@ def main() -> int:
     reasons = {}
     for r in ran:
         for reason in r.get("skipped", []):
-            key = reason.split(":")[0][:70] if "belt line" in reason else reason[:60]
+            # (a warning is a localised text: its key, and what it names)
+            text = reason[0] if isinstance(reason, list) else str(reason)
+            key = text[:60]
             reasons[key] = reasons.get(key, 0) + 1
     print(f"\n{len(designs)} blueprints: {len(ran)} wired up, {len(wired)} got something placed, "
           f"{len(not_opened)} could not open, {len(errors)} raised an error, {len(unstable)} added more on a second run")

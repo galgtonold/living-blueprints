@@ -1,6 +1,7 @@
 -- The folders designs are kept in. A design's group is its folder path ("Smelting/Iron"); a folder exists as long as a
 -- design is in it or below it, or it was made on its own (those are remembered in storage.lb.folders).
 local folders = {}
+local words = require("runtime.words")
 
 -- "Smelting / Iron/" -> { "Smelting", "Iron" }
 function folders.split(path)
@@ -25,7 +26,6 @@ end
 -- The designs that are parts of others, and the folder each is shown in when it has none of its own: "Parts" in the folder of the design it is
 -- in (the first, by name), so that the parts of a design do not crowd the top of the list. Worked out again when the library changes (kept outside
 -- the save: the same for every player).
-local PARTS = "Parts"
 local parts_seen = { epoch = nil, folder = {} }
 local function part_folders()
   local epoch = storage.lb and storage.lb.library_epoch or 0
@@ -48,7 +48,7 @@ local function part_folders()
         local child = link.definition
         if child and child ~= id and stored[child] and not folder[child] then
           local above = folders.clean(stored[id].group)
-          folder[child] = above == "" and PARTS or (above .. "/" .. PARTS)
+          folder[child] = above == "" and words.name("parts") or (above .. "/" .. words.name("parts"))
         end
       end
     end

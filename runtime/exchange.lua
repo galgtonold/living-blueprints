@@ -3,6 +3,7 @@
 -- library ("My blueprints" is synchronised by the game between saves and over Steam) and imported again.
 -- A script cannot add to the library itself: the player drops the book there.
 local library = require("runtime.library")
+local words = require("runtime.words")
 local perf = require("runtime.perf")
 local lab = require("runtime.lab")
 local world = require("runtime.world")
@@ -678,7 +679,7 @@ local function design_from(stack, path, context)
   local id = library.next_id()
   local label = stack.label
   -- (nothing is written to the library here: what to do with the design is decided first, see exchange.import)
-  local base = label and label ~= "" and label or "Imported blueprint"
+  local base = label and label ~= "" and label or words.name("imported")
   local name, number = library.unused_name(base), 1
   while context.names[name] do
     number = number + 1

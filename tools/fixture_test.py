@@ -198,9 +198,9 @@ def main() -> int:
         fluids = game.run("local n = {} for _, e in pairs(game.surfaces['linked-blueprints-lab'].find_entities_filtered{name={'lb-infinity-pipe-h','lb-infinity-pipe'}}) do "
                           "local f = e.get_infinity_pipe_filter() n[#n+1] = f and f.name or '-' end table.sort(n) rcon.print(table.concat(n, ' '))").strip()
         t.check("wiring up brings the acid plant its water, at a free side of its open pipe", "water" in fluids.split()
-                and not any("water" in reason for reason in wired["skipped"]), (fluids, wired["skipped"]))
+                and not any("water" in str(reason) for reason in wired["skipped"]), (fluids, wired["skipped"]))
         t.check("and no acid for the battery plant, which the acid plant makes", "sulfuric-acid" not in fluids.split()
-                and not any("sulfuric" in reason for reason in wired["skipped"]), (fluids, wired["skipped"]))
+                and not any("sulfuric" in str(reason) for reason in wired["skipped"]), (fluids, wired["skipped"]))
         game.call("gui_click", "lb-discard")
         game.call("gui_click", "lb-do-discard")
 
@@ -213,7 +213,7 @@ def main() -> int:
                 for m in waiting), waiting)
         # (and so does the line shown under them: the solver's own limit of some of them is the rails, which the furnaces hold back further on)
         shown = [m for m in game.call("lab_flow_summary").get("machines", []) if m.get("recipe") == "production-science-pack"
-                 and len(m.get("lines") or []) > 1 and m["lines"][1] != "as used"]
+                 and len(m.get("lines") or []) > 1 and m["lines"][1] != "lb.flow-as-used"]
         t.check("and the line under them shows the furnaces, not the rails", shown and all(
             "electric-furnace" in m["lines"][1] and "item=rail" not in m["lines"][1] for m in shown), [m.get("lines") for m in shown])
         # (and the production report's root cause too: it once followed the rails to their idle makers and blamed the science makers themselves)

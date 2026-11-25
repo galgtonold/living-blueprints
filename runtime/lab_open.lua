@@ -581,8 +581,9 @@ local function stage_join(player, ctx)
 end
 
 local STAGES = { stage_size, stage_ground, stage_prepare, stage_build, stage_real, stage_session }
-local STAGE_NAMES = { "measuring the editing area", "laying the ground", "preparing the editing area", "building the design", "making the parts real",
-  "setting up the editing session" }
+-- (what the bar says of each stage: the locale's stage-* texts)
+local STAGE_NAMES = { { "lb.stage-measuring" }, { "lb.stage-ground" }, { "lb.stage-preparing" }, { "lb.stage-building" }, { "lb.stage-making-real" },
+  { "lb.stage-session" } }
 
 -- Does the next piece of the opening. Returns (finished, ok, reason): not finished yet; or finished and opened (true) or refused (false and why).
 -- `budget` is how many parts to make real in a step.

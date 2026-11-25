@@ -433,9 +433,9 @@ local function place_supply(surface, force, line, entries, report, dropped_lanes
     local function names_of(list)
       local out = {}
       for _, item in ipairs(list) do
-        out[#out + 1] = item.name or item
+        out[#out + 1] = "[item=" .. (item.name or item) .. "]"
       end
-      return table.concat(out, ", ")
+      return table.concat(out, " ")
     end
     local function cannot(list, other)
       -- (an item the other side carries as well is brought there: nothing is missing)
@@ -451,8 +451,7 @@ local function place_supply(surface, force, line, entries, report, dropped_lanes
       end
       list = missing
       if #list > 0 then
-        report.skipped[#report.skipped + 1] = "the belt would need " .. names_of(list) .. " as well, but an inserter puts its items on that side "
-          .. "and the other side carries something already: it needs another belt for it"
+        report.skipped[#report.skipped + 1] = { "lb.wire-inserter-side", names_of(list) }
       end
     end
     if blocked[1] and not blocked[2] then
@@ -492,7 +491,7 @@ local function place_supply(surface, force, line, entries, report, dropped_lanes
     else
       local vector = VECTOR[start.direction]
       if not vector then
-        report.skipped[#report.skipped + 1] = "a belt line starts at a curve: no supply could be placed"
+        report.skipped[#report.skipped + 1] = { "lb.wire-curve-start" }
       else
         -- A splitter takes two belts: a supply goes behind each of its sides that nothing feeds.
         local here = 0
@@ -520,7 +519,7 @@ local function place_supply(surface, force, line, entries, report, dropped_lanes
               here = here + 1
             end
           elseif start.type ~= "splitter" then
-            report.skipped[#report.skipped + 1] = "no room behind the belt for a supply"
+            report.skipped[#report.skipped + 1] = { "lb.wire-no-room-supply" }
           end
         end
         placed = placed + here
@@ -575,7 +574,7 @@ local function place_drain(surface, force, belt, report)
         placed = placed + 1
       end
     elseif belt.type ~= "splitter" then
-      reason = "no room"
+      reason = { "lb.wire-no-room" }
     end
   end
   return placed > 0, reason
@@ -676,9 +675,8 @@ local function plan_lanes(line, report)
     if not lane then
       local taken = line.fixed and (line.fixed[1] or line.fixed[2]) or nil
       report.skipped[#report.skipped + 1] = taken
-        and ("the belt would need " .. item.item .. " as well, but a lane of it carries " .. taken .. " from an inserter: it needs another belt for it")
-        or ("the belt would need " .. item.item .. " as well, but a belt carries only "
-          .. "two items, one on each side: it needs another belt for it")
+        and { "lb.wire-lane-taken", "[item=" .. item.item .. "]", "[item=" .. taken .. "]" }
+        or { "lb.wire-two-items", "[item=" .. item.item .. "]" }
     else
       local entry = { item = item.item, lanes = { lane }, share = 1 }
       load[lane] = item.rate
@@ -891,7 +889,7 @@ local function wire_fluids(surface, force, machines, report, ctx, budget)
             if place_infinity_pipe(surface, force, end_of(connection), fluid, kind, report) then
               break
             end
-            report.skipped[#report.skipped + 1] = "no room for the " .. fluid .. " connection of " .. machine.name
+            report.skipped[#report.skipped + 1] = { "lb.wire-no-room-fluid", "[fluid=" .. fluid .. "]", "[entity=" .. machine.name .. "]" }
           elseif fits and PIPE_TYPES[target.type] then
             local ends, supplied, seen, joined = pipe_network(target, surface, force)
             for unit in pairs(seen) do
@@ -912,7 +910,7 @@ local function wire_fluids(surface, force, machines, report, ctx, budget)
                 end
               end
               if not placed then
-                report.skipped[#report.skipped + 1] = "no open end of the pipes for the " .. fluid .. " of " .. machine.name
+                report.skipped[#report.skipped + 1] = { "lb.wire-no-pipe-end", "[fluid=" .. fluid .. "]", "[entity=" .. machine.name .. "]" }
               end
             end
             break
@@ -1140,8 +1138,7 @@ local function scan(player, ctx)
   -- Every group of poles with something on it gets an interface, here and only here; one with no room for it is said.
   local _, missing = lab.ensure_power(player)
   for _, group in ipairs(missing or {}) do
-    report.skipped[#report.skipped + 1] = string.format("No room for a power interface (2x2) where the poles near %d, %d reach: "
-      .. "the %d building(s) on them get no power. Leave a free spot beside one of the poles.", group.x, group.y, group.members)
+    report.skipped[#report.skipped + 1] = { "lb.wire-no-room-power", group.x, group.y, group.members }
   end
   stage("powering poles")
 
@@ -1645,7 +1642,7 @@ local function scan(player, ctx)
     return a.belts[1].unit_number < b.belts[1].unit_number
   end)
   for name, count in pairs(without_recipe) do
-    report.skipped[#report.skipped + 1] = string.format("%d %s take from belts but have no recipe and nothing to infer one from, so what they need is not known", count, name)
+    report.skipped[#report.skipped + 1] = { "lb.wire-no-recipe", count, "[entity=" .. name .. "]" }
   end
   report.lines = #ordered
   stage("ordering")
@@ -1709,7 +1706,7 @@ local function scan(player, ctx)
         if placed then
           report.outputs = report.outputs + 1
         elseif reason then
-          report.skipped[#report.skipped + 1] = "an output was not placed: " .. reason
+          report.skipped[#report.skipped + 1] = { "lb.wire-no-output", reason }
         end
       end
     elseif line.producers and not line.intermediate and #line.ends > 0 then
@@ -1717,7 +1714,7 @@ local function scan(player, ctx)
       if placed then
         report.outputs = report.outputs + 1
       elseif reason then
-        report.skipped[#report.skipped + 1] = "an output was not placed: " .. reason
+        report.skipped[#report.skipped + 1] = { "lb.wire-no-output", reason }
       end
       -- (every other end of the line that is a splitter is an output too)
       for index = 2, #line.ends do
@@ -1766,9 +1763,9 @@ end
 
 function wire.progress(ctx)
   if ctx.stage == 1 then
-    return 0.1, "reading the design"
+    return 0.1, { "lb.stage-reading" }
   end
-  return 0.1 + 0.9 * (ctx.index / math.max(#ctx.machines, 1)), "joining the fluid connections"
+  return 0.1 + 0.9 * (ctx.index / math.max(#ctx.machines, 1)), { "lb.stage-joining-fluids" }
 end
 
 -- Wires up the design the player is editing. Returns {inputs, outputs, fluid_inputs, fluid_outputs, items, skipped}.
@@ -1813,7 +1810,7 @@ function wire.tick()
       elseif not ctx.shown then
         -- (the bar is up for a tick before the first, long step, so that it is on the screen while the game works)
         ctx.shown = true
-        progress.show(player, { "lb.wiring-on", "reading the design" }, 0)
+        progress.show(player, { "lb.wiring-on", { "lb.stage-reading" } }, 0)
       else
         local report = wire.step(player, ctx, storage.lb.parts_per_step or FLUIDS_PER_STEP)
         if report then

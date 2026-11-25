@@ -18,6 +18,16 @@ local flow_validation = require("runtime.flow_validation")
 local exchange = require("runtime.exchange")
 local sharing = require("runtime.sharing")
 local adopt = require("runtime.adopt")
+local words = require("runtime.words")
+
+-- The status lines of a machine as plain strings, a key's name standing for its words (see words.flat).
+local function flat_lines(lines)
+  local out = {}
+  for index, line in ipairs(lines or {}) do
+    out[index] = words.flat(line)
+  end
+  return out
+end
 local world = require("runtime.world")
 local canonical = require("core.canonical")
 local expand_core = require("core.expand")
@@ -229,13 +239,14 @@ function api.lab_flow_summary()
     machines[#machines + 1] = { name = machine.name, x = machine.x - open.origin.x, y = machine.y - open.origin.y, recipe = machine.recipe,
       crafts = machine.crafts, max = machine.max, limited_by = machine.limited_by, diagnosis = machine.diagnosis or {},
       cause_kind = machine.cause_kind, cause_item = machine.cause_item, cause_at = machine.cause_at or {},
-      lines = lab.machine_efficiency_lines(machine) or {}, cargo = machine.cargo, recycles = machine.recycles, quality = machine.quality,
+      lines = flat_lines(lab.machine_efficiency_lines(machine)), cargo = machine.cargo, recycles = machine.recycles, quality = machine.quality,
       group = machine.group }
   end
   -- (the labels at the belt ends: what arrives, what could, and whether it ends in a drain)
   local ends = {}
   for _, label in ipairs(open and open.flow_report and open.flow_report.ends or {}) do
-    ends[#ends + 1] = { x = label.x - open.origin.x, y = label.y - open.origin.y, arriving = label.arriving, up_to = label.up_to, drain = label.drain or false }
+    ends[#ends + 1] = { x = label.x - open.origin.x, y = label.y - open.origin.y, arriving = words.flat(label.arriving), up_to = words.flat(label.up_to),
+      drain = label.drain or false }
   end
   -- (what is put where nothing takes it away, and machines that lock up: see flow.trap and flow.job)
   local trapped = {}
