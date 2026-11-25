@@ -1157,7 +1157,10 @@ function gui.fill_instance_params(player, instance_id)
     label.style.width = 140
     local tags = { param = param.id }
     if params.derived(param) then
-      row.add({ type = "label", name = "lb-pp-derived", caption = shared.value_text(values[param.id]), tags = tags })
+      -- (a design worked out by rules or a formula is shown by its name, not its id)
+      local shown = values[param.id]
+      local picked = param.type == "design" and type(shown) == "string" and library.peek(shown)
+      row.add({ type = "label", name = "lb-pp-derived", caption = picked and picked.name or shared.value_text(shown), tags = tags })
       muted(row.add({ type = "label", caption = (param.formula and param.formula ~= "") and { "lb.pp-derived", param.formula } or { "lb.pp-by-rules" } }))
     else
       value_control(row, param, values[param.id], tags, instance.definition)
