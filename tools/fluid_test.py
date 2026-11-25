@@ -164,6 +164,34 @@ def main() -> int:
         t.wait_until(lambda: report().get("debug", {}).get("last", 0) > before, 6)
         t.check("swapping an inserter for a faster one starts new figures at once", report().get("debug", {}).get("last", 0) > before, report().get("debug"))
 
+        # A pump between pipes takes what the machines before it leave over: heavy oil comes at 20 a second, the lubricant plant before the pump
+        # takes its 10 first, and the cracking plant after the pump, which could take 20, gets the other 10 (as a pump switched on by the level of
+        # the pipes before it, the usual way of giving lubricant the first share).
+        put("pipe", 59.5, 28.5)
+        put("lb-infinity-pipe", 59.5, 27.5)
+        game.call("lab_pipe_rate", ox + 59.5, oy + 27.5, "heavy-oil", 20)
+        put("chemical-plant", 60.5, 30.5, recipe="lubricant")
+        put("lb-infinity-pipe", 59.5, 32.5)
+        put("pipe", 58.5, 28.5)
+        pump = put("pump", 57, 28.5, direction=12)
+        put("pipe", 55.5, 28.5)
+        put("chemical-plant", 54.5, 30.5, recipe="heavy-oil-cracking")
+        put("lb-infinity-pipe", 53.5, 28.5, fluid="water")
+        put("lb-infinity-pipe", 53.5, 32.5)
+
+        def plants():
+            found = {m["recipe"]: m for m in report().get("machines", []) if m["name"] == "chemical-plant" and m.get("recipe") in ("lubricant", "heavy-oil-cracking")}
+            return found if len(found) == 2 else None
+
+        t.wait_until(lambda: plants() and plants()["heavy-oil-cracking"]["crafts"] > 0 and not report().get("debug", {}).get("stale"), 20)
+        found = plants() or {}
+        lube, crack = found.get("lubricant", {}), found.get("heavy-oil-cracking", {})
+        t.check("the pump is built", pump == "pump", pump)
+        t.check("the lubricant plant before the pump works at its full speed (10 heavy oil a second)",
+                abs(lube.get("crafts", 0) - lube.get("max", -1)) < 0.01, found)
+        t.check("the cracking plant after the pump gets the other 10 a second: half its speed",
+                abs(crack.get("crafts", 0) - crack.get("max", 0) / 2) < 0.02 and crack.get("max", 0) > 0, found)
+
     return t.summary()
 
 

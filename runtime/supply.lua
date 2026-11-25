@@ -49,7 +49,7 @@ function supply.own_pipe(entity)
   local surface, position, force, direction = entity.surface, entity.position, entity.force, entity.direction
   local filter = entity.get_infinity_pipe_filter()
   entity.destroy()
-  local pipe = surface.create_entity({ name = PIPE, position = position, force = force, direction = direction, raise_built = false })
+  local pipe = surface.create_entity({ create_build_effect_smoke = false, name = PIPE, position = position, force = force, direction = direction, raise_built = false })
   if pipe and filter then
     pcall(pipe.set_infinity_pipe_filter, filter)
   end
@@ -71,7 +71,7 @@ function supply.turn_pipe(entity)
   local surface, position, force = entity.surface, entity.position, entity.force
   local name = entity.name == PIPE and PIPE_H or PIPE
   entity.destroy()
-  local turned = surface.create_entity({ name = name, position = position, force = force, raise_built = false })
+  local turned = surface.create_entity({ create_build_effect_smoke = false, name = name, position = position, force = force, raise_built = false })
   if turned then
     if fluid then
       turned.set_infinity_pipe_filter(fluid)
@@ -124,7 +124,7 @@ function supply.register(entity)
     local proxy = nil
     if entity.name == "lb-platform-hub" and prototypes.entity["lb-platform-hub-proxy"] then
       proxy = entity.surface.find_entities_filtered({ name = "lb-platform-hub-proxy", position = entity.position, limit = 1 })[1]
-      proxy = proxy or entity.surface.create_entity({ name = "lb-platform-hub-proxy", position = entity.position, force = entity.force,
+      proxy = proxy or entity.surface.create_entity({ create_build_effect_smoke = false, name = "lb-platform-hub-proxy", position = entity.position, force = entity.force,
         raise_built = false })
       if proxy then
         proxy.proxy_target_entity = entity
@@ -518,7 +518,7 @@ function supply.set_drill_resource(entity, name)
     if resource.infinite_resource or resource.resource_category == "basic-fluid" then
       local here = surface.find_entities_filtered({ type = "resource", name = name, position = entity.position, radius = 0.5 })
       if #here == 0 then
-        surface.create_entity({ name = name, position = entity.position, amount = SPRING, raise_built = false })
+        surface.create_entity({ create_build_effect_smoke = false, name = name, position = entity.position, amount = SPRING, raise_built = false })
         laid.spring = true
       elseif before.spring then
         laid.spring = true
@@ -528,7 +528,7 @@ function supply.set_drill_resource(entity, name)
         for y = top, bottom - 1 do
           local key = x .. ":" .. y
           if not present[key] then
-            surface.create_entity({ name = name, position = { x = x + 0.5, y = y + 0.5 }, amount = RICH, raise_built = false })
+            surface.create_entity({ create_build_effect_smoke = false, name = name, position = { x = x + 0.5, y = y + 0.5 }, amount = RICH, raise_built = false })
             laid[key] = true
           end
         end

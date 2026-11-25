@@ -936,6 +936,13 @@ local function stop_job(player_index, open)
   end
 end
 
+-- How long the building must have paused before the figures of a large design are worked out: half a second, a second from 480 parts on. (It
+-- grew with the parts, an eighth of a tick each, from when reading the design was done in one tick: a mining outpost of 800 parts waited
+-- seconds after every change. The reading and the solving are spread over ticks now, and a change while they run only drops the job.)
+local function settle_ticks(count)
+  return math.max(30, math.min(60, math.floor(count / 8)))
+end
+
 -- At the end of each belt in the editing area: what arrives (white), what could arrive at most if nothing else took any (grey), and when
 -- the belt is a dead end, that nothing does. Redrawn only when the figures change.
 function lab.refresh_flow(player)
@@ -964,7 +971,7 @@ function lab.refresh_flow(player)
     if not open.flow_job then
       -- (waiting for the building to pause: the first tenth of the bar, by how long the wait is)
       open.flow_changed_at = open.flow_changed_at or game.tick
-      local wait = math.max(30, count >= 400 and math.floor(count / 8) or 30)
+      local wait = settle_ticks(count)
       set_progress(player, 0.02 + 0.08 * math.min(1, (game.tick - open.flow_changed_at) / wait))
     end
   end
@@ -976,7 +983,7 @@ function lab.refresh_flow(player)
       open.flow_seen, open.flow_seen_at = state, game.tick
       return
     end
-    if game.tick < open.flow_seen_at + math.floor(count / 8) then
+    if game.tick < open.flow_seen_at + settle_ticks(count) then
       return
     end
   end

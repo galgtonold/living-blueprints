@@ -1193,7 +1193,7 @@ local function on_commit(player, element, tags, name)
       end
     end
     -- (the name as it is now typed: the design is renamed by this save)
-    local name = (typed and typed ~= "") and typed or (design and design.name) or { "lb.this-design" }
+    local name = (typed and typed ~= "") and typed or lab.edit_name(player) or { "lb.this-design" }
     local question = count > 0 and { "lb.save-question", name, counted(count, "lb.placements-one", "lb.placements-many") }
       or { "lb.save-question-none", name }
     ask(player, question, "commit", {},
@@ -1299,8 +1299,6 @@ local function on_discard(player, element, tags, name)
     gui.refresh_editors(id)
     resume_parent(player)
   else
-    local open_id = lab.open_for(player)
-    local design = open_id and library.read(open_id)
     local _, why = lab.has_changes(player)
     log("linked-blueprints: discard asked because of: " .. tostring(why))
     -- The child-design sentence is only true when some were added in this edit.
@@ -1310,7 +1308,8 @@ local function on_discard(player, element, tags, name)
       ask(player, { "lb.leave-question-others", shared.change_summary(why) }, "discard", {},
         "lb.leave-keep-for-others", "lb.keep-editing", "lb.leave-title")
     else
-      ask(player, { key, design and design.name or { "lb.this-design" } }, "discard", {},
+      -- (by the name the edit has now: one made from what it makes is shown in the panel, not the saved "Blueprint 3")
+      ask(player, { key, lab.edit_name(player) or { "lb.this-design" } }, "discard", {},
         "lb.discard-edits", "lb.keep-editing", "lb.discard-title")
     end
   end
@@ -1330,6 +1329,14 @@ local function on_do_discard(player, element, tags, name)
   resume_parent(player)
 end
 HANDLERS["lb-do-discard"] = on_do_discard
+
+-- A question the player turned off is answered at once, as its confirm button would (see shared.OPTIONAL_QUESTIONS).
+function shared.answer(player, action, tags)
+  local handler = HANDLERS["lb-do-" .. action]
+  if handler then
+    return handler(player, nil, tags or {}, "lb-do-" .. action)
+  end
+end
 
 local function on_show(player, element, tags, name)
   local instance = instances.get(tags.instance)
@@ -1487,6 +1494,12 @@ function gui.click(player, element)
   local tags = element.tags or {}
   -- Any confirmed action closes its confirmation and hands Escape back to the window beneath.
   if name:sub(1, 6) == "lb-do-" and player.gui.screen[CONFIRM] then
+    -- ("Don't ask again" ticked: the player's setting for this question is turned off)
+    local box = shared.find_named(player.gui.screen[CONFIRM], "lb-confirm-dont-ask")[1]
+    local setting = shared.OPTIONAL_QUESTIONS[name:sub(7)]
+    if box and box.state and setting then
+      player.mod_settings[setting] = { value = false }
+    end
     destroy(player, CONFIRM)
     gui.restore_under(player)
   end

@@ -54,4 +54,19 @@ data:extend({
     default_value = false,
     order = "b",
   },
+  -- (the questions before saving and discarding an edit; "Don't ask again" in the question turns its setting off)
+  {
+    type = "bool-setting",
+    name = "lb-ask-before-saving",
+    setting_type = "runtime-per-user",
+    default_value = true,
+    order = "ba",
+  },
+  {
+    type = "bool-setting",
+    name = "lb-ask-before-discarding",
+    setting_type = "runtime-per-user",
+    default_value = true,
+    order = "bb",
+  },
 })

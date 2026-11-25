@@ -419,7 +419,7 @@ function world.build_quietly(surface, force, element_state)
   local built
   for _, ghost in pairs(ok and result or {}) do
     if ghost.valid and ghost.type == "entity-ghost" then
-      local _, revived = ghost.revive({ raise_revive = false })
+      local _, revived = ghost.silent_revive({ raise_revive = false })
       built = built or revived
     elseif ghost.valid then
       built = built or ghost

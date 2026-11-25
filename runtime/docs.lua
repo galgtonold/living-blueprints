@@ -116,7 +116,7 @@ local KEYS = {
 -- The tables of settings on a page (an entry "table_<name>"): each row the setting's name as the game's settings window shows it, and what it does
 -- (page_<page>_row_<setting>).
 local TABLES = {
-  ["settings-player"] = { "lb-adopt-blueprints", "lb-confirm-untrack", "lb-ask-params", "lb-chart-for-blueprints" },
+  ["settings-player"] = { "lb-adopt-blueprints", "lb-confirm-untrack", "lb-ask-before-saving", "lb-ask-before-discarding", "lb-ask-params", "lb-chart-for-blueprints" },
   ["settings-map"] = { "lb-flow-units-per-tick", "lb-flow-max-belts", "lb-lab-unit-seconds" },
 }
 

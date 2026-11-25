@@ -50,7 +50,7 @@ function lab.fulfil_requests()
   -- A tile ghost (concrete, landfill) is laid as the tile at once, as buildings are built.
   for _, ghost in pairs(lab_surface.find_entities_filtered({ type = "tile-ghost" })) do
     pcall(function()
-      ghost.revive()
+      ghost.silent_revive()
     end)
   end
   for _, proxy in pairs(lab_surface.find_entities_filtered({ type = "item-request-proxy" })) do
@@ -283,6 +283,14 @@ local function without_runtime_items(element_state)
 end
 
 -- (`ignore_meta`: name, description, folder and icons do not count: asked what a save would do to placements)
+-- The name of the blueprint open for the player as the edit has it now (typed in, or made from what it makes), else its saved one; nil when none
+-- is open.
+function lab.edit_name(player)
+  local open = state_root().open[player.index]
+  local definition = open and library.read(open.definition)
+  return open and open.meta and open.meta.name or (definition and definition.name) or nil
+end
+
 function lab.has_changes(player, ignore_meta)
   local open = state_root().open[player.index]
   local definition = open and library.read(open.definition)
@@ -470,7 +478,7 @@ function lab.draw_child_plan(player, child_id, anchor, rotation, key, overrides,
         if type(changed.name) == "string" and changed.name ~= name and prototypes.entity[changed.name] then
           local position, force = entity.position, entity.force
           entity.destroy()
-          local made = lab_surface.create_entity({ name = "entity-ghost", inner_name = changed.name, position = position, direction = direction,
+          local made = lab_surface.create_entity({ create_build_effect_smoke = false, name = "entity-ghost", inner_name = changed.name, position = position, direction = direction,
             force = force, tags = tags, raise_built = false })
           if made then
             kept[#kept + 1] = made

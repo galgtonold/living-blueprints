@@ -248,7 +248,7 @@ local function make_test_part(lab_surface, force, origin, part)
   -- A part of a mod or expansion that is not loaded now (a loader, say) is left out, not an error.
   -- (a save from before the mod had its own infinity pipe kept the game's name for it)
   local name = part.name == "infinity-pipe" and "lb-infinity-pipe" or part.name
-  local ok, entity = pcall(lab_surface.create_entity, { name = name, position = { x = origin.x + part.x, y = origin.y + part.y },
+  local ok, entity = pcall(lab_surface.create_entity, { create_build_effect_smoke = false, name = name, position = { x = origin.x + part.x, y = origin.y + part.y },
     direction = part.direction, force = force, raise_built = false,
     type = data.loader_type })
   if not (ok and entity) then

@@ -261,7 +261,7 @@ local function stage_build(player, ctx)
       for _, ghost in pairs(train_stack.build_blueprint({ surface = lab_surface, force = editor,
           position = { x = origin.x, y = origin.y }, build_mode = defines.build_mode.forced, raise_built = false }) or {}) do
         if ghost.valid and ghost.type == "entity-ghost" then
-          pcall(function() ghost.revive({ raise_revive = false }) end)
+          pcall(function() ghost.silent_revive({ raise_revive = false }) end)
         end
       end
     end)
@@ -295,7 +295,7 @@ local function stage_real(player, ctx, budget)
     local ghost = ghosts[number]
     if ghost.valid and ghost.type == "tile-ghost" then
       -- The design's own tiles stand as real tiles, like its buildings.
-      pcall(function() ghost.revive() end)
+      pcall(function() ghost.silent_revive() end)
     elseif ghost.valid and ghost.type == "entity-ghost" then
       local tags = ghost.tags
       local own = tags == nil or (tags.lb_el ~= nil and not string.find(tags.lb_el, "/", 1, true)
@@ -381,7 +381,7 @@ local function stage_session(player, ctx)
   for _, drill in ipairs(ctx.drills) do
     local position = { x = origin.x + drill.position.x, y = origin.y + drill.position.y }
     if #lab_surface.find_entities_filtered({ name = drill.name, position = position, radius = 0.6 }) == 0 then
-      local made = lab_surface.create_entity({ name = drill.name, position = position,
+      local made = lab_surface.create_entity({ create_build_effect_smoke = false, name = drill.name, position = position,
         direction = drill.direction or 0, force = player.index > 0 and editor_force() or player.force, raise_built = false })
       shared.supply.register(made)
     end

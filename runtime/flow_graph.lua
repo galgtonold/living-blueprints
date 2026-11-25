@@ -398,6 +398,7 @@ local function belt_phases(st)
     st.drill_entities, st.boilers, st.labs = {}, {}, {}
     st.fluid_entities = {} -- infinity pipes, offshore pumps and drills, which put fluid in a network or take it out
     st.unknown_fluid = {} -- other buildings with fluid in them
+    st.pumps = {} -- pumps between pipes: what one side's machines leave over goes on to the other side (see the fluid networks below)
     st.add_segment = function(entity, half, x, y)
       local segment = { entity = entity, half = half, x = x, y = y, direction = entity.direction, capacity = lane_capacity(entity),
         id = entity.unit_number .. "_" .. half, feeders = {}, perpendicular = {}, sides = {}, drops = {}, taps = {} }
@@ -438,7 +439,9 @@ local function belt_phases(st)
         st.fluid_entities[#st.fluid_entities + 1] = entity
       elseif supply.is_pipe(entity.name) or entity.type == "offshore-pump" then
         st.fluid_entities[#st.fluid_entities + 1] = entity
-      elseif entity.type == "pipe" or entity.type == "pipe-to-ground" or entity.type == "pump" or entity.type == "storage-tank" or entity.type == "valve" then
+      elseif entity.type == "pump" then
+        st.pumps[#st.pumps + 1] = entity
+      elseif entity.type == "pipe" or entity.type == "pipe-to-ground" or entity.type == "storage-tank" or entity.type == "valve" then
         -- (these only carry fluid: what they join is what counts)
       elseif CHESTS[entity.type] and not IS_SUPPLY[entity.name] then
         st.chests[#st.chests + 1] = entity
@@ -1793,13 +1796,67 @@ local function drill_phases(st)
       end
     end
 
+    -- Pumps between pipes: a pump takes what the machines of the pipes before it leave over, up to its speed, and gives it to the pipes after
+    -- it. That is how a pump switched on by the level of the pipes or tank before it works (the usual way to give the machines there the first
+    -- share: lubricant before cracking, cracking before the light oil goes on), and near enough how a pump without a condition does where the
+    -- fluid suffices. Each pump is a lane of its speed from the end of the one network's line to the start of the other's.
+    local pumped_out, pumped_in = {}, {} -- network -> fluid -> lanes
+    for _, pump in ipairs(st.pumps) do
+      local from, to
+      local ok, connections = pcall(function() return pump.get_fluid_box_pipe_connections(1) end)
+      for _, connection in ipairs(ok and connections or {}) do
+        local target = connection.target
+        if target and target.valid and connection.target_fluidbox_index then
+          local segment = st.segment_of(target, connection.target_fluidbox_index)
+          if connection.flow_direction == "input" then
+            from = from or segment
+          elseif connection.flow_direction == "output" then
+            to = to or segment
+          end
+        end
+      end
+      if from and to and from ~= to then
+        local ok_speed, speed = pcall(function() return pump.prototype.pumping_speed end)
+        local rate = (ok_speed and type(speed) == "number" and speed or 20) * 60
+        -- (the fluids the pipes after it take, and those the pipes before it hold: the pump moves whatever is there)
+        local fluids = {}
+        for fluid in pairs(st.networks[to] or {}) do
+          if fluid ~= "*unknown" then fluids[fluid] = true end
+        end
+        for fluid in pairs(st.networks[from] or {}) do
+          if fluid ~= "*unknown" and (st.networks[to] or {})[fluid] == nil then fluids[fluid] = true end
+        end
+        local names = {}
+        for fluid in pairs(fluids) do names[#names + 1] = fluid end
+        table.sort(names)
+        for _, fluid in ipairs(names) do
+          st.network(from, fluid)
+          st.network(to, fluid)
+          local lane = st.edge(st.new_id("pump"), rate)
+          pumped_out[from] = pumped_out[from] or {}
+          pumped_out[from][fluid] = pumped_out[from][fluid] or {}
+          table.insert(pumped_out[from][fluid], lane)
+          pumped_in[to] = pumped_in[to] or {}
+          pumped_in[to][fluid] = pumped_in[to][fluid] or {}
+          table.insert(pumped_in[to][fluid], lane)
+        end
+      end
+    end
     for segment_id, fluids in pairs(st.networks) do
       local assumed = fluids["*unknown"] ~= nil -- (a drill or something else not modelled is in the network: whatever is asked for is given)
       for fluid, info in pairs(fluids) do
-        if fluid ~= "*unknown" and (#info.producers > 0 or #info.consumers > 0 or info.source > 0 or info.unlimited) then
+        local outs = pumped_out[segment_id] and pumped_out[segment_id][fluid] or {}
+        local ins = pumped_in[segment_id] and pumped_in[segment_id][fluid] or {}
+        if fluid ~= "*unknown" and (#info.producers > 0 or #info.consumers > 0 or info.source > 0 or info.unlimited or #outs > 0 or #ins > 0) then
           local current = st.edge(st.new_id("f"), 1e9)
           local supply_rate = (info.unlimited or assumed) and 1e6 or info.source
           st.graph:source(st.new_id("fsource"), { out = current, items = supply_rate > 0 and { [fluid] = supply_rate } or {} })
+          -- (what pumps bring from the pipes before them comes in at the start of the line)
+          for _, lane in ipairs(ins) do
+            local after = st.edge(st.new_id("f"), 1e9)
+            st.graph:merge(st.new_id("fpumped"), { main = current, side = lane, to = after })
+            current = after
+          end
           for _, id in ipairs(info.producers) do
             local after = st.edge(st.new_id("f"), 1e9)
             st.graph:drop(st.new_id("fdrop"), { from = current, to = after, machine = id, only = { [fluid] = true } })
@@ -1809,6 +1866,12 @@ local function drill_phases(st)
             local after = st.edge(st.new_id("f"), 1e9)
             st.graph:tap(st.new_id("ftap"), { from = current, to = after, machine = id, only = { [fluid] = true } })
             current = after
+          end
+          -- (what the machines leave goes on through the pumps, each up to its speed, the first first)
+          for _, lane in ipairs(outs) do
+            local rest = st.edge(st.new_id("f"), 1e9)
+            st.graph:splitter(st.new_id("fpump"), { from = current, to = { lane, rest }, priority = 1 })
+            current = rest
           end
           st.graph:sink(st.new_id("fend"), { from = current, drain = info.void or st.voids[segment_id] or false, fluid = true })
           if info.unlimited or info.source > 0 then

@@ -225,7 +225,13 @@ function explain.stepper(built, solution)
   -- In steps, so that a large design does not hold a tick up (in one go it took 47 ms): the index of the graph, then the causes a few machines a
   -- step, then what each machine's status shows, a few a step.
   local explainer, ids, index
-  local A_STEP = 10
+  -- (how many machines a step: a machine costs about as much as the graph it has around it, nodes over machines. Ten a step for a design of
+  -- beaconed chemical plants, a hundred nodes each, took 2 to 6 ms; a mining outpost of 221 drills, fifteen nodes each, went through 46 steps of
+  -- 0.07 ms, 50 ticks of waiting for nothing. Worked out from the graph alone, so every machine of a game takes the same steps.)
+  local node_count, machine_count = 0, 0
+  for _ in pairs(graph.nodes or {}) do node_count = node_count + 1 end
+  for _ in pairs(graph.machines or {}) do machine_count = machine_count + 1 end
+  local A_STEP = math.max(10, math.min(200, math.floor(1000 * math.max(1, machine_count) / math.max(1, node_count))))
   function self.step()
     if not explainer then
       explainer = cause.explainer(graph, solution)

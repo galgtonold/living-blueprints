@@ -426,7 +426,7 @@ function lab.paste_hub(player, stack)
   if #lab_surface.find_entities_filtered({ name = "lb-platform-hub", position = spot }) > 0 then
     return nil
   end
-  return lab_surface.create_entity({ name = "lb-platform-hub", position = spot, force = player.force, raise_built = true })
+  return lab_surface.create_entity({ create_build_effect_smoke = false, name = "lb-platform-hub", position = spot, force = player.force, raise_built = true })
 end
 
 -- Whether a building put down in the editing area of a design for a space platform could not stand there on a platform: it wants open space

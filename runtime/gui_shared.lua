@@ -943,7 +943,21 @@ local CONFIRM_WIDTH = 470
 
 -- Asks before an action that changes the world or throws work away.
 -- The confirm button is named "lb-do-<action>" and carries the action's tags.
+-- The questions a player can turn off, by their action: the setting of each (Settings > Mod settings > Per player), which "Don't ask again" in
+-- the question sets too. Turned off, the action is done at once, as if confirmed (see shared.answer, set by gui_click.lua).
+local OPTIONAL_QUESTIONS = { commit = "lb-ask-before-saving", discard = "lb-ask-before-discarding" }
+shared.OPTIONAL_QUESTIONS = OPTIONAL_QUESTIONS
+
+local function asks(player, action)
+  local setting = OPTIONAL_QUESTIONS[action]
+  local value = setting and player.mod_settings[setting]
+  return not (value and value.value == false)
+end
+
 local function ask(player, text, action, tags, confirm_key, cancel_key, title_key, extra)
+  if not asks(player, action) and shared.answer then
+    return shared.answer(player, action, tags)
+  end
   destroy(player, CONFIRM)
   local frame = player.gui.screen.add({ type = "frame", name = CONFIRM, direction = "vertical" })
   frame.auto_center = true
@@ -956,6 +970,10 @@ local function ask(player, text, action, tags, confirm_key, cancel_key, title_ke
   local question = inner.add({ type = "label", caption = text })
   question.style.single_line = false
   question.style.maximal_width = 420
+  if OPTIONAL_QUESTIONS[action] then
+    inner.add({ type = "checkbox", name = "lb-confirm-dont-ask", caption = { "lb.dont-ask-again" }, state = false,
+      tooltip = { "lb.dont-ask-again-tip" } })
+  end
   -- Destructive actions get the red style, so the choice reads as a warning.
   local destructive = action == "discard" or action == "detach" or action == "delfolder" or action == "deleditor"
   dialog_footer(frame, { name = "lb-confirm-no", caption = { cancel_key or "lb.cancel" } }, {

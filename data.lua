@@ -453,6 +453,28 @@ do
       under.placeable_by = { item = "infinity-pipe", count = 1 }
       under.localised_name = { "entity-name.lb-infinity-pipe-under" }
       under.localised_description = { "entity-description.lb-infinity-pipe-under" }
+      -- (it looks like the pipe-to-ground it stands in for, its underground side the same way, in the blue of the infinity pipe: as a plain
+      -- pipe it was not seen to be an underground one. The game's picture of a pipe-to-ground facing the other way has its underground side
+      -- this way.)
+      local opposite = { north = "south", east = "west", south = "north", west = "east" }
+      local picture = ground and ground.pictures and ground.pictures[opposite[name]]
+      if picture and under.pictures then
+        local function tinted(sprite)
+          local copy = table.deepcopy(sprite)
+          for _, layer in ipairs(copy.layers or { copy }) do
+            if not layer.draw_as_shadow then
+              layer.tint = { 0.5, 0.5, 1 }
+            end
+          end
+          return copy
+        end
+        for key in pairs(under.pictures) do
+          if not (key:find("flow", 1, true) or key:find("visualization", 1, true) or key:find("frozen", 1, true)
+              or key:find("window", 1, true) or key:find("fluid_background", 1, true)) then
+            under.pictures[key] = tinted(picture)
+          end
+        end
+      end
       data:extend({ under })
     end
   end

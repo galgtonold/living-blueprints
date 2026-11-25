@@ -31,7 +31,7 @@ function lab.make_real(ghost)
   local ok_recipe, recipe = pcall(function()
     return ghost.recipe
   end)
-  local _, revived, proxy = ghost.revive({ raise_revive = false, return_item_request_proxy = true })
+  local _, revived, proxy = ghost.silent_revive({ raise_revive = false, return_item_request_proxy = true })
   if revived and revived.valid then
     if proxy and proxy.valid then
       proxy.destroy()
@@ -44,7 +44,7 @@ function lab.make_real(ghost)
     return nil
   end
   local ok, created = pcall(surface.create_entity, {
-    name = name, position = position, direction = direction, force = force, raise_built = false,
+    create_build_effect_smoke = false, name = name, position = position, direction = direction, force = force, raise_built = false,
     recipe = ok_recipe and recipe or nil,
   })
   if ok and created and created.valid then
@@ -76,7 +76,7 @@ end
 function lab.realise(player_index, ghost)
   local session = state_root().open[player_index]
   if session and ghost and ghost.valid and ghost.type == "tile-ghost" then
-    pcall(function() ghost.revive() end)
+    pcall(function() ghost.silent_revive() end)
     return ghost
   end
   if not (session and ghost and ghost.valid and ghost.type == "entity-ghost") then
@@ -87,7 +87,7 @@ function lab.realise(player_index, ghost)
     local position, force, ghost_surface = ghost.position, ghost.force, ghost.surface
     ghost.destroy()
     if prototypes.entity["lb-platform-hub"] and #ghost_surface.find_entities_filtered({ name = "lb-platform-hub", position = position }) == 0 then
-      local ok, stand = pcall(ghost_surface.create_entity, { name = "lb-platform-hub", position = position, force = force, raise_built = false })
+      local ok, stand = pcall(ghost_surface.create_entity, { create_build_effect_smoke = false, name = "lb-platform-hub", position = position, force = force, raise_built = false })
       if ok and stand and stand.valid then
         shared.supply.register(stand)
         return stand
@@ -229,7 +229,7 @@ local function direct_build(player, name, position, direction, quality)
     if type(quality) == "table" or type(quality) == "userdata" then
       quality = quality.name
     end
-    local made = player.surface.create_entity({ name = name, position = spot, direction = direction,
+    local made = player.surface.create_entity({ create_build_effect_smoke = false, name = name, position = spot, direction = direction,
       force = player.force, raise_built = false, quality = quality })
     shared.supply.register(made)
     return made
@@ -821,9 +821,9 @@ local function far_source(lab_surface, force, pole, limits)
               and (at_pole.x - pole.position.x) ^ 2 + (at_pole.y - pole.position.y) ^ 2 <= FAR_REACH ^ 2
               and lab_surface.can_place_entity({ name = "electric-energy-interface", position = { x = x, y = y }, force = force })
               and lab_surface.can_place_entity({ name = "lb-power-pole", position = at_pole, force = force }) then
-            local interface = lab_surface.create_entity({ name = "electric-energy-interface", position = { x = x, y = y }, force = force,
+            local interface = lab_surface.create_entity({ create_build_effect_smoke = false, name = "electric-energy-interface", position = { x = x, y = y }, force = force,
               raise_built = false })
-            local test_pole = interface and lab_surface.create_entity({ name = "lb-power-pole", position = at_pole, force = force, raise_built = false })
+            local test_pole = interface and lab_surface.create_entity({ create_build_effect_smoke = false, name = "lb-power-pole", position = at_pole, force = force, raise_built = false })
             if test_pole then
               local wired = test_pole.get_wire_connector(defines.wire_connector_id.pole_copper, true)
                 .connect_to(pole.get_wire_connector(defines.wire_connector_id.pole_copper, true), false)
@@ -931,7 +931,7 @@ function lab.ensure_power(player)
           local spot = source_spot(lab_surface, player.force, pole, centre, limits)
             or source_spot(lab_surface, player.force, pole, centre, wide)
           if spot then
-            local interface = lab_surface.create_entity({ name = "electric-energy-interface", position = spot, force = player.force,
+            local interface = lab_surface.create_entity({ create_build_effect_smoke = false, name = "electric-energy-interface", position = spot, force = player.force,
               raise_built = false })
             if interface and interface.valid then
               lab.grid_setup(interface)

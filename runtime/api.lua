@@ -2685,6 +2685,17 @@ function api.pipe_rate_setup(x, y, fluid, rate, keep)
   return json({ rate = supply.pipe_rate(pipe), fluid = supply.pipe_fluid(pipe) })
 end
 
+-- The infinity pipe of the editing area at a spot set to a fluid at a rate (0: as much as is taken).
+function api.lab_pipe_rate(x, y, fluid, rate)
+  local surface = game.surfaces["linked-blueprints-lab"]
+  local pipe = surface and surface.find_entities_filtered({ name = supply.PIPES, position = { x, y }, radius = 0.5 })[1]
+  if not pipe then
+    return json({ found = false })
+  end
+  supply.set_pipe_fluid(pipe, fluid, rate)
+  return json({ found = true, rate = supply.pipe_rate(pipe), fluid = supply.pipe_fluid(pipe) })
+end
+
 function api.pipe_rate_amount(x, y)
   local pipe = game.surfaces.nauvis.find_entities_filtered({ name = "lb-infinity-pipe", position = { x + 0.5, y + 0.5 }, radius = 0.5 })[1]
   return json({ amount = pipe and pipe.get_fluid_count() or -1, rate = pipe and supply.pipe_rate(pipe) or -1 })
