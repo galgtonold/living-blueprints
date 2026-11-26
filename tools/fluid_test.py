@@ -192,6 +192,29 @@ def main() -> int:
         t.check("the cracking plant after the pump gets the other 10 a second: half its speed",
                 abs(crack.get("crafts", 0) - crack.get("max", 0) / 2) < 0.02 and crack.get("max", 0) > 0, found)
 
+        # A nuclear reactor heats a heat exchanger through a heat pipe: the exchanger turns water into steam at its full speed (it takes 10 MW), and
+        # the reactor, which makes 40 MW whether it is used or not, has a quarter of its heat used.
+        put("nuclear-reactor", 100.5, 50.5)
+        put("heat-pipe", 100.5, 47.5)
+        exchanger = put("heat-exchanger", 100.5, 46, direction=0)
+        put("lb-infinity-pipe-h", 98.5, 46.5, fluid="water")
+        put("lb-infinity-pipe", 100.5, 44.5)
+
+        def nuclear():
+            ms = report().get("machines", [])
+            reactor = [m for m in ms if m["name"] == "nuclear-reactor"]
+            heater = [m for m in ms if m["name"] == "heat-exchanger"]
+            return (reactor[0], heater[0]) if reactor and heater else None
+
+        t.wait_until(lambda: nuclear() and nuclear()[1].get("crafts", 0) > 0 and not report().get("debug", {}).get("stale"), 20)
+        found = nuclear() or ({}, {})
+        reactor, heater = found
+        t.check("the heat exchanger is built", exchanger == "heat-exchanger", exchanger)
+        t.check("the heat exchanger makes steam at its full speed", heater.get("max", 0) > 0 and abs(heater.get("crafts", 0) - heater.get("max", -1)) < 0.01, found)
+        t.check("the reactor has a quarter of its heat used (10 of 40 MW)", abs(reactor.get("heat_used", -1) - 0.25) < 0.01, found)
+        status = [m for m in game.call("lab_flow_summary").get("machines", []) if m["name"] == "nuclear-reactor"]
+        t.check("and its status says so", status and any("lb.flow-heat-used(25)" in line for line in status[0].get("lines", [])), status)
+
     return t.summary()
 
 

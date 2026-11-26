@@ -5,6 +5,7 @@ local clear_area, live_links, close_session, return_player, capture_parts, tiles
 local test_parts_in, next_element_id, reuse_finder = shared.test_parts_in, shared.next_element_id, shared.reuse_finder
 local size_at = shared.size_at
 local jobs = require("runtime.jobs")
+local perf = require("runtime.perf")
 local sharing = require("runtime.sharing")
 
 -- The parts of placements brought in step with a saved design in the tick of the save; the other placements follow a few a step.
@@ -957,7 +958,9 @@ end
 function lab.capture(surface_ref, force, definition_id, name, area, keep)
   local origin = { x = math.floor(area.left_top.x), y = math.floor(area.left_top.y) }
   local elements = {}
+  local stage = perf.stages("making a design of an area")
   local captured, ids = world.capture(surface_ref, force, area), {}
+  stage("reading the parts")
   for _, entry in ipairs(captured) do
     if keep and not keep(entry) then
       goto skip
@@ -970,13 +973,18 @@ function lab.capture(surface_ref, force, definition_id, name, area, keep)
   end
   library.create(definition_id, name)
   local definition = library.read(definition_id)
+  stage("ids and library")
   definition.wires = world.wires_between(captured, function(entry)
     return ids[entry]
   end)
+  stage("wires")
   definition.elements = elements
   definition.tiles = tiles_in(surface_ref, area, origin)
+  stage("tiles")
   definition.trains = world.capture_trains(surface_ref, force, area, origin)
+  stage("trains")
   library.write(definition)
+  stage("write")
   return definition
 end
 

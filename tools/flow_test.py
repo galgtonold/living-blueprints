@@ -630,11 +630,15 @@ def display(game):
     game.call("supply_make", x + 0.5 + 5, y + 4.5, "east", ["iron-plate"], [], 5, 0, "linked-blueprints-lab")
     game.call("supply_make", x + 0.5 + 10, y + 4.5, "east", [], [], 0, 0, "linked-blueprints-lab")
     game.call("supply_make", x + 0.5 + 10, y + 5.5, "east", [], [], 0, 0, "linked-blueprints-lab")
-    t.wait_until(lambda: len([m for m in game.call("flow_marks")["texts"] if "2.5/s" in m]) >= 2, 10)
-    t.check("a splitter shares the 5 a second evenly between two drains", len([m for m in game.call("flow_marks")["texts"] if "2.5/s" in m]) >= 2,
+    # (the two drains side by side are drawn as one label, "5/s on 2 belts": each end's own figure is in the ends of the summary)
+    def halves():
+        return [e for e in game.call("lab_flow_summary").get("ends", []) if "2.5/s" in (e.get("arriving") or "")]
+    t.wait_until(lambda: len(halves()) >= 2, 10)
+    t.check("a splitter shares the 5 a second evenly between two drains", len(halves()) >= 2, str(game.call("lab_flow_summary").get("ends")))
+    t.check("and the two drains side by side are one label", any("lb.flow-on-belts" in m for m in game.call("flow_marks")["texts"]),
             str(game.call("flow_marks")["texts"]))
     game.run("local s = game.surfaces['linked-blueprints-lab'] for _, e in pairs(s.find_entities_filtered{name = 'splitter'}) do e.splitter_output_priority = 'left' end")
-    t.check("a changed output priority shows within 3 seconds", t.wait_until(lambda: not any("2.5/s" in m for m in game.call("flow_marks")["texts"]), 3),
+    t.check("a changed output priority shows within 3 seconds", t.wait_until(lambda: not halves(), 3),
             str(game.call("flow_marks")["texts"]))
 
     # The same figures when the work is done a slice at a time, also when what is only in memory is lost half way (a save and load, a player who

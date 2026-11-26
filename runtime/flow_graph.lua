@@ -28,6 +28,9 @@ local SILO_CYCLE_SECONDS = 1640 / 60
 local PAD_AWAY_SECONDS = 940 / 60
 -- The time of a recycler, as an item its recipes take (see the recyclers in the builder): never on a belt, never shown.
 flow_graph.TIME = "lb-time"
+-- The heat of reactors, as an item carried by heat pipes (see the heat networks below): a unit is a megajoule, so a reactor of 40 MW puts 40 a second
+-- into its network and a heat exchanger of 10 MW takes 10. Never on a belt; shown with the heat pipe's icon (see item_key.icon).
+flow_graph.HEAT = "lb-heat"
 local CHESTS = { container = true, ["logistic-container"] = true, ["infinity-container"] = true, ["asteroid-collector"] = true,
   -- (the stand-in for a platform's hub: what it asks for it has, the rest it takes in; see data-final-fixes.lua)
   ["cargo-landing-pad"] = true,
@@ -143,6 +146,7 @@ end
 
 -- What a burner machine burns: its power while it works, the share of the fuel's energy that is used, and the fuel categories it takes (nil for
 -- anything not burning fuel).
+local heat_neighbours, heat_networks
 local function burner_of(entity)
   local ok, burner = pcall(function() return entity.prototype.burner_prototype end)
   if not (ok and burner) then
@@ -153,6 +157,89 @@ local function burner_of(entity)
     return nil
   end
   return { power = per_tick * 60, effectivity = burner.effectivity or 1, categories = burner.fuel_categories or {} }
+end
+
+-- Where the heat connections of a heat entity are and where each leads: { from = "x,y" (the tile of the connection), to = "x,y" (the tile it joins) }.
+local HEAT_VECTORS = { [0] = { 0, -1 }, [4] = { 1, 0 }, [8] = { 0, 1 }, [12] = { -1, 0 } }
+local function heat_connections(entity)
+  local ok, connections = pcall(function()
+    local prototype = entity.prototype
+    local buffer = prototype.heat_buffer_prototype or prototype.heat_energy_source_prototype
+    return buffer and buffer.connections
+  end)
+  local out = {}
+  local turns = math.floor((entity.direction or 0) / 4) % 4
+  for _, connection in ipairs(ok and connections or {}) do
+    local x, y = connection.position.x or connection.position[1], connection.position.y or connection.position[2]
+    for _ = 1, turns do
+      x, y = -y, x
+    end
+    local way = ((connection.direction or 0) + turns * 4) % 16
+    local step = HEAT_VECTORS[way] or { 0, 0 }
+    local fx, fy = math.floor(entity.position.x + x), math.floor(entity.position.y + y)
+    out[#out + 1] = { from = fx .. "," .. fy, to = (fx + step[1]) .. "," .. (fy + step[2]) }
+  end
+  return out
+end
+
+-- The heat entities a heat entity shares heat with (each joined connection, both ways), of a type when `only` is given.
+local function heat_joins(entities)
+  local at = {} -- tile -> the entities with a connection on it, and where it leads
+  for _, entity in ipairs(entities) do
+    for _, connection in ipairs(heat_connections(entity)) do
+      at[connection.from] = at[connection.from] or {}
+      table.insert(at[connection.from], { entity = entity, to = connection.to })
+    end
+  end
+  local joins = {}
+  for _, entity in ipairs(entities) do
+    for _, connection in ipairs(heat_connections(entity)) do
+      for _, other in ipairs(at[connection.to] or {}) do
+        if other.entity ~= entity and other.to == connection.from then
+          joins[entity.unit_number] = joins[entity.unit_number] or {}
+          joins[entity.unit_number][other.entity.unit_number] = other.entity
+        end
+      end
+    end
+  end
+  return joins
+end
+
+function heat_neighbours(entity, entities, only)
+  local list = {}
+  for _, other in pairs(heat_joins(entities)[entity.unit_number] or {}) do
+    if not only or other.type == only then
+      list[#list + 1] = other
+    end
+  end
+  return list
+end
+
+-- The heat entities in networks: those joined by their heat connections, each network a list.
+function heat_networks(entities)
+  local joins = heat_joins(entities)
+  local seen, networks = {}, {}
+  for _, entity in ipairs(entities) do
+    if not seen[entity.unit_number] then
+      local network, stack = {}, { entity }
+      seen[entity.unit_number] = true
+      while #stack > 0 do
+        local current = table.remove(stack)
+        network[#network + 1] = current
+        local next_ones = {}
+        for number, other in pairs(joins[current.unit_number] or {}) do next_ones[#next_ones + 1] = other end
+        table.sort(next_ones, function(a, b) return a.unit_number < b.unit_number end)
+        for _, other in ipairs(next_ones) do
+          if not seen[other.unit_number] then
+            seen[other.unit_number] = true
+            stack[#stack + 1] = other
+          end
+        end
+      end
+      networks[#networks + 1] = network
+    end
+  end
+  return networks
 end
 
 -- A machine's recipe and the quality it is made at (nil for normal). `chosen`: unit number -> recipe name, or "name@quality" (see item_key), for the
@@ -399,6 +486,7 @@ local function belt_phases(st)
     st.fluid_entities = {} -- infinity pipes, offshore pumps and drills, which put fluid in a network or take it out
     st.unknown_fluid = {} -- other buildings with fluid in them
     st.pumps = {} -- pumps between pipes: what one side's machines leave over goes on to the other side (see the fluid networks below)
+    st.heat_entities = {} -- reactors, heat pipes, heat exchangers and heat interfaces: joined into heat networks (see heat_networks)
     st.add_segment = function(entity, half, x, y)
       local segment = { entity = entity, half = half, x = x, y = y, direction = entity.direction, capacity = lane_capacity(entity),
         id = entity.unit_number .. "_" .. half, feeders = {}, perpendicular = {}, sides = {}, drops = {}, taps = {} }
@@ -432,6 +520,7 @@ local function belt_phases(st)
         st.machine_entities[#st.machine_entities + 1] = entity
       elseif entity.type == "boiler" then
         st.boilers[#st.boilers + 1] = entity
+        st.heat_entities[#st.heat_entities + 1] = entity
       elseif entity.type == "lab" then
         st.labs[#st.labs + 1] = entity
       elseif entity.type == "mining-drill" then
@@ -441,6 +530,8 @@ local function belt_phases(st)
         st.fluid_entities[#st.fluid_entities + 1] = entity
       elseif entity.type == "pump" then
         st.pumps[#st.pumps + 1] = entity
+      elseif entity.type == "reactor" or entity.type == "heat-pipe" or entity.type == "heat-interface" then
+        st.heat_entities[#st.heat_entities + 1] = entity
       elseif entity.type == "pipe" or entity.type == "pipe-to-ground" or entity.type == "storage-tank" or entity.type == "valve" then
         -- (these only carry fluid: what they join is what counts)
       elseif CHESTS[entity.type] and not IS_SUPPLY[entity.name] then
@@ -700,6 +791,7 @@ local function machine_phases(st)
     -- Boilers: a machine that turns water into steam at its full capacity (60 a second at 1.8 MW; the steam engines and turbines that would take
     -- it are not modelled, so what it makes is taken to be used). Its fuel comes in like that of any burner machine.
     st.steam_out = {} -- boiler unit number -> true
+    st.heat_users, st.heat_makers = {}, {} -- unit number -> { id, heat a second }: heat exchangers, reactors
     for _, boiler in ipairs(st.boilers) do
       local burner = burner_of(boiler)
       if burner then
@@ -721,6 +813,47 @@ local function machine_phases(st)
         st.machine_of[boiler.unit_number] = { id = id, entity = boiler, recipe = "boiler", burner = burner, seconds = 1 }
         st.stores[boiler.unit_number] = { { id = id, takes = {}, gives = {} } }
         st.steam_out[boiler.unit_number] = true
+      else
+        -- A heat exchanger: a boiler heated by heat pipes. It takes its power as heat from its heat network (see heat_networks) instead of fuel.
+        local ok_heat, heat_source = pcall(function() return boiler.prototype.heat_energy_source_prototype end)
+        local ok_power, per_tick = pcall(function() return boiler.prototype.get_max_energy_usage(boiler.quality) end)
+        if ok_heat and heat_source and ok_power and per_tick and per_tick > 0 then
+          local id = "b" .. boiler.unit_number
+          local takes, gives, rate = "water", "steam", 103.09
+          pcall(function()
+            local input, output = boiler.fluidbox.get_filter(1), boiler.fluidbox.get_filter(2)
+            takes, gives = input and input.name or takes, output and output.name or gives
+            local fluid = prototypes.fluid[gives]
+            local rise = boiler.prototype.target_temperature - (prototypes.fluid[takes] and prototypes.fluid[takes].default_temperature or 15)
+            local per_second = per_tick * 60 / (fluid.heat_capacity * rise)
+            if per_second > 0 and per_second < math.huge then
+              rate = per_second
+            end
+          end)
+          local heat = per_tick * 60 / 1e6
+          st.graph:machine(id, { inputs = { [takes] = rate, [flow_graph.HEAT] = heat }, outputs = { [gives] = rate }, time = 1, speed = 1 })
+          st.machine_of[boiler.unit_number] = { id = id, entity = boiler, recipe = "heat-exchanger", seconds = 1 }
+          st.stores[boiler.unit_number] = { { id = id, takes = {}, gives = {} } }
+          st.steam_out[boiler.unit_number] = true
+          st.heat_users[boiler.unit_number] = { id = id, heat = heat }
+        end
+      end
+    end
+    -- Reactors: a machine that burns its fuel at its full power whether the heat is used or not, as in the game, and puts the heat into its heat
+    -- network, more for each reactor next to it that it shares heat with (the neighbour bonus: twice as much with one, three times with two).
+    for _, entity in ipairs(st.heat_entities) do
+      if entity.type == "reactor" then
+        local burner = burner_of(entity)
+        local ok_power, per_tick = pcall(function() return entity.prototype.get_max_energy_usage(entity.quality) end)
+        if ok_power and per_tick and per_tick > 0 then
+          local id = "r" .. entity.unit_number
+          local ok_bonus, bonus = pcall(function() return entity.prototype.neighbour_bonus end)
+          local heat = per_tick * 60 / 1e6 * (1 + (ok_bonus and bonus or 0) * #heat_neighbours(entity, st.heat_entities, "reactor"))
+          st.graph:machine(id, { inputs = {}, outputs = { [flow_graph.HEAT] = heat }, time = 1, speed = 1 })
+          st.machine_of[entity.unit_number] = { id = id, entity = entity, recipe = "reactor", burner = burner, seconds = 1 }
+          st.stores[entity.unit_number] = { { id = id, takes = {}, gives = {} } }
+          st.heat_makers[entity.unit_number] = { id = id, heat = heat }
+        end
       end
     end
 
@@ -1886,6 +2019,34 @@ local function drill_phases(st)
       end
     end
 
+    -- Heat networks: the reactors put their heat in, the heat exchangers take theirs out, the first first; what is left is lost (a reactor burns
+    -- its fuel all the same). A heat interface of the editing area gives as much as is taken.
+    st.heat_networks = {}
+    for _, network in ipairs(heat_networks(st.heat_entities)) do
+      local makers, users, endless = {}, {}, false
+      for _, entity in ipairs(network) do
+        if st.heat_makers[entity.unit_number] then makers[#makers + 1] = st.heat_makers[entity.unit_number] end
+        if st.heat_users[entity.unit_number] then users[#users + 1] = st.heat_users[entity.unit_number] end
+        endless = endless or entity.type == "heat-interface"
+      end
+      if #users > 0 or #makers > 0 then
+        local current = st.edge(st.new_id("h"), 1e9)
+        st.graph:source(st.new_id("hsource"), { out = current, items = endless and { [flow_graph.HEAT] = 1e6 } or {} })
+        for _, maker in ipairs(makers) do
+          local after = st.edge(st.new_id("h"), 1e9)
+          st.graph:drop(st.new_id("hdrop"), { from = current, to = after, machine = maker.id, only = { [flow_graph.HEAT] = true } })
+          current = after
+        end
+        for _, user in ipairs(users) do
+          local after = st.edge(st.new_id("h"), 1e9)
+          st.graph:tap(st.new_id("htap"), { from = current, to = after, machine = user.id, only = { [flow_graph.HEAT] = true } })
+          current = after
+        end
+        st.graph:sink(st.new_id("hend"), { from = current, drain = true })
+        st.heat_networks[#st.heat_networks + 1] = { makers = makers, users = users }
+      end
+    end
+
     st.stage("drills")
     return true
   end
@@ -2261,7 +2422,7 @@ function flow_graph.builder(surface, area, chosen)
   lane_phases(st)
   st.phases[#st.phases + 1] = function(budget)
     st.result = { graph = st.graph, list = st.list, by_tile = st.by_tile, ends = st.ends, open_ends = st.open_ends, machines = st.machine_of, notes = st.notes, out_edge = st.out_edge,
-      pending = st.pending, fluid_ends = st.fluid_ends or {}, fluid_sources = st.fluid_sources or {} }
+      pending = st.pending, fluid_ends = st.fluid_ends or {}, fluid_sources = st.fluid_sources or {}, heat_networks = st.heat_networks or {} }
     return true
   end
   local builder = { phase = 1, steps = 0, count = #st.phases }
@@ -2584,8 +2745,15 @@ function flow_graph.reader(surface, area, options)
   local guessing -- (the solving the furnaces' recipes are guessed from, in slices as the main one: in one go it held the game up)
   local known, rounds = {}, 0
   -- How far the reading is, 0 to 1 (the phases of the builder; a second pass comes when recipes were guessed).
+  -- (within a phase, the steps it has taken so far move it on towards the next a little, ever less: a long phase, the items of a large design,
+  -- stood still on the bar for seconds)
+  local seen_phase, phase_steps = nil, 0
   function reader.progress()
-    local part = builder.count > 0 and math.min(1, (builder.phase - 1) / builder.count) or 0
+    if builder.phase ~= seen_phase then
+      seen_phase, phase_steps = builder.phase, 0
+    end
+    local creep = 1 - 1 / (1 + phase_steps / 20)
+    local part = builder.count > 0 and math.min(1, (builder.phase - 1 + 0.9 * creep) / builder.count) or 0
     return guessed and (0.5 + 0.5 * part) or (0.5 * part)
   end
   -- (which phase of the reading is next, for timing it: see variants.lua)
@@ -2596,6 +2764,7 @@ function flow_graph.reader(surface, area, options)
   -- reading is worth some forty of them, and with it the guessing of a smelter array took thirty seconds).
   function reader.step(budget, solve_budget)
     reader.steps = reader.steps + 1
+    phase_steps = phase_steps + 1
     if not builder.step(budget) then
       return false
     end
@@ -2843,6 +3012,25 @@ function flow_graph.finish(built, solution, light, diagnosed)
       -- (what one craft takes and gives, productivity counted: for what the machines could do at full speed, see gui.shown_rates)
       takes = built.graph.machines[machine.id] and built.graph.machines[machine.id].inputs,
       gives = built.graph.machines[machine.id] and built.graph.machines[machine.id].outputs, group = groups[machine.id] }
+    end
+  end
+  -- How much of the heat of each heat network its heat exchangers take, on its reactors: a reactor burns its fuel all the same, so heat not taken
+  -- is fuel lost.
+  local by_id = {}
+  for _, entry in ipairs(machines) do by_id[entry.id] = entry end
+  for _, network in ipairs(built.heat_networks or {}) do
+    local made, used = 0, 0
+    for _, maker in ipairs(network.makers) do
+      made = made + ((solution.machines[maker.id] or {}).crafts or 0) * maker.heat
+    end
+    for _, user in ipairs(network.users) do
+      used = used + ((solution.machines[user.id] or {}).crafts or 0) * user.heat
+    end
+    for _, maker in ipairs(network.makers) do
+      if by_id[maker.id] then
+        by_id[maker.id].heat_used = made > 0 and math.min(1, used / made) or 0
+        by_id[maker.id].heat_made = made
+      end
     end
   end
   -- The fluid that arrives at each drain (an infinity pipe with no fluid chosen), as the figure at the end of a belt: what really arrives and what could

@@ -251,8 +251,7 @@ local function fill_picker(player, frame)
     local button = bar.add({ type = "sprite-button", name = "lb-picker-group-" .. group.name, style = style,
       sprite = is_parts and "item/infinity-chest" or ("item-group/" .. group.name),
       tags = { group = group.name }, toggled = group.name == chosen })
-    -- (the buttons of a row share its whole width, as the game's tabs do)
-    button.style.horizontally_stretchable = true
+    -- (the buttons keep their size and start at the left, as the game's chooser has them; stretched across the row they spread apart)
     if is_parts then
       button.tooltip = { "lb.picker-setups" }
     else

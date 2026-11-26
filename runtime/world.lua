@@ -250,6 +250,12 @@ world.VEHICLE_TYPES = VEHICLE_TYPES
 -- relative to `origin` and numbers from 1. Trains are kept apart from a design's parts: they move, so a placement
 -- never compares or rebuilds them; they come with the design's blueprint and the editing area.
 function world.capture_trains(surface, force, area, origin)
+  -- (most areas have none: the blueprint made of all of it to find them took 66 ms for a city block of the megabase)
+  local types = {}
+  for name in pairs(VEHICLE_TYPES) do types[#types + 1] = name end
+  if surface.count_entities_filtered({ area = area, force = force, type = types, limit = 1 }) == 0 then
+    return {}
+  end
   local stack = scratch()
   stack.create_blueprint({ surface = surface, force = force, area = area, include_entities = true, include_fuel = true,
     include_modules = true, include_trains = true })

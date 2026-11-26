@@ -14,7 +14,7 @@ local ARRIVING = { r = 1, g = 1, b = 1 }
 local UP_TO = { r = 0.62, g = 0.62, b = 0.62 }
 local DEAD_END = { r = 1, g = 0.6, b = 0.4 }
 
-local open_of = shared.open_of
+local open_of, state_root = shared.open_of, shared.state_root
 
 local function number(rate)
   -- (a slow belt says 0.033/s, not 0/s: two significant digits below one, see format.rate)
@@ -446,6 +446,10 @@ function lab.machine_efficiency_lines(machine)
     end
     lines[2] = text
   end
+  -- (a reactor: how much of its heat its heat exchangers take; it burns its fuel all the same)
+  if machine.heat_used ~= nil then
+    lines[#lines + 1] = { "lb.flow-heat-used", math.floor(machine.heat_used * 100 + 0.5) }
+  end
   local color = percent >= 95 and { r = 0.55, g = 1, b = 0.55 } or fine and { r = 0.6, g = 0.8, b = 1 }
     or percent >= 50 and { r = 1, g = 0.9, b = 0.4 } or { r = 1, g = 0.55, b = 0.45 }
   return lines, color, percent
@@ -629,6 +633,131 @@ end
 lab.flow_summary = flow_summary
 
 -- `provisional`: a quick estimate, shown until the real figures are there (machine figures marked "~", no machine status).
+-- The belt ends side by side that face the same way (a row of drains, the belts out of a row of machines) as one label each row: their figures
+-- drawn one per belt, a tile apart, ran into each other. One belt stays as it is; a row says what all of it carries and on how many belts.
+-- (only the drawing: each end is still its own in open.flow_report.ends, for the windows and the tests)
+local function grouped_ends(labels)
+  local rows, single = {}, {}
+  for _, label in ipairs(labels) do
+    if label.forward and label.flow_sum then
+      local along_x = label.forward[2] ~= 0 -- (facing north or south: the row runs east to west)
+      local key = (along_x and "x" or "y") .. ":" .. label.forward[1] .. ":" .. label.forward[2] .. ":" .. tostring(label.drain or false) .. ":"
+        .. (along_x and label.y or label.x)
+      rows[key] = rows[key] or { along_x = along_x, list = {} }
+      table.insert(rows[key].list, label)
+    else
+      single[#single + 1] = label
+    end
+  end
+  local keys = {}
+  for key in pairs(rows) do keys[#keys + 1] = key end
+  table.sort(keys)
+  local out = {}
+  for _, label in ipairs(single) do out[#out + 1] = label end
+  for _, key in ipairs(keys) do
+    local row = rows[key]
+    local function at(label) return row.along_x and label.x or label.y end
+    table.sort(row.list, function(a, b) return at(a) < at(b) end)
+    local run = {}
+    local function close()
+      if #run == 1 then
+        out[#out + 1] = run[1]
+      elseif #run > 1 then
+        local flow, up_to, x, y = {}, {}, 0, 0
+        for _, label in ipairs(run) do
+          for item, rate in pairs(label.flow_sum) do flow[item] = (flow[item] or 0) + rate end
+          for item, rate in pairs(label.up_sum or {}) do up_to[item] = (up_to[item] or 0) + rate end
+          x, y = x + label.x, y + label.y
+        end
+        local arriving, most = line_of(flow, {}), line_of(up_to, {})
+        if arriving ~= "" then
+          arriving = { "lb.flow-on-belts", run[1].approximate and { "", "~ ", arriving } or arriving, #run }
+        end
+        if most ~= "" then
+          most = { "lb.flow-on-belts", most, #run }
+        end
+        out[#out + 1] = { x = x / #run, y = y / #run, arriving = arriving, up_to = most, drain = run[1].drain }
+      end
+      run = {}
+    end
+    for _, label in ipairs(row.list) do
+      if #run > 0 and at(label) - at(run[#run]) > 1.05 then
+        close()
+      end
+      run[#run + 1] = label
+    end
+    close()
+  end
+  return out
+end
+
+-- The dashed lines from machines to their trouble: { from, to, color, owner, place }. Machines next to each other with the same trouble (a row of
+-- them waiting for the same thing) share one line, from the one of them nearest to it, and short links join them: fifty lines fanning out to one
+-- place were more than could be followed.
+local function trouble_lines(machine_labels)
+  local lines = {}
+  local groups, order = {}, {}
+  for _, label in ipairs(machine_labels) do
+    if label.places and #label.places > 0 then
+      local keys = {}
+      for _, place in ipairs(label.places) do keys[#keys + 1] = place.x .. "," .. place.y end
+      table.sort(keys)
+      local key = table.concat(keys, ";")
+      if not groups[key] then
+        groups[key] = {}
+        order[#order + 1] = key
+      end
+      table.insert(groups[key], label)
+    end
+  end
+  for _, key in ipairs(order) do
+    local members = groups[key]
+    -- (neighbours: within a machine and a half of each other, joined into clusters)
+    local parent = {}
+    local function root(i)
+      while parent[i] do i = parent[i] end
+      return i
+    end
+    for i = 1, #members do
+      for j = i + 1, #members do
+        local a, b = members[i], members[j]
+        local reach = math.max(a.size or 3, b.size or 3) + 1.6
+        if math.abs(a.from.x - b.from.x) <= reach and math.abs(a.from.y - b.from.y) <= reach then
+          local ra, rb = root(i), root(j)
+          if ra ~= rb then
+            parent[rb] = ra
+            -- (a link drawn along the cluster's spanning tree: each pair joined once)
+            lines[#lines + 1] = { from = a.from, to = b.from, color = a.color, owner = b.from }
+          end
+        end
+      end
+    end
+    local clusters, cluster_order = {}, {}
+    for i, label in ipairs(members) do
+      local r = root(i)
+      if not clusters[r] then
+        clusters[r] = {}
+        cluster_order[#cluster_order + 1] = r
+      end
+      table.insert(clusters[r], label)
+    end
+    for _, r in ipairs(cluster_order) do
+      local cluster = clusters[r]
+      for _, place in ipairs(cluster[1].places) do
+        local nearest, best = cluster[1], math.huge
+        for _, label in ipairs(cluster) do
+          local d = (label.from.x - place.x) ^ 2 + (label.from.y - place.y) ^ 2
+          if d < best then
+            nearest, best = label, d
+          end
+        end
+        lines[#lines + 1] = { from = nearest.from, to = place, color = nearest.color, owner = nearest.from, place = true }
+      end
+    end
+  end
+  return lines
+end
+
 local function show(player, open, surface, result, provisional)
   -- (kept for the tests, which read the figures instead of the drawn text)
   open.flow_report = { fluid_ends = result.fluid_ends or {}, machines = result.machines or {}, trapped = result.trapped or {} }
@@ -649,7 +778,9 @@ local function show(player, open, surface, result, provisional)
         up_to = lanes_sum(tile.left.up_to, tile.right.up_to) }
       if arriving ~= "" or up_to ~= "" or not tip.drain then
         local forward = ({ [0] = { 0, -1 }, [4] = { 1, 0 }, [8] = { 0, 1 }, [12] = { -1, 0 } })[tip.direction % 16] or { 0, 0 }
-        labels[#labels + 1] = { x = tip.x + forward[1] * 1.6, y = tip.y + forward[2] * 1.6, arriving = arriving, up_to = up_to, drain = tip.drain }
+        labels[#labels + 1] = { x = tip.x + forward[1] * 1.6, y = tip.y + forward[2] * 1.6, arriving = arriving, up_to = up_to, drain = tip.drain,
+          forward = forward, flow_sum = lanes_sum(tile.left.flow, tile.right.flow), up_sum = lanes_sum(tile.left.up_to, tile.right.up_to),
+          approximate = result.approximate or nil }
       end
     end
   end
@@ -672,7 +803,7 @@ local function show(player, open, surface, result, provisional)
       if lines then
         -- (on the machine's upper part, not above it: above, a figure was taken for the machine to the north of it)
         machine_labels[#machine_labels + 1] = { x = machine.x, y = machine.y - (machine.height or 3) / 2 + 0.35, lines = lines, color = color,
-          from = { x = machine.x, y = machine.y }, places = lab.machine_trouble_places(machine) }
+          from = { x = machine.x, y = machine.y }, places = lab.machine_trouble_places(machine), size = machine.height or 3 }
       end
     end
   end
@@ -757,27 +888,32 @@ local function show(player, open, surface, result, provisional)
       open.flow_mark_colors[1] = DEAD_END
     end
   end
-  for _, label in ipairs(machine_labels) do
-    -- A thin dashed line from the machine to where its trouble is (the machines at the bottom of it, or the end of a belt that fills up), in the
-    -- colour of its figure: where it comes from is seen, not read.
-    -- (each drawn twice: a dark edge under the coloured line, so that it reads on the dark floor of the editing area as on belts and machines)
-    for _, place in ipairs(label.places or {}) do
-      local c = label.color
-      local bright = { r = c.r, g = c.g, b = c.b, a = 1 }
-      local function mark(object, color)
-        open.flow_marks[#open.flow_marks + 1] = object
-        open.flow_mark_colors[#open.flow_marks] = color
-        open.flow_mark_owner[#open.flow_marks] = label.from
-      end
-      mark(rendering.draw_line({ color = EDGE, width = 6, gap_length = 0.2, dash_length = 0.5, from = label.from, to = place, surface = surface,
+  -- A thin dashed line from the machine to where its trouble is (the machines at the bottom of it, or the end of a belt that fills up), in the
+  -- colour of its figure: where it comes from is seen, not read. Neighbours with the same trouble share one line (see trouble_lines).
+  -- (each drawn twice: a dark edge under the coloured line, so that it reads on the dark floor of the editing area as on belts and machines)
+  local circled = {}
+  for _, line in ipairs(trouble_lines(machine_labels)) do
+    local c = line.color
+    local bright = { r = c.r, g = c.g, b = c.b, a = 1 }
+    local function mark(object, color)
+      open.flow_marks[#open.flow_marks + 1] = object
+      open.flow_mark_colors[#open.flow_marks] = color
+      open.flow_mark_owner[#open.flow_marks] = line.owner
+    end
+    mark(rendering.draw_line({ color = EDGE, width = 6, gap_length = 0.2, dash_length = 0.5, from = line.from, to = line.to, surface = surface,
+      forces = { shared.EDITOR_FORCE } }), EDGE)
+    mark(rendering.draw_line({ color = bright, width = 3, gap_length = 0.2, dash_length = 0.5, from = line.from, to = line.to, surface = surface,
+      forces = { shared.EDITOR_FORCE } }), bright)
+    local key = line.to.x .. "," .. line.to.y
+    if line.place and not circled[key] then
+      circled[key] = true
+      mark(rendering.draw_circle({ color = EDGE, radius = 0.42, width = 6, filled = false, target = line.to, surface = surface,
         forces = { shared.EDITOR_FORCE } }), EDGE)
-      mark(rendering.draw_line({ color = bright, width = 3, gap_length = 0.2, dash_length = 0.5, from = label.from, to = place, surface = surface,
-        forces = { shared.EDITOR_FORCE } }), bright)
-      mark(rendering.draw_circle({ color = EDGE, radius = 0.42, width = 6, filled = false, target = place, surface = surface,
-        forces = { shared.EDITOR_FORCE } }), EDGE)
-      mark(rendering.draw_circle({ color = bright, radius = 0.42, width = 3, filled = false, target = place, surface = surface,
+      mark(rendering.draw_circle({ color = bright, radius = 0.42, width = 3, filled = false, target = line.to, surface = surface,
         forces = { shared.EDITOR_FORCE } }), bright)
     end
+  end
+  for _, label in ipairs(machine_labels) do
     -- (a line each: a line break in one text is not drawn)
     for index, line in ipairs(label.lines) do
       open.flow_marks[#open.flow_marks + 1] = rendering.draw_text({
@@ -808,7 +944,7 @@ local function show(player, open, surface, result, provisional)
       open.flow_mark_colors[#open.flow_marks] = ARRIVING
     end
   end
-  for _, label in ipairs(labels) do
+  for _, label in ipairs(grouped_ends(labels)) do
     -- (a drain that nothing reaches is no dead end: it only shows what could arrive)
     local dead = label.arriving == "" and not label.drain
     local same = flat(label.up_to) == flat(label.arriving)
@@ -949,6 +1085,12 @@ function lab.refresh_flow(player)
   local open = open_of(player)
   local surface, area = lab.editing_area(player)
   if not (open and surface) then
+    return
+  end
+  -- (not while Add inputs and outputs is still putting them in, a few a tick in a large design: each step was a change that dropped the figures
+  -- under way, and the bar began again)
+  local wiring = state_root().wiring
+  if wiring and wiring[player.index] then
     return
   end
   -- Worked out again at once when something was built, removed or set differently, and otherwise only now and then; after a figure that took

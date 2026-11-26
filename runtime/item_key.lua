@@ -42,6 +42,10 @@ end
 -- The rich text icon of an item (with its quality) or fluid: "[item=iron-plate,quality=rare]".
 function item_key.icon(key)
   local name, quality = item_key.split(key)
+  if name == "lb-heat" then
+    -- (the heat of reactors, see flow_graph.HEAT: the heat pipe's icon)
+    return "[item=heat-pipe]"
+  end
   local kind = prototypes.fluid[name] and "fluid" or "item"
   return "[" .. kind .. "=" .. name .. (quality and (",quality=" .. quality) or "") .. "]"
 end

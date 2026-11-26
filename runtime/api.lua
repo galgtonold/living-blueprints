@@ -73,6 +73,32 @@ function api.capture(definition_id, x1, y1, x2, y2)
   return json({ id = definition_id, version = definition.version, elements = count })
 end
 
+-- (for measuring, tools: what making a design of an area of nauvis costs, the steps of gui.build_capture without the editor, timed in the log)
+function api.bench_capture(x1, y1, x2, y2, register)
+  local surface, force = game.surfaces.nauvis, game.forces.player
+  local area = area_of(x1, y1, x2, y2)
+  local profiler = helpers.create_profiler()
+  local times = {}
+  local function stage(name)
+    profiler.stop()
+    log({ "", "linked-blueprints: bench capture, ", name, ": ", profiler })
+    times[#times + 1] = name
+    profiler.reset()
+  end
+  local count = #world.capture(surface, force, area) + lab.tile_count(surface, area)
+  stage("count " .. count)
+  local tracked = gui.capture_tracked(surface, area)
+  stage("tracked check")
+  local id = library.next_id()
+  lab.capture(surface, force, id, "bench " .. id, area)
+  stage("capture")
+  if register or not tracked then
+    instances.register(library.read_all(), id, surface, force.name, { x = math.floor(area.left_top.x), y = math.floor(area.left_top.y) }, 0).seen = true
+  end
+  stage("register")
+  return json({ id = id, count = count, tracked = tracked, stages = times })
+end
+
 function api.definition(definition_id)
   local definition = library.read(definition_id)
   if not definition then

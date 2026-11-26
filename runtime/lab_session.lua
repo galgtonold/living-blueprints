@@ -69,6 +69,51 @@ local function close_session(root, index)
 end
 
 -- Puts the player back where they were before the lab edit started.
+-- The underground belts of every kind in the inventory of a player in the editing area. Dragging a faster belt over an underground pair upgrades
+-- the pair only when the player carries the matching underground belts, as in the game; with nothing in the inventory the game said "Missing
+-- underground belt" and left the pair. Taken out again when the edit ends (see return_player): they are made out of nothing.
+local UNDERGROUND_STOCK = 50
+local function underground_items()
+  local names = {}
+  for name, prototype in pairs(prototypes.get_entity_filtered({ { filter = "type", type = "underground-belt" } })) do
+    if name:sub(1, 3) ~= "lb-" then
+      for _, item in pairs(prototype.items_to_place_this or {}) do
+        local item_name = type(item) == "table" and item.name or item
+        if prototypes.item[item_name] then
+          names[item_name] = true
+        end
+      end
+    end
+  end
+  return names
+end
+
+function lab.stock_undergrounds(player)
+  local inventory = player.valid and player.get_main_inventory()
+  if not inventory then
+    return
+  end
+  for name in pairs(underground_items()) do
+    local have = inventory.get_item_count(name)
+    if have < UNDERGROUND_STOCK then
+      pcall(inventory.insert, { name = name, count = UNDERGROUND_STOCK - have })
+    end
+  end
+end
+
+function lab.unstock_undergrounds(player)
+  local inventory = player.valid and player.get_main_inventory()
+  if not inventory then
+    return
+  end
+  for name in pairs(underground_items()) do
+    local have = inventory.get_item_count(name)
+    if have > 0 then
+      inventory.remove({ name = name, count = have })
+    end
+  end
+end
+
 local function return_player(player, session)
   -- (what is the player's own: theirs if they joined an edit, else the session's, which is the first editor's)
   local open = session.members and session.members[player.index] or session
@@ -88,6 +133,9 @@ local function return_player(player, session)
   -- character's inventory.
   if player.valid and player.controller_type == defines.controllers.god and player.cursor_stack then
     player.cursor_stack.clear()
+  end
+  if player.valid and player.controller_type == defines.controllers.god then
+    lab.unstock_undergrounds(player)
   end
   local back = open.return_to
   local target = back and game.surfaces[back.surface_index]

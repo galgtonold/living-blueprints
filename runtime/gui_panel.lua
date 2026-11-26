@@ -165,6 +165,23 @@ function gui.meta_icon_changed(player, element)
 end
 
 -- The tool's area becomes a new design and opens in the editor.
+-- Whether a part of a placement on `surface` stands in `area`.
+function gui.capture_tracked(surface, area)
+  local definitions = library.read_all()
+  for _, instance in ipairs(instances.sorted()) do
+    if definitions[instance.definition] and instance.surface_index == surface.index then
+      local placed = expand.instance_elements(definitions, instance.definition, instances.transform(instance))
+      for _, state_value in pairs(placed) do
+        if state_value.position.x >= area.left_top.x and state_value.position.x <= area.right_bottom.x
+          and state_value.position.y >= area.left_top.y and state_value.position.y <= area.right_bottom.y then
+          return true
+        end
+      end
+    end
+  end
+  return false
+end
+
 function gui.build_capture(player, area)
   -- A design must fit its editing area, which grows with it to thousands of tiles; only a larger area is refused (a large one takes longer to
   -- work out, which is the player's to choose). The size is checked first, so nothing is captured for it.
@@ -172,27 +189,21 @@ function gui.build_capture(player, area)
   if area.right_bottom.x - area.left_top.x > limit or area.right_bottom.y - area.left_top.y > limit then
     return say(player, "capture-too-big", limit)
   end
-  -- Counted the same way the capture is made (ghosts included), so the number matches what is saved.
-  local count = #world.capture(player.surface, player.force, area) + lab.tile_count(player.surface, area)
+  -- (only whether there is anything: counting it by a capture of its own read a city block of the megabase twice, a tenth of a second)
+  local box = { area.left_top, area.right_bottom }
+  -- (a character standing there is no part)
+  local count = player.surface.count_entities_filtered({ area = box, force = player.force })
+    - player.surface.count_entities_filtered({ area = box, force = player.force, type = "character" })
+  if count == 0 then
+    count = lab.tile_count(player.surface, area)
+  end
   if count == 0 then
     -- Nothing there: an empty design to start with.
     return gui.new_design(player)
   end
   -- An area that is already a placement is still made a design (of its parts), but is not made a second placement of it: the same entities
   -- would be tracked twice.
-  local tracked = false
-  local definitions = library.read_all()
-  for _, instance in ipairs(instances.sorted()) do
-    if definitions[instance.definition] and instance.surface_index == player.surface.index then
-      local placed = expand.instance_elements(definitions, instance.definition, instances.transform(instance))
-      for _, state_value in pairs(placed) do
-        if state_value.position.x >= area.left_top.x and state_value.position.x <= area.right_bottom.x
-          and state_value.position.y >= area.left_top.y and state_value.position.y <= area.right_bottom.y then
-          tracked = true
-        end
-      end
-    end
-  end
+  local tracked = gui.capture_tracked(player.surface, area)
 
   -- The area becomes a design named "Design N" and opens in the editor, where it is renamed like any other.
   local id = library.next_id()

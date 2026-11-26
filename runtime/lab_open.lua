@@ -358,6 +358,7 @@ local function to_god_controller(player)
     character.destructible = false
   end
   player.set_controller({ type = defines.controllers.god })
+  lab.stock_undergrounds(player)
   if player.cursor_stack and not player.cursor_stack.valid_for_read then
     if held_string then
       player.cursor_stack.import_stack(held_string)
