@@ -930,6 +930,10 @@ end)
 
 script.on_event(defines.events.on_gui_closed, function(event)
   local element = event.element
+  -- (a building's window closed: its recipe, filters or conditions may have changed there; its placement is checked soon, as after a build)
+  if event.entity and event.entity.valid and event.gui_type == defines.gui_type.entity then
+    mark_changed(event.entity)
+  end
   if event.gui_type == defines.gui_type.item then
     local closing = game.get_player(event.player_index)
     if closing then
@@ -1882,6 +1886,69 @@ end
 -- How long a placement that is being built on waits after the last change on it before it is checked (see the sweep): checking a large one takes
 -- tens of milliseconds, and it was checked again every half second while the player ran along it building its belts.
 local SWEEP_HOLD = 120
+local unchanged_since_checked
+
+-- A cheap print of what stands where a placement is: each building and ghost of its force in its box, by name, place and direction, as a count and a
+-- checksum. The round for what went unnoticed takes it first and checks a placement whole only when it changed: a whole check of one of the
+-- megabase's rows of 245 parts took 12 ms (reading them all from the world with their settings, matching, planning), the print about a tenth of
+-- that. What the print cannot see (a setting changed by a script without an event, a circuit wire) is still found: every tenth round checks whole
+-- anyway, and a building's window that was closed counts as a change there (see on_gui_closed).
+local PRINT_PARTS = 300
+local FULL_EVERY = 10
+local name_codes = {}
+local function name_code(name)
+  local code = name_codes[name]
+  if not code then
+    code = 0
+    for index = 1, #name do
+      code = (code * 131 + name:byte(index)) % 1000003
+    end
+    name_codes[name] = code
+  end
+  return code
+end
+
+local function placement_print(instance)
+  local surface = game.surfaces[instance.surface_index]
+  if not surface then
+    return nil
+  end
+  local left, top, right, bottom = map.box_for(library.peek_all(), instance)
+  if not left then
+    return nil
+  end
+  local found = surface.find_entities_filtered({ area = { { left - 1, top - 1 }, { right + 1, bottom + 1 } }, force = instance.force })
+  local sum, count = 0, 0
+  for _, entity in ipairs(found) do
+    local kind = entity.type
+    if kind ~= "character" and kind ~= "car" and kind ~= "spider-vehicle" then
+      local position = entity.position
+      local name = kind == "entity-ghost" and ("ghost:" .. entity.ghost_name) or entity.name
+      sum = (sum * 31 + name_code(name) + math.floor(position.x * 2 + 0.5) * 7 + math.floor(position.y * 2 + 0.5) * 13 + (entity.direction or 0))
+        % 2147483647
+      count = count + 1
+    end
+  end
+  return count .. ":" .. sum
+end
+
+-- Whether the round may pass over a placement: small enough for the print, the print as it was at its last whole check, and not yet ten rounds
+-- passed over. Otherwise its print is kept for the next round, and it is checked whole.
+function unchanged_since_checked(instance)
+  if table_size(instance.base or {}) > PRINT_PARTS then
+    return false
+  end
+  local ok, print = pcall(placement_print, instance)
+  if not (ok and print) then
+    return false
+  end
+  if print == instance.print and (instance.print_skips or 0) < FULL_EVERY then
+    instance.print_skips = (instance.print_skips or 0) + 1
+    return true
+  end
+  instance.print, instance.print_skips = print, 0
+  return false
+end
 
 script.on_nth_tick(SWEEP_STEP, function()
   local queue = storage.lb.sweep
@@ -1892,7 +1959,12 @@ script.on_nth_tick(SWEEP_STEP, function()
       return
     end
     storage.lb.sweep_background_next = game.tick + BACKGROUND_STEP
-    queue = { table.remove(background, 1) }
+    local id = table.remove(background, 1)
+    local instance = instances.get(id)
+    if instance and unchanged_since_checked(instance) then
+      return
+    end
+    queue = { id }
     storage.lb.sweep = queue
   end
   -- (the placements still being built on are passed over and stay in the queue; when every one waits, nothing is read)

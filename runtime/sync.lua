@@ -644,7 +644,8 @@ function sync.instance(instance_id, definitions, region, with_tiles)
   if instance.checked_key ~= master_key then
     region = nil
   end
-  if cached and cached.key == master_key then
+  local cache_hit = cached and cached.key == master_key
+  if cache_hit then
     master, master_sigs = cached.master, cached.sigs
   else
     master = expand.instance_elements(definitions, instance.definition, transform)
@@ -1073,6 +1074,7 @@ function sync.instance(instance_id, definitions, region, with_tiles)
     instance.checked_key = master_key
   end
   plan.done = done
+  stage(string.format("checked %s, %d parts, %s", region and "a strip" or "whole", table_size(instance.base or {}), cache_hit and "cached" or "expanded"))
   return plan
 end
 
