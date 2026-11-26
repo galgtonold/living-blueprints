@@ -215,6 +215,24 @@ def main() -> int:
         status = [m for m in game.call("lab_flow_summary").get("machines", []) if m["name"] == "nuclear-reactor"]
         t.check("and its status says so", status and any("lb.flow-heat-used(25)" in line for line in status[0].get("lines", [])), status)
 
+        # A steam engine in place of the drain uses 30 steam a second: the heat exchanger makes only that much (of the 103 it could), and the reactor
+        # has some 7% of its heat used, not a quarter: what nothing uses backs up.
+        game.run("local s=game.surfaces['linked-blueprints-lab'] for _, e in pairs(s.find_entities_filtered{name='lb-infinity-pipe', position={x=%s,y=%s}, radius=0.4}) do e.destroy() end"
+                 % (ox + 100.5, oy + 44.5))
+        engine = put("steam-engine", 100.5, 42, direction=0)
+
+        def engine_on():
+            found = nuclear()
+            return found if found and found[1].get("crafts", 1) < found[1].get("max", 0) * 0.9 and not report().get("debug", {}).get("stale") else None
+
+        t.wait_until(engine_on, 20)
+        reactor, heater = nuclear() or ({}, {})
+        share = 30 / max(heater.get("max", 1) or 1, 1e-9)
+        t.check("the steam engine is built", engine == "steam-engine", engine)
+        t.check("the heat exchanger makes only the steam the engine uses (30 a second)", abs(heater.get("crafts", 0) - 30 / 103.09 * heater.get("max", 0)) < 0.02,
+                (reactor, heater))
+        t.check("and the reactor has some 7% of its heat used", abs(reactor.get("heat_used", -1) - 0.25 * 30 / 103.09) < 0.01, reactor)
+
     return t.summary()
 
 

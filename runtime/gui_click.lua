@@ -1289,6 +1289,7 @@ local function on_discard(player, element, tags, name)
     local id = lab.open_for(player)
     -- (the figures of a design left unchanged are the design's: what it takes and makes is kept for the map, see map.show_info)
     lab.keep_flow_summary(player)
+    lab.keep_auto_name(player)
     local ok, err = lab.discard(player)
     if not ok then
       say(player, "msg-text", err)
@@ -1318,6 +1319,11 @@ HANDLERS["lb-discard"] = on_discard
 
 local function on_do_discard(player, element, tags, name)
   local id = lab.open_for(player)
+  -- (only test parts were added, Add inputs and outputs: the design is as it was, and the name made from what it makes is kept)
+  local _, why = lab.has_changes(player)
+  if why == "tests" then
+    lab.keep_auto_name(player)
+  end
   local ok, err = lab.discard(player)
   if ok then
     say(player, err == "left" and "msg-left-edit" or "msg-discarded")

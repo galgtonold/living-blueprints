@@ -77,6 +77,10 @@ words.NAMES = {
   two = { key = "lb.name-two", english = "__1__ and __2__", args = 2 },
   more = { key = "lb.name-more", english = "__1__ and __2__ more", args = 2 },
   parts = { key = "lb.name-parts", english = "Parts", args = 0 },
+  nuclear = { key = "lb.name-nuclear", english = "Nuclear power", args = 0 },
+  steam = { key = "lb.name-steam", english = "Steam power", args = 0 },
+  power = { key = "lb.name-power", english = "Power", args = 0 },
+  research = { key = "lb.name-research", english = "Research", args = 0 },
 }
 
 function words.name(kind, ...)

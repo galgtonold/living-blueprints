@@ -4,6 +4,45 @@ local shared = require("runtime.lab_shared")
 local lab = shared.lab
 local item_key = require("runtime.item_key")
 local library = shared.library
+local words = require("runtime.words")
+
+-- What a design that makes no item or fluid does, as a name and its icon: power (by what makes it) or research. Nil when it is neither.
+local function purpose_of(open, summary)
+  local kinds = {}
+  for _, machine in ipairs(open.flow_report and open.flow_report.machines or {}) do
+    if (machine.crafts or 0) > 0 then
+      kinds[machine.recipe or ""] = true
+    end
+  end
+  if (summary.power_made or 0) > 0 then
+    if kinds.reactor then
+      return "nuclear", { type = "item", name = "nuclear-reactor" }
+    elseif kinds.boiler or kinds["heat-exchanger"] or kinds.generator then
+      return "steam", { type = "item", name = "steam-engine" }
+    end
+    return "power", { type = "item", name = "solar-panel" }
+  end
+  if kinds.research then
+    return "research", { type = "item", name = "lab" }
+  end
+  return nil
+end
+
+-- The name (and icon) the edit made from what the design makes, kept for the design though the edit is left without saving: what it makes did not
+-- change (left unchanged, or with only test parts added). A capture named "Blueprint 10" stayed so after Add inputs and outputs and Discard.
+function lab.keep_auto_name(player)
+  local open = shared.state_root().open[player.index]
+  local meta = open and open.meta
+  local definition = open and library.read(open.definition)
+  if not (meta and definition and meta.auto_name and library.default_name(definition) and meta.name and meta.name ~= definition.name) then
+    return
+  end
+  definition.name, definition.auto_name = meta.name, true
+  if meta.auto_icons and meta.icons and (#(definition.icons or {}) == 0 or definition.auto_icons) then
+    definition.icons, definition.auto_icons = meta.icons, true
+  end
+  library.write(definition)
+end
 
 -- A design that has no name of its own ("Design 2") is named after what it makes as soon as the figures say so, while it is edited: named only
 -- when it was saved, the question on leaving asked to save "Design 2", which was then called "Low density structure" after all.
@@ -103,6 +142,17 @@ function lab.name_from_figures(player, open, summary)
     end
   end
   local name = #named > 0 and library.name_from(named, open.definition)
+  -- (a design that makes no item: named after its power or its research, and shown with what makes it)
+  if not name and #order == 0 then
+    local kind, icon = purpose_of(open, summary)
+    if kind then
+      local base = words.name(kind)
+      name = (meta.name == base or definition.name == base) and base or library.unused_name(base)
+      if (#(meta.icons or {}) == 0 or meta.auto_icons) and not (meta.icons and meta.icons[1] and meta.icons[1].name == icon.name) then
+        meta.icons, meta.auto_icons = { icon }, true
+      end
+    end
+  end
   if name and name ~= meta.name then
     -- (the edit's name: saving keeps it, see lab_commit.lua; leaving without saving leaves the design as it was)
     meta.name, meta.auto_name = name, true

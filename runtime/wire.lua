@@ -116,8 +116,9 @@ local function belt_lines(belts)
   return lines
 end
 
--- The fuel a burner machine is given: coal when it burns that, else the first item of its fuel categories that burns (nil for a machine
--- that does not burn fuel).
+-- The fuel a burner machine is given: coal when it burns that, else the first item of its fuel categories that burns, one that leaves nothing
+-- behind before one that does (a nuclear reactor burns only uranium fuel cells, which leave a depleted cell: it got no fuel at all); nil for a
+-- machine that does not burn fuel.
 local function fuel_of(machine)
   local ok, burner = pcall(function()
     return machine.prototype.burner_prototype
@@ -125,8 +126,17 @@ local function fuel_of(machine)
   if not (ok and burner and burner.fuel_categories) then
     return nil
   end
-  local best
+  local best, leaves = nil, nil
   for name, item in pairs(prototypes.item) do
+    if (item.fuel_value or 0) > 0 and item.burnt_result then
+      local burns = false
+      for _, category in ipairs(type(item.fuel_categories) == "table" and item.fuel_categories or {}) do
+        burns = burns or burner.fuel_categories[category]
+      end
+      if burns and (not leaves or name < leaves) then
+        leaves = name
+      end
+    end
     if (item.fuel_value or 0) > 0 and not item.burnt_result then
       local burns = false
       for _, category in ipairs(type(item.fuel_categories) == "table" and item.fuel_categories or {}) do
@@ -142,7 +152,7 @@ local function fuel_of(machine)
       end
     end
   end
-  return best
+  return best or leaves
 end
 
 -- What the supply of a belt line already puts on that a rocket silo does not build its parts from: the silo's cargo, or nil when there is none.

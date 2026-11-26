@@ -642,9 +642,30 @@ script.on_event(defines.events.on_marked_for_deconstruction, function(event)
         lab.note_removed_link(player, owned.key)
       end
     end
-    entity.destroy()
+    -- (a rail with a train on it cannot go yet: the rails of a selection are often marked before the train on them is taken away. It is tried
+    -- again on the next ticks, see lab_removals below; it stood there marked for good.)
+    if not entity.destroy() and entity.valid then
+      storage.lb.lab_removals = storage.lb.lab_removals or {}
+      table.insert(storage.lb.lab_removals, { entity = entity, until_tick = game.tick + 120 })
+    end
   end
 end)
+
+-- What the editing area could not take away at once (see on_marked_for_deconstruction): tried again a tick later, for two seconds.
+local function lab_removals()
+  local list = storage.lb.lab_removals
+  if not (list and #list > 0) then
+    return
+  end
+  local left = {}
+  for _, entry in ipairs(list) do
+    local entity = entry.entity
+    if entity and entity.valid and entity.to_be_deconstructed() and not entity.destroy() and entity.valid and game.tick < entry.until_tick then
+      left[#left + 1] = entry
+    end
+  end
+  storage.lb.lab_removals = #left > 0 and left or nil
+end
 
 -- Ctrl+Z (the game's own undo control, which this input only listens to): in the editing area it also gives back a design inside that
 -- was just removed, and with it the link and what it was given.
@@ -867,6 +888,9 @@ script.on_event(defines.events.on_tick, function(event)
       perf.step("gui.wired", gui.wired, result.player, result.report)
     end
     perf.step("lab.background_research", lab.background_research)
+    if storage.lb.lab_removals then
+      perf.step("lab removals", lab_removals)
+    end
     -- (who may open the character's window, checked now and then as well: an edit opened or ended without a change of surface or controller)
     if event.tick % 30 == 0 then
       for _, player in pairs(game.connected_players) do
@@ -1932,22 +1956,28 @@ local function placement_print(instance)
   return count .. ":" .. sum
 end
 
--- Whether the round may pass over a placement: small enough for the print, the print as it was at its last whole check, and not yet ten rounds
--- passed over. Otherwise its print is kept for the next round, and it is checked whole.
+-- Whether the round may pass over a placement: small enough for the print, nothing waiting or in conflict, the print as the last whole check
+-- left the world (see remember_print), and not yet ten rounds passed over. Otherwise it is checked whole.
 function unchanged_since_checked(instance)
-  if table_size(instance.base or {}) > PRINT_PARTS then
+  if table_size(instance.base or {}) > PRINT_PARTS or next(instance.pending or {}) or #(instance.conflicts or {}) > 0 or not instance.print then
     return false
   end
   local ok, print = pcall(placement_print, instance)
-  if not (ok and print) then
-    return false
-  end
-  if print == instance.print and (instance.print_skips or 0) < FULL_EVERY then
+  if ok and print and print == instance.print and (instance.print_skips or 0) < FULL_EVERY then
     instance.print_skips = (instance.print_skips or 0) + 1
     return true
   end
-  instance.print, instance.print_skips = print, 0
   return false
+end
+
+-- The print of a placement as its whole check left the world (what it built or ordered taken away is in it), for the next rounds to compare with.
+-- (taken before the check, it was of the world as the check found it, and a placement the check changed was passed over from then on)
+local function remember_print(instance)
+  if not (instance and table_size(instance.base or {}) <= PRINT_PARTS) then
+    return
+  end
+  local ok, print = pcall(placement_print, instance)
+  instance.print, instance.print_skips = ok and print or nil, 0
 end
 
 script.on_nth_tick(SWEEP_STEP, function()
@@ -1965,6 +1995,7 @@ script.on_nth_tick(SWEEP_STEP, function()
       return
     end
     queue = { id }
+    storage.lb.sweep_background_id = id
     storage.lb.sweep = queue
   end
   -- (the placements still being built on are passed over and stay in the queue; when every one waits, nothing is read)
@@ -2023,6 +2054,10 @@ script.on_nth_tick(SWEEP_STEP, function()
       local region = regions[id] or nil
       regions[id] = nil
       result = check_placement(id, definitions, "sweep", region)
+      if id == storage.lb.sweep_background_id and not region then
+        storage.lb.sweep_background_id = nil
+        remember_print(instances.get(id))
+      end
       parts = parts + (checked and table_size(checked.base or {}) or 0)
     end
     if (result and #result.actions > 0) or shown_state(id) ~= before then

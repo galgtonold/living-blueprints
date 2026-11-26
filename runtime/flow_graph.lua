@@ -487,6 +487,7 @@ local function belt_phases(st)
     st.unknown_fluid = {} -- other buildings with fluid in them
     st.pumps = {} -- pumps between pipes: what one side's machines leave over goes on to the other side (see the fluid networks below)
     st.heat_entities = {} -- reactors, heat pipes, heat exchangers and heat interfaces: joined into heat networks (see heat_networks)
+    st.generators = {} -- steam engines and turbines: they use the steam of their pipes (see the boilers)
     st.add_segment = function(entity, half, x, y)
       local segment = { entity = entity, half = half, x = x, y = y, direction = entity.direction, capacity = lane_capacity(entity),
         id = entity.unit_number .. "_" .. half, feeders = {}, perpendicular = {}, sides = {}, drops = {}, taps = {} }
@@ -530,6 +531,8 @@ local function belt_phases(st)
         st.fluid_entities[#st.fluid_entities + 1] = entity
       elseif entity.type == "pump" then
         st.pumps[#st.pumps + 1] = entity
+      elseif entity.type == "generator" then
+        st.generators[#st.generators + 1] = entity
       elseif entity.type == "reactor" or entity.type == "heat-pipe" or entity.type == "heat-interface" then
         st.heat_entities[#st.heat_entities + 1] = entity
       elseif entity.type == "pipe" or entity.type == "pipe-to-ground" or entity.type == "storage-tank" or entity.type == "valve" then
@@ -792,6 +795,7 @@ local function machine_phases(st)
     -- it are not modelled, so what it makes is taken to be used). Its fuel comes in like that of any burner machine.
     st.steam_out = {} -- boiler unit number -> true
     st.heat_users, st.heat_makers = {}, {} -- unit number -> { id, heat a second }: heat exchangers, reactors
+    st.steam_users = {} -- unit number -> { id, fluid }: steam engines and turbines
     for _, boiler in ipairs(st.boilers) do
       local burner = burner_of(boiler)
       if burner then
@@ -854,6 +858,24 @@ local function machine_phases(st)
           st.stores[entity.unit_number] = { { id = id, takes = {}, gives = {} } }
           st.heat_makers[entity.unit_number] = { id = id, heat = heat }
         end
+      end
+    end
+    -- Steam engines and turbines: a machine that uses the steam of its pipes at its full rate (the power it makes is taken to be used: the editing
+    -- area's power interfaces take what is made). Where there are some, the steam of their pipes is theirs, and boilers and heat exchangers make
+    -- only what they use: a reactor with one turbine has a seventh of its heat used, not all of it.
+    for _, entity in ipairs(st.generators) do
+      local ok, per_tick = pcall(function() return entity.prototype.get_fluid_usage_per_tick(entity.quality) end)
+      if ok and per_tick and per_tick > 0 then
+        local id = "g" .. entity.unit_number
+        local fluid = "steam"
+        pcall(function()
+          local filter = entity.fluidbox.get_filter(1)
+          fluid = filter and filter.name or fluid
+        end)
+        st.graph:machine(id, { inputs = { [fluid] = per_tick * 60 }, outputs = {}, time = 1, speed = 1 })
+        st.machine_of[entity.unit_number] = { id = id, entity = entity, recipe = "generator", seconds = 1 }
+        st.stores[entity.unit_number] = { { id = id, takes = {}, gives = {} } }
+        st.steam_users[entity.unit_number] = { id = id, fluid = fluid }
       end
     end
 
@@ -1025,6 +1047,9 @@ local function fluid_phases(st)
     for _, entity in ipairs(st.drill_entities) do
       if st.fluid_out[entity.unit_number] then st.fluid_machines[#st.fluid_machines + 1] = entity end
     end
+    for _, entity in ipairs(st.generators) do
+      if st.steam_users[entity.unit_number] then st.fluid_machines[#st.fluid_machines + 1] = entity end
+    end
     for _, entity in ipairs(st.boilers) do
       if st.steam_out[entity.unit_number] then st.fluid_machines[#st.fluid_machines + 1] = entity end
     end
@@ -1036,14 +1061,18 @@ local function fluid_phases(st)
         local ok_filter, filter = pcall(function() return entity.get_fluid_filter(index) end)
         local kind = ok and box and (box.production_type or (type(box) == "table" and box[1] and box[1].production_type)) or nil
         local fluid = ok_filter and filter and filter.name or st.fluid_out[entity.unit_number]
+          or (st.steam_users[entity.unit_number] and st.steam_users[entity.unit_number].fluid)
         if not fluid and st.steam_out[entity.unit_number] then
           fluid = kind == "output" and "steam" or "water"
         end
         local id = st.segment_of(entity, index)
         if id and fluid and st.graph.machines[made.id] then
           local machine = st.graph.machines[made.id]
-          if (kind == "input" or kind == "input-output") and machine.inputs[fluid] then
+          if (kind == "input" or kind == "input-output" or (st.steam_users[entity.unit_number] and kind == nil)) and machine.inputs[fluid] then
             table.insert(st.network(id, fluid).consumers, made.id)
+            if st.steam_users[entity.unit_number] then
+              st.network(id, fluid).generators = true
+            end
           elseif kind == "output" and machine.outputs[fluid] then
             table.insert(st.network(id, fluid).producers, made.id)
             if st.steam_out[entity.unit_number] then
@@ -1447,7 +1476,20 @@ local function burner_fuel(st)
       machine.inputs[best] = (machine.inputs[best] or 0) + burnt
       -- (a fuel that leaves something behind when it burns, such as ash: one for each item burnt, and it has to be taken out like a product)
       local leaves = prototypes.item[item_key.name(best)].burnt_result
-      if leaves then
+      -- (unless nothing takes it out and it can keep what it leaves for over an hour: a reactor keeps 50 depleted cells, nearly three hours of
+      -- burning, and was shown stopped by them in a design that has no inserter for them)
+      local lasts = leaves and burnt > 0 and (leaves.stack_size or 1) * made.seconds / burnt or 0
+      local taken_out = false
+      if leaves and lasts > 3600 then
+        for _, inserter in ipairs(st.inserters) do
+          local ok, pickup = pcall(function() return inserter.pickup_target end)
+          if ok and pickup and pickup == entity then
+            taken_out = true
+            break
+          end
+        end
+      end
+      if leaves and (lasts <= 3600 or taken_out) then
         machine.outputs[leaves.name] = (machine.outputs[leaves.name] or 0) + burnt
       end
       entry.takes[#entry.takes + 1] = best
@@ -2006,7 +2048,8 @@ local function drill_phases(st)
             st.graph:splitter(st.new_id("fpump"), { from = current, to = { lane, rest }, priority = 1 })
             current = rest
           end
-          st.graph:sink(st.new_id("fend"), { from = current, drain = info.void or st.voids[segment_id] or false, fluid = true })
+          -- (steam no engine or turbine is there to use is taken to be used; where there are some, it is theirs, and what they leave backs up)
+          st.graph:sink(st.new_id("fend"), { from = current, drain = (info.void and not info.generators) or st.voids[segment_id] or false, fluid = true })
           if info.unlimited or info.source > 0 then
             -- (what the infinity pipes and pumps give the network is worked out from what its machines take: see fluid_sources below)
             st.fluid_sources[#st.fluid_sources + 1] = { fluid = fluid, consumers = info.consumers, producers = info.producers, cap = (not info.unlimited)
