@@ -1627,9 +1627,12 @@ end
 -- second a round takes some six minutes there. An unfinished round is kept; a new one starts only when the last has finished.
 local BACKGROUND_STEP = 30
 script.on_nth_tick(SYNC_INTERVAL, function()
+  local stage = perf.stages("the minute's check")
   -- (what the caches kept of placements that are gone: see map.prune_caches)
   map.prune_caches()
+  stage("map caches")
   sync.prune_cache()
+  stage("sync cache")
   -- (the edits of players who are not in the game: after a server restart the game says nothing of their leaving, and their edits held their
   -- blueprints locked and their supplies running)
   if not storage.lb.keep_editor_sessions then
@@ -1645,15 +1648,22 @@ script.on_nth_tick(SYNC_INTERVAL, function()
       perf.step("ending the edit of a player who is gone", lab.abandon, index)
     end
   end
+  stage("absent players")
   if storage.lb.sweep_background and #storage.lb.sweep_background > 0 then
     return
   end
   local queue = {}
   storage.lb.sweep_region = storage.lb.sweep_region or {}
-  for _, instance in ipairs(instances.sorted()) do
-    -- (checked whole: this is for what went unnoticed)
-    queue_whole(queue, nil, instance)
+  local sorted = instances.sorted()
+  stage("placements sorted")
+  for _, instance in ipairs(sorted) do
+    -- (checked whole: this is for what went unnoticed. Only the id: a large placement is cut into strips when its turn comes, see the sweep;
+    -- cutting all of them here held this tick up for 5 ms with the megabase's 715 placements, and 40 more for a new one whose box was not
+    -- known yet, and it grew with every placement)
+    queue[#queue + 1] = instance.id
+    storage.lb.sweep_region[instance.id] = false
   end
+  stage("queued " .. #sorted)
   storage.lb.sweep_background = queue
 end)
 
