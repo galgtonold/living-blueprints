@@ -556,7 +556,8 @@ local function on_duplicate(player, element, tags, name)
   if id then
     sharing.claim(id, player)
     say(player, "msg-duplicated", library.read(id).name)
-    gui.build(player)
+    -- (shown where the window is open already; the copy opened it, from the editor too)
+    gui.refresh_open()
   end
 end
 HANDLERS["lb-duplicate"] = on_duplicate
@@ -1089,6 +1090,32 @@ local function end_my_edit(player)
   gui.refresh_editors(id)
 end
 
+-- Ends the player's edit and opens another design without leaving the editing area, when they are alone in the edit (see lab.switch_in_place):
+-- their windows stay open. False when it cannot be done this way; the caller ends the edit and opens the other one the usual way.
+local function switch_in_editor(player, definition_id)
+  local id = lab.open_for(player)
+  local definition = library.peek(definition_id)
+  local parts = 0
+  for _ in pairs(definition and definition.elements or {}) do
+    parts = parts + 1
+  end
+  local async = parts >= shared.ASYNC_PARTS
+  storage.lb.edit_stack = storage.lb.edit_stack or {}
+  storage.lb.edit_stack[player.index] = nil
+  local started, err = lab.switch_in_place(player, definition_id, async)
+  if started == nil then
+    return false
+  end
+  destroy(player, BANNER)
+  gui.refresh_editors(id)
+  if not async then
+    shared.opened(player, started, err)
+  elseif not started then
+    say(player, "msg-text", err)
+  end
+  return true
+end
+
 -- What follows leaving: opening a sub-design, going to a design of the trail, back or forward in the history, out of all of them, or to a design
 -- that is not inside this one.
 local function perform(player, plan)
@@ -1124,6 +1151,9 @@ leave_and = function(player, plan)
       { name = "lb-do-leave", caption = others and "lb.leave-keep-for-others" or "lb.discard-and-go",
         style = others and "confirm_button" or "red_confirm_button", tags = {} })
   else
+    if plan.kind == "switch" and switch_in_editor(player, plan.definition) then
+      return
+    end
     end_my_edit(player)
     perform(player, plan)
   end
@@ -1144,6 +1174,9 @@ local function on_do_leave(player, element, tags, name)
     return
   end
   storage.lb.leaving[player.index] = nil
+  if plan.kind == "switch" and switch_in_editor(player, plan.definition) then
+    return
+  end
   end_my_edit(player)
   perform(player, plan)
 end

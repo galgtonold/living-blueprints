@@ -396,11 +396,10 @@ local function items_tab(column, result)
       local grid = column.add({ type = "table", column_count = 1 + (makes and 1 or 0) + (uses and 1 or 0) })
       grid.style.horizontal_spacing = 12
       grid.style.vertical_spacing = 4
-      grid.add({ type = "empty-widget" })
-      if makes then
+      -- (the columns are named only where there are two: under "Coming in" a heading "Uses", under "Going out" one "Makes", said it twice)
+      if makes and uses then
+        grid.add({ type = "empty-widget" })
         grid.add({ type = "label", caption = { "", { "lb.dash-makes" }, " [img=info]" }, style = "caption_label", tooltip = { "lb.dash-makes-tip" } })
-      end
-      if uses then
         grid.add({ type = "label", caption = { "", { "lb.dash-uses" }, " [img=info]" }, style = "caption_label", tooltip = { "lb.dash-uses-tip" } })
       end
       for _, name in ipairs(list) do

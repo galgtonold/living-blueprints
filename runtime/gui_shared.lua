@@ -152,7 +152,7 @@ local function name_taken(text, except_id)
   return false
 end
 
-local TOOLBAR_WIDTH = 230
+local TOOLBAR_WIDTH = 192 -- (five buttons of 36 and the frame round them)
 local PICKER = "lb-picker"
 local MERGE = "lb-merge"
 local TOGGLE = "lb-toggle"
@@ -193,8 +193,20 @@ local NOTES = {
   ["msg-cleared-items"] = true, ["msg-repeat-done"] = true, ["msg-follow-started"] = true, ["msg-left-edit"] = true,
 }
 
+-- Whether the player is in the editing area: there is no character there to put words over, and the toolbar is where the cursor is when a
+-- button was pressed. What would be said there goes to the chat.
+local function in_editor(player)
+  return shared.lab and shared.lab.open_for and shared.lab.open_for(player) ~= nil
+end
+shared.in_editor = in_editor
+
 local function fail(player, key, ...)
   local text = { "lb." .. key, ... }
+  if in_editor(player) then
+    shared.print(player, text, "error")
+    pcall(function() player.play_sound({ path = "utility/cannot_build" }) end)
+    return
+  end
   pcall(function()
     player.create_local_flying_text({ text = text, position = player.position, color = shared.TONE.error, time_to_live = 180 })
     player.play_sound({ path = "utility/cannot_build" })
@@ -448,6 +460,10 @@ end
 
 -- A few words at the cursor for what was just done (see NOTES); in the chat when they cannot be shown there (no cursor: the player is away).
 function shared.notify(player, text)
+  if in_editor(player) then
+    shared.print(player, text)
+    return
+  end
   local ok = pcall(function()
     player.create_local_flying_text({ text = text, create_at_cursor = true, time_to_live = 120 })
   end)
@@ -464,7 +480,8 @@ end
 local function say(player, key, ...)
   if FAILS[key] ~= nil then
     fail(player, key, ...)
-    if not FAILS[key] then
+    -- (in the editor fail said it in the chat already)
+    if not FAILS[key] or in_editor(player) then
       return
     end
     shared.print(player, { "lb." .. key, ... }, "error")
@@ -1160,6 +1177,7 @@ end
 
 -- A design of this many parts or more is opened a few steps at a time, with a bar (see lab.open_step), not all in one tick.
 local ASYNC_PARTS = 1500
+shared.ASYNC_PARTS = ASYNC_PARTS
 
 -- Opens a design in the editing area and shows its panel. With `may_wait`, a very large design opens over a few seconds, the panel following
 -- when it is open (gui.opened); the answer is then whether the opening was started.

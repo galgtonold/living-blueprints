@@ -32,7 +32,8 @@ function gui.build_toolbar(player)
   icon_button("lb-efficiency", "lb-production-black", { "lb.efficiency-tip" }, efficiency_on).style.padding = 0
   icon_button("lb-dashboard-open", "utility/sort_by_name", { "lb.dash-tip" }).style.padding = 8
   icon_button("lb-clear-items", "utility/trash", { "lb.clear-items-tip" }).style.padding = 8
-  icon_button("lb-area-export", "utility/export", { "lb.area-export-tip-button" }).style.padding = 8
+  -- (no export here: the panel's export of the blueprint is the one; two export buttons, one of them for the editing area with its test parts,
+  -- read as the same thing twice)
   -- (the flow figures' progress, thin: full while they are current, see lab_flow.lua)
   local progress = frame.add({ type = "progressbar", name = "lb-flow-bar", value = 1 })
   progress.style.horizontally_stretchable = true

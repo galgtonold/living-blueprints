@@ -470,7 +470,7 @@ local function stage_session(player, ctx)
   timer.stop()
   log({ "", "linked-blueprints: opening, bindings and markers: ", timer })
   timer.reset()
-  if ctx.reopen then
+  if ctx.reopen and not ctx.switch then
     -- (a session built again: the players stand where they were, with the view they had)
     return true
   end
@@ -706,6 +706,48 @@ function lab.open_async(player, definition_id)
   end
   ctx.async = true
   return true
+end
+
+-- Another design opened while one is edited, by a player alone in its edit: the edit is thrown away and the other one opened without the player
+-- leaving the editing area. Going out to the world and back closed the windows the player had open (the game closes them when the view changes)
+-- and showed the world for a moment. The way back (character, place, view, force) is the old edit's, kept by the new one. Returns started and why
+-- not, as lab.open_async; nil when it cannot be done this way (others in the edit, or it is being saved): the caller goes the long way.
+function lab.switch_in_place(player, definition_id, async)
+  local root = state_root()
+  local old = root.open[player.index]
+  if not old or shared.others_in(root, player.index, old) then
+    return nil
+  end
+  for _, saving in pairs(root.committing or {}) do
+    if saving.definition_id == old.definition then
+      return nil
+    end
+  end
+  local record = { original_force = old.original_force, cheat = old.cheat, character = old.character, return_to = old.return_to, view = old.view,
+    zoom = old.zoom, held = old.held, controller = old.controller }
+  clear_area(surface(), old.origin)
+  shared.close_session(root, player.index)
+  lab.drop_unsaved_new(old.definition)
+  local ctx, why = lab.open_begin(player, definition_id)
+  if not ctx then
+    -- (it could not be opened: the player goes back as from any edit)
+    shared.return_player(player, record)
+    return false, why
+  end
+  ctx.reopen, ctx.switch = record, true
+  if async then
+    ctx.async = true
+    return true
+  end
+  while true do
+    local finished, ok, reason = lab.open_step(player, ctx, math.huge)
+    if finished then
+      if not ok then
+        shared.return_player(player, record)
+      end
+      return ok, reason
+    end
+  end
 end
 
 -- Every tick: a step of each opening under way. Returns the ones that ended, { player =, ok =, reason = }, for whoever asked to open them.
