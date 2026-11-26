@@ -251,6 +251,55 @@ local function on_show_placements(player, element, tags, name)
 end
 HANDLERS["lb-show-placements"] = on_show_placements
 
+-- The production tab's note of conflicts: the placements tab, every blueprint, those with conflicts first.
+HANDLERS["lb-prod-conflicts"] = function(player)
+  storage.lb.tabs = storage.lb.tabs or {}
+  storage.lb.tabs[player.index] = 2
+  if storage.lb.filter then
+    storage.lb.filter[player.index] = nil
+  end
+  gui.build(player)
+end
+
+-- The next placement with conflicts on the map (of one blueprint, or of all): one at each click, in the order of the placements.
+local function next_conflict(player, definition)
+  local list = {}
+  for _, instance in ipairs(instances.sorted()) do
+    if #(instance.conflicts or {}) > 0 and (not definition or instance.definition == definition) then
+      list[#list + 1] = instance
+    end
+  end
+  if #list == 0 then
+    return say(player, "msg-no-conflicts")
+  end
+  storage.lb.next_conflict = storage.lb.next_conflict or {}
+  local last = storage.lb.next_conflict[player.index]
+  local index = 1
+  if last and last.definition == definition then
+    for position, instance in ipairs(list) do
+      if instance.id == last.id then
+        index = position % #list + 1
+      end
+    end
+  end
+  local instance = list[index]
+  storage.lb.next_conflict[player.index] = { definition = definition, id = instance.id }
+  local item = instance.conflicts[1]
+  local where = item and item.states and (item.states.mine or item.states.design or item.states.base)
+  local position = where and where.position
+  if not position then
+    local left, top, right, bottom = map.box_for(library.read_all(), instance)
+    position = left and { x = (left + right) / 2, y = (top + bottom) / 2 } or instance.anchor
+  end
+  look_at(player, position, game.surfaces[instance.surface_index])
+end
+HANDLERS["lb-next-conflict"] = function(player)
+  next_conflict(player, nil)
+end
+HANDLERS["lb-next-conflict-of"] = function(player, element, tags)
+  next_conflict(player, tags.definition)
+end
+
 local function on_clear_filter(player, element, tags, name)
   if storage.lb.filter then
     storage.lb.filter[player.index] = nil
@@ -1395,6 +1444,25 @@ local function production_filter(player, key)
 end
 PREFIX_HANDLERS[#PREFIX_HANDLERS + 1] = { "lb-prod-design-", function(player, element, tags, name)
     production_filter(player, tags.key)
+end }
+-- A blueprint on an item's page: the view goes to one of its placements on the map, the next one at each click.
+PREFIX_HANDLERS[#PREFIX_HANDLERS + 1] = { "lb-prod-goto-", function(player, element, tags, name)
+    local list = {}
+    for _, instance in ipairs(instances.of_definition(tags.definition)) do
+      list[#list + 1] = instance
+    end
+    table.sort(list, function(a, b) return a.id < b.id end)
+    if #list == 0 then
+      return say(player, "msg-production-no-placements")
+    end
+    storage.lb.prod_goto = storage.lb.prod_goto or {}
+    local last = storage.lb.prod_goto[player.index]
+    local index = (last and last.definition == tags.definition) and (last.index % #list) + 1 or 1
+    storage.lb.prod_goto[player.index] = { definition = tags.definition, index = index }
+    local instance = list[index]
+    local left, top, right, bottom = map.box_for(library.read_all(), instance)
+    local position = left and { x = (left + right) / 2, y = (top + bottom) / 2 } or instance.anchor
+    look_at(player, position, game.surfaces[instance.surface_index])
 end }
 HANDLERS["lb-prod-show-all"] = function(player)
   production_filter(player, nil)

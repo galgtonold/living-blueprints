@@ -397,8 +397,11 @@ local function item_page(content, row, totals, view, unit)
     list.style.vertical_spacing = 4
     list.style.column_alignments[3] = "right"
     for _, item in ipairs(entries) do
-      local button = list.add({ type = "sprite-button", name = "lb-prod-design-" .. side[1] .. "-" .. item.entry.key,
-        sprite = design_sprite(library.peek(item.entry.id)), style = "slot_button_in_shallow_frame", tags = { key = item.entry.key }, tooltip = { "lb.production-show-one" } })
+      -- (a click goes to its placements on the map, the next one each click: on this page, showing only what it makes changed the bars of the
+      -- item, which said nothing new)
+      local button = list.add({ type = "sprite-button", name = "lb-prod-goto-" .. side[1] .. "-" .. item.entry.key,
+        sprite = design_sprite(library.peek(item.entry.id)), style = "slot_button_in_shallow_frame", tags = { definition = item.entry.id },
+        tooltip = { "lb.production-goto" } })
       button.style.size = 32
       local text = list.add({ type = "flow", direction = "vertical" })
       text.style.vertical_spacing = 2
@@ -569,7 +572,9 @@ local function production_tab(content, player)
     -- (it gives way to the buttons when the window is narrow: they were pushed out of it)
     summary.style.horizontally_squashable = true
     if totals.conflicts > 0 then
-      local warn = bar.add({ type = "label", caption = { "lb.production-conflicts", tostring(totals.conflicts) } })
+      -- (a click opens the placements, where the blueprints with conflicts come first)
+      local warn = bar.add({ type = "button", name = "lb-prod-conflicts", caption = { "lb.production-conflicts", tostring(totals.conflicts) },
+        tooltip = { "lb.production-conflicts-tip" }, style = "lb_sort_header" })
       warn.style.font_color = shared.TONE.warn
       warn.style.left_margin = 12
     end

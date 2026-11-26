@@ -1476,20 +1476,9 @@ local function burner_fuel(st)
       machine.inputs[best] = (machine.inputs[best] or 0) + burnt
       -- (a fuel that leaves something behind when it burns, such as ash: one for each item burnt, and it has to be taken out like a product)
       local leaves = prototypes.item[item_key.name(best)].burnt_result
-      -- (unless nothing takes it out and it can keep what it leaves for over an hour: a reactor keeps 50 depleted cells, nearly three hours of
-      -- burning, and was shown stopped by them in a design that has no inserter for them)
-      local lasts = leaves and burnt > 0 and (leaves.stack_size or 1) * made.seconds / burnt or 0
-      local taken_out = false
-      if leaves and lasts > 3600 then
-        for _, inserter in ipairs(st.inserters) do
-          local ok, pickup = pcall(function() return inserter.pickup_target end)
-          if ok and pickup and pickup == entity then
-            taken_out = true
-            break
-          end
-        end
-      end
-      if leaves and (lasts <= 3600 or taken_out) then
+      -- (however long it can keep what it leaves, a reactor 50 depleted cells: the figures are of the long run, where it stops when they are not
+      -- taken out)
+      if leaves then
         machine.outputs[leaves.name] = (machine.outputs[leaves.name] or 0) + burnt
       end
       entry.takes[#entry.takes + 1] = best

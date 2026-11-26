@@ -610,6 +610,30 @@ local function placement_actions(row, instance)
   tool_button(row, "lb-detach", "utility/close_black", { "lb.stop-tracking" }, { instance = instance.id })
 end
 
+-- One placement's row: its state, its design, where it is, its actions, and what is waiting or in conflict below.
+local function placement_card(scroll, instance)
+  local definition = library.peek(instance.definition)
+  local card = list_row(scroll)
+  local top_row = card.add({ type = "flow", direction = "horizontal" })
+  top_row.style.vertical_align = "center"
+  top_row.style.horizontal_spacing = 8
+  -- (in columns: the state first, where it is in the same place on every row, then the design; where it is stands right, before the actions)
+  local state = top_row.add({ type = "flow", direction = "horizontal" })
+  state.style.width = 36
+  state.style.vertical_align = "center"
+  state.style.horizontal_spacing = 2
+  placement_state(state, instance)
+  shared.add_design_icon(top_row, definition, 32)
+  top_row.add({ type = "label", caption = short(definition and definition.name or "?"), style = "bold_label",
+    tooltip = definition and definition.name })
+  shared.filler(top_row)
+  local at = muted(top_row.add({ type = "label", caption = { "lb.at-short", instance.anchor.x, instance.anchor.y } }))
+  at.style.width = 110
+  at.style.horizontal_align = "right"
+  placement_actions(top_row, instance)
+  placement_body(card, instance)
+end
+
 local function placements_tab(content, player)
   local filter = storage.lb.filter and storage.lb.filter[player.index]
   local filter_name = filter and library.peek(filter) and library.peek(filter).name
@@ -626,7 +650,98 @@ local function placements_tab(content, player)
       state = map.enabled(player),
     })
     shared.filler(bar)
+    -- (through every placement with conflicts, one at each click)
+    local conflicted = 0
+    for _, instance in ipairs(instances.sorted()) do
+      if #(instance.conflicts or {}) > 0 then conflicted = conflicted + 1 end
+    end
+    if conflicted > 0 then
+      bar.add({ type = "button", name = "lb-next-conflict", caption = { "lb.next-conflict", conflicted }, tooltip = { "lb.next-conflict-tip" } })
+    end
   end)
+  -- Without a blueprint chosen: one row for each blueprint, with how many placements it has and how many of them are in conflict, those first.
+  -- (a row for every placement was hundreds of rows of the same blueprint in a large base)
+  if not filter_name then
+    local groups, order = {}, {}
+    for _, instance in ipairs(instances.sorted()) do
+      local definition = library.peek(instance.definition)
+      if answers(search_of(player), definition and definition.name) then
+        local group = groups[instance.definition]
+        if not group then
+          group = { id = instance.definition, definition = definition, count = 0, conflicted = 0, conflicts = 0, waiting = 0, only = instance }
+          groups[instance.definition] = group
+          order[#order + 1] = group
+        end
+        group.count = group.count + 1
+        if #(instance.conflicts or {}) > 0 then
+          group.conflicted = group.conflicted + 1
+          group.conflicts = group.conflicts + #instance.conflicts
+          group.first_conflicted = group.first_conflicted or instance.id
+        end
+        if next(instance.pending or {}) then
+          group.waiting = group.waiting + 1
+        end
+      end
+    end
+    table.sort(order, function(a, b)
+      if (a.conflicted > 0) ~= (b.conflicted > 0) then
+        return a.conflicted > 0
+      end
+      local na, nb = a.definition and a.definition.name or a.id, b.definition and b.definition.name or b.id
+      if na ~= nb then
+        return na < nb
+      end
+      return a.id < b.id
+    end)
+    if #order == 0 then
+      shared.list_note(scroll, { "lb.no-placements" })
+    end
+    for _, group in ipairs(order) do
+      -- (a blueprint placed once is that placement's row, with its buttons: a group of one would only hide them)
+      if group.count == 1 then
+        placement_card(scroll, group.only)
+        goto next_group
+      end
+      local card = list_row(scroll)
+      local row = card.add({ type = "flow", direction = "horizontal" })
+      row.style.vertical_align = "center"
+      row.style.horizontal_spacing = 8
+      local state = row.add({ type = "flow", direction = "horizontal" })
+      state.style.width = 36
+      state.style.vertical_align = "center"
+      state.style.horizontal_spacing = 2
+      if group.conflicted == 0 and group.waiting == 0 then
+        small_icon(state, "utility/check_mark_green", { "lb.up-to-date" })
+      else
+        small_icon(state, "utility/warning_icon")
+        if group.conflicts > 0 then
+          state.add({ type = "label", caption = tostring(group.conflicts) }).style.font_color = shared.TONE.warn
+        end
+      end
+      shared.add_design_icon(row, group.definition, 32)
+      local names = row.add({ type = "flow", direction = "vertical" })
+      names.style.vertical_spacing = 0
+      names.add({ type = "label", caption = short(group.definition and group.definition.name or "?"), style = "bold_label",
+        tooltip = group.definition and group.definition.name })
+      local line = names.add({ type = "label", caption = group.conflicted > 0
+        and { "lb.group-placements-conflicts", group.count, group.conflicted } or { "lb.group-placements", group.count } })
+      line.style.font_color = group.conflicted > 0 and shared.TONE.warn or nil
+      if group.conflicted == 0 then
+        muted(line)
+      end
+      shared.filler(row)
+      if group.conflicted > 0 then
+        tool_button(row, "lb-next-conflict-of", "utility/center", { "lb.next-conflict-of" }, { definition = group.id })
+        row.add({ type = "button", name = "lb-merge-open", caption = { "lb.merge-open" }, tooltip = { "lb.merge-open-tip" },
+          tags = { instance = group.first_conflicted } })
+      end
+      row.add({ type = "button", name = "lb-show-placements", caption = { "lb.group-list" }, tooltip = { "lb.group-list-tip" },
+        tags = { definition = group.id } })
+      row.add({ type = "button", name = "lb-open-def", caption = { "lb.edit-design" }, tags = { definition = group.id } })
+      ::next_group::
+    end
+    return
+  end
 
   local all = {}
   for _, instance in ipairs(instances.sorted()) do
@@ -639,28 +754,8 @@ local function placements_tab(content, player)
     -- (on a raised box as the rows: no text on the dark of the list)
     shared.list_note(scroll, { "lb.no-placements" })
   end
-  local definitions = library.peek_all()
   for _, instance in ipairs(all) do
-    local definition = definitions[instance.definition]
-    local card = list_row(scroll)
-    local top_row = card.add({ type = "flow", direction = "horizontal" })
-    top_row.style.vertical_align = "center"
-    top_row.style.horizontal_spacing = 8
-    -- (in columns: the state first, where it is in the same place on every row, then the design; where it is stands right, before the actions)
-    local state = top_row.add({ type = "flow", direction = "horizontal" })
-    state.style.width = 36
-    state.style.vertical_align = "center"
-    state.style.horizontal_spacing = 2
-    placement_state(state, instance)
-    shared.add_design_icon(top_row, definition, 32)
-    top_row.add({ type = "label", caption = short(definition and definition.name or "?"), style = "bold_label",
-      tooltip = definition and definition.name })
-    shared.filler(top_row)
-    local at = muted(top_row.add({ type = "label", caption = { "lb.at-short", instance.anchor.x, instance.anchor.y } }))
-    at.style.width = 110
-    at.style.horizontal_align = "right"
-    placement_actions(top_row, instance)
-    placement_body(card, instance)
+    placement_card(scroll, instance)
   end
 end
 

@@ -480,10 +480,22 @@ function gui.merge_part_apply(player, advance)
   map.refresh()
   gui.refresh_open()
   if following then
+    go_to(player, following)
     gui.build_merge_part(player, following.instance, following.item.element_id)
     return player.gui.screen[PART] ~= nil
   end
   return false
+end
+
+-- The view on the map goes to a conflict's place, as the window steps to it (not from the editor: the view stays in the editing area). Going there
+-- closes what the game has open, so the window is built after.
+local function go_to(player, entry)
+  local instance = instances.get(entry.instance)
+  local states = entry.item and entry.item.states
+  local where = states and (states.mine or states.design or states.base)
+  if instance and where and where.position and not shared.lab.open_for(player) then
+    pcall(shared.look_at, player, where.position, game.surfaces[instance.surface_index])
+  end
 end
 
 -- Steps to the next or the previous conflict without applying the choices made here.
@@ -491,6 +503,7 @@ function gui.merge_part_step(player, step)
   local session = storage.lb.merge_part and storage.lb.merge_part[player.index]
   local entry = session and neighbour(session, step)
   if entry then
+    go_to(player, entry)
     gui.build_merge_part(player, entry.instance, entry.item.element_id)
   end
 end

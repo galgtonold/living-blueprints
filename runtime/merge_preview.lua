@@ -124,6 +124,12 @@ function preview.draw(player, view, states, center, source, reach)
       else
         params.name = element_state.name
       end
+      -- (an underground belt's or a loader's half, entrance or exit, as the blueprint keeps it: without it each was built as an entrance, and an
+      -- exit was shown going into the ground)
+      local half = element_state.settings and element_state.settings.type
+      if half == "input" or half == "output" then
+        params.type = half
+      end
       local entity = scratch.create_entity(params)
       if entity then
         -- A building in dispute has a frame round it, in each of the pictures it is in.
