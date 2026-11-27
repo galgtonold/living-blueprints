@@ -27,7 +27,7 @@
 Fix a smelting column, a circuit block or a rocket-part line once, and every copy in your base follows. Before you place it, you already know
 what it makes, what it needs, and what holds it back.
 
-For Factorio 2.1, with Space Age and Quality. Multiplayer ready.
+For Factorio 2.1, with Space Age and Quality. Multiplayer ready. · [Discord](DISCORD_URL)
 
 ![Showcase](R2/showcase.mp4)
 
@@ -51,6 +51,10 @@ nothing brings.
 
 ![Numbers at every belt end](R2/belt-ends.mp4)
 
+**Reading it:** the number at a belt end is what really comes out there, once the build has settled. Where a belt splits, "up to" beside it is
+what would arrive if the other branch took nothing. A machine that does less than it could carries an icon saying why, and the
+performance report names the cause, such as a machine that never gets plates because the ones before it take them all. Fix that, and the numbers update as you build.
+
 ## Blueprints inside blueprints, with parameters
 
 Put a blueprint inside another, repeat it in a row or a grid, and a change reaches every blueprint that contains it. Parameters let each
@@ -65,6 +69,14 @@ One slider scales a whole line in its ratio.
 - **Library:** folders, search, icons, descriptions, and what depends on what. Export and import as strings or books.
 - **Multiplayer:** blueprints are private until shared; shared ones are edited together, live.
 - **Space:** platform blueprints open with the platform's conditions; asteroid collectors get the chunks they ask for.
+
+## Compared to
+
+- **The game's blueprints:** a placed blueprint is a one-time stamp. Here every copy stays linked, and the blueprint knows its own production.
+- **Blueprint Sandboxes / Editor Extensions:** a place to build and test, but what you build there is not linked to your base, and you read
+  the rates off by watching. Here the editor works them out for you and saving updates every copy.
+- **Factory Planner / Helmod / Rate Calculator:** they plan ratios or add up what machines could do at full speed. Here the numbers come
+  from the actual layout: belts, inserters, splitters and what each machine really gets.
 
 ## Getting started
 
@@ -96,5 +108,7 @@ Run `/lb-before-removal` (as an administrator, with no blueprint open in the edi
 ## Reporting a problem
 
 Export the blueprint (its **Export** button) and attach the string to your report in the discussion tab, with what you did and what you expected.
+
+Questions, ideas and blueprints to share: join the [Discord](DISCORD_URL).
 
 MIT licensed.
