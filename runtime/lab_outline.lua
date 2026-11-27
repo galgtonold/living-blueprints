@@ -154,17 +154,8 @@ local function child_boxes(session)
   local own = definitions[session.definition]
   for link_id, link in pairs(own and own.children or {}) do
     if not (session.removed and session.removed[link_id]) then
-      -- (a saved design inside that was cut and pasted in this edit stands where it was pasted: its box goes with it)
-      local moved = session.link_moves and session.link_moves[link_id]
-      if moved then
-        local copy = {}
-        for key, value in pairs(link) do
-          copy[key] = value
-        end
-        copy.position = moved
-        link = copy
-      end
-      add(link, link_id, nil)
+      -- (a saved design inside that was cut and pasted in this edit stands where it was pasted, turned as it was pasted: its box goes with it)
+      add(lab.moved_link(session, link_id, link), link_id, nil)
     end
   end
   for _, link in ipairs(session.links or {}) do
@@ -953,7 +944,7 @@ function lab.update_outlines()
       local stamp = tostring(library.epoch()) .. "|" .. removed
       local moves = {}
       for link_id, moved in pairs(session.link_moves or {}) do
-        moves[#moves + 1] = tostring(link_id) .. "," .. moved.x .. "," .. moved.y
+        moves[#moves + 1] = tostring(link_id) .. "," .. moved.x .. "," .. moved.y .. "," .. tostring(moved.rotation)
       end
       table.sort(moves)
       stamp = stamp .. "|m" .. table.concat(moves, ";")

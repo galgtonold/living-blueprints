@@ -82,7 +82,9 @@ end
 function lab.loop_of(player, ref)
   local open = state_root().open[player.index]
   local link = open and find_link(open, ref)
-  return link and link.loop or nil
+  -- (a saved one cut and pasted turned goes on the turned way, see lab.adopt_pasted_child)
+  local moved = link and ref.link and open.link_moves and open.link_moves[ref.link]
+  return moved and moved.loop or (link and link.loop) or nil
 end
 
 -- Makes a child design a loop: `count` copies of it in a row, each one further along `direction`, with `gap`
@@ -116,6 +118,10 @@ function lab.set_loop(player, ref, direction, count, gap, rows, row_gap, row_dir
   -- (a saved design inside cut and pasted in this edit stands where it was pasted, not where it was saved: the row starts there)
   local moved = first_ref and first_ref.link and open.link_moves and open.link_moves[first_ref.link]
   local start = moved and { x = moved.x, y = moved.y } or { x = first.position.x, y = first.position.y }
+  -- (turned as it was pasted, too)
+  if moved and moved.rotation then
+    rotation = moved.rotation
+  end
   -- A loop laid again keeps what the parameters say about it: its count, its conditions and what its copies take from them
   -- (for a saved loop, what was chosen in this session).
   local function deep(value)
@@ -141,13 +147,14 @@ function lab.set_loop(player, ref, direction, count, gap, rows, row_gap, row_dir
   if count_param ~= nil then
     loop_count_param = count_param or nil
   end
-  -- The existing copies go; the row is laid again from the first one's place.
+  -- The existing copies go; the row is laid again from the first one's place. (Not as removals Ctrl+Z gives back, see lab.note_removed_link:
+  -- the loop laid again is taken back as a whole, by the step the dialog puts in the undo queue.)
   local members = old_members or { { ref = ref, link = base } }
   for _, member in ipairs(members) do
     if member.ref.pending then
-      lab.remove_pending_link(player, member.ref.pending)
+      lab.remove_pending_link(player, member.ref.pending, true)
     else
-      lab.remove_saved_link(player, member.ref.link)
+      lab.remove_saved_link(player, member.ref.link, true)
     end
   end
   if not loop_id then

@@ -548,7 +548,10 @@ function lab.pre_build(event, remember_only)
     local turns = (event.direction or 0) / 4
     -- (one record for each player: two players pasting in their edits in the same moments do not take each other's)
     storage.lb.pastes = storage.lb.pastes or {}
-    local paste = { tick = event.tick, entries = {} }
+    -- (and how the blueprint was turned and flipped: a design inside cut or copied with it is turned with it, or refused flipped, see
+    -- lab.adopt_pasted_child)
+    local paste = { tick = event.tick, entries = {}, direction = event.direction or 0, flip_horizontal = event.flip_horizontal or nil,
+      flip_vertical = event.flip_vertical or nil }
     storage.lb.pastes[event.player_index] = paste
     -- A blueprint with other parts besides drills and pumps: the game puts those where it centres the blueprint, which is not exactly where the
     -- middle of the parts' positions is, so the drills built there would stand in the way of the belts and poles. They are made once the game has

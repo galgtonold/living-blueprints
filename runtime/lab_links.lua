@@ -48,6 +48,24 @@ local function link_elements(open, link, definitions)
   return ok and elements or nil
 end
 
+-- A saved link as it stands in this edit: one cut and pasted (see lab.adopt_pasted_child) stands where it was pasted, turned as it was pasted.
+local function moved_link(open, link_id, link)
+  local moved = open.link_moves and open.link_moves[link_id]
+  if not (moved and link) then
+    return link
+  end
+  local copy = {}
+  for key, value in pairs(link) do
+    copy[key] = value
+  end
+  copy.position = { x = moved.x, y = moved.y }
+  copy.rotation = moved.rotation or link.rotation
+  copy.loop = moved.loop or link.loop
+  return copy
+end
+
+lab.moved_link = moved_link
+
 -- The newest step of the player's undo queue, when it built in the editor (the paste a blueprint inside came from), is tagged with the
 -- link: undoing it removes the link with its parts.
 function lab.tag_undo(player, link_id)
@@ -81,8 +99,9 @@ function lab.tag_undo(player, link_id)
   return ok
 end
 
--- Drops one waiting child before Save, so a child placed by mistake can be undone.
-function lab.remove_pending_link(player, link_id)
+-- Drops one waiting child before Save, so a child placed by mistake can be undone. `quiet` when the removal is not the player's to take back
+-- with Ctrl+Z (see lab.note_removed_link): the undo of its paste itself, or a loop laid again.
+function lab.remove_pending_link(player, link_id, quiet)
   local open = state_root().open[player.index]
   if not (open and open.links) then
     return false
@@ -101,7 +120,9 @@ function lab.remove_pending_link(player, link_id)
   table.remove(open.links, index)
   open.dropped_links = open.dropped_links or {}
   open.dropped_links["p:" .. link.id] = link
-  lab.note_removed_link(player, "p:" .. link.id)
+  if not quiet then
+    lab.note_removed_link(player, "p:" .. link.id)
+  end
   remove_child_parts(open, "p:" .. link.id)
   -- The child's ghosts placed when it was added are removed with it. Only ghosts are removed:
   -- a real building the player placed there stays.
@@ -125,8 +146,8 @@ function lab.remove_pending_link(player, link_id)
 end
 
 -- Takes a saved child out of the design being edited. The change is made on Save; its plan in the
--- editing area is removed at once. A building the player already placed from it stays.
-function lab.remove_saved_link(player, link_id)
+-- editing area is removed at once. A building the player already placed from it stays. `quiet` as for lab.remove_pending_link.
+function lab.remove_saved_link(player, link_id, quiet)
   local open = state_root().open[player.index]
   local definition = open and library.read(open.definition)
   local link = definition and definition.children[link_id]
@@ -134,9 +155,11 @@ function lab.remove_saved_link(player, link_id)
     return false
   end
   open.removed[link_id] = true
-  lab.note_removed_link(player, "s:" .. link_id)
+  if not quiet then
+    lab.note_removed_link(player, "s:" .. link_id)
+  end
   remove_child_parts(open, "s:" .. link_id)
-  local elements = link_elements(open, link, library.read_all())
+  local elements = link_elements(open, moved_link(open, link_id, link), library.read_all())
   local lab_surface = surface()
   for _, element_state in pairs(elements or {}) do
     for _, found in ipairs(lab_surface.find_entities_filtered({ position = element_state.position, radius = 0.5 })) do
@@ -240,7 +263,7 @@ function lab.prune_links(player)
   local definition = library.peek(open.definition)
   for link_id, link in pairs(definition and definition.children or {}) do
     if not open.removed[link_id] then
-      if any_left(link, "s:" .. link_id) then
+      if any_left(moved_link(open, link_id, link), "s:" .. link_id) then
         open.seen_links["saved" .. link_id] = true
       elseif open.seen_links["saved" .. link_id] then
         open.removed[link_id] = true
@@ -259,16 +282,28 @@ end
 
 -- A design inside lost parts or its link (Alt+D over it, the planner, its Remove button): remembered by the link's key, in one group for
 -- everything removed in the same moment, so Ctrl+Z gives the design back as it was, with its place and what it was given.
+-- The groups are each player's own (open.removals[player index]): players in one edit share the session, but each Ctrl+Z is one player's, and
+-- takes back what that player removed, not what another did meanwhile.
+local function removal_groups(open, player, make)
+  -- (the one list of the whole session that saves from before had: it could not tell whose a removal was, so it is let go)
+  open.removal_groups = nil
+  if make then
+    open.removals = open.removals or {}
+    open.removals[player.index] = open.removals[player.index] or {}
+  end
+  return open.removals and open.removals[player.index]
+end
+
 function lab.note_removed_link(player, key)
   local open = state_root().open[player.index]
   if not (open and key) then
     return
   end
-  open.removal_groups = open.removal_groups or {}
-  local last = open.removal_groups[#open.removal_groups]
+  local groups = removal_groups(open, player, true)
+  local last = groups[#groups]
   if not last or game.tick - last.tick > 2 then
     last = { tick = game.tick, keys = {}, seen = {} }
-    open.removal_groups[#open.removal_groups + 1] = last
+    groups[#groups + 1] = last
   end
   if not last.seen[key] then
     last.seen[key] = true
@@ -276,11 +311,13 @@ function lab.note_removed_link(player, key)
   end
 end
 
--- What the player builds or mines in the editing area is what the game's own undo takes back next, so earlier removals are forgotten.
+-- What the player builds or mines in the editing area is what the game's own undo takes back next, so earlier removals are forgotten. So too
+-- when the mod puts a step of its own in the player's undo queue (see gui_shared's queue_undo): the next Ctrl+Z takes that step back, and must
+-- not also bring back a design inside removed before it.
 function lab.forget_removed_links(player)
   local open = state_root().open[player.index]
-  if open then
-    open.removal_groups = nil
+  if open and open.removals then
+    open.removals[player.index] = nil
   end
 end
 
@@ -288,17 +325,18 @@ end
 -- their parts are drawn again with the values they are given. Returns how many designs inside came back.
 function lab.undo_removed_links(player)
   local open = state_root().open[player.index]
-  local groups = open and open.removal_groups
+  local groups = open and removal_groups(open, player)
   local group = groups and table.remove(groups)
   if not group then
     return 0
   end
-  return lab.restore_links(player, group.keys)
+  return lab.restore_links(player, group.keys, group.moved_from)
 end
 
 -- Brings the designs inside with these keys back (see above); what was taken out of the design with its buildings kept (the button on the box) has
--- its own parts taken away first.
-function lab.restore_links(player, keys)
+-- its own parts taken away first. `moved_from` (by key) is where a design inside cut and then pasted elsewhere stood before the paste (see
+-- lab.adopt_pasted_child): it goes back there, not where it was pasted.
+function lab.restore_links(player, keys, moved_from)
   local open = state_root().open[player.index]
   if not open then
     return 0
@@ -333,6 +371,18 @@ function lab.restore_links(player, keys)
       restored = true
     else
       restored = open.removed ~= nil
+    end
+    local before = restored and moved_from and moved_from[key]
+    if before and kind == "p" then
+      for _, link in ipairs(open.links or {}) do
+        if link.id == tonumber(id) then
+          link.position, link.rotation, link.loop = before.position, before.rotation, before.loop
+        end
+      end
+    elseif before then
+      -- (a saved one: its move of this paste is taken back, to the one before it if it had been moved already)
+      open.link_moves = open.link_moves or {}
+      open.link_moves[id] = before.link_move
     end
     local ref = kind == "p" and { pending = tonumber(id) } or { link = id }
     local fields = restored and lab.link_fields(player, ref)
@@ -419,9 +469,47 @@ function lab.tag_copied_children(player, stack, mapping)
   return tagged
 end
 
+-- The way a blueprint pasted just now was turned, in quarter turns, and whether it was flipped (see lab.pre_build). Flipped both ways is a half
+-- turn, not a flip.
+local function paste_turn(player, tick)
+  local paste = storage.lb.pastes and storage.lb.pastes[player.index]
+  if not (paste and tick - paste.tick <= 2) then
+    return 0, false
+  end
+  local turns = math.floor((paste.direction or 0) / 4)
+  local flipped = false
+  if paste.flip_horizontal and paste.flip_vertical then
+    turns = turns + 2
+  elseif paste.flip_horizontal or paste.flip_vertical then
+    flipped = true
+  end
+  return turns % 4, flipped
+end
+
+-- A loop (or grid) of copies of a design inside turned with the paste: its copies go on along the turned way (the turn is clockwise, as east to
+-- south). Gives a copy; the loop itself is left as it is.
+local LOOP_WAYS = { "east", "south", "west", "north" }
+local LOOP_WAY_INDEX = { east = 1, south = 2, west = 3, north = 4 }
+local function turned_loop(loop, turns)
+  if not loop or turns == 0 then
+    return loop
+  end
+  local copy = lab.copy_value(loop)
+  local function turn(way)
+    local index = LOOP_WAY_INDEX[way]
+    return index and LOOP_WAYS[(index - 1 + turns) % 4 + 1] or way
+  end
+  copy.direction = turn(copy.direction)
+  if copy.grid then
+    copy.grid.direction = turn(copy.grid.direction)
+  end
+  return copy
+end
+
 -- A part pasted in the editing area that was copied from a design inside: when the whole design was cut, it is that
 -- design again, moved (its place, values and conditions stay); when it was copied whole, a copy of the link is made.
--- Returns what was done: "moved", "copied", or nil.
+-- The design inside is turned as the blueprint was when it was pasted. Returns what was done: "moved", "copied", "refused" (pasted flipped: see
+-- below), or nil.
 function lab.adopt_pasted_child(player, entity, tags, tick)
   local open = state_root().open[player.index]
   if not (open and open.origin and tags and tags.lb_link and tags.lb_full and entity and entity.valid and entity.type ~= "entity-ghost") then
@@ -436,67 +524,102 @@ function lab.adopt_pasted_child(player, entity, tags, tick)
     local copy = original ~= nil and original.entity.valid
     local kind, id = string.match(key, "^(%a):(.+)$")
     local ref = kind == "p" and { pending = tonumber(id) } or { link = id }
-    local dx = entity.position.x - open.origin.x - tags.lb_x
-    local dy = entity.position.y - open.origin.y - tags.lb_y
     if not copy and #lab.child_parts_of(open, key) > 0 then
       return nil -- some of the original is still there: not a whole cut
     end
-    -- A link dropped between the cut and the paste (its parts were gone) comes back.
-    if not lab.link_fields(player, ref) then
-      if kind == "p" and open.dropped_links and open.dropped_links[key] then
-        open.links = open.links or {}
-        open.links[#open.links + 1] = open.dropped_links[key]
-        open.dropped_links[key] = nil
-      elseif kind == "s" and open.removed[id] then
-        open.removed[id] = nil
+    local turns, flipped = paste_turn(player, tick)
+    if flipped then
+      -- Flipped one way it is refused, as a blueprint placed flipped is (see nesting.lua): a link is turned but never flipped (only a whole
+      -- placement is, see expand.child_transform), so the design inside would be saved the wrong way round, and its parts that do not stand where
+      -- the design inside has them would be taken for parts taken away.
+      record = { tick = tick, key = key, kind = "refused" }
+      open.paste_links[key] = record
+      player.print({ "", { "lb.prefix" }, " ", { "lb.reason-flipped" } }, { color = { r = 0.98, g = 0.66, b = 0.22 } })
+    else
+      -- A link dropped between the cut and the paste (its parts were gone) comes back.
+      if not lab.link_fields(player, ref) then
+        if kind == "p" and open.dropped_links and open.dropped_links[key] then
+          open.links = open.links or {}
+          open.links[#open.links + 1] = open.dropped_links[key]
+          open.dropped_links[key] = nil
+        elseif kind == "s" and open.removed[id] then
+          open.removed[id] = nil
+        end
       end
-    end
-    local fields = lab.link_fields(player, ref)
-    if not fields then
-      return nil
-    end
-    if copy then
-      -- A copy of the link: another design inside with the same values, laid where the parts were pasted.
-      local rotation = fields.rotation or 0
-      if not lab.add_pending_link(player, fields.definition, fields.position.x + dx, fields.position.y + dy, rotation) then
+      local fields = lab.link_fields(player, ref)
+      if not fields then
         return nil
       end
-      local added = open.links[#open.links]
-      added.params, added.when, added.design_param = lab.copy_value(fields.data.params), lab.copy_value(fields.data.when),
-        fields.data.design_param
-      -- (a loop copied whole is a loop again: its copies are one new loop, laid as the first was, with the same count and step)
-      if tags.lb_loop and tags.lb_loop_full and fields.loop then
-        open.paste_loops = open.paste_loops or {}
-        local function fresh(key, prefix)
-          local made = open.paste_loops[key]
-          if not made or tick - made.tick > 2 then
-            storage.lb.loop_counter = (storage.lb.loop_counter or 0) + 1
-            made = { id = prefix .. storage.lb.loop_counter }
-            open.paste_loops[key] = made
+      -- Where the link stands now and how it is turned. The blueprint was turned `turns` quarter turns about some point, then moved: a part that
+      -- stood at `was` is now at `now`, so every point p of the old place is now at now + turn(p - was), the link's place too, and the link is
+      -- turned as much more (the parts of a design inside stand at its place plus its turn of their own places, see expand.child_transform).
+      local was = { x = tags.lb_x, y = tags.lb_y }
+      local now = { x = entity.position.x - open.origin.x, y = entity.position.y - open.origin.y }
+      local offset = expand.rotate_position({ x = fields.position.x - was.x, y = fields.position.y - was.y }, turns)
+      local position = { x = now.x + offset.x, y = now.y + offset.y }
+      local rotation = ((fields.rotation or 0) + turns) % 4
+      if copy then
+        -- A copy of the link: another design inside with the same values, laid where the parts were pasted.
+        if not lab.add_pending_link(player, fields.definition, position.x, position.y, rotation) then
+          return nil
+        end
+        local added = open.links[#open.links]
+        added.params, added.when, added.design_param = lab.copy_value(fields.data.params), lab.copy_value(fields.data.when),
+          fields.data.design_param
+        -- (a loop copied whole is a loop again: its copies are one new loop, laid as the first was, with the same count and step)
+        if tags.lb_loop and tags.lb_loop_full and fields.loop then
+          open.paste_loops = open.paste_loops or {}
+          local function fresh(key, prefix)
+            local made = open.paste_loops[key]
+            if not made or tick - made.tick > 2 then
+              storage.lb.loop_counter = (storage.lb.loop_counter or 0) + 1
+              made = { id = prefix .. storage.lb.loop_counter }
+              open.paste_loops[key] = made
+            end
+            made.tick = tick
+            return made.id
           end
-          made.tick = tick
-          return made.id
+          local loop = lab.copy_value(fields.loop)
+          loop.id = fresh("l" .. fields.loop.id, "loop")
+          if loop.grid then
+            loop.grid.id = fresh("g" .. fields.loop.grid.id, "grid")
+          end
+          added.loop = turned_loop(loop, turns)
         end
-        local loop = lab.copy_value(fields.loop)
-        loop.id = fresh("l" .. fields.loop.id, "loop")
-        if loop.grid then
-          loop.grid.id = fresh("g" .. fields.loop.grid.id, "grid")
-        end
-        added.loop = loop
-      end
-      record = { tick = tick, key = "p:" .. added.id, kind = "copied" }
-    else
-      if kind == "p" then
-        fields.data.position = { x = fields.data.position.x + dx, y = fields.data.position.y + dy }
+        record = { tick = tick, key = "p:" .. added.id, kind = "copied" }
       else
-        open.link_moves = open.link_moves or {}
-        local from = open.link_moves[id] or fields.position
-        open.link_moves[id] = { x = from.x + dx, y = from.y + dy }
+        -- (where it stood before this paste is kept with the removal of the cut, so Ctrl+Z puts it back there: see lab.restore_links)
+        local before
+        if kind == "p" then
+          before = { position = fields.data.position, rotation = fields.data.rotation, loop = fields.data.loop }
+          fields.data.position, fields.data.rotation = position, rotation
+          fields.data.loop = turned_loop(fields.data.loop, turns)
+        else
+          open.link_moves = open.link_moves or {}
+          before = { link_move = open.link_moves[id] }
+          open.link_moves[id] = { x = position.x, y = position.y, rotation = rotation, loop = turned_loop(fields.loop, turns) }
+        end
+        local groups = removal_groups(open, player)
+        for index = #(groups or {}), 1, -1 do
+          local group = groups[index]
+          if group.seen[key] then
+            group.moved_from = group.moved_from or {}
+            group.moved_from[key] = group.moved_from[key] or before
+            break
+          end
+        end
+        open.dirty = true
+        record = { tick = tick, key = key, kind = "moved" }
       end
-      open.dirty = true
-      record = { tick = tick, key = key, kind = "moved" }
+      open.paste_links[key] = record
     end
-    open.paste_links[key] = record
+  end
+  if record.kind == "refused" then
+    -- (each of its pasted parts is taken away again as it is built; a design inside that was cut comes back with Ctrl+Z, see
+    -- lab.undo_removed_links)
+    shared.supply.drill_removed(entity)
+    entity.destroy()
+    return record.kind
   end
   lab.track_child(open, entity, record.key)
   return record.kind
@@ -523,7 +646,7 @@ function lab.detach_link(player, link_id, pending_id)
     end
   else
     local definition = library.read(open.definition)
-    link = definition and definition.children[link_id]
+    link = definition and moved_link(open, link_id, definition.children[link_id])
     if link and not open.removed[link_id] then
       open.removed[link_id] = true
     else

@@ -1334,8 +1334,10 @@ function lab.link_fields(player, ref)
       count_param = link.loop and link.loop.count_param, rows_param = link.loop and link.loop.grid and link.loop.grid.rows_param }
     open.link_edits[ref.link] = edit
   end
-  return { data = edit, loop = link.loop, definition = link.definition, ref = ref, key = "s:" .. ref.link,
-    position = open.link_moves and open.link_moves[ref.link] or link.position, rotation = link.rotation }
+  -- (cut and pasted in this edit: where and how turned it was pasted, see lab.adopt_pasted_child)
+  local moved = open.link_moves and open.link_moves[ref.link]
+  return { data = edit, loop = moved and moved.loop or link.loop, definition = link.definition, ref = ref, key = "s:" .. ref.link,
+    position = moved or link.position, rotation = moved and moved.rotation or link.rotation }
 end
 
 -- Every link of the design being edited (saved and waiting) with its fields.
