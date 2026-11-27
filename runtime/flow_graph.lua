@@ -2,8 +2,9 @@
 -- what really arrives at the end of each belt, what could arrive at most, and what holds each machine back.
 --
 -- What it understands: belts (straight, curved, side-loaded), undergrounds, splitters (priority, filter, two inputs), the mod's supplies
--- (an item at a rate on a lane) and drains, inserters between a belt and a machine, machines with a recipe (speed and productivity from
--- modules and beacons), chests (also infinity chests), requester chests fed by robots, loops. What it leaves out, and says so in `notes`:
+-- (an item at a rate on a lane) and drains, inserters between a belt and a machine, loaders (as inserters as fast as their belt), machines
+-- with a recipe (speed and productivity from modules and beacons), chests (also infinity chests), requester chests fed by robots, loops. What it
+-- leaves out, and says so in `notes`:
 -- fluids, power, circuit conditions, trains, mining, a side-load onto an underground belt, an inserter at a splitter.
 local flow = require("core.flow")
 local item_key = require("runtime.item_key")
@@ -51,7 +52,10 @@ local function endless_filters(chest)
   end
   return {}
 end
-local BELT_TYPES = { ["transport-belt"] = true, ["underground-belt"] = true, splitter = true, ["linked-belt"] = true }
+-- (a loader is a belt tile too: the end of a belt that loads into what is in front of it, or the start of one that unloads it, see add_loader)
+local LOADERS = { loader = true, ["loader-1x1"] = true }
+local BELT_TYPES = { ["transport-belt"] = true, ["underground-belt"] = true, splitter = true, ["linked-belt"] = true, loader = true,
+  ["loader-1x1"] = true }
 -- The rotation speed the measured rates were taken with (see inserter_rates.lua) (the game's own inserters: a mod may change an inserter's speed, see data-final-fixes.lua).
 local BASE_ROTATION = { inserter = 0.014, ["long-handed-inserter"] = 0.02, ["fast-inserter"] = 0.04, ["bulk-inserter"] = 0.04,
   ["burner-inserter"] = 0.013, ["stack-inserter"] = 0.04 }
@@ -80,7 +84,8 @@ local function measured(kind, scenario, hand)
   return row[low] + (row[low + 1] - row[low]) * fraction
 end
 
-function flow_graph.inserter_rate(inserter)
+-- (`record`: what the reader has read of it already, see inserter_record: whether its ends are belts)
+function flow_graph.inserter_rate(inserter, record)
   local override = inserter.inserter_stack_size_override
   -- (a bulk inserter by what the game says of it, a mod's own as well: its hand takes the bulk bonus)
   local is_bulk, flag = pcall(function()
@@ -92,7 +97,12 @@ function flow_graph.inserter_rate(inserter)
   local function belt_end(target)
     return target and target.valid and (BELT_TYPES[target.type] ~= nil or IS_SUPPLY[target.name])
   end
-  local takes_belt, drops_belt = belt_end(inserter.pickup_target), belt_end(inserter.drop_target)
+  local takes_belt, drops_belt
+  if record then
+    takes_belt, drops_belt = record.pickup_belt, record.drop_belt
+  else
+    takes_belt, drops_belt = belt_end(inserter.pickup_target), belt_end(inserter.drop_target)
+  end
   local scenario = (takes_belt and drops_belt) and "both" or drops_belt and "to_belt" or takes_belt and "from_belt" or "direct"
   -- (a mod's own inserter, or one whose rotation a mod changed: the basic one's table, scaled by how much faster it swings)
   local kind = MEASURED[inserter.name] and inserter.name or "inserter"
@@ -205,9 +215,11 @@ local function heat_joins(entities)
   return joins
 end
 
-function heat_neighbours(entity, entities, only)
+-- (`joins`: heat_joins(entities) when the caller has it already: worked out for each reactor anew, it read every heat entity's connections
+-- once per reactor)
+function heat_neighbours(entity, entities, only, joins)
   local list = {}
-  for _, other in pairs(heat_joins(entities)[entity.unit_number] or {}) do
+  for _, other in pairs((joins or heat_joins(entities))[entity.unit_number] or {}) do
     if not only or other.type == only then
       list[#list + 1] = other
     end
@@ -413,8 +425,8 @@ local function filter_matches(filter, key)
 end
 flow_graph.filter_matches = filter_matches
 
--- The items an inserter's filter lets through, out of `candidates` (nil: it moves anything), as a set.
-local function inserter_filtered(inserter, candidates)
+-- An inserter's filters as the game has them: { filters = { filter... }, blacklist = true or false }, or nil when it moves anything.
+local function inserter_filters(inserter)
   local ok, slots = pcall(function() return inserter.filter_slot_count end)
   if not ok or not slots or slots == 0 then
     return nil
@@ -435,7 +447,48 @@ local function inserter_filtered(inserter, candidates)
     return nil
   end
   local fine, mode = pcall(function() return inserter.inserter_filter_mode end)
-  local blacklist = fine and mode == "blacklist"
+  return { filters = filters, blacklist = fine and mode == "blacklist" }
+end
+
+-- A loader's filters, in the same form: its mode is a loader's own ("none" lets everything through, whatever filters it has).
+local function loader_filters(loader)
+  local ok, slots = pcall(function() return loader.filter_slot_count end)
+  if not ok or not slots or slots == 0 then
+    return nil
+  end
+  local fine_mode, mode = pcall(function() return loader.loader_filter_mode end)
+  if fine_mode and mode == "none" then
+    return nil
+  end
+  local filters = {}
+  for slot = 1, slots do
+    local fine, filter = pcall(loader.get_filter, slot)
+    if fine and filter then
+      filters[#filters + 1] = filter
+    end
+  end
+  if #filters == 0 then
+    return nil
+  end
+  return { filters = filters, blacklist = fine_mode and mode == "blacklist" or false }
+end
+
+-- The items an inserter's filter lets through, out of `candidates` (nil: it moves anything), as a set. `record` (see inserter_record): its filters
+-- are read from the game once and kept there (relay_belts asks again every round, the inserters' phase for every store at its ends).
+local function inserter_filtered(inserter, candidates, record)
+  local read
+  if record then
+    if record.filters == nil then
+      record.filters = inserter_filters(inserter) or false
+    end
+    read = record.filters or nil
+  else
+    read = inserter_filters(inserter)
+  end
+  if not read then
+    return nil
+  end
+  local filters, blacklist = read.filters, read.blacklist
   local allowed = {}
   for _, item in ipairs(candidates) do
     local named = false
@@ -449,17 +502,54 @@ local function inserter_filtered(inserter, candidates)
   return allowed
 end
 
+-- What the phases ask of an inserter, read once: its ends (each a new object from the game, and every field of it a call into the game), where it
+-- picks up and drops and where it stands. The passes below went over every inserter's targets again for each lab, each recycler, each round of
+-- the chests and of the belts. A loader is one too (see loader_record), so the passes that follow what an inserter moves follow a loader as well.
+local function inserter_record(inserter)
+  local ok, pickup, drop = pcall(function() return inserter.pickup_target, inserter.drop_target end)
+  if not ok then
+    pickup, drop = nil, nil
+  end
+  return { entity = inserter, name = inserter.name, unit_number = inserter.unit_number, position = inserter.position,
+    pickup = pickup, drop = drop, pickup_unit = pickup and pickup.unit_number, drop_unit = drop and drop.unit_number,
+    pickup_position = inserter.pickup_position, drop_position = inserter.drop_position,
+    pickup_belt = pickup and is_belt_like(pickup) or false, drop_belt = drop and is_belt_like(drop) or false,
+    pickup_chest = pickup and CHESTS[pickup.type] or false }
+end
+
+-- A loader as an inserter (see inserter_record): an input loader picks up from its own belt tile (the segment the belt runs into) and puts into what
+-- is in front of it, an output loader picks up from that and puts on its belt tile. It moves as much as its belt's lanes carry: `rate` both lanes
+-- together (a loader takes from both), `lane_rate` each (it fills both, see the inserters' phase). Nil when it loads nothing.
+local function loader_record(loader)
+  local segment, container, input = loader.segment, loader.container, loader.input
+  if not (container and container.valid) then
+    return nil
+  end
+  local spot = { x = segment.x, y = segment.y }
+  local record = { entity = loader.entity, name = loader.entity.name, unit_number = loader.entity.unit_number, position = loader.entity.position,
+    loader = true, rate = 2 * segment.capacity, lane_rate = segment.capacity, filters = loader_filters(loader.entity) or false,
+    pickup_position = spot, drop_position = spot }
+  if input then
+    record.pickup, record.drop = loader.entity, container
+    record.pickup_belt, record.drop_belt, record.pickup_chest = true, is_belt_like(container) or false, false
+  else
+    record.pickup, record.drop = container, loader.entity
+    record.pickup_belt, record.drop_belt, record.pickup_chest = is_belt_like(container) or false, true, CHESTS[container.type] or false
+  end
+  record.pickup_unit, record.drop_unit = record.pickup.unit_number, record.drop.unit_number
+  return record
+end
 
 -- (the items that can reach what an inserter picks up from: a belt's, a machine's products, a chest's; once the phases have read them)
-local function items_picked_up(st, inserter, pickup)
-  if is_belt_like(pickup) then
-    local spot = inserter.pickup_position
+local function items_picked_up(st, record)
+  if record.pickup_belt then
+    local spot = record.pickup_position
     local segment = st.by_tile[tile_key(spot.x, spot.y)]
     return segment and st.items_upstream(segment) or {}
-  elseif st.machine_of[pickup.unit_number] then
-    return st.outputs_of(st.machine_of[pickup.unit_number].id)
-  elseif st.chest_items[pickup.unit_number] then
-    return st.chest_items[pickup.unit_number]
+  elseif st.machine_of[record.pickup_unit] then
+    return st.outputs_of(st.machine_of[record.pickup_unit].id)
+  elseif st.chest_items[record.pickup_unit] then
+    return st.chest_items[record.pickup_unit]
   end
   return {}
 end
@@ -483,6 +573,7 @@ local function belt_phases(st)
     -- Every belt-like piece, by the tile it fills: a segment is one tile of belt, or one half of a splitter.
     st.segments, st.by_tile, st.list, st.machine_entities, st.inserters, st.splitters, st.chests = {}, {}, {}, {}, {}, {}, {}
     st.drill_entities, st.boilers, st.labs = {}, {}, {}
+    st.loaders = {} -- { entity, segment, container, input }: a belt's end that loads into what is in front of it, or a start that unloads it
     st.fluid_entities = {} -- infinity pipes, offshore pumps and drills, which put fluid in a network or take it out
     st.unknown_fluid = {} -- other buildings with fluid in them
     st.pumps = {} -- pumps between pipes: what one side's machines leave over goes on to the other side (see the fluid networks below)
@@ -490,10 +581,47 @@ local function belt_phases(st)
     st.generators = {} -- steam engines and turbines: they use the steam of their pipes (see the boilers)
     st.add_segment = function(entity, half, x, y)
       local segment = { entity = entity, half = half, x = x, y = y, direction = entity.direction, capacity = lane_capacity(entity),
-        id = entity.unit_number .. "_" .. half, feeders = {}, perpendicular = {}, sides = {}, drops = {}, taps = {} }
+        id = entity.unit_number .. "_" .. half, feeders = {}, perpendicular = {}, sides = {}, drops = {}, taps = {},
+        -- (whether it is a supply, read once: items_upstream asks it of every segment it passes, many times over)
+        is_supply = IS_SUPPLY[entity.name] or false }
       st.segments[segment.id] = segment
       st.by_tile[tile_key(x, y)] = segment
       st.list[#st.list + 1] = segment
+      return segment
+    end
+    -- A loader: one segment, on the tile its belt joins (a 2x1 loader's other tile, the one at the chest, is no tile of a belt), running the way
+    -- its items go: an input loader's into what is in front of it, an output loader's out of it. Which side that is the loader's container says
+    -- (wherever it faces); without one, it is taken that the loader faces the way its items go. What it loads and unloads is moved as an inserter
+    -- moves it (see loader_record).
+    st.add_loader = function(entity)
+      local axis = vector(entity.direction)
+      local ok_type, kind = pcall(function() return entity.loader_type end)
+      local input = not (ok_type and kind == "output")
+      local ok_container, container = pcall(function() return entity.loader_container end)
+      container = ok_container and container or nil
+      -- (+1: the container is on the side the loader's direction points to)
+      local toward = input and 1 or -1
+      if container and container.valid then
+        toward = ((container.position.x - entity.position.x) * axis[1] + (container.position.y - entity.position.y) * axis[2]) >= 0 and 1 or -1
+      end
+      -- (its length along that line, in tiles: 2 for the game's loaders, 1 for a 1x1 one)
+      local length = entity.type == "loader-1x1" and 1 or 2
+      pcall(function()
+        local box = entity.bounding_box
+        local extent = math.abs((box.right_bottom.x - box.left_top.x) * axis[1]) + math.abs((box.right_bottom.y - box.left_top.y) * axis[2])
+        length = math.max(1, math.floor(extent + 0.5))
+      end)
+      local back = (length - 1) / 2
+      local segment = st.add_segment(entity, 1, entity.position.x - toward * axis[1] * back, entity.position.y - toward * axis[2] * back)
+      -- (the way its items go: towards the container for an input loader, away from it for an output loader)
+      local way = input and toward or -toward
+      for direction, step in pairs(VECTORS) do
+        if step[1] == axis[1] * way and step[2] == axis[2] * way then
+          segment.direction = direction
+        end
+      end
+      segment.loader = { input = input }
+      st.loaders[#st.loaders + 1] = { entity = entity, segment = segment, container = container, input = input }
       return segment
     end
     st.found = st.surface.find_entities_filtered({ area = st.area })
@@ -515,6 +643,8 @@ local function belt_phases(st)
         -- (each half's output gets what comes into either half: see items_upstream)
         first.partner, second.partner = second, first
         st.splitters[#st.splitters + 1] = { entity = entity, first = first, second = second }
+      elseif LOADERS[entity.type] then
+        st.add_loader(entity)
       elseif is_belt_like(entity) then
         st.add_segment(entity, 1, entity.position.x, entity.position.y)
       elseif CRAFTERS[entity.type] then
@@ -560,6 +690,10 @@ local function belt_phases(st)
     -- Where a segment's items go: the exit of an underground belt for its entrance, anything else the tile ahead.
     st.target_of = function(segment)
       local entity = segment.entity
+      if segment.loader and segment.loader.input then
+        -- (an input loader puts what comes into what is in front of it, never on a belt there: see loader_record)
+        return nil
+      end
       if IS_SUPPLY[entity.name] then
         -- A supply behind an underground exit that has no entrance feeds that exit, whatever lies between (see supply.coupled). The underground
         -- supply built as an entrance feeds only such an exit, and built as an exit (a drain) leads nowhere.
@@ -698,9 +832,11 @@ local function belt_phases(st)
   -- them carries that many times as much. Carried along the belts it feeds, up to where the research allows. (Counted at one item a slot, a
   -- silo's cargo belt of stacks of four was taken to bring 45 iron sticks a second where the game brought 73.)
   st.phases[#st.phases + 1] = function()
+    -- (what the research allows the force whose belts these are, the editing force, read from the belts themselves: read from the first
+    -- "lb-supply" found, a design whose supplies were all underground ones was never stacked)
     local allowed = 1
     pcall(function()
-      allowed = 1 + (st.surface.find_entities_filtered({ area = st.area, name = "lb-supply", limit = 1 })[1].force.belt_stack_size_bonus or 0)
+      allowed = 1 + (st.list[1].entity.force.belt_stack_size_bonus or 0)
     end)
     if allowed <= 1 then
       return true
@@ -749,6 +885,20 @@ local function machine_phases(st)
     st.stores = {} -- unit number -> list of { id, takes = { item }, gives = { item } }
     st.note = function(text)
       st.notes[#st.notes + 1] = text
+    end
+    -- The inserters, and the loaders as inserters, read once (see inserter_record), in the order they were found; and by what they put into.
+    st.movers, st.movers_into = {}, {}
+    for _, inserter in ipairs(st.inserters) do
+      st.movers[#st.movers + 1] = inserter_record(inserter)
+    end
+    for _, loader in ipairs(st.loaders) do
+      st.movers[#st.movers + 1] = loader_record(loader)
+    end
+    for _, record in ipairs(st.movers) do
+      if record.drop_unit then
+        st.movers_into[record.drop_unit] = st.movers_into[record.drop_unit] or {}
+        table.insert(st.movers_into[record.drop_unit], record)
+      end
     end
     st.pending = {} -- furnaces that have not smelted yet: no recipe to read
     st.recyclers, st.recycler_gives = {}, {}
@@ -845,6 +995,7 @@ local function machine_phases(st)
     end
     -- Reactors: a machine that burns its fuel at its full power whether the heat is used or not, as in the game, and puts the heat into its heat
     -- network, more for each reactor next to it that it shares heat with (the neighbour bonus: twice as much with one, three times with two).
+    local reactor_joins -- (who shares heat with whom: the same for every reactor, found at the first)
     for _, entity in ipairs(st.heat_entities) do
       if entity.type == "reactor" then
         local burner = burner_of(entity)
@@ -852,7 +1003,8 @@ local function machine_phases(st)
         if ok_power and per_tick and per_tick > 0 then
           local id = "r" .. entity.unit_number
           local ok_bonus, bonus = pcall(function() return entity.prototype.neighbour_bonus end)
-          local heat = per_tick * 60 / 1e6 * (1 + (ok_bonus and bonus or 0) * #heat_neighbours(entity, st.heat_entities, "reactor"))
+          reactor_joins = reactor_joins or heat_joins(st.heat_entities)
+          local heat = per_tick * 60 / 1e6 * (1 + (ok_bonus and bonus or 0) * #heat_neighbours(entity, st.heat_entities, "reactor", reactor_joins))
           st.graph:machine(id, { inputs = {}, outputs = { [flow_graph.HEAT] = heat }, time = 1, speed = 1 })
           st.machine_of[entity.unit_number] = { id = id, entity = entity, recipe = "reactor", burner = burner, seconds = 1 }
           st.stores[entity.unit_number] = { { id = id, takes = {}, gives = {} } }
@@ -889,14 +1041,14 @@ local function machine_phases(st)
       for _, lab in ipairs(st.labs) do
         is_lab[lab.unit_number] = lab
       end
-      for _, inserter in ipairs(st.inserters) do
-        local ok, pickup, drop = pcall(function() return inserter.pickup_target, inserter.drop_target end)
-        if ok and drop and is_lab[drop.unit_number] then
-          if pickup and is_lab[pickup.unit_number] then
-            from_labs[drop.unit_number] = from_labs[drop.unit_number] or {}
-            table.insert(from_labs[drop.unit_number], pickup.unit_number)
+      for _, record in ipairs(st.movers) do
+        local pickup, drop = record.pickup, record.drop
+        if drop and is_lab[record.drop_unit] then
+          if pickup and is_lab[record.pickup_unit] then
+            from_labs[record.drop_unit] = from_labs[record.drop_unit] or {}
+            table.insert(from_labs[record.drop_unit], record.pickup_unit)
           elseif pickup then
-            from_elsewhere[drop.unit_number] = true
+            from_elsewhere[record.drop_unit] = true
           end
         end
       end
@@ -947,9 +1099,13 @@ local function machine_phases(st)
 
     -- Mining drills: a machine with no ingredients. One cycle takes the mining time of a resource under the drill (the average over what is there,
     -- by tiles: measured, a drill on two ores gives them in the proportions of their tiles in its area) over the drill's mining speed, and makes the
-    -- products of that resource, times the productivity (which includes the force's mining productivity).
+    -- products of that resource, times the productivity (which includes the force's mining productivity). A resource that needs a fluid to be
+    -- mined (uranium ore, sulfuric acid) takes a tenth of its fluid amount a cycle, as the game counts it (the extra ore of productivity takes
+    -- none): an ingredient the drill's pipes bring, see the fluid networks. (Not counted, it mined with or without the acid, and its pipes were
+    -- taken to give whatever any machine on them asked for.)
     st.drill_of = {}
     st.fluid_out = {} -- drill unit number -> the fluid it pumps (a pumpjack)
+    st.fluid_in = {} -- drill unit number -> the fluid it needs to mine
     for _, drill in ipairs(st.drill_entities) do
       local radius = drill.prototype.mining_drill_radius or 0.5
       local counts, total, held = {}, 0, {}
@@ -959,11 +1115,15 @@ local function machine_phases(st)
         held[resource.name] = (held[resource.name] or 0) + resource.amount
         total = total + 1
       end
-      local outputs, cycle, fluid = {}, 0, false
+      local outputs, cycle, fluid, needs = {}, 0, false, {}
       for name, count in pairs(counts) do
         local mineable = prototypes.entity[name].mineable_properties
         local weight = count / total
         cycle = cycle + weight * (mineable.mining_time or 1)
+        if mineable.required_fluid and (mineable.fluid_amount or 0) > 0 then
+          needs[mineable.required_fluid] = (needs[mineable.required_fluid] or 0) + weight * mineable.fluid_amount / 10
+          st.fluid_in[drill.unit_number] = mineable.required_fluid
+        end
         for _, product in pairs(mineable.products or {}) do
           if product.type == "fluid" then
             -- (a spring gives its amount a cycle at its yield: what it holds over its normal amount, never below the minimum)
@@ -986,7 +1146,7 @@ local function machine_phases(st)
       if total > 0 and next(outputs) then
         local ok_speed, speed_bonus = pcall(function() return drill.speed_bonus end)
         local id = "d" .. drill.unit_number
-        st.graph:machine(id, { inputs = {}, outputs = outputs, time = cycle,
+        st.graph:machine(id, { inputs = needs, outputs = outputs, time = cycle,
           speed = (drill.prototype.mining_speed or 0.5) * (1 + (ok_speed and speed_bonus or 0)) })
         st.machine_of[drill.unit_number] = { id = id, entity = drill, recipe = "mining", burner = burner_of(drill),
           seconds = cycle / math.max((drill.prototype.mining_speed or 0.5) * (1 + (ok_speed and speed_bonus or 0)), 1e-9) }
@@ -1045,10 +1205,47 @@ local function fluid_phases(st)
       end
       return nil
     end
+    -- The network of a drill that mines with a fluid. Drills pass that fluid on to each other (a row of uranium drills fed by one pipe at its end),
+    -- and a drill's box is a buffer with no segment of its own: so the network is that of the first pipe found along the drills joined to it (as a
+    -- pair, each drill of a row was a network of its own, and all but the first had no acid). Joined to no pipe, the drills joined are one network.
+    st.drill_segment_of = function(entity, index)
+      local direct = st.segment_of(entity, index)
+      if direct == nil or type(direct) ~= "string" or direct:sub(1, 5) == "pair:" then
+        local queue, seen, head, lowest = { { entity = entity, index = index } }, {}, 1, nil
+        while queue[head] and head <= 1000 do
+          local box = queue[head]
+          head = head + 1
+          local key = box.entity.unit_number .. "_" .. box.index
+          if not seen[key] then
+            seen[key] = true
+            lowest = (lowest == nil or key < lowest) and key or lowest
+            local ok_s, id = pcall(function() return box.entity.get_fluid_segment_id(box.index) end)
+            if ok_s and id then
+              return id
+            end
+            local ok_n, neighbours = pcall(function() return box.entity.get_fluid_box_neighbours(box.index) end)
+            for _, neighbour in pairs(ok_n and neighbours or {}) do
+              if neighbour.entity and neighbour.entity.valid and neighbour.index then
+                queue[#queue + 1] = { entity = neighbour.entity, index = neighbour.index }
+              end
+            end
+          end
+        end
+        -- (two boxes only: the pair, as the machine at the other end sees it)
+        local count = 0
+        for _ in pairs(seen) do count = count + 1 end
+        if count ~= 2 and lowest then
+          return "drills:" .. lowest
+        end
+      end
+      return direct
+    end
     st.fluid_machines = {}
     for _, entity in ipairs(st.machine_entities) do st.fluid_machines[#st.fluid_machines + 1] = entity end
     for _, entity in ipairs(st.drill_entities) do
-      if st.fluid_out[entity.unit_number] then st.fluid_machines[#st.fluid_machines + 1] = entity end
+      if st.fluid_out[entity.unit_number] or (st.fluid_in[entity.unit_number] and st.drill_of[entity.unit_number]) then
+        st.fluid_machines[#st.fluid_machines + 1] = entity
+      end
     end
     for _, entity in ipairs(st.generators) do
       if st.steam_users[entity.unit_number] then st.fluid_machines[#st.fluid_machines + 1] = entity end
@@ -1063,15 +1260,17 @@ local function fluid_phases(st)
         local ok, box = pcall(function() return entity.get_fluid_box_prototype(index) end)
         local ok_filter, filter = pcall(function() return entity.get_fluid_filter(index) end)
         local kind = ok and box and (box.production_type or (type(box) == "table" and box[1] and box[1].production_type)) or nil
-        local fluid = ok_filter and filter and filter.name or st.fluid_out[entity.unit_number]
+        local fluid = ok_filter and filter and filter.name or st.fluid_out[entity.unit_number] or st.fluid_in[entity.unit_number]
           or (st.steam_users[entity.unit_number] and st.steam_users[entity.unit_number].fluid)
         if not fluid and st.steam_out[entity.unit_number] then
           fluid = kind == "output" and "steam" or "water"
         end
-        local id = st.segment_of(entity, index)
+        local id = st.fluid_in[entity.unit_number] and st.drill_segment_of(entity, index) or st.segment_of(entity, index)
         if id and fluid and st.graph.machines[made.id] then
           local machine = st.graph.machines[made.id]
-          if (kind == "input" or kind == "input-output" or (st.steam_users[entity.unit_number] and kind == nil)) and machine.inputs[fluid] then
+          -- (a drill's box the fluid it mines with passes through is "input-output"; one whose kind cannot be read takes, as an engine's does)
+          if (kind == "input" or kind == "input-output"
+              or ((st.steam_users[entity.unit_number] or st.fluid_in[entity.unit_number]) and kind == nil)) and machine.inputs[fluid] then
             table.insert(st.network(id, fluid).consumers, made.id)
             if st.steam_users[entity.unit_number] then
               st.network(id, fluid).generators = true
@@ -1120,7 +1319,8 @@ local function fluid_phases(st)
               info.unlimited = true
             end
           end
-        elseif not st.fluid_out[entity.unit_number] then
+        elseif not st.fluid_out[entity.unit_number] and not (st.fluid_in[entity.unit_number] and st.drill_of[entity.unit_number]) then
+          -- (a drill that mines with a fluid takes it as an ingredient, see the fluid machines above)
           st.note("fluids of " .. entity.name .. " at " .. entity.position.x .. "," .. entity.position.y .. " are not counted")
           -- (a failed read is no count: its error text would be the loop's limit)
           local ok_count, count = pcall(function() return entity.fluids_count end)
@@ -1179,10 +1379,9 @@ local function item_names(st)
   end
   -- A chest that nothing takes from (no inserter, not a logistic chest) is where its items end up: it takes all that comes, as a drain does.
   st.has_exit = {}
-  for _, inserter in ipairs(st.inserters) do
-    local source = inserter.pickup_target
-    if source and CHESTS[source.type] then
-      st.has_exit[source.unit_number] = true
+  for _, record in ipairs(st.movers) do
+    if record.pickup and record.pickup_chest then
+      st.has_exit[record.pickup_unit] = true
     end
   end
 end
@@ -1201,15 +1400,31 @@ local function item_reach(st)
     return result
   end
   st.put_on = {} -- segment id -> items that machines' inserters put on it
-  for _, inserter in ipairs(st.inserters) do
-    local pickup, drop = inserter.pickup_target, inserter.drop_target
-    if pickup and drop and st.machine_of[pickup.unit_number] and is_belt_like(drop) then
-      local spot = inserter.drop_position
+  -- (what is put on any segment, counted up each time it grows: what items_upstream found holds while it stays the same, see there)
+  st.put_on_version = st.put_on_version or 0
+  -- Puts an item on a segment; true when it was not there yet.
+  st.put_item = function(segment_id, item)
+    local set = st.put_on[segment_id]
+    if not set then
+      set = {}
+      st.put_on[segment_id] = set
+    end
+    if set[item] then
+      return false
+    end
+    set[item] = true
+    st.put_on_version = st.put_on_version + 1
+    return true
+  end
+  for _, record in ipairs(st.movers) do
+    local pickup, drop = record.pickup, record.drop
+    if pickup and drop and st.machine_of[record.pickup_unit] and record.drop_belt then
+      local spot = record.drop_position
       local segment = st.by_tile[tile_key(spot.x, spot.y)]
       if segment then
         st.put_on[segment.id] = st.put_on[segment.id] or {}
-        for item in pairs(st.outputs_of(st.machine_of[pickup.unit_number].id)) do
-          st.put_on[segment.id][item] = true
+        for item in pairs(st.outputs_of(st.machine_of[record.pickup_unit].id)) do
+          st.put_item(segment.id, item)
         end
       end
     end
@@ -1220,13 +1435,12 @@ local function item_reach(st)
   st.relay_belts = function()
     if not belt_pairs then
       belt_pairs = {}
-      for _, inserter in ipairs(st.inserters) do
-        local pickup, drop = inserter.pickup_target, inserter.drop_target
-        if pickup and drop and is_belt_like(pickup) and is_belt_like(drop) then
-          local from = st.by_tile[tile_key(inserter.pickup_position.x, inserter.pickup_position.y)]
-          local to = st.by_tile[tile_key(inserter.drop_position.x, inserter.drop_position.y)]
+      for _, record in ipairs(st.movers) do
+        if record.pickup and record.drop and record.pickup_belt and record.drop_belt and not record.loader then
+          local from = st.by_tile[tile_key(record.pickup_position.x, record.pickup_position.y)]
+          local to = st.by_tile[tile_key(record.drop_position.x, record.drop_position.y)]
           if from and to then
-            belt_pairs[#belt_pairs + 1] = { inserter = inserter, from = from, to = to }
+            belt_pairs[#belt_pairs + 1] = { record = record, from = from, to = to }
           end
         end
       end
@@ -1238,18 +1452,17 @@ local function item_reach(st)
     for _ = 1, 8 do
       local grew_now = false
       for _, pair in ipairs(belt_pairs) do
-        local inserter, from, to = pair.inserter, pair.from, pair.to
+        local record, from, to = pair.record, pair.from, pair.to
         do
             local found, list = st.items_upstream(from), {}
             for item in pairs(found) do
               list[#list + 1] = item
             end
             table.sort(list)
-            local allowed = inserter_filtered(inserter, list)
+            local allowed = inserter_filtered(record.entity, list, record)
             st.put_on[to.id] = st.put_on[to.id] or {}
             for _, item in ipairs(list) do
-              if (not allowed or allowed[item]) and not st.put_on[to.id][item] then
-                st.put_on[to.id][item] = true
+              if (not allowed or allowed[item]) and st.put_item(to.id, item) then
                 grew_now = true
               end
             end
@@ -1262,32 +1475,62 @@ local function item_reach(st)
     end
     return grew_any
   end
+  -- The items that can reach a segment: what the supplies and inserters put on it and on every segment before it. It is asked for every
+  -- inserter in each round of the belts, the chests, the recyclers and the labs, so what it found is kept for each segment until something new is
+  -- put on any segment (st.put_item) or a new step of the reading begins (the world may have changed since). The set given back is shared: it is
+  -- read, never changed.
+  st.upstream_found = {} -- segment id -> { version, step, found }
+  -- (what a supply puts on its lanes, by segment: read once a step, as the rest)
+  st.supply_names = {} -- segment id -> { step, names }
+  local function supply_names(segment)
+    local known = st.supply_names[segment.id]
+    if known and known.step == st.step_number then
+      return known.names
+    end
+    local names = {}
+    local settings = supply.read(segment.entity)
+    for _, side in ipairs({ settings.left, settings.right }) do
+      for _, item in ipairs(side) do names[#names + 1] = item.name end
+    end
+    st.supply_names[segment.id] = { step = st.step_number, names = names }
+    return names
+  end
   st.items_upstream = function(start)
+    local kept = st.upstream_found[start.id]
+    if kept and kept.version == st.put_on_version and kept.step == st.step_number then
+      return kept.found
+    end
     local found, seen, queue = {}, { [start.id] = true }, { start }
     while #queue > 0 do
       local segment = table.remove(queue)
-      if IS_SUPPLY[segment.entity.name] then
-        local settings = supply.read(segment.entity)
-        for _, side in ipairs({ settings.left, settings.right }) do
-          for _, item in ipairs(side) do found[item.name] = true end
-        end
+      if segment.is_supply then
+        for _, name in ipairs(supply_names(segment)) do found[name] = true end
       end
       for item in pairs(st.put_on[segment.id] or {}) do
         found[item] = true
       end
-      local before = {}
-      for _, feeder in ipairs(segment.feeders) do before[#before + 1] = feeder end
-      for _, side in ipairs(segment.sides) do before[#before + 1] = side.segment end
       -- (a splitter mixes what comes into its two halves: what is fed into the other half can come out of this one too, as the plates of an
       -- upcycling loop that come back into the half beside the supply's)
-      if segment.partner then before[#before + 1] = segment.partner end
-      for _, feeder in ipairs(before) do
+      for _, feeder in ipairs(segment.feeders) do
         if not seen[feeder.id] then
           seen[feeder.id] = true
           queue[#queue + 1] = feeder
         end
       end
+      for _, side in ipairs(segment.sides) do
+        local feeder = side.segment
+        if not seen[feeder.id] then
+          seen[feeder.id] = true
+          queue[#queue + 1] = feeder
+        end
+      end
+      local partner = segment.partner
+      if partner and not seen[partner.id] then
+        seen[partner.id] = true
+        queue[#queue + 1] = partner
+      end
     end
+    st.upstream_found[start.id] = { version = st.put_on_version, step = st.step_number, found = found }
     return found
   end
 end
@@ -1302,17 +1545,19 @@ local function recyclers(st)
   local function arriving_at(entity, seen)
     local found_here = {}
     seen[entity.unit_number] = true
-    for _, inserter in ipairs(st.inserters) do
-      local pickup, drop = inserter.pickup_target, inserter.drop_target
-      if pickup and drop and drop.unit_number == entity.unit_number then
+    -- (the inserters into it, from the list by what they put into: going through every inserter for every recycler and chest, round after round,
+    -- was most of the reading of an upcycling design)
+    for _, record in ipairs(st.movers_into[entity.unit_number] or {}) do
+      local pickup = record.pickup
+      if pickup then
         local items = {}
-        if is_belt_like(pickup) then
-          local spot = inserter.pickup_position
+        if record.pickup_belt then
+          local spot = record.pickup_position
           local segment = st.by_tile[tile_key(spot.x, spot.y)]
           items = segment and st.items_upstream(segment) or {}
-        elseif st.machine_of[pickup.unit_number] then
-          items = st.outputs_of(st.machine_of[pickup.unit_number].id)
-        elseif CHESTS[pickup.type] and not seen[pickup.unit_number] then
+        elseif st.machine_of[record.pickup_unit] then
+          items = st.outputs_of(st.machine_of[record.pickup_unit].id)
+        elseif record.pickup_chest and not seen[record.pickup_unit] then
           -- (a chest: what its own inserters bring it)
           items = arriving_at(pickup, seen)
         end
@@ -1377,20 +1622,20 @@ local function recyclers(st)
         if segment then
           st.put_on[segment.id] = st.put_on[segment.id] or {}
           for item in pairs(st.recycler_gives[st.machine_of[entity.unit_number].id]) do
-            st.put_on[segment.id][item] = true
+            st.put_item(segment.id, item)
           end
         end
       end
-      for _, inserter in ipairs(st.inserters) do
-        local pickup, drop = inserter.pickup_target, inserter.drop_target
-        local made = pickup and st.machine_of[pickup.unit_number]
-        if made and made.recycler and drop and is_belt_like(drop) then
-          local spot = inserter.drop_position
+      for _, record in ipairs(st.movers) do
+        local pickup, drop = record.pickup, record.drop
+        local made = pickup and st.machine_of[record.pickup_unit]
+        if made and made.recycler and drop and record.drop_belt then
+          local spot = record.drop_position
           local segment = st.by_tile[tile_key(spot.x, spot.y)]
           if segment then
             st.put_on[segment.id] = st.put_on[segment.id] or {}
             for item in pairs(st.recycler_gives[made.id]) do
-              st.put_on[segment.id][item] = true
+              st.put_item(segment.id, item)
             end
           end
         end
@@ -1484,13 +1729,13 @@ local function burner_fuel(st)
   while st.changed and st.rounds < #st.chests + 2 do
     st.changed = false
     st.rounds = st.rounds + 1
-    for _, inserter in ipairs(st.inserters) do
-      local pickup, drop = inserter.pickup_target, inserter.drop_target
-      if pickup and drop and st.chest_items[drop.unit_number] then
-        local arriving = items_picked_up(st, inserter, pickup)
+    for _, record in ipairs(st.movers) do
+      local pickup, drop = record.pickup, record.drop
+      if pickup and drop and st.chest_items[record.drop_unit] then
+        local arriving = items_picked_up(st, record)
         for item in pairs(arriving) do
-          if not st.chest_items[drop.unit_number][item] then
-            st.chest_items[drop.unit_number][item] = true
+          if not st.chest_items[record.drop_unit][item] then
+            st.chest_items[record.drop_unit][item] = true
             st.changed = true
           end
         end
@@ -1510,10 +1755,9 @@ local function lab_machines(st)
     for _, pack in ipairs(ok_inputs and accepted or {}) do
       takes_pack[pack] = true
     end
-    for _, inserter in ipairs(st.inserters) do
-      local ok, pickup, drop = pcall(function() return inserter.pickup_target, inserter.drop_target end)
-      if ok and pickup and drop and head.members[drop.unit_number] then
-        for item in pairs(items_picked_up(st, inserter, pickup)) do
+    for _, record in ipairs(st.movers) do
+      if record.pickup and record.drop and head.members[record.drop_unit] then
+        for item in pairs(items_picked_up(st, record)) do
           if takes_pack[item_key.name(item)] then
             head.packs[item] = true
           end
@@ -1622,10 +1866,9 @@ local function silo_cargo(st)
       local cargo = {}
       -- (what the inserters into the silo move of each item a second: cargo goes in only while a rocket stands on the pad, see below)
       local loading = {}
-      for _, inserter in ipairs(st.inserters) do
-        local pickup, drop = inserter.pickup_target, inserter.drop_target
-        if pickup and drop == silo then
-          local arriving = items_picked_up(st, inserter, pickup)
+      for _, record in ipairs(st.movers_into[silo.unit_number] or {}) do
+        if record.pickup then
+          local arriving = items_picked_up(st, record)
           local moves = false
           for item in pairs(arriving) do
             if not ingredients[item] and prototypes.item[item_key.name(item)] then
@@ -1634,7 +1877,7 @@ local function silo_cargo(st)
             end
           end
           if moves then
-            local rate = flow_graph.inserter_rate(inserter)
+            local rate = record.rate or flow_graph.inserter_rate(record.entity, record)
             for item in pairs(arriving) do
               if cargo[item] then
                 loading[item] = (loading[item] or 0) + rate
@@ -1716,7 +1959,10 @@ local function inserter_phases(st)
       end
       return on_left > 0.01 and 2 or 1
     end
-    st.filtered = inserter_filtered
+    -- (of an inserter as read once, see inserter_record: its filters are kept there)
+    st.filtered = function(record, candidates)
+      return inserter_filtered(record.entity, candidates, record)
+    end
     -- (whether the filter lets anything of these through)
     st.passes = function(inserter, candidates)
       local only = st.filtered(inserter, candidates)
@@ -1726,16 +1972,17 @@ local function inserter_phases(st)
   end
   st.phases[#st.phases + 1] = function(budget)
     local spent = 0
-    while st.cursor <= #st.inserters do
-      local inserter = st.inserters[st.cursor]
+    while st.cursor <= #st.movers do
+      -- (an inserter as read once, see inserter_record: it has the fields of the inserter read here; or a loader)
+      local inserter = st.movers[st.cursor]
       st.cursor = st.cursor + 1
       spent = spent + 1
-      local pickup, drop = inserter.pickup_target, inserter.drop_target
+      local pickup, drop = inserter.pickup, inserter.drop
       if pickup and drop then
-        local rate = flow_graph.inserter_rate(inserter)
+        local rate = inserter.rate or flow_graph.inserter_rate(inserter.entity, inserter)
         local group = "i" .. inserter.unit_number
-        local from_store, to_store = st.stores[pickup.unit_number], st.stores[drop.unit_number]
-        if is_belt_like(pickup) and to_store then
+        local from_store, to_store = st.stores[inserter.pickup_unit], st.stores[inserter.drop_unit]
+        if inserter.pickup_belt and to_store then
           local spot = inserter.pickup_position
           local segment = st.by_tile[tile_key(spot.x, spot.y)]
           -- (an inserter at a splitter takes from the belt of the half next to it, after the split: measured)
@@ -1746,12 +1993,14 @@ local function inserter_phases(st)
               local only = #entry.takes > 0 and st.filtered(inserter, entry.takes)
               -- (a filter that lets none of what the machine or chest takes through: no tap)
               if #entry.takes > 0 and (only == nil or next(only) ~= nil) then
-                segment.taps[#segment.taps + 1] = { machine = entry.id, rate = rate, group = group, near_lane = 3 - st.lane_far_from(inserter, segment),
+                -- (a loader takes from both lanes alike: no near one)
+                segment.taps[#segment.taps + 1] = { machine = entry.id, rate = rate, group = group,
+                  near_lane = not inserter.loader and (3 - st.lane_far_from(inserter, segment)) or nil,
                   only = only, at = { x = inserter.position.x, y = inserter.position.y }, inserter = inserter.name }
               end
             end
           end
-        elseif from_store and is_belt_like(drop) then
+        elseif from_store and inserter.drop_belt then
           local spot = inserter.drop_position
           local segment = st.by_tile[tile_key(spot.x, spot.y)]
           local is_drain = false
@@ -1759,7 +2008,17 @@ local function inserter_phases(st)
             local settings = supply.read(segment.entity)
             is_drain = #settings.left == 0 and #settings.right == 0
           end
-          if segment and is_drain then
+          if segment and inserter.loader then
+            -- (a loader fills both lanes of its belt, each as fast as the lane moves)
+            for _, entry in ipairs(from_store) do
+              if #entry.gives > 0 and st.passes(inserter, entry.gives) then
+                for lane = 1, 2 do
+                  segment.drops[#segment.drops + 1] = { machine = entry.id, rate = inserter.lane_rate, lane = lane, group = group .. "_" .. lane,
+                    only = st.filtered(inserter, entry.gives), at = { x = inserter.position.x, y = inserter.position.y }, inserter = inserter.name }
+                end
+              end
+            end
+          elseif segment and is_drain then
             -- (what an inserter puts straight on a drain is taken away)
             for _, entry in ipairs(from_store) do
               if #entry.gives > 0 and st.passes(inserter, entry.gives) then
@@ -1785,7 +2044,7 @@ local function inserter_phases(st)
               end
             end
           end
-        elseif is_belt_like(pickup) and is_belt_like(drop) then
+        elseif inserter.pickup_belt and inserter.drop_belt then
           -- From a belt to a belt: on each lane it reaches, what its filter lets through goes into its hand as far as there is room there (a
           -- splitter whose filtered side may overflow: what it does not pick up goes on along the belt); the two lanes share its rate, the near one
           -- first; and its hand is put on the lane it drops on where there is room (a side-load). On a drain it is taken away.
@@ -1857,8 +2116,8 @@ local function inserter_phases(st)
             end
           end
         else
-          st.note("an inserter at " .. inserter.position.x .. "," .. inserter.position.y .. " between " .. pickup.name .. " and " .. drop.name
-            .. " is not counted")
+          st.note((inserter.loader and "a loader at " or "an inserter at ") .. inserter.position.x .. "," .. inserter.position.y .. " between "
+            .. pickup.name .. " and " .. drop.name .. " is not counted")
         end
       end
       if spent >= budget then
@@ -2425,7 +2684,8 @@ local function lane_phases(st)
             free = false
           end
         end
-        if free and not IS_SUPPLY[segment.entity.name] then
+        -- (an input loader's end is the chest or machine it loads, never a place for a drain)
+        if free and not IS_SUPPLY[segment.entity.name] and not segment.loader then
           st.open_ends[#st.open_ends + 1] = { x = segment.x + forward[1], y = segment.y + forward[2], direction = segment.direction }
         end
         for lane = 1, 2 do
@@ -2449,7 +2709,9 @@ end
 function flow_graph.builder(surface, area, chosen)
   -- What the phases share: the graph being built and what each phase found for the ones after it (see the phases above for what each holds).
   -- (`cursor`: where the phase that goes through a long list is in it; each such phase puts it back to 1 when done)
-  local st = { surface = surface, area = area, chosen = chosen, phases = {}, result = nil, cursor = 1 }
+  -- (`step_number`: which step of the reading this is; what is kept from reading the game, see items_upstream, holds for one step, as the world
+  -- may change between them)
+  local st = { surface = surface, area = area, chosen = chosen, phases = {}, result = nil, cursor = 1, step_number = 0 }
   belt_phases(st)
   machine_phases(st)
   fluid_phases(st)
@@ -2471,6 +2733,7 @@ function flow_graph.builder(surface, area, chosen)
       return true
     end
     builder.steps = builder.steps + 1
+    st.step_number = builder.steps
     if st.phases[builder.phase](budget or math.huge) then
       builder.phase = builder.phase + 1
     end
