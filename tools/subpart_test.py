@@ -62,7 +62,7 @@ def main() -> int:
         t.check("the second parent is in order where it is tracked",
                 game.call("sync_instance", instance2)["conflicts"] == [])
         t.check("the player opens the second parent", game.call("lab_open_player", "sub_parent2").get("ok") is True)
-        game.run("local s = game.surfaces['linked-blueprints-lab'] "
+        game.run("local s = game.surfaces['living-blueprints-lab'] "
                  "local slot = storage.lb.lab.slots['sub_parent2'] "
                  "for _, e in pairs(s.find_entities_filtered{area={{slot.x-1, slot.y-1}, {slot.x+30, slot.y+30}}}) do "
                  "if e.type ~= 'character' then e.destroy() end end")

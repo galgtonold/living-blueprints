@@ -131,7 +131,7 @@ def profile(ticks):
     with open(log, "r", errors="ignore") as handle:
         handle.seek(mark)
         for line in handle:
-            match = re.search(r"linked-blueprints: perf (.+?) Duration: ([0-9.]+)ms", line)
+            match = re.search(r"living-blueprints: perf (.+?) Duration: ([0-9.]+)ms", line)
             if match:
                 rows[match.group(1)].append(float(match.group(2)))
     print(f"{'handler':50s} {'total ms':>10s} {'max ms':>9s} {'n':>6s}   ({ticks} ticks)")

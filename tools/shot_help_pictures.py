@@ -85,7 +85,7 @@ def view_cut(game, name: str, target: str, width: int, height: int) -> None:
 def sim(game, function: str, *args):
     """A simulation_* function of the mod's interface (they return plain values, not the test interface's JSON)."""
     rendered = "".join(", " + t.lua_value(arg) for arg in args)
-    text = game.run("rcon.print(helpers.table_to_json({ remote.call('linked-blueprints', '%s'%s) }))" % (function, rendered)).strip()
+    text = game.run("rcon.print(helpers.table_to_json({ remote.call('living-blueprints', '%s'%s) }))" % (function, rendered)).strip()
     values = json.loads(text) if text.startswith("[") or text.startswith("{") else None
     if values is None:
         raise RuntimeError(f"{function}: {text}")

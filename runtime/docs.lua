@@ -8,9 +8,9 @@ local docs = {}
 -- The pages and the texts on each, in order. A key that starts with "heading" is shown as a heading, one that starts with "image_" as the picture
 -- "lb-help-<name>" (see data.lua).
 local PAGES = {
-    ["linked-blueprints"] = {
+    ["living-blueprints"] = {
       "lead", "text_what", "scene_copies", "text_conflict", "text_inside",
-      "heading_start", "text_start_1", "text_start_2", "text_start_3", "keys_linked-blueprints",
+      "heading_start", "text_start_1", "text_start_2", "text_start_3", "keys_living-blueprints",
     },
     designs = {
       "lead", "heading_map", "text_map", "keys_designs", "heading_empty", "text_empty",
@@ -74,7 +74,7 @@ end
 
 -- The pages in the order of the menu, for the mod's own help window (see runtime/gui_help.lua): { page, indent }.
 docs.ORDER = {
-  { page = "linked-blueprints" }, { page = "designs" }, { page = "library" }, { page = "editor" }, { page = "testparts", indent = true },
+  { page = "living-blueprints" }, { page = "designs" }, { page = "library" }, { page = "editor" }, { page = "testparts", indent = true },
   { page = "rates", indent = true }, { page = "placements" }, { page = "parameters" }, { page = "production" }, { page = "settings" },
 }
 
@@ -84,7 +84,7 @@ end
 
 -- The key bindings shown on a page (an entry "keys_<page>"): the control, and the line that says what it does (page_<page>_<row>).
 local KEYS = {
-    ["linked-blueprints"] = {
+    ["living-blueprints"] = {
       { control = "lb-toggle-window", row = "keyrow_1" },
       { control = "lb-selection-hotkey", row = "keyrow_2" },
     },
@@ -126,7 +126,7 @@ local TABLES = {
 --   runtime/help_scenes.lua); keys_<page>: a table of the page's key bindings; anything else: a paragraph.
 function docs.content(page_name, element, width, player)
   local function text(key)
-    local label = element.add({ type = "label", caption = { "linked-blueprints.page_" .. page_name .. "_" .. key } })
+    local label = element.add({ type = "label", caption = { "living-blueprints.page_" .. page_name .. "_" .. key } })
     if width then
       label.style.single_line = false
       label.style.maximal_width = width
@@ -158,10 +158,10 @@ function docs.content(page_name, element, width, player)
       grid.style.vertical_spacing = 4
       grid.style.top_margin = 4
       for _, row in ipairs(rows) do
-        local binding = grid.add({ type = "label", caption = { "linked-blueprints.control_" .. row.control } })
+        local binding = grid.add({ type = "label", caption = { "living-blueprints.control_" .. row.control } })
         binding.style.font = "default-bold"
         binding.style.font_color = { r = 1, g = 0.9, b = 0.6 }
-        local what = grid.add({ type = "label", caption = { "linked-blueprints.page_" .. page_name .. "_" .. row.row } })
+        local what = grid.add({ type = "label", caption = { "living-blueprints.page_" .. page_name .. "_" .. row.row } })
         what.style.single_line = false
         what.style.maximal_width = width and (width - 220) or 400
       end
@@ -176,7 +176,7 @@ function docs.content(page_name, element, width, player)
         name.style.font = "default-bold"
         name.style.single_line = false
         name.style.width = 280
-        local what = grid.add({ type = "label", caption = { "linked-blueprints.page_" .. page_name .. "_row_" .. setting } })
+        local what = grid.add({ type = "label", caption = { "living-blueprints.page_" .. page_name .. "_row_" .. setting } })
         what.style.single_line = false
         what.style.width = math.min(width and (width - 320) or 420, 560)
       end

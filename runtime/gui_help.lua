@@ -34,7 +34,7 @@ function gui.open_help(player, page)
   list.style.width = LIST_WIDTH
   list.style.height = HEIGHT
   for _, entry in ipairs(docs.ORDER) do
-    local button = list.add({ type = "button", name = "lb-help-page-" .. entry.page, caption = { "linked-blueprints.menu_" .. entry.page },
+    local button = list.add({ type = "button", name = "lb-help-page-" .. entry.page, caption = { "living-blueprints.menu_" .. entry.page },
       style = "list_box_item", tags = { page = entry.page } })
     button.style.horizontally_stretchable = true
     button.style.left_padding = entry.indent and 24 or 8
@@ -49,7 +49,7 @@ function gui.open_help(player, page)
   local content = pane.add({ type = "flow", direction = "vertical" })
   content.style.padding = { 12, 16, 12, 16 }
   content.style.vertical_spacing = 6
-  local title = content.add({ type = "label", caption = { "linked-blueprints.title_" .. page }, style = "heading_2_label" })
+  local title = content.add({ type = "label", caption = { "living-blueprints.title_" .. page }, style = "heading_2_label" })
   title.style.bottom_margin = 4
   docs.content(page, content, TEXT_WIDTH, player)
   if location then

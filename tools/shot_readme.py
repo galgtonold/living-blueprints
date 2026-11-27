@@ -36,7 +36,7 @@ def main() -> int:
         origin = game.call("lab_origin", design)
         # (--right: close on the right end of the blueprint, where the numbers at the belt ends are; otherwise all of it)
         right = "--right" in sys.argv
-        box = game.rcon.command("/sc __linked-blueprints__ local o = storage.lb.lab.open[1] local b = o and o.box "
+        box = game.rcon.command("/sc __living-blueprints__ local o = storage.lb.lab.open[1] local b = o and o.box "
                                 "rcon.print(b and (%s .. ',' .. (b.top + b.bottom) / 2) or '')" % ("b.right - 6" if right else "(b.left + b.right) / 2")).strip()
         if box:
             x, y = box.split(",")

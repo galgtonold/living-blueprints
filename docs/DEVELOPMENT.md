@@ -1,6 +1,6 @@
 # Living Blueprints: for developers
 
-The mod's internal name is `linked-blueprints` (folders, the remote interface, saves); players see Living Blueprints. What the mod is for, and
+The mod's internal name is `living-blueprints` (folders, the remote interface, saves); players see Living Blueprints. What the mod is for, and
 what it does, is in the [README](../README.md); how to use it, in the [guide](GUIDE.md). Words and voice: [ui/glossary.md](ui/glossary.md),
 [ui/writing.md](ui/writing.md).
 

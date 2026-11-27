@@ -24,7 +24,7 @@ def main() -> int:
         ox, oy = o["x"], o["y"]
 
         def put(name, x, y, fluid=None, recipe=None):
-            lua = ("local s=game.surfaces['linked-blueprints-lab'] local f=game.players[1].force "
+            lua = ("local s=game.surfaces['living-blueprints-lab'] local f=game.players[1].force "
                    f"local e=s.create_entity{{name='{name}', position={{x={ox + x},y={oy + y}}}, force=f}} ")
             if fluid:
                 lua += f"e.set_infinity_pipe_filter({{name='{fluid}', percentage=1, mode='at-least'}}) "
@@ -40,7 +40,7 @@ def main() -> int:
         put("lb-infinity-pipe", 39.5, 28.5, fluid="water")
         put("lb-infinity-pipe", 39.5, 32.5)
         game.rcon.command("/lb-probe on")
-        game.run(f"game.players[1].teleport({{x={ox + 36}, y={oy + 30}}}, 'linked-blueprints-lab')")
+        game.run(f"game.players[1].teleport({{x={ox + 36}, y={oy + 30}}}, 'living-blueprints-lab')")
         game.rcon.command("/c game.players[1].zoom = 1.2")
         time.sleep(8)
         shots.mark(game, "fluid-01-figures")

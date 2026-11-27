@@ -431,7 +431,7 @@ def main() -> int:
         print("world upgrade", game.run(UPGRADE.format(surface="game.surfaces.nauvis", area="{{60,10},{90,40}}")))
         game.call("sync_instance", instance["id"])
         game.call("lab_open_player", "upgcell")
-        print("design upgrade", game.run(UPGRADE.format(surface="game.surfaces['linked-blueprints-lab']", area="nil")))
+        print("design upgrade", game.run(UPGRADE.format(surface="game.surfaces['living-blueprints-lab']", area="nil")))
         game.call("lab_commit_player")
         game.call("sync_instance", instance["id"])
         conflicts = game.call("instance_conflicts", instance["id"])
@@ -457,7 +457,7 @@ def main() -> int:
                  "rcon.print(a.insert{name='iron-plate', count=10})")
         game.call("sync_instance", instance["id"])
         game.call("lab_open_player", "upgcell2")
-        game.run("local s = game.surfaces['linked-blueprints-lab'] local a = s.find_entities_filtered{name='assembling-machine-1'}[1] "
+        game.run("local s = game.surfaces['living-blueprints-lab'] local a = s.find_entities_filtered{name='assembling-machine-1'}[1] "
                  "local b = s.create_entity{name='assembling-machine-2', position=a.position, direction=a.direction, force=a.force, fast_replace=true, "
                  "spill=false} b.set_recipe('iron-gear-wheel') b.get_module_inventory().insert{name='speed-module', count=1} rcon.print('ok')")
         game.call("lab_commit_player")

@@ -30,7 +30,7 @@ def ensure_mods() -> None:
     """The mods folder of the instance: the mod, the screenshot probe and the test recipes, as junctions; the main mod-list with the recipes."""
     folder = ITEST / "mods-r"
     folder.mkdir(parents=True, exist_ok=True)
-    links = {"linked-blueprints_0.1.0": ROOT, "lb-screenshot-probe_0.1.0": ITEST / "mods" / "lb-screenshot-probe_0.1.0",
+    links = {"living-blueprints_0.1.0": ROOT, "lb-screenshot-probe_0.1.0": ITEST / "mods" / "lb-screenshot-probe_0.1.0",
              "lb-test-recipes_0.1.0": ROOT / "tools" / "test_mod" / "lb-test-recipes"}
     for name, target in links.items():
         if not (folder / name).exists():

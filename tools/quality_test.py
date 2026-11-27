@@ -102,11 +102,11 @@ rcon.print('ok')
 def supply_at(game, dx, dy, direction, items, left=None):
     """A supply on the editing area, so far from the assembler (a drain when no items are given); `left`: the items of its left lane, when they
     are not the same."""
-    at = game.run("local s = game.surfaces['linked-blueprints-lab'] local a = s.find_entities_filtered{name='assembling-machine-3'}[1] "
+    at = game.run("local s = game.surfaces['living-blueprints-lab'] local a = s.find_entities_filtered{name='assembling-machine-3'}[1] "
                   "local e = s.create_entity{name='lb-supply', position={a.position.x + %g, a.position.y + %g}, direction=%d, force=a.force} "
                   "rcon.print(e.position.x .. ',' .. e.position.y)" % (dx, dy, direction)).strip().split(",")
     if items:
-        game.call("supply_configure_at", "linked-blueprints-lab", float(at[0]), float(at[1]), items if left is None else left, items)
+        game.call("supply_configure_at", "living-blueprints-lab", float(at[0]), float(at[1]), items if left is None else left, items)
 
 
 def near(value, expected, tolerance):
@@ -215,13 +215,13 @@ def main() -> int:
                 drain and all("(" not in e["up_to"] for e in drain), drain)
         t.check("and they arrive there", drain and all(e["arriving"] for e in drain), drain)
         # A supply there keeps that belt packed: the recycler finds no room for its plates, fills up and stops.
-        at = game.run("local s = game.surfaces['linked-blueprints-lab'] local r = s.find_entities_filtered{name='recycler'}[1] "
+        at = game.run("local s = game.surfaces['living-blueprints-lab'] local r = s.find_entities_filtered{name='recycler'}[1] "
                       "local b = s.find_entities_filtered{type='transport-belt', position=r.drop_position, radius=0.6}[1] "
                       "local start = b while #start.belt_neighbours.inputs == 1 do start = start.belt_neighbours.inputs[1] end "
                       "local v = {[0]={0,-1},[4]={1,0},[8]={0,1},[12]={-1,0}} local dv = v[start.direction] "
                       "local e = s.create_entity{name='lb-supply', position={start.position.x - dv[1], start.position.y - dv[2]}, "
                       "direction=start.direction, force=r.force} rcon.print(e.position.x .. ',' .. e.position.y)").strip().split(",")
-        game.call("supply_configure_at", "linked-blueprints-lab", float(at[0]), float(at[1]), ["iron-plate"], ["iron-plate"])
+        game.call("supply_configure_at", "living-blueprints-lab", float(at[0]), float(at[1]), ["iron-plate"], ["iron-plate"])
         game.call("flow_refresh_now")
         game.wait_ticks(120)
         t.wait_until(lambda: bl.settled(game), 300)
@@ -295,7 +295,7 @@ def main() -> int:
         bound = game.call("lab_bind", "qparam", building["id"], 8, 8, 14, 13)
         t.check("a quality parameter of the buildings binds the normal inserter as well as the machine", bound["done"] == 2, bound)
         game.call("lab_param_update", building["id"], "default", "uncommon")
-        QUALITIES = ("local s = game.surfaces['linked-blueprints-lab'] local o = {} for _, e in pairs(s.find_entities_filtered{name={'assembling-machine-2', "
+        QUALITIES = ("local s = game.surfaces['living-blueprints-lab'] local o = {} for _, e in pairs(s.find_entities_filtered{name={'assembling-machine-2', "
                      "'inserter'}}) do local r, q = nil, nil if e.type == 'assembling-machine' then r, q = e.get_recipe() end "
                      "o[#o+1] = e.name .. '=' .. e.quality.name .. (r and ('/' .. r.name .. '@' .. (q and q.name or '?')) or '') end table.sort(o) "
                      "rcon.print(table.concat(o, ' '))")
@@ -329,7 +329,7 @@ def main() -> int:
         t.check("built for a space platform, the editing area has no gravity and no pressure", where["gravity"] == 0 and where["pressure"] == 0, where)
         o = game.call("lab_origin", "spacecell")
         hx, hy = o["x"], o["y"]
-        game.run(f"local s = game.surfaces['linked-blueprints-lab'] local f = game.players[1].force "
+        game.run(f"local s = game.surfaces['living-blueprints-lab'] local f = game.players[1].force "
                  f"local h = s.create_entity{{name='lb-platform-hub', position={{{hx},{hy}}}, force=f, raise_built=true}} "
                  f"s.create_entity{{name='cargo-bay', position={{{hx},{hy}+6}}, force=f, raise_built=true}} "
                  f"local c = s.create_entity{{name='infinity-chest', position={{{hx}+0.5,{hy}-5.5}}, force=f}} "
@@ -338,12 +338,12 @@ def main() -> int:
                  f"s.create_entity{{name='substation', position={{{hx}+3,{hy}-7}}, force=f}} "
                  f"s.create_entity{{name='electric-energy-interface', position={{{hx}+6,{hy}-7}}, force=f}} rcon.print('ok')")
         game.wait_ticks(240)
-        hub = game.run(f"local s = game.surfaces['linked-blueprints-lab'] local h = s.find_entities_filtered{{name='lb-platform-hub', position={{{hx},{hy}}}}}[1] "
+        hub = game.run(f"local s = game.surfaces['living-blueprints-lab'] local h = s.find_entities_filtered{{name='lb-platform-hub', position={{{hx},{hy}}}}}[1] "
                        "local inv = h.get_inventory(defines.inventory.cargo_landing_pad_main) rcon.print(#inv .. ' ' .. inv.get_item_count('iron-plate'))").strip().split()
         print("hub stand-in", hub)
         t.check("cargo bays join the stand-in for the hub (its storage grows)", int(hub[0]) > 59, hub)
         t.check("and an inserter puts what it brings into it (it is taken away again: the hub keeps only what it asks for)",
-                game.run("local s = game.surfaces['linked-blueprints-lab'] local i = s.find_entities_filtered{name='inserter', limit=1}[1] "
+                game.run("local s = game.surfaces['living-blueprints-lab'] local i = s.find_entities_filtered{name='inserter', limit=1}[1] "
                          "rcon.print(tostring(i.drop_target and i.drop_target.name))").strip() == "lb-platform-hub-proxy", hub)
         game.call("lab_commit_player")
         blueprint = game.call("design_blueprint", "spacecell")
@@ -360,7 +360,7 @@ def main() -> int:
             game.call("lab_set_surface", "space-platform")
             o = game.call("lab_origin", name)
             hx, hy = o["x"], o["y"]
-            game.run(f"local s = game.surfaces['linked-blueprints-lab'] local f = game.players[1].force "
+            game.run(f"local s = game.surfaces['living-blueprints-lab'] local f = game.players[1].force "
                      f"s.create_entity{{name='lb-platform-hub', position={{{hx},{hy}}}, force=f, raise_built=true}} "
                      f"s.create_entity{{name='cargo-bay', position={{{hx},{hy}+6}}, force=f, raise_built=true}} "
                      f"s.create_entity{{name='asteroid-collector', position={{{hx}+0.5,{hy}-5.5}}, direction={collector_direction}, force=f, raise_built={raise_built}}} "
@@ -413,7 +413,7 @@ def main() -> int:
         t.check("an asteroid collector turned to the hub is not built in the editing area", "asteroid-collector" not in names, names)
         game.call("lab_open_player", "platcell2")
         o = game.call("lab_origin", "platcell2")
-        game.run(f"local s = game.surfaces['linked-blueprints-lab'] local f = game.players[1].force "
+        game.run(f"local s = game.surfaces['living-blueprints-lab'] local f = game.players[1].force "
                  f"s.create_entity{{name='asteroid-collector', position={{{o['x']}+0.5,{o['y']}-5.5}}, direction=8, force=f, raise_built=false}} rcon.print('ok')")
         game.call("lab_commit_player")
         clashes = game.call("platform_clashes")
@@ -424,29 +424,29 @@ def main() -> int:
         game.call("lab_open_player", "platcell")
         o = game.call("lab_origin", "platcell")
         hx, hy = o["x"], o["y"]
-        game.run(f"local s = game.surfaces['linked-blueprints-lab'] local f = game.players[1].force "
+        game.run(f"local s = game.surfaces['living-blueprints-lab'] local f = game.players[1].force "
                  f"s.create_entity{{name='transport-belt', position={{{hx}+0.5,{hy}-8.5}}, force=f, raise_built=true}} "
                  f"s.create_entity{{name='wooden-chest', position={{{hx}+0.5,{hy}-11.5}}, force=f, raise_built=true}} rcon.print('ok')")
         names = [e["name"] for e in game.call("lab_entities", "platcell", True)]
         t.check("a belt in the open space in front of an asteroid collector is not built", "transport-belt" not in names, names)
         t.check("a chest beyond it is", "wooden-chest" in names, names)
         # The collector is given the chunks its filter lets in, and only those.
-        game.run("local s = game.surfaces['linked-blueprints-lab'] local c = s.find_entities_filtered{name='asteroid-collector', limit=1}[1] "
+        game.run("local s = game.surfaces['living-blueprints-lab'] local c = s.find_entities_filtered{name='asteroid-collector', limit=1}[1] "
                  "c.set_filter(1, 'carbonic-asteroid-chunk') rcon.print('ok')")
 
         def chunks():
-            return game.run("local s = game.surfaces['linked-blueprints-lab'] local c = s.find_entities_filtered{name='asteroid-collector', limit=1}[1] "
+            return game.run("local s = game.surfaces['living-blueprints-lab'] local c = s.find_entities_filtered{name='asteroid-collector', limit=1}[1] "
                             "local o = {} for _, i in ipairs(c.get_inventory(defines.inventory.asteroid_collector_output).get_contents()) do o[#o+1] = i.name end "
                             "table.sort(o) rcon.print(table.concat(o, ','))").strip()
         t.wait_until(lambda: chunks() == "carbonic-asteroid-chunk", 10)
         t.check("an asteroid collector with a chunk filter is given only the chunks it lets in", chunks() == "carbonic-asteroid-chunk", chunks())
         # With two kinds let in, they take turns: what takes from it gets both, not the first kind again and again.
-        game.run("local s = game.surfaces['linked-blueprints-lab'] local c = s.find_entities_filtered{name='asteroid-collector', limit=1}[1] "
+        game.run("local s = game.surfaces['living-blueprints-lab'] local c = s.find_entities_filtered{name='asteroid-collector', limit=1}[1] "
                  "c.set_filter(1, 'carbonic-asteroid-chunk') pcall(function() c.set_filter(2, 'oxide-asteroid-chunk') end) "
                  "storage.lb_taken = {} rcon.print(tostring(c.filter_slot_count))")
         taken = ",".join(game.call("collector_turns", 12))
         print("chunks taken in turn", taken)
-        slots = game.run("local s = game.surfaces['linked-blueprints-lab'] local c = s.find_entities_filtered{name='asteroid-collector', limit=1}[1] "
+        slots = game.run("local s = game.surfaces['living-blueprints-lab'] local c = s.find_entities_filtered{name='asteroid-collector', limit=1}[1] "
                          "rcon.print(tostring(c.filter_slot_count))").strip()
         if slots != "1":
             t.check("with two kinds of chunks let in, the collector is given both in turn", taken == "carbonic-asteroid-chunk,oxide-asteroid-chunk", taken)
@@ -470,7 +470,7 @@ def main() -> int:
         game.call("lab_open_player", "hubsnap")
         game.call("lab_set_surface", "space-platform")
         o = game.call("lab_origin", "hubsnap")
-        game.run(f"local s = game.surfaces['linked-blueprints-lab'] s.create_entity{{name='lb-platform-hub', position={{{o['x']}+30,{o['y']}+18}}, "
+        game.run(f"local s = game.surfaces['living-blueprints-lab'] s.create_entity{{name='lb-platform-hub', position={{{o['x']}+30,{o['y']}+18}}, "
                  f"force=game.players[1].force, raise_built=true}} rcon.print('ok')")
         names = [(e["name"], e["x"], e["y"]) for e in game.call("lab_entities", "hubsnap", True)]
         t.check("the stand-in for the hub put down anywhere goes to the design's corner", ("lb-platform-hub", 0, 0) in names
@@ -510,10 +510,10 @@ def main() -> int:
         # ---- a design is named after what it makes as soon as it has machines, before its figures come
         game.call("create_definition", "namecell")
         # (named as a new design is: a name nobody chose)
-        game.run("__linked-blueprints__ storage.lb.definitions['namecell'].name = 'Design 77' rcon.print('ok')")
+        game.run("__living-blueprints__ storage.lb.definitions['namecell'].name = 'Design 77' rcon.print('ok')")
         game.call("lab_open_player", "namecell")
         o = game.call("lab_origin", "namecell")
-        game.run(f"local s = game.surfaces['linked-blueprints-lab'] s.create_entity{{name='assembling-machine-1', position={{{o['x']}+10.5,{o['y']}+10.5}}, "
+        game.run(f"local s = game.surfaces['living-blueprints-lab'] s.create_entity{{name='assembling-machine-1', position={{{o['x']}+10.5,{o['y']}+10.5}}, "
                  f"recipe='iron-gear-wheel', force=game.players[1].force, raise_built=true}} rcon.print('ok')")
         t.wait_until(lambda: game.call("lab_meta_now").get("name") == "Iron gear wheel", 10)
         meta = game.call("lab_meta_now")
@@ -529,12 +529,12 @@ def main() -> int:
         game.call("lab_open_player", design)
         t.wait_until(lambda: game.call("lab_flow_summary").get("machines"), 30)
         # (the first recycler's supply, set by hand to steel plates)
-        at = game.run("local s = game.surfaces['linked-blueprints-lab'] local first "
+        at = game.run("local s = game.surfaces['living-blueprints-lab'] local first "
                       "for _, b in pairs(s.find_entities_filtered{type='transport-belt'}) do if b.direction == defines.direction.east and (not first or "
                       "b.position.y < first.position.y or (b.position.y == first.position.y and b.position.x < first.position.x)) then first = b end end "
                       "local e = s.create_entity{name='lb-supply', position={first.position.x - 1, first.position.y}, direction=defines.direction.east, force=first.force} "
                       "rcon.print(e.position.x .. ',' .. e.position.y)").strip().split(",")
-        game.call("supply_configure_at", "linked-blueprints-lab", float(at[0]), float(at[1]), ["steel-plate"], ["steel-plate"])
+        game.call("supply_configure_at", "living-blueprints-lab", float(at[0]), float(at[1]), ["steel-plate"], ["steel-plate"])
         report = game.call("wire_run")
         print("wired", report)
         supplies = game.call("lab_flow_summary")["supplies"]

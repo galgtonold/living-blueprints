@@ -1284,7 +1284,7 @@ local function run(stack, options)
     end
     local ok, err = pcall(sync.definition_changed, id)
     if not ok then
-      log("linked-blueprints: bringing placements up to date after an import failed: " .. tostring(err))
+      log("living-blueprints: bringing placements up to date after an import failed: " .. tostring(err))
     end
   end
   stage("bringing placements up to date")
@@ -1309,7 +1309,7 @@ function exchange.import(text, options)
   local ok, created, reason, report = pcall(run, inventory[1], options)
   inventory.destroy()
   if not ok then
-    log("linked-blueprints: import failed: " .. tostring(created))
+    log("living-blueprints: import failed: " .. tostring(created))
     return nil, "msg-import-invalid"
   end
   return created, reason, report
@@ -1325,7 +1325,7 @@ function exchange.import_item(stack, options)
   local ok, created, reason, report = pcall(run, inventory[1], options)
   inventory.destroy()
   if not ok then
-    log("linked-blueprints: import failed: " .. tostring(created))
+    log("living-blueprints: import failed: " .. tostring(created))
     return nil, "msg-import-invalid"
   end
   return created, reason, report

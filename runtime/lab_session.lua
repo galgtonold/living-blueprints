@@ -321,7 +321,7 @@ function lab.abandon(player_index)
   if leaving and leaving.valid then
     local ok, message = pcall(return_player, leaving, open)
     if not ok then
-      log("linked-blueprints: bringing a player back from an edit that ended without them: " .. tostring(message))
+      log("living-blueprints: bringing a player back from an edit that ended without them: " .. tostring(message))
     end
   end
   close_session(root, player_index)
@@ -414,7 +414,7 @@ function lab.refresh_key_groups()
       end
       local ok, err = pcall(editor_group_for, base)
       if not ok then
-        log("linked-blueprints: the editing area's permission group " .. group.name .. " could not be made again: " .. tostring(err))
+        log("living-blueprints: the editing area's permission group " .. group.name .. " could not be made again: " .. tostring(err))
       end
     end
   end

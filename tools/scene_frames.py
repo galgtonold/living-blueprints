@@ -25,7 +25,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 OUT = ROOT / "screenshots"
 FRAMES = t.ITEST / f"client-data{t.SUFFIX}" / "script-output" / "lb-frames"
 TIPS = ["linked-copies", "first-blueprint", "production", "conflicts", "parameters"]
-HELP = {"help-copies": ("linked-blueprints", "copies"), "help-conflict": ("placements", "conflict"), "help-parameters": ("parameters", "parameters")}
+HELP = {"help-copies": ("living-blueprints", "copies"), "help-conflict": ("placements", "conflict"), "help-parameters": ("parameters", "parameters")}
 # (the tips window shows its simulation about this large)
 TIP_VIEW = (880, 500)
 

@@ -483,22 +483,22 @@ end
 -- A first-use path in the game's own place for explanations: tips and tricks. One entry that makes a design from the start, shown after
 -- the player has placed a blueprint a few times (the moment the idea is useful).
 data:extend({
-  { type = "tips-and-tricks-item-category", name = "linked-blueprints", order = "z-[linked-blueprints]" },
+  { type = "tips-and-tricks-item-category", name = "living-blueprints", order = "z-[living-blueprints]" },
   -- The title of the group, with the scene of a blueprint and its copies (simulations/linked-copies.lua, the mod's own scripts running in it).
   -- (in the list from the start: a tip is hidden until its trigger fires otherwise, and a game that builds better machines never fires this one;
   -- the trigger still makes it a suggestion)
   {
     type = "tips-and-tricks-item",
     name = "lb-living-blueprints",
-    category = "linked-blueprints",
+    category = "living-blueprints",
     order = "a",
     is_title = true,
     starting_status = "unlocked",
     trigger = { type = "build-entity", entity = "assembling-machine-1", count = 3 },
     tag = "[item=blueprint]",
     simulation = {
-      init_file = "__linked-blueprints__/simulations/linked-copies.lua",
-      mods = { "linked-blueprints" },
+      init_file = "__living-blueprints__/simulations/linked-copies.lua",
+      mods = { "living-blueprints" },
       checkboard = false,
     },
   },
@@ -506,51 +506,51 @@ data:extend({
   {
     type = "tips-and-tricks-item",
     name = "lb-first-design",
-    category = "linked-blueprints",
+    category = "living-blueprints",
     order = "b",
     indent = 1,
     starting_status = "unlocked",
     simulation = {
-      init_file = "__linked-blueprints__/simulations/first-blueprint.lua",
-      mods = { "linked-blueprints" },
+      init_file = "__living-blueprints__/simulations/first-blueprint.lua",
+      mods = { "living-blueprints" },
       checkboard = false,
     },
   },
   {
     type = "tips-and-tricks-item",
     name = "lb-production",
-    category = "linked-blueprints",
+    category = "living-blueprints",
     order = "c",
     indent = 1,
     starting_status = "unlocked",
     simulation = {
-      init_file = "__linked-blueprints__/simulations/production.lua",
-      mods = { "linked-blueprints" },
+      init_file = "__living-blueprints__/simulations/production.lua",
+      mods = { "living-blueprints" },
       checkboard = false,
     },
   },
   {
     type = "tips-and-tricks-item",
     name = "lb-conflicts",
-    category = "linked-blueprints",
+    category = "living-blueprints",
     order = "d",
     indent = 1,
     starting_status = "unlocked",
     simulation = {
-      init_file = "__linked-blueprints__/simulations/conflicts.lua",
-      mods = { "linked-blueprints" },
+      init_file = "__living-blueprints__/simulations/conflicts.lua",
+      mods = { "living-blueprints" },
       checkboard = false,
     },
   {
     type = "tips-and-tricks-item",
     name = "lb-parameters",
-    category = "linked-blueprints",
+    category = "living-blueprints",
     order = "e",
     indent = 1,
     starting_status = "unlocked",
     simulation = {
-      init_file = "__linked-blueprints__/simulations/parameters.lua",
-      mods = { "linked-blueprints" },
+      init_file = "__living-blueprints__/simulations/parameters.lua",
+      mods = { "living-blueprints" },
       checkboard = false,
     },
   },
@@ -667,7 +667,7 @@ end
 
 -- The "?" of the title bars, as the game's own frame buttons have their icons: white, black when hovered.
 for _, name in ipairs({ "help-white", "help-black" }) do
-  data:extend({ { type = "sprite", name = "lb-" .. name, filename = "__linked-blueprints__/graphics/icons/" .. name .. ".png", size = 64, scale = 0.5,
+  data:extend({ { type = "sprite", name = "lb-" .. name, filename = "__living-blueprints__/graphics/icons/" .. name .. ".png", size = 64, scale = 0.5,
     flags = { "gui-icon" } } })
 end
 
@@ -681,7 +681,7 @@ for name, size in pairs({ editor = { 620, 318 }, adopt = { 472, 260 }, placement
   data:extend({ {
     type = "sprite",
     name = "lb-help-" .. name,
-    filename = "__linked-blueprints__/graphics/help/" .. name .. ".png",
+    filename = "__living-blueprints__/graphics/help/" .. name .. ".png",
     width = size[1],
     height = size[2],
     scale = size[3] or 1,
@@ -689,6 +689,6 @@ for name, size in pairs({ editor = { 620, 318 }, adopt = { 472, 260 }, placement
   } })
 end
 for name, size in pairs({ ["conflict-merge"] = { 940, 554, 0.45 }, ["params-map"] = { 700, 300, 0.6 } }) do
-  data:extend({ { type = "sprite", name = "lb-tip-" .. name, filename = "__linked-blueprints__/graphics/help/" .. name .. ".png",
+  data:extend({ { type = "sprite", name = "lb-tip-" .. name, filename = "__living-blueprints__/graphics/help/" .. name .. ".png",
     width = size[1], height = size[2], scale = size[3], flags = { "gui" } } })
 end

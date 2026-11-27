@@ -228,11 +228,11 @@ def main() -> int:
         # The editing area shows the train and keeps it on saving.
         t.check("the player opens the design with a train", game.call("lab_open_player", design).get("ok") is True)
         game.call("lab_origin", design)
-        inside = game.run("rcon.print(#game.surfaces['linked-blueprints-lab'].find_entities_filtered{type={'locomotive', 'cargo-wagon'}})").strip()
+        inside = game.run("rcon.print(#game.surfaces['living-blueprints-lab'].find_entities_filtered{type={'locomotive', 'cargo-wagon'}})").strip()
         t.check("the train stands in the editing area", inside == "2", inside)
-        t.wait_until(lambda: game.run("local l = game.surfaces['linked-blueprints-lab'].find_entities_filtered{type='locomotive'}[1] "
+        t.wait_until(lambda: game.run("local l = game.surfaces['living-blueprints-lab'].find_entities_filtered{type='locomotive'}[1] "
                                       "rcon.print(l and l.get_fuel_inventory().get_item_count('coal') or -1)").strip() == "7", 6)
-        fuel = game.run("local l = game.surfaces['linked-blueprints-lab'].find_entities_filtered{type='locomotive'}[1] "
+        fuel = game.run("local l = game.surfaces['living-blueprints-lab'].find_entities_filtered{type='locomotive'}[1] "
                         "rcon.print(l and l.get_fuel_inventory().get_item_count('coal') or -1)").strip()
         t.check("and its fuel is in it", fuel == "7", fuel)
         t.check("opening it unchanged shows no changes", game.call("lab_meta", None, None, None)["changes"] is False)

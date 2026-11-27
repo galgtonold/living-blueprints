@@ -1,5 +1,5 @@
 -- Timing of what the mod does in a tick, for finding what makes the game stutter. Off in play (storage.lb.perf is not set): a handler then runs
--- as it is. When it is on (tools/perf_large.py switches it on), every handler logs how long it took ("linked-blueprints: perf NAME ... Duration:
+-- as it is. When it is on (tools/perf_large.py switches it on), every handler logs how long it took ("living-blueprints: perf NAME ... Duration:
 -- X ms") and the tool reads the log.
 local perf = {}
 
@@ -21,7 +21,7 @@ function perf.wrap(name, fn)
     local results = table.pack(fn(...))
     profiler.stop()
     -- (and the tick, so that tools/perf_scale.py can add up what the mod did in each tick)
-    log({ "", "linked-blueprints: perf ", name, " ", profiler, " mem ", string.format("%.1f", collectgarbage("count") - memory), " tick ",
+    log({ "", "living-blueprints: perf ", name, " ", profiler, " mem ", string.format("%.1f", collectgarbage("count") - memory), " tick ",
       game and game.tick or -1 })
     return table.unpack(results, 1, results.n)
   end
@@ -46,7 +46,7 @@ function perf.stages(prefix)
   local profiler = helpers.create_profiler()
   return function(name)
     profiler.stop()
-    log({ "", "linked-blueprints: ", prefix, ", ", name, ": ", profiler })
+    log({ "", "living-blueprints: ", prefix, ", ", name, ": ", profiler })
     profiler.reset()
   end
 end
@@ -56,7 +56,7 @@ end
 -- storage.lb.strict (see api.strict) so that an error stops them, as it would without this.
 local REPORT_EVERY = 60 * 60 * 60
 local function report_error(label, message)
-  log({ "", "linked-blueprints: error in ", label, ": ", tostring(message) })
+  log({ "", "living-blueprints: error in ", label, ": ", tostring(message) })
   storage.lb.errors = storage.lb.errors or {}
   local last = storage.lb.errors[label]
   storage.lb.errors[label] = { tick = game.tick, count = (last and last.count or 0) + 1, message = tostring(message):sub(1, 500) }

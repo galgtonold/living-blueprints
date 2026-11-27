@@ -24,7 +24,7 @@ def main() -> int:
         game.call("ensure_character")
         game.rcon.command("/lb-probe on")
         game.call("gui_click", "lb-toggle")
-        game.call("gui_click", "lb-help-open", {"page": "linked-blueprints"})
+        game.call("gui_click", "lb-help-open", {"page": "living-blueprints"})
         shots.mark(game, "help-01-overview")
         # (the live scene a few seconds on: the copies being upgraded)
         game.wait_ticks(260)

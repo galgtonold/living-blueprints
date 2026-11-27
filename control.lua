@@ -171,7 +171,7 @@ end
 local function hide_own_surfaces()
   for _, surface in pairs(game.surfaces) do
     local name = surface.name
-    if name == "linked-blueprints-lab" or name:sub(1, 3) == "lb-" then
+    if name == "living-blueprints-lab" or name:sub(1, 3) == "lb-" then
       for _, force in pairs(game.forces) do
         pcall(force.set_surface_hidden, surface, true)
       end
@@ -316,7 +316,7 @@ script.on_event(defines.events.on_gui_click, function(event)
     -- machine runs the same code and fails the same way, so nothing diverges)
     local ok, err = pcall(gui.click, player, event.element)
     if not ok then
-      log("linked-blueprints: click failed: " .. tostring(err))
+      log("living-blueprints: click failed: " .. tostring(err))
       gui.print_message(player, { "lb.msg-click-failed" }, "error")
     end
     gui.click_button = nil
@@ -360,7 +360,7 @@ script.on_event(defines.events.on_gui_inventory_action, function(event)
   local ok, err = pcall(gui.click, player, event.element)
   gui.click_button, gui.click_alt = nil, nil
   if not ok then
-    log("linked-blueprints: click failed: " .. tostring(err))
+    log("living-blueprints: click failed: " .. tostring(err))
     gui.print_message(player, { "lb.msg-click-failed" }, "error")
   end
 end)
@@ -569,7 +569,7 @@ for control_name, delta_name in pairs({ ["lb-nav-back"] = "lb-nav-back", ["lb-na
     if player and player.valid and lab.open_for(player) then
       local ok, err = pcall(gui.click, player, { name = delta_name, tags = {}, valid = true })
       if not ok then
-        log("linked-blueprints: navigation failed: " .. tostring(err))
+        log("living-blueprints: navigation failed: " .. tostring(err))
       end
     end
   end)
@@ -1700,7 +1700,7 @@ end)
 local function check_placement(id, definitions, what, region, with_tiles)
   local ok, plan = pcall(sync.instance, id, definitions, region, with_tiles)
   if not ok then
-    log("linked-blueprints: " .. what .. " failed for " .. id .. ": " .. tostring(plan))
+    log("living-blueprints: " .. what .. " failed for " .. id .. ": " .. tostring(plan))
     return nil
   end
   if plan and plan.emptied then
@@ -2105,7 +2105,7 @@ if api then
     interface[name] = handler
   end
 end
-remote.add_interface("linked-blueprints", interface)
+remote.add_interface("living-blueprints", interface)
 
 -- (each with its own help, which /help shows; and guarded as the event handlers are: a command that fails says so and the game goes on)
 for _, name in ipairs(console.names()) do

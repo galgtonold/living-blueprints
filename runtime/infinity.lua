@@ -143,7 +143,7 @@ function infinity.sync_requester(player)
   if not (player and player.valid) then
     return
   end
-  if player.surface.name ~= "linked-blueprints-lab" then
+  if player.surface.name ~= "living-blueprints-lab" then
     infinity.close_requester(player)
     return
   end
@@ -173,7 +173,7 @@ function infinity.open_requester(player, entity)
     return
   end
   infinity.sync_requester(player)
-  if not (lab.open_for(player) and entity.surface.name == "linked-blueprints-lab") then
+  if not (lab.open_for(player) and entity.surface.name == "living-blueprints-lab") then
     return
   end
   local fill, skip = supply.requester_fill(entity)

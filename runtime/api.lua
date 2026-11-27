@@ -1,4 +1,4 @@
--- Remote interface "linked-blueprints". Used by the integration tests (tools/)
+-- Remote interface "living-blueprints". Used by the integration tests (tools/)
 -- and available to other mods. Functions return JSON strings so they can be
 -- printed over RCON.
 local library = require("runtime.library")
@@ -81,7 +81,7 @@ function api.bench_capture(x1, y1, x2, y2, register)
   local times = {}
   local function stage(name)
     profiler.stop()
-    log({ "", "linked-blueprints: bench capture, ", name, ": ", profiler })
+    log({ "", "living-blueprints: bench capture, ", name, ": ", profiler })
     times[#times + 1] = name
     profiler.reset()
   end
@@ -528,7 +528,7 @@ function api.lab_place(definition_id, name, x, y, direction, recipe)
   local slot = storage.lb.lab.slots[definition_id]
   -- A real player in the editing area is on the editor force; the stand-in is on the ordinary one.
   local editing = game.players[1] and storage.lb.lab.open[1] and game.players[1].force or game.forces.player
-  local entity = game.surfaces["linked-blueprints-lab"].create_entity({
+  local entity = game.surfaces["living-blueprints-lab"].create_entity({
     name = name,
     position = { x = slot.x + x, y = slot.y + y },
     direction = direction or defines.direction.north,
@@ -557,7 +557,7 @@ function api.lab_build_from_cursor(definition_id, name, x, y, direction)
     direction = direction or defines.direction.north,
   })
   player.clear_cursor()
-  local found = game.surfaces["linked-blueprints-lab"].find_entities_filtered({
+  local found = game.surfaces["living-blueprints-lab"].find_entities_filtered({
     name = name, position = { x = slot.x + x, y = slot.y + y }, radius = 0.5,
   })
   return json({ placed = #found > 0 })
@@ -569,7 +569,7 @@ local function build_by_hand(definition_id, name, x, y)
   local player = game.players[1]
   local slot = storage.lb.lab.slots[definition_id]
   local position = { x = slot.x + x, y = slot.y + y }
-  player.teleport({ x = position.x - 2, y = position.y }, game.surfaces["linked-blueprints-lab"])
+  player.teleport({ x = position.x - 2, y = position.y }, game.surfaces["living-blueprints-lab"])
   player.clear_cursor()
   player.cursor_stack.set_stack({ name = name, count = 1 })
   player.build_from_cursor({ position = position, direction = defines.direction.north })
@@ -580,7 +580,7 @@ end
 -- Places a building at a local point past the outline, standing next to it so the player can reach.
 function api.lab_build_beyond(definition_id, name, x, y)
   local _, position = build_by_hand(definition_id, name, x, y)
-  local found = game.surfaces["linked-blueprints-lab"].find_entities_filtered({
+  local found = game.surfaces["living-blueprints-lab"].find_entities_filtered({
     name = name, position = position, radius = 0.5,
   })
   return json({ placed = #found > 0 })
@@ -619,7 +619,7 @@ function api.lab_place_child(parent_id, child_id, x, y)
   local player = game.players[1]
   local slot = storage.lb.lab.slots[parent_id]
   local position = { x = slot.x + x, y = slot.y + y }
-  player.teleport({ x = position.x - 2, y = position.y }, game.surfaces["linked-blueprints-lab"])
+  player.teleport({ x = position.x - 2, y = position.y }, game.surfaces["living-blueprints-lab"])
   console.dispatch("lb-give", player, child_id)
   player.build_from_cursor({ position = position, direction = defines.direction.north })
   player.clear_cursor()
@@ -698,7 +698,7 @@ function api.reset_all()
   storage.lb.sweep_changed = nil
   storage.lb.suppress_tracking = false
   storage.lb.lab_pending = {}
-  local lab_surface = game.surfaces["linked-blueprints-lab"]
+  local lab_surface = game.surfaces["living-blueprints-lab"]
   if lab_surface then
     for _, entity in pairs(lab_surface.find_entities()) do
       if entity.valid and entity.type ~= "character" then
@@ -781,7 +781,7 @@ end
 
 -- (for tests) the first asteroid collector of the editing area stocked `turns` times, taken empty after each: the kinds of chunks it was given.
 function api.collector_turns(turns)
-  local collector = game.surfaces["linked-blueprints-lab"].find_entities_filtered({ name = "asteroid-collector", limit = 1 })[1]
+  local collector = game.surfaces["living-blueprints-lab"].find_entities_filtered({ name = "asteroid-collector", limit = 1 })[1]
   local seen, list = {}, {}
   local output = collector.get_inventory(defines.inventory.asteroid_collector_output)
   for _ = 1, turns do
@@ -967,7 +967,7 @@ end
 -- stays the same), made the player's, and what on_built_entity does in the editing area (for tests).
 function api.lab_build_on_ghost(x, y)
   local player = game.players[1]
-  local ghost = game.surfaces["linked-blueprints-lab"].find_entities_filtered({ position = { x, y }, radius = 0.2, type = "entity-ghost", force = "lb-preview" })[1]
+  local ghost = game.surfaces["living-blueprints-lab"].find_entities_filtered({ position = { x, y }, radius = 0.2, type = "entity-ghost", force = "lb-preview" })[1]
   if not ghost then
     return json({ built = false })
   end
@@ -1202,7 +1202,7 @@ function api.lab_entities(definition_id, whole)
   local list = {}
   -- (with `whole`, the whole editing area: the parts of a platform's design lie around its hub, at the corner)
   local lead = whole and 130 or 0.5
-  for _, entity in pairs(game.surfaces["linked-blueprints-lab"].find_entities_filtered({
+  for _, entity in pairs(game.surfaces["living-blueprints-lab"].find_entities_filtered({
     area = { left_top = { x = origin.x - lead, y = origin.y - lead },
              right_bottom = { x = origin.x + 140, y = origin.y + 140 } },
   })) do
@@ -1344,7 +1344,7 @@ end
 function api.lab_cut_paste(definition_id, x1, y1, x2, y2, dx, dy, cut)
   local player = game.players[1]
   local origin = lab.origin_of(definition_id)
-  local lab_surface = game.surfaces["linked-blueprints-lab"]
+  local lab_surface = game.surfaces["living-blueprints-lab"]
   local area = { { origin.x + x1, origin.y + y1 }, { origin.x + x2, origin.y + y2 } }
   player.clear_cursor()
   player.cursor_stack.set_stack({ name = "blueprint" })
@@ -1427,7 +1427,7 @@ end
 
 function api.lab_machine_powered(definition_id)
   local origin = lab.origin_of(definition_id)
-  for _, entity in pairs(game.surfaces["linked-blueprints-lab"].find_entities_filtered({ type = "assembling-machine",
+  for _, entity in pairs(game.surfaces["living-blueprints-lab"].find_entities_filtered({ type = "assembling-machine",
       area = { { origin.x, origin.y }, { origin.x + 140, origin.y + 140 } } })) do
     if entity.status ~= defines.entity_status.no_power and entity.status ~= defines.entity_status.low_power then
       return json({ powered = true })
@@ -1471,7 +1471,7 @@ end
 function api.lab_deconstruct_at(definition_id, x, y)
   local player = game.players[1]
   local origin = lab.origin_of(definition_id)
-  local entity = game.surfaces["linked-blueprints-lab"].find_entities_filtered({ position = { origin.x + x, origin.y + y }, radius = 0.5,
+  local entity = game.surfaces["living-blueprints-lab"].find_entities_filtered({ position = { origin.x + x, origin.y + y }, radius = 0.5,
     type = "assembling-machine" })[1]
   if entity then
     entity.order_deconstruction(player.force, player)
@@ -1575,7 +1575,7 @@ end
 -- Sets a recipe on a machine in a design's slot (the coordinates are the slot's own).
 function api.set_lab_recipe(definition_id, x, y, recipe)
   local slot = storage.lb.lab.slots[definition_id]
-  for _, entity in pairs(game.surfaces["linked-blueprints-lab"].find_entities_filtered({
+  for _, entity in pairs(game.surfaces["living-blueprints-lab"].find_entities_filtered({
       position = { x = slot.x + x, y = slot.y + y }, radius = 0.5 })) do
     if entity.set_recipe then
       entity.set_recipe(recipe)
@@ -1625,7 +1625,7 @@ end
 -- (for tests) what the game does when Ctrl+Z takes back a removal: the part is built again (a new building), and the mod is told by the undo event.
 function api.undo_rebuild(name, x, y, recipe)
   local player = game.players[1]
-  local surface = game.surfaces["linked-blueprints-lab"]
+  local surface = game.surfaces["living-blueprints-lab"]
   local entity = surface.create_entity({ name = name, position = { x, y }, force = player.force })
   if entity and recipe then
     entity.set_recipe(recipe)
@@ -2591,7 +2591,7 @@ end
 function api.lab_set_surface(name)
   local player = game.players[1]
   lab.set_location(player, name)
-  local surface = game.surfaces["linked-blueprints-lab"]
+  local surface = game.surfaces["living-blueprints-lab"]
   return json({ gravity = surface.get_property("gravity"), pressure = surface.get_property("pressure"),
     places = #lab.locations() })
 end
@@ -2714,7 +2714,7 @@ end
 
 -- The infinity pipe of the editing area at a spot set to a fluid at a rate (0: as much as is taken).
 function api.lab_pipe_rate(x, y, fluid, rate)
-  local surface = game.surfaces["linked-blueprints-lab"]
+  local surface = game.surfaces["living-blueprints-lab"]
   local pipe = surface and surface.find_entities_filtered({ name = supply.PIPES, position = { x, y }, radius = 0.5 })[1]
   if not pipe then
     return json({ found = false })
@@ -2971,7 +2971,7 @@ end
 
 -- The supplies of the editing area in a box: how many, and whether any item is on two of them (tools/editor_test.py).
 function api.supply_items_near(x1, y1, x2, y2)
-  local surface = game.surfaces["linked-blueprints-lab"]
+  local surface = game.surfaces["living-blueprints-lab"]
   local seen, overlap, count, list = {}, false, 0, {}
   for _, entity in pairs(surface.find_entities_filtered({ name = "lb-supply", area = { { x1, y1 }, { x2, y2 } } })) do
     count = count + 1
@@ -3036,7 +3036,7 @@ function api.lab_opening()
     stage = root.opening and root.opening[1] and root.opening[1].stage or nil,
     index = root.opening and root.opening[1] and root.opening[1].index or nil,
     opened_tick = root.open[1] and root.open[1].opened_tick or nil,
-    belts = game.surfaces["linked-blueprints-lab"] and game.surfaces["linked-blueprints-lab"].count_entities_filtered({ name = "transport-belt" }) or 0,
+    belts = game.surfaces["living-blueprints-lab"] and game.surfaces["living-blueprints-lab"].count_entities_filtered({ name = "transport-belt" }) or 0,
     bar = game.players[1] and game.players[1].gui.screen["lb-progress"] ~= nil })
 end
 
@@ -3098,11 +3098,11 @@ function api.perf_copy()
   local timer = helpers.create_profiler()
   lab.tag_copied_children(player, stack, mapping)
   timer.stop()
-  log({ "", "linked-blueprints: copying, children tagged: ", timer })
+  log({ "", "living-blueprints: copying, children tagged: ", timer })
   timer.reset()
   supply.tag_blueprint(stack, mapping)
   timer.stop()
-  log({ "", "linked-blueprints: copying, supplies tagged: ", timer })
+  log({ "", "living-blueprints: copying, supplies tagged: ", timer })
   holder.destroy()
   return json({ ok = true })
 end
@@ -3114,7 +3114,7 @@ function api.perf_gui()
   local timer = helpers.create_profiler()
   local function mark(name)
     timer.stop()
-    log({ "", "linked-blueprints: gui, ", name, ": ", timer })
+    log({ "", "living-blueprints: gui, ", name, ": ", timer })
     timer.reset()
   end
   timer.reset()
@@ -3153,7 +3153,7 @@ function api.perf_place(id, x, y)
   local timer = helpers.create_profiler()
   local function mark(name)
     timer.stop()
-    log({ "", "linked-blueprints: placing, ", name, ": ", timer })
+    log({ "", "living-blueprints: placing, ", name, ": ", timer })
     timer.reset()
   end
   local definitions = library.read_all()

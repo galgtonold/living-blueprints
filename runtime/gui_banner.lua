@@ -595,7 +595,7 @@ function gui.update_rates(player)
   -- A panel's figures must never stop the game: when they cannot be worked out, the section stays as it is.
   local ok, result = pcall(rates.of_area, surface, area)
   if not ok then
-    log("linked-blueprints: rates failed: " .. tostring(result))
+    log("living-blueprints: rates failed: " .. tostring(result))
     return
   end
   local unit = storage.lb.rate_unit and storage.lb.rate_unit[player.index] or "second"

@@ -5,22 +5,22 @@
 require("__core__/lualib/story")
 
 local surface = game.surfaces[1]
-local follow_camera = require("__linked-blueprints__/simulations/scene_start")({ stand = { 0, 9 }, zoom = 1.1, cursor = { 0, 6 } })
+local follow_camera = require("__living-blueprints__/simulations/scene_start")({ stand = { 0, 9 }, zoom = 1.1, cursor = { 0, 6 } })
 -- (the copper cable the scene sets is made at once, whatever the research)
 game.forces.player.recipes["copper-cable"].enabled = true
 
-local corners = remote.call("linked-blueprints", "simulation_line", -8, -4, 4, true)
+local corners = remote.call("living-blueprints", "simulation_line", -8, -4, 4, true)
 local area = { left_top = { x = corners[1].x + 0.2, y = corners[1].y + 0.2 }, right_bottom = { x = corners[1].x + 3.8, y = corners[1].y + 6.8 } }
-blueprint = remote.call("linked-blueprints", "simulation_make", area, "Gear cell")
+blueprint = remote.call("living-blueprints", "simulation_make", area, "Gear cell")
 -- The machine's recipe becomes the parameter "recipe", gears by default, and the machine itself the parameter "machine".
-local machine = remote.call("linked-blueprints", "simulation_part", blueprint, "assembling-machine-1")
-remote.call("linked-blueprints", "simulation_parameters", blueprint, {
+local machine = remote.call("living-blueprints", "simulation_part", blueprint, "assembling-machine-1")
+remote.call("living-blueprints", "simulation_parameters", blueprint, {
   params = { { id = "recipe", name = "Recipe", type = "recipe", default = "iron-gear-wheel" },
     { id = "machine", name = "Machine", type = "entity", default = "assembling-machine-1" } },
   bindings = { [machine] = { sets = { { path = "settings.recipe", param = "recipe" }, { path = "name", param = "machine" } } } },
 })
 for index = 2, #corners do
-  remote.call("linked-blueprints", "simulation_place", blueprint, corners[index].x, corners[index].y)
+  remote.call("living-blueprints", "simulation_place", blueprint, corners[index].x, corners[index].y)
 end
 for _, ghost in pairs(surface.find_entities_filtered({ type = "entity-ghost" })) do
   ghost.revive()
@@ -37,8 +37,8 @@ local function copper()
 end
 
 local function set(index, values)
-  local ids = remote.call("linked-blueprints", "simulation_placements", blueprint)
-  remote.call("linked-blueprints", "simulation_values", ids[index], values)
+  local ids = remote.call("living-blueprints", "simulation_placements", blueprint)
+  remote.call("living-blueprints", "simulation_values", ids[index], values)
 end
 
 -- What robots would do, one thing at a time: a machine swapped for the one the values ask for (an upgrade), or a planned part built; then the
@@ -59,7 +59,7 @@ local function robots()
     doomed.destroy({ raise_destroy = true })
     return
   end
-  remote.call("linked-blueprints", "simulation_settle", blueprint)
+  remote.call("living-blueprints", "simulation_settle", blueprint)
 end
 
 local story_table = {
@@ -82,7 +82,7 @@ local story_table = {
 tip_story_init(story_table)
 script.on_nth_tick(15, function()
   follow_camera()
-  remote.call("linked-blueprints", "simulation_flow")
+  remote.call("living-blueprints", "simulation_flow")
   copper()
 end)
 script.on_nth_tick(40, robots)

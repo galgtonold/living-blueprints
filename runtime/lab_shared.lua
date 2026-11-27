@@ -16,7 +16,7 @@ local shared = {}
 
 local lab = {}
 
-local SURFACE_NAME = "linked-blueprints-lab"
+local SURFACE_NAME = "living-blueprints-lab"
 -- Slots are far apart so an editing area can grow with its design (see lab_ground.lua: size_at).
 local SLOT_SPACING = 4096
 local SLOT_SIZE = 240

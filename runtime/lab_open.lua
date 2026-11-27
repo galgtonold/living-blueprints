@@ -118,7 +118,7 @@ local function stage_ground(player, ctx, budget)
   local timer = helpers.create_profiler()
   local done = shared.ground_step(surface(), ctx.ground, budget == math.huge and math.huge or GROUND_PER_STEP)
   timer.stop()
-  log({ "", "linked-blueprints: opening, the ground: ", timer })
+  log({ "", "living-blueprints: opening, the ground: ", timer })
   if done then
     ctx.ground = nil
   end
@@ -131,7 +131,7 @@ local function stage_prepare(player, ctx)
   local lab_surface = surface()
   clear_area(lab_surface, ctx.origin)
   timer.stop()
-  log({ "", "linked-blueprints: opening, clearing: ", timer })
+  log({ "", "living-blueprints: opening, clearing: ", timer })
   timer.reset()
   -- The player is on the editor force from here until the edit ends, so what they build belongs to it. (Building the session again for
   -- players who are in it already, see lab.rebuild_session: they are on it, and their way back is kept.)
@@ -149,7 +149,7 @@ local function stage_prepare(player, ctx)
       lab.apply_research_settings(editor, game.forces[ctx.original_force])
     end
     timer.stop()
-    log({ "", "linked-blueprints: opening, researching: ", timer })
+    log({ "", "living-blueprints: opening, researching: ", timer })
     timer.reset()
     pcall(function() player.clear_recipe_notifications() end)
     -- Remembered outside the session too, so a player never stays on the editor force.
@@ -230,14 +230,14 @@ local function stage_build(player, ctx)
     stack.blueprint_absolute_snapping = absolute
   end
   if not ok then
-    log("linked-blueprints: could not build the design in the editing area: " .. tostring(built))
+    log("living-blueprints: could not build the design in the editing area: " .. tostring(built))
     return fail(player, ctx, { "lb.reason-slot" })
   end
   if expected > 0 and (not built or #built == 0) then
     return fail(player, ctx, { "lb.reason-slot" })
   end
   timer.stop()
-  log({ "", "linked-blueprints: opening, building the design: ", timer })
+  log({ "", "living-blueprints: opening, building the design: ", timer })
   timer.reset()
   -- The test parts from the last time stand there again.
   for _, part in ipairs(definition.tests or {}) do
@@ -280,7 +280,7 @@ local function stage_build(player, ctx)
   -- The parts that stand for the design's own elements (to bind them to their parameters again) and those of linked children.
   ctx.restored, ctx.child_parts = {}, {}
   timer.stop()
-  log({ "", "linked-blueprints: opening, the plan of the design: ", timer })
+  log({ "", "living-blueprints: opening, the plan of the design: ", timer })
   return true
 end
 
@@ -317,7 +317,7 @@ local function stage_real(player, ctx, budget)
   end
   ctx.index = last + 1
   timer.stop()
-  log({ "", "linked-blueprints: opening, making parts real: ", timer })
+  log({ "", "living-blueprints: opening, making parts real: ", timer })
   if ctx.index > #ghosts then
     ctx.ghosts = nil
     return true
@@ -445,7 +445,7 @@ local function stage_session(player, ctx)
   root.open[player.index] = session
   root.opening[player.index] = nil
   timer.stop()
-  log({ "", "linked-blueprints: opening, drills and outline: ", timer })
+  log({ "", "living-blueprints: opening, drills and outline: ", timer })
   timer.reset()
   for _, part in ipairs(child_parts) do
     lab.track_child(session, part.entity, part.key)
@@ -468,7 +468,7 @@ local function stage_session(player, ctx)
     player.force = editor_force()
   end
   timer.stop()
-  log({ "", "linked-blueprints: opening, bindings and markers: ", timer })
+  log({ "", "living-blueprints: opening, bindings and markers: ", timer })
   timer.reset()
   if ctx.reopen and not ctx.switch then
     -- (a session built again: the players stand where they were, with the view they had)
@@ -572,7 +572,7 @@ function lab.open_step(player, ctx, budget)
   local ran, done, why = pcall(STAGES[stage], player, ctx, budget or REAL_PER_STEP)
   if not ran then
     -- (a stage that fails ends the opening: its record and its part-built area go, the player's force comes back)
-    log("linked-blueprints: opening failed in stage " .. stage .. ": " .. tostring(done))
+    log("living-blueprints: opening failed in stage " .. stage .. ": " .. tostring(done))
     lab.open_abort(player.index)
     return true, false, { "lb.msg-click-failed" }
   end
@@ -656,7 +656,7 @@ function lab.rebuild_session(old, indices)
   end
   local session = ok and root.open[indices[1]] or nil
   if not session then
-    log("linked-blueprints: could not build the edit again after a save: " .. tostring(why and why[1] or why))
+    log("living-blueprints: could not build the edit again after a save: " .. tostring(why and why[1] or why))
     for _, index in ipairs(indices) do
       local player = game.get_player(index)
       root.open[index] = nil

@@ -41,7 +41,7 @@ def main() -> int:
         origin = game.call("lab_origin", parent)
         t.check("the lab shows that a design is being edited", game.call("lab_state")["open"] == parent)
         t.check("the editing area is hidden from the remote view's surface list",
-                game.run("rcon.print(tostring(game.forces.player.get_surface_hidden(game.surfaces['linked-blueprints-lab'])))").strip() == "true")
+                game.run("rcon.print(tostring(game.forces.player.get_surface_hidden(game.surfaces['living-blueprints-lab'])))").strip() == "true")
         game.call("place_from_cursor", origin["x"] + 25.0, origin["y"] + 18.0, 0)
         # Nothing should change here, so this waits a few resolve cycles (30 ticks each) to be sure.
         game.wait_ticks(90)
@@ -90,12 +90,12 @@ def main() -> int:
         game.call("lab_open_player", holder2)
         game.call("lab_prune")
         t.check("a child that still has its parts is kept", len(game.call("links", holder2)["links"]) == 1)
-        game.rcon.command("/c __linked-blueprints__ local s = game.surfaces['linked-blueprints-lab'] local o = storage.lb.lab.slots['%s'] "
+        game.rcon.command("/c __living-blueprints__ local s = game.surfaces['living-blueprints-lab'] local o = storage.lb.lab.slots['%s'] "
                      "for _, e in pairs(s.find_entities_filtered{area={{o.x+8,o.y+8},{o.x+30,o.y+30}}}) do "
                      "if e.type ~= 'character' then e.destroy() end end" % holder2)
         # The editor's own timer may drop it first; either way the link must be gone.
         game.call("lab_prune")
-        left = int(game.rcon.command("/c __linked-blueprints__ local o = storage.lb.lab.open[1] local n = 0 "
+        left = int(game.rcon.command("/c __living-blueprints__ local o = storage.lb.lab.open[1] local n = 0 "
                                 "for id in pairs(storage.lb.definitions['%s'].children) do if not o.removed[id] then n = n + 1 end end "
                                 "rcon.print(n)" % holder2).strip())
         gone = left == 0
@@ -176,7 +176,7 @@ def main() -> int:
 
         # Placing the same plain blueprint again reuses its design instead of making Blueprint 2, 3...
         def blueprint_designs():
-            return int(game.rcon.command("/c __linked-blueprints__ local n=0 for _,d in pairs(storage.lb.definitions) do "
+            return int(game.rcon.command("/c __living-blueprints__ local n=0 for _,d in pairs(storage.lb.definitions) do "
                                     "if d.name:find('^Blueprint') then n=n+1 end end rcon.print(n)").strip())
         game.call("lab_open_player", parent)
         origin = game.call("lab_origin", parent)
@@ -208,7 +208,7 @@ def main() -> int:
         game.call("lab_commit_player")
         t.check("leaving the editing area gives the player their own force back",
                 game.run("rcon.print(game.players[1].force.name)").strip() == "player")
-        stored = game.rcon.command("/c __linked-blueprints__ local d = storage.lb.definitions['%s'] local n = {} "
+        stored = game.rcon.command("/c __living-blueprints__ local d = storage.lb.definitions['%s'] local n = {} "
                               "for _, e in pairs(d.elements) do n[#n+1] = e.name end rcon.print(#(d.tests or {}) .. ' ' .. table.concat(n, ','))"
                               % parent).strip()
         t.check("test parts are stored apart from the design's parts", stored.startswith("2 ") and "infinity" not in stored, stored)
@@ -223,7 +223,7 @@ def main() -> int:
         game.call("lab_open_player", parent)
         origin = game.call("lab_origin", parent)
         def waiting_links():
-            return int(game.rcon.command("/c __linked-blueprints__ rcon.print(#(storage.lb.lab.open[1].links or {}))").strip())
+            return int(game.rcon.command("/c __living-blueprints__ rcon.print(#(storage.lb.lab.open[1].links or {}))").strip())
         before_links = waiting_links()
         game.rcon.command('/c local p = game.players[1] p.clear_cursor() p.cursor_stack.set_stack{name="blueprint"} '
                      'p.cursor_stack.set_blueprint_entities{{entity_number=1,name="electric-mining-drill",position={x=0,y=0}},'
@@ -247,7 +247,7 @@ def main() -> int:
         t.check("tiles placed on the ground are captured into a design and its blueprint",
                 counts["stored"] == 4 and counts["carried"] == 4, counts)
         game.call("lab_open_player", tiled)
-        tile_back = game.rcon.command("/c __linked-blueprints__ local s = game.surfaces['linked-blueprints-lab'] local o = storage.lb.lab.slots['%s'] "
+        tile_back = game.rcon.command("/c __living-blueprints__ local s = game.surfaces['living-blueprints-lab'] local o = storage.lb.lab.slots['%s'] "
                              "local n = 0 for _, tile in pairs(s.find_tiles_filtered{area={{o.x-5,o.y-5},{o.x+30,o.y+30}}}) do "
                              "if tile.name == 'concrete' then n = n + 1 end end rcon.print(n)" % tiled).strip()
         t.check("the design's tiles are there as real tiles in the editing area", tile_back == "4", repr(tile_back))
@@ -297,7 +297,7 @@ def main() -> int:
         # A blueprint that is not one of ours becomes a design when it is placed, with a placement of its own.
         before = len(game.call("instances"))
         # (as for a player who never had one linked: the game the suites share may have shown it already)
-        game.rcon.command("/sc __linked-blueprints__ storage.lb.adopt_explained = nil")
+        game.rcon.command("/sc __living-blueprints__ storage.lb.adopt_explained = nil")
         game.call("clear_area", 600, 0, 660, 40)
         game.rcon.command('/c local p = game.players[1] p.clear_cursor() p.cursor_stack.set_stack{name="blueprint"} '
                      'p.cursor_stack.set_blueprint_entities{{entity_number=1,name="transport-belt",position={x=0.5,y=0.5}},'
@@ -316,13 +316,13 @@ def main() -> int:
                 game.run("rcon.print(tostring(game.players[1].gui.screen['lb-adopt-explain'] == nil) .. ' ' .. "
                          "tostring(game.players[1].mod_settings['lb-adopt-blueprints'].value))").strip() == "true true")
         # (shown again by hand, to try the other button)
-        game.run("__linked-blueprints__ storage.lb.adopt_explain = { [1] = 'Test' } rcon.print('ok')")
+        game.run("__living-blueprints__ storage.lb.adopt_explain = { [1] = 'Test' } rcon.print('ok')")
         t.wait_until(lambda: game.run("rcon.print(tostring(game.players[1].gui.screen['lb-adopt-explain'] ~= nil))").strip() == "true", 6)
         game.call("gui_click", "lb-adopt-off")
         t.check("Stop linking turns the player's setting off",
                 game.run("rcon.print(tostring(game.players[1].mod_settings['lb-adopt-blueprints'].value))").strip() == "false")
         # (put back from the mod's own side: only the mod that owns a setting may change it, a console command's change does nothing)
-        game.rcon.command("/sc __linked-blueprints__ game.players[1].mod_settings['lb-adopt-blueprints'] = { value = true }")
+        game.rcon.command("/sc __living-blueprints__ game.players[1].mod_settings['lb-adopt-blueprints'] = { value = true }")
         t.check("and the setting can be turned back on", game.run("rcon.print(tostring(game.players[1].mod_settings['lb-adopt-blueprints'].value))").strip() == "true")
 
         # The help: the "?" of the main window opens its page; every page opens, with its pictures; Escape closes it.
@@ -332,9 +332,9 @@ def main() -> int:
         has_help = game.run("local function find(e) if e.name == 'lb-help-open' then return e.tags.page end "
                             "for _, c in pairs(e.children) do local r = find(c) if r then return r end end end "
                             "rcon.print(find(game.players[1].gui.screen['lb-frame']) or '-')").strip()
-        t.check("the main window has a ? that opens the help at the overview", has_help == "linked-blueprints", has_help)
+        t.check("the main window has a ? that opens the help at the overview", has_help == "living-blueprints", has_help)
         game.call("gui_click", "lb-help-open", {"page": has_help})
-        t.check("the help window opens at that page", help_state() == "linked-blueprints", help_state())
+        t.check("the help window opens at that page", help_state() == "living-blueprints", help_state())
         shown = []
         for page in ("designs", "library", "editor", "testparts", "rates", "placements", "parameters", "production", "settings"):
             game.call("gui_click", "lb-help-page-" + page, {"page": page})
@@ -349,7 +349,7 @@ def main() -> int:
         t.check("a page shows its pictures", pictures == "3", pictures)
         # The overview shows a live scene: a camera on the scenes' surface, where the copies are upgraded after a while.
         game.run("game.players[1].gui.screen['lb-help'].destroy()")
-        game.call("gui_click", "lb-help-open", {"page": "linked-blueprints"})
+        game.call("gui_click", "lb-help-open", {"page": "living-blueprints"})
         camera = game.run("local function find(e) if e.type == 'camera' then return e end for _, c in pairs(e.children) do local r = find(c) if r then return r end end end "
                           "local c = find(game.players[1].gui.screen['lb-help']) rcon.print(c and game.surfaces[c.surface_index].name or '-')").strip()
         t.check("the overview shows a live scene", camera.startswith("lb-help-scenes"), camera)
@@ -495,7 +495,7 @@ def main() -> int:
         game.run("local p = game.players[1] p.clear_cursor() p.cursor_stack.set_stack{name='transport-belt', count=1} "
                  f"p.build_from_cursor{{position={{x={origin['x'] + 50.5},y={origin['y'] + 50.5}}}}}")
         t.check("the editing area is always day",
-                game.run("rcon.print(tostring(game.surfaces['linked-blueprints-lab'].always_day))").strip() == "true")
+                game.run("rcon.print(tostring(game.surfaces['living-blueprints-lab'].always_day))").strip() == "true")
         game.call("gui_click", "lb-discard")
         game.call("gui_click", "lb-do-discard")
         t.wait_until(lambda: inventory_total() == items_before, 4)
@@ -534,7 +534,7 @@ def main() -> int:
         # The first placement is built for real; the second stays a plan.
         game.run("local s = game.surfaces.nauvis for _, e in pairs(s.find_entities_filtered{type='entity-ghost', area={{690,0},{715,40}}}) do e.revive() end")
         game.call("lab_open_player", recipe_design)
-        game.run("local s = game.surfaces['linked-blueprints-lab'] for _, e in pairs(s.find_entities_filtered{name='assembling-machine-1'}) do "
+        game.run("local s = game.surfaces['living-blueprints-lab'] for _, e in pairs(s.find_entities_filtered{name='assembling-machine-1'}) do "
                  "e.set_recipe('copper-cable') end")
         game.call("lab_commit_player")
         t.wait_until(lambda: machine_recipe(690, 715) == "copper-cable", 8)
@@ -548,7 +548,7 @@ def main() -> int:
             flags = "".join(f", {k}={str(v).lower()}" for k, v in extra.items())
             return int(game.run("rcon.print(#game.surfaces.nauvis.find_entities_filtered{name='%s', area={{690,0},{715,40}}%s})" % (name, flags)).strip())
         game.call("lab_open_player", recipe_design)
-        game.run("local s = game.surfaces['linked-blueprints-lab'] for _, e in pairs(s.find_entities_filtered{name='inserter'}) do "
+        game.run("local s = game.surfaces['living-blueprints-lab'] for _, e in pairs(s.find_entities_filtered{name='inserter'}) do "
                  "e.direction = defines.direction.west end")
         game.call("lab_commit_player")
         t.wait_until(lambda: game.run("local e = game.surfaces.nauvis.find_entities_filtered{name='inserter', "
@@ -560,7 +560,7 @@ def main() -> int:
         # A replacement that is called off: the design goes back to what stands there, and the removal is cancelled.
         def swap_machine(new_name, recipe=None):
             game.call("lab_open_player", recipe_design)
-            game.rcon.command("/c __linked-blueprints__ local s = game.surfaces['linked-blueprints-lab'] "
+            game.rcon.command("/c __living-blueprints__ local s = game.surfaces['living-blueprints-lab'] "
                          "for _, e in pairs(s.find_entities_filtered{name={'assembling-machine-1','assembling-machine-2'}}) do e.destroy() end")
             game.call("lab_place", recipe_design, new_name, 5.5, 5.5, 0, recipe)
             game.call("lab_commit_player")
@@ -646,7 +646,7 @@ def main() -> int:
         tracked = game.call("track", parent, 710, 0, 0)["instance"]
 
         def checked_tick():
-            return int(game.rcon.command(f"/c __linked-blueprints__ rcon.print(storage.lb.instances[{tracked}].checked_tick or 0)").strip())
+            return int(game.rcon.command(f"/c __living-blueprints__ rcon.print(storage.lb.instances[{tracked}].checked_tick or 0)").strip())
         before_tick = checked_tick()
         part = game.call("definition", parent)["elements"][0]
         # (on the tile of one of its parts: what is built beside its parts is no conflict with it, and does not make it be checked)
@@ -760,11 +760,11 @@ def main() -> int:
         # The upgrade planner inside the editor replaces the part at once, in place.
         origin = game.call("lab_origin", state["open"])
         spot = f"{{x={origin['x'] + 20.5}, y={origin['y'] + 20.5}}}"
-        game.run("local s = game.surfaces['linked-blueprints-lab'] local f = game.players[1].force "
+        game.run("local s = game.surfaces['living-blueprints-lab'] local f = game.players[1].force "
                  f"local e = s.create_entity{{name='inserter', position={spot}, force=f}} "
                  "e.order_upgrade{force = f, target = 'fast-inserter', player = game.players[1]}")
         def lab_count(name):
-            return int(game.run("rcon.print(#game.surfaces['linked-blueprints-lab'].find_entities_filtered{name='%s', "
+            return int(game.run("rcon.print(#game.surfaces['living-blueprints-lab'].find_entities_filtered{name='%s', "
                                 "position=%s, radius=1})" % (name, spot)).strip())
         t.wait_until(lambda: lab_count("fast-inserter") == 1, 6)
         t.check("an upgrade ordered in the editor is carried out at once",
@@ -772,7 +772,7 @@ def main() -> int:
 
         # An infinity chest offers its contents next to its window.
         chest = f"{{x={origin['x'] + 24.5}, y={origin['y'] + 20.5}}}"
-        game.run("local s = game.surfaces['linked-blueprints-lab'] "
+        game.run("local s = game.surfaces['living-blueprints-lab'] "
                  f"game.players[1].opened = s.create_entity{{name='infinity-chest', position={chest}, force=game.players[1].force}}")
         t.wait_until(lambda: game.run("rcon.print((game.players[1].gui.relative['lb-infinity-a'] or "
                                       "game.players[1].gui.relative['lb-infinity-b']) and 1 or 0)").strip() == "1", 4)
@@ -791,12 +791,12 @@ def main() -> int:
 
         # Loaders are test parts: they stay with the design but are not part of it.
         loader = f"{{x={origin['x'] + 27.5}, y={origin['y'] + 20.5}}}"
-        game.run("local s = game.surfaces['linked-blueprints-lab'] "
+        game.run("local s = game.surfaces['living-blueprints-lab'] "
                  f"local e = s.create_entity{{name='loader', position={loader}, force=game.players[1].force, type='output', "
                  "direction=defines.direction.east}")
         game.call("lab_commit_player")
         game.call("lab_open_player", state["open"])
-        kept = game.run("local l = game.surfaces['linked-blueprints-lab'].find_entities_filtered{name='loader'}[1] "
+        kept = game.run("local l = game.surfaces['living-blueprints-lab'].find_entities_filtered{name='loader'}[1] "
                         "rcon.print(l and l.loader_type or 'none')").strip()
         t.check("a loader placed in the editing area is kept with the design, as an output loader", kept == "output", kept)
         bonus = game.run("rcon.print(tostring(game.forces['lb-editor'].belt_stack_size_bonus))").strip()

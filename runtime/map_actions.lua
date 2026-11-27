@@ -74,7 +74,7 @@ function map_actions.under_window(player, position)
 end
 
 local function corner_armed(player)
-  return storage.lb.snap_corner and storage.lb.snap_corner[player.index] and player.surface.name == "linked-blueprints-lab" or false
+  return storage.lb.snap_corner and storage.lb.snap_corner[player.index] and player.surface.name == "living-blueprints-lab" or false
 end
 
 -- The button a click at a position would press right now (nothing of the mod's dialogs open, nothing in the hand in the game view), or nil: the click is
@@ -177,7 +177,7 @@ end
 -- (a machine), so this is looked at whatever is selected; any window of the mod other than the merge itself gets
 -- the click instead.
 function map_actions.conflict_click(player, position)
-  if not position or player.surface.name == "linked-blueprints-lab" then
+  if not position or player.surface.name == "living-blueprints-lab" then
     return false
   end
   if not map.in_map(player) and (player.cursor_stack and player.cursor_stack.valid_for_read or player.cursor_record or player.cursor_ghost) then

@@ -1055,7 +1055,7 @@ local function conclude(player, open, surface, ok, result)
   if not ok or result.error then
     local reason = tostring(ok and result.error or result)
     if reason ~= open.flow_failed then
-      log("linked-blueprints: flow failed: " .. reason)
+      log("living-blueprints: flow failed: " .. reason)
     end
     open.flow_failed = reason
     result = { tiles = {}, ends = {} }
@@ -1165,7 +1165,7 @@ function lab.refresh_flow(player)
       local gone, new = {}, {}
       for piece in pairs(before) do if not now[piece] then gone[#gone + 1] = piece end end
       for piece in pairs(now) do if not before[piece] then new[#new + 1] = piece end end
-      log("linked-blueprints: flow job dropped: count " .. tostring(open.flow_count) .. " -> " .. tostring(count) .. " gone "
+      log("living-blueprints: flow job dropped: count " .. tostring(open.flow_count) .. " -> " .. tostring(count) .. " gone "
         .. table.concat(gone, " ", 1, math.min(#gone, 5)) .. " new " .. table.concat(new, " ", 1, math.min(#new, 5)))
     end
     stop_job(player.index, open)
@@ -1289,7 +1289,7 @@ function lab.flow_step()
   end
   local ok, message = pcall(flow_step_all)
   if not ok then
-    log("linked-blueprints: the figures' work failed and is stopped: " .. tostring(message))
+    log("living-blueprints: the figures' work failed and is stopped: " .. tostring(message))
     for index, open in pairs(shared.state_root().open or {}) do
       if open.flow_job then
         stop_job(index, open)

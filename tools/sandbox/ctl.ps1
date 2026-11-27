@@ -28,7 +28,7 @@ switch ($Action) {
     Copy-Item "C:\scripts\mods\*" "$data\mods" -Recurse -Force -ErrorAction SilentlyContinue
     "[path]`nread-data=C:\factorio\data`nwrite-data=$data`n[other]`ncheck-updates=false" | Out-File "$data\config.ini" -Encoding ascii
     $help = if (Test-Path "$data\mods\informatron_0.5.0") { ",{`"name`":`"informatron`",`"enabled`":true}" } else { "" }
-    "{`"mods`":[{`"name`":`"base`",`"enabled`":true},{`"name`":`"elevated-rails`",`"enabled`":false},{`"name`":`"quality`",`"enabled`":false},{`"name`":`"space-age`",`"enabled`":false},{`"name`":`"linked-blueprints`",`"enabled`":true}$help]}" | Out-File "$data\mods\mod-list.json" -Encoding ascii
+    "{`"mods`":[{`"name`":`"base`",`"enabled`":true},{`"name`":`"elevated-rails`",`"enabled`":false},{`"name`":`"quality`",`"enabled`":false},{`"name`":`"space-age`",`"enabled`":false},{`"name`":`"living-blueprints`",`"enabled`":true}$help]}" | Out-File "$data\mods\mod-list.json" -Encoding ascii
     if (Test-Path "C:\scripts\saves\sample.zip") { Copy-Item "C:\scripts\saves\sample.zip" "$data\game.zip" -Force }
     if (-not (Test-Path "$data\game.zip")) {
       Start-Process $f -Wait -ArgumentList "--config `"$data\config.ini`" --create `"$data\game.zip`" --mod-directory `"$data\mods`""

@@ -112,10 +112,10 @@ def main() -> int:
 
         def count():
             # (the editing area is all that is on that surface while one design is open)
-            return int(game.run("rcon.print(game.surfaces['linked-blueprints-lab'].count_entities_filtered{force='lb-editor'})").strip())
+            return int(game.run("rcon.print(game.surfaces['living-blueprints-lab'].count_entities_filtered{force='lb-editor'})").strip())
 
         # (the design came with its inputs: they are taken out, so that there is something to add)
-        game.run("for _, e in pairs(game.surfaces['linked-blueprints-lab'].find_entities_filtered{name='lb-supply'}) do e.destroy() end")
+        game.run("for _, e in pairs(game.surfaces['living-blueprints-lab'].find_entities_filtered{name='lb-supply'}) do e.destroy() end")
         before = count()
         game.call("gui_click", "lb-wire")
         game.wait_ticks(60)
@@ -139,12 +139,12 @@ def main() -> int:
         t.check("in the editing area the game may not open the character's window (E is the picker's)", group()[1] == "false", group())
         supplies = game.call("lab_flow_summary").get("supplies", [])
         t.check("the imported supplies keep their items", any("steel-plate" in (s.get("right") or []) for s in supplies), supplies)
-        fluids = game.run("local n = {} for _, e in pairs(game.surfaces['linked-blueprints-lab'].find_entities_filtered{name='lb-infinity-pipe-h'}) do "
+        fluids = game.run("local n = {} for _, e in pairs(game.surfaces['living-blueprints-lab'].find_entities_filtered{name='lb-infinity-pipe-h'}) do "
                           "local f = e.get_infinity_pipe_filter() n[#n+1] = f and f.name or '-' end table.sort(n) rcon.print(table.concat(n, ' '))").strip()
         t.check("and the infinity pipes their fluids", fluids == "lubricant sulfuric-acid", fluids)
         # Wired up afresh: the circuits on the one belt that reaches every machine wanting them, on the side the batteries are not side-loaded onto;
         # the lower belt only steel.
-        game.run("for _, e in pairs(game.surfaces['linked-blueprints-lab'].find_entities_filtered{name='lb-supply'}) do e.destroy() end")
+        game.run("for _, e in pairs(game.surfaces['living-blueprints-lab'].find_entities_filtered{name='lb-supply'}) do e.destroy() end")
         game.call("wire_run")
         game.wait_ticks(60)
         game.call("flow_refresh_now")
@@ -161,7 +161,7 @@ def main() -> int:
         t.check("so the batteries get on, and both frame makers work", len(frames) == 2 and all(m["crafts"] >= m["max"] * 0.95 for m in frames), frames)
         # A frame maker without the inserter that takes its frames out: that is what it is told, not that it waits for batteries.
         o = game.call("lab_origin", design)
-        game.run("for _, e in pairs(game.surfaces['linked-blueprints-lab'].find_entities_filtered{name='inserter', position={%s, %s}, radius=0.3}) do e.destroy() end"
+        game.run("for _, e in pairs(game.surfaces['living-blueprints-lab'].find_entities_filtered{name='inserter', position={%s, %s}, radius=0.3}) do e.destroy() end"
                  % (o["x"] + 23.5, o["y"] + 7.5))
         game.call("flow_refresh_now")
         t.wait_until(lambda: game.last_flow_report().get("debug") and not game.last_flow_report()["debug"].get("job"), 300)
@@ -171,17 +171,17 @@ def main() -> int:
                 len(stopped) == 1 and (stopped[0].get("diagnosis") or {}).get("kind") == "no_output", stopped)
         # Taken away, its figure goes at once (not dimmed until the new figures are in).
         def marks_at(x, y):
-            return int(game.rcon.command("/sc __linked-blueprints__ local open = storage.lb.lab.open[1] local n = 0 "
+            return int(game.rcon.command("/sc __living-blueprints__ local open = storage.lb.lab.open[1] local n = 0 "
                                          "for i, owner in pairs(open.flow_mark_owner or {}) do local m = open.flow_marks[i] "
                                          "if m and m.valid and math.abs(owner.x - %s) < 1 and math.abs(owner.y - %s) < 1 then n = n + 1 end end "
                                          "rcon.print(tostring(n))" % (x, y)).strip() or "0")
         sx, sy = stopped[0]["x"], stopped[0]["y"]
         # (the machine status is drawn when it is switched on)
-        if game.rcon.command("/sc __linked-blueprints__ rcon.print(tostring(storage.lb.efficiency_view and storage.lb.efficiency_view[1] or false))").strip() != "true":
+        if game.rcon.command("/sc __living-blueprints__ rcon.print(tostring(storage.lb.efficiency_view and storage.lb.efficiency_view[1] or false))").strip() != "true":
             game.call("gui_click", "lb-efficiency")
         t.wait_until(lambda: marks_at(sx, sy) > 0, 300)
         had = marks_at(sx, sy)
-        game.run("local s = game.surfaces['linked-blueprints-lab'] local m = s.find_entities_filtered{name='assembling-machine-2', position={%s, %s}, radius=0.5}[1] "
+        game.run("local s = game.surfaces['living-blueprints-lab'] local m = s.find_entities_filtered{name='assembling-machine-2', position={%s, %s}, radius=0.5}[1] "
                  "game.players[1].mine_entity(m, true)" % (sx, sy))
         t.check("a machine taken away loses its figure at once", had > 0 and marks_at(sx, sy) == 0, (had, marks_at(sx, sy)))
         game.call("gui_click", "lb-discard")
@@ -195,7 +195,7 @@ def main() -> int:
         game.call("lab_open_player", design)
         game.wait_ticks(120)
         wired = game.call("wire_run")
-        fluids = game.run("local n = {} for _, e in pairs(game.surfaces['linked-blueprints-lab'].find_entities_filtered{name={'lb-infinity-pipe-h','lb-infinity-pipe'}}) do "
+        fluids = game.run("local n = {} for _, e in pairs(game.surfaces['living-blueprints-lab'].find_entities_filtered{name={'lb-infinity-pipe-h','lb-infinity-pipe'}}) do "
                           "local f = e.get_infinity_pipe_filter() n[#n+1] = f and f.name or '-' end table.sort(n) rcon.print(table.concat(n, ' '))").strip()
         t.check("wiring up brings the acid plant its water, at a free side of its open pipe", "water" in fluids.split()
                 and not any("water" in str(reason) for reason in wired["skipped"]), (fluids, wired["skipped"]))

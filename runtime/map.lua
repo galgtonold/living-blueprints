@@ -286,7 +286,7 @@ function map.draw_child_connections(objects, player, surface, place)
     mirror = place.mirror, surface_index = surface.index, conflicts = {} }, definition, surface)
   redirect = nil
   if not ok then
-    log("linked-blueprints: markers of a design inside: " .. tostring(err))
+    log("living-blueprints: markers of a design inside: " .. tostring(err))
   end
 end
 

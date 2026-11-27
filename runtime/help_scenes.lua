@@ -318,7 +318,7 @@ function help_scenes.watch(player, scene)
       reset(scene)
     end)
     if not ok then
-      log("linked-blueprints: a help scene could not be built: " .. tostring(message))
+      log("living-blueprints: a help scene could not be built: " .. tostring(message))
       return nil
     end
   end

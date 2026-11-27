@@ -107,10 +107,10 @@ def main() -> int:
             game.call("clear_area", *area)
             game.call("lab_open_player", design)
             t.wait_until(lambda: game.call("lab_flow_summary").get("machines"), 30)
-            at = game.run("local s = game.surfaces['linked-blueprints-lab'] local silo = s.find_entities_filtered{name='rocket-silo'}[1] "
+            at = game.run("local s = game.surfaces['living-blueprints-lab'] local silo = s.find_entities_filtered{name='rocket-silo'}[1] "
                           "local e = s.create_entity{name='lb-supply', position={silo.position.x - 4, silo.position.y + 6}, direction=defines.direction.east, "
                           "force=silo.force} rcon.print(e.position.x .. ',' .. e.position.y)").strip().split(",")
-            game.call("supply_configure_at", "linked-blueprints-lab", float(at[0]), float(at[1]), [cargo], [cargo])
+            game.call("supply_configure_at", "living-blueprints-lab", float(at[0]), float(at[1]), [cargo], [cargo])
             game.call("wire_run")
             game.call("flow_refresh_now")
             game.wait_ticks(120)

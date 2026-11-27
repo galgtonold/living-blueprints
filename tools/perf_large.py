@@ -97,7 +97,7 @@ def log_times(log_path: pathlib.Path, since: int):
     with open(log_path, "r", errors="ignore") as handle:
         handle.seek(since)
         for line in handle:
-            match = re.search(r"linked-blueprints: (?:perf )?(.+?):? Duration: ([0-9.]+)ms", line)
+            match = re.search(r"living-blueprints: (?:perf )?(.+?):? Duration: ([0-9.]+)ms", line)
             if match:
                 times[match.group(1)].append(float(match.group(2)))
     return times

@@ -119,9 +119,9 @@ def lua(code):
 
 
 def stage_mod():
-    source = ROOT / "dist" / "2.1" / "linked-blueprints_0.1.0"
+    source = ROOT / "dist" / "2.1" / "living-blueprints_0.1.0"
     shutil.rmtree(MODS, ignore_errors=True)
-    shutil.copytree(source, MODS / "linked-blueprints_0.1.0")
+    shutil.copytree(source, MODS / "living-blueprints_0.1.0")
     # Small test-only mods that set a game up for a picture (tools/sandbox/extra_mods).
     extra = ROOT / "tools" / "sandbox" / "extra_mods"
     if extra.exists():

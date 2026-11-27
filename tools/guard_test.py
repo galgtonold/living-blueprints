@@ -10,10 +10,10 @@ import integration_test as t
 import player_test as pt
 
 # (supply.tick is called by the mod's on_tick through its module table, so replacing it from the console makes the handler fail)
-BREAK = ('/sc __linked-blueprints__ local supply = package.loaded["__linked-blueprints__/runtime/supply.lua"] '
+BREAK = ('/sc __living-blueprints__ local supply = package.loaded["__living-blueprints__/runtime/supply.lua"] '
          'supply.real_tick = supply.real_tick or supply.tick '
          'supply.tick = function() error("a test error") end')
-MEND = ('/sc __linked-blueprints__ local supply = package.loaded["__linked-blueprints__/runtime/supply.lua"] '
+MEND = ('/sc __living-blueprints__ local supply = package.loaded["__living-blueprints__/runtime/supply.lua"] '
         'if supply.real_tick then supply.tick = supply.real_tick supply.real_tick = nil end')
 
 

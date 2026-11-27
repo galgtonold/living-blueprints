@@ -20,7 +20,7 @@ os.environ.setdefault("LB_INSTANCE", "c")
 
 import integration_test as t  # noqa: E402
 
-OWN = {"base", "core", "space-age", "quality", "elevated-rails", "linked-blueprints", "lb-screenshot-probe"}
+OWN = {"base", "core", "space-age", "quality", "elevated-rails", "living-blueprints", "lb-screenshot-probe"}
 TYPES = ["assembling-machine", "furnace", "inserter", "transport-belt", "underground-belt", "splitter", "loader", "loader-1x1", "container",
          "logistic-container", "infinity-container", "pipe", "pipe-to-ground", "storage-tank", "mining-drill", "lab", "boiler", "generator",
          "electric-pole", "beacon", "roboport", "rocket-silo", "linked-belt", "linked-container", "pump", "reactor", "heat-pipe", "accumulator",

@@ -35,7 +35,7 @@ def timed(game, label, function, *args):
     rendered = "".join(", " + t.lua_value(a) for a in args)
     started = time.perf_counter()
     text = game.rcon.command(
-        f'/c local p = helpers.create_profiler() local ok, r = pcall(remote.call, "linked-blueprints", "{function}"{rendered}) p.stop() '
+        f'/c local p = helpers.create_profiler() local ok, r = pcall(remote.call, "living-blueprints", "{function}"{rendered}) p.stop() '
         f'rcon.print({{"", "TIMED ", p}}) rcon.print(ok and r or ("LUA_ERROR " .. tostring(r)))').strip()
     wall = time.perf_counter() - started
     match = re.search(r"TIMED Duration: ([0-9.]+)ms", text)
@@ -62,7 +62,7 @@ def per_tick(since):
     with open(LOG, "r", errors="ignore") as handle:
         handle.seek(since)
         for line in handle:
-            found = re.search(r"linked-blueprints: perf (.+?) Duration: ([0-9.]+)ms(?: mem [-0-9.]+)?(?: tick (-?\d+))?", line)
+            found = re.search(r"living-blueprints: perf (.+?) Duration: ([0-9.]+)ms(?: mem [-0-9.]+)?(?: tick (-?\d+))?", line)
             if not found:
                 continue
             name, ms, tick = found.group(1), float(found.group(2)), found.group(3)
@@ -227,9 +227,9 @@ def main() -> int:
         def place_built(label, design_id, x, y):
             """A placement as the game has it once its blueprint was put down: registered, and its parts built (as plans) by a sync. (Putting large
             blueprints down from the hand far from the start was not reliable in the test world.)"""
-            mod = '__linked-blueprints__/runtime/'
+            mod = '__living-blueprints__/runtime/'
             text = game.rcon.command(
-                "/sc __linked-blueprints__ local L = package.loaded local instances, library, sync = L['%sinstances.lua'], L['%slibrary.lua'], L['%ssync.lua'] "
+                "/sc __living-blueprints__ local L = package.loaded local instances, library, sync = L['%sinstances.lua'], L['%slibrary.lua'], L['%ssync.lua'] "
                 "local p = helpers.create_profiler() local inst = instances.register(library.read_lazily(), '%s', game.surfaces.nauvis, 'player', {x = %d, y = %d}, 0) "
                 "inst.base = {} sync.instance(inst.id, library.read_lazily()) p.stop() rcon.print({'', 'TIMED ', p}) rcon.print(tostring(inst.id))"
                 % (mod, mod, mod, design_id, x, y)).strip()

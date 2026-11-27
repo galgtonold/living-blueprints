@@ -329,7 +329,7 @@ function shared.restore(player, kind, data)
           library.write(deep_copy(saved))
           local ok, err = pcall(sync.definition_changed, saved.id)
           if not ok then
-            log("linked-blueprints: bringing placements up to date after taking an import back failed: " .. tostring(err))
+            log("living-blueprints: bringing placements up to date after taking an import back failed: " .. tostring(err))
           end
           back = back + 1
         end
@@ -887,7 +887,7 @@ end
 -- Title bar: the window's name, a drag handle, and the standard close button.
 -- The page of the help (see runtime/docs.lua) about each window: its title bar has a "?" that opens it (see runtime/gui_help.lua).
 local HELP_PAGES = {
-  ["lb-frame"] = "linked-blueprints", ["lb-panel"] = "placements", ["lb-merge"] = "placements", ["lb-merge-part"] = "placements",
+  ["lb-frame"] = "living-blueprints", ["lb-panel"] = "placements", ["lb-merge"] = "placements", ["lb-merge-part"] = "placements",
   ["lb-params"] = "parameters", ["lb-pp"] = "parameters", ["lb-exchange-window"] = "library", ["lb-tree-window"] = "production",
   ["lb-folder-edit"] = "library", ["lb-repeat"] = "editor", ["lb-dashboard"] = "rates", ["lb-research"] = "editor",
   ["lb-supply-window"] = "testparts", ["lb-pipe-window"] = "testparts", ["lb-belt-end-window"] = "rates",

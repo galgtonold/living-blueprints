@@ -49,7 +49,7 @@ def main() -> int:
         shots.mark(game, f"uiscale-{tag}-01-main")
         game.call("gui_select_tab", 3)
         shots.mark(game, f"uiscale-{tag}-02-production")
-        game.call("gui_click", "lb-help-open", {"page": "linked-blueprints"})
+        game.call("gui_click", "lb-help-open", {"page": "living-blueprints"})
         shots.mark(game, f"uiscale-{tag}-03-help")
         game.run("local f = game.players[1].gui.screen['lb-help'] if f then f.destroy() end")
         game.call("gui_click", "lb-toggle")
@@ -57,7 +57,7 @@ def main() -> int:
         first = sorted(designs.values(), key=lambda d: -d["parts"])[0]["id"]
         game.call("lab_open_player", first)
         # (with its panel, as an opening from the window has it)
-        game.rcon.command("/sc __linked-blueprints__ package.loaded['__linked-blueprints__/runtime/gui.lua'].opened(game.players[1], true)")
+        game.rcon.command("/sc __living-blueprints__ package.loaded['__living-blueprints__/runtime/gui.lua'].opened(game.players[1], true)")
         time.sleep(2)
         shots.mark(game, f"uiscale-{tag}-04-editor")
         print("banner", game.run("local b = game.players[1].gui.screen['lb-banner'] rcon.print(b and (serpent.line(b.location) .. ' visible ' .. tostring(b.visible) "

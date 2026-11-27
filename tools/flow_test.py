@@ -605,31 +605,31 @@ def display(game):
     t.check("the design opens", game.call("lab_open_player", design).get("ok") is True)
     origin = game.call("lab_origin", design)
     x, y = origin["x"] + 10, origin["y"] + 10
-    game.run("local s = game.surfaces['linked-blueprints-lab'] local f = game.players[1].force "
+    game.run("local s = game.surfaces['living-blueprints-lab'] local f = game.players[1].force "
              "for i = 1, 4 do s.create_entity{name = 'transport-belt', position = {x = %s + i, y = %s}, direction = defines.direction.east, force = f} end"
              % (x + 0.5, y + 0.5))
-    game.call("supply_make", x + 0.5, y + 0.5, "east", ["iron-plate"], [], 5, 0, "linked-blueprints-lab")
+    game.call("supply_make", x + 0.5, y + 0.5, "east", ["iron-plate"], [], 5, 0, "living-blueprints-lab")
     t.wait_until(lambda: game.call("flow_marks")["texts"], 10)
     texts = game.call("flow_marks")["texts"]
     t.check("a belt that simply ends is a dead end: nothing arrives, and what could is shown beside it", any("flow-dead-end" in s for s in texts)
             and any("5" in s and "flow-up-to" in s for s in texts), str(texts))
     # A drain (a supply tile with nothing chosen, as Wire up places) at the end takes everything.
-    game.call("supply_make", x + 5.5, y + 0.5, "east", [], [], 0, 0, "linked-blueprints-lab")
+    game.call("supply_make", x + 5.5, y + 0.5, "east", [], [], 0, 0, "living-blueprints-lab")
     t.wait_until(lambda: any("[item=iron-plate] 5/s" in s for s in game.call("flow_marks")["texts"]), 10)
     texts = game.call("flow_marks")["texts"]
     t.check("with a drain at the end, 5 a second arrive", any("[item=iron-plate] 5/s" in s for s in texts), str(texts))
 
     # A splitter's priority changed with nothing built or removed shows within a few seconds, not after half a minute.
-    game.run("local s = game.surfaces['linked-blueprints-lab'] local f = game.players[1].force "
+    game.run("local s = game.surfaces['living-blueprints-lab'] local f = game.players[1].force "
              "for dy = 0, 1 do for i = 1, 2 do s.create_entity{name = 'transport-belt', position = {x = %s + 7 + i, y = %s + dy}, direction = defines.direction.east, force = f} end end"
              % (x + 0.5, y + 4.5))
-    game.run("local s = game.surfaces['linked-blueprints-lab'] "
+    game.run("local s = game.surfaces['living-blueprints-lab'] "
              "s.create_entity{name = 'transport-belt', position = {x = %s + 6, y = %s}, direction = defines.direction.east, force = game.players[1].force} "
              "s.create_entity{name = 'splitter', position = {x = %s + 7, y = %s + 0.5}, direction = defines.direction.east, force = game.players[1].force}"
              % (x + 0.5, y + 4.5, x + 0.5, y + 4.5))
-    game.call("supply_make", x + 0.5 + 5, y + 4.5, "east", ["iron-plate"], [], 5, 0, "linked-blueprints-lab")
-    game.call("supply_make", x + 0.5 + 10, y + 4.5, "east", [], [], 0, 0, "linked-blueprints-lab")
-    game.call("supply_make", x + 0.5 + 10, y + 5.5, "east", [], [], 0, 0, "linked-blueprints-lab")
+    game.call("supply_make", x + 0.5 + 5, y + 4.5, "east", ["iron-plate"], [], 5, 0, "living-blueprints-lab")
+    game.call("supply_make", x + 0.5 + 10, y + 4.5, "east", [], [], 0, 0, "living-blueprints-lab")
+    game.call("supply_make", x + 0.5 + 10, y + 5.5, "east", [], [], 0, 0, "living-blueprints-lab")
     # (each end's own figure is in the ends of the summary)
     def halves():
         return [e for e in game.call("lab_flow_summary").get("ends", []) if "2.5/s" in (e.get("arriving") or "")]
@@ -639,14 +639,14 @@ def display(game):
     marks = game.call("flow_marks")["texts"]
     t.check("and the two drains side by side each have their own label", sum(1 for m in marks if "2.5/s" in m) >= 2
             and not any("lb.flow-on-belts" in m for m in marks), str(marks))
-    game.run("local s = game.surfaces['linked-blueprints-lab'] for _, e in pairs(s.find_entities_filtered{name = 'splitter'}) do e.splitter_output_priority = 'left' end")
+    game.run("local s = game.surfaces['living-blueprints-lab'] for _, e in pairs(s.find_entities_filtered{name = 'splitter'}) do e.splitter_output_priority = 'left' end")
     t.check("a changed output priority shows within 3 seconds", t.wait_until(lambda: not halves(), 3),
             str(game.call("flow_marks")["texts"]))
 
     # The same figures when the work is done a slice at a time, also when what is only in memory is lost half way (a save and load, a player who
     # joins late): the job is made again from what the save holds and ends on the same tick.
     game.call("flow_set_units", 1)
-    game.run("local s = game.surfaces['linked-blueprints-lab'] for _, e in pairs(s.find_entities_filtered{name = 'splitter'}) do e.splitter_output_priority = 'right' end")
+    game.run("local s = game.surfaces['living-blueprints-lab'] for _, e in pairs(s.find_entities_filtered{name = 'splitter'}) do e.splitter_output_priority = 'right' end")
     t.check("a changed design starts a job that is done in slices", t.wait_until(lambda: game.call("flow_job")["active"] and game.call("flow_job")["yields"] > 3, 10),
             str(game.call("flow_job")))
     before = game.call("flow_job")["yields"]
@@ -703,18 +703,18 @@ def async_open(game):
         return state.get("open")
     t.check("and ends up open", t.wait_until(done, 60, 0.05), str(game.call("lab_opening")))
     t.check("after more than one step (the bar was up while it went on)", seen["steps"] > 1, str(seen))
-    count = int(game.run("local p = game.players[1] local s = game.surfaces['linked-blueprints-lab'] "
+    count = int(game.run("local p = game.players[1] local s = game.surfaces['living-blueprints-lab'] "
                          "rcon.print(s.count_entities_filtered{name = 'transport-belt', force = p.force})").strip())
     t.check("with all of its belts standing there", count == 60 * 67, str(count))
     # Wiring up goes in steps too, and puts the supply a machine needs on its belt.
-    game.run("local s = game.surfaces['linked-blueprints-lab'] local p = game.players[1] local o = storage_origin_unused "
-             if False else "local s = game.surfaces['linked-blueprints-lab'] local f = game.players[1].force "
+    game.run("local s = game.surfaces['living-blueprints-lab'] local p = game.players[1] local o = storage_origin_unused "
+             if False else "local s = game.surfaces['living-blueprints-lab'] local f = game.players[1].force "
              "local c = game.players[1].position "
              "for i = 0, 5 do s.create_entity{name = 'transport-belt', position = {x = c.x + i + 0.5, y = c.y + 100.5}, direction = defines.direction.east, force = f} end "
              "s.create_entity{name = 'inserter', position = {x = c.x + 3.5, y = c.y + 101.5}, direction = defines.direction.north, force = f} "
              "local m = s.create_entity{name = 'assembling-machine-2', position = {x = c.x + 3.5, y = c.y + 103.5}, force = f} m.set_recipe('iron-gear-wheel')")
     game.wait_ticks(10)
-    before = int(game.run("rcon.print(game.surfaces['linked-blueprints-lab'].count_entities_filtered{name = 'lb-supply'})").strip())
+    before = int(game.run("rcon.print(game.surfaces['living-blueprints-lab'].count_entities_filtered{name = 'lb-supply'})").strip())
     t.check("wiring up in steps starts", game.call("wire_async_start").get("ok") is True)
     seen_bar = {"v": False}
 
@@ -723,7 +723,7 @@ def async_open(game):
         seen_bar["v"] = seen_bar["v"] or state.get("bar")
         return not state.get("wiring")
     t.check("and ends", t.wait_until(wired, 60, 0.05))
-    after = int(game.run("rcon.print(game.surfaces['linked-blueprints-lab'].count_entities_filtered{name = 'lb-supply'})").strip())
+    after = int(game.run("rcon.print(game.surfaces['living-blueprints-lab'].count_entities_filtered{name = 'lb-supply'})").strip())
     t.check("with a supply on the belt of the machine", after > before, f"{before} -> {after}")
     # ... and saves the same way, in steps, with the same result as saving at once.
     started = game.call("lab_commit_player_async")

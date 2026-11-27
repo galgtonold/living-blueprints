@@ -29,11 +29,11 @@ def build(game):
     assert game.call("lab_open_player", design).get("ok") is True
     origin = game.call("lab_origin", design)
     x, y = origin["x"] + 10, origin["y"] + 10
-    game.run("local s = game.surfaces['linked-blueprints-lab'] local f = game.players[1].force "
+    game.run("local s = game.surfaces['living-blueprints-lab'] local f = game.players[1].force "
              "for i = 1, 4 do s.create_entity{name = 'transport-belt', position = {x = %s + i, y = %s}, direction = defines.direction.east, force = f} end"
              % (x + 0.5, y + 0.5))
-    game.call("supply_make", x + 0.5, y + 0.5, "east", ["iron-plate"], ["copper-plate"], 5, 3, "linked-blueprints-lab")
-    game.call("supply_make", x + 5.5, y + 0.5, "east", [], [], 0, 0, "linked-blueprints-lab")
+    game.call("supply_make", x + 0.5, y + 0.5, "east", ["iron-plate"], ["copper-plate"], 5, 3, "living-blueprints-lab")
+    game.call("supply_make", x + 5.5, y + 0.5, "east", [], [], 0, 0, "living-blueprints-lab")
     t.wait_until(lambda: game.call("flow_marks")["texts"], 20)
     return design
 
@@ -58,7 +58,7 @@ def main() -> int:
         game.call("flow_keep_sessions", True)
         # (a change of the design that starts a new job, which is then worked out a unit a tick: many ticks)
         origin = game.call("lab_origin", design)
-        game.run("game.surfaces['linked-blueprints-lab'].create_entity{name = 'transport-belt', position = {x = %s, y = %s}, direction = defines.direction.east, force = game.players[1].force}"
+        game.run("game.surfaces['living-blueprints-lab'].create_entity{name = 'transport-belt', position = {x = %s, y = %s}, direction = defines.direction.east, force = game.players[1].force}"
                  % (origin["x"] + 10.5 + 8, origin["y"] + 10.5))
         started = t.wait_until(lambda: game.call("flow_job")["active"] and game.call("flow_job")["yields"] >= 6, 15)
         t.check("a job is under way and has had some slices", started, str(game.call("flow_job")))

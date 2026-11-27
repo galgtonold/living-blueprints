@@ -42,7 +42,7 @@ local function endless_filters(chest)
   if chest.type == "infinity-container" then
     return chest.infinity_container_filters or {}
   end
-  if chest.type == "asteroid-collector" and chest.surface.name == "linked-blueprints-lab" then
+  if chest.type == "asteroid-collector" and chest.surface.name == "living-blueprints-lab" then
     local list = {}
     for index, name in ipairs(supply.collector_chunks(chest)) do
       list[#list + 1] = { index = index, name = name, quality = "normal", mode = "exactly", count = 5 }
@@ -3144,7 +3144,7 @@ function flow_graph.finisher(built, solution, light)
       if not stepper then
         local ok, made = pcall(diagnoser, built, solution)
         if not ok then
-          log("linked-blueprints: the diagnosis failed: " .. tostring(made))
+          log("living-blueprints: the diagnosis failed: " .. tostring(made))
           diagnosed = { failed = true }
           return false
         end
@@ -3153,7 +3153,7 @@ function flow_graph.finisher(built, solution, light)
       end
       local ok, done = pcall(stepper.step)
       if not ok then
-        log("linked-blueprints: the diagnosis failed: " .. tostring(done))
+        log("living-blueprints: the diagnosis failed: " .. tostring(done))
         diagnosed = { failed = true }
       elseif done then
         diagnosed = { diagnosis = stepper.diagnosis, links_of = stepper.links_of }

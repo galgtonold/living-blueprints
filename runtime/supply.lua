@@ -13,7 +13,7 @@
 -- settings.
 local supply = {}
 
-local LAB_SURFACE = "linked-blueprints-lab"
+local LAB_SURFACE = "living-blueprints-lab"
 local FLUID_AMOUNT = 1000
 local RICH = 1000000 -- what a solid resource tile of the editing area holds
 local SPRING = 300000 -- what a fluid spring holds (full yield)
@@ -872,7 +872,7 @@ function supply.tick(tick)
       local ok, message = pcall(serve_one, unit, entry, tick)
       if not ok then
         entry.failed = true
-        log("linked-blueprints: a supply could not be served and is left alone: " .. tostring(message))
+        log("living-blueprints: a supply could not be served and is left alone: " .. tostring(message))
       end
     end
   end

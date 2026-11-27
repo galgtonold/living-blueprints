@@ -160,13 +160,13 @@ def main() -> int:
         # Test parts: a supply and its window, an infinity chest and its panel.
         origin = game.call("lab_origin", design)
         sx, sy = origin["x"] + 20.5, origin["y"] + 6.5
-        game.run("local s = game.surfaces['linked-blueprints-lab'] for i = 1, 6 do s.create_entity{name='transport-belt', "
+        game.run("local s = game.surfaces['living-blueprints-lab'] for i = 1, 6 do s.create_entity{name='transport-belt', "
                  "position={x=%s + i, y=%s}, direction=defines.direction.east, force=game.players[1].force} end" % (sx, sy))
-        game.call("supply_place", "linked-blueprints-lab", sx, sy, 4, [{"name": "iron-plate"}], [{"name": "copper-plate"}])
-        game.call("object_window_set", "linked-blueprints-lab", sx, sy, "iron-plate", "copper-plate")
+        game.call("supply_place", "living-blueprints-lab", sx, sy, 4, [{"name": "iron-plate"}], [{"name": "copper-plate"}])
+        game.call("object_window_set", "living-blueprints-lab", sx, sy, "iron-plate", "copper-plate")
         snap(game, "supply-window", [("lb-supply-window", "screen")])
         game.run("game.players[1].gui.screen['lb-supply-window'].destroy()")
-        game.run("local s = game.surfaces['linked-blueprints-lab'] local c = s.create_entity{name='infinity-chest', position={x=%s, y=%s}, "
+        game.run("local s = game.surfaces['living-blueprints-lab'] local c = s.create_entity{name='infinity-chest', position={x=%s, y=%s}, "
                  "force=game.players[1].force} game.players[1].opened = c" % (sx + 3.5, sy + 4.5))
         snap(game, "infinity-chest", [("lb-infinity-a", "relative"), ("lb-infinity-b", "relative")])
         game.run("game.players[1].opened = nil")

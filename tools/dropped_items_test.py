@@ -42,7 +42,7 @@ def main() -> int:
         t.check("no items are dropped near where the player came from",
                 near_stand.get("count", 0) == 0, near_stand)
         # Nothing is left on the editing area's own surface: the building was removed, not kept.
-        in_lab = game.call("ground_items", 0, 0, 100000, "linked-blueprints-lab")
+        in_lab = game.call("ground_items", 0, 0, 100000, "living-blueprints-lab")
         t.check("no items were left in the editing area", in_lab.get("count", 0) == 0, in_lab)
 
     return t.summary()

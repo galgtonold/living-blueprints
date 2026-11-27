@@ -21,7 +21,7 @@ def main() -> int:
         ox, oy = o["x"], o["y"]
 
         def put(name, x, y, direction=0, recipe=None):
-            lua = ("local s=game.surfaces['linked-blueprints-lab'] local f=game.players[1].force "
+            lua = ("local s=game.surfaces['living-blueprints-lab'] local f=game.players[1].force "
                    f"local e=s.create_entity{{name='{name}', position={{x={ox + x},y={oy + y}}}, force=f, direction={direction}}} ")
             if recipe:
                 lua += f"e.set_recipe('{recipe}') "
@@ -93,7 +93,7 @@ def main() -> int:
             put("medium-electric-pole", x, 52.5)
         wired = game.call("wire_run")
         game.wait_ticks(150)
-        READ = ("local s = game.surfaces['linked-blueprints-lab'] local o = {} for _, c in pairs(s.find_entities_filtered{name='requester-chest', "
+        READ = ("local s = game.surfaces['living-blueprints-lab'] local o = {} for _, c in pairs(s.find_entities_filtered{name='requester-chest', "
                 f"area={{{{{ox + 20},{oy + 40}}},{{{ox + 60},{oy + 60}}}}}}}) do local asks = {{}} "
                 "for _, f in pairs(c.get_requester_point().filters or {}) do asks[#asks + 1] = f.name end table.sort(asks) "
                 "o[#o + 1] = c.position.x - " + str(ox) + " .. ':' .. table.concat(asks, ',') .. ':' .. c.get_item_count('iron-plate') .. '/' .. c.get_item_count('copper-cable') end "

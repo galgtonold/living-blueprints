@@ -29,7 +29,7 @@ STAND_IN = (
     "  control_press = function(args) if args.control == 'build' then game.players[1].build_from_cursor({ position = at() }) end end, "
     "  control_down = function(args) if args.control == 'select-for-blueprint' then drag = at() end end, "
     "  control_up = function(args) local p = game.players[1] if args.control == 'select-for-blueprint' and drag and p.cursor_stack.valid_for_read "
-    "    and p.cursor_stack.name == 'lb-selection-tool' then local e = at() remote.call('linked-blueprints', 'tool', 'select', drag.x, drag.y, e.x, e.y) end "
+    "    and p.cursor_stack.name == 'lb-selection-tool' then local e = at() remote.call('living-blueprints', 'tool', 'select', drag.x, drag.y, e.x, e.y) end "
     "    drag = nil end }, "
     "  { __newindex = function(_, key, value) if key == 'camera_player' then has_player = value ~= nil end storage.sim_view[key] = value end }) "
     "local fake_game = setmetatable({ simulation = simulation }, { __index = function(_, key) return game[key] end }) "

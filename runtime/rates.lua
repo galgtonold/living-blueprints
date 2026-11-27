@@ -118,7 +118,7 @@ function rates.of_area(surface, area)
   for _, entity in pairs(surface.find_entities_filtered({ area = area })) do
     local ok, err = pcall(tally, entity)
     if not ok then
-      log("linked-blueprints: rates skipped " .. tostring(entity.name) .. ": " .. tostring(err))
+      log("living-blueprints: rates skipped " .. tostring(entity.name) .. ": " .. tostring(err))
     end
   end
   local inputs, outputs = {}, {}

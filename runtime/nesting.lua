@@ -212,7 +212,7 @@ function nesting.undone(player, actions)
     end
   end
   if count > 0 then
-    local gui = package.loaded["__linked-blueprints__/runtime/gui.lua"]
+    local gui = package.loaded["__living-blueprints__/runtime/gui.lua"]
     if gui then
       gui.build_banner(player)
     end

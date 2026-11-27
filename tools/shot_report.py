@@ -28,7 +28,7 @@ def main() -> int:
         time.sleep(10)
         game.rcon.command("/lb-probe on")
         o = game.call("lab_origin", design)
-        game.run(f"game.players[1].teleport({{x={o['x'] + 26}, y={o['y'] + 6}}}, 'linked-blueprints-lab')")
+        game.run(f"game.players[1].teleport({{x={o['x'] + 26}, y={o['y'] + 6}}}, 'living-blueprints-lab')")
         game.rcon.command("/c game.players[1].zoom = 0.9")
         game.call("gui_click", "lb-efficiency")
         game.call("flow_refresh_now")

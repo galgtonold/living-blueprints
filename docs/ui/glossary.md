@@ -2,7 +2,7 @@
 
 One word for one thing, in every window, tooltip, message and help page. `python tools/glossary_test.py` checks the discouraged words in the texts.
 
-The mod is called **Living Blueprints** (its internal name stays `linked-blueprints`). Its blueprints are blueprints: the same word as the game's,
+The mod is called **Living Blueprints** (its internal name stays `living-blueprints`). Its blueprints are blueprints: the same word as the game's,
 since a player takes one from the library, holds it and places it as any other. Only where the game's own kind stands beside ours is it a
 "plain blueprint".
 

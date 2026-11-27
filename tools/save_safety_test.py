@@ -108,7 +108,7 @@ def check_removal(saved: pathlib.Path) -> None:
     game = server(BARE_MODS, saved)
     try:
         game.wait_ticks(30)
-        active = game.run("rcon.print(tostring(script.active_mods['linked-blueprints'] ~= nil))").strip()
+        active = game.run("rcon.print(tostring(script.active_mods['living-blueprints'] ~= nil))").strip()
         t.check("without the mod: the save loads (and the mod is off)", active == "false", active)
         left = game.run("local n = 0 for _, s in pairs(game.surfaces) do for _, e in pairs(s.find_entities_filtered{}) do "
                         "if e.name:find('^lb%-') or (e.name == 'entity-ghost' and e.ghost_name:find('^lb%-')) then n = n + 1 end end end "

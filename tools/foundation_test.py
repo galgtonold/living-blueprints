@@ -41,7 +41,7 @@ def main() -> int:
         opened = game.call("lab_open_player", first)
         t.check("the module machine opens in the editing area", opened.get("ok") is True, opened)
         origin = game.call("lab_origin", first)
-        found = modules_in(game, origin["x"] + element["x"], origin["y"] + element["y"], "linked-blueprints-lab")
+        found = modules_in(game, origin["x"] + element["x"], origin["y"] + element["y"], "living-blueprints-lab")
         t.check("a part with modules is built with its modules in the editing area", found == "2/0", found)
         game.call("lab_commit_player")
 
@@ -92,7 +92,7 @@ def main() -> int:
 
         # ---- tiles the design gains reach its placements
         tile_spot = (area[0] + 14, area[1] + 14)
-        game.rcon.command("/c __linked-blueprints__ local d = storage.lb.definitions['%s'] "
+        game.rcon.command("/c __living-blueprints__ local d = storage.lb.definitions['%s'] "
                      "d.tiles[#d.tiles + 1] = {name = 'stone-path', x = 14, y = 14}" % pier)
         game.call("sync_instance", pier_instance)
         concrete_ghost = game.run("local n = 0 for _, e in pairs(game.surfaces.nauvis.find_entities_filtered{type='tile-ghost', "

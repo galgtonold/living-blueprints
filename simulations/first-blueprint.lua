@@ -3,9 +3,9 @@
 -- The mod's own scripts run here, driven through its remote interface (see runtime/simulation.lua).
 require("__core__/lualib/story")
 
-local follow_camera = require("__linked-blueprints__/simulations/scene_start")({ stand = { 0, 7 }, zoom = 1.3, cursor = { 0, 5 } })
+local follow_camera = require("__living-blueprints__/simulations/scene_start")({ stand = { 0, 7 }, zoom = 1.3, cursor = { 0, 5 } })
 
-local corners = remote.call("linked-blueprints", "simulation_line", -2, -4, 1)
+local corners = remote.call("living-blueprints", "simulation_line", -2, -4, 1)
 local corner = corners[1]
 
 local story_table = {
@@ -19,14 +19,14 @@ local story_table = {
     { condition = story_elapsed_check(0.3), action = function() game.simulation.control_up({ control = "select-for-blueprint" }) end },
     -- It opens in the editor as a new blueprint; saved, the cell is its first placement.
     { condition = story_elapsed_check(3), action = function() player.clear_cursor() end },
-    { condition = story_elapsed_check(0.5), action = function() remote.call("linked-blueprints", "simulation_save", player.index) end },
+    { condition = story_elapsed_check(0.5), action = function() remote.call("living-blueprints", "simulation_save", player.index) end },
     { condition = story_elapsed_check(4) },
     -- (forgotten again, for the next round)
-    { action = function() remote.call("linked-blueprints", "simulation_forget") story_jump_to(storage.story, "start") end },
+    { action = function() remote.call("living-blueprints", "simulation_forget") story_jump_to(storage.story, "start") end },
   },
 }
 tip_story_init(story_table)
 script.on_nth_tick(15, function()
   follow_camera()
-  remote.call("linked-blueprints", "simulation_flow")
+  remote.call("living-blueprints", "simulation_flow")
 end)

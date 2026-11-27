@@ -197,7 +197,7 @@ def main() -> int:
         t.check("H: researched productivity (+10%) is in the production figures of a placed design at once", before > 0 and abs(after / before - 1.1) < 0.02,
                 (before, after))
         recomputed = lambda: definition + "|" in game.rcon.command(
-            "/c __linked-blueprints__ local r = {} for key in pairs((storage.lb.variants or {}).results or {}) do if key:find('|r' .. storage.lb.research_epoch "
+            "/c __living-blueprints__ local r = {} for key in pairs((storage.lb.variants or {}).results or {}) do if key:find('|r' .. storage.lb.research_epoch "
             ".. '|', 1, true) then r[#r + 1] = key end end rcon.print(table.concat(r, ' '))")
         t.check("H: and the design's figures are worked out again in the background", t.wait_until(recomputed, 120))
         game.run(tech + ".researched = false rcon.print('ok')")

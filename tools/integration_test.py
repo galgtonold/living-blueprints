@@ -106,7 +106,7 @@ def start_server(from_save=None) -> Rcon:
     # joining players. Without this, a client that is not launched through Steam is refused.
     example = FACTORIO.parent.parent.parent / "data" / "server-settings.example.json"
     settings = json.loads(example.read_text(encoding="utf-8"))
-    settings.update({"name": "linked-blueprints-test", "visibility": {"public": False, "lan": False},
+    settings.update({"name": "living-blueprints-test", "visibility": {"public": False, "lan": False},
                      "require_user_verification": False})
     if INSTANCE == "p" or os.environ.get("LB_HEADLESS") == "1":
         settings["auto_pause"] = False  # (the Pyanodon instance runs without a client joined: its graphics take minutes and gigabytes to load)
@@ -129,7 +129,7 @@ def start_server(from_save=None) -> Rcon:
                              'remote.call("freeplay", "set_skip_intro", true) '
                              'remote.call("freeplay", "set_disable_crashsite", true) end')
                 # An error in a handler of the mod stops the test, not only the log (see the guard in runtime/perf.lua).
-                rcon.command('/c local i = remote.interfaces["linked-blueprints"] if i and i.strict then remote.call("linked-blueprints", "strict", true) end')
+                rcon.command('/c local i = remote.interfaces["living-blueprints"] if i and i.strict then remote.call("living-blueprints", "strict", true) end')
                 return rcon
             rcon.close()
         except (ConnectionError, OSError):
@@ -168,7 +168,7 @@ class Game:
     def call(self, function: str, *args):
         rendered = "".join(", " + lua_value(arg) for arg in args)
         text = self.rcon.command(
-            f'/c local ok, r = pcall(remote.call, "linked-blueprints", "{function}"{rendered}) '
+            f'/c local ok, r = pcall(remote.call, "living-blueprints", "{function}"{rendered}) '
             f'rcon.print(ok and r or ("LUA_ERROR " .. tostring(r)))'
         ).strip()
         if text.startswith("LUA_ERROR"):

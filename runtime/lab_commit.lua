@@ -896,11 +896,11 @@ function lab.commit_step(player, ctx, budget)
   -- (a step that fails ends the save: its record goes, so the player is not told "save first" from then on, and they hear it did not work)
   local ok, done = pcall(COMMIT_STAGES[stage], player, ctx, budget or CLEAR_PER_STEP)
   if not ok then
-    log("linked-blueprints: saving failed in step " .. stage .. ": " .. tostring(done))
+    log("living-blueprints: saving failed in step " .. stage .. ": " .. tostring(done))
     ctx.result = { reason = { "lb.msg-click-failed" } }
   end
   timer.stop()
-  log({ "", "linked-blueprints: saving, step ", stage, ": ", timer })
+  log({ "", "living-blueprints: saving, step ", stage, ": ", timer })
   if ctx.result then
     state_root().committing[player.index] = nil
     state_root().last_commit_tick = game.tick
@@ -1004,7 +1004,7 @@ function lab.commit_abort(player_index)
       end
     end)
     if not ok then
-      log("linked-blueprints: finishing a save of a player who left failed: " .. tostring(err))
+      log("living-blueprints: finishing a save of a player who left failed: " .. tostring(err))
     end
     ended = ctx.result and (ctx.result.summary or {}) or nil
   end

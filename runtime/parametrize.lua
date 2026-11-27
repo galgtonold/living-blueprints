@@ -55,10 +55,10 @@ function parametrize.set(instance_id, changes, replace, batch)
     -- The values did not make a design that can be built: the placement stays as it was. What the failed attempt had begun (parts ordered
     -- removed) is put in line again by a sync with the values it had.
     instance.params = before
-    log("linked-blueprints: parameter change failed: " .. tostring(failure))
+    log("living-blueprints: parameter change failed: " .. tostring(failure))
     local restored, again = pcall(sync.instance, instance_id, library.read_lazily())
     if not restored then
-      log("linked-blueprints: and the placement could not be brought back in line: " .. tostring(again))
+      log("living-blueprints: and the placement could not be brought back in line: " .. tostring(again))
     end
     return nil, tostring(failure)
   end

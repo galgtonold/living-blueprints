@@ -82,7 +82,7 @@ def start_server() -> "t.Rcon":
     t.instance_config("config", "data")
     example = t.FACTORIO.parent.parent.parent / "data" / "server-settings.example.json"
     settings = json.loads(example.read_text(encoding="utf-8"))
-    settings.update({"name": "linked-blueprints-play", "visibility": {"public": False, "lan": False},
+    settings.update({"name": "living-blueprints-play", "visibility": {"public": False, "lan": False},
                      "require_user_verification": False, "autosave_interval": 5, "autosave_only_on_server": True})
     t.SERVER_SETTINGS.write_text(json.dumps(settings, indent=2), encoding="utf-8")
     process = subprocess.Popen([

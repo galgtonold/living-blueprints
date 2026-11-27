@@ -23,7 +23,7 @@ def main() -> int:
         ox, oy = origin["x"], origin["y"]
 
         def put(name, x, y, fluid=None, recipe=None, direction=0):
-            lua = ("local s=game.surfaces['linked-blueprints-lab'] local f=game.players[1].force "
+            lua = ("local s=game.surfaces['living-blueprints-lab'] local f=game.players[1].force "
                    f"local e=s.create_entity{{name='{name}', position={{x={ox + x},y={oy + y}}}, force=f, direction={direction}}} ")
             if fluid:
                 lua += f"e.set_infinity_pipe_filter({{name='{fluid}', percentage=1, mode='at-least'}}) "
@@ -53,7 +53,7 @@ def main() -> int:
                 wanted > 0 and abs(takes.get("light-oil", 0) - wanted) < 0.1 and abs(takes.get("water", 0) - wanted) < 0.1, (takes, wanted))
 
         # The light oil stops coming: the plant waits for it and nothing arrives at the drain.
-        game.run(f"local s=game.surfaces['linked-blueprints-lab'] for _, e in pairs(s.find_entities_filtered{{name='lb-infinity-pipe', position={{x={ox + 31.5},y={oy + 28.5}}}, radius=0.4}}) do e.destroy() end")
+        game.run(f"local s=game.surfaces['living-blueprints-lab'] for _, e in pairs(s.find_entities_filtered{{name='lb-infinity-pipe', position={{x={ox + 31.5},y={oy + 28.5}}}, radius=0.4}}) do e.destroy() end")
         t.wait_until(lambda: [m for m in report().get("machines", []) if m["name"] == "chemical-plant" and m["crafts"] == 0], 20)
         plant = [m for m in report().get("machines", []) if m["name"] == "chemical-plant"]
         t.check("without the light oil the plant waits for it", plant and plant[0]["crafts"] == 0 and plant[0]["limited_by"] == "input:light-oil", plant)
@@ -67,11 +67,11 @@ def main() -> int:
         game.run("local p=game.players[1] p.set_controller{type=defines.controllers.remote, position={x=0,y=0}, surface=game.surfaces.nauvis}")
         game.wait_ticks(10)
         state = game.run("local p=game.players[1] local t=p.gui.screen['lb-toolbar'] rcon.print(tostring(p.surface.name)..'|'..tostring(t and t.visible)..'|'..tostring(p.gui.screen['lb-away'] ~= nil))").strip()
-        t.check("looking at another surface hides the top bar and shows the return button", state.endswith("false|true") and not state.startswith("linked-blueprints-lab"), state)
+        t.check("looking at another surface hides the top bar and shows the return button", state.endswith("false|true") and not state.startswith("living-blueprints-lab"), state)
         game.call("gui_click", "lb-away-return")
         game.wait_ticks(10)
         state = game.run("local p=game.players[1] local t=p.gui.screen['lb-toolbar'] rcon.print(tostring(p.surface.name)..'|'..tostring(t and t.visible)..'|'..tostring(p.gui.screen['lb-away'] ~= nil))").strip()
-        t.check("the return button brings the player and the top bar back", state == "linked-blueprints-lab|true|false", state)
+        t.check("the return button brings the player and the top bar back", state == "living-blueprints-lab|true|false", state)
         # The problem at the bottom: the roots of each machine (core/flow_cause.lua) grouped by kind and item, the one that loses most first. Circuit
         # machines that lack iron and cable machines held up by them share one cause, the iron; a second, small problem ranks below it.
         def fake(recipe, crafts, roots, x):
@@ -89,7 +89,7 @@ def main() -> int:
         # cannot get rid of its cables, and the circuit machine waits for them; the diagnosis says where the trouble is (the belt, clogged), not
         # that one waits and the other cannot leave.
         def chest(x, y, item):
-            game.run("local s=game.surfaces['linked-blueprints-lab'] local f=game.players[1].force "
+            game.run("local s=game.surfaces['living-blueprints-lab'] local f=game.players[1].force "
                      f"local e=s.create_entity{{name='infinity-chest', position={{x={ox + x},y={oy + y}}}, force=f}} "
                      f"e.set_infinity_container_filter(1, {{name='{item}', count=100, mode='at-least'}})")
 
@@ -159,7 +159,7 @@ def main() -> int:
         game.run("local f=game.players[1].gui.screen['lb-dashboard'] if f then f.destroy() end")
         # An inserter swapped for another kind is a change the figures follow at once (they are dimmed, and worked out again), not after the regular check.
         before = report().get("debug", {}).get("last", 0)
-        game.run("local s=game.surfaces['linked-blueprints-lab'] for _, e in pairs(s.find_entities_filtered{name='inserter', position={x=%s,y=%s}, radius=0.4}) do e.destroy() end "
+        game.run("local s=game.surfaces['living-blueprints-lab'] for _, e in pairs(s.find_entities_filtered{name='inserter', position={x=%s,y=%s}, radius=0.4}) do e.destroy() end "
                  "s.create_entity{name='fast-inserter', position={x=%s,y=%s}, force=game.players[1].force, direction=0}" % (ox + 35.5, oy + 99.5, ox + 35.5, oy + 99.5))
         t.wait_until(lambda: report().get("debug", {}).get("last", 0) > before, 6)
         t.check("swapping an inserter for a faster one starts new figures at once", report().get("debug", {}).get("last", 0) > before, report().get("debug"))
@@ -217,7 +217,7 @@ def main() -> int:
 
         # A steam engine in place of the drain uses 30 steam a second: the heat exchanger makes only that much (of the 103 it could), and the reactor
         # has some 7% of its heat used, not a quarter: what nothing uses backs up.
-        game.run("local s=game.surfaces['linked-blueprints-lab'] for _, e in pairs(s.find_entities_filtered{name='lb-infinity-pipe', position={x=%s,y=%s}, radius=0.4}) do e.destroy() end"
+        game.run("local s=game.surfaces['living-blueprints-lab'] for _, e in pairs(s.find_entities_filtered{name='lb-infinity-pipe', position={x=%s,y=%s}, radius=0.4}) do e.destroy() end"
                  % (ox + 100.5, oy + 44.5))
         engine = put("steam-engine", 100.5, 42, direction=0)
 

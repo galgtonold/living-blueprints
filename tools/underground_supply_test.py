@@ -12,7 +12,7 @@ import sys
 import integration_test as t
 import player_test as pt
 
-LAB = "linked-blueprints-lab"
+LAB = "living-blueprints-lab"
 EAST = 4
 
 
@@ -134,7 +134,7 @@ def main() -> int:
         # The bar of the figures, worked out again after a change: it never goes back, and ends full.
         game.run(f"game.surfaces['{LAB}'].create_entity{{name='wooden-chest', position={{x={ox + 20.5},y={oy + 20.5}}}, force=game.players[1].force}}")
         game.call("progress_log", True)
-        game.rcon.command("/c __linked-blueprints__ storage.lb.flow_change_log = true")
+        game.rcon.command("/c __living-blueprints__ storage.lb.flow_change_log = true")
         game.call("flow_refresh_now")
         t.wait_until(lambda: (report().get("debug") or {}).get("job"), 30)
         t.wait_until(lambda: not report()["debug"].get("job"), 120)
@@ -222,7 +222,7 @@ def main() -> int:
         game.call("lab_snap", width - 1, height, False)
         state = game.call("lab_snap_state", True)
         t.check("with a cell one tile narrower than the design the copies around are still shown as ghosts", state["ghosts"] > 0, state["ghosts"])
-        red = game.run("local n = 0 for _, o in pairs(rendering.get_all_objects('linked-blueprints')) do "
+        red = game.run("local n = 0 for _, o in pairs(rendering.get_all_objects('living-blueprints')) do "
                        "if o.type == 'rectangle' and o.filled and o.color.r > 0.4 and o.color.g < 0.2 then n = n + 1 end end rcon.print(tostring(n))").strip()
         t.check("and nothing is marked red where the copies share nothing", red == "0", red)
         game.call("lab_commit_player")
@@ -420,7 +420,7 @@ def main() -> int:
                 len(labs) == 1 and set(labs[0].get("takes", {})) == {"automation-science-pack", "logistic-science-pack"}
                 and abs(labs[0]["max"] - 2 * speed / seconds) < 0.005 * 2 * speed / seconds, (labs, speed, seconds))
         game.wait_ticks(1800)
-        done = game.rcon.command("/sc __linked-blueprints__ local n, labs = 0, 0 for _, units in pairs(storage.lb.lab.lab_done or {}) do n = n + units "
+        done = game.rcon.command("/sc __living-blueprints__ local n, labs = 0, 0 for _, units in pairs(storage.lb.lab.lab_done or {}) do n = n + units "
                                  "labs = labs + 1 end rcon.print(n .. ' ' .. labs)").split()
         expected = 2 * speed / seconds * 35  # (some 35 s of research in the 35 s since the packs came)
         t.check("in the editor both labs research, using their packs at about that pace", int(done[1]) == 2 and 0.5 * expected <= int(done[0]) <= 1.5 * expected,

@@ -36,7 +36,7 @@ def main() -> int:
         ox, oy = o["x"], o["y"]
 
         def lua(code):
-            return game.run("local s=game.surfaces['linked-blueprints-lab'] local f=game.players[1].force " + code).strip()
+            return game.run("local s=game.surfaces['living-blueprints-lab'] local f=game.players[1].force " + code).strip()
 
         def put(name, x, y, direction=NORTH, item=None, hand=None):
             code = f"local e=s.create_entity{{name='{name}', position={{x={ox + x},y={oy + y}}}, force=f, direction={direction}}} "

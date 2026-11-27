@@ -85,7 +85,7 @@ def snapshot_mod() -> None:
     other scripts than the server: a script mismatch), or plays half-done work."""
     import io
     import tarfile
-    target = MODS / "linked-blueprints_0.1.0"
+    target = MODS / "living-blueprints_0.1.0"
     shutil.rmtree(target, ignore_errors=True)
     target.mkdir(parents=True)
     # (the last commit's files, not the working tree's: what is being edited in the folder may be half done)
@@ -146,7 +146,7 @@ def run_lua(game: t.Game, code: str) -> str:
 
 def mod_lua(game: t.Game, code: str) -> str:
     """Lua in the mod's own state (its storage)."""
-    return game.rcon.command("/sc __linked-blueprints__ " + " ".join(line.strip() for line in code.splitlines() if line.strip()))
+    return game.rcon.command("/sc __living-blueprints__ " + " ".join(line.strip() for line in code.splitlines() if line.strip()))
 
 
 # ---- the scene -----------------------------------------------------------------------------------------------------------------------------------
@@ -380,7 +380,7 @@ def lab_replace(game: t.Game, name: str, spots: list) -> None:
     """In the editor: the parts at `spots` (the blueprint's own coordinates) replaced by `name`, as a player builds over them."""
     sx, sy = slot(game, GEAR)
     for x, y, _ in spots:
-        game.run(f"local s = game.surfaces['linked-blueprints-lab'] "
+        game.run(f"local s = game.surfaces['living-blueprints-lab'] "
                  f"local old = s.find_entities_filtered{{position = {{{sx + x}, {sy + y}}}, radius = 0.3, type = {{'inserter', 'transport-belt'}}}}[1] "
                  f"if old then s.create_entity{{name = '{name}', position = old.position, direction = old.direction, force = old.force, "
                  "fast_replace = true, spill = false, raise_built = true} end")

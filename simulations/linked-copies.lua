@@ -6,7 +6,7 @@
 require("__core__/lualib/story")
 
 local surface = game.surfaces[1]
-local follow_camera = require("__linked-blueprints__/simulations/scene_start")({ stand = { 0, 9 }, zoom = 1.1, cursor = { 0, 6 } })
+local follow_camera = require("__living-blueprints__/simulations/scene_start")({ stand = { 0, 9 }, zoom = 1.1, cursor = { 0, 6 } })
 
 -- The line: the cells at x = -8, -4, 0, 4; the belts reach on beyond them, out of view, as they would from the rest of the factory.
 local CELLS = { { x = -8, y = -4 }, { x = -4, y = -4 }, { x = 0, y = -4 }, { x = 4, y = -4 } }
@@ -40,9 +40,9 @@ build_cell(CELLS[1])
 
 -- The first cell becomes a Living Blueprint where it stands; the other three are placed from it (as plans, built at once here).
 local area = { left_top = { x = CELLS[1].x + 0.2, y = CELLS[1].y + 0.2 }, right_bottom = { x = CELLS[1].x + 3.8, y = CELLS[1].y + 6.8 } }
-blueprint = remote.call("linked-blueprints", "simulation_make", area, "Gear cell")
+blueprint = remote.call("living-blueprints", "simulation_make", area, "Gear cell")
 for index = 2, #CELLS do
-  remote.call("linked-blueprints", "simulation_place", blueprint, CELLS[index].x, CELLS[index].y)
+  remote.call("living-blueprints", "simulation_place", blueprint, CELLS[index].x, CELLS[index].y)
 end
 for _, ghost in pairs(surface.find_entities_filtered({ type = "entity-ghost" })) do
   ghost.revive()
@@ -74,7 +74,7 @@ local function upgrade_next()
     marked[1].apply_upgrade()
   else
     -- (done: the copies are up to date again)
-    remote.call("linked-blueprints", "simulation_settle", blueprint)
+    remote.call("living-blueprints", "simulation_settle", blueprint)
   end
   return marked[1] == nil
 end
@@ -100,7 +100,7 @@ local story_table = {
     {
       condition = story_elapsed_check(0.5),
       action = function()
-        local shown = remote.call("linked-blueprints", "simulation_open", player.index, blueprint)
+        local shown = remote.call("living-blueprints", "simulation_open", player.index, blueprint)
         -- (the machine stands where it stands in the cell: 1.5, 3.5 from the blueprint's corner)
         machine_in_editor = shown and { shown.corner.x + 1.5, shown.corner.y + 3.5 }
       end,
@@ -112,14 +112,14 @@ local story_table = {
     { condition = story_elapsed_check(0.4), action = function() game.simulation.control_press({ control = "build", notify = true }) end },
     { condition = story_elapsed_check(1.2), action = function() player.clear_cursor() end },
     -- Saved: back in the world, every copy is marked for the upgrade, and robots bring it.
-    { condition = story_elapsed_check(0.6), action = function() remote.call("linked-blueprints", "simulation_save", player.index) end },
+    { condition = story_elapsed_check(0.6), action = function() remote.call("living-blueprints", "simulation_save", player.index) end },
     { condition = story_elapsed_check(1.5) },
     { condition = every(0.7, upgrade_next) },
     -- Shown long enough: the blueprint is put back as it was, and it starts again.
     {
       condition = story_elapsed_check(3),
       action = function()
-        remote.call("linked-blueprints", "simulation_swap", blueprint, "assembling-machine-2", "assembling-machine-1")
+        remote.call("living-blueprints", "simulation_swap", blueprint, "assembling-machine-2", "assembling-machine-1")
         while not upgrade_next() do
         end
         story_jump_to(storage.story, "start")

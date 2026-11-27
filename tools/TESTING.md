@@ -37,10 +37,10 @@ Prerequisites: `pip install lupa pillow`, the Steam install of Factorio (path in
   while it waits for figures. A tick does the same at any speed, so figures and measurements do not change; what is timed by
   the clock (the stutter checks) or watches a state that passes (a background job's stage) stays at speed 1.
 - A new game starts without the crash-site cutscene.
-- The test interface (`remote.call("linked-blueprints", ...)`, see `runtime/api.lua`) feeds the same
+- The test interface (`remote.call("living-blueprints", ...)`, see `runtime/api.lua`) feeds the same
   events real input would, for example `place_from_cursor` also raises the pre-build step.
   It cannot press real keys or click real buttons, so Escape, hotkeys, hovering and dragging need the sandbox.
-- Rcon quirks: a plain `/c` cannot see mod storage, use `/c __linked-blueprints__ ...`; a failing
+- Rcon quirks: a plain `/c` cannot see mod storage, use `/c __living-blueprints__ ...`; a failing
   `rcon.print` prints nothing; some map spots refuse ghosts, so tests use spots known to work.
 
 ## Round trips (`roundtrip_test.py`)

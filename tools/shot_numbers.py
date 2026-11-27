@@ -35,14 +35,14 @@ def main() -> int:
         game.wait_ticks(120)
         # (the right end of the blueprint: where its belts leave, with the numbers of what arrives there)
         where = game.rcon.command(
-            "/sc __linked-blueprints__ local lab = package.loaded['__linked-blueprints__/runtime/lab.lua'] "
+            "/sc __living-blueprints__ local lab = package.loaded['__living-blueprints__/runtime/lab.lua'] "
             "local o = lab.origin_of('%s') local l, t, r, b = lab.extent('%s') "
             "rcon.print((o.x + r - 5) .. ',' .. (o.y + (t + b) / 2))" % (design, design)).strip()
         x, y = (float(v) for v in where.split(","))
         target = t.ITEST / f"client-data{t.SUFFIX}" / "script-output" / "lb-numbers.png"
         if target.exists():
             target.unlink()
-        game.run("game.take_screenshot({ player = 1, by_player = 1, surface = 'linked-blueprints-lab', position = { %f, %f }, "
+        game.run("game.take_screenshot({ player = 1, by_player = 1, surface = 'living-blueprints-lab', position = { %f, %f }, "
                  "resolution = { 1400, 760 }, zoom = 1.6, path = 'lb-numbers.png', show_entity_info = true, show_gui = false })" % (x, y))
         t.wait_until(lambda: target.exists() and target.stat().st_size > 0, 30, 0.5)
         time.sleep(1)

@@ -801,7 +801,7 @@ def run_snap(game):
             state["snap"]["x"] == 6 and state["snap"]["y"] == 3, state)
     t.check("the grid is drawn, with the buttons that set it up",
             state["objects"] > 10 and all(a in state["actions"] for a in ("lb-snap-fit", "lb-snap-mode", "lb-snap-off", "lb-snap-size")), state)
-    hits = lambda: int(game.run("rcon.print(#game.surfaces['linked-blueprints-lab'].find_entities_filtered{name={'lb-hit-half', 'lb-hit-one'}})").strip())
+    hits = lambda: int(game.run("rcon.print(#game.surfaces['living-blueprints-lab'].find_entities_filtered{name={'lb-hit-half', 'lb-hit-one'}})").strip())
     t.check("every button of the grid has an invisible entity under it, so the building behind is not selected", hits() >= len(state["actions"]), (hits(), state["actions"]))
     t.check("and the box around the parts is not stretched by them", game.call("lab_snap_state", True)["box"] == {"left": 9, "top": 9, "right": 15, "bottom": 12})
     game.call("lab_snap_press", "lb-snap-size", "x", 1)
@@ -848,11 +848,11 @@ def run_snap_layout(game):
             len(row) == 1 and row.pop() < state["box"]["top"] and abs(wider[0] - state["box"]["left"]) < 3, state["buttons"])
     t.check("copies that do not overlap are drawn as ghosts all round (8 copies of 2 parts)", state["ghosts"] == 16, state["ghosts"])
     origin = game.call("lab_origin", "snp2")
-    east = game.run("local g = game.surfaces['linked-blueprints-lab'].find_entities_filtered{position={%s, %s}, radius=0.1, type='entity-ghost', force='lb-preview'}[1] "
+    east = game.run("local g = game.surfaces['living-blueprints-lab'].find_entities_filtered{position={%s, %s}, radius=0.1, type='entity-ghost', force='lb-preview'}[1] "
                     "rcon.print(g and (g.ghost_name .. ':' .. tostring(g.get_recipe() and g.get_recipe().name)) or 'none')" % (origin["x"] + 16.5, origin["y"] + 10.5)).strip()
     t.check("they are real ghosts where the copies go (the machine one cell east, with its recipe)", east == "assembling-machine-1:iron-gear-wheel", east)
     t.check("and the box around the parts is not stretched by them", game.call("lab_snap_state", True)["box"] == state["box"])
-    free = game.run("rcon.print(tostring(game.surfaces['linked-blueprints-lab'].can_place_entity{name='stone-furnace', position={%s, %s}, force=game.players[1].force, "
+    free = game.run("rcon.print(tostring(game.surfaces['living-blueprints-lab'].can_place_entity{name='stone-furnace', position={%s, %s}, force=game.players[1].force, "
                     "build_check_type=defines.build_check_type.manual}))" % (origin["x"] + 16.5, origin["y"] + 10.5)).strip()
     t.check("building where a ghost copy stands is allowed", free == "true", free)
     copied = game.call("lab_copy_area")
@@ -862,11 +862,11 @@ def run_snap_layout(game):
     game.call("lab_place", "snp2", "small-electric-pole", 12.5, 12.5, 0)
     game.wait_ticks(5)
     game.call("lab_snap_state", True)
-    foreign = game.run("local n = 0 for _, p in pairs(game.surfaces['linked-blueprints-lab'].find_entities_filtered{position={%s, %s}, radius=0.2, type='electric-pole'}) do "
+    foreign = game.run("local n = 0 for _, p in pairs(game.surfaces['living-blueprints-lab'].find_entities_filtered{position={%s, %s}, radius=0.2, type='electric-pole'}) do "
                        "for _, c in ipairs(p.get_wire_connector(defines.wire_connector_id.pole_copper, true).connections) do if c.target.owner.force.name == 'lb-preview' then n = n + 1 end end end "
                        "rcon.print(tostring(n))" % (origin["x"] + 12.5, origin["y"] + 12.5)).strip()
     t.check("the design's own pole has no wire to a ghost copy", foreign == "0", foreign)
-    game.run("for _, p in pairs(game.surfaces['linked-blueprints-lab'].find_entities_filtered{position={%s, %s}, radius=0.2, type='electric-pole'}) do p.destroy() end"
+    game.run("for _, p in pairs(game.surfaces['living-blueprints-lab'].find_entities_filtered{position={%s, %s}, radius=0.2, type='electric-pole'}) do p.destroy() end"
              % (origin["x"] + 12.5, origin["y"] + 12.5))
     game.wait_ticks(5)
     game.call("lab_snap_state", True)
@@ -908,7 +908,7 @@ def run_snap_more(game):
     game.call("lab_snap_press", "lb-snap-on")
     origin = game.call("lab_origin", "snp3")
     ox, oy = origin["x"], origin["y"]
-    lab = "game.surfaces['linked-blueprints-lab']"
+    lab = "game.surfaces['living-blueprints-lab']"
     # An infinity chest of the editing area where the east copy's belt would go: only that ghost is left out, and the chest stays.
     game.run("%s.create_entity{name='infinity-chest', position={%s, %s}, force=game.players[1].force}" % (lab, ox + 20.5, oy + 10.5))
     game.wait_ticks(5)
@@ -1079,7 +1079,7 @@ def run_belt_family(game):
     names = sorted(e["name"] for e in game.call("lab_entities", "bfam") if not e["ghost"])
     t.check("choosing another belt makes every part the one of that tier",
             names == ["fast-splitter", "fast-transport-belt", "fast-transport-belt", "fast-underground-belt"], names)
-    way = game.run("local u = game.surfaces['linked-blueprints-lab'].find_entities_filtered{name='fast-underground-belt'}[1] rcon.print(u and u.belt_to_ground_type or 'none')").strip()
+    way = game.run("local u = game.surfaces['living-blueprints-lab'].find_entities_filtered{name='fast-underground-belt'}[1] rcon.print(u and u.belt_to_ground_type or 'none')").strip()
     t.check("the underground keeps its way (in or out)", way == "input", way)
     saved = game.call("lab_commit_player")
     expanded = game.call("expanded_names", "bfam", {belt["id"]: "express-transport-belt"})
@@ -1172,7 +1172,7 @@ def run_supply_steady(game):
 def run_wire_boiler(game):
     """Connect inputs and outputs gives a boiler water and takes its steam away: on the boiler itself, at the end of a pipe from it, once for a row."""
     game.call("ensure_character")
-    lab = "game.surfaces['linked-blueprints-lab']"
+    lab = "game.surfaces['living-blueprints-lab']"
 
     def fresh(name):
         game.call("create_definition", name)
@@ -1220,7 +1220,7 @@ def run_wire_drains(game):
     """Connect inputs and outputs drains a belt where what machines made ends up, not one that an inserter tops up from another belt (an ore
     belt so got a drain at its end, on one side of a smelter array only); and a belt of made items split in two gets a drain at each end."""
     game.call("ensure_character")
-    lab = "game.surfaces['linked-blueprints-lab']"
+    lab = "game.surfaces['living-blueprints-lab']"
 
     def fresh(name):
         game.call("create_definition", name)
@@ -1265,14 +1265,14 @@ def run_power_no_room(game):
     origin = game.call("lab_origin", "pwr3")
     ox, oy = origin["x"], origin["y"]
     # a small pole with a lamp, every other tile around it walled up
-    game.run("local s = game.surfaces['linked-blueprints-lab'] local f = game.players[1].force "
+    game.run("local s = game.surfaces['living-blueprints-lab'] local f = game.players[1].force "
              "s.create_entity{name='small-electric-pole', position={%s, %s}, force=f} s.create_entity{name='small-lamp', position={%s, %s}, force=f} "
              "for x = %d, %d do for y = %d, %d do if not ((x == %d and y == %d) or (x == %d and y == %d)) then "
              "s.create_entity{name='stone-wall', position={x + 0.5, y + 0.5}, force=f} end end end"
              % (ox + 30.5, oy + 30.5, ox + 31.5, oy + 30.5, ox + 25, ox + 35, oy + 25, oy + 35, ox + 30, oy + 30, ox + 31, oy + 30))
     report = game.call("wire_run")
     said = [reason for reason in report["skipped"] if "lb.wire-no-room-power" in str(reason)]
-    powered = game.run("local s = game.surfaces['linked-blueprints-lab'] local lamp = s.find_entities_filtered{name='small-lamp', position={%s, %s}, radius=0.5}[1] "
+    powered = game.run("local s = game.surfaces['living-blueprints-lab'] local lamp = s.find_entities_filtered{name='small-lamp', position={%s, %s}, radius=0.5}[1] "
                        "local pole = s.find_entities_filtered{name='lb-power-pole', area={{%s, %s}, {%s, %s}}}[1] "
                        "rcon.print(tostring(lamp and lamp.is_connected_to_electric_network()) .. ' ' .. tostring(pole ~= nil))"
                        % (ox + 31.5, oy + 30.5, ox - 40, oy - 40, ox + 100, oy + 100)).strip()
@@ -1339,13 +1339,13 @@ def run_child_over_tests(game):
     game.call("lab_open_player", "ovt2")
     origin = game.call("lab_origin", "ovt2")
     ox, oy = origin["x"], origin["y"]
-    lab = "game.surfaces['linked-blueprints-lab']"
+    lab = "game.surfaces['living-blueprints-lab']"
     game.call("lab_place_child", "ovt2", "ovt1", 20, 20)
     t.wait_until(lambda: game.call("lab_pending_now")["pending"] >= 1)
     first = game.call("pending_link_ids")[0]
     # a row of supplies east of it (it stands at 19.5 to 20.5, on row 20.5), where the copies will go
     for x in range(21, 31):
-        game.call("supply_make", ox + x + 0.5, oy + 20.5, "east", ["iron-plate"], [], 0, 0, "linked-blueprints-lab")
+        game.call("supply_make", ox + x + 0.5, oy + 20.5, "east", ["iron-plate"], [], 0, 0, "living-blueprints-lab")
 
     def set_text(element, text):
         game.run("local function find(e) if e.name == '%s' then return e end for _, c in pairs(e.children) do local f = find(c) if f then return f end end end "
@@ -1374,7 +1374,7 @@ def run_interface_unchanged(game):
     origin = game.call("lab_origin", "ifc1")
     game.call("lab_place", "ifc1", "small-electric-pole", 10.5, 10.5, 0)
     game.call("lab_place", "ifc1", "small-lamp", 11.5, 10.5, 0)
-    game.run("local i = game.surfaces['linked-blueprints-lab'].create_entity{name='electric-energy-interface', position={%s, %s}, force=game.players[1].force} "
+    game.run("local i = game.surfaces['living-blueprints-lab'].create_entity{name='electric-energy-interface', position={%s, %s}, force=game.players[1].force} "
              "i.power_production = 200e6 / 60 i.electric_buffer_size = 200e6" % (origin["x"] + 13, origin["y"] + 10))
     game.call("lab_commit_player")
     game.call("lab_open_player", "ifc1")
@@ -1475,7 +1475,7 @@ def run_rich_names(game):
     game.run("game.players[1].set_controller{type=defines.controllers.remote, position={x=1143, y=15}}")
     game.run("game.players[1].zoom = 0.2")
     game.wait_ticks(20)
-    texts = game.run("local o = {} for _, r in pairs(rendering.get_all_objects('linked-blueprints')) do if r.type == 'text' and r.render_mode == 'chart' "
+    texts = game.run("local o = {} for _, r in pairs(rendering.get_all_objects('living-blueprints')) do if r.type == 'text' and r.render_mode == 'chart' "
                      "and r.surface.name == 'nauvis' and r.target.position.x > 1139 and r.target.position.x < 1147 then "
                      "o[#o+1] = serpent.line(r.text) end end rcon.print(table.concat(o, ' || '))").strip()
     t.check("a name too long for its box is still on the map (smaller or shortened), with its icon", "iron-plate" in texts, texts)
@@ -1619,7 +1619,7 @@ def run_variant_figures(game):
     with open(log_path, "r", errors="ignore") as handle:
         handle.seek(mark)
         for line in handle:
-            match = re.search(r"linked-blueprints: perf variants\.(?:step )?(\w+) Duration: ([0-9.]+)ms", line)
+            match = re.search(r"living-blueprints: perf variants\.(?:step )?(\w+) Duration: ([0-9.]+)ms", line)
             if match:
                 stages.setdefault(match.group(1), []).append(float(match.group(2)))
     worst = {stage: (round(max(values), 2), len(values)) for stage, values in stages.items()}
@@ -1671,9 +1671,9 @@ def run_spike_probe(game):
     game.call("set_instance_values", placed, {machine["id"]: "assembling-machine-3"})
     # (SPIKE_BALLAST: so many small tables kept in the mod's storage, as a large library and base would have)
     ballast = int(os.environ.get("SPIKE_BALLAST", "0"))
-    game.rcon.command("/sc __linked-blueprints__ local b = {} for i = 1, %d do local e = {} for j = 1, 20 do e[j] = {x = j, y = i} end b[i] = e end storage.lb.spike_ballast = b "
+    game.rcon.command("/sc __living-blueprints__ local b = {} for i = 1, %d do local e = {} for j = 1, 20 do e[j] = {x = j, y = i} end b[i] = e end storage.lb.spike_ballast = b "
                       "rcon.print(string.format('%%.0f', collectgarbage('count')))" % ballast)
-    print("HEAP", game.rcon.command("/sc __linked-blueprints__ rcon.print(string.format('%.0f', collectgarbage('count')))").strip())
+    print("HEAP", game.rcon.command("/sc __living-blueprints__ rcon.print(string.format('%.0f', collectgarbage('count')))").strip())
     log_path = t.ITEST / f"data{t.SUFFIX}" / "factorio-current.log"
     game.call("perf_enable", True)
     mark = log_path.stat().st_size
@@ -1687,7 +1687,7 @@ def run_spike_probe(game):
     with open(log_path, "r", errors="ignore") as handle:
         handle.seek(mark)
         for line in handle:
-            match = re.search(r"linked-blueprints: perf (.+?) Duration: ([0-9.]+)ms mem (-?[0-9.]+)", line)
+            match = re.search(r"living-blueprints: perf (.+?) Duration: ([0-9.]+)ms mem (-?[0-9.]+)", line)
             if match:
                 rows.append((match.group(1), float(match.group(2)), float(match.group(3))))
     out = os.environ.get("SPIKE_OUT")
@@ -1696,14 +1696,14 @@ def run_spike_probe(game):
             for row in rows:
                 handle.write("%s|%.3f|%.1f" % row + chr(10))
     print("ROWS", len(rows))
-    game.rcon.command("/sc __linked-blueprints__ storage.lb.spike_ballast = nil")
+    game.rcon.command("/sc __living-blueprints__ storage.lb.spike_ballast = nil")
     game.call("drop_instance", placed)
 
 
 def run_part_overrides(game):
     """A part of a design inside changed in the design that contains it (a belt turned, another made faster): kept when the design is saved and
     opened again, as a change of the link (the design inside is left as it is)."""
-    lab = "linked-blueprints-lab"
+    lab = "living-blueprints-lab"
 
     def belts():
         return game.run(f"local s = game.surfaces['{lab}'] local out = {{}} for _, b in pairs(s.find_entities_filtered{{type={{'transport-belt'}}}}) do "
@@ -1759,7 +1759,7 @@ def run_variant_large(game):
     origin = game.call("lab_origin", name)
     ox, oy = origin["x"], origin["y"]
     # sixty cells of a gear machine between two belts, as in the summary's test, ten across and six down
-    game.run("local s = game.surfaces['linked-blueprints-lab'] local f = game.forces['lb-editor'] "
+    game.run("local s = game.surfaces['living-blueprints-lab'] local f = game.forces['lb-editor'] "
              "for i = 0, 9 do for j = 0, 5 do local x, y = %s + 7 * i, %s + 10 * j "
              "for k = 0, 9 do s.create_entity{name='transport-belt', position={x + 9.5, y + 8.5 + k}, direction=8, force=f} "
              "s.create_entity{name='transport-belt', position={x + 15.5, y + 8.5 + k}, direction=8, force=f} end "
@@ -1786,7 +1786,7 @@ def run_variant_large(game):
     with open(log_path, "r", errors="ignore") as handle:
         handle.seek(mark)
         for line in handle:
-            match = re.search(r"linked-blueprints: perf variants\.(?:step )?(\w+) Duration: ([0-9.]+)ms", line)
+            match = re.search(r"living-blueprints: perf variants\.(?:step )?(\w+) Duration: ([0-9.]+)ms", line)
             if match:
                 stages.setdefault(match.group(1), []).append(float(match.group(2)))
     times = sorted(value for values in stages.values() for value in values)
@@ -1832,7 +1832,7 @@ def run_science_wiring(game):
     # (copper fills its belt), and a line goes from each to it; the green science side, which has nothing to do with that belt, is not touched.
     origin = game.call("lab_origin", did)
     gear_belt = [m for m in summary()["machines"] if m["recipe"] == "iron-gear-wheel" and m["y"] < 6][0]
-    game.call("supply_make", origin["x"] + 8.5, origin["y"] + 3.5, "south", ["copper-plate"], ["copper-plate"], 0, 0, "linked-blueprints-lab")
+    game.call("supply_make", origin["x"] + 8.5, origin["y"] + 3.5, "south", ["copper-plate"], ["copper-plate"], 0, 0, "living-blueprints-lab")
     red_held = lambda: [m for m in summary()["machines"] if m["recipe"] == "automation-science-pack" and m["crafts"] < m["max"] * 0.5]
     figures_for(game, lambda: len(red_held()) == 9, 120)
     red = red_held()
@@ -1847,7 +1847,7 @@ def run_science_wiring(game):
     # (for looking into it: SCI_LUA names a script whose `lua = """..."""` draws the editing area, see the session's notes)
     if os.environ.get("SCI_LUA"):
         lua = open(os.environ["SCI_LUA"]).read().split('lua = """')[1].split('"""')[0]
-        print("DUMP\n" + game.rcon.command("/sc __linked-blueprints__ " + lua.replace("\n", " ")).replace("#", "\n"))
+        print("DUMP\n" + game.rcon.command("/sc __living-blueprints__ " + lua.replace("\n", " ")).replace("#", "\n"))
     game.call("gui_click", "lb-discard")
     game.call("gui_click", "lb-do-discard")
 
@@ -1872,7 +1872,7 @@ def run_steel_guess(game):
             [m for m in furnaces() if m["crafts"] < m["max"] - 1e-3][:4])
     if os.environ.get("SCI_LUA"):
         lua = open(os.environ["SCI_LUA"]).read().split('lua = """')[1].split('"""')[0]
-        print("DUMP\n" + game.rcon.command("/sc __linked-blueprints__ " + lua.replace("\n", " ")).replace("#", "\n"))
+        print("DUMP\n" + game.rcon.command("/sc __living-blueprints__ " + lua.replace("\n", " ")).replace("#", "\n"))
     game.call("gui_click", "lb-discard")
     game.call("gui_click", "lb-do-discard")
 
@@ -1885,7 +1885,7 @@ def run_build_stutter(game):
     game.call("ensure_character")
     text = open(os.path.join(os.path.dirname(__file__), "fixtures", "smelter_array.txt")).read().strip()
     ids = game.call("import_text", text, {"copies": True})["ids"]
-    names = {i: game.rcon.command("/sc __linked-blueprints__ rcon.print(storage.lb.definitions['%s'].name)" % i).strip() for i in ids}
+    names = {i: game.rcon.command("/sc __living-blueprints__ rcon.print(storage.lb.definitions['%s'].name)" % i).strip() for i in ids}
     array = [i for i, n in names.items() if "Smelter Array" in n][0]
     x0, y0 = 2000, 0
     area = "{{%d, %d}, {%d, %d}}" % (x0 - 20, y0 - 20, x0 + 40, y0 + 80)
@@ -1927,7 +1927,7 @@ def run_build_stutter(game):
         with open(log_path, "r", errors="ignore") as handle:
             handle.seek(mark)
             for line in handle:
-                match = re.search(r"linked-blueprints: perf (.+?) Duration: ([0-9.]+)ms", line)
+                match = re.search(r"living-blueprints: perf (.+?) Duration: ([0-9.]+)ms", line)
                 if match:
                     times[match.group(1)].append(float(match.group(2)))
         # (the worst, and how many ticks took more than 8 ms)
@@ -2006,7 +2006,7 @@ def run_green_inserter(game):
     game.call("lab_open_player", did)
     game.call("wire_run")
     o = game.call("lab_origin", did)
-    game.run("local s = game.surfaces['linked-blueprints-lab'] local i = s.find_entities_filtered{position={%s, %s}, type='inserter'}[1] "
+    game.run("local s = game.surfaces['living-blueprints-lab'] local i = s.find_entities_filtered{position={%s, %s}, type='inserter'}[1] "
              "if i then local d = i.direction i.destroy() s.create_entity{name='fast-inserter', position={%s, %s}, direction=d, force='lb-editor'} end"
              % (o["x"] + 3.5, o["y"] + 15.5, o["x"] + 3.5, o["y"] + 15.5))
     summary = lambda: game.call("lab_flow_summary")
@@ -2090,7 +2090,7 @@ def run_slow_design(game):
     origin = game.call("lab_origin", did)
     for k in range(2):
         # (a belt put down beside it, and later taken away: the figures are worked out again each time)
-        game.run("local s = game.surfaces['linked-blueprints-lab'] local b = s.find_entities_filtered{position={%s, %s}, name='transport-belt'}[1] "
+        game.run("local s = game.surfaces['living-blueprints-lab'] local b = s.find_entities_filtered{position={%s, %s}, name='transport-belt'}[1] "
                  "if b then b.destroy() else s.create_entity{name='transport-belt', position={%s, %s}, force='lb-editor'} end"
                  % (origin["x"] - 3.5, origin["y"] - 3.5, origin["x"] - 3.5, origin["y"] - 3.5))
         game.wait_ticks(120)
@@ -2100,7 +2100,7 @@ def run_slow_design(game):
     with open(log_path, "r", errors="ignore") as handle:
         handle.seek(mark)
         for line in handle:
-            match = re.search(r"linked-blueprints: perf (.+?) Duration: ([0-9.]+)ms(?: mem (-?[0-9.]+))?", line)
+            match = re.search(r"living-blueprints: perf (.+?) Duration: ([0-9.]+)ms(?: mem (-?[0-9.]+))?", line)
             if match:
                 rows.append((match.group(1), float(match.group(2)), float(match.group(3) or 0)))
     if os.environ.get("BENCH_OUT"):
@@ -2188,7 +2188,7 @@ def run_furnace_guess(game):
     game.call("lab_open_player", "fguess")
     origin = game.call("lab_origin", "fguess")
     ox, oy = origin["x"], origin["y"]
-    lab = "game.surfaces['linked-blueprints-lab']"
+    lab = "game.surfaces['living-blueprints-lab']"
     game.run("local s = %s local f = game.players[1].force local d = defines.direction "
              "for y = 8, 16 do s.create_entity{name='transport-belt', position={%s, %s + y}, direction=d.south, force=f} "
              "s.create_entity{name='transport-belt', position={%s, %s + y}, direction=d.south, force=f} end "
@@ -2200,8 +2200,8 @@ def run_furnace_guess(game):
              "if ok then break else i.destroy() end end end "
              "s.create_entity{name='small-electric-pole', position={%s, %s}, force=f}"
              % (lab, ox + 10.5, oy + 0.5, ox + 15.5, oy + 0.5, ox + 13, oy + 12, ox + 11.5, ox + 14.5, oy + 12.5, ox + 13.5, oy + 14.5))
-    game.call("supply_make", ox + 10.5, oy + 7.5, "south", ["iron-ore"], ["coal"], 0, 0, "linked-blueprints-lab")
-    game.call("supply_make", ox + 15.5, oy + 7.5, "south", ["iron-plate"], ["iron-plate"], 0, 0, "linked-blueprints-lab")
+    game.call("supply_make", ox + 10.5, oy + 7.5, "south", ["iron-ore"], ["coal"], 0, 0, "living-blueprints-lab")
+    game.call("supply_make", ox + 15.5, oy + 7.5, "south", ["iron-plate"], ["iron-plate"], 0, 0, "living-blueprints-lab")
     game.call("lab_ensure_power")
     game.wait_ticks(600)
     furnace = [m for m in game.call("lab_flow_summary").get("machines", []) if m["name"] == "stone-furnace"]
@@ -2360,7 +2360,7 @@ def run_child_poles(game):
     origin = game.call("lab_origin", "cpparent")
 
     def wires():
-        return game.run("local s = game.surfaces['linked-blueprints-lab'] local n = 0 "
+        return game.run("local s = game.surfaces['living-blueprints-lab'] local n = 0 "
                         "for _, e in pairs(s.find_entities_filtered{area={{%s, %s}, {%s, %s}}, type={'electric-pole', 'entity-ghost'}}) do "
                         "local ok, c = pcall(function() return e.get_wire_connector(defines.wire_connector_id.pole_copper, true).connection_count end) if ok then n = n + c end end rcon.print(n)"
                         % (origin["x"], origin["y"], origin["x"] + 80, origin["y"] + 80)).strip()
@@ -2414,7 +2414,7 @@ def run_power(game):
     game.call("create_definition", "pwr2")
     game.call("lab_open_player", "pwr2")
     origin = game.call("lab_origin", "pwr2")
-    lab = "game.surfaces['linked-blueprints-lab']"
+    lab = "game.surfaces['living-blueprints-lab']"
     game.run("local s = %s local f = game.players[1].force local e = s.create_entity{name='steam-engine', position={%s, %s}, force=f} "
              "local c = e.get_fluid_box_pipe_connections(1)[1] local p = s.create_entity{name='lb-infinity-pipe', position=c.target_position, force=f} "
              "p.set_infinity_pipe_filter({name='steam', percentage=1, temperature=165}) "
@@ -2623,8 +2623,8 @@ def run_types(game):
     game.call("params_define", "pform", {"params": [{"id": "n", "name": "stack", "type": "number", "default": 3, "formula": "1 + 1"}],
                                         "bindings": {"ins": {"sets": [{"path": "settings.override_stack_size", "param": "n"}]}}})
     game.call("lab_open_player", "pform")
-    game.run("local s = game.surfaces['linked-blueprints-lab'] local o = storage and 0 rcon.print(tostring(#s.find_entities_filtered{name='inserter', area={{-100000,-100000},{100000,100000}}}))")
-    stack = game.run("local s = game.surfaces['linked-blueprints-lab'] for _, e in pairs(s.find_entities_filtered{name='inserter'}) do rcon.print(tostring(e.inserter_stack_size_override)) end")
+    game.run("local s = game.surfaces['living-blueprints-lab'] local o = storage and 0 rcon.print(tostring(#s.find_entities_filtered{name='inserter', area={{-100000,-100000},{100000,100000}}}))")
+    stack = game.run("local s = game.surfaces['living-blueprints-lab'] for _, e in pairs(s.find_entities_filtered{name='inserter'}) do rcon.print(tostring(e.inserter_stack_size_override)) end")
     t.check("the editing area shows the stored value, not the derived one", stack.strip().splitlines()[-1] == "3", stack)
     game.call("gui_click", "lb-discard")
     game.call("gui_click", "lb-do-discard")

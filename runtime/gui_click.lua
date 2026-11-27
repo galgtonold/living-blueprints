@@ -1145,7 +1145,7 @@ leave_and = function(player, plan)
     local others = lab.others_present(player)
     storage.lb.leaving = storage.lb.leaving or {}
     storage.lb.leaving[player.index] = plan
-    log("linked-blueprints: leaving asked because of: " .. tostring(why))
+    log("living-blueprints: leaving asked because of: " .. tostring(why))
     ask(player, { others and "lb.leave-question-others" or "lb.leave-question", shared.change_summary(why) }, "leavesave", {},
       "lb.save-and-go", "lb.keep-editing", "lb.leave-title",
       { name = "lb-do-leave", caption = others and "lb.leave-keep-for-others" or "lb.discard-and-go",
@@ -1383,7 +1383,7 @@ local function on_discard(player, element, tags, name)
     resume_parent(player)
   else
     local _, why = lab.has_changes(player)
-    log("linked-blueprints: discard asked because of: " .. tostring(why))
+    log("living-blueprints: discard asked because of: " .. tostring(why))
     -- The child-design sentence is only true when some were added in this edit.
     local key = #lab.pending_links(player) > 0 and "lb.discard-question" or "lb.discard-question-plain"
     if lab.others_present(player) then

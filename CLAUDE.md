@@ -1,4 +1,4 @@
-# Living Blueprints (Factorio 2.1 mod; internal name linked-blueprints)
+# Living Blueprints (Factorio 2.1 mod; internal name living-blueprints)
 
 ## Testing: do only what is needed
 Full guide: `tools/TESTING.md`. The short version:

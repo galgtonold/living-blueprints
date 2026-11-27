@@ -43,19 +43,19 @@ def main() -> int:
         game.call("lab_meta", None, None, "")
         origin = game.call("lab_origin", parent)
         spot = "{x=%s, y=%s}" % (origin["x"] + 30.5, origin["y"] + 30.5)
-        game.run("local s = game.surfaces['linked-blueprints-lab'] local f = game.players[1].force "
+        game.run("local s = game.surfaces['living-blueprints-lab'] local f = game.players[1].force "
                  "local m = s.create_entity{name='assembling-machine-2', position=%s, force=f} m.set_recipe('iron-gear-wheel') "
                  "s.create_entity{name='item-request-proxy', position=m.position, force=f, target=m, "
                  "modules={{id={name='speed-module'}, items={in_inventory={{inventory=defines.inventory.crafter_modules, stack=0},"
                  "{inventory=defines.inventory.crafter_modules, stack=1}}}}}}" % spot)
 
         def modules():
-            return game.run("local m = game.surfaces['linked-blueprints-lab'].find_entities_filtered{name='assembling-machine-2', "
+            return game.run("local m = game.surfaces['living-blueprints-lab'].find_entities_filtered{name='assembling-machine-2', "
                             "position=%s, radius=1}[1] rcon.print(tostring(m.get_module_inventory().get_item_count('speed-module')))"
                             % spot).strip()
         t.wait_until(lambda: modules() == "2", 6)
         t.check("a plan to insert modules is carried out at once in the editing area", modules() == "2", modules())
-        proxies = game.run("rcon.print(#game.surfaces['linked-blueprints-lab'].find_entities_filtered{type='item-request-proxy'})").strip()
+        proxies = game.run("rcon.print(#game.surfaces['living-blueprints-lab'].find_entities_filtered{type='item-request-proxy'})").strip()
         t.check("no item plan is left standing", proxies == "0", proxies)
 
         # ---- rates: 0.75 crafting speed, +20% per speed module, 0.5 s per gear
@@ -75,22 +75,22 @@ def main() -> int:
         t.check("the chosen unit is the one pressed in", pressed == "true", pressed)
 
         # ---- right click on a module takes it out
-        game.run("local m = game.surfaces['linked-blueprints-lab'].find_entities_filtered{name='assembling-machine-2', position=%s, radius=1}[1] "
-                 "game.surfaces['linked-blueprints-lab'].create_entity{name='item-request-proxy', position=m.position, force=game.players[1].force, target=m, "
+        game.run("local m = game.surfaces['living-blueprints-lab'].find_entities_filtered{name='assembling-machine-2', position=%s, radius=1}[1] "
+                 "game.surfaces['living-blueprints-lab'].create_entity{name='item-request-proxy', position=m.position, force=game.players[1].force, target=m, "
                  "removal_plan={{id={name='speed-module'}, items={in_inventory={{inventory=defines.inventory.crafter_modules, stack=0}}}}}}" % spot)
         t.wait_until(lambda: modules() == "1", 6)
         t.check("a module marked for removal is taken out and stays out", modules() == "1", modules())
 
         # ---- a pasted infinity chest keeps its contents
         chest = "{x=%s, y=%s}" % (origin["x"] + 20.5, origin["y"] + 20.5)
-        game.run("local s = game.surfaces['linked-blueprints-lab'] local p = game.players[1] local f = p.force "
+        game.run("local s = game.surfaces['living-blueprints-lab'] local p = game.players[1] local f = p.force "
                  "local c = s.create_entity{name='infinity-chest', position=%s, force=f} "
                  "c.infinity_container_filters = {{name='iron-plate', count=100, mode='exactly', index=1}} "
                  "p.clear_cursor() p.cursor_stack.set_stack{name='blueprint'} "
                  "p.cursor_stack.create_blueprint{surface=s, force=f, area={{c.position.x - 0.5, c.position.y - 0.5}, "
                  "{c.position.x + 0.5, c.position.y + 0.5}}} p.cursor_stack_temporary = true" % chest)
         game.call("place_from_cursor", origin["x"] + 25.5, origin["y"] + 20.5, 0)
-        copied = game.run("local c = game.surfaces['linked-blueprints-lab'].find_entities_filtered{name='infinity-chest', "
+        copied = game.run("local c = game.surfaces['living-blueprints-lab'].find_entities_filtered{name='infinity-chest', "
                           "position={x=%s, y=%s}, radius=0.5}[1] rcon.print(c and serpent.line(c.infinity_container_filters) or 'none')"
                           % (origin["x"] + 25.5, origin["y"] + 20.5)).strip()
         t.check("a copied and pasted infinity chest keeps what it provides", "iron-plate" in copied, copied)
@@ -123,7 +123,7 @@ def main() -> int:
         t.check("selecting parts in the editing area makes a sub-design waiting to be saved",
                 game.call("lab_pending_now")["pending"] == 1, selection)
         t.check("the machine stands on as a real building of the new sub-design",
-                game.run("rcon.print(#game.surfaces['linked-blueprints-lab'].find_entities_filtered{name='assembling-machine-2', "
+                game.run("rcon.print(#game.surfaces['living-blueprints-lab'].find_entities_filtered{name='assembling-machine-2', "
                          "position=%s, radius=1, type='assembling-machine'})" % spot).strip() == "1")
         game.call("lab_commit_player")
         own_names = [e["name"] for e in game.call("definition", parent)["elements"]]
@@ -208,14 +208,14 @@ def main() -> int:
         t.check("the player opens the parent to wire it up", game.call("lab_open_player", parent).get("ok") is True)
         origin = game.call("lab_origin", parent)
         ox, oy = origin["x"] + 90, origin["y"] + 90
-        game.run("local s = game.surfaces['linked-blueprints-lab'] local f = game.players[1].force local d = defines.direction "
+        game.run("local s = game.surfaces['living-blueprints-lab'] local f = game.players[1].force local d = defines.direction "
                  "for i = 0, 2 do s.create_entity{name='transport-belt', position={x=%s + i, y=%s}, direction=d.east, force=f} end "
                  "s.create_entity{name='inserter', position={x=%s, y=%s}, direction=d.south, force=f} "
                  "local m = s.create_entity{name='assembling-machine-2', position={x=%s, y=%s}, force=f} m.set_recipe('iron-gear-wheel') "
                  "s.create_entity{name='inserter', position={x=%s, y=%s}, direction=d.south, force=f} "
                  "for i = 0, 1 do s.create_entity{name='transport-belt', position={x=%s + i, y=%s}, direction=d.east, force=f} end"
                  % (ox + 0.5, oy + 0.5, ox + 1.5, oy + 1.5, ox + 1.5, oy + 3.5, ox + 1.5, oy + 5.5, ox + 0.5, oy + 6.5))
-        picked = game.run("local s = game.surfaces['linked-blueprints-lab'] local i = s.find_entities_filtered{name='inserter', position={x=%s, y=%s}, radius=0.4}[1] "
+        picked = game.run("local s = game.surfaces['living-blueprints-lab'] local i = s.find_entities_filtered{name='inserter', position={x=%s, y=%s}, radius=0.4}[1] "
                           "rcon.print(tostring(i.pickup_target and i.pickup_target.name) .. ' -> ' .. tostring(i.drop_target and i.drop_target.name))"
                           % (ox + 1.5, oy + 1.5)).strip()
         wired = game.call("wire_run")
@@ -226,12 +226,12 @@ def main() -> int:
         t.check("wiring up twice does not place a second set", again["inputs"] == 0 and again["outputs"] == 0, again)
         # The right mouse button takes a building away at once, and what it took is in the undo queue (and not in the inventory).
         qx, qy = ox + 60.5, oy - 60.5
-        game.run("game.surfaces['linked-blueprints-lab'].create_entity{name='wooden-chest', position={x=%s, y=%s}, force=game.players[1].force}" % (qx, qy))
+        game.run("game.surfaces['living-blueprints-lab'].create_entity{name='wooden-chest', position={x=%s, y=%s}, force=game.players[1].force}" % (qx, qy))
         quick = game.call("quick_mine_at", qx, qy)
         t.check("the instant removal takes the building away, keeps nothing and can be undone", quick["gone"] and quick["undo_items"] == 1 and quick["kept"] == 0, quick)
         # A splitter where a belt line starts takes a supply behind each of its two sides; one where it ends gets a drain on each.
         sx, sy = ox + 40, oy - 40
-        game.run("local s = game.surfaces['linked-blueprints-lab'] local f = game.players[1].force local d = defines.direction "
+        game.run("local s = game.surfaces['living-blueprints-lab'] local f = game.players[1].force local d = defines.direction "
                  "s.create_entity{name='splitter', position={x=%s, y=%s}, direction=d.east, force=f} "
                  "for i = 1, 3 do s.create_entity{name='transport-belt', position={x=%s + i, y=%s}, direction=d.east, force=f} end "
                  "s.create_entity{name='inserter', position={x=%s, y=%s}, direction=d.north, force=f} "
@@ -242,14 +242,14 @@ def main() -> int:
                  % (sx + 0.5, sy + 1, sx + 0.5, sy + 0.5, sx + 2.5, sy + 1.5, sx + 2.5, sy + 3.5, sx + 2.5, sy + 5.5,
                     sx + 0.5, sy + 6.5, sx + 4.5, sy + 7))
         splitters = game.call("wire_run")
-        count = game.run("rcon.print(#game.surfaces['linked-blueprints-lab'].find_entities_filtered{name='lb-supply', area={{%s, %s}, {%s, %s}}})"
+        count = game.run("rcon.print(#game.surfaces['living-blueprints-lab'].find_entities_filtered{name='lb-supply', area={{%s, %s}, {%s, %s}}})"
                          % (sx - 2, sy - 1, sx + 8, sy + 9)).strip()
-        where = game.run("local o = {} for _, e in pairs(game.surfaces['linked-blueprints-lab'].find_entities_filtered{name='lb-supply', area={{%s, %s}, {%s, %s}}}) do o[#o+1] = (e.position.x - %s)..','..(e.position.y - %s) end rcon.print(table.concat(o, ' '))"
+        where = game.run("local o = {} for _, e in pairs(game.surfaces['living-blueprints-lab'].find_entities_filtered{name='lb-supply', area={{%s, %s}, {%s, %s}}}) do o[#o+1] = (e.position.x - %s)..','..(e.position.y - %s) end rcon.print(table.concat(o, ' '))"
                          % (sx - 2, sy - 1, sx + 8, sy + 9, sx, sy)).strip()
         t.check("a splitter at the start of a belt line gets two supplies, one at the end two drains", count == "4", (count, where, splitters))
         # A machine that burns fuel is given fuel as well: a furnace on a belt gets coal on it.
         fx, fy = ox + 40, oy - 20
-        game.run("local s = game.surfaces['linked-blueprints-lab'] local f = game.players[1].force local d = defines.direction "
+        game.run("local s = game.surfaces['living-blueprints-lab'] local f = game.players[1].force local d = defines.direction "
                  "for i = 0, 3 do s.create_entity{name='transport-belt', position={x=%s + i, y=%s}, direction=d.east, force=f} end "
                  "s.create_entity{name='inserter', position={x=%s, y=%s}, direction=d.north, force=f} "
                  "s.create_entity{name='stone-furnace', position={x=%s, y=%s}, force=f}"
@@ -259,7 +259,7 @@ def main() -> int:
         t.check("a furnace without a recipe is assumed to smelt iron: its belt gets ore as well", "iron-ore" in fuelled.get("items", []), fuelled)
         # ... unless what it feeds needs something else: a furnace that puts into a cable maker smelts copper.
         gx, gy = ox + 52, oy - 20
-        game.run("local s = game.surfaces['linked-blueprints-lab'] local f = game.players[1].force local d = defines.direction "
+        game.run("local s = game.surfaces['living-blueprints-lab'] local f = game.players[1].force local d = defines.direction "
                  "for i = 0, 3 do s.create_entity{name='transport-belt', position={x=%s + i, y=%s}, direction=d.east, force=f} end "
                  "s.create_entity{name='inserter', position={x=%s, y=%s}, direction=d.north, force=f} "
                  "s.create_entity{name='stone-furnace', position={x=%s, y=%s}, force=f} "
@@ -270,28 +270,28 @@ def main() -> int:
         t.check("a furnace without a recipe that feeds a cable maker is wired up for copper ore", "copper-ore" in smelted.get("items", []), smelted)
         # Parts can stand in the margin around the design's square: wiring up sees them as well, and so does Clear.
         hx, hy = ox + 20, oy - 12
-        game.run("local s = game.surfaces['linked-blueprints-lab'] local f = game.players[1].force local d = defines.direction "
+        game.run("local s = game.surfaces['living-blueprints-lab'] local f = game.players[1].force local d = defines.direction "
                  "for i = 0, 3 do s.create_entity{name='transport-belt', position={x=%s + i, y=%s}, direction=d.east, force=f} end "
                  "s.create_entity{name='inserter', position={x=%s, y=%s}, direction=d.north, force=f} "
                  "s.create_entity{name='stone-furnace', position={x=%s, y=%s}, force=f}"
                  % (hx + 0.5, hy + 0.5, hx + 1.5, hy + 1.5, hx + 2, hy + 3))
         margin_wired = game.call("wire_run")
-        stood = game.run("rcon.print(#game.surfaces['linked-blueprints-lab'].find_entities_filtered{name='lb-supply', area={{%s, %s}, {%s, %s}}})"
+        stood = game.run("rcon.print(#game.surfaces['living-blueprints-lab'].find_entities_filtered{name='lb-supply', area={{%s, %s}, {%s, %s}}})"
                          % (hx - 3, hy - 3, hx + 8, hy + 6)).strip()
         t.check("a belt line in the margin above the design is wired up", int(stood) >= 1 and margin_wired.get("inputs", 0) >= 1, (stood, margin_wired))
         # A pole added later in the margin, with a lamp on it, gets its interface when wiring up as well (a pole with nothing on it gets none).
         px, py = ox + 90, oy - 25
-        game.run("local s = game.surfaces['linked-blueprints-lab'] "
+        game.run("local s = game.surfaces['living-blueprints-lab'] "
                  "s.create_entity{name='medium-electric-pole', position={x=%s, y=%s}, force=game.players[1].force} "
                  "s.create_entity{name='small-lamp', position={x=%s, y=%s}, force=game.players[1].force}" % (px + 0.5, py + 0.5, px + 1.5, py + 1.5))
         game.call("wire_run")
-        powered = game.run("rcon.print(#game.surfaces['linked-blueprints-lab'].find_entities_filtered{name='electric-energy-interface', area={{%s, %s}, {%s, %s}}})"
+        powered = game.run("rcon.print(#game.surfaces['living-blueprints-lab'].find_entities_filtered{name='electric-energy-interface', area={{%s, %s}, {%s, %s}}})"
                            % (px - 5, py - 5, px + 6, py + 6)).strip()
         t.check("a pole in the margin with a lamp on it gets an interface when wiring up", int(powered) >= 1, powered)
         # Two items needed from one belt get a chest each, one on each side of the belt; what a machine of the design
         # makes (cable for the circuits) is not asked for.
         def circuits_row(bx, by, with_cable_maker):
-            lua = ("local s = game.surfaces['linked-blueprints-lab'] local f = game.players[1].force local d = defines.direction "
+            lua = ("local s = game.surfaces['living-blueprints-lab'] local f = game.players[1].force local d = defines.direction "
                    "for i = 0, 7 do s.create_entity{name='transport-belt', position={x=%s + i, y=%s}, direction=d.east, force=f} end "
                    "s.create_entity{name='inserter', position={x=%s, y=%s}, direction=d.north, force=f} "
                    "local m = s.create_entity{name='assembling-machine-2', position={x=%s, y=%s}, force=f} m.set_recipe('electronic-circuit') "
@@ -303,7 +303,7 @@ def main() -> int:
             game.run(lua)
 
         def supplies(bx, by):
-            found = game.call("supply_slots", "linked-blueprints-lab", bx - 5, by - 5, bx + 12, by + 5)["supplies"]
+            found = game.call("supply_slots", "living-blueprints-lab", bx - 5, by - 5, bx + 12, by + 5)["supplies"]
             return ",".join(found)
 
         ax, ay = ox - 35, oy - 45
@@ -313,7 +313,7 @@ def main() -> int:
         t.check("what the design makes itself is not supplied: the belt next to the cable maker gets iron only",
                 supplies(ax, ay) == "L:iron-plate R:iron-plate", supplies(ax, ay))
         game.wait_ticks(180)
-        lanes = game.run("local s = game.surfaces['linked-blueprints-lab'] local b = s.find_entities_filtered{name='transport-belt', position={x=%s, y=%s}, radius=0.4}[1] "
+        lanes = game.run("local s = game.surfaces['living-blueprints-lab'] local b = s.find_entities_filtered{name='transport-belt', position={x=%s, y=%s}, radius=0.4}[1] "
                          "for lane = 1, 2 do local names = {} for _, c in ipairs(b.get_transport_line(lane).get_contents()) do names[#names + 1] = c.name end "
                          "table.sort(names) rcon.print(lane .. '=' .. table.concat(names, '+') .. ' ') end" % (ax + 4.5, ay + 25.5)).strip()
         t.check("the supply puts one item on each lane of the belt", "1=copper-cable" in lanes and "2=iron-plate" in lanes, lanes)
@@ -321,7 +321,7 @@ def main() -> int:
                 supplies(ax, ay + 25) == "L:copper-cable R:iron-plate", supplies(ax, ay + 25))
         # A machine fed from two belts: each item goes on one belt, the heavier one on the belt whose inserter is faster.
         cx, cy = ox - 35, oy + 20
-        game.run("local s = game.surfaces['linked-blueprints-lab'] local f = game.players[1].force local d = defines.direction "
+        game.run("local s = game.surfaces['living-blueprints-lab'] local f = game.players[1].force local d = defines.direction "
                  "local m = s.create_entity{name='assembling-machine-2', position={x=%s, y=%s}, force=f} m.set_recipe('electronic-circuit') "
                  "for i = 0, 7 do s.create_entity{name='transport-belt', position={x=%s + i, y=%s}, direction=d.east, force=f} "
                  "s.create_entity{name='transport-belt', position={x=%s + i, y=%s}, direction=d.east, force=f} end "
@@ -341,7 +341,7 @@ def main() -> int:
         # A belt between two machines of the design (the cable maker puts cable on it, the circuit maker takes it) is an intermediate
         # belt: nothing is put on it; the circuit maker's iron goes on its other belt.
         mx, my = ox + 40, oy + 45
-        game.run("local s = game.surfaces['linked-blueprints-lab'] local f = game.players[1].force local d = defines.direction "
+        game.run("local s = game.surfaces['living-blueprints-lab'] local f = game.players[1].force local d = defines.direction "
                  "for i = 0, 2 do s.create_entity{name='transport-belt', position={x=%s + i, y=%s}, direction=d.east, force=f} "
                  "s.create_entity{name='transport-belt', position={x=%s + i, y=%s}, direction=d.east, force=f} end "
                  "local a = s.create_entity{name='assembling-machine-2', position={x=%s, y=%s}, force=f} a.set_recipe('copper-cable') "
@@ -358,7 +358,7 @@ def main() -> int:
         # Three ingredients over two belts: every ingredient is on one of them, and a belt never repeats the item of the
         # other while an ingredient has no belt.
         dx, dy = ox - 35, oy + 45
-        game.run("local s = game.surfaces['linked-blueprints-lab'] local f = game.players[1].force local d = defines.direction "
+        game.run("local s = game.surfaces['living-blueprints-lab'] local f = game.players[1].force local d = defines.direction "
                  "local m = s.create_entity{name='assembling-machine-2', position={x=%s, y=%s}, force=f} m.set_recipe('chemical-science-pack') "
                  "for i = 0, 7 do s.create_entity{name='transport-belt', position={x=%s + i, y=%s}, direction=d.east, force=f} "
                  "s.create_entity{name='transport-belt', position={x=%s + i, y=%s}, direction=d.east, force=f} end "
@@ -372,83 +372,83 @@ def main() -> int:
         t.check("three ingredients over two belts: each is on a belt",
                 all(item in first + second for item in wanted), (first, second))
         # A machine with fluid ingredients gets an infinity pipe for each fluid it takes in.
-        game.run("local s = game.surfaces['linked-blueprints-lab'] local m = s.create_entity{name='chemical-plant', "
+        game.run("local s = game.surfaces['living-blueprints-lab'] local m = s.create_entity{name='chemical-plant', "
                  "position={x=%s, y=%s}, force=game.players[1].force} m.set_recipe('sulfur')" % (ox + 30.5, oy + 30.5))
         fluid = game.call("wire_run")
         t.check("open fluid connections of a machine get infinity pipes", fluid["fluid_inputs"] >= 2, fluid)
-        pipes = game.run("local out = {} for _, e in pairs(game.surfaces['linked-blueprints-lab'].find_entities_filtered{name={'lb-infinity-pipe','lb-infinity-pipe-h'}}) do "
+        pipes = game.run("local out = {} for _, e in pairs(game.surfaces['living-blueprints-lab'].find_entities_filtered{name={'lb-infinity-pipe','lb-infinity-pipe-h'}}) do "
                          "local f = e.get_infinity_pipe_filter() out[#out + 1] = f and f.name or 'none' end table.sort(out) rcon.print(table.concat(out, ','))").strip()
         t.check("the pipes carry the fluids of the recipe", "water" in pipes and "petroleum-gas" in pipes, pipes)
         # Pipes already leading away from a machine: the supply or drain goes on an open end of those pipes.
         rx, ry = ox - 30, oy + 20
-        game.run("local s = game.surfaces['linked-blueprints-lab'] local f = game.players[1].force "
+        game.run("local s = game.surfaces['living-blueprints-lab'] local f = game.players[1].force "
                  "local r = s.create_entity{name='oil-refinery', position={x=%s, y=%s}, force=f} r.set_recipe('basic-oil-processing') "
                  "for i = 3, 5 do s.create_entity{name='pipe', position={x=%s, y=%s - i}, force=f} end" % (rx + 0.5, ry + 0.5, rx + 2.5, ry + 0.5))
         game.call("wire_run")
-        drains = game.run("local out = {} for _, e in pairs(game.surfaces['linked-blueprints-lab'].find_entities_filtered{name={'lb-infinity-pipe','lb-infinity-pipe-h'}, "
+        drains = game.run("local out = {} for _, e in pairs(game.surfaces['living-blueprints-lab'].find_entities_filtered{name={'lb-infinity-pipe','lb-infinity-pipe-h'}, "
                           "area={{%s, %s}, {%s, %s}}}) do local f = e.get_infinity_pipe_filter() out[#out + 1] = f and (f.name .. ':' .. f.percentage) or 'drain' end "
                           "table.sort(out) rcon.print(table.concat(out, ','))" % (rx - 8, ry - 12, rx + 8, ry + 8)).strip()
         t.check("an oil refinery with pipes leading away gets its crude oil in and its gas drained at the pipes' end",
                 drains == "crude-oil:1,drain", drains)
         # The windows of a supply and of an infinity pipe, which have none in the game.
-        chosen = game.call("object_window_set", "linked-blueprints-lab", cx - 4.5, cy - 2.5, "coal", "iron-ore")
+        chosen = game.call("object_window_set", "living-blueprints-lab", cx - 4.5, cy - 2.5, "coal", "iron-ore")
         t.check("the window of a supply sets the item for each lane", chosen.get("left") == "coal" and chosen.get("right") == "iron-ore", chosen)
-        chosen = game.call("object_window_set", "linked-blueprints-lab", cx - 4.5, cy - 2.5, "both:copper-ore")
+        chosen = game.call("object_window_set", "living-blueprints-lab", cx - 4.5, cy - 2.5, "both:copper-ore")
         t.check("one slot puts the same item on both lanes", chosen.get("left") == "copper-ore" and chosen.get("right") == "copper-ore", chosen)
-        chosen = game.call("object_window_set", "linked-blueprints-lab", cx - 4.5, cy - 2.5, "both:coal+iron-ore+stone")
+        chosen = game.call("object_window_set", "living-blueprints-lab", cx - 4.5, cy - 2.5, "both:coal+iron-ore+stone")
         t.check("several slots mix their items on both lanes (a sushi belt)", chosen.get("left") == "coal+iron-ore+stone" and chosen.get("right") == "coal+iron-ore+stone", chosen)
-        chosen = game.call("object_window_set", "linked-blueprints-lab", cx - 4.5, cy - 2.5, "coal+stone", "iron-ore")
+        chosen = game.call("object_window_set", "living-blueprints-lab", cx - 4.5, cy - 2.5, "coal+stone", "iron-ore")
         t.check("with the lanes apart, each has its own items", chosen.get("left") == "coal+stone" and chosen.get("right") == "iron-ore", chosen)
-        game.call("object_window_set", "linked-blueprints-lab", cx - 4.5, cy - 2.5, "coal", "iron-ore")
-        rated = game.call("object_rate_set", "linked-blueprints-lab", cx - 4.5, cy - 2.5, 4)
+        game.call("object_window_set", "living-blueprints-lab", cx - 4.5, cy - 2.5, "coal", "iron-ore")
+        rated = game.call("object_rate_set", "living-blueprints-lab", cx - 4.5, cy - 2.5, 4)
         t.check("and the items a second of a lane, typed in the window", rated.get("rate") == 4, rated)
-        game.call("object_window_set", "linked-blueprints-lab", cx - 4.5, cy - 2.5, "both:coal")
+        game.call("object_window_set", "living-blueprints-lab", cx - 4.5, cy - 2.5, "both:coal")
         probe = game.call("supply_window_probe", None, None)
         t.check("with both lanes the same the right lane is still shown, greyed out", probe.get("right_slot") is True and probe.get("right_enabled") is False, probe)
-        game.call("object_window_set", "linked-blueprints-lab", cx - 4.5, cy - 2.5, "coal", "iron-ore")
+        game.call("object_window_set", "living-blueprints-lab", cx - 4.5, cy - 2.5, "coal", "iron-ore")
         probe = game.call("supply_window_probe", None, None)
         t.check("with the lanes apart the right lane's slots can be used", probe.get("right_slot") is True and probe.get("right_enabled") is True, probe)
         probe = game.call("supply_window_probe", "lb-supply-LRs", 12.5)
         t.check("the slider of the items a second sets the rate and shows it in the field", probe.get("rate") == 12.5 and probe.get("rate_text") == "12.5", probe)
         probe = game.call("supply_window_probe", "lb-supply-LSs", 3)
         t.check("the slider of the stack sets the stack", probe.get("stack") == 3, probe)
-        game.call("object_rate_set", "linked-blueprints-lab", cx - 4.5, cy - 2.5, 4)
+        game.call("object_rate_set", "living-blueprints-lab", cx - 4.5, cy - 2.5, 4)
         probe = game.call("supply_window_probe", None, None)
         t.check("a rate typed in the field moves the slider", probe.get("rate_slider") == 4, probe)
-        game.run("game.surfaces['linked-blueprints-lab'].create_entity{name='lb-infinity-pipe', position={x=%s, y=%s}, force=game.players[1].force}"
+        game.run("game.surfaces['living-blueprints-lab'].create_entity{name='lb-infinity-pipe', position={x=%s, y=%s}, force=game.players[1].force}"
                  % (rx - 9.5, ry + 8.5))
-        pipe_set = game.call("object_window_set", "linked-blueprints-lab", rx - 9.5, ry + 8.5, "crude-oil", None)
+        pipe_set = game.call("object_window_set", "living-blueprints-lab", rx - 9.5, ry + 8.5, "crude-oil", None)
         t.check("the window of an infinity pipe sets its fluid", pipe_set.get("fluid") == "crude-oil", pipe_set)
-        pipe_rated = game.call("object_rate_set", "linked-blueprints-lab", rx - 9.5, ry + 8.5, 25)
+        pipe_rated = game.call("object_rate_set", "living-blueprints-lab", rx - 9.5, ry + 8.5, 25)
         t.check("and the fluid a second it puts out", pipe_rated.get("rate") == 25, pipe_rated)
-        game.call("object_rate_set", "linked-blueprints-lab", rx - 9.5, ry + 8.5, 0)
-        pipe_none = game.call("object_window_set", "linked-blueprints-lab", rx - 9.5, ry + 8.5, None, None)
+        game.call("object_rate_set", "living-blueprints-lab", rx - 9.5, ry + 8.5, 0)
+        pipe_none = game.call("object_window_set", "living-blueprints-lab", rx - 9.5, ry + 8.5, None, None)
         t.check("with no fluid chosen it is a drain", pipe_none.get("fluid") is False, pipe_none)
         # A shoreline pump and a mining drill placed here start with water and with ore, and are set through their window.
-        pump = game.call("ground_part_place", "linked-blueprints-lab", "offshore-pump", rx - 14.5, ry + 12.5, "offshore-pump")
+        pump = game.call("ground_part_place", "living-blueprints-lab", "offshore-pump", rx - 14.5, ry + 12.5, "offshore-pump")
         t.check("a shoreline pump in the editing area starts with water, and the hand holding it is answered", pump.get("fluid") == "water" and pump.get("held"), pump)
-        pump_set = game.call("object_window_set", "linked-blueprints-lab", rx - 14.5, ry + 12.5, "crude-oil", None)
+        pump_set = game.call("object_window_set", "living-blueprints-lab", rx - 14.5, ry + 12.5, "crude-oil", None)
         t.check("the window of a pump sets the fluid it puts out", pump_set.get("fluid") == "crude-oil", pump_set)
         game.wait_ticks(5)
-        pumped = game.run("rcon.print(serpent.line(game.surfaces['linked-blueprints-lab'].find_entities_filtered{type='offshore-pump', position={%s,%s}, radius=0.6}[1].get_fluid_contents()))" % (rx - 14.5, ry + 12.5))
+        pumped = game.run("rcon.print(serpent.line(game.surfaces['living-blueprints-lab'].find_entities_filtered{type='offshore-pump', position={%s,%s}, radius=0.6}[1].get_fluid_contents()))" % (rx - 14.5, ry + 12.5))
         t.check("the pump holds that fluid", "crude-oil" in pumped, pumped)
-        drill = game.call("ground_part_place", "linked-blueprints-lab", "electric-mining-drill", rx - 14.5, ry + 16.5, "electric-mining-drill")
+        drill = game.call("ground_part_place", "living-blueprints-lab", "electric-mining-drill", rx - 14.5, ry + 16.5, "electric-mining-drill")
         game.wait_ticks(10)
-        dug = game.run("rcon.print(tostring(game.surfaces['linked-blueprints-lab'].find_entities_filtered{name='electric-mining-drill', position={%s,%s}, radius=0.6}[1].mining_target and 'iron-ore'))" % (rx - 14.5, ry + 16.5))
+        dug = game.run("rcon.print(tostring(game.surfaces['living-blueprints-lab'].find_entities_filtered{name='electric-mining-drill', position={%s,%s}, radius=0.6}[1].mining_target and 'iron-ore'))" % (rx - 14.5, ry + 16.5))
         t.check("a mining drill in the editing area starts on iron ore, which it already digs", drill.get("resource") == "iron-ore" and drill.get("held") and dug.strip() == "iron-ore", (drill, dug))
-        drill_set = game.call("object_window_set", "linked-blueprints-lab", rx - 14.5, ry + 16.5, "copper-ore", None)
+        drill_set = game.call("object_window_set", "living-blueprints-lab", rx - 14.5, ry + 16.5, "copper-ore", None)
         t.check("the window of a drill lays another resource under it", drill_set.get("resource") == "copper-ore", drill_set)
         # A belt a mining drill puts ore on, with nothing taking it off, ends in a drain (an output), also with no inserter anywhere.
-        game.call("ground_part_place", "linked-blueprints-lab", "electric-mining-drill", rx - 30.5, ry + 36.5, "electric-mining-drill")
-        game.run("local s = game.surfaces['linked-blueprints-lab'] for i = 0, 5 do s.create_entity{name = 'transport-belt', "
+        game.call("ground_part_place", "living-blueprints-lab", "electric-mining-drill", rx - 30.5, ry + 36.5, "electric-mining-drill")
+        game.run("local s = game.surfaces['living-blueprints-lab'] for i = 0, 5 do s.create_entity{name = 'transport-belt', "
                  "position = {x = %s + i, y = %s}, direction = defines.direction.east, force = game.players[1].force} end" % (rx - 30.5, ry + 34.5))
         game.wait_ticks(5)
         game.call("wire_run")
-        belt_end = game.run("local s = game.surfaces['linked-blueprints-lab'] "
+        belt_end = game.run("local s = game.surfaces['living-blueprints-lab'] "
                             "rcon.print(#s.find_entities_filtered{name = 'lb-supply', area = {{%s, %s}, {%s, %s}}})" % (rx - 25, ry + 33, rx - 22, ry + 36)).strip()
         t.check("a belt that only a mining drill puts ore on gets a drain at its end", belt_end == "1", belt_end)
         # A belt line that starts with an underground belt gets its supply behind the entrance, as one that starts with a belt does.
-        game.run("local s = game.surfaces['linked-blueprints-lab'] local f = game.players[1].force local x, y = %s, %s "
+        game.run("local s = game.surfaces['living-blueprints-lab'] local f = game.players[1].force local x, y = %s, %s "
                  "s.create_entity{name = 'underground-belt', position = {x = x, y = y}, direction = defines.direction.east, type = 'input', force = f} "
                  "s.create_entity{name = 'underground-belt', position = {x = x + 3, y = y}, direction = defines.direction.east, type = 'output', force = f} "
                  "for i = 4, 7 do s.create_entity{name = 'transport-belt', position = {x = x + i, y = y}, direction = defines.direction.east, force = f} end "
@@ -457,22 +457,22 @@ def main() -> int:
                  % (rx - 30.5, ry + 44.5))
         game.wait_ticks(5)
         game.call("wire_run")
-        behind = game.run("local s = game.surfaces['linked-blueprints-lab'] rcon.print(#s.find_entities_filtered{name = 'lb-supply', area = {{%s, %s}, {%s, %s}}})"
+        behind = game.run("local s = game.surfaces['living-blueprints-lab'] rcon.print(#s.find_entities_filtered{name = 'lb-supply', area = {{%s, %s}, {%s, %s}}})"
                           % (rx - 32, ry + 43, rx - 30.9, ry + 46)).strip()
         t.check("a belt line that starts with an underground belt gets a supply behind the entrance", behind == "1", behind)
         # A machine with three ingredients, one belt: the belt carries two of them. A second belt added later is given the third, not an ingredient
         # the machine already gets (wiring up again takes into account what the first supply brings).
-        game.run("local s = game.surfaces['linked-blueprints-lab'] local f = game.players[1].force local x, y = %s, %s "
+        game.run("local s = game.surfaces['living-blueprints-lab'] local f = game.players[1].force local x, y = %s, %s "
                  "for i = 0, 5 do s.create_entity{name = 'transport-belt', position = {x = x + i, y = y}, direction = defines.direction.east, force = f} end "
                  "s.create_entity{name = 'inserter', position = {x = x + 3, y = y + 1}, direction = defines.direction.north, force = f} "
                  "local m = s.create_entity{name = 'assembling-machine-2', position = {x = x + 3, y = y + 3}, force = f} m.set_recipe('inserter')"
                  % (rx - 30.5, ry + 52.5))
         game.wait_ticks(5)
         game.call("wire_run")
-        first = game.run("local s = game.surfaces['linked-blueprints-lab'] local o = {} for _, e in pairs(s.find_entities_filtered{name = 'lb-supply', area = {{%s, %s}, {%s, %s}}}) do "
+        first = game.run("local s = game.surfaces['living-blueprints-lab'] local o = {} for _, e in pairs(s.find_entities_filtered{name = 'lb-supply', area = {{%s, %s}, {%s, %s}}}) do "
                          "o[#o+1] = e.position.x end rcon.print(#o)" % (rx - 32, ry + 51, rx - 30.9, ry + 54)).strip()
         t.check("the first wiring puts a supply behind the belt of a machine with three ingredients", first == "1", first)
-        game.run("local s = game.surfaces['linked-blueprints-lab'] local f = game.players[1].force local x, y = %s, %s "
+        game.run("local s = game.surfaces['living-blueprints-lab'] local f = game.players[1].force local x, y = %s, %s "
                  "for i = 0, 5 do s.create_entity{name = 'transport-belt', position = {x = x + i, y = y + 6}, direction = defines.direction.east, force = f} end "
                  "s.create_entity{name = 'inserter', position = {x = x + 3, y = y + 5}, direction = defines.direction.south, force = f} "
                  % (rx - 30.5, ry + 52.5))
@@ -488,7 +488,7 @@ def main() -> int:
         # (what the slider sets is kept in the game: handed back, so it does not change the figures of the suites after this one)
         game.call("research_restore", research_before)
         # Two belts side-loading onto the belt a machine takes from are both fed, not only the first belt of the line.
-        game.run("local s = game.surfaces['linked-blueprints-lab'] local f = game.players[1].force local x, y = %s, %s "
+        game.run("local s = game.surfaces['living-blueprints-lab'] local f = game.players[1].force local x, y = %s, %s "
                  "for i = 0, 6 do s.create_entity{name = 'transport-belt', position = {x = x + i, y = y}, direction = defines.direction.east, force = f} end "
                  "for i = 1, 3 do s.create_entity{name = 'transport-belt', position = {x = x + 2, y = y - 4 + i}, direction = defines.direction.south, force = f} end "
                  "for i = 1, 3 do s.create_entity{name = 'transport-belt', position = {x = x + 4, y = y + 4 - i}, direction = defines.direction.north, force = f} end "
@@ -499,33 +499,33 @@ def main() -> int:
         game.call("wire_run")
         starts = game.call("supply_items_near", rx - 33, ry + 64, rx - 20, ry + 76)
         t.check("belts that side-load onto the belt a machine takes from each get a supply", starts.get("count") == 3, starts)
-        jack = game.call("ground_part_place", "linked-blueprints-lab", "pumpjack", rx - 14.5, ry + 20.5, "pumpjack")
+        jack = game.call("ground_part_place", "living-blueprints-lab", "pumpjack", rx - 14.5, ry + 20.5, "pumpjack")
         t.check("a pumpjack starts on crude oil", jack.get("resource") == "crude-oil", jack)
         # Drills placed one after the other in a row (a drag) each find ore, and setting one leaves the others digging.
         for index in range(4):
-            game.call("ground_part_place", "linked-blueprints-lab", "electric-mining-drill", rx - 30.5 + 3 * index, ry + 16.5, None)
+            game.call("ground_part_place", "living-blueprints-lab", "electric-mining-drill", rx - 30.5 + 3 * index, ry + 16.5, None)
         game.wait_ticks(10)
         def targets():
-            return game.run("local out = {} for i = 0, 3 do local d = game.surfaces['linked-blueprints-lab'].find_entities_filtered{name='electric-mining-drill', position={%s + 3 * i, %s}, radius=0.6}[1] "
+            return game.run("local out = {} for i = 0, 3 do local d = game.surfaces['living-blueprints-lab'].find_entities_filtered{name='electric-mining-drill', position={%s + 3 * i, %s}, radius=0.6}[1] "
                             "out[#out + 1] = d.mining_target and d.mining_target.name or 'none' end rcon.print(table.concat(out, ','))" % (rx - 30.5, ry + 16.5)).strip()
         t.check("drills placed in a row all find ore", targets() == "iron-ore,iron-ore,iron-ore,iron-ore", targets())
-        game.call("object_window_set", "linked-blueprints-lab", rx - 27.5, ry + 16.5, "copper-ore", None)
+        game.call("object_window_set", "living-blueprints-lab", rx - 27.5, ry + 16.5, "copper-ore", None)
         game.wait_ticks(10)
         t.check("setting one drill leaves its neighbours digging", "none" not in targets().split(","), targets())
-        pasted = game.call("settings_paste", "linked-blueprints-lab", rx - 27.5, ry + 16.5, rx - 21.5, ry + 16.5)
+        pasted = game.call("settings_paste", "living-blueprints-lab", rx - 27.5, ry + 16.5, rx - 21.5, ry + 16.5)
         t.check("pasted settings carry the resource to another drill", pasted.get("resource") == "copper-ore", pasted)
         # The ore laid for a drill lies under the drill only and goes with it.
-        game.call("ground_part_place", "linked-blueprints-lab", "electric-mining-drill", rx - 40.5, ry + 16.5, None)
-        gone = game.call("drill_remove", "linked-blueprints-lab", rx - 40.5, ry + 16.5)
+        game.call("ground_part_place", "living-blueprints-lab", "electric-mining-drill", rx - 40.5, ry + 16.5, None)
+        gone = game.call("drill_remove", "living-blueprints-lab", rx - 40.5, ry + 16.5)
         t.check("a drill has ore under itself only (3x3) and takes it along when it goes", gone.get("before") == 9 and gone.get("after") == 0, gone)
         # The infinity pipe joins front and back only, and is turned like a pipe with an orientation.
-        turned = game.call("pipe_turn", "linked-blueprints-lab", rx - 9.5, ry + 8.5)
+        turned = game.call("pipe_turn", "living-blueprints-lab", rx - 9.5, ry + 8.5)
         t.check("the infinity pipe joins only front and back: turned, it runs east to west",
                 turned.get("name") == "lb-infinity-pipe-h", turned)
-        game.run("local s = game.surfaces['linked-blueprints-lab'] local f = game.players[1].force "
+        game.run("local s = game.surfaces['living-blueprints-lab'] local f = game.players[1].force "
                  "s.create_entity{name='pipe', position={x=%s, y=%s}, force=f} s.create_entity{name='pipe', position={x=%s, y=%s}, force=f} "
                  "s.create_entity{name='pipe', position={x=%s, y=%s}, force=f}" % (rx - 8.5, ry + 8.5, rx - 9.5, ry + 7.5, rx - 10.5, ry + 8.5))
-        sideways = game.run("local s = game.surfaces['linked-blueprints-lab'] local e = s.find_entities_filtered{name='lb-infinity-pipe-h', "
+        sideways = game.run("local s = game.surfaces['living-blueprints-lab'] local e = s.find_entities_filtered{name='lb-infinity-pipe-h', "
                             "position={x=%s, y=%s}, radius=0.4}[1] local n = 0 for _, c in ipairs(e.get_fluid_box_pipe_connections(1)) do "
                             "if c.target then n = n + 1 end end rcon.print(tostring(n))" % (rx - 9.5, ry + 8.5)).strip()
         t.check("with pipes on all four sides it joins the two it faces and not the one above", sideways == "2", sideways)
@@ -673,7 +673,7 @@ def main() -> int:
         game.call("lab_build_ghost", parent, "transport-belt", 100.5, -70.5)
         game.call("lab_commit_player")
         game.call("lab_open_player", parent)
-        found = game.run("rcon.print(#game.surfaces['linked-blueprints-lab'].find_entities_filtered{name='transport-belt', position={x=%s, y=%s}, radius=0.5})"
+        found = game.run("rcon.print(#game.surfaces['living-blueprints-lab'].find_entities_filtered{name='transport-belt', position={x=%s, y=%s}, radius=0.5})"
                          % (origin["x"] + 100.5, origin["y"] - 70.5)).strip()
         t.check("a belt built beyond the band above the area is taken into the design and saved", found == "1", found)
         game.call("gui_click", "lb-discard")
@@ -688,7 +688,7 @@ def main() -> int:
         origin = game.call("lab_origin", parent)
         game.call("lab_build_ghost", parent, "small-electric-pole", 100.5, 100.5)
         game.call("lab_build_ghost", parent, "small-electric-pole", 104.5, 100.5)
-        joined = game.run("local s = game.surfaces['linked-blueprints-lab'] local p = s.find_entities_filtered{name='small-electric-pole', "
+        joined = game.run("local s = game.surfaces['living-blueprints-lab'] local p = s.find_entities_filtered{name='small-electric-pole', "
                           "position={x=%s, y=%s}, radius=0.5}[1] rcon.print(tostring(p and p.get_wire_connector(defines.wire_connector_id.pole_copper, true).connection_count or -1))"
                           % (origin["x"] + 104.5, origin["y"] + 100.5)).strip()
         t.check("a pole built by hand in the editing area is joined to the pole next to it", joined == "1", joined)
@@ -698,14 +698,14 @@ def main() -> int:
         # A mining drill and a pump saved with the design stand there again when it is opened.
         game.call("lab_open_player", parent)
         origin = game.call("lab_origin", parent)
-        game.call("ground_part_place", "linked-blueprints-lab", "electric-mining-drill", origin["x"] + 122.5, origin["y"] + 130.5, None)
-        game.call("ground_part_place", "linked-blueprints-lab", "offshore-pump", origin["x"] + 128.5, origin["y"] + 130.5, None)
+        game.call("ground_part_place", "living-blueprints-lab", "electric-mining-drill", origin["x"] + 122.5, origin["y"] + 130.5, None)
+        game.call("ground_part_place", "living-blueprints-lab", "offshore-pump", origin["x"] + 128.5, origin["y"] + 130.5, None)
         listed = [c for c in game.call("lab_components") if c["name"] == "electric-mining-drill"]
         t.check("the components list follows what is built, before the design is saved", listed and listed[0]["count"] == 1, listed)
         game.call("lab_commit_player")
         game.call("lab_open_player", parent)
         origin = game.call("lab_origin", parent)
-        count = game.run("local s = game.surfaces['linked-blueprints-lab'] rcon.print(#s.find_entities_filtered{name='electric-mining-drill', position={x=%s, y=%s}, radius=0.6} .. ',' .. #s.find_entities_filtered{name='offshore-pump', position={x=%s, y=%s}, radius=0.6})"
+        count = game.run("local s = game.surfaces['living-blueprints-lab'] rcon.print(#s.find_entities_filtered{name='electric-mining-drill', position={x=%s, y=%s}, radius=0.6} .. ',' .. #s.find_entities_filtered{name='offshore-pump', position={x=%s, y=%s}, radius=0.6})"
                          % (origin["x"] + 122.5, origin["y"] + 130.5, origin["x"] + 128.5, origin["y"] + 130.5)).strip()
         t.check("a drill and a pump of the design are there again when it is opened", count == "1,1", count)
         game.call("gui_click", "lb-discard")
@@ -714,7 +714,7 @@ def main() -> int:
         # ---- sharing: a design with its loops, test parts and group, exported with what it contains and imported again
         game.call("lab_open_player", parent)
         origin = game.call("lab_origin", parent)
-        game.call("supply_place", "linked-blueprints-lab", origin["x"] + 120.5, origin["y"] + 120.5, 4,
+        game.call("supply_place", "living-blueprints-lab", origin["x"] + 120.5, origin["y"] + 120.5, 4,
                   [{"name": "iron-plate"}], [{"name": "copper-plate"}])
         game.call("lab_set_group", "Smelting/Iron")
         game.call("lab_commit_player")
@@ -739,17 +739,17 @@ def main() -> int:
         # The supply is picked as an item in the picker's group for the test parts and placed from the hand.
         game.call("gui_click", "lb-picker-item-lb-supply", {"item": "lb-supply"})
         game.call("place_from_cursor", origin["x"] + 62.0, origin["y"] + 60.5, 0)
-        supplies_there = game.call("supply_slots", "linked-blueprints-lab", origin["x"] + 59, origin["y"] + 58, origin["x"] + 66, origin["y"] + 64)
+        supplies_there = game.call("supply_slots", "living-blueprints-lab", origin["x"] + 59, origin["y"] + 58, origin["x"] + 66, origin["y"] + 64)
         t.check("a supply picked and placed stands in the editing area", len(supplies_there["supplies"]) == 1, supplies_there)
         game.call("gui_click", "lb-picker-item-lb-supply", {"item": "lb-supply"})
         game.call("place_from_cursor", origin["x"] + 82.0, origin["y"] + 60.5, 0)
-        drains_there = game.call("supply_slots", "linked-blueprints-lab", origin["x"] + 79, origin["y"] + 58, origin["x"] + 86, origin["y"] + 64)
+        drains_there = game.call("supply_slots", "living-blueprints-lab", origin["x"] + 79, origin["y"] + 58, origin["x"] + 86, origin["y"] + 64)
         t.check("a new supply has no item chosen: it takes away what comes in",
                 drains_there["supplies"] == ["L: R:"], drains_there)
-        game.run("game.surfaces['linked-blueprints-lab'].create_entity{name='tile-ghost', ghost_name='concrete', "
+        game.run("game.surfaces['living-blueprints-lab'].create_entity{name='tile-ghost', ghost_name='concrete', "
                  "position={x=%s, y=%s}, force=game.players[1].force}" % (origin["x"] + 40.5, origin["y"] + 70.5))
         game.wait_ticks(30)
-        tile = game.run("rcon.print(game.surfaces['linked-blueprints-lab'].get_tile(%d, %d).name)"
+        tile = game.run("rcon.print(game.surfaces['living-blueprints-lab'].get_tile(%d, %d).name)"
                         % (origin["x"] + 40, origin["y"] + 70)).strip()
         t.check("a concrete ghost placed in the editing area becomes concrete", tile == "concrete", tile)
         game.run("game.players[1].clear_cursor()")
@@ -758,7 +758,7 @@ def main() -> int:
         # A discarded edit leaves no tiles behind for the next time the design is opened.
         game.call("lab_open_player", parent)
         origin = game.call("lab_origin", parent)
-        left = game.run("rcon.print(game.surfaces['linked-blueprints-lab'].get_tile(%d, %d).name)"
+        left = game.run("rcon.print(game.surfaces['living-blueprints-lab'].get_tile(%d, %d).name)"
                         % (origin["x"] + 40, origin["y"] + 70)).strip()
         t.check("a tile laid in a discarded edit is gone when the design is opened again", left.startswith("lb-floor"), left)
         t.check("and the design shows no changes", game.call("lab_meta", None, None, None)["changes"] is False)
@@ -788,12 +788,12 @@ def main() -> int:
         t.check("saving anyway saves it", len(game.call("definition", "ov_child")["elements"]) == 2)
 
         # ---- the help pages for Informatron
-        menu = game.run("local m = remote.call('linked-blueprints', 'informatron_menu', {player_index = 1}) "
+        menu = game.run("local m = remote.call('living-blueprints', 'informatron_menu', {player_index = 1}) "
                         "local n = 0 for _ in pairs(m) do n = n + 1 end rcon.print(n)").strip()
         t.check("the mod offers a menu of help pages", menu == "7", menu)
         pages = game.run("local f = game.players[1].gui.screen.add{type='flow', name='lb-doc-test'} local out = {} "
-                         "for _, page in ipairs({'linked-blueprints','designs','editor','testparts','rates','placements','parameters','production','library','settings'}) do "
-                         "f.clear() remote.call('linked-blueprints', 'informatron_page_content', {page_name = page, element = f, player_index = 1}) "
+                         "for _, page in ipairs({'living-blueprints','designs','editor','testparts','rates','placements','parameters','production','library','settings'}) do "
+                         "f.clear() remote.call('living-blueprints', 'informatron_page_content', {page_name = page, element = f, player_index = 1}) "
                          "out[#out + 1] = #f.children end f.destroy() rcon.print(table.concat(out, ','))").strip()
         t.check("every help page has content", pages and "0" not in pages.split(","), pages)
 
