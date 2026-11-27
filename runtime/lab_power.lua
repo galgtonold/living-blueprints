@@ -127,8 +127,9 @@ local function max_output(entity)
     value = entity.prototype.get_max_power_output(entity.quality) * 60
   end)
   if value <= 0 then
+    -- (the game tells the most output of generators only: a solar panel's or a fusion generator's is the energy it makes at most)
     pcall(function()
-      value = (entity.prototype.max_power_output or 0) * 60
+      value = (entity.prototype.get_max_energy_production(entity.quality) or 0) * 60
     end)
   end
   -- (a solar panel makes as much as the sun of the place gives: the editing area has the conditions of where the design is built, see

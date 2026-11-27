@@ -127,7 +127,10 @@ local function tree_rows(parent, node, depth)
   end
   shared.add_design_icon(row, definition, 28)
   row.add({ type = "label", caption = short(node.name, 30), tooltip = node.name })
-  if depth > 0 and node.count > 1 then
+  if node.picked then
+    -- (not placed by a link: a parameter of the design above can pick it)
+    muted(row.add({ type = "label", caption = { "lb.tree-picked" } }))
+  elseif depth > 0 and node.count > 1 then
     muted(row.add({ type = "label", caption = { "", "×", node.count } }))
   end
   for _, child in ipairs(node.children) do
@@ -142,7 +145,8 @@ function gui.build_tree(player, definition_id)
   if not definition then
     return
   end
-  local data = dependencies.of(definition_id)
+  -- (only the designs this player sees: another player's private ones are not named)
+  local data = dependencies.of(definition_id, player)
   local frame = player.gui.screen.add({ type = "frame", name = TREE, direction = "vertical" })
   frame.auto_center = true
   title_bar(frame, { "lb.tree-title", short(definition.name, 28) })

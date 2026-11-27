@@ -156,13 +156,38 @@ function rates.of_elements(elements, force)
     parts[element_state.name] = (parts[element_state.name] or 0) + 1
     local prototype = prototypes.entity[element_state.name]
     if prototype then
-      -- The modules the part holds, from the blueprint's insert plans.
+      -- (a part of a better quality is faster, and may draw more: the game's figures at its quality)
+      local part_quality = item_key.quality_name(element_state.quality) or "normal"
+      if not prototypes.quality[part_quality] then
+        part_quality = "normal"
+      end
+      -- What the machine does by itself (a foundry, an electromagnetic plant and a biochamber are 50% more productive), then the modules the
+      -- part holds, from the blueprint's insert plans.
       local speed, productivity, consumption, quality = 0, 0, 0, 0
+      local ok_base, base_effect = pcall(function()
+        local receiver = prototype.effect_receiver
+        return receiver and receiver.base_effect
+      end)
+      if ok_base and type(base_effect) == "table" then
+        speed = speed + (base_effect.speed or 0)
+        productivity = productivity + (base_effect.productivity or 0)
+        consumption = consumption + (base_effect.consumption or 0)
+        quality = quality + (base_effect.quality or 0)
+      end
       for _, plan in pairs(element_state.settings and element_state.settings.items or {}) do
         local id = plan.id
         local item = prototypes.item[type(id) == "table" and id.name or id]
+        -- (a module of a better quality does more: its effects at its quality, where the game tells them)
+        local module_quality = type(id) == "table" and item_key.quality_name(id.quality) or nil
+        if not (module_quality and prototypes.quality[module_quality]) then
+          module_quality = "normal"
+        end
         local effects = item and item.module_effects
         if effects then
+          local ok_effects, scaled = pcall(function() return item.get_module_effects(module_quality) end)
+          if ok_effects and type(scaled) == "table" then
+            effects = scaled
+          end
           local count = #(plan.items and plan.items.in_inventory or {})
           speed = speed + (effects.speed or 0) * count
           productivity = productivity + (effects.productivity or 0) * count
@@ -175,7 +200,7 @@ function rates.of_elements(elements, force)
         if prototype.electric_energy_source_prototype == nil or NOT_CONSUMERS[prototype.type] then
           return 0
         end
-        return (prototype.get_max_energy_usage() or 0) * 60 * math.max(0.2, 1 + consumption)
+        return (prototype.get_max_energy_usage(part_quality) or 0) * 60 * math.max(0.2, 1 + consumption)
       end)
       -- (and a figure that is not finite is none)
       if ok_power and watts == watts and watts < 1e15 then
@@ -190,7 +215,7 @@ function rates.of_elements(elements, force)
         local recipe = prototypes.recipe[recipe_name]
         if recipe and recipe.energy and recipe.energy > 0 then
           local ok_speed, base = pcall(function()
-            return prototype.get_crafting_speed()
+            return prototype.get_crafting_speed(part_quality)
           end)
           local crafts = (ok_speed and base or 1) * (1 + speed) / recipe.energy
           machines = machines + 1

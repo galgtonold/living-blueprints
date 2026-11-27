@@ -57,7 +57,10 @@ function item_key.rich(kind, key)
 end
 
 -- The sprite of an item of a quality ("item/iron-plate" for "item", "iron-plate@rare", or for the path "item/iron-plate@rare"): a sprite has no
--- quality, so the item's own.
+-- quality, so the item's own. An item or fluid the game no longer has (its mod was removed) has no sprite, and a GUI element given its path stops
+-- the game: a question mark stands in for it.
+item_key.UNKNOWN_SPRITE = "utility/questionmark"
+
 function item_key.sprite(kind, key)
   if key == nil then
     kind, key = tostring(kind):match("^([^/]+)/(.+)$")
@@ -65,7 +68,12 @@ function item_key.sprite(kind, key)
       return nil
     end
   end
-  return kind .. "/" .. item_key.name(key)
+  local path = kind .. "/" .. item_key.name(key)
+  local ok, valid = pcall(function() return helpers.is_valid_sprite_path(path) end)
+  if ok and not valid then
+    return item_key.UNKNOWN_SPRITE
+  end
+  return path
 end
 
 -- The name of an item of a quality to show: "Iron plate" and its quality after it ("Iron plate (Rare)").

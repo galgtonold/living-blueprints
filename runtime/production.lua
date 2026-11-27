@@ -9,6 +9,7 @@ local canonical = require("core.canonical")
 local rates = require("runtime.rates")
 local flow_graph = require("runtime.flow_graph")
 local variants = require("runtime.variants")
+local item_key = require("runtime.item_key")
 
 local production = {}
 
@@ -191,7 +192,8 @@ function production.translation(instance, flows)
       if ore then
         drills[#drills + 1] = ore
       end
-    elseif prototype and prototype.type == "furnace" and #furnaces < LOOKED_AT then
+    elseif prototype and prototype.type == "furnace" and not (prototype.crafting_categories or {})["recycling"] and #furnaces < LOOKED_AT then
+      -- (a recycler is a furnace to the game too, but what it takes apart says nothing of what the design's furnaces smelt)
       local found = surface.find_entities_filtered({ name = state.name, position = state.position, limit = 1 })[1]
       if found then
         local ok, recipe = pcall(function()
@@ -402,7 +404,12 @@ function production.totals(surface_index)
   for _, instance in ipairs(instances.sorted()) do
     local definition = definitions[instance.definition]
     if definition and (surface_index == nil or instance.surface_index == surface_index) then
-      local summary = variants.summary_for(instance)
+      local summary, kind = variants.summary_for(instance)
+      -- (values of its own whose figures are not in yet, or could not be worked out: the design's figures are for other machines than the ones
+      -- counted here, so its values' machines at full speed stand in for them, marked as such, until their own figures are in)
+      if kind == "defaults" and instance.params and next(instance.params) then
+        summary = nil
+      end
       local measured = summary and (#(summary.takes or {}) + #(summary.makes or {})) > 0
       -- A placement with its own parameter values is a design of its own for the figures.
       local base_key = instance.definition .. (instance.params and canonical.of(instance.params) or "") .. (measured and "|editor" or "|full")
@@ -464,6 +471,22 @@ function production.totals(surface_index)
   return result
 end
 
+-- Whether a key of the figures ("item/iron-plate@rare", "fluid/water") names an item or fluid the game has: figures kept from before a mod was
+-- removed name ones it no longer has, which have no name or icon to show.
+local function known_key(key)
+  local type_name, name = key:match("^(%w+)/(.+)$")
+  if name == flow_graph.HEAT then
+    -- (the heat of reactors: the mod's own, see flow_graph.HEAT)
+    return true
+  elseif type_name == "item" then
+    return prototypes.item[item_key.name(name)] ~= nil
+  elseif type_name == "fluid" then
+    return prototypes.fluid[name] ~= nil
+  end
+  return false
+end
+production.known_key = known_key
+
 -- What the players set for an item of the production, the same for everyone (the factory is shared): left out of it (an item the placements do
 -- not see to, which shows nowhere then), and how much of it is used outside the designs too (a mall, research by hand), a second.
 local function settings()
@@ -502,7 +525,7 @@ function production.with_settings(rows)
     local row = seen[key]
     if not row and entry.extra then
       local type_name, name = key:match("^(%w+)/(.+)$")
-      if type_name then
+      if type_name and known_key(key) then
         row = { key = key, type = type_name, name = name, produced = 0, consumed = 0, balance = 0 }
         rows[#rows + 1] = row
       end
@@ -519,7 +542,79 @@ function production.with_settings(rows)
   return rows
 end
 
--- The items as rows {key, type, name, produced, consumed, balance, unknown}, the largest shortfall first.
+-- What was kept of items and fluids the game no longer has (a mod that made them was removed): the editor's figures of the designs and of
+-- placements with values of their own lose their entries of them, and the players' settings of them go. Called when the game's mods change.
+function production.prune_missing()
+  if not storage.lb then
+    return
+  end
+  local function known_entry(entry)
+    return type(entry) ~= "table" or not (entry.type == "item" or entry.type == "fluid") or known_key(entry.type .. "/" .. tostring(entry.name))
+  end
+  -- (in place: the list is the one kept in the save)
+  local function prune_list(list)
+    if type(list) ~= "table" then
+      return
+    end
+    local kept = {}
+    for _, entry in ipairs(list) do
+      if known_entry(entry) then
+        kept[#kept + 1] = entry
+      end
+    end
+    for index = #list, 1, -1 do
+      list[index] = nil
+    end
+    for index, entry in ipairs(kept) do
+      list[index] = entry
+    end
+  end
+  local function is_unknown_key(key)
+    return type(key) == "string" and key:match("^%w+/") ~= nil and not known_key(key)
+  end
+  local function prune_summary(summary)
+    if type(summary) ~= "table" then
+      return
+    end
+    prune_list(summary.takes)
+    prune_list(summary.makes)
+    for _, drain in ipairs(type(summary.drains) == "table" and summary.drains or {}) do
+      prune_list(drain.items)
+    end
+    if type(summary.ranked) == "table" then
+      local kept = {}
+      for _, key in ipairs(summary.ranked) do
+        if not is_unknown_key(key) then
+          kept[#kept + 1] = key
+        end
+      end
+      summary.ranked = kept
+    end
+    if type(summary.caps) == "table" then
+      for key in pairs(summary.caps) do
+        if is_unknown_key(key) then
+          summary.caps[key] = nil
+        end
+      end
+    end
+  end
+  for _, summary in pairs(storage.lb.summaries or {}) do
+    prune_summary(summary)
+  end
+  for _, summary in pairs(storage.lb.variants and storage.lb.variants.results or {}) do
+    prune_summary(summary)
+  end
+  for key in pairs(storage.lb.prod_settings or {}) do
+    if is_unknown_key(key) or type(key) ~= "string" then
+      storage.lb.prod_settings[key] = nil
+    end
+  end
+  -- (what production.translation read of the placements is read again: it may name a recipe or ore that went with the mod)
+  storage.lb.translations = nil
+end
+
+-- The items as rows {key, type, name, produced, consumed, balance, unknown}, the largest shortfall first. (An item or fluid the game no longer
+-- has is left out: see known_key.)
 function production.rows(totals)
   local keys = {}
   for key in pairs(totals.produced) do
@@ -527,6 +622,9 @@ function production.rows(totals)
   end
   for key in pairs(totals.consumed) do
     keys[key] = true
+  end
+  for key in pairs(keys) do
+    keys[key] = known_key(key) or nil
   end
   local rows = {}
   for key in pairs(keys) do

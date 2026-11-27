@@ -1367,11 +1367,13 @@ script.on_event(defines.events.on_pre_ghost_deconstructed, function(event)
   mark_changed(event.ghost)
 end)
 
--- Research that changes what designs make (more productive recipes or mining, larger inserter hands, items stacked higher on belts): the editing
+-- Research that changes what designs make (more productive recipes or mining, larger inserter hands, items stacked higher on belts, faster or more
+-- productive labs): the editing
 -- force gets it too, the figures of the designs and placements are worked out again in the background (see variants.research_count), and an open
 -- editing area works its figures out again.
 local FIGURE_EFFECTS = { ["change-recipe-productivity"] = true, ["mining-drill-productivity-bonus"] = true, ["inserter-stack-size-bonus"] = true,
-  ["bulk-inserter-capacity-bonus"] = true, ["belt-stack-size-bonus"] = true, ["unlock-quality"] = true }
+  ["bulk-inserter-capacity-bonus"] = true, ["belt-stack-size-bonus"] = true, ["unlock-quality"] = true, ["laboratory-speed"] = true,
+  ["laboratory-productivity"] = true }
 local function research_changed(event)
   local research = event.research
   local force = research and research.valid and research.force
