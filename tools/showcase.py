@@ -86,7 +86,12 @@ def snapshot_mod() -> None:
     import io
     import tarfile
     target = MODS / "living-blueprints_0.1.0"
-    shutil.rmtree(target, ignore_errors=True)
+    # (a link there, to the repository as the other instances have it, is taken away as a link: emptied as a folder, it took the repository's own
+    # files with it)
+    if os.path.isjunction(target) or target.is_symlink():
+        os.rmdir(target)
+    elif target.exists():
+        shutil.rmtree(target)
     target.mkdir(parents=True)
     # (the last commit's files, not the working tree's: what is being edited in the folder may be half done)
     paths = ["info.json", "control.lua", "data.lua", "data-final-fixes.lua", "settings.lua", "thumbnail.png", "changelog.txt",
