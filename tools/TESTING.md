@@ -62,24 +62,33 @@ builds the risky layouts of `tools/scenarios/` for the diagnosis in the game and
 
 ## Gallery and video for the mod portal (`showcase.py`)
 
-`python tools/showcase.py gallery` makes the portal's pictures (`docs/images/gallery/`, 1920x1080, about 15 minutes) and
-`python tools/showcase.py video` the showcase video (`docs/video/showcase.mp4`, about a minute and a half, needs ffmpeg; about 30 minutes; a
-1280-wide copy under 30 MB lands in `screenshots/showcase-small.mp4`), the same way every time.
+`python tools/showcase.py gallery` takes the portal's pictures (about 20 minutes) and `python tools/showcase.py video` records the showcase
+video (`docs/video/showcase.mp4`, about a minute and three quarters, needs ffmpeg; about 30 minutes), the same way every time. What needs no game
+is a step of its own, to be redone without it: `annotate` makes the gallery (`docs/images/gallery/`, 1920x1080, with at most a callout or two
+each, the fix as before and after, and `00-overview.png`, the three-panel overview that is also the page's hero) from the pictures as the game
+took them (`screenshots/gallery-raw/`, with `meta.json`: the places the callouts point at); `compose` puts the video together again from its
+recorded frames and what the recording noted (`story.json` beside the frames: captions, mouse, frames left out); `clips` cuts the web copy
+(`docs/video/showcase-web.mp4`, 1280 wide) and the portal's clips (`docs/video/clips/*.mp4`: H.264, no sound, 1280 wide, at most 15 s) from the
+video by its timeline (`docs/video/showcase-timeline.json`: which caption starts at which frame; the clips' spans are CLIP_SPANS).
 They are played on a real base: a fresh copy of the megabase save of `tools/megabase.py` (`.itest/data-m/saves/lb-megabase-715-placements.zip`,
 made by `megabase.py setup`; base game and Elevated Rails) on instance `v` (own ports, client window 2560x1440, own mods folder
 `.itest/mods-v-mega`). The megabase's author is removed before the client joins, so the joined player is player 1 for the test interface.
 `prepare` sorts the library into folders, takes out the copper cable rows (they lie inside the advanced circuit rows and were counted twice),
-and slows the base's robots to a mid-game speed so their work can be seen. The story's blueprint is one of its own, not the megabase's (whose
-rows share beacons, so their placements' boxes overlap): on the empty block west of the gear district it builds "Gear row" (six assemblers,
-a belt of plates in, one of gears out, no beacons), places it twelve times with clear ground between the copies, wires and feeds them, puts a
-roboport below, and gives the blueprint a bug: the third machine has no input inserter, in the blueprint and so in every copy; one copy is
-mended by hand with a plain fast inserter, which the blueprint's fix then runs into. Beside it, two parametric blueprints with a roboport each:
-an electronic circuit line (furnaces, cable and circuit assemblers as repeated cells; one slider for the circuit assemblers, formulas for the
-rest, kept running by a small feeding script of the scene, not test parts), and a belt balancer whose two sliders pick one of 18 balancers from
-the community's Belt Balancers Book (in the flow corpus) by rules. The story: what a copy makes (a click on its name), its blueprint opened
-from the pencil, "Add inputs and outputs", the figure at the end of the belt, the machine status showing the starved machine, the fix once in
-the editor, Save and its question, its plans on every copy and the robots, the line's parameters in the editor and its slider in the world,
-the balancer's rules in the editor and four sizes picked by its sliders in the world, and the Production tab; then an end card.
+leaves the base's electric power out of the production totals (its power plants are in no blueprint; a player leaves it out with the checkbox on its page), and slows the base's robots to a mid-game speed so their work can be seen. The story's blueprint is one of its own, not the megabase's (whose
+rows share beacons, so their placements' boxes overlap): on the empty block west of the gear district it builds "Gear row" (three
+fast assemblers with a speed module each, a slow belt of plates in, a fast one of gears out, no beacons) and places it four times in a column,
+fed by full fast belts that come from far off the picture and take the gears far off, with a roboport below. Two things hold it back, one after
+the other: the last machine's plain inserter (the three use 14.3 plates a second, which the slow belt brings: the inserter is the trouble), and,
+once that is a bulk inserter, the slow belt (they would use 18, it brings 15). For the gallery's conflict one copy has that inserter swapped by
+hand for a fast one. Beside it, two parametric blueprints: an electronic circuit line (furnaces, cable and circuit assemblers as repeated cells,
+each a blueprint inside it; one slider for the circuit assemblers, formulas for the rest, and a machine parameter it hands to its cable and
+circuit cells; fed from belts that reach far to the west, by a small feeding script of the scene, not test parts; a roboport beside it), and a
+belt balancer whose two sliders pick one of 18 balancers from the community's Belt Balancers Book (in the flow corpus) by rules, left as plans
+(the gallery builds it at 4 to 8 and draws its belts out). The story: the column of copies, what a copy makes (a click on its name), its
+blueprint opened from the pencil, "Add inputs and outputs", the figure at the end of the belt, the machine status, the two fixes once in the
+editor (a bulk inserter, then a fast belt dragged over the slow one), Save and its question, the plans on every copy and the robots, the line's
+cells as blueprints inside it, its parameters in the editor, its slider and machine in the world, the balancer's rules in the editor and four
+sizes picked by its sliders, and the Production tab; then an end card.
 The scenes are played as a player would (the window's buttons, the editor, Save changes and its question); the game takes the pictures
 itself, each with its own position and zoom (a zoom set on the player by a script doesn't reach the client's screen), with alt mode on in the
 video, and an invisible widget over the screen keeps the resting mouse from showing a tooltip. The pictures have no mouse: each click is noted

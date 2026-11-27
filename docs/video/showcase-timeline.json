@@ -1,0 +1,146 @@
+{
+ "fps": 30,
+ "frames": 3092,
+ "marks": [
+  {
+   "frame": 1,
+   "heading": "Living Blueprints",
+   "line": "Every copy stays linked to its blueprint"
+  },
+  {
+   "frame": 202,
+   "heading": "What every copy makes",
+   "line": "Click a placement's name"
+  },
+  {
+   "frame": 390,
+   "heading": "Open its blueprint",
+   "line": "The pencil by its name"
+  },
+  {
+   "frame": 425,
+   "heading": "Add inputs and outputs",
+   "line": "One click: belts fed, products taken away"
+  },
+  {
+   "frame": 531,
+   "heading": "See what it makes",
+   "line": "The figures at the end of every belt"
+  },
+  {
+   "frame": 692,
+   "heading": "...and what holds it back",
+   "line": "Machine status: every machine, what it waits for"
+  },
+  {
+   "frame": 778,
+   "heading": "...and what holds it back",
+   "line": "The last machine's inserter is too slow"
+  },
+  {
+   "frame": 917,
+   "heading": "Fix it once",
+   "line": "A bulk inserter for the slow one"
+  },
+  {
+   "frame": 973,
+   "heading": "Fix it once",
+   "line": "Now the belt cannot bring enough"
+  },
+  {
+   "frame": 1066,
+   "heading": "Fix it once",
+   "line": "A faster belt"
+  },
+  {
+   "frame": 1143,
+   "heading": "Fix it once",
+   "line": "Every machine at full speed"
+  },
+  {
+   "frame": 1274,
+   "heading": "Save it",
+   "line": "It says which placements it updates"
+  },
+  {
+   "frame": 1378,
+   "heading": "Every copy gets the fix",
+   "line": "All 4 placements, as plans for the robots"
+  },
+  {
+   "frame": 1471,
+   "heading": "Robots build it",
+   "line": null
+  },
+  {
+   "frame": 1531,
+   "heading": "Blueprints inside blueprints",
+   "line": "This line is three cells, each a blueprint of its own"
+  },
+  {
+   "frame": 1668,
+   "heading": "Blueprints inside blueprints",
+   "line": "Change a cell, and every blueprint using it changes"
+  },
+  {
+   "frame": 1760,
+   "heading": "Parameters",
+   "line": "Sliders, formulas and machine choices"
+  },
+  {
+   "frame": 1886,
+   "heading": "One slider",
+   "line": "The line grows in its ratio"
+  },
+  {
+   "frame": 2073,
+   "heading": "Swap the machines",
+   "line": "Assembling machine 1 becomes 2"
+  },
+  {
+   "frame": 2138,
+   "heading": "Robots build it",
+   "line": null
+  },
+  {
+   "frame": 2197,
+   "heading": "A blueprint you make",
+   "line": "Its rules pick one of 18 balancers from the Belt Balancers Book"
+  },
+  {
+   "frame": 2355,
+   "heading": "Choose the belts",
+   "line": "Its rules place the balancer that fits"
+  },
+  {
+   "frame": 2453,
+   "heading": "Choose the belts",
+   "line": "2 belts in, 3 out"
+  },
+  {
+   "frame": 2568,
+   "heading": "Choose the belts",
+   "line": "3 belts in, 5 out"
+  },
+  {
+   "frame": 2678,
+   "heading": "Choose the belts",
+   "line": "4 belts in, 6 out"
+  },
+  {
+   "frame": 2750,
+   "heading": "Choose the belts",
+   "line": "4 belts in, 8 out"
+  },
+  {
+   "frame": 2800,
+   "heading": "Your whole factory",
+   "line": "Added up from every placement"
+  },
+  {
+   "frame": 2923,
+   "heading": "END",
+   "line": null
+  }
+ ]
+}
