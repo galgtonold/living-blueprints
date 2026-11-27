@@ -444,11 +444,12 @@ def main() -> int:
         def endless(item):
             return f"e.set_infinity_container_filter(1, {{name='{item}', count=50, mode='exactly'}})"
 
-        built = [put("assembling-machine-2", 20.5, 20.5, 0, "e.set_recipe('automation-science-pack')"),
-                 put("infinity-chest", 16.5, 19.5, 0, endless("copper-plate")), put("inserter", 17.5, 19.5, 4),
-                 put("infinity-chest", 16.5, 21.5, 0, endless("iron-gear-wheel")), put("inserter", 17.5, 21.5, 4),
-                 put("inserter", 22.5, 20.5, 4), put("lab", 24.5, 20.5),
-                 put("infinity-chest", 30.5, 20.5, 0, endless("automation-science-pack")), put("inserter", 31.5, 20.5, 4), put("lab", 33.5, 20.5),
+        # (an inserter faces the side it takes from: west, 12, for each of these)
+        built = [put("assembling-machine-2", 19.5, 20.5, 0, "e.set_recipe('automation-science-pack')"),
+                 put("infinity-chest", 16.5, 19.5, 0, endless("copper-plate")), put("inserter", 17.5, 19.5, 12),
+                 put("infinity-chest", 16.5, 21.5, 0, endless("iron-gear-wheel")), put("inserter", 17.5, 21.5, 12),
+                 put("inserter", 21.5, 20.5, 12), put("lab", 23.5, 20.5),
+                 put("infinity-chest", 30.5, 20.5, 0, endless("automation-science-pack")), put("inserter", 31.5, 20.5, 12), put("lab", 33.5, 20.5),
                  put("substation", 21.5, 24.5), put("substation", 30.5, 24.5)]
         t.check("an assembler of red science feeding a lab, and a chest feeding another lab, are built", "none" not in built, built)
         game.call("wire_run")
