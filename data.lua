@@ -542,6 +542,7 @@ data:extend({
       mods = { "living-blueprints" },
       checkboard = false,
     },
+  },
   {
     type = "tips-and-tricks-item",
     name = "lb-parameters",
@@ -554,7 +555,6 @@ data:extend({
       mods = { "living-blueprints" },
       checkboard = false,
     },
-  },
   },
 })
 

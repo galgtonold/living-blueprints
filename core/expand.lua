@@ -196,6 +196,9 @@ local function repeats(value)
   return math.min(MAX_REPEATS, math.floor(number + 1e-9))
 end
 expand.MAX_REPEATS = MAX_REPEATS
+-- The most copies a grid of copies has in all (its rows times the copies of a row): see active_links.
+local MAX_GRID_COPIES = 100000
+expand.MAX_GRID_COPIES = MAX_GRID_COPIES
 
 -- The links of a definition as they stand for the given parameter values: those whose conditions fail are left out,
 -- loops with a count parameter have as many copies as it says. `edit` shows everything the design holds.
@@ -247,13 +250,14 @@ local function active_links(definition, values, edit)
   for grid_id, entry in pairs(grids) do
     table.sort(entry.order)
     local wanted = repeats(values[entry.param])
-    -- (the limit holds for the whole grid, not for its rows alone: a thousand rows of a thousand copies were a million expansions, at every sync
-    -- on every machine of a game)
+    -- (a guard against runaway values only - a thousand rows of a thousand copies were a million expansions at every sync, on every machine of a
+    -- game -, far above any real grid: a 50 x 50 field of solar panels is 2,500 copies, and a limit of 1,000 copies cut it to 20 rows, whose
+    -- other 30 the sync then took down)
     local widest = 1
     for _, row in ipairs(entry.order) do
       widest = math.max(widest, #entry.rows[row])
     end
-    wanted = math.min(wanted, math.floor(MAX_REPEATS / widest))
+    wanted = math.min(wanted, math.floor(MAX_GRID_COPIES / widest))
     for rank, row in ipairs(entry.order) do
       if rank <= wanted then
         for _, member in ipairs(entry.rows[row]) do

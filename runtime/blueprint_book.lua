@@ -46,7 +46,7 @@ end
 
 -- Puts the designs that are not in a book of ours into its empty blueprints. `records` is the top level of a library (player.blueprints or
 -- game.blueprints); `stack_of(id)` is the blueprint of a design. Returns how many were added and how many had no place.
-function blueprint_book.sync(records, definitions, stack_of)
+function blueprint_book.sync(records, definitions, stack_of, export_of)
   local added, without = 0, 0
   for _, record in ipairs(records) do
     if record.valid and record.type == "blueprint-book" and (record.label == TITLE or OLD_TITLES[record.label]) and record.valid_for_write then
@@ -58,7 +58,9 @@ function blueprint_book.sync(records, definitions, stack_of)
           if source and source.valid_for_read and source.is_blueprint_setup() then
             local place = table.remove(free, 1)
             if place then
-              place.set_blueprint_entities(source.get_blueprint_entities())
+              -- (with the design's data for importing it elsewhere, as the book was given: see exchange.export_entities)
+              local ok, exported = pcall(function() return export_of and export_of(definition.id) end)
+              place.set_blueprint_entities((ok and exported) or source.get_blueprint_entities())
               place.set_blueprint_tiles(source.get_blueprint_tiles())
               place.label = definition.name
               added = added + 1

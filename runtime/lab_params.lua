@@ -7,6 +7,7 @@
 local shared = require("runtime.lab_shared")
 local library, world, lab, state_root, surface = shared.library, shared.world, shared.lab, shared.state_root, shared.surface
 local params = require("core.params")
+local instances_module = require("runtime.instances")
 local canonical = require("core.canonical")
 
 local BIND_TOOL = "lb-bind-tool"
@@ -227,6 +228,22 @@ function lab.update_param(player, id, key, value, keep_formulas)
         if renamed[param.default] then
           param.default = renamed[param.default]
         end
+        -- (and, once the edit is saved, what placements chose and what designs placing this one hand it: kept with the edit, see
+        -- lab.apply_option_renames, as an edit thrown away renames nothing)
+        open.option_renames = open.option_renames or {}
+        local kept = open.option_renames[id] or {}
+        for old, new in pairs(renamed) do
+          -- (a name renamed twice in one edit goes from the first to the last)
+          for first, now in pairs(kept) do
+            if now == old then
+              kept[first] = new
+            end
+          end
+          if kept[old] == nil then
+            kept[old] = new
+          end
+        end
+        open.option_renames[id] = kept
       end
     end
   elseif key == "default" and param.type == "entity" then
@@ -1457,6 +1474,57 @@ function lab.apply_link_edits(open, definition)
           link.loop.grid.rows_param = edit.rows_param
         end
       end
+    end
+  end
+end
+
+
+-- After an edit is saved: the choice options it renamed one for one are renamed in what the placements of the design chose and in the values the
+-- designs placing it hand it (renamed only in the design, a placement's choice named an option that was gone, and it went back to the default).
+function lab.apply_option_renames(definition_id, renames)
+  if not renames or next(renames) == nil then
+    return
+  end
+  local instances = instances_module
+  for _, instance in pairs(instances.all()) do
+    if instance.definition == definition_id and instance.params then
+      for param_id, map in pairs(renames) do
+        local chosen = instance.params[param_id]
+        if chosen ~= nil and map[chosen] ~= nil then
+          instance.params[param_id] = map[chosen]
+        end
+      end
+    end
+  end
+  for other_id, other in pairs(library.peek_all()) do
+    local changed = false
+    for _, link in pairs(other.children or {}) do
+      if link.definition == definition_id then
+        for param_id, map in pairs(renames) do
+          local given = link.params and link.params[param_id]
+          if type(given) == "table" and given.value ~= nil and map[given.value] ~= nil then
+            changed = true
+          elseif given ~= nil and type(given) ~= "table" and map[given] ~= nil then
+            changed = true
+          end
+        end
+      end
+    end
+    if changed then
+      local copy = library.read(other_id)
+      for _, link in pairs(copy.children or {}) do
+        if link.definition == definition_id then
+          for param_id, map in pairs(renames) do
+            local given = link.params and link.params[param_id]
+            if type(given) == "table" and given.value ~= nil and map[given.value] ~= nil then
+              given.value = map[given.value]
+            elseif given ~= nil and type(given) ~= "table" and map[given] ~= nil then
+              link.params[param_id] = map[given]
+            end
+          end
+        end
+      end
+      library.write(copy)
     end
   end
 end

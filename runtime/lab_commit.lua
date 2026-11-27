@@ -786,6 +786,15 @@ end
 
 local function stage_write(player, ctx)
   library.write(ctx.definition)
+  -- (options of choice parameters renamed in this edit: renamed in the placements' choices too, see lab.apply_option_renames)
+  local open = state_root().open[player.index]
+  if open and open.option_renames then
+    local ok, err = pcall(lab.apply_option_renames, ctx.definition.id, open.option_renames)
+    if not ok then
+      log("living-blueprints: renaming options in placements failed: " .. tostring(err))
+    end
+    open.option_renames = nil
+  end
   -- (written: a new design is kept from now on, even when the steps after this one are dropped; it used to be counted as unsaved until the
   -- last step, so a save dropped in between - the player gone after a server restart - let the minute check delete what was just written)
   if storage.lb.fresh_designs then

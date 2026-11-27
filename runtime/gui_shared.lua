@@ -287,7 +287,15 @@ local function queue_undo(player, offer, text)
     storage.lb.undo_queue = storage.lb.undo_queue or {}
     storage.lb.undo_queue[id] = { player = player.index, kind = offer.kind, data = offer.data, text = text, guard = guard_of(offer.kind, offer.data) }
     offer.id = id
-    storage.lb.undo_queue[id - QUEUED] = nil
+    -- (only the last QUEUED of them are kept, in both queues: an entry put back by a redo keeps its old number, and a delete taken back keeps a
+    -- whole copy of the blueprint for Ctrl+Y; neither may stay in the save for ever)
+    for _, queue in ipairs({ storage.lb.undo_queue, storage.lb.redo_queue or {} }) do
+      for old in pairs(queue) do
+        if old <= id - QUEUED then
+          queue[old] = nil
+        end
+      end
+    end
   end
 end
 

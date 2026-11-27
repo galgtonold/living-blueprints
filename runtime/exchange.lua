@@ -132,6 +132,18 @@ local function meta_of(id, entities)
   return meta
 end
 
+-- The parts of a design's blueprint as an export has them: everything it holds, and its data (links, parameters, bindings, its uuid) in the tags of
+-- its first part. Library and book blueprints that carried that data keep it when the mod brings them up to date (see library.update_blueprints).
+function exchange.export_entities(id)
+  local entities = library.editing_stack(id).get_blueprint_entities()
+  if entities and #entities > 0 then
+    entities[1].tags = entities[1].tags or {}
+    entities[1].tags.lb_meta = meta_of(id, entities)
+  end
+  return entities
+end
+library.export_entities_hook = exchange.export_entities
+
 -- Puts a design's blueprint, with its data in the tags of its first part, into a stack of a book (or an empty stack).
 local function put_blueprint(target, id)
   -- With everything the design has, whatever the conditions of its parameters would leave out.
@@ -505,6 +517,13 @@ local function clean_param(param)
       end
     end
   elseif NAME_KINDS[kind] then
+    -- (the buildings a building parameter allows, when its maker narrowed them: see gui_params.lua)
+    if param.options ~= nil then
+      clean.options = scalar_list(param.options, true)
+      if clean.options == nil then
+        return nil
+      end
+    end
     if param.categories ~= nil then
       clean.categories = scalar_list(param.categories, true)
       if clean.categories == nil then
@@ -530,10 +549,11 @@ local function clean_param(param)
     local rules = {}
     for _, rule in ipairs(param.rules) do
       local when = type(rule) == "table" and clean_conditions(rule.when)
-      if not when or not (type(rule.value) == "string" or type(rule.value) == "number" or type(rule.value) == "boolean") then
-        return nil
+      -- (a rule whose value is not chosen yet - a new rule of a recipe, item or design parameter without a default - is kept without one; a rule
+      -- that makes no sense is left out alone. Refusing the whole parameter dropped every parameter of the design with it.)
+      if when and (rule.value == nil or type(rule.value) == "string" or type(rule.value) == "number" or type(rule.value) == "boolean") then
+        rules[#rules + 1] = { when = when, value = rule.value }
       end
-      rules[#rules + 1] = { when = when, value = rule.value }
     end
     clean.rules = #rules > 0 and rules or nil
   end
@@ -604,11 +624,10 @@ local function sanitize_meta(meta)
         break
       end
       local clean_one = clean_param(param)
-      if not clean_one then
-        params = nil
-        break
+      -- (one parameter that makes no sense is left out alone: the others, and what is bound to them, stay)
+      if clean_one then
+        params[#params + 1] = clean_one
       end
-      params[#params + 1] = clean_one
     end
     if params and #params > 0 then
       clean.params = params

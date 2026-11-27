@@ -407,9 +407,10 @@ function lab.refresh_key_groups()
   for _, group in pairs(game.permissions.groups) do
     if group.name:sub(1, #EDITOR_GROUP) == EDITOR_GROUP then
       local base_name = group.name:match("^" .. EDITOR_GROUP:gsub("%-", "%%-") .. ":(.+)$")
+      -- (the plain one is made from Default: without a group to copy it allowed every action, admin ones too, after every update of the game or
+      -- a mod; and one whose own group is gone takes what Default allows)
       local base = base_name and game.permissions.get_group(base_name) or nil
-      if base_name and not base then
-        -- (its own group is gone: what Default allows)
+      if not base then
         base = game.permissions.get_group("Default")
       end
       local ok, err = pcall(editor_group_for, base)
@@ -426,7 +427,21 @@ function lab.permission_group_edited(event)
   if not (group and group.valid) or group.name:sub(1, #EDITOR_GROUP) == EDITOR_GROUP then
     return
   end
-  if event.type == "add_permission" or event.type == "remove_permission" or event.type == "enable_all" or event.type == "disable_all" then
+  -- (the game names the kinds of change with dashes: "add-permission"; with underscores, as this compared them first, none ever matched)
+  if event.type == "rename" and event.old_name then
+    -- A group renamed while its players are in the editing area: they go back to it by its new name, and its copy is named after it.
+    for index, own in pairs(storage.lb.own_group or {}) do
+      if own == event.old_name then
+        storage.lb.own_group[index] = group.name
+      end
+    end
+    local old_copy = game.permissions.get_group(EDITOR_GROUP .. ":" .. event.old_name)
+    if old_copy and group.name ~= "Default" then
+      old_copy.name = EDITOR_GROUP .. ":" .. group.name
+    end
+    return
+  end
+  if event.type == "add-permission" or event.type == "remove-permission" or event.type == "enable-all" or event.type == "disable-all" then
     local copy = game.permissions.get_group(EDITOR_GROUP .. (group.name ~= "Default" and (":" .. group.name) or ""))
     if copy then
       pcall(editor_group_for, group)

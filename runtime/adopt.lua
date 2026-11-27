@@ -74,6 +74,15 @@ function adopt.begin(event)
   if ok_tags and ours then
     return
   end
+  -- (tags that could not be asked one by one: the parts are read whole, as before, rather than taking a design's blueprint for a new one)
+  if not ok_tags then
+    local entities = lab.held_blueprint(player)
+    for _, entity in pairs(entities or {}) do
+      if entity.tags and entity.tags.lb_def and lab.tags_known(entity.tags) then
+        return
+      end
+    end
+  end
   pending()[event.player_index] = { tick = game.tick, surface_index = player.surface.index,
     force = player.force.name, label = label, parts = {}, lab = in_lab or nil }
 end

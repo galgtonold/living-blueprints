@@ -17,7 +17,7 @@ local canonical = require("core.canonical")
 local map = {}
 
 -- Changes whenever what is drawn changes, so a loaded save is redrawn by the code that is running now.
-map.VERSION = 21
+map.VERSION = 22
 
 local GREEN = { r = 0.3, g = 0.9, b = 0.4 }
 local AMBER = { r = 1, g = 0.7, b = 0.1 }

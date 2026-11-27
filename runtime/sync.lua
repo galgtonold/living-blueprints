@@ -489,6 +489,17 @@ end
 -- A part marked for removal by an earlier replacement, which the design now wants again exactly as it
 -- stands there, is kept: the removal is called off. Found by place, since a part swapped and swapped back
 -- in the editor has a new id.
+-- A part starts waiting (an upgrade or a removal the robots have not done yet): where it waits is kept with it (instance.pending_at), so the
+-- once-a-second look (control.lua) finds it even when the placement has no part under that id yet.
+local function wait_for(instance, element_id, kind, element_state)
+  instance.pending[element_id] = kind
+  if element_state and element_state.position then
+    local hx, hy = world.half_extents(element_state)
+    instance.pending_at = instance.pending_at or {}
+    instance.pending_at[element_id] = { x = element_state.position.x, y = element_state.position.y, hx = hx, hy = hy }
+  end
+end
+
 local function call_off_wanted_removals(surface, force, instance, master, locals, world_entities)
   for element_id, wanted in pairs(master) do
     -- (only a part the placement never had under this id: one it has, marked by the player with the deconstruction planner, is theirs to take
@@ -983,7 +994,7 @@ function sync.instance(instance_id, definitions, region, with_tiles)
         writable()[element_id], upgrading[element_id] = after, true
         -- (an upgrade under way waits, as a replacement does: see the waiting parts above)
         if how == "ordered" then
-          instance.pending[element_id] = "upgrade"
+          wait_for(instance, element_id, "upgrade", master[element_id])
         end
       else
         -- (refused: taken down and built again, as before)
@@ -992,7 +1003,7 @@ function sync.instance(instance_id, definitions, region, with_tiles)
         if built then
           writable()[element_id] = master[element_id]
         else
-          instance.pending[element_id] = true
+          wait_for(instance, element_id, true, master[element_id])
         end
       end
     elseif action.op == "remove" then
@@ -1040,7 +1051,7 @@ function sync.instance(instance_id, definitions, region, with_tiles)
         -- game's upgrade planner does; the settings follow once it stands.
         done = done + 1
         writable()[element_id], upgrading[element_id] = upgrade_to(old, current, target), true
-        instance.pending[element_id] = "upgrade"
+        wait_for(instance, element_id, "upgrade", target)
       else
         -- The old element is ordered deconstructed and the plan of the new one is put down over it at once, as a blueprint pasted over it does: the
         -- robots take both in one go (a stone furnace that a parameter made a steel furnace was taken away first, and the new plan came only after).
@@ -1051,7 +1062,7 @@ function sync.instance(instance_id, definitions, region, with_tiles)
         if built then
           writable()[element_id] = target
         else
-          instance.pending[element_id] = true
+          wait_for(instance, element_id, true, target)
         end
       end
     else
@@ -1061,7 +1072,7 @@ function sync.instance(instance_id, definitions, region, with_tiles)
         writable()[element_id] = master[element_id]
       elseif world.removal_pending(surface, force, master[element_id]) then
         -- Something that stands there is ordered removed: it is built once that is gone, as a replacement is (not a conflict meanwhile).
-        instance.pending[element_id] = true
+        wait_for(instance, element_id, true, master[element_id])
       else
         conflicted[element_id] = true
         plan.conflicts[#plan.conflicts + 1] = { element_id = element_id, reason = "could not build: " .. tostring(reason),

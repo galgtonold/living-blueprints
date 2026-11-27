@@ -335,6 +335,8 @@ script.on_event(defines.events.on_string_translated, function(event)
     for _, player in pairs(game.connected_players) do
       gui.refresh_main(player)
     end
+    -- (the names on the map's boxes follow: the map is otherwise drawn again only for the placements that changed)
+    map.refresh()
   end
 end)
 
@@ -1861,8 +1863,9 @@ end)
 -- How many waiting parts are looked at a second (see the 60-tick handler), and whether one still waits: something at its place is still marked
 -- for an upgrade or for removal.
 local WAITING_LOOKS = 2000
-local function still_waiting(surface, instance, part)
-  for _, found in pairs(surface.find_entities_filtered({ position = part.position, radius = 0.5 })) do
+local function still_waiting(surface, spot)
+  local hx, hy = math.max((spot.hx or 0.5) - 0.05, 0.1), math.max((spot.hy or 0.5) - 0.05, 0.1)
+  for _, found in pairs(surface.find_entities_filtered({ area = { { spot.x - hx, spot.y - hy }, { spot.x + hx, spot.y + hy } } })) do
     if found.valid and found.type ~= "entity-ghost" and (found.to_be_upgraded() or found.to_be_deconstructed()) then
       return true
     end
@@ -1988,41 +1991,92 @@ script.on_nth_tick(60, function()
   -- placement whole here, all in one tick, cost about a second each second after a change that 100 placements waited for.
   local queue = storage.lb.sweep or {}
   local queued = nil
-  local looks = 0
-  for _, instance in ipairs(instances.sorted()) do
-    if instance.pending and next(instance.pending) ~= nil and looks < WAITING_LOOKS then
+  local sorted = instances.sorted()
+  -- (a budget of looks a second, taken up from where the last second stopped: one placement with thousands of waiting parts took all of it, and
+  -- the placements after it were never looked at)
+  local looks, count = 0, #sorted
+  local start = math.min(storage.lb.waiting_cursor or 1, math.max(count, 1))
+  for step = 0, count - 1 do
+    if looks >= WAITING_LOOKS then
+      storage.lb.waiting_cursor = (start + step - 1) % count + 1
+      break
+    end
+    local instance = sorted[(start + step - 1) % count + 1]
+    if instance.pending and next(instance.pending) ~= nil then
       local surface = game.surfaces[instance.surface_index]
-      local left, top, right, bottom
+      local region = nil
+      local resumed = instance.pending_resumed or {}
       for element_id in pairs(instance.pending) do
-        local part = instance.base and instance.base[element_id]
-        looks = looks + 1
-        if surface and part and part.position and not still_waiting(surface, instance, part) then
-          local x, y = part.position.x, part.position.y
-          left, top = math.min(left or x, x), math.min(top or y, y)
-          right, bottom = math.max(right or x, x), math.max(bottom or y, y)
-        elseif not part then
-          -- (a waiting part the placement no longer knows where: the whole placement is looked at, as before)
-          left = false
+        if looks >= WAITING_LOOKS then
           break
         end
+        looks = looks + 1
+        -- (where it waits: the place kept when it began to wait, else the part the placement has there)
+        local at = instance.pending_at and instance.pending_at[element_id]
+        local part = instance.base and instance.base[element_id]
+        local spot = at or (part and part.position and { x = part.position.x, y = part.position.y, hx = 0.5, hy = 0.5 })
+        -- (a wait that ended is checked once, and again only after ten seconds if it still shows as waiting: a wait the check cannot end - a
+        -- removal the player called off - was queued every second, and kept the sweep from ever getting to anything else)
+        if surface and spot and not still_waiting(surface, spot) and game.tick - (resumed[element_id] or -math.huge) >= 600 then
+          resumed[element_id] = game.tick
+          instance.pending_resumed = resumed
+          local reach_x, reach_y = (spot.hx or 0.5) + 3, (spot.hy or 0.5) + 3
+          local l, t, r, b = spot.x - reach_x, spot.y - reach_y, spot.x + reach_x, spot.y + reach_y
+          -- (and where the placement had the old part, when that was elsewhere)
+          if part and part.position then
+            l, t = math.min(l, part.position.x - 3), math.min(t, part.position.y - 3)
+            r, b = math.max(r, part.position.x + 3), math.max(b, part.position.y + 3)
+          end
+          if region then
+            region.left, region.top = math.min(region.left, l), math.min(region.top, t)
+            region.right, region.bottom = math.max(region.right, r), math.max(region.bottom, b)
+          else
+            region = { left = l, top = t, right = r, bottom = b }
+          end
+        end
       end
-      if left ~= nil then
+      -- (the waiting parts that are no longer waiting are forgotten here too)
+      for element_id in pairs(instance.pending_at or {}) do
+        if not instance.pending[element_id] then
+          instance.pending_at[element_id] = nil
+        end
+      end
+      for element_id in pairs(instance.pending_resumed or {}) do
+        if not instance.pending[element_id] then
+          instance.pending_resumed[element_id] = nil
+        end
+      end
+      if region then
         if not queued then
           queued = {}
           for _, item in ipairs(queue) do
             queued[sweep_id(item)] = true
           end
         end
+        -- (as the changes seen in the world are queued, see queue_changed: the placement with the area to look at, which the sweep cuts into
+        -- strips when it is large)
+        storage.lb.sweep_region = storage.lb.sweep_region or {}
+        local regions = storage.lb.sweep_region
+        if regions[instance.id] ~= false then
+          local box = regions[instance.id]
+          if box then
+            box.left, box.top = math.min(box.left, region.left), math.min(box.top, region.top)
+            box.right, box.bottom = math.max(box.right, region.right), math.max(box.bottom, region.bottom)
+          else
+            regions[instance.id] = region
+          end
+        end
         if not queued[instance.id] then
           queued[instance.id] = true
-          if left == false then
-            queue_whole(queue, nil, instance)
-          else
-            queue[#queue + 1] = { id = instance.id, region = { left = left - 4, top = top - 4, right = right + 4, bottom = bottom + 4 } }
-          end
+          queue[#queue + 1] = instance.id
         end
       end
     end
+  end
+  if looks < WAITING_LOOKS then
+    storage.lb.waiting_cursor = 1
+  end
+  for _, instance in ipairs(sorted) do
     -- (a placement that began or stopped waiting, or whose conflicts came or went, without anything placed: its box in the other colour)
     local now = instances.get(instance.id)
     if now and map.stale(now) then

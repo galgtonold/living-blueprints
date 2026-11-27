@@ -302,6 +302,7 @@ local function refresh_mirror(definition_id, editing, overrides)
       lb_def = definition_id,
       lb_el = element_id,
       lb_save = library.save_token(),
+      lb_uuid = stored.uuid,
       -- How many parts the whole design had, so a copy of one part is told from an older copy of the whole.
       lb_total = #ids + #(stored.trains or {}),
     })
@@ -612,6 +613,10 @@ local function relayout_loops(changed_id)
 end
 
 function library.write(definition)
+  -- (every design has its uuid from its first write on: its blueprints carry it, see library.foreign)
+  if not definition.uuid then
+    definition.uuid = save_token.new_uuid()
+  end
   definitions()[definition.id] = copy(definition)
   storage.lb.library_epoch = (storage.lb.library_epoch or 0) + 1
   -- (and when this design was written last: see library.reach_stamp)
@@ -781,7 +786,21 @@ local function update_blueprint(holder)
   if not (mirror and mirror.valid_for_read and mirror.is_blueprint_setup()) then
     return
   end
-  holder.set_blueprint_entities(mirror.get_blueprint_entities())
+  -- (a blueprint that was exported, or given in the book of every design, carries the design's data for importing it elsewhere: links, parameters,
+  -- its uuid. Overwritten with the plain parts it lost them, and an import in another save made flat blueprints, new ones each time.)
+  local exported = false
+  for _, entity in ipairs(entities) do
+    if entity.tags and entity.tags.lb_meta then
+      exported = true
+      break
+    end
+  end
+  local new_entities = nil
+  if exported and library.export_entities_hook then
+    local ok, list = pcall(library.export_entities_hook, design)
+    new_entities = ok and list or nil
+  end
+  holder.set_blueprint_entities(new_entities or mirror.get_blueprint_entities())
   pcall(function() holder.set_blueprint_tiles(mirror.get_blueprint_tiles() or {}) end)
   holder.label = mirror.label
   pcall(function()
@@ -858,10 +877,10 @@ function library.update_blueprints()
   -- (a player's library gets what that player sees; the library everyone shares, only what is shared)
   for _, player in pairs(game.players) do
     if player.valid then
-      pcall(blueprint_book.sync, player.blueprints, sharing.visible_definitions(player), stack_of)
+      pcall(blueprint_book.sync, player.blueprints, sharing.visible_definitions(player), stack_of, library.export_entities_hook)
     end
   end
-  pcall(blueprint_book.sync, game.blueprints, sharing.shared_definitions(), stack_of)
+  pcall(blueprint_book.sync, game.blueprints, sharing.shared_definitions(), stack_of, library.export_entities_hook)
 end
 
 -- A player changed a blueprint with Factorio's own dialog (name, description, icons, grid): when it is the
@@ -1095,7 +1114,20 @@ end
 
 -- (the token of this save in blueprint tags: see save_token.lua)
 library.save_token = save_token.get
-library.foreign = save_token.foreign
+-- Whether a blueprint's tags are not this save's design: another save's token, or the uuid of another design under the same id (an older copy of
+-- this save, loaded again, gave the id to a new design).
+function library.foreign(tags)
+  if save_token.foreign(tags) then
+    return true
+  end
+  if tags and tags.lb_uuid and tags.lb_def then
+    local here = definitions()[tags.lb_def]
+    if here and here.uuid and here.uuid ~= tags.lb_uuid then
+      return true
+    end
+  end
+  return false
+end
 
 -- A fresh internal id. Players see names, never ids.
 function library.next_id()
