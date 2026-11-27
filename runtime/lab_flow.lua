@@ -638,11 +638,22 @@ lab.flow_summary = flow_summary
 -- (only the drawing: each end is still its own in open.flow_report.ends, for the windows and the tests)
 local function grouped_ends(labels)
   local rows, single = {}, {}
+  -- (only ends facing north or south: their labels stand side by side and run into each other. Those facing east or west each get a label
+  -- beside their own belt, see show; merged, a dead end and the belt beside it read as one "up to ... on 2 belts", which said nothing of either.
+  -- And only ends that agree: all live or all dead ends, with the same items.)
+  local function items_of(label)
+    local names = {}
+    for item in pairs(label.flow_sum or {}) do names[#names + 1] = item end
+    for item in pairs(label.up_sum or {}) do if not (label.flow_sum or {})[item] then names[#names + 1] = item end end
+    table.sort(names)
+    return table.concat(names, "+")
+  end
   for _, label in ipairs(labels) do
-    if label.forward and label.flow_sum then
-      local along_x = label.forward[2] ~= 0 -- (facing north or south: the row runs east to west)
-      local key = (along_x and "x" or "y") .. ":" .. label.forward[1] .. ":" .. label.forward[2] .. ":" .. tostring(label.drain or false) .. ":"
-        .. (along_x and label.y or label.x)
+    if label.forward and label.flow_sum and label.forward[2] ~= 0 then
+      local along_x = true -- (facing north or south: the row runs east to west)
+      local dead = label.arriving == "" and not label.drain
+      local key = "x:" .. label.forward[1] .. ":" .. label.forward[2] .. ":" .. tostring(label.drain or false) .. ":" .. tostring(dead) .. ":"
+        .. items_of(label) .. ":" .. label.y
       rows[key] = rows[key] or { along_x = along_x, list = {} }
       table.insert(rows[key].list, label)
     else
@@ -780,7 +791,7 @@ local function show(player, open, surface, result, provisional)
         local forward = ({ [0] = { 0, -1 }, [4] = { 1, 0 }, [8] = { 0, 1 }, [12] = { -1, 0 } })[tip.direction % 16] or { 0, 0 }
         labels[#labels + 1] = { x = tip.x + forward[1] * 1.6, y = tip.y + forward[2] * 1.6, arriving = arriving, up_to = up_to, drain = tip.drain,
           forward = forward, flow_sum = lanes_sum(tile.left.flow, tile.right.flow), up_sum = lanes_sum(tile.left.up_to, tile.right.up_to),
-          approximate = result.approximate or nil }
+          approximate = result.approximate or nil, tip = { x = tip.x, y = tip.y } }
       end
     end
   end
@@ -952,15 +963,23 @@ local function show(player, open, surface, result, provisional)
     -- (a drain that nothing reaches is no dead end: it only shows what could arrive)
     local dead = label.arriving == "" and not label.drain
     local same = flat(label.up_to) == flat(label.arriving)
+    -- An end facing east or west: its label beside the belt, starting just past its end, on the belt's own row (the next belt's label is a tile
+    -- further, clear of it). One facing north or south: above or below it, in the middle, as before.
+    local side = label.tip and label.forward and label.forward[2] == 0 and label.forward[1] ~= 0
+    local x, y1, y2, align = label.x, label.y - 0.35, label.y + 0.2, "center"
+    if side then
+      x, align = label.tip.x + label.forward[1] * 1.1, label.forward[1] > 0 and "left" or "right"
+      y1, y2 = label.tip.y - 0.44, label.tip.y + 0.02
+    end
     open.flow_marks[#open.flow_marks + 1] = rendering.draw_text({
-      text = dead and { "lb.flow-dead-end" } or label.arriving, surface = surface, target = { x = label.x, y = label.y - 0.35 },
-      color = dead and DEAD_END or ARRIVING, scale = 0.9, alignment = "center", forces = { shared.EDITOR_FORCE }, use_rich_text = true,
+      text = dead and { "lb.flow-dead-end" } or label.arriving, surface = surface, target = { x = x, y = y1 },
+      color = dead and DEAD_END or ARRIVING, scale = side and 0.8 or 0.9, alignment = align, forces = { shared.EDITOR_FORCE }, use_rich_text = true,
     })
     open.flow_mark_colors[#open.flow_marks] = dead and DEAD_END or ARRIVING
     if not same and label.up_to ~= "" then
       open.flow_marks[#open.flow_marks + 1] = rendering.draw_text({
-        text = { "lb.flow-up-to", label.up_to }, surface = surface, target = { x = label.x, y = label.y + 0.2 },
-        color = UP_TO, scale = 0.75, alignment = "center", forces = { shared.EDITOR_FORCE }, use_rich_text = true,
+        text = { "lb.flow-up-to", label.up_to }, surface = surface, target = { x = x, y = y2 },
+        color = UP_TO, scale = side and 0.65 or 0.75, alignment = align, forces = { shared.EDITOR_FORCE }, use_rich_text = true,
       })
       open.flow_mark_colors[#open.flow_marks] = UP_TO
     end
