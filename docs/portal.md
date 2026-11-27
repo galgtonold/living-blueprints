@@ -1,120 +1,100 @@
-<!-- Draft of the mod portal page (the "Information" tab). The portal shows Markdown; images go in the portal's gallery and are linked from it.
-     The short description field (one line, shown in search results) is the first paragraph below the title.
+<!-- Draft of the mod portal page (the "Information" tab). The portal renders Markdown.
 
-     Gallery (docs/images/gallery, made by `python tools/showcase.py gallery` on a megabase), in this order, with these captions:
-       01-placements.png           Every placement stays linked to its blueprint; click its name to see what it makes.
-       02-fix-spreads.png          Fix the blueprint once: every placement gets the fix, and your robots build it.
-       03-belt-ends.png            Add inputs and outputs with one click: every belt end tells you what comes out.
-       04-machine-status.png       The machine status shows what holds each machine back: this one never gets plates.
-       05-performance-report.png   The performance report: how fast it runs, and the biggest problems.
-       06-conflict.png             Changed a placement by hand? Choose part by part what to keep.
-       07-line-parameters.png      Parameters: one number chosen, the others follow by formula.
-       08-line-scaled.png          One slider: the circuit line grows with furnaces, cable and circuit assemblers in their ratio.
-       09-balancer.png             Two sliders, and the blueprint picks the balancer that fits.
-       10-production.png           Your whole factory, added up from every placement.
-       11-library.png              Your library: folders, icons, descriptions and search.
-     Video: docs/video/showcase.mp4 (`python tools/showcase.py video`); the portal takes a YouTube link in the description. -->
+     Media
+       * Clips: short MP4s (H.264, no sound, 5-15 s, a few MB each) hosted on Cloudflare R2 and embedded with image syntax,
+         ![](https://<bucket>.r2.dev/<file>.mp4): the portal plays them inline, as on the AI Combinator page. Replace R2/ below with the bucket URL.
+         Made from docs/video/showcase.mp4 scenes (`python tools/showcase.py video`), cut one per feature.
+       * Hero: R2/overview.png, an overview graphic (placement on the map -> editor with numbers -> every copy updated). Also gallery picture 1.
+       * Gallery (docs/images/gallery, made by `python tools/showcase.py gallery` on a megabase), in this order, with these captions:
+           01-placements.png           Every placement stays linked to its blueprint; click its name to see what it makes.
+           02-fix-spreads.png          Fix the blueprint once: every placement gets the fix, and your robots build it.
+           03-belt-ends.png            Add inputs and outputs with one click: every belt end tells you what comes out.
+           04-machine-status.png       The machine status shows what holds each machine back.
+           05-performance-report.png   The performance report: how fast it runs, and the biggest problems.
+           06-conflict.png             Changed a placement by hand? Choose part by part what to keep.
+           07-line-parameters.png      Parameters: one number chosen, the others follow by formula.
+           08-line-scaled.png          One slider: the circuit line grows with furnaces, cable and circuit assemblers in their ratio.
+           09-balancer.png             Two sliders, and the blueprint picks the balancer that fits.
+           10-production.png           Your whole factory, added up from every placement.
+           11-library.png              Your library: folders, icons, descriptions and search.
 
-# Living Blueprints
+     Summary field (info.json "description", shown in search results): keep it to one punchy line, see info.json. -->
+
+![Living Blueprints](R2/overview.png)
 
 **Blueprints that stay linked to every placement, and tell you what they produce before you build them.**
 
-Fix a smelting column, a circuit block or a rocket-part line once, and every placement in your base follows. Before you place one, you already
-know what it makes, what it needs, and whether it will run at full speed.
+Fix a smelting column, a circuit block or a rocket-part line once, and every copy in your base follows. Before you place it, you already know
+what it makes, what it needs, and what holds it back.
 
-For Factorio 2.1, with Space Age and Quality.
+For Factorio 2.1, with Space Age and Quality. Multiplayer ready.
+
+![Showcase](R2/showcase.mp4)
 
 ---
 
-## Why
+## Change it once, every placement follows
 
-In the base game a blueprint is a stamp: once placed, what it built is on its own. Improve the design and you walk the base fixing every place
-you built it by hand. And you only find out what a design really makes once it runs, starved or backed up.
+In the base game a blueprint is a stamp: once placed, each copy is on its own. With Living Blueprints the blueprint is the one place your design
+lives. Change it, and every placement gets the change as ghosts for your robots, with settings and upgrades applied where they stand.
 
-Living Blueprints makes the blueprint the one place where a design lives.
+- Every placement has a box on the map: green when up to date, amber when it needs your attention.
+- Changed a copy by hand? Keep your change or take the blueprint's, part by part, side by side.
 
-## Features
+![Fix once, every copy follows](R2/fix-spreads.mp4)
 
-### Change it once, every placement follows
-- New parts arrive as ghosts, settings change in place, and buildings replaced in the blueprint are upgraded where they stand.
-- Every placement has a box on the map: green when it is up to date, amber when something needs your attention.
-- Changed a placement by hand? You decide, part by part or all at once, whether to keep your change or take the blueprint's, with a side-by-side
-  view of both.
+## See what it makes before you build it
 
-### See its production before you build it
-- The editor works out what a blueprint makes and uses, per second, minute or hour: at every belt end, for every machine.
-- Each machine shows what holds it back: a slow inserter, a full belt, too few machines making its ingredient, an ingredient nothing brings.
-- The production shown is the long-run flow: what the build settles at after it has run for a while, not the first minute while chests fill.
+The editor works out what a blueprint makes and uses: at the end of every belt, for every machine, per second, minute or hour.
+**Add inputs and outputs** feeds and drains it in one click, and each machine says what holds it back: a slow inserter, a full belt, an ingredient
+nothing brings.
 
-### The editor
-- Build and try out a blueprint on its own floor, with everything researched and items free.
-- Test parts feed and drain it: belt inputs and outputs, infinity chests and pipes, power and heat. **Add inputs and outputs** places them
-  where the blueprint is open to the outside.
+![Numbers at every belt end](R2/belt-ends.mp4)
 
-### Blueprints inside blueprints
-- Put a blueprint inside another: a module fixed in one place, used everywhere. Repeat it in a row or a grid.
-- A change reaches every blueprint that contains it, at any depth.
+## Blueprints inside blueprints, with parameters
 
-### Parameters
-- Let each placement choose: a recipe, an item or fluid, a quality, a belt tier, a number, an option that switches parts on or off, or which
-  blueprint to place inside. Numbers can be formulas of other parameters.
+Put a blueprint inside another, repeat it in a row or a grid, and a change reaches every blueprint that contains it. Parameters let each
+placement choose a recipe, an item, a quality, a belt tier, a number or which blueprint to place inside; numbers can follow by formula.
+One slider scales a whole line in its ratio.
 
-### Your whole factory
-- The **Production** tab adds up every placement: what is made and used, the balance with the biggest shortfall first, machines and power,
-  for one planet or platform or all of them.
+![One slider scales the line](R2/parameters.mp4)
 
-### Your library
-- Folders, search, sorting, icons and descriptions, and a view of what a blueprint depends on and what depends on it.
-- Export and import as blueprint strings or books; importing again is safe.
+## Also
 
-### Multiplayer and space
-- Blueprints are private until shared; shared ones can be edited together, live.
-- Space platform blueprints: the editor takes the platform's conditions, and asteroid collectors get the chunks their filters ask for.
+- **Production tab:** your whole factory added up from every placement, biggest shortfall first, per planet or platform.
+- **Library:** folders, search, icons, descriptions, and what depends on what. Export and import as strings or books.
+- **Multiplayer:** blueprints are private until shared; shared ones are edited together, live.
+- **Space:** platform blueprints open with the platform's conditions; asteroid collectors get the chunks they ask for.
 
 ## Getting started
 
-1. Open the window with its button in the shortcut bar, or **Ctrl+Shift+B**.
-2. Take the selection tool from the **Blueprints** tab and drag over something you have built. It opens in the editor: name it and press
-   **Save changes**. The area you took it from is its first placement.
-3. Take the blueprint from the list and place it. From now on, change it in the editor and every placement follows.
+1. Press `Alt + B` (or the button in the shortcut bar) and drag over something you have built. It opens in the editor: name it and
+   press **Save changes**. The area you took it from is its first placement.
+2. Open the window with `Ctrl + Shift + B`, take the blueprint from the list and place it.
+3. From now on, change it in the editor and every placement follows.
 
-The **?** in the title bar of each window opens its help, and the tips and tricks show the main steps. With the optional
-[Informatron](https://mods.factorio.com/mod/informatron) mod the help pages are there too (press **I**).
+The **?** in each window's title bar opens its help. With [Informatron](https://mods.factorio.com/mod/informatron) the help pages are there too.
 
 ## Good to know
 
-- Placements are tracked from the moment they are placed with the mod; buildings placed before it are not.
-- New parts are placed as ghosts: robots or you build them as usual, and nothing is taken from your inventory.
-- The production shown is a model of the long run. They agree with the game on the designs it was checked against (some 300 community
-  blueprints, vanilla and Pyanodon), but some things are approximated:
-  - logistic robots are counted as always there and instant (enough robots, in the long run);
-  - several items sharing one side of a belt are worked out roughly;
-  - trains and circuit conditions are not part of it.
-- A loop topped up faster than it loses its items (a catalyst loop with an unlimited maker) jams in the game, and the editor says so.
-
-## Removing the mod
-
-Run **/lb-before-removal** (an administrator, with no blueprint being edited) and save: the editor's surface and what else the mod made for itself
-are taken out of the save. Your buildings stay as they are; they are simply no longer linked.
+- Only placements made with the mod are linked; what you built before it is not.
+- New parts arrive as ghosts: robots or you build them, nothing is taken from your inventory.
+- The production shown is the long run, what a build settles at after a while. It agrees with the game on some 300 community blueprints
+  (vanilla and Pyanodon). Approximated: robots count as always there; several items sharing one side of a belt are worked out roughly;
+  trains and circuit conditions are left out.
 
 ## Compatibility
 
-- Space Age, Quality and Elevated Rails.
-- Checked entity by entity (placed, made into a blueprint, its production worked out, opened and saved in the editor, placed again):
-  **Space Exploration** with AAI Industry, AAI Containers, AAI Signal Transmission, Shield Projector, Equipment Gantry and Robot Attrition;
-  **Pyanodon**; **Krastorio 2**; **Bob's** and **Angel's**; **Factorissimo 3**, **AAI Loaders**, **Miniloader Redux**, **Cargo Ships**;
-  the Space Age planets **Maraxsis**, **Cerys** and **Moshine**; and **Cargo Bays and Unloaders**. Space Exploration's space and spaceship
-  blueprints open in the editor on their own floor.
-- Run alongside without trouble: Bottleneck Lite, Rate Calculator, Helmod, FNEI, Task List, Milestones, AutoDeconstruct, Far Reach and
-  Logistic Request Helper.
-- The production shown was checked against the game on Pyanodon's blueprints.
-- Mods that add their own machines, belts or inserters usually work: the mod reads what the game says about every entity.
+Space Age, Quality and Elevated Rails. Tested entity by entity with **Space Exploration**, **Pyanodon**, **Krastorio 2**, **Bob's & Angel's**,
+**Factorissimo 3**, **Maraxsis**, **Cerys**, **Moshine**, loaders and more (full list in the FAQ). Mods that add their own machines, belts or
+inserters usually just work: the mod reads what the game says about each entity.
+
+## Removing the mod
+
+Run `/lb-before-removal` (as an administrator, with no blueprint open in the editor) and save. Your buildings stay; they are just no longer linked.
 
 ## Reporting a problem
 
-Please export the blueprint (the **Export** button of the blueprint, in the window or the editor's toolbar) and attach the string to your report, with what
-you did and what you expected. Reports and ideas are welcome in the discussion tab.
+Export the blueprint (its **Export** button) and attach the string to your report in the discussion tab, with what you did and what you expected.
 
-## License
-
-MIT.
+MIT licensed.
