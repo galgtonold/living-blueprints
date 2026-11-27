@@ -1607,7 +1607,7 @@ local function dead_machines(graph)
           return true
         end
       elseif node.kind == "tap" and graph.machines[node.spec.machine] and (graph.machines[node.spec.machine].inputs or {})[item]
-          and not dead[node.spec.machine] and (not node.spec.filter or node.spec.filter[item]) then
+          and not dead[node.spec.machine] and (not node.spec.only or node.spec.only[item]) then
         return true
       else
         local _, outs = node_edges(node)
@@ -1639,7 +1639,8 @@ local function dead_machines(graph)
           if not dead[id] and item ~= "lb-time" then -- (a recycler's time, see runtime/flow_graph.lua: no lane brings it)
             local can = false
             for _, tap in ipairs(taps[id] or {}) do
-              if reach[tap.spec.from] and reach[tap.spec.from][item] and (not tap.spec.filter or tap.spec.filter[item]) then
+              -- (a filtered inserter's tap says what it lets through in `only`, as everywhere else a tap is read)
+              if reach[tap.spec.from] and reach[tap.spec.from][item] and (not tap.spec.only or tap.spec.only[item]) then
                 can = true
               end
             end
@@ -1685,6 +1686,8 @@ local function dead_machines(graph)
   end
   return dead, why
 end
+-- (for the tests: the settling finds the same machines stopped in the end, only slower, so this is where a wrong answer shows)
+flow.dead_machines = dead_machines
 
 -- (the sweeps after which a machine moves only part of the way, and that part: see finish_machine in solve_one)
 local DAMP_AFTER, DAMPING = 3, 0.5
@@ -2283,7 +2286,8 @@ local function solve_one(graph, options, prepared)
     end
     for _, tap_id in ipairs(taps_of[machine_id] or {}) do
       local spec = graph.nodes[tap_id].spec
-      if not spec.filter or filter_takes(spec.filter, item) then
+      -- (an inserter whose filter does not let the item through has no say in whether it is used up)
+      if not spec.only or spec.only[item] then
         local took = 0
         for _, amount in pairs(E.tap_take[tap_id] or {}) do
           took = took + amount
