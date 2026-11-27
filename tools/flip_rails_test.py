@@ -27,6 +27,7 @@ AREA = (X0 - 6, Y0 - 6, X0 + 44, Y0 + 16)
 PLACES = (("left to right", True, False, X0 + 110.0), ("top to bottom", False, True, X0 + 190.0))
 PLACE_Y = 41.0
 
+# (No rail signals, chain signals or train stops: the game does not let a blueprint holding them be flipped at all, allows_flipping is false.)
 # Builds a part at the nearest spot around (x, y) where the game lets it stand (track lies on a grid of two, signals at the track's
 # joints): prints the parts that found no spot.
 BUILD = """
@@ -52,10 +53,6 @@ local X, Y = %(x)s, %(y)s
 local first = put('straight-rail', X + 1, Y + 1, d.north)
 if first then
   for k = 1, 4 do s.create_entity{name='straight-rail', position={first.position.x, first.position.y + 2 * k}, direction=d.north, force=f} end
-  local rx, ry = first.position.x, first.position.y
-  put('rail-signal', rx + 1.5, ry + 1, d.north)
-  put('rail-chain-signal', rx - 1.5, ry + 3, d.south)
-  put('train-stop', rx + 2, ry + 7, d.north, function(e) e.backer_name = 'Flip stop' end)
 end
 put('curved-rail-a', X + 10, Y + 4, d.north)
 put('curved-rail-b', X + 17, Y + 4, d.northeast)
@@ -96,9 +93,9 @@ def main() -> int:
 
         # (whether the game lets a blueprint with these parts be flipped at all)
         flippable = game.run("local o = {} for _, n in ipairs({'straight-rail', 'curved-rail-a', 'curved-rail-b', 'half-diagonal-rail', "
-                             "'rail-signal', 'rail-chain-signal', 'train-stop', 'storage-tank', 'assembling-machine-2'}) do "
+                             "'storage-tank', 'assembling-machine-2'}) do "
                              "o[#o+1] = n .. '=' .. tostring(prototypes.entity[n].allows_flipping) end rcon.print(table.concat(o, ' '))").strip()
-        t.check("the game lets blueprints with track, signals and stops be flipped", "false" not in flippable, flippable)
+        t.check("the game lets blueprints with track, tanks and machines be flipped", "false" not in flippable, flippable)
 
         missing = game.run(one_line(BUILD % {"x": X0, "y": Y0})).strip()
         t.check("every part of the design could be built", missing == "", missing)
@@ -106,8 +103,8 @@ def main() -> int:
         parts = game.call("definition", DESIGN)["elements"]
         names = sorted(p["name"] for p in parts)
         print("design: %d parts: %s" % (len(parts), ", ".join("%s d%s" % (p["name"], p["direction"]) for p in sorted(parts, key=lambda p: p["name"]))))
-        t.check("the design holds the track, the signals, the stop, the curves, the tank and the machine",
-                all(n in names for n in ("straight-rail", "rail-signal", "rail-chain-signal", "train-stop", "curved-rail-a", "curved-rail-b",
+        t.check("the design holds the track, the curves, the tank and the machine",
+                all(n in names for n in ("straight-rail", "curved-rail-a", "curved-rail-b",
                                          "half-diagonal-rail", "storage-tank", "assembling-machine-2")), names)
         game.call("clear_area", *AREA)
 
@@ -115,7 +112,16 @@ def main() -> int:
         for label, horizontal, vertical, at in PLACES:
             game.run("local p = game.players[1] p.clear_cursor() p.get_main_inventory().clear() p.teleport({x=%s, y=%s}, game.surfaces.nauvis)"
                      % (at, PLACE_Y + 30))
-            game.call("give", DESIGN)
+            # (track, tanks and the machine researched: the game places no plans of buildings the force cannot make yet)
+            game.run("local f = game.forces.player for _, name in ipairs({'rail', 'storage-tank', 'assembling-machine-2', 'rail-support'}) do "
+                     "if f.recipes[name] then f.recipes[name].enabled = true end end")
+            # (the ground where it is placed made first: an area of the map not yet generated takes no blueprint)
+            game.run("local s = game.surfaces.nauvis s.request_to_generate_chunks({%s, %s}, 3) s.force_generate_chunk_requests()" % (at, PLACE_Y))
+            given = game.call("give", DESIGN)
+            print("in the hand:", given, game.run("local s = game.players[1].cursor_stack rcon.print(tostring(s.valid_for_read and s.is_blueprint_setup() and s.get_blueprint_entity_count()))").strip(),
+                  game.run("rcon.print(tostring(game.players[1].can_build_from_cursor{position={%s, %s}, flip_horizontal=%s, flip_vertical=%s}))"
+                           % (at, PLACE_Y, "true" if horizontal else "false", "true" if vertical else "false")).strip(),
+                  game.run("rcon.print(tostring(game.players[1].can_build_from_cursor{position={%s, %s}}))" % (at, PLACE_Y)).strip())
             before = len(mine())
             built = game.call("place_from_cursor", at, PLACE_Y, 0, horizontal, vertical)
             game.run("game.players[1].clear_cursor()")
