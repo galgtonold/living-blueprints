@@ -1,6 +1,6 @@
 ---------------------------------------------------------------------------------------------------
 Version: 0.1.0
-Date: 2026-11-24
+Date: 2026-11-30
   Major Features:
     - Linked placements: change a blueprint once and every placement follows, with conflicts shown and decided per part.
     - The editor: build and try out a blueprint on its own floor, with test inputs and outputs and production figures at every belt end.
