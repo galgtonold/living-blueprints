@@ -915,9 +915,13 @@ local function show(player, open, surface, result, provisional)
   end
   for _, label in ipairs(machine_labels) do
     -- (a line each: a line break in one text is not drawn)
+    -- (the share above the machine's middle, what holds it back below it: alt mode draws the recipe's icon in the middle, a little above it, and
+    -- a second line right under the share ran over that icon)
+    local below = label.from and (label.from.y + math.min(0.35, (label.size or 3) * 0.12)) or nil
     for index, line in ipairs(label.lines) do
+      local y = (index > 1 and below) and (below + (index - 2) * 0.32) or (label.y + (index - 1) * 0.32)
       open.flow_marks[#open.flow_marks + 1] = rendering.draw_text({
-        text = line, surface = surface, target = { x = label.x, y = label.y + (index - 1) * 0.32 }, color = label.color, scale = 0.75, alignment = "center",
+        text = line, surface = surface, target = { x = label.x, y = y }, color = label.color, scale = 0.75, alignment = "center",
         forces = { shared.EDITOR_FORCE }, use_rich_text = true,
       })
       open.flow_mark_colors[#open.flow_marks] = label.color

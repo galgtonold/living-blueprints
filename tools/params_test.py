@@ -1798,6 +1798,8 @@ def run_variant_large(game):
     t.check("on a large design, 99 of 100 ticks of the work take less than 10 ms, and at most eight more", times and p99 < 10 and over <= 8,
             (p99, over, len(times), {stage: [round(v, 1) for v in values if v > 10] for stage, values in stages.items() if max(values) > 10}))
     game.call("drop_instance", placed)
+    # (the limit back to the mod setting: the world is used again by the suites after, see gui_test's /lb-flow-limit)
+    game.call("flow_set_max_belts", 0)
     game.call("clear_area", 1500, 0, 1600, 80)
 
 

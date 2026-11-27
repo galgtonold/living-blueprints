@@ -275,6 +275,7 @@ def main() -> int:
 
         # The limit of the flow figures is set from the chat, by an administrator only (it turns the figures off for everyone).
         was_admin = game.run("rcon.print(tostring(game.players[1].admin))").strip() == "true"
+        game.call("flow_set_max_belts", 0)  # (from the mod setting: a suite before may have set a limit)
         game.run("game.players[1].admin = false")
         game.call("command", "lb-flow-limit", "777")
         t.check("/lb-flow-limit is refused to a player who is no administrator", not game.call("flow_max_belts_now"),
