@@ -587,6 +587,27 @@ def main() -> int:
         t.check("the replacement of a removed part is a ghost to build", ghosts >= 1 and world_entities("assembling-machine-2") == 0,
                 (ghosts, world_entities("assembling-machine-2")))
 
+        # An upgrade the robots carry out ends the wait: the placement's box goes green again at once (the wait was let go of with nothing left to
+        # do, and the map was not drawn again: the box stayed amber).
+        game.run("for _, g in pairs(game.surfaces.nauvis.find_entities_filtered{type='entity-ghost', area={{690,0},{715,40}}}) do "
+                 "g.revive({raise_revive = true}) end")
+        game.wait_ticks(120)
+        swap_machine("assembling-machine-3", "copper-cable")
+        upgrading = int(game.run("local n = 0 for _, e in pairs(game.surfaces.nauvis.find_entities_filtered{name='assembling-machine-2', "
+                                 "area={{690,0},{715,40}}}) do if e.to_be_upgraded() then n = n + 1 end end rcon.print(n)").strip())
+        placed = next(i for i in game.call("instances") if i["definition"] == recipe_design and 690 <= i["anchor"]["x"] <= 715)
+
+        def box_green():
+            tile = game.call("map_outlines", placed["id"])["tile"]
+            return any(b.get("green") for b in game.call("map_outlines", placed["id"])["boxes"]
+                       if tile and abs(b["left"] - tile["left"]) < 0.6 and abs(b["top"] - tile["top"]) < 0.6)
+        amber = t.wait_until(lambda: not box_green(), 6)
+        game.run("for _, e in pairs(game.surfaces.nauvis.find_entities_filtered{name='assembling-machine-2', area={{690,0},{715,40}}}) do "
+                 "if e.to_be_upgraded() then e.apply_upgrade() end end")
+        t.check("an upgrade carried out ends the wait: the placement's box goes from amber to green",
+                upgrading == 1 and amber and t.wait_until(box_green, 6) and world_entities("assembling-machine-3") == 1,
+                (upgrading, amber, box_green(), world_entities("assembling-machine-3")))
+
         # Copying one part of a design does not make a placement; copying all of it does.
         before = len([i for i in game.call("instances") if i["definition"] == recipe_design])
         game.run("game.surfaces.nauvis.request_to_generate_chunks({x=760, y=20}, 2) "

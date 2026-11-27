@@ -1867,8 +1867,13 @@ script.on_nth_tick(60, function()
         changed = true
       end
     end
+    -- (a placement that began or stopped waiting, or whose conflicts came or went, without anything placed: its box in the other colour)
+    local now = instances.get(instance.id)
+    if now and map.stale(now) then
+      changed = true
+    end
   end
-  -- Boxes are redrawn only when a part was actually placed or removed, not every second.
+  -- Boxes are redrawn only when a part was actually placed or removed, or a box would change colour, not every second.
   if changed then
     map.refresh()
     gui.refresh_open()

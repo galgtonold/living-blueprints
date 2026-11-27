@@ -1055,7 +1055,8 @@ def run_snap_grid0(game):
     outlines = game.call("map_outlines", placed)
     tile = outlines["tile"]
     t.check("a placement's box on the map is its parts in whole tiles, with no room around them",
-            tile == {"left": 904, "top": 4, "right": 910, "bottom": 7} and tile in outlines["boxes"], outlines)
+            tile == {"left": 904, "top": 4, "right": 910, "bottom": 7}
+            and tile in [{k: box[k] for k in ("left", "top", "right", "bottom")} for box in outlines["boxes"]], outlines)
 
 
 def run_belt_family(game):

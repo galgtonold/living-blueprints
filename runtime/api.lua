@@ -378,7 +378,8 @@ function api.map_outlines(instance_id)
   for _, object in pairs(storage.lb.render or {}) do
     if object.valid and object.type == "rectangle" and object.width == 2 then
       local lt, rb = object.left_top.position, object.right_bottom.position
-      boxes[#boxes + 1] = { left = lt.x, top = lt.y, right = rb.x, bottom = rb.y }
+      local c = object.color
+      boxes[#boxes + 1] = { left = lt.x, top = lt.y, right = rb.x, bottom = rb.y, green = c and c.g > c.r or nil }
     end
   end
   local instance = instances.get(instance_id)

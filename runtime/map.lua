@@ -309,6 +309,21 @@ local function cached_box(definitions, instance)
   return kept.left, kept.top, kept.right, kept.bottom
 end
 
+-- Whether each placement's box was drawn amber (waiting for a part to go, or in conflict), as it was drawn last: see map.stale.
+local drawn_amber = {}
+
+-- Whether a placement is to be shown amber: it waits for a part to be removed, or has conflicts.
+local function is_amber(instance)
+  return #instance.conflicts > 0 or (instance.pending ~= nil and next(instance.pending) ~= nil)
+end
+
+-- Whether the box of a placement would now be drawn in another colour than it was: a placement that began or stopped waiting, or whose
+-- conflicts came or went, without a redraw. (The wait for a part's removal begins in the check after a design is saved, and ends when the robots
+-- are done, both without a part placed: the box stayed green while it waited, or amber after.)
+function map.stale(instance)
+  return (drawn_amber[instance.id] or false) ~= is_amber(instance)
+end
+
 local function draw_placements(player, definitions)
   for _, instance in ipairs(instances.sorted()) do
     local surface = game.surfaces[instance.surface_index]
@@ -320,9 +335,8 @@ local function draw_placements(player, definitions)
       local left, top, right, bottom = cached_box(definitions, instance)
       if left then
         -- A placement waiting for a part to be removed is not up to date either.
-        local waiting = instance.pending and next(instance.pending) ~= nil
         local conflicts = #instance.conflicts > 0
-        local color = (conflicts or waiting) and AMBER or GREEN
+        local color = is_amber(instance) and AMBER or GREEN
         draw_for(player, rendering.draw_rectangle, {
           color = color,
           width = 2,
@@ -1043,6 +1057,11 @@ function map.refresh()
     if player.connected and map.enabled(player) then
       draw_placements(player, definitions)
     end
+  end
+  -- (the colour each placement is drawn in now, whether or not anyone has the boxes shown: see map.stale)
+  drawn_amber = {}
+  for _, instance in ipairs(instances.sorted()) do
+    drawn_amber[instance.id] = is_amber(instance)
   end
   -- Under each button an invisible entity, so the building behind it is not selected by the mouse over the button (only what changed is touched).
   local flat = {}
