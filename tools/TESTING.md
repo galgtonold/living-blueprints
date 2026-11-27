@@ -63,28 +63,34 @@ builds the risky layouts of `tools/scenarios/` for the diagnosis in the game and
 ## Gallery and video for the mod portal (`showcase.py`)
 
 `python tools/showcase.py gallery` makes the portal's pictures (`docs/images/gallery/`, 1920x1080, about 15 minutes) and
-`python tools/showcase.py video` the showcase video (`docs/video/showcase.mp4`, about 40 seconds, needs ffmpeg; about 15 minutes), the same way every time.
+`python tools/showcase.py video` the showcase video (`docs/video/showcase.mp4`, about a minute and a half, needs ffmpeg; about 30 minutes; a
+1280-wide copy under 30 MB lands in `screenshots/showcase-small.mp4`), the same way every time.
 They are played on a real base: a fresh copy of the megabase save of `tools/megabase.py` (`.itest/data-m/saves/lb-megabase-715-placements.zip`,
 made by `megabase.py setup`; base game and Elevated Rails) on instance `v` (own ports, client window 2560x1440, own mods folder
 `.itest/mods-v-mega`). The megabase's author is removed before the client joins, so the joined player is player 1 for the test interface.
 `prepare` sorts the library into folders, takes out the copper cable rows (they lie inside the advanced circuit rows and were counted twice),
-puts roboports in the lanes of the gear district (powered from the blocks' own poles; the base's robots are slowed to a mid-game speed so their
-work can be seen), and gives "Iron gear wheel row 1" (36 placements) a bug: one machine's two input inserters are taken out of the blueprint and
-so of every copy, and one copy is mended by hand with plain inserters, which the blueprint's fix then runs into. West of the district it builds
-two parametric blueprints with a roboport each: an electronic circuit line (furnaces, cable and circuit assemblers as repeated cells; one
-slider for the circuit assemblers, formulas for the rest, kept running by a small feeding script of the scene, not test parts), and a belt
-balancer whose two sliders pick one of 18 balancers from the community's Belt Balancers Book (in the flow corpus) by rules. The story: what a
-copy makes (a click on its name), "Add inputs and outputs", the figure at the end of the belt, the machine status showing the starved machine,
-the fix once in the editor, its plans on every copy and the robots, the line's parameters in the editor and its slider
-in the world, the balancer's sliders, the Production tab and the library.
-The scenes are played as a player would (the window's buttons, the editor,
-Save changes and its question); the game takes the pictures itself, each with its own position and zoom (a zoom set on the player by a script
-doesn't reach the client's screen), and an invisible widget over the screen keeps the resting mouse from showing a tooltip. The video's frames
-are a picture every other tick (game speed 0.3 so the client keeps up; faster with fewer pictures for the robots' time-lapse), the camera
-glides with eased zooms, and the captions and the title are drawn on afterwards with PIL as Factorio windows in the game's own font
-(Lilittium, from the game's `data/core/fonts`); ffmpeg joins them. The instance plays a copy of the mod as of the last commit, taken at start: a
-game of the repository's own files breaks with a script mismatch when they are edited while it starts, or plays half-done work (commit what
-the pictures should show first). `python tools/showcase.py world` sets the scene up and leaves it running to look at; `stop` ends it.
+and slows the base's robots to a mid-game speed so their work can be seen. The story's blueprint is one of its own, not the megabase's (whose
+rows share beacons, so their placements' boxes overlap): on the empty block west of the gear district it builds "Gear row" (six assemblers,
+a belt of plates in, one of gears out, no beacons), places it twelve times with clear ground between the copies, wires and feeds them, puts a
+roboport below, and gives the blueprint a bug: the third machine has no input inserter, in the blueprint and so in every copy; one copy is
+mended by hand with a plain fast inserter, which the blueprint's fix then runs into. Beside it, two parametric blueprints with a roboport each:
+an electronic circuit line (furnaces, cable and circuit assemblers as repeated cells; one slider for the circuit assemblers, formulas for the
+rest, kept running by a small feeding script of the scene, not test parts), and a belt balancer whose two sliders pick one of 18 balancers from
+the community's Belt Balancers Book (in the flow corpus) by rules. The story: what a copy makes (a click on its name), its blueprint opened
+from the pencil, "Add inputs and outputs", the figure at the end of the belt, the machine status showing the starved machine, the fix once in
+the editor, Save and its question, its plans on every copy and the robots, the line's parameters in the editor and its slider in the world,
+the balancer's rules in the editor and four sizes picked by its sliders in the world, and the Production tab; then an end card.
+The scenes are played as a player would (the window's buttons, the editor, Save changes and its question); the game takes the pictures
+itself, each with its own position and zoom (a zoom set on the player by a script doesn't reach the client's screen), with alt mode on in the
+video, and an invisible widget over the screen keeps the resting mouse from showing a tooltip. The pictures have no mouse: each click is noted
+with its place on the screen (a button's by two pictures of the windows at an empty spot of the map, the button greyed in one; a place on the
+map from the view) and a mouse pointer that moves to it is drawn on afterwards, with a ring where it clicks. The video's frames are a picture
+every other tick (game speed 0.3 so the client keeps up; faster with fewer pictures for the robots' time-lapses), the camera glides with eased
+zooms, each caption stays for some seconds, and the captions, the mouse and the end card (the title on drifting blueprint paper) are drawn
+with PIL, the windows as Factorio's in the game's own font (Lilittium, from the game's `data/core/fonts`); ffmpeg joins them. The instance
+plays a copy of the mod as of the last commit, taken at start: a game of the repository's own files breaks with a script mismatch when they
+are edited while it starts, or plays half-done work (commit what the pictures should show first). `python tools/showcase.py world` sets the
+scene up and leaves it running to look at; `stop` ends it.
 
 ## Real input in Windows Sandbox
 

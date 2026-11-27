@@ -5,12 +5,13 @@ its rows of machines made into blueprints and 715 placements). Its own instance 
 play game and the sample game are untouched), its own mods folder with a copy of the mod as of the last commit (see snapshot_mod), and its own
 copy of the save (the megabase's save is not changed). The scenes are played through the test interface as a player would, and the pictures
 and the video's frames are taken by the game itself (the client renders 2560x1440; the pictures are scaled or cropped to 1920x1080). The
-captions and the title are drawn on the frames afterwards as Factorio-style panels, in the game's own font. See tools/TESTING.md, "Gallery and
-video".
+captions and the title are drawn on the frames afterwards as Factorio-style panels, in the game's own font, with the mouse pointer of each
+click (see CURSOR) and an end card. The story's blueprint is one of the scene's own, a gear row placed twelve times (see gear_district). See
+tools/TESTING.md, "Gallery and video".
 
 Usage: python tools/showcase.py world      start the game, set the scene up (see prepare) and leave it running, to look at
        python tools/showcase.py gallery    the pictures, into docs/images/gallery (a fresh game: about 15 minutes)
-       python tools/showcase.py video      the video, into docs/video/showcase.mp4 (a fresh game; needs ffmpeg: about 15 minutes)
+       python tools/showcase.py video      the video, into docs/video/showcase.mp4 (a fresh game; needs ffmpeg: about 30 minutes)
        python tools/showcase.py stop       stop the game
 """
 import json
@@ -37,12 +38,14 @@ FONTS = pathlib.Path(r"C:\Program Files (x86)\Steam\steamapps\common\Factorio\da
 MEGABASE = t.ITEST / "data-m" / "saves" / "lb-megabase-715-placements.zip"  # (made by tools/megabase.py setup)
 MODS = t.ITEST / "mods-v-mega"
 
-# The story is told with one blueprint: "Iron gear wheel row 1", a row of six assemblers that the megabase repeats 36 times, four rows to a block,
-# in a district of blocks. HERO is the anchor of the first row of the block the camera looks at; robots stand in the lanes between the blocks.
-GEAR = "d17"
-HERO = (-2187, 298)
-DISTRICT = (-2176, 300)
-PORTS = [(-2224, 289), (-2176, 289), (-2128, 289)]
+# The story is told with one blueprint of our own: "Gear row", six assemblers making gears from one belt of plates, no beacons, placed twelve
+# times (three columns of four rows) on the empty block west of the megabase's gear district, with clear ground between the copies, so each
+# placement's box stands on its own. The camera looks at the middle column; a roboport stands below the district.
+GEAR = "sc-gears"
+GEARS = (-2372, 296)  # (the top left of the district)
+COLUMNS, ROWS, STEP = 3, 4, (22, 10)
+DISTRICT = (GEARS[0] + 31, GEARS[1] + 18)
+ROBOT_AREA = ((GEARS[0] - 6, GEARS[1] - 6), (GEARS[0] + 72, GEARS[1] + 60))
 CIRCUITS = (-1792, 641)  # (a cell of electronic circuit rows, with its train stations)
 # The copper cable rows were made blueprints of their own by tools/megabase.py, but they are part of the advanced circuit rows (counted twice
 # in the factory's production): they are taken out.
@@ -161,45 +164,123 @@ def placements(game: t.Game, design: str) -> list:
 
 
 def block(game: t.Game) -> list:
-    """The four rows of the block the camera looks at, top to bottom."""
-    rows = [i for i in placements(game, GEAR) if i["anchor"]["x"] == HERO[0] and HERO[1] <= i["anchor"]["y"] < HERO[1] + 40]
-    return [i["id"] for i in sorted(rows, key=lambda i: i["anchor"]["y"])]
+    """The rows of the middle column of the gear district, top to bottom."""
+    rows = placements(game, GEAR)
+    columns = sorted({i["anchor"]["x"] for i in rows})
+    middle = columns[len(columns) // 2]
+    return [i["id"] for i in sorted((i for i in rows if i["anchor"]["x"] == middle), key=lambda i: i["anchor"]["y"])]
 
 
-def robots(game: t.Game) -> None:
-    """Roboports in the lanes between the blocks, powered from the blocks' own poles (a chain of medium poles), with construction robots and a
-    storage chest of fast inserters, as a player has them for the blueprint's fix."""
-    for x, y in PORTS:
-        run_lua(game, f"""
-            local s, f = game.surfaces.nauvis, game.forces.player
-            for _, e in pairs(s.find_entities_filtered{{area = {{{{{x - 8}, {y - 6}}}, {{{x + 8}, {y + 6}}}}}, type = {{'tree', 'simple-entity'}}}}) do e.destroy() end
-            local at = s.find_non_colliding_position('roboport', {{{x}, {y}}}, 10, 1, true)
-            local port = s.create_entity{{name = 'roboport', position = at, force = f}}
-            port.insert({{name = 'construction-robot', count = 150}})
-            local chest = s.create_entity{{name = 'storage-chest', force = f,
-              position = s.find_non_colliding_position('storage-chest', {{at.x + 3, at.y + 3}}, 6, 0.5, true)}}
-            chest.insert({{name = 'fast-inserter', count = 200}})
-            -- (poles from beside the roboport to the nearest pole of the base, at most 8 tiles apart)
-            local function connect(a, b)
+def hero(game: t.Game) -> tuple:
+    """The middle of the district's middle column."""
+    boxes = [game.call("map_outlines", i)["tile"] for i in block(game)]
+    return (boxes[0]["left"] + boxes[0]["right"]) / 2, (boxes[0]["top"] + boxes[-1]["bottom"]) / 2
+
+
+def gear_row() -> list:
+    """The parts of a gear row, as (name, x, y, direction, recipe) from its top left: a belt of iron plates along the top, six assemblers, each
+    with an inserter in and one out (the third has none in: the bug), the gears on a belt along the bottom, small poles between."""
+    belt, east = "fast-transport-belt", 4
+    parts = [(belt, x + 0.5, 0.5, east, None) for x in range(18)] + [(belt, x + 0.5, 6.5, east, None) for x in range(18)]
+    for k in range(6):
+        cx = 1.5 + 3 * k
+        if k != 2:
+            parts.append(("bulk-inserter", cx, 1.5, 0, None))
+        parts += [("assembling-machine-2", cx, 3.5, 0, "iron-gear-wheel"), ("fast-inserter", cx, 5.5, 0, None)]
+    for x in (0.5, 6.5, 12.5, 17.5):
+        parts += [("small-electric-pole", x, 1.5, 0, None), ("small-electric-pole", x, 5.5, 0, None)]
+    return parts
+
+
+# (the gear rows kept running: iron plates put on the first piece of each row's top belt, and the gears taken off the last piece of its bottom
+# belt; and the circuit line's, see FEEDER. One handler for both: a second on_nth_tick(15) would take the place of the first.)
+GEAR_FEEDER = r"""
+storage.gear_feed = %(rows)s
+script.on_nth_tick(15, function()
+  local s = game.surfaces.nauvis
+  local c = storage.feed
+  if c then
+    for _, put in pairs({{c.ore, 'copper-ore'}, {c.iron, 'iron-plate'}}) do
+      local belt = s.find_entity('fast-transport-belt', put[1])
+      if belt then for i = 1, 2 do local line = belt.get_transport_line(i) for _ = 1, 2 do line.insert_at_back({name = put[2], count = 1}) end end end
+    end
+    local last
+    for _, b in pairs(s.find_entities_filtered{area = {{c.x1, c.out_y - 0.4}, {c.x2, c.out_y + 0.4}}, name = 'fast-transport-belt'}) do
+      if not last or b.position.x > last.position.x then last = b end
+    end
+    if last then last.get_transport_line(1).clear() last.get_transport_line(2).clear() end
+  end
+  for _, row in pairs(storage.gear_feed or {}) do
+    local belt = s.find_entity('fast-transport-belt', row[1])
+    if belt then for i = 1, 2 do local line = belt.get_transport_line(i) for _ = 1, 4 do line.insert_at_back({name = 'iron-plate', count = 1}) end end end
+    local out = s.find_entity('fast-transport-belt', row[2])
+    if out then out.get_transport_line(1).clear() out.get_transport_line(2).clear() end
+  end
+end)
+"""
+
+
+def gear_district(game: t.Game) -> None:
+    """The gear row made a blueprint (built once and taken), placed twelve times, built as robots would, its poles joined to each other and to
+    the base, fed, and a roboport below it with what its fix needs."""
+    ox, oy = GEARS
+    for instance in placements(game, GEAR):
+        game.call("drop_instance", instance["id"])
+    game.call("remove_design", GEAR)
+    clear(game, ox - 6, oy - 6, ox + 72, oy + 52)
+    game.run(f"for _, e in pairs(game.surfaces.nauvis.find_entities_filtered{{area = {{{{{ox - 6}, {oy - 6}}}, {{{ox + 72}, {oy + 52}}}}}, "
+             "type = {'tree', 'simple-entity', 'cliff'}}) do e.destroy() end")
+    put(game, gear_row(), ox, oy)
+    # (the row's poles wired in a plain chain, along the top, along the bottom and once between them at the left: built by script, each pole was
+    # wired to every other in reach, criss-cross)
+    run_lua(game, f"""
+        local s = game.surfaces.nauvis
+        local function c(p) return p.get_wire_connector(defines.wire_connector_id.pole_copper, true) end
+        local poles = s.find_entities_filtered{{area = {{{{{ox}, {oy}}}, {{{ox + 18}, {oy + 7}}}}}, name = 'small-electric-pole'}}
+        for _, p in pairs(poles) do c(p).disconnect_all() end
+        table.sort(poles, function(a, b) if a.position.y ~= b.position.y then return a.position.y < b.position.y end return a.position.x < b.position.x end)
+        for i = 2, #poles do if poles[i].position.y == poles[i - 1].position.y then c(poles[i - 1]).connect_to(c(poles[i])) end end
+        c(poles[1]).connect_to(c(poles[#poles / 2 + 1]))""")
+    game.call("capture", GEAR, ox, oy, ox + 18, oy + 7)
+    clear(game, ox - 6, oy - 6, ox + 72, oy + 52)
+    game.call("rename", GEAR, "Gear row")
+    game.call("design_meta", GEAR, "Intermediates", "Gears from iron plates: one belt in, one out.")
+    for c in range(COLUMNS):
+        for r in range(ROWS):
+            game.call("clear_cursor")
+            game.call("give", GEAR)
+            game.call("place_from_cursor", ox + 9 + STEP[0] * c, oy + 3.5 + STEP[1] * r, 0)
+            game.wait_ticks(5)
+    game.call("clear_cursor")
+    game.wait_ticks(30)
+    build = (f"local n = 0 for _, g in pairs(game.surfaces.nauvis.find_entities_filtered{{area = {{{{{ox - 6}, {oy - 6}}}, {{{ox + 72}, {oy + 52}}}}}, "
+             "type = 'entity-ghost'}) do g.revive({ raise_revive = true }) n = n + 1 end rcon.print(tostring(n))")
+    t.wait_until(lambda: game.wait_ticks(20) or game.run(build).strip() == "0", 60, 0.2)
+    # (the copies wired to each other: each to the one below it, at the left, and the columns along their top: one network)
+    run_lua(game, f"""
+        local s = game.surfaces.nauvis
+        local poles = s.find_entities_filtered{{area = {{{{{ox - 6}, {oy - 6}}}, {{{ox + 72}, {oy + 52}}}}}, name = 'small-electric-pole'}}
+        for _, a in pairs(poles) do
+          for _, b in pairs(s.find_entities_filtered{{position = a.position, radius = 7.4, name = 'small-electric-pole'}}) do
+            local dx, dy = b.position.x - a.position.x, b.position.y - a.position.y
+            if (math.abs(dx) < 0.1 and math.abs(dy - 6) < 0.1) or (math.abs(dy) < 0.1 and math.abs(dx - 5) < 0.1) then
               a.get_wire_connector(defines.wire_connector_id.pole_copper, true).connect_to(b.get_wire_connector(defines.wire_connector_id.pole_copper, true))
             end
-            local target, best = nil, math.huge
-            for _, p in pairs(s.find_entities_filtered{{position = at, radius = 60, type = 'electric-pole'}}) do
-              local d = (p.position.x - at.x) ^ 2 + (p.position.y - at.y) ^ 2
-              if d < best then target, best = p, d end
-            end
-            local last = s.create_entity{{name = 'medium-electric-pole', force = f,
-              position = s.find_non_colliding_position('medium-electric-pole', {{at.x + 2.5, at.y - 2.5}}, 3, 0.5, true)}}
-            for _ = 1, 12 do
-              local dx, dy = target.position.x - last.position.x, target.position.y - last.position.y
-              local d = math.sqrt(dx * dx + dy * dy)
-              if d <= 8.5 then connect(last, target) break end
-              local step = s.find_non_colliding_position('medium-electric-pole', {{last.position.x + dx / d * 8, last.position.y + dy / d * 8}}, 2, 0.5, true)
-              local pole = s.create_entity{{name = 'medium-electric-pole', force = f, position = step}}
-              connect(last, pole)
-              last = pole
-            end
-        """)
+          end
+        end""")
+    instances = sorted(placements(game, GEAR), key=lambda i: (i["anchor"]["x"], i["anchor"]["y"]))
+    print("gear rows:", len(instances), [(i["anchor"]["x"], i["anchor"]["y"]) for i in instances[:5]], flush=True)
+    # (a medium pole beside the bottom left row's pole, chained to the base's grid)
+    first = game.run(f"local p = game.surfaces.nauvis.find_entities_filtered{{area = {{{{{ox - 1}, {oy + 30}}}, {{{ox + 3}, {oy + 40}}}}}, name = 'small-electric-pole'}}[1] "
+                     "rcon.print(p.position.x .. ',' .. p.position.y)").strip()
+    px, py = (float(v) for v in first.split(","))
+    run_lua(game, POWER_CHAIN % {"x": px, "y": py, "waypoints": "{{%s, %s}}" % (ox - 4, oy + 44), "x1": ox - 6, "x2": ox + 72, "y1": oy - 6, "y2": oy + 52})
+    roboport(game, ox + 31, oy + 46, {"bulk-inserter": 100, "fast-inserter": 60})
+    feed = []
+    for i in instances:
+        box = game.call("map_outlines", i["id"])["tile"]
+        feed.append("{{%s, %s}, {%s, %s}}" % (box["left"] + 0.5, box["top"] + 0.5, box["right"] - 0.5, box["bottom"] - 0.5))
+    run_lua(game, GEAR_FEEDER % {"rows": "{" + ", ".join(feed) + "}"})
 
 
 def prepare(game: t.Game) -> None:
@@ -215,13 +296,14 @@ def prepare(game: t.Game) -> None:
         for start_of_name, (folder, description) in LIBRARY.items():
             if name.startswith(start_of_name):
                 game.call("design_meta", design, folder, description)
-    robots(game)
     # (the megabase's robots are researched far: at that speed an upgrade is done before it can be seen)
     game.run("game.forces.player.worker_robots_speed_modifier = 0.6")
+    gear_district(game)
     bug(game)
     # (west of the district: the circuit line and the balancer, each with its parameters, built and powered, a roboport beside each)
     circuit_line(game)
     line_in_world(game)
+    run_lua(game, GEAR_FEEDER % {"rows": "storage.gear_feed"})
     balancers(game)
     balancer_in_world(game)
     # (the figures of both worked out in the editor, as a player has looked at them before: the window about a placement shows them)
@@ -240,39 +322,37 @@ def keep_figures(game: t.Game) -> None:
                   "storage.lb.summaries[o.definition] = o.flow_summary end")
 
 
-# The bug: the gear row's middle-left machine has no input inserters, in the blueprint and so in every copy (it never gets plates). One copy, the
-# third row of the block, was mended by hand with two plain inserters: the blueprint's fix runs into them.
-BUG = [(5.5, 5.5), (7.5, 5.5)]
+# The bug: the gear row's third machine has no input inserter, in the blueprint and so in every copy (it never gets plates). One copy, the third
+# row of the middle column, was mended by hand with a plain fast inserter: the blueprint's fix runs into it.
+def bug_spot(game: t.Game) -> tuple:
+    """Where the missing inserter goes, in the blueprint's own coordinates, and which way it faces (as the other machines' inputs)."""
+    elements = game.call("definition", GEAR)["elements"]
+    machines = sorted((e for e in elements if e["name"] == "assembling-machine-2"), key=lambda e: e["x"])
+    m = machines[2]
+    other = next(e for e in elements if e["name"] == "bulk-inserter" and e["x"] == machines[1]["x"])
+    return m["x"], m["y"] + (other["y"] - machines[1]["y"]), other.get("direction", 0)
 
 
 def bug(game: t.Game) -> None:
-    elements = game.call("definition", GEAR)["elements"]
-    for x, y in BUG:
-        element = next(e for e in elements if e["name"] == "fast-inserter" and e["x"] == x and e["y"] == y)
-        game.call("edit_definition", GEAR, {"op": "remove", "element_id": element["id"]})
-    game.wait_ticks(120)
-    hand = game.call("map_outlines", block(game)[2])["tile"]
+    hand = block(game)[2]
+    box = game.call("map_outlines", hand)["tile"]
     run_lua(game, f"""
         local s = game.surfaces.nauvis
-        local mended = {{}}
-        for _, e in pairs(s.find_entities_filtered{{area = {{{{-2300, 200}}, {{100, 2300}}}}, name = 'fast-inserter', to_be_deconstructed = true}}) do
-          local at, d = e.position, e.direction
-          if at.x > {hand['left']} and at.x < {hand['right']} and at.y > {hand['top'] + 3} and at.y < {hand['bottom'] - 3} then mended[#mended + 1] = {{at, d}} end
-          e.destroy({{ raise_destroy = true }})
-        end
-        for _, m in pairs(mended) do
-          s.create_entity{{name = 'inserter', position = m[1], direction = m[2], force = 'player', raise_built = true}}
-        end
-        rcon.print(#mended)""")
+        local ms = s.find_entities_filtered{{area = {{{{{box['left']}, {box['top']}}}, {{{box['right']}, {box['bottom']}}}}}, name = 'assembling-machine-2'}}
+        table.sort(ms, function(a, b) return a.position.x < b.position.x end)
+        local m = ms[3]
+        local i = s.find_entities_filtered{{area = {{{{ms[2].position.x - 0.4, {box['top']}}}, {{ms[2].position.x + 0.4, ms[2].position.y - 1}}}}, name = 'bulk-inserter'}}[1]
+        s.create_entity{{name = 'fast-inserter', position = {{m.position.x, i.position.y}}, direction = i.direction, force = 'player', raise_built = true}}
+        rcon.print('mended')""")
     game.wait_ticks(120)
 
 
 def fix_bug(game: t.Game, pause: int = 0) -> None:
-    """In the editor: the two missing inserters put back."""
-    for x, y in BUG:
-        game.call("lab_place", GEAR, "fast-inserter", x, y, 8)
-        if pause:
-            game.wait_ticks(pause)
+    """In the editor: the missing inserter put back."""
+    x, y, direction = bug_spot(game)
+    game.call("lab_place", GEAR, "bulk-inserter", x, y, direction)
+    if pause:
+        game.wait_ticks(pause)
 
 
 # The circuit line: electronic circuits from copper ore, three rows of slow machines (assembling machine 1) on fast belts, each row a cell
@@ -713,7 +793,6 @@ def bots_flying(game: t.Game, area) -> int:
                         "type = 'construction-robot'}))").strip())
 
 
-ROBOT_AREA = ((-2250, 235), (-2100, 345))
 
 
 def keep_others(game: t.Game, hand_mended: int) -> None:
@@ -752,7 +831,9 @@ def slot(game: t.Game, design: str) -> tuple:
 def starved(game: t.Game) -> tuple:
     """The machine of the gear row that the bug starves, in the editor."""
     sx, sy = slot(game, GEAR)
-    return sx + 6.5, sy + 3.5
+    elements = game.call("definition", GEAR)["elements"]
+    m = sorted((e for e in elements if e["name"] == "assembling-machine-2"), key=lambda e: e["x"])[2]
+    return sx + m["x"], sy + m["y"]
 
 
 def line_ready(game: t.Game, value: int) -> None:
@@ -771,7 +852,7 @@ def gallery(game: t.Game) -> None:
     for old in GALLERY.glob("*.png"):
         old.unlink()
     rows = block(game)
-    hero_x = HERO[0] + 11
+    hero_x, hero_y = hero(game)
 
     # The gear row in the editor with its inputs and outputs: the figure at the end of the output belt; the machine status, which shows the machine
     # the bug starves; the performance report.
@@ -798,17 +879,18 @@ def gallery(game: t.Game) -> None:
     fix_bug(game)
     figures_ready(game)
     leave_editor(game, save=True)
-    camera(game, hero_x + 4, HERO[1] + 8, 0.8)
+    camera(game, hero_x + 4, hero_y - 10, 0.8)
     t.wait_until(lambda: bots_flying(game, ROBOT_AREA) > 10, 60, 0.1)
     game.wait_ticks(20)
     keep(picture(game, "fix"), "02-fix-spreads")
-    t.wait_until(lambda: game.run("rcon.print(tostring(game.surfaces.nauvis.count_entities_filtered{area = {{-2250, 235}, {-2100, 345}}, "
+    (x1, y1), (x2, y2) = ROBOT_AREA
+    t.wait_until(lambda: game.run(f"rcon.print(tostring(game.surfaces.nauvis.count_entities_filtered{{area = {{{{{x1}, {y1}}}, {{{x2}, {y2}}}}}, "
                                   "type = 'entity-ghost'}))").strip() == "0", 300, 2)
     game.wait_ticks(300)  # (the robots home)
     keep_others(game, rows[2])
 
     # The block: every row in its box, green; the one mended by hand amber. Pointing at a name shows what that copy makes.
-    camera(game, hero_x, HERO[1] + 22, 0.9)
+    camera(game, hero_x, hero_y, 0.9)
     show_info(game, rows[1])
     keep(picture(game, "placements"), "01-placements")
     close_windows(game)
@@ -901,6 +983,108 @@ rcon.print('ok')
 
 def frame_count() -> int:
     return len(list(FRAMES.glob("*.jpg")))
+
+
+# ---- the mouse ----------------------------------------------------------------------------------------------------------------------------------
+# The pictures the game takes have no mouse in them. What the scene clicks is put down as it is done: (frame, kind, x, y, x2, y2), in pixels of
+# the 1920 frame, kind "click" or "drag" (pressed from x, y to x2, y2). compose() draws a mouse that moves to each in the frames before it.
+CURSOR = []
+CUTS = set()  # (recorded frames left out of the video: a button greyed for a tick, to find it)
+BOXES = t.ITEST / f"client-data{t.SUFFIX}" / "script-output" / "lb-box"
+
+FIND = r"""
+local p = game.players[1]
+local want = %(tags)s
+local found = {}
+local function find(e)
+  if e.name == '%(name)s' then
+    local ok = true
+    for k, v in pairs(want) do if not e.tags or e.tags[k] ~= v then ok = false end end
+    if ok then found[#found + 1] = e end
+  end
+  for _, c in pairs(e.children) do find(c) end
+end
+for _, root in pairs({p.gui.screen, p.gui.top, p.gui.left, p.gui.center, p.gui.relative}) do find(root) end
+local e = found[%(nth)d]
+storage.showcase_el = e
+if not e then rcon.print('') return end
+if e.type == 'slider' then rcon.print(e.get_slider_minimum() .. ',' .. e.get_slider_maximum()) else rcon.print('found') end
+"""
+
+
+def lua_value(value) -> str:
+    return f"'{value}'" if isinstance(value, str) else str(value).lower() if isinstance(value, bool) else str(value)
+
+
+def rec_frame(game: t.Game) -> int:
+    """The frame the next tick's picture will be."""
+    return int(game.run("rcon.print(tostring(storage.rec and storage.rec.n or 0))").strip()) + 1
+
+
+def element_box(game: t.Game, name: str, tags: dict = None, nth: int = 1):
+    """Where a GUI element is on the screen (1920 pixels), and a slider's range: from two pictures of the screen, the element greyed in one, at an
+    empty spot of the map (nothing behind the windows moves between them)."""
+    from PIL import Image, ImageChops
+    lua_tags = "{" + ", ".join(f"{k} = {lua_value(v)}" for k, v in (tags or {}).items()) + "}"
+    found = run_lua(game, FIND % {"name": name, "tags": lua_tags, "nth": nth}).strip()
+    if not found:
+        raise RuntimeError(f"no element {name} {tags or ''}")
+    shutil.rmtree(BOXES, ignore_errors=True)
+    recording_on = game.run("rcon.print(tostring(storage.rec and storage.rec.on or false))").strip() == "true"
+    first = rec_frame(game)
+    shot = ("game.take_screenshot({ player = game.players[1], by_player = game.players[1], show_gui = true, surface = game.surfaces.nauvis, "
+            "position = {0, -30000}, path = 'lb-box/%s.png', daytime = 0 })")
+    game.run("storage.showcase_el.enabled = false " + shot % "off")
+    game.wait_ticks(1)
+    game.run("storage.showcase_el.enabled = true " + shot % "on")
+    game.wait_ticks(1)
+    if recording_on:
+        CUTS.update(range(first, rec_frame(game)))
+    paths = [BOXES / "off.png", BOXES / "on.png"]
+    t.wait_until(lambda: all(p.exists() and p.stat().st_size > 0 for p in paths), 60, 0.2)
+    time.sleep(0.3)
+    a, b = (Image.open(p).convert("L") for p in paths)
+    box = ImageChops.difference(a, b).point(lambda v: 255 if v > 24 else 0).getbbox()
+    if not box:
+        raise RuntimeError(f"element {name} not seen")
+    box = tuple(v / SCALE for v in box)
+    slider = tuple(float(v) for v in found.split(",")) if "," in found else None
+    return box, slider
+
+
+def screen_of(game: t.Game, x: float, y: float) -> tuple:
+    """A point of the world on the frame (1920 pixels), as the view is now."""
+    vx, vy, vz = (float(v) for v in game.run("local v = storage.view rcon.print(v.x .. ',' .. v.y .. ',' .. v.z)").strip().split(","))
+    return ((x - vx) * 32 * vz + WIDTH / 2) / SCALE, ((y - vy) * 32 * vz + HEIGHT / 2) / SCALE
+
+
+def mouse_to(game: t.Game, x: float, y: float, kind: str = "click", to=None) -> None:
+    """The mouse goes to (x, y) on the frame and clicks there (or presses and drags to `to`); the time for it to get there is waited first."""
+    game.wait_ticks(36)
+    frame = rec_frame(game)
+    CURSOR.append((frame, kind, x, y) + (tuple(to) if to else (x, y)))
+
+
+def click(game: t.Game, name: str, tags: dict = None, act=None) -> None:
+    """A button clicked with the mouse: it moves there, then the click (gui_click, or `act`)."""
+    box, _ = element_box(game, name, tags)
+    mouse_to(game, (box[0] + box[2]) / 2, (box[1] + box[3]) / 2)
+    if act:
+        act()
+    else:
+        game.call("gui_click", name, tags or {})
+
+
+def slide(game: t.Game, value: int, nth: int = 1) -> None:
+    """A slider of the values window dragged to `value` with the mouse."""
+    box, (low, high) = element_box(game, "lb-pp-slider", None, nth)
+    old = int(float(game.run("rcon.print(tostring(storage.showcase_el.slider_value))").strip()))
+    pad = 10
+    def at(v):
+        return box[0] + pad + (v - low) / max(1, high - low) * (box[2] - box[0] - 2 * pad), (box[1] + box[3]) / 2
+    mouse_to(game, *at(old), kind="drag", to=at(value))
+    game.wait_ticks(16)
+    game.call("gui_act", "lb-pp", "lb-pp-slider", "slide", value, nth)
 
 
 def recording(game: t.Game, on: bool, every: int = 2, alt: bool = False) -> int:
@@ -1016,172 +1200,369 @@ def title(image, alpha: float = 1.0) -> None:
     image.alpha_composite(layer)
 
 
+MOVE = 22  # (frames the mouse takes to reach what it clicks)
+
+
+def mouse_at(number: int):
+    """Where the mouse is in recorded frame `number`, whether it is pressed, and how far into a click it is (for the ring): None when it is not
+    shown. It comes in a little before its first click, moves from one to the next, and goes some seconds after the last."""
+    previous = nxt = None
+    for event in CURSOR:
+        if event[0] <= number:
+            previous = event
+        elif nxt is None:
+            nxt = event
+    def ease(f):
+        return f * f * (3 - 2 * f)
+    def rest(event):
+        return (event[4], event[5]) if event[1] == "drag" else (event[2], event[3])
+    if previous and previous[1] == "drag" and number - previous[0] < MOVE * 0.7:
+        f = ease((number - previous[0]) / (MOVE * 0.7))
+        return (previous[2] + (previous[4] - previous[2]) * f, previous[3] + (previous[5] - previous[3]) * f), True, None
+    if nxt and nxt[0] - number <= MOVE:
+        f = ease(1 - (nxt[0] - number) / MOVE)
+        if previous and nxt[0] - previous[0] <= 240:
+            start = rest(previous)
+        else:
+            start = (nxt[2] + 160, nxt[3] + 120)
+        return (start[0] + (nxt[2] - start[0]) * f, start[1] + (nxt[3] - start[1]) * f), nxt[1] == "drag" and f > 0.95, None
+    if previous and number - previous[0] <= 150:
+        ring = (number - previous[0]) / 9 if previous[1] == "click" and number - previous[0] < 9 else None
+        return rest(previous), False, ring
+    return None
+
+
+def draw_mouse(image, at, pressed: bool, ring) -> None:
+    """The game's own kind of mouse pointer: a white arrow with a dark edge, and a ring where it clicks."""
+    from PIL import Image, ImageDraw, ImageFilter
+    x, y = at
+    layer = Image.new("RGBA", image.size, (0, 0, 0, 0))
+    draw = ImageDraw.Draw(layer, "RGBA")
+    if ring is not None:
+        r = 10 + 26 * ring
+        draw.ellipse((x - r, y - r, x + r, y + r), outline=ORANGE + (int(255 * (1 - ring)),), width=5)
+    k = 1.45 * (0.9 if pressed else 1.0)
+    arrow = [(0, 0), (0, 25), (6, 19.5), (10.5, 29), (14.5, 27.2), (10.2, 18), (18, 18)]
+    points = [(x + px * k, y + py * k) for px, py in arrow]
+    shade = Image.new("RGBA", image.size, (0, 0, 0, 0))
+    ImageDraw.Draw(shade).polygon([(px + 3, py + 4) for px, py in points], fill=(0, 0, 0, 120))
+    image.alpha_composite(shade.filter(ImageFilter.GaussianBlur(3)))
+    draw.polygon(points, fill=(255, 255, 255, 255), outline=(20, 20, 20, 255), width=2)
+    image.alpha_composite(layer)
+
+
+def end_background(phase: float):
+    """The end card's ground: dark blueprint paper with its grid, and on it, faintly, the same cell drawn again and again in rows, as copies of
+    one blueprint; all of it drifting slowly."""
+    from PIL import Image, ImageDraw
+    import math
+    image = Image.new("RGB", (1920, 1080), (16, 38, 68))
+    draw = ImageDraw.Draw(image, "RGBA")
+    for r in range(1000, 0, -40):
+        draw.ellipse((960 - r * 1.5, 540 - r, 960 + r * 1.5, 540 + r), fill=(40, 84, 140, 10))
+    shift = phase * 48
+    for k in range(-2, 1920 // 32 + 3):
+        x = k * 32 + shift % 160 - 160
+        major = (k % 5) == 0
+        draw.line((x, 0, x, 1080), fill=(140, 190, 240, 46 if major else 18), width=2 if major else 1)
+    for k in range(-2, 1080 // 32 + 3):
+        y = k * 32
+        major = (k % 5) == 0
+        draw.line((0, y, 1920, y), fill=(140, 190, 240, 46 if major else 18), width=2 if major else 1)
+    chalk = (210, 232, 252, 34)
+    for row in range(3):
+        for col in range(-1, 6):
+            cx, cy = col * 400 + 200 + shift % 400 - (0 if row % 2 else 200), row * 400 + 140
+            s = 64
+            draw.rectangle((cx - s, cy - s, cx + s, cy + s), outline=chalk, width=4)
+            pts = []
+            for i in range(33):
+                a = 2 * math.pi * i / 32
+                rr = s * 0.48 if i % 4 in (1, 2) else s * 0.36
+                pts.append((cx + rr * math.cos(a), cy + rr * math.sin(a)))
+            draw.line(pts, fill=chalk, width=4)
+            for side in (-1, 1):
+                by = cy + side * (s + 44)
+                draw.rectangle((cx - 160, by - 14, cx + 160, by + 14), outline=chalk, width=3)
+                for j in range(-3, 4):
+                    bx = cx + j * 46
+                    draw.line((bx - 6, by - 7, bx + 6, by, bx - 6, by + 7), fill=chalk, width=3)
+                draw.line((cx, cy + side * s, cx, by - side * 14), fill=chalk, width=4)
+    return image.convert("RGBA")
+
+
+END_FRAMES = 170  # (the end card, after the last recorded frame: a crossfade, then the title)
+
+
 def compose(marks: list, out: pathlib.Path) -> int:
-    """Every recorded frame at 1920x1080 with the caption of its part (fading in over a few frames), and the title over the last part; the number
-    of frames. `marks`: (first frame, heading, line), a heading of None for no caption, "TITLE" for the title."""
+    """Every recorded frame at 1920x1080 with the caption of its part (fading in over a few frames) and the mouse, then the end card with the
+    title; the number of frames. `marks`: (first frame, heading, line), a heading of None for no caption."""
     from PIL import Image
     shutil.rmtree(out, ignore_errors=True)
     out.mkdir(parents=True)
     files = sorted(FRAMES.glob("*.jpg"), key=lambda p: int(p.stem))
     n = 0
+    last = None
     for path in files:
         number = int(path.stem)
+        if number in CUTS:
+            continue
         current = None
         for mark in marks:
             if number >= mark[0]:
                 current = mark
         image = Image.open(path).convert("RGB").resize((1920, 1080), Image.LANCZOS).convert("RGBA")
+        last = image.copy()
+        mouse = mouse_at(number)
+        if mouse:
+            draw_mouse(image, *mouse)
         if current and current[1]:
-            fade = min(1.0, (number - current[0] + 1) / 6)
-            if current[1] == "TITLE":
-                title(image, fade)
-            else:
-                caption(image, current[1], current[2], fade)
+            # (the same caption again, after a pause of the recording or a time-lapse, goes on without fading in again)
+            start = current[0]
+            for earlier in reversed([m for m in marks if m[0] < current[0]]):
+                if earlier[1] != current[1]:
+                    break
+                start = earlier[0]
+            caption(image, current[1], current[2], min(1.0, (number - start + 1) / 6))
+        n += 1
+        image.convert("RGB").save(out / f"{n:05d}.jpg", quality=93)
+    for k in range(END_FRAMES):
+        ground = end_background(k / END_FRAMES)
+        fade = min(1.0, k / 24)
+        image = Image.blend(last, ground, fade) if last is not None and fade < 1 else ground
+        if k >= 12:
+            title(image, min(1.0, (k - 12) / 12))
         n += 1
         image.convert("RGB").save(out / f"{n:05d}.jpg", quality=93)
     return n
 
 
+def map_button(game: t.Game, action: str, instance: int) -> tuple:
+    """Where a placement's button on the map is (the game view's): `action` lb-open-def (its pencil), lb-pp-open (its values) or lb-map-name."""
+    if action == "lb-open-def":
+        key, value = "definition", "'%s'" % next(i["definition"] for i in game.call("instances") if i["id"] == instance)
+    else:
+        key, value = "instance", str(instance)
+    near = game.call("map_outlines", instance)["tile"]
+    text = mod_lua(game, f"""
+        local best
+        for _, b in ipairs(storage.lb.map_buttons and storage.lb.map_buttons[1] or {{}}) do
+          if b.action == '{action}' and b.view ~= 'chart' and b.tags and b.tags.{key} == {value} then
+            local x, y = (b.left + b.right) / 2, (b.top + b.bottom) / 2
+            local d = (x - {near['left']}) ^ 2 + (y - {near['top']}) ^ 2
+            if not best or d < best[3] then best = {{x, y, d}} end
+          end
+        end
+        rcon.print(best and (best[1] .. ',' .. best[2]) or '')""").strip()
+    if not text:
+        raise RuntimeError(f"no map button {action} for {instance}")
+    x, y = (float(v) for v in text.split(","))
+    return x, y
+
+
+def click_map(game: t.Game, x: float, y: float) -> None:
+    """A click on the map at (x, y) with the mouse."""
+    mouse_to(game, *screen_of(game, x, y))
+    game.call("map_click", x, y)
+
+
 def video(game: t.Game) -> pathlib.Path:
     rows = block(game)
-    hero_x = HERO[0] + 11
+    hero_x, hero_y = hero(game)
+    copies = len(placements(game, GEAR))
     shutil.rmtree(FRAMES, ignore_errors=True)
+    CURSOR.clear()
+    CUTS.clear()
     game.run(RECORDER.replace(chr(10), ' '))
     game.run("game.speed = 0.3")
     marks = []
 
-    def mark(heading, line=None, every=2, alt=False):
-        marks.append((recording(game, True, every, alt) + 1, heading, line))
+    def mark(heading, line=None):
+        marks.append((recording(game, True, 2, alt=True) + 1, heading, line))
 
-    def timelapse(heading, ghosts_area, cap=120):
-        """The robots at work, a picture every half second of the game, until the plans in the area are built (at most `cap` frames)."""
-        (x1, y1), (x2, y2) = ghosts_area
+    def hold(seconds):
+        game.wait_ticks(int(seconds * 60))
+
+    def off():
+        recording(game, False, alt=True)
+
+    def timelapse(area, cap=120, every=30):
+        """The robots at work, a picture every `every` ticks, until the plans in the area are built and what goes is taken away (at most `cap`
+        frames); the caption stays."""
+        (x1, y1), (x2, y2) = area
         game.run("game.forces.player.worker_robots_speed_modifier = 1.5")
-        first = recording(game, True, every=30)
-        marks.append((first + 1, heading, None))
-        count = (f"rcon.print(tostring(game.surfaces.nauvis.count_entities_filtered{{area = {{{{{x1}, {y1}}}, {{{x2}, {y2}}}}}, "
-                 "type = 'entity-ghost'}))")
-        t.wait_until(lambda: game.run(count).strip() == "0" or frame_count() - first > cap, 300, 0.5)
-        game.wait_ticks(60)
-        recording(game, True, every=2)
+        first = recording(game, True, every=every, alt=True)
+        count = (f"local s, a = game.surfaces.nauvis, {{{{{x1}, {y1}}}, {{{x2}, {y2}}}}} "
+                 "rcon.print(tostring(s.count_entities_filtered{area = a, type = 'entity-ghost'} + s.count_entities_filtered{area = a, to_be_deconstructed = true}))")
+        t.wait_until(lambda: game.run(count).strip() == "0" or frame_count() - first > cap, 400, 0.5)
+        game.wait_ticks(every * 2)
+        recording(game, True, every=2, alt=True)
+        game.run("game.forces.player.worker_robots_speed_modifier = 0.6")
 
-    # 1. The district: rows of gear assemblers, all placements of one blueprint. Into one block; what one copy makes, from its name.
-    camera(game, DISTRICT[0] + 30, DISTRICT[1] + 10, 0.28)
+    # 1. The district: rows of gear assemblers, all placements of one blueprint. Into its middle column; what one copy makes, from its name.
+    camera(game, DISTRICT[0], DISTRICT[1], 0.32)
     mark("Living Blueprints", "Every copy stays linked to its blueprint")
-    glide(game, hero_x, HERO[1] + 22, 0.9, 100)
-    game.wait_ticks(10)
-    show_info(game, rows[1])
-    mark("What every copy makes", "Click its name")
-    game.wait_ticks(110)
-    recording(game, False)
+    hold(4)
+    glide(game, hero_x, hero_y, 0.9, 170)
+    hold(1)
+    mark("What every copy makes", "Click a placement's name")
+    click_map(game, *map_button(game, "lb-map-name", rows[1]))
+    game.wait_ticks(4)
+    box = game.call("map_outlines", rows[1])["tile"]
+    sx, sy = screen_of(game, box["left"], box["top"])
+    place_window(game, "lb-map-info", int(min(max(sx * SCALE, 20), WIDTH - 700)), int(min(max(sy * SCALE + 30, 20), HEIGHT - 400)))
+    hold(6)
     close_windows(game)
+    hold(1)
 
-    # 2. The row in the editor: inputs and outputs added with one click, the figure at the end of the belt, the machine status.
-    edit(game, GEAR)
-    editor_look(game, 960, 1.05)
-    mark("Add inputs and outputs", "One click: belts fed, products taken")
-    game.wait_ticks(20)
-    game.call("gui_click", "lb-wire")
-    game.wait_ticks(50)
-    recording(game, False)
+    # 2. Its blueprint opened from the pencil by its name; in the editor, inputs and outputs added with one click, the figure at the end of the
+    # belt, the machine status.
+    mark("Open its blueprint", "The pencil by its name")
+    game.run("local p, c = game.players[1], storage.showcase_character if p.controller_type == defines.controllers.god and c and c.valid then "
+             "p.set_controller({ type = defines.controllers.character, character = c }) end")
+    click_map(game, *map_button(game, "lb-open-def", rows[1]))
+    game.wait_ticks(10)
+    off()
+    if not t.wait_until(lambda: (lambda o: o.get("open") and not o.get("opening"))(game.call("lab_opening")), 180, 0.5):
+        raise RuntimeError("the editor did not open")
+    game.wait_ticks(90)
+    editor_look(game, 960, 1.3)
+    mark("Add inputs and outputs", "One click: belts fed, products taken away")
+    hold(1.5)
+    click(game, "lb-wire")
+    hold(2)
+    off()
     figures_ready(game)
     out = gear_out(game)
-    mark("See what it makes", "At the end of every belt")
-    game.wait_ticks(10)
-    editor_glide(game, 1240, 2.6, 50, at=(out[0] - 2, out[1]))
-    game.wait_ticks(40)
-    editor_glide(game, 960, 1.05, 30)
-    game.call("gui_click", "lb-efficiency")
-    game.wait_ticks(10)
-    mark("...and what holds it back", "This machine never gets plates")
-    editor_glide(game, 1100, 1.9, 50, at=starved(game))
-    game.wait_ticks(90)
+    mark("See what it makes", "The figures at the end of every belt")
+    hold(1)
+    editor_glide(game, 1240, 2.6, 80, at=(out[0] - 2, out[1]))
+    hold(4)
+    editor_glide(game, 960, 1.3, 60)
+    mark("...and what holds it back", "This machine never gets iron plates")
+    click(game, "lb-efficiency")
+    hold(0.5)
+    editor_glide(game, 1100, 2.0, 80, at=starved(game))
+    hold(5)
 
-    # 3. The fix, once: the two inserters put back; the machine runs. Save changes.
-    mark("Fix it once")
-    fix_bug(game, pause=10)
-    game.wait_ticks(20)
-    recording(game, False)
+    # 3. The fix, once: the inserter put back; the machine runs. Save changes.
+    mark("Fix it once", "Put the missing inserter back")
+    sx, sy = slot(game, GEAR)
+    x, y, _ = bug_spot(game)
+    mouse_to(game, *screen_of(game, sx + x, sy + y))
+    fix_bug(game)
+    hold(1.5)
+    off()
     figures_ready(game)
-    recording(game, True)
-    game.wait_ticks(70)
-    game.call("gui_click", "lb-commit")
-    game.wait_ticks(30)
-    recording(game, False)
-    leave_editor(game, save=True)
-
-    # 4. Back in the block, out to the district: every copy has the fix as plans. The robots build them.
-    camera(game, hero_x, HERO[1] + 22, 0.9)
-    mark("Every copy gets the fix", "36 placements")
+    mark("Fix it once", "The machine runs at full speed")
+    hold(3.5)
+    click(game, "lb-commit")
     game.wait_ticks(20)
-    glide(game, DISTRICT[0], DISTRICT[1] + 12, 0.45, 70)
-    game.wait_ticks(10)
-    timelapse("Robots build it", ROBOT_AREA, cap=100)
-    recording(game, False)
-    keep_others(game, rows[2])
-    game.run("game.forces.player.worker_robots_speed_modifier = 0.6")
+    if has_button(game, "lb-do-commit"):
+        mark("Save it", "It says which placements it updates")
+        hold(3.5)
+        click(game, "lb-do-commit")
+        game.wait_ticks(20)
+    off()
+    t.wait_until(lambda: on_nauvis(game) and not screen_has(game, "lb-banner"), 180, 0.5)
+    game.wait_ticks(120)
+    close_windows(game)
 
-    # 6. Parameters: the circuit line in the editor, its parameters (one chosen, two by formulas)...
+    # 4. Back in the column, out to the district: every copy has the fix as plans. The robots build them.
+    camera(game, hero_x, hero_y, 0.9)
+    mark("Every copy gets the fix", f"All {copies} placements, as plans for the robots")
+    hold(3.5)
+    glide(game, DISTRICT[0], DISTRICT[1] + 4, 0.42, 120)
+    hold(1)
+    mark("Robots build it")
+    timelapse(ROBOT_AREA, cap=110)
+    hold(1.5)
+    off()
+    keep_others(game, rows[2])
+
+    # 5. Parameters: the circuit line in the editor, its parameters (one chosen, two by formulas)...
     edit(game, LINE_IDS["line"])
     wire_up(game)
     editor_look(game, 760, 1.05)
-    game.call("params_editor_open")
-    game.wait_ticks(20)
+    mark("Parameters", "Your blueprint can have sliders")
+    hold(1.5)
+    click(game, "lb-params-open")
+    game.wait_ticks(4)
     place_window(game, "lb-params", WIDTH - 1000, 200)
     mark("Parameters", "Furnaces and cable follow the circuits by formula")
-    game.wait_ticks(100)
-    recording(game, False)
+    hold(7)
+    off()
     close_windows(game)
     leave_editor(game, save=False)
 
     # ...and in the world: one slider, and the whole line grows in its ratio; the robots build it.
     line = placements(game, LINE_IDS["line"])[0]["id"]
     camera(game, LINE[0] + 12, LINE[1] + 2, 0.85)
-    game.call("params_values_open", line)
+    mark("One slider", "The whole line grows in its ratio")
+    hold(1)
+    click_map(game, *map_button(game, "lb-pp-open", line))
+    game.wait_ticks(4)
     place_window(game, "lb-pp", WIDTH - 780, 220)
-    mark("One slider", "The whole line scales in its ratio")
-    game.wait_ticks(30)
-    game.call("gui_act", "lb-pp", "lb-pp-slider", "slide", 3)
-    game.wait_ticks(24)
-    game.call("gui_act", "lb-pp", "lb-pp-slider", "slide", 4)
-    game.wait_ticks(40)
-    timelapse("Robots build it", ((LINE[0] - 10, LINE[1] - 14), (LINE[0] + 50, LINE[1] + 20)), cap=90)
-    recording(game, False)
+    hold(2)
+    slide(game, 3)
+    hold(1.5)
+    slide(game, 4)
+    hold(2.5)
+    mark("One slider", "Robots build the new machines")
+    timelapse(((LINE[0] - 10, LINE[1] - 14), (LINE[0] + 50, LINE[1] + 20)), cap=100)
+    hold(2)
+    off()
     close_windows(game)
 
-    # 7. The balancer: two sliders, and it picks the balancer that fits.
+    # 6. The balancer: a blueprint made of the community's balancers, two sliders, and rules that pick the one that fits. First in the editor, where
+    # its rules are made...
+    edit(game, "sc-balancer")
+    editor_look(game, 700, 1.4)
+    mark("A blueprint you make", "Its rules pick one of 18 balancers from the Belt Balancers Book")
+    hold(1.5)
+    click(game, "lb-params-open")
+    game.wait_ticks(4)
+    place_window(game, "lb-params", WIDTH - 1100, 160)
+    hold(7.5)
+    off()
+    close_windows(game)
+    leave_editor(game, save=False)
+
+    # ...then in the world, size after size.
     balancer = placements(game, "sc-balancer")[0]["id"]
-    camera(game, BALANCER[0] + 6, BALANCER[1] + 4, 1.6)
-    game.call("params_values_open", balancer)
+    camera(game, BALANCER[0] + 7, BALANCER[1] + 5, 1.15)
+    mark("Choose the belts", "Its rules place the balancer that fits")
+    hold(1)
+    click_map(game, *map_button(game, "lb-pp-open", balancer))
+    game.wait_ticks(4)
     place_window(game, "lb-pp", WIDTH - 780, 220)
-    mark("Pick the size", "It picks the right balancer")
-    game.wait_ticks(30)
-    game.call("gui_act", "lb-pp", "lb-pp-slider", "slide", 4, 1)
-    game.wait_ticks(40)
-    game.call("gui_act", "lb-pp", "lb-pp-slider", "slide", 8, 2)
-    game.wait_ticks(40)
-    timelapse("Pick the size", ((BALANCER[0] - 20, BALANCER[1] - 20), (BALANCER[0] + 30, BALANCER[1] + 30)), cap=60)
-    recording(game, False)
+    hold(1.5)
+    inputs, outputs = 2, 4
+    area = ((BALANCER[0] - 20, BALANCER[1] - 20), (BALANCER[0] + 30, BALANCER[1] + 30))
+    for new_in, new_out in ((2, 3), (3, 5), (4, 6), (4, 8)):
+        if new_in != inputs:
+            slide(game, new_in, 1)
+            hold(0.6)
+        if new_out != outputs:
+            slide(game, new_out, 2)
+        inputs, outputs = new_in, new_out
+        mark("Choose the belts", f"{inputs} belts in, {outputs} out")
+        hold(1.5)
+        timelapse(area, cap=40, every=12)
+        hold(1.5)
+    off()
     close_windows(game)
 
-    # 8. The whole factory, added up.
+    # 7. The whole factory, added up.
     camera(game, CIRCUITS[0], CIRCUITS[1], 0.55)
     main_window(game, 3)
     mark("Your whole factory", "Added up from every placement")
-    game.wait_ticks(80)
-    recording(game, False)
+    hold(6)
+    off()
     close_windows(game)
-
-    # 9. Out over the base, with the title.
-    camera(game, CIRCUITS[0], CIRCUITS[1], 0.55)
-    mark("TITLE")
-    glide(game, CIRCUITS[0], CIRCUITS[1] - 40, 0.22, 150)
-    game.wait_ticks(40)
-    last = recording(game, False)
-    t.wait_until(lambda: frame_count() >= last, 180, 1)
     game.run("game.speed = 1")
 
-    # The frames with their captions, made into the video.
+    # The frames with their captions and the mouse, and the end card, made into the video (and a smaller copy, under 30 MB, to send).
     import tempfile
     work = pathlib.Path(tempfile.mkdtemp(prefix="lb-video-"))
     count = compose(marks, work)
@@ -1190,8 +1571,11 @@ def video(game: t.Game) -> pathlib.Path:
     ffmpeg = shutil.which("ffmpeg") or r"C:\Users\Philipp\scoop\shims\ffmpeg.exe"
     subprocess.run([ffmpeg, "-y", "-loglevel", "error", "-framerate", str(FPS), "-i", str(work / "%05d.jpg"), "-c:v", "libx264", "-preset", "slow",
                     "-crf", "26", "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(target)], check=True)
+    small = ROOT / "screenshots" / "showcase-small.mp4"
+    subprocess.run([ffmpeg, "-y", "-loglevel", "error", "-i", str(target), "-vf", "scale=1280:-2", "-c:v", "libx264", "-preset", "slow",
+                    "-crf", "28", "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(small)], check=True)
     shutil.rmtree(work, ignore_errors=True)
-    print(f"video: {target} ({count} frames, {count / FPS:.0f} s)")
+    print(f"video: {target} ({count} frames, {count / FPS:.0f} s); small copy {small}")
     return target
 
 
