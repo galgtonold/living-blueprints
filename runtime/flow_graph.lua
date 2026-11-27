@@ -779,7 +779,10 @@ local function belt_phases(st)
             target.perpendicular[#target.perpendicular + 1] = { segment = segment, turned = turned }
             st.read[segment.id] = true
           end
-        elseif target.splitter then
+        elseif target.splitter or target.loader then
+          -- (a loader, like a splitter, takes only a belt that runs straight into it: a belt that ends at its side is no curve into it and
+          -- feeds it nothing, as far as known the game does not side-load a loader (not checked in the game); read as a curve, both lanes of a
+          -- belt from the side went straight in)
           if turned == 0 then
             target.feeders[#target.feeders + 1] = segment
             st.read[segment.id] = true
@@ -807,7 +810,8 @@ local function belt_phases(st)
       st.cursor = st.cursor + 1
       spent = spent + 1
       local across = segment.perpendicular
-      if #across == 1 and #segment.feeders == 0 and segment.entity.type ~= "underground-belt" then
+      -- (a loader has no belts from the side, see the links above: none curves into it)
+      if #across == 1 and #segment.feeders == 0 and segment.entity.type ~= "underground-belt" and not segment.loader then
         segment.feeders[1] = across[1].segment -- a curve: the lanes go on as they are
       else
         for _, side in ipairs(across) do
@@ -1105,7 +1109,7 @@ local function machine_phases(st)
     -- taken to give whatever any machine on them asked for.)
     st.drill_of = {}
     st.fluid_out = {} -- drill unit number -> the fluid it pumps (a pumpjack)
-    st.fluid_in = {} -- drill unit number -> the fluid it needs to mine
+    st.fluid_in = {} -- drill unit number -> the fluids it needs to mine (a set: ores under one drill may need different ones)
     for _, drill in ipairs(st.drill_entities) do
       local radius = drill.prototype.mining_drill_radius or 0.5
       local counts, total, held = {}, 0, {}
@@ -1122,7 +1126,8 @@ local function machine_phases(st)
         cycle = cycle + weight * (mineable.mining_time or 1)
         if mineable.required_fluid and (mineable.fluid_amount or 0) > 0 then
           needs[mineable.required_fluid] = (needs[mineable.required_fluid] or 0) + weight * mineable.fluid_amount / 10
-          st.fluid_in[drill.unit_number] = mineable.required_fluid
+          st.fluid_in[drill.unit_number] = st.fluid_in[drill.unit_number] or {}
+          st.fluid_in[drill.unit_number][mineable.required_fluid] = true
         end
         for _, product in pairs(mineable.products or {}) do
           if product.type == "fluid" then
@@ -1182,7 +1187,47 @@ local function fluid_phases(st)
       return st.networks[segment_id][fluid]
     end
     -- The network a fluid storage of a building belongs to. A pipe, a tank or a pump has a segment of its own; the fluidbox of a machine is a
-    -- buffer beside the pipes it touches, so it is in the network of the pipe it is joined to (or, two machines joined directly, of the pair).
+    -- buffer beside the pipes it touches, so it is in the network of the pipe it is joined to. Boxes with no segment joined to each other
+    -- directly (machines side by side, a row of uranium drills fed by one pipe at its end, a chemical plant making acid right at a drill) pass
+    -- their fluid on among them: all of them are one network, that of the first pipe found along them, or, joined to no pipe, a network of their
+    -- own (see box_network). (Read as pairs, each drill of a row was a network of its own and all but the first had no acid; and a plant beside a
+    -- row of drills was read as a pair with the first drill while the drills were one network: the plant and the drills showed nothing made.)
+    st.box_networks = {} -- "unit_index" of a box with no segment -> the network found for all the boxes joined to it, walked once per reading
+    st.box_network = function(entity, index)
+      local start = entity.unit_number .. "_" .. index
+      if st.box_networks[start] == nil then
+        local queue, seen, members, head, lowest, found = { { entity = entity, index = index } }, { [start] = true }, {}, 1, start, nil
+        while queue[head] and head <= 1000 do
+          local box = queue[head]
+          head = head + 1
+          members[#members + 1] = box.entity.unit_number .. "_" .. box.index
+          local ok_n, neighbours = pcall(function() return box.entity.get_fluid_box_neighbours(box.index) end)
+          for _, neighbour in pairs(ok_n and neighbours or {}) do
+            local other = neighbour.entity
+            if other and other.valid and neighbour.index then
+              local key = other.unit_number .. "_" .. neighbour.index
+              if not seen[key] then
+                seen[key] = true
+                local ok_s, id = pcall(function() return other.get_fluid_segment_id(neighbour.index) end)
+                if ok_s and id then
+                  found = found or id
+                elseif other.type ~= "pump" then
+                  -- (a pump parts two networks: what is behind it is not this one, see the pumps below)
+                  lowest = key < lowest and key or lowest
+                  queue[#queue + 1] = { entity = other, index = neighbour.index }
+                end
+              end
+            end
+          end
+        end
+        local network = found or ("boxes:" .. lowest)
+        for _, key in ipairs(members) do
+          st.box_networks[key] = network
+        end
+        st.box_networks[start] = network
+      end
+      return st.box_networks[start]
+    end
     st.segment_of = function(entity, index)
       local ok, id = pcall(function() return entity.get_fluid_segment_id(index) end)
       if ok and id then
@@ -1196,49 +1241,14 @@ local function fluid_phases(st)
             return segment
           end
         end
+        -- (no pipe beside it: the network of the boxes joined to it, if any is)
         for _, neighbour in pairs(neighbours) do
-          if neighbour.entity and neighbour.entity.valid then
-            local mine, theirs = entity.unit_number .. "_" .. index, neighbour.entity.unit_number .. "_" .. neighbour.index
-            return "pair:" .. (mine < theirs and (mine .. "/" .. theirs) or (theirs .. "/" .. mine))
+          if neighbour.entity and neighbour.entity.valid and neighbour.index and neighbour.entity.type ~= "pump" then
+            return st.box_network(entity, index)
           end
         end
       end
       return nil
-    end
-    -- The network of a drill that mines with a fluid. Drills pass that fluid on to each other (a row of uranium drills fed by one pipe at its end),
-    -- and a drill's box is a buffer with no segment of its own: so the network is that of the first pipe found along the drills joined to it (as a
-    -- pair, each drill of a row was a network of its own, and all but the first had no acid). Joined to no pipe, the drills joined are one network.
-    st.drill_segment_of = function(entity, index)
-      local direct = st.segment_of(entity, index)
-      if direct == nil or type(direct) ~= "string" or direct:sub(1, 5) == "pair:" then
-        local queue, seen, head, lowest = { { entity = entity, index = index } }, {}, 1, nil
-        while queue[head] and head <= 1000 do
-          local box = queue[head]
-          head = head + 1
-          local key = box.entity.unit_number .. "_" .. box.index
-          if not seen[key] then
-            seen[key] = true
-            lowest = (lowest == nil or key < lowest) and key or lowest
-            local ok_s, id = pcall(function() return box.entity.get_fluid_segment_id(box.index) end)
-            if ok_s and id then
-              return id
-            end
-            local ok_n, neighbours = pcall(function() return box.entity.get_fluid_box_neighbours(box.index) end)
-            for _, neighbour in pairs(ok_n and neighbours or {}) do
-              if neighbour.entity and neighbour.entity.valid and neighbour.index then
-                queue[#queue + 1] = { entity = neighbour.entity, index = neighbour.index }
-              end
-            end
-          end
-        end
-        -- (two boxes only: the pair, as the machine at the other end sees it)
-        local count = 0
-        for _ in pairs(seen) do count = count + 1 end
-        if count ~= 2 and lowest then
-          return "drills:" .. lowest
-        end
-      end
-      return direct
     end
     st.fluid_machines = {}
     for _, entity in ipairs(st.machine_entities) do st.fluid_machines[#st.fluid_machines + 1] = entity end
@@ -1260,14 +1270,20 @@ local function fluid_phases(st)
         local ok, box = pcall(function() return entity.get_fluid_box_prototype(index) end)
         local ok_filter, filter = pcall(function() return entity.get_fluid_filter(index) end)
         local kind = ok and box and (box.production_type or (type(box) == "table" and box[1] and box[1].production_type)) or nil
-        local fluid = ok_filter and filter and filter.name or st.fluid_out[entity.unit_number] or st.fluid_in[entity.unit_number]
+        local fluid = ok_filter and filter and filter.name or st.fluid_out[entity.unit_number]
           or (st.steam_users[entity.unit_number] and st.steam_users[entity.unit_number].fluid)
         if not fluid and st.steam_out[entity.unit_number] then
           fluid = kind == "output" and "steam" or "water"
         end
-        local id = st.fluid_in[entity.unit_number] and st.drill_segment_of(entity, index) or st.segment_of(entity, index)
-        if id and fluid and st.graph.machines[made.id] then
-          local machine = st.graph.machines[made.id]
+        -- (a drill over ores that need different fluids takes each: its box holds whichever the pipes bring)
+        local fluids = { fluid }
+        if not fluid and st.fluid_in[entity.unit_number] then
+          for needed in pairs(st.fluid_in[entity.unit_number]) do fluids[#fluids + 1] = needed end
+          table.sort(fluids)
+        end
+        local id = st.segment_of(entity, index)
+        local machine = st.graph.machines[made.id]
+        for _, fluid in ipairs(id and machine and fluids or {}) do
           -- (a drill's box the fluid it mines with passes through is "input-output"; one whose kind cannot be read takes, as an engine's does)
           if (kind == "input" or kind == "input-output"
               or ((st.steam_users[entity.unit_number] or st.fluid_in[entity.unit_number]) and kind == nil)) and machine.inputs[fluid] then
@@ -1724,21 +1740,31 @@ local function burner_fuel(st)
       end
     end
   end
-  st.changed = true
-  st.rounds = 0
-  while st.changed and st.rounds < #st.chests + 2 do
-    st.changed = false
-    st.rounds = st.rounds + 1
-    for _, record in ipairs(st.movers) do
-      local pickup, drop = record.pickup, record.drop
-      if pickup and drop and st.chest_items[record.drop_unit] then
-        local arriving = items_picked_up(st, record)
-        for item in pairs(arriving) do
-          if not st.chest_items[record.drop_unit][item] then
-            st.chest_items[record.drop_unit][item] = true
-            st.changed = true
-          end
-        end
+  -- What the inserters carry into the chests, chest to chest as far as it goes: each inserter into a chest once, and again only when the chest
+  -- it takes from got something new (rounds over every inserter, as many as there were chests, were a stall in a large design).
+  local from_chest, work, head = {}, {}, 1
+  for _, record in ipairs(st.movers) do
+    if record.pickup and record.drop and st.chest_items[record.drop_unit] then
+      work[#work + 1] = record
+      if record.pickup_unit and st.chest_items[record.pickup_unit] then
+        from_chest[record.pickup_unit] = from_chest[record.pickup_unit] or {}
+        table.insert(from_chest[record.pickup_unit], record)
+      end
+    end
+  end
+  while work[head] do
+    local record = work[head]
+    head = head + 1
+    local into, grew = st.chest_items[record.drop_unit], false
+    for item in pairs(items_picked_up(st, record)) do
+      if not into[item] then
+        into[item] = true
+        grew = true
+      end
+    end
+    if grew then
+      for _, next_record in ipairs(from_chest[record.drop_unit] or {}) do
+        work[#work + 1] = next_record
       end
     end
   end
@@ -1755,11 +1781,14 @@ local function lab_machines(st)
     for _, pack in ipairs(ok_inputs and accepted or {}) do
       takes_pack[pack] = true
     end
-    for _, record in ipairs(st.movers) do
-      if record.pickup and record.drop and head.members[record.drop_unit] then
-        for item in pairs(items_picked_up(st, record)) do
-          if takes_pack[item_key.name(item)] then
-            head.packs[item] = true
+    -- (only what moves into the labs of the chain: going over every inserter for each lab was a stall in a large design)
+    for member in pairs(head.members) do
+      for _, record in ipairs(st.movers_into[member] or {}) do
+        if record.pickup then
+          for item in pairs(items_picked_up(st, record)) do
+            if takes_pack[item_key.name(item)] then
+              head.packs[item] = true
+            end
           end
         end
       end
@@ -1968,6 +1997,14 @@ local function inserter_phases(st)
       local only = st.filtered(inserter, candidates)
       return only == nil or next(only) ~= nil
     end
+    -- (an inserter that reaches a loader where it has no belt tile: a 2x1 loader's tile at its chest is none, see add_loader. Before loaders
+    -- were belts such an inserter was noted as not counted; with no segment there it was left out without a word)
+    st.missed_loader = function(inserter, pickup, drop)
+      if LOADERS[pickup.type] or LOADERS[drop.type] then
+        st.note("an inserter at " .. inserter.position.x .. "," .. inserter.position.y .. " between " .. pickup.name .. " and " .. drop.name
+          .. " is not counted")
+      end
+    end
     return true
   end
   st.phases[#st.phases + 1] = function(budget)
@@ -1999,6 +2036,8 @@ local function inserter_phases(st)
                   only = only, at = { x = inserter.position.x, y = inserter.position.y }, inserter = inserter.name }
               end
             end
+          else
+            st.missed_loader(inserter, pickup, drop)
           end
         elseif from_store and inserter.drop_belt then
           local spot = inserter.drop_position
@@ -2043,6 +2082,8 @@ local function inserter_phases(st)
                   only = st.filtered(inserter, entry.gives), at = { x = inserter.position.x, y = inserter.position.y }, inserter = inserter.name }
               end
             end
+          else
+            st.missed_loader(inserter, pickup, drop)
           end
         elseif inserter.pickup_belt and inserter.drop_belt then
           -- From a belt to a belt: on each lane it reaches, what its filter lets through goes into its hand as far as there is room there (a
@@ -2161,6 +2202,9 @@ local function drill_phases(st)
             segment.drops[#segment.drops + 1] = { machine = entry.id, lane = lateral > 0.001 and 1 or 2 }
           elseif segment then
             st.note("a drill at " .. drill.position.x .. "," .. drill.position.y .. " drops on a supply, which is not counted")
+          elseif LOADERS[drop.type] then
+            -- (a 2x1 loader's tile at its chest is no belt tile, see add_loader)
+            st.note("a drill at " .. drill.position.x .. "," .. drill.position.y .. " drops on " .. drop.name .. ", which is not counted")
           end
         elseif st.stores[drop.unit_number] then
           for _, to in ipairs(st.stores[drop.unit_number]) do
@@ -2672,7 +2716,14 @@ local function lane_phases(st)
       st.cursor = st.cursor + 1
       spent = spent + 1
       -- A supply that puts something on every lane is a start, not an end.
-      if not st.read[segment.id] and (not IS_SUPPLY[segment.entity.name] or segment.shown) then
+      -- An input loader's belt ends in the chest or machine it loads: no belt end (nor a dead end when nothing arrives); its lanes still end in
+      -- the graph, where what the loader does not take stays.
+      local input_loader = segment.loader and segment.loader.input
+      if not st.read[segment.id] and input_loader then
+        for lane = 1, 2 do
+          st.graph:sink(st.new_id("end"), { from = st.out_edge(segment, lane), drain = false })
+        end
+      elseif not st.read[segment.id] and (not IS_SUPPLY[segment.entity.name] or segment.shown) then
         st.ends[#st.ends + 1] = segment
         -- A belt that simply ends is a dead end: nothing takes its items, the belt fills up and what arrives overflows to wherever else there
         -- is room. Only a supply tile at the end (a drain, as Wire up places) takes everything. `open_ends` lists the ends where a drain
@@ -2684,8 +2735,9 @@ local function lane_phases(st)
             free = false
           end
         end
-        -- (an input loader's end is the chest or machine it loads, never a place for a drain)
-        if free and not IS_SUPPLY[segment.entity.name] and not segment.loader then
+        -- (an input loader's end is the chest or machine it loads, never a place for a drain: it is no end, see above; an output loader's is
+        -- the tile ahead, as a belt's)
+        if free and not IS_SUPPLY[segment.entity.name] then
           st.open_ends[#st.open_ends + 1] = { x = segment.x + forward[1], y = segment.y + forward[2], direction = segment.direction }
         end
         for lane = 1, 2 do
