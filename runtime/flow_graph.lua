@@ -919,25 +919,28 @@ local function machine_phases(st)
         end
         return nil
       end
-      local speed_of, packs_of = {}, {}
+      local speed_of, packs_of, members_of = {}, {}, {}
       for _, lab in ipairs(st.labs) do
         local head = head_of(lab.unit_number)
         if head then
           speed_of[head] = (speed_of[head] or 0) + flow_graph.lab_speed(lab)
           packs_of[head] = packs_of[head] or {}
-          -- (what it holds says what the research takes)
+          members_of[head] = members_of[head] or {}
+          members_of[head][lab.unit_number] = true
+          -- (what it holds says what the research takes; of its quality, as every item of the figures: a rare pack is not a normal one)
           local ok, contents = pcall(function() return lab.get_inventory(defines.inventory.lab_input).get_contents() end)
           for _, stack in ipairs(ok and contents or {}) do
-            packs_of[head][stack.name] = true
+            packs_of[head][item_key.of(stack.name, stack.quality)] = true
           end
         end
       end
-      -- (the labs that research for their chains, with their speed and the packs they hold; the packs their belts bring are added once those are
-      -- known, see st.lab_machines in the items)
+      -- (the labs that research for their chains, with their speed, the packs they hold and the labs of the chain; the packs their inserters
+      -- bring are added once what reaches belts and chests is known, see lab_machines)
       st.lab_heads = {}
       for _, lab in ipairs(st.labs) do
         if speed_of[lab.unit_number] then
-          st.lab_heads[#st.lab_heads + 1] = { entity = lab, speed = speed_of[lab.unit_number], packs = packs_of[lab.unit_number] }
+          st.lab_heads[#st.lab_heads + 1] = { entity = lab, speed = speed_of[lab.unit_number], packs = packs_of[lab.unit_number],
+            members = members_of[lab.unit_number] }
         end
       end
     end
@@ -1289,7 +1292,7 @@ local function item_reach(st)
   end
 end
 
-local function recyclers_and_labs(st)
+local function recyclers(st)
   -- Recyclers: a recycler takes whatever its inserters bring that it can recycle, each item (of each quality) with a recipe of its own, one after the
   -- other as they come. So each item it can get is a machine of its own, and they share the recycler's time: a lane of its own carries its seconds
   -- of work (as many a second as its speed), which each recipe takes as one more ingredient (its seconds a craft), and what is not used is let go.
@@ -1321,43 +1324,6 @@ local function recyclers_and_labs(st)
     return found_here
   end
   st.relay_belts()
-  -- The labs, now that what the belts bring is known: the packs a lab takes are those it holds and those that reach the belts its inserters take
-  -- from. Each is a machine of the graph from here (see the labs in the machines).
-  for _, head in ipairs(st.lab_heads or {}) do
-    local lab, unit = head.entity, head.entity.unit_number
-    local ok_inputs, accepted = pcall(function() return lab.prototype.lab_inputs end)
-    local takes_pack = {}
-    for _, pack in ipairs(ok_inputs and accepted or {}) do
-      takes_pack[pack] = true
-    end
-    for _, inserter in ipairs(st.inserters) do
-      local ok, pickup, drop = pcall(function() return inserter.pickup_target, inserter.drop_target end)
-      if ok and pickup and drop and drop.unit_number == unit and is_belt_like(pickup) then
-        local spot = inserter.pickup_position
-        local segment = st.by_tile[tile_key(spot.x, spot.y)]
-        for item in pairs(segment and st.items_upstream(segment) or {}) do
-          local name = item_key.split(item)
-          if takes_pack[name] then
-            head.packs[item] = true
-          end
-        end
-      end
-    end
-    if next(head.packs) then
-      local inputs, takes = {}, {}
-      for pack in pairs(head.packs) do
-        inputs[pack] = 1
-        takes[#takes + 1] = pack
-      end
-      table.sort(takes)
-      local id = "l" .. unit
-      local seconds = flow_graph.lab_unit_seconds()
-      st.graph:machine(id, { inputs = inputs, outputs = {}, time = seconds, speed = head.speed })
-      st.machine_of[unit] = { id = id, entity = lab, recipe = "research", seconds = seconds / math.max(head.speed, 1e-9), lab = true }
-      st.stores[unit] = { { id = id, takes = takes, gives = {} } }
-      st.lab_of[unit] = st.machine_of[unit]
-    end
-  end
   local grew, rounds_left = #st.recyclers > 0, 8
   while grew and rounds_left > 0 do
     grew, rounds_left = false, rounds_left - 1
@@ -1533,6 +1499,44 @@ local function burner_fuel(st)
   end
 end
 
+-- The labs, now that what reaches the belts and the chests is known: the packs a lab takes are those it holds and those its inserters (and those of
+-- the labs of its chain) pick up, from a belt, a machine or a chest. Each is a machine of the graph from here (see the labs in the machines). (Only
+-- from belts, a lab that an assembler of science packs fed through an inserter was no machine at all, and the assembler showed its output blocked.)
+local function lab_machines(st)
+  for _, head in ipairs(st.lab_heads or {}) do
+    local lab, unit = head.entity, head.entity.unit_number
+    local ok_inputs, accepted = pcall(function() return lab.prototype.lab_inputs end)
+    local takes_pack = {}
+    for _, pack in ipairs(ok_inputs and accepted or {}) do
+      takes_pack[pack] = true
+    end
+    for _, inserter in ipairs(st.inserters) do
+      local ok, pickup, drop = pcall(function() return inserter.pickup_target, inserter.drop_target end)
+      if ok and pickup and drop and head.members[drop.unit_number] then
+        for item in pairs(items_picked_up(st, inserter, pickup)) do
+          if takes_pack[item_key.name(item)] then
+            head.packs[item] = true
+          end
+        end
+      end
+    end
+    if next(head.packs) then
+      local inputs, takes = {}, {}
+      for pack in pairs(head.packs) do
+        inputs[pack] = 1
+        takes[#takes + 1] = pack
+      end
+      table.sort(takes)
+      local id = "l" .. unit
+      local seconds = flow_graph.lab_unit_seconds()
+      st.graph:machine(id, { inputs = inputs, outputs = {}, time = seconds, speed = head.speed })
+      st.machine_of[unit] = { id = id, entity = lab, recipe = "research", seconds = seconds / math.max(head.speed, 1e-9), lab = true }
+      st.stores[unit] = { { id = id, takes = takes, gives = {} } }
+      st.lab_of[unit] = st.machine_of[unit]
+    end
+  end
+end
+
 local function robot_chests(st)
   -- Robots between the chests of the design: what its requester (and buffer) chests ask for, and what can reach its provider chests. A
   -- provider chest whose item a requester of the design asks for hands it on to that requester; one whose item nothing here asks for is a chest
@@ -1686,8 +1690,10 @@ local function item_phases(st)
   st.phases[#st.phases + 1] = function(budget)
     item_names(st)
     item_reach(st)
-    recyclers_and_labs(st)
+    recyclers(st)
     burner_fuel(st)
+    -- (after the fuel: what can reach each chest is worked out there, and a lab takes from chests too)
+    lab_machines(st)
     robot_chests(st)
     silo_cargo(st)
     st.stage("chests and fuel")
