@@ -117,9 +117,10 @@ data:extend({
     action = "lua",
     toggleable = true,
     associated_control_input = "lb-toggle-window",
-    icon = "__base__/graphics/icons/blueprint-book.png",
+    -- (the mod's own icon: one sheet of its logo, drawn by tools/make_thumbnail.py)
+    icon = "__living-blueprints__/graphics/icons/living-blueprints.png",
     icon_size = 64,
-    small_icon = "__base__/graphics/icons/blueprint-book.png",
+    small_icon = "__living-blueprints__/graphics/icons/living-blueprints.png",
     small_icon_size = 64,
     order = "c[automated-construction]-lb[window]",
   },

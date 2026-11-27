@@ -1,114 +1,196 @@
-"""Draws the mod's thumbnail (thumbnail.png, 144x144, as the mod portal and the game's mod list show it), and a larger copy for the portal page
-(docs/images/thumbnail-large.png, 576x576).
+"""Draws the mod's logo and icons.
 
-The picture: a blueprint sheet in the middle, a gear cell drawn on it in white, and three copies of the cell around it in the world, each joined to
-the sheet by a glowing line - the copies follow the blueprint. Drawn at four times the size and scaled down, so the edges are smooth.
+The logo: three blueprint sheets fanned as the game shows a blueprint book, each painted the way Factorio paints its blueprint icon (three folds,
+a fine grain, a dashed light rim). Each sheet carries the same plan in chalk - a machine with a gear, an arrow in and an arrow out - and below it a
+green heartbeat, the "living" part. The copies behind are fainter. Everything is placed by measuring what was drawn, so it sits centred.
 
-Usage: python tools/make_thumbnail.py
+Written:
+  thumbnail.png                       144x144, the mod portal and the game's mod list
+  docs/images/thumbnail-large.png     576x576, the portal page and the README
+  graphics/icons/living-blueprints.png 64x64, one sheet on its own (no fan, no background), for the shortcut bar and the selection tool
+
+Drawn at 1152 px and scaled down. Usage: python tools/make_thumbnail.py
 """
 import math
 import pathlib
+import random
 
 from PIL import Image, ImageDraw, ImageFilter
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-SIZE = 576  # drawn here, scaled to 144
+S = 1152                       # the logo is drawn this big, then scaled
+W, H = 600, 660                # one sheet
+INSET = 40                     # the dashed rim, inside the sheet's edge
+TOP = (INSET, INSET, W - INSET, 360)          # where the plan sits
+BOTTOM = (INSET, 360, W - INSET, H - INSET)   # where the heartbeat sits
+ANGLES, POSITIONS = [14, 4, -6], [(40, 190), (190, 150), (350, 176)]
 
-BACKGROUND_TOP, BACKGROUND_BOTTOM = (34, 33, 31), (20, 19, 18)   # the game's dark panels
-PAPER, PAPER_EDGE, GRID = (36, 96, 160), (124, 186, 245), (64, 128, 192)
-INK = (236, 244, 255)
-LINK = (255, 170, 40)                                             # the game's orange, for what is linked
-COPY_FLOOR, COPY_EDGE = (58, 56, 52), (96, 92, 86)
+CHALK, CHALK_FAINT = (232, 243, 253), (150, 198, 238)
+DASH = (160, 206, 234)
+LIVE, LIVE_FAINT = (118, 238, 92), (120, 200, 120)     # the game's "working" green
 
 
-def vertical_gradient(size, top, bottom):
-    image = Image.new("RGB", (size, size))
-    draw = ImageDraw.Draw(image)
+def background(size):
+    im = Image.new("RGBA", (size, size))
+    d = ImageDraw.Draw(im)
     for y in range(size):
         t = y / (size - 1)
-        draw.line([(0, y), (size, y)], fill=tuple(round(a + (b - a) * t) for a, b in zip(top, bottom)))
-    return image
+        d.line([(0, y), (size, y)], fill=tuple(round(a + (b - a) * t) for a, b in zip((44, 42, 39), (20, 19, 18))) + (255,))
+    return im
 
 
-def gear(draw, cx, cy, radius, teeth, color, width):
-    """A gear outline: a toothed ring and a hub."""
-    points = []
-    for index in range(teeth * 4):
-        angle = 2 * math.pi * index / (teeth * 4)
-        r = radius if index % 4 in (1, 2) else radius * 0.78
-        points.append((cx + r * math.cos(angle), cy + r * math.sin(angle)))
-    draw.line(points + [points[0]], fill=color, width=width, joint="curve")
-    hub = radius * 0.28
-    draw.ellipse([cx - hub, cy - hub, cx + hub, cy + hub], outline=color, width=width)
+def paper(seed):
+    """The blueprint paper: three folds lighter in their middle, a fine grain, a darker edge and a dashed rim whose dashes fit each side evenly."""
+    rnd = random.Random(seed)
+    im = Image.new("RGBA", (W, H))
+    px = im.load()
+    dark, light = (38, 102, 170), (55, 142, 206)
+    for x in range(W):
+        t = math.sin(((x / W * 3) % 1.0) * math.pi)
+        base = [dark[i] + (light[i] - dark[i]) * (0.25 + 0.75 * t) for i in range(3)]
+        for y in range(H):
+            n = rnd.uniform(-6, 6)
+            px[x, y] = tuple(max(0, min(255, round(base[i] + n))) for i in range(3)) + (255,)
+    im = im.filter(ImageFilter.GaussianBlur(1.2))
+    d = ImageDraw.Draw(im)
+    d.rectangle([0, 0, W - 1, H - 1], outline=(28, 76, 136), width=8)
+    x0, y0, x1, y1 = INSET, INSET, W - INSET, H - INSET
+
+    def dashes(start, length):
+        n = max(1, round(length / 74))
+        seg = length / n
+        for k in range(n):
+            yield start + k * seg + seg * 0.2, start + k * seg + seg * 0.8
+
+    for a, b in dashes(x0, x1 - x0):
+        d.line([(a, y0), (b, y0)], fill=DASH, width=10)
+        d.line([(a, y1), (b, y1)], fill=DASH, width=10)
+    for a, b in dashes(y0, y1 - y0):
+        d.line([(x0, a), (x0, b)], fill=DASH, width=10)
+        d.line([(x1, a), (x1, b)], fill=DASH, width=10)
+    for cx, cy in ((x0, y0), (x1, y0), (x0, y1), (x1, y1)):
+        d.line([(cx - 5, cy), (cx + 5, cy)], fill=DASH, width=10)
+    return im
 
 
-def cell(draw, x, y, scale, color, width):
-    """A gear cell as a blueprint shows it: a belt along the top, an inserter, the machine with a gear in it, an inserter, a belt below."""
-    s = scale
-    # belts: a lane of chevrons
-    for row in (0, 1):
-        by = y + (0 if row == 0 else 5.2 * s)
-        draw.rectangle([x, by, x + 4 * s, by + 0.8 * s], outline=color, width=width)
-        for k in range(4):
-            cx = x + (k + 0.5) * s
-            draw.line([(cx - 0.18 * s, by + 0.2 * s), (cx + 0.12 * s, by + 0.4 * s), (cx - 0.18 * s, by + 0.6 * s)], fill=color, width=width)
-    # inserters: a short arm each
-    for iy in (1.0 * s, 4.4 * s):
-        draw.line([(x + 2 * s, y + iy), (x + 2 * s, y + iy + 0.6 * s)], fill=color, width=width)
-        draw.ellipse([x + 1.85 * s, y + iy + 0.22 * s, x + 2.15 * s, y + iy + 0.52 * s], outline=color, width=width)
-    # the machine: a square with a gear
-    draw.rectangle([x + 0.5 * s, y + 1.8 * s, x + 3.5 * s, y + 4.4 * s], outline=color, width=width)
-    gear(draw, x + 2 * s, y + 3.1 * s, 0.95 * s, 8, color, width)
+def line(d, pts, color, width):
+    """A line with round ends."""
+    d.line(pts, fill=color, width=width, joint="curve")
+    r = width / 2
+    for x, y in (pts[0], pts[-1]):
+        d.ellipse([x - r, y - r, x + r, y + r], fill=color)
 
 
-def glow_line(base, start, end, color, width):
-    """A line with a soft glow around it."""
-    glow = Image.new("RGBA", base.size, (0, 0, 0, 0))
-    ImageDraw.Draw(glow).line([start, end], fill=color + (150,), width=width * 4)
-    glow = glow.filter(ImageFilter.GaussianBlur(width * 2))
-    base.alpha_composite(glow)
-    ImageDraw.Draw(base).line([start, end], fill=color + (255,), width=width)
+def arrow(d, x0, x1, y, color, width, head):
+    line(d, [(x0, y), (x1 - head * 0.6, y)], color, width)
+    d.polygon([(x1, y), (x1 - head, y - head * 0.7), (x1 - head, y + head * 0.7)], fill=color)
 
 
-def draw():
-    image = vertical_gradient(SIZE, BACKGROUND_TOP, BACKGROUND_BOTTOM).convert("RGBA")
-    d = ImageDraw.Draw(image)
-    # the copies in the world: four smaller cells in the corners, around the sheet
-    box_w, box_h, copy_scale = 124, 148, 19
-    margin = 34
-    copies = [(margin, margin), (SIZE - margin - box_w, margin), (margin, SIZE - margin - box_h), (SIZE - margin - box_w, SIZE - margin - box_h)]
-    sheet = (SIZE / 2 - 118, SIZE / 2 - 132, SIZE / 2 + 118, SIZE / 2 + 132)  # left, top, right, bottom of the blueprint sheet
-    centre = (SIZE / 2, SIZE / 2)
-    for cx, cy in copies:
-        glow_line(image, (cx + box_w / 2, cy + box_h / 2), centre, LINK, 7)
-    d = ImageDraw.Draw(image)
-    for cx, cy in copies:
-        d.rounded_rectangle([cx, cy, cx + box_w, cy + box_h], radius=10, fill=COPY_FLOOR, outline=LINK, width=6)
-        cell(d, cx + (box_w - 4 * copy_scale) / 2, cy + (box_h - 6 * copy_scale) / 2, copy_scale, (214, 208, 196), 4)
-    # the blueprint sheet: a curled-corner paper with a grid
-    left, top, right, bottom = sheet
-    d.rounded_rectangle([left, top, right, bottom], radius=14, fill=PAPER, outline=PAPER_EDGE, width=6)
-    for gx in range(int(left) + 24, int(right) - 6, 24):
-        d.line([(gx, top + 8), (gx, bottom - 8)], fill=GRID, width=2)
-    for gy in range(int(top) + 24, int(bottom) - 6, 24):
-        d.line([(left + 8, gy), (right - 8, gy)], fill=GRID, width=2)
-    sheet_scale = 30
-    cell(d, (left + right) / 2 - 2 * sheet_scale, (top + bottom) / 2 - 3 * sheet_scale, sheet_scale, INK, 6)
-    # a small "live" mark on the sheet: two arcs, as a refresh sign
-    mx, my, mr = right - 30, top + 30, 15
-    d.arc([mx - mr, my - mr, mx + mr, my + mr], start=200, end=340, fill=LINK, width=6)
-    d.arc([mx - mr, my - mr, mx + mr, my + mr], start=20, end=160, fill=LINK, width=6)
-    d.polygon([(mx + mr + 8, my - 6), (mx + mr - 8, my - 6), (mx + mr, my + 6)], fill=LINK)
-    d.polygon([(mx - mr - 8, my + 6), (mx - mr + 8, my + 6), (mx - mr, my - 6)], fill=LINK)
-    return image.convert("RGB")
+def gear(size, color, teeth=10, hole=0.34, groove=0.58):
+    """A flat gear seen straight on, filled like the game's gear: chunky, softly rounded teeth, a hole in the middle and a thin groove on its face."""
+    k = 4
+    n = size * k
+    c = n / 2
+    tip, root = n / 2 * 0.98, n / 2 * 0.76
+    step = 2 * math.pi / teeth
+    pts = []
+    for i in range(teeth):
+        a = i * step - math.pi / 2
+        for frac, rad in ((0.0, root), (0.14, root), (0.24, tip), (0.56, tip), (0.66, root), (1.0, root)):
+            pts.append((c + rad * math.cos(a + frac * step), c + rad * math.sin(a + frac * step)))
+    mask = Image.new("L", (n, n), 0)
+    ImageDraw.Draw(mask).polygon(pts, fill=255)
+    mask = mask.filter(ImageFilter.GaussianBlur(k * 2.2)).point(lambda v: 255 if v > 128 else 0)
+    d = ImageDraw.Draw(mask)
+    h = n / 2 * hole
+    d.ellipse([c - h, c - h, c + h, c + h], fill=0)
+    r = n / 2 * groove
+    d.ellipse([c - r, c - r, c + r, c + r], outline=0, width=int(n * 0.035))
+    mask = mask.resize((size, size), Image.LANCZOS)
+    piece = Image.new("RGBA", (size, size), color + (255,))
+    piece.putalpha(mask)
+    return piece
+
+
+def plan(layer, color, width):
+    """The machine (a square with the gear), an arrow in, an arrow out, drawn around (300, 200)."""
+    d = ImageDraw.Draw(layer)
+    s = 190
+    x0, y0 = 300 - s / 2, 200 - s / 2
+    d.rounded_rectangle([x0, y0, x0 + s, y0 + s], radius=22, outline=color, width=width)
+    piece = gear(146, color)
+    layer.alpha_composite(piece, (round(300 - piece.width / 2), round(200 - piece.height / 2)))
+    arrow(d, x0 - 120, x0 - 22, 200, color, width, 34)
+    arrow(d, x0 + s + 22, x0 + s + 120, 200, color, width, 34)
+
+
+def glow(layer, radius):
+    """Lays a soft halo of what the layer holds under it."""
+    out = Image.new("RGBA", layer.size, (0, 0, 0, 0))
+    out.alpha_composite(layer.filter(ImageFilter.GaussianBlur(radius)))
+    out.alpha_composite(layer.filter(ImageFilter.GaussianBlur(radius / 2)))
+    out.alpha_composite(layer)
+    return out
+
+
+def sheet(seed, front):
+    p = paper(seed)
+    color, green = (CHALK, LIVE) if front else (CHALK_FAINT, LIVE_FAINT)
+    width = 16 if front else 12
+    # the plan, centred in the upper part
+    layer = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    plan(layer, color, width)
+    piece = layer.crop(layer.getbbox())
+    p.alpha_composite(piece, (round((TOP[0] + TOP[2] - piece.width) / 2), round((TOP[1] + TOP[3] - piece.height) / 2)))
+    # the heartbeat: its beat on the sheet's centre line, flat ends of equal length, in the middle of the lower part
+    w, a, y, m = W - 2 * INSET - 80, 90, 160, 60
+    pts = [(m, y), (m + 0.36 * w, y), (m + 0.42 * w, y + 0.3 * a), (m + 0.5 * w, y - a), (m + 0.58 * w, y + 0.55 * a), (m + 0.64 * w, y),
+           (m + w, y)]
+    layer = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    line(ImageDraw.Draw(layer), pts, green, 18 if front else 12)
+    if front:
+        layer = glow(layer, 14)
+    p.alpha_composite(layer, (round(W / 2 - (m + w / 2)), round((BOTTOM[1] + BOTTOM[3]) / 2 - y)))
+    return p
+
+
+def fan(sheets):
+    """The sheets fanned, each with its shadow, on a clear canvas cropped to what they cover."""
+    canvas = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+    for p, angle, at in zip(sheets, ANGLES, POSITIONS):
+        turned = p.rotate(angle, expand=True, resample=Image.BICUBIC)
+        shade = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+        mask = Image.new("L", (S, S), 0)
+        mask.paste(turned.split()[3], at)
+        shade.paste((0, 0, 0, 160), mask=mask)
+        canvas.alpha_composite(shade.filter(ImageFilter.GaussianBlur(22)), (16, 22))
+        canvas.alpha_composite(turned, at)
+    return canvas.crop(canvas.getbbox())
+
+
+def logo():
+    piece = fan([sheet(10, False), sheet(11, False), sheet(12, True)])
+    im = background(S)
+    im.alpha_composite(piece, (round((S - piece.width) / 2), round((S - piece.height) / 2)))
+    return im.convert("RGB")
+
+
+def icon(size):
+    """One sheet on its own, slightly turned, on a clear background, for the shortcut bar and the cursor."""
+    p = sheet(12, True).rotate(-6, expand=True, resample=Image.BICUBIC)
+    side = max(p.size)
+    square = Image.new("RGBA", (side, side), (0, 0, 0, 0))
+    square.alpha_composite(p, ((side - p.width) // 2, (side - p.height) // 2))
+    return square.resize((size, size), Image.LANCZOS)
 
 
 def main() -> int:
-    large = draw()
-    (ROOT / "docs" / "images").mkdir(parents=True, exist_ok=True)
-    large.save(ROOT / "docs" / "images" / "thumbnail-large.png")
+    large = logo()
+    large.resize((576, 576), Image.LANCZOS).save(ROOT / "docs" / "images" / "thumbnail-large.png")
     large.resize((144, 144), Image.LANCZOS).save(ROOT / "thumbnail.png")
-    print("written", ROOT / "thumbnail.png", ROOT / "docs" / "images" / "thumbnail-large.png")
+    (ROOT / "graphics" / "icons").mkdir(parents=True, exist_ok=True)
+    icon(64).save(ROOT / "graphics" / "icons" / "living-blueprints.png")
+    print("written thumbnail.png, docs/images/thumbnail-large.png, graphics/icons/living-blueprints.png")
     return 0
 
 
