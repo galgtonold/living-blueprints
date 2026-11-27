@@ -801,4 +801,167 @@ return function(check)
     for _, e in ipairs({ "oa1", "oa2", "ob1", "ob2" }) do g:sink("k" .. e, { from = e, drain = true }) end
     near(flow.solve(g).machines.m.crafts, 0.4, "the machine runs at its speed")
   end)
+
+  check("rows of furnaces joined by splitters whose two outputs side-load onto one belt feed the assemblers after them", function()
+    -- (three rows of six furnaces, each row's plates on the far lane of its belt; the rows are joined two at a time by a splitter whose outputs
+    -- meet again by a side-load, and six assemblers take from the one belt that is left. The side-load once carried a limit below nothing
+    -- upstream, and every machine was lowered to nothing.)
+    local g = flow.graph()
+    local n = 0
+    local function id(prefix) n = n + 1; return prefix .. n end
+    local rows = {}
+    for r = 1, 3 do
+      local ore = { id("e"), id("e") }
+      local out = { id("e"), id("e") }
+      for lane = 1, 2 do
+        g:source(id("s"), { out = ore[lane], items = { ore = 7.5 } })
+        g:source(id("s"), { out = out[lane], items = {} })
+      end
+      for f = 1, 6 do
+        local m = "f" .. r .. "_" .. f
+        g:machine(m, { inputs = { ore = 1 }, outputs = { plate = 1 }, time = 3.2, speed = 2 })
+        local group = id("g")
+        for lane = 1, 2 do
+          local nx = id("e")
+          g:tap(id("t"), { from = ore[lane], to = nx, machine = m, rate = 2.3, group = group, near = lane == 1 or nil })
+          ore[lane] = nx
+        end
+        local nx = id("e")
+        g:drop(id("d"), { from = out[2], to = nx, machine = m, rate = 2.3 })
+        out[2] = nx
+      end
+      g:sink(id("k"), { from = ore[1], drain = false }):sink(id("k"), { from = ore[2], drain = false })
+      rows[#rows + 1] = out
+    end
+    while #rows > 1 do
+      local a, b = table.remove(rows, 1), table.remove(rows, 1)
+      local joined = {}
+      for lane = 1, 2 do
+        local both, o1, o2, nx = id("e"), id("e"), id("e"), id("e")
+        g:edge(both, 15)
+        g:join(id("j"), { a = a[lane], b = b[lane], to = both })
+        g:splitter(id("sp"), { from = both, to = { o1, o2 } })
+        g:merge(id("m"), { main = o1, side = o2, to = nx })
+        joined[lane] = nx
+      end
+      rows[#rows + 1] = joined
+    end
+    local bus = rows[1]
+    for i = 1, 6 do
+      local m = "a" .. i
+      g:machine(m, { inputs = { plate = 2 }, outputs = { gear = 1 }, time = 0.5, speed = 0.75 })
+      local group = id("g")
+      for lane = 1, 2 do
+        local nx = id("e")
+        g:tap(id("t"), { from = bus[lane], to = nx, machine = m, rate = 2.3, group = group, near = lane == 1 or nil })
+        bus[lane] = nx
+      end
+      local o0, o1 = id("e"), id("e")
+      g:source(id("s"), { out = o0, items = {} }):drop(id("d"), { from = o0, to = o1, machine = m, rate = 2.3 }):sink(id("k"), { from = o1 })
+    end
+    g:sink(id("k"), { from = bus[1], drain = false }):sink(id("k"), { from = bus[2], drain = false })
+    local r = flow.solve(g)
+    -- (the one lane of plates that is left carries 7.5 a second: three assemblers at full speed, the fourth the rest)
+    for i = 1, 3 do
+      assert(math.abs(r.machines["a" .. i].crafts - 1.15) < 1e-3, "a" .. i .. " runs at its speed: " .. r.machines["a" .. i].crafts)
+    end
+    assert(math.abs(r.machines.a4.crafts - 0.3) < 1e-3, "a4 gets the rest: " .. r.machines.a4.crafts)
+    for _, note in ipairs(r.notes) do
+      assert(note.kind ~= "unsettled", "settled")
+    end
+  end)
+
+  check("an inserter between belts that fills its hand leaves the machines after it on the belt what it does not take", function()
+    -- (a furnace's plates pass an inserter that puts them on a second belt, which carries plates already and leads to a machine B and a dead
+    -- end; machine A takes the rest further along the first belt)
+    local function build(supply)
+      local g = flow.graph()
+      g:machine("F", { inputs = {}, outputs = { plate = 1 }, time = 1, speed = 4 })
+      g:machine("A", { inputs = { plate = 1 }, outputs = {}, time = 1, speed = 3 })
+      g:machine("B", { inputs = { plate = 1 }, outputs = {}, time = 1, speed = 1 })
+      g:source("e", { out = "L0", items = {} })
+      g:drop("dF", { from = "L0", to = "L1", machine = "F", rate = 100 })
+      g:splitter("pick", { from = "L1", to = { "L2", "hand" }, filter = { items = { plate = true }, side = 2, overflow = true } })
+      g:edge("hand", 0.83)
+      g:tap("tA", { from = "L2", to = "L3", machine = "A", rate = 100 }):sink("endL", { from = "L3", drain = false })
+      g:source("sM", { out = "M0", items = { plate = supply } })
+      g:merge("put", { main = "M0", side = "hand", to = "M1" })
+      g:tap("tB", { from = "M1", to = "M2", machine = "B", rate = 100 }):sink("endM", { from = "M2", drain = false })
+      return flow.solve(g)
+    end
+    -- (B needs 1 a second: with half of it on its belt already the hand moves the other half, and A gets all it can do)
+    local r = build(0.5)
+    near(r.machines.F.crafts, 3.5, "F with B's belt at half")
+    near(r.machines.A.crafts, 3, "A with B's belt at half")
+    near(r.machines.B.crafts, 1, "B with its belt at half")
+    -- (with all B needs on its belt the hand moves nothing, and A still gets all it can do)
+    local r2 = build(1)
+    near(r2.machines.F.crafts, 3, "F with B's belt full")
+    near(r2.machines.A.crafts, 3, "A with B's belt full")
+    near(r2.machines.B.crafts, 1, "B with its belt full")
+  end)
+
+  -- (an assembler makes chests of plates, a recycler makes them back into plates, which go onto the assembler's belt after a supply that fills
+  -- part of it: the recycler's plates find room for only what the supply leaves, so the loop runs at that)
+  local function recycler_loop(supply)
+    local g = flow.graph()
+    g:machine("A", { inputs = { plate = 1 }, outputs = { chest = 1 }, time = 1, speed = 3 })
+    g:machine("R", { inputs = { chest = 1 }, outputs = {}, time = 1, speed = 3 })
+    g:machine("R_out", { inputs = {}, outputs = { plate = 1 }, time = 1, speed = 0 })
+    g:follow("R_out", "R")
+    g:edge("L0", 1):edge("L1", 1):edge("L2", 1)
+    g:source("s", { out = "L0", items = { plate = supply } })
+    g:drop("od", { from = "L0", to = "L1", machine = "R_out" })
+    g:tap("ta", { from = "L1", to = "L2", machine = "A", rate = 5 }):sink("x", { from = "L2", drain = true })
+    g:source("h0", { out = "h", items = {} }):drop("hd", { from = "h", to = "h1", machine = "A", rate = 5 })
+    g:tap("ht", { from = "h1", to = "h2", machine = "R", rate = 5 }):sink("hx", { from = "h2", drain = false })
+    return g
+  end
+
+  check("a recycler loop whose plates find room for only part of what it makes runs at what finds room", function()
+    for _, case in ipairs({ { 0.3, 0.7 }, { 0.5, 0.5 }, { 0.8, 0.2 } }) do
+      local job = flow.job(recycler_loop(case[1]), {})
+      job:run(math.huge)
+      local r = job.result
+      assert(math.abs(r.machines.R.crafts - case[2]) < 1e-3, "supply " .. case[1] .. ": the recycler runs at " .. case[2] .. ", got " .. r.machines.R.crafts)
+      assert(math.abs(r.machines.A.crafts - case[2]) < 1e-3, "supply " .. case[1] .. ": the assembler runs at " .. case[2] .. ", got " .. r.machines.A.crafts)
+    end
+  end)
+
+  check("a job whose quick estimate ran first on the same graph gives what a job of its own gives", function()
+    -- (the game makes the real job, then the quick estimate on the same graph, runs the quick one and then the real one; a machine that joins
+    -- the game later makes the real job alone: both must come to the same figures, a slice at a time too)
+    local function figures(r)
+      local out = {}
+      for _, id in ipairs({ "A", "R", "R_out" }) do
+        out[#out + 1] = string.format("%s=%.9f/%s", id, r.machines[id].crafts, tostring(r.machines[id].limited_by))
+      end
+      return table.concat(out, " ") .. " units " .. r.units
+    end
+    for _, supply in ipairs({ 0.3, 0.8 }) do
+      local alone = flow.job(recycler_loop(supply), { work = 200000 })
+      alone:run(math.huge)
+      local g = recycler_loop(supply)
+      local real = flow.job(g, { work = 200000 })
+      local quick = flow.job(g, { work = 200000, quick = true })
+      quick:run(math.huge)
+      real:run(math.huge)
+      assert(figures(real.result) == figures(alone.result), "after the quick estimate " .. figures(real.result) .. ", alone " .. figures(alone.result))
+      -- (and in slices, the quick estimate's slices between the real job's)
+      local g2 = recycler_loop(supply)
+      local sliced = flow.job(g2, { work = 200000 })
+      local quick2 = flow.job(g2, { work = 200000, quick = true })
+      local done, quick_done = false, false
+      while not done do
+        if not quick_done then
+          quick_done = quick2:run(50)
+        end
+        done = sliced:run(50)
+      end
+      local g3 = recycler_loop(supply)
+      local sliced_alone = flow.job(g3, { work = 200000 })
+      while not sliced_alone:run(50) do end
+      assert(figures(sliced.result) == figures(sliced_alone.result), "in slices " .. figures(sliced.result) .. ", alone " .. figures(sliced_alone.result))
+    end
+  end)
 end

@@ -904,20 +904,23 @@ local function accepts(graph, order, crafts, feedback, before, ent)
         for item in pairs(reach[edge] or none) do
           into[item] = unlimited(out, item)
           if edge == spec.side then
-            into[item] = math.min(into[item] - (main_flow[item] or 0) * (into[item] < INF and 1 or 0), room)
+            -- (never below nothing: a main lane that carried more of the item than the lane after it can take, as the last round found it,
+            -- left a negative limit that went upstream, and the polish lowered every machine before it to nothing; a splitter whose two
+            -- outputs side-load onto one belt did that)
+            into[item] = math.max(0, math.min(into[item] - (main_flow[item] or 0) * (into[item] < INF and 1 or 0), room))
           end
         end
         totals[edge] = edge == spec.side and math.min(total_of(spec.to), room) or total_of(spec.to)
       end
     end
-    -- A lane never holds more than its capacity of anything.
+    -- A lane never holds more than its capacity of anything, nor less than nothing.
     local ins = node_edges(node)
     for _, edge in ipairs(ins) do
       local limits = limits_of(edge)
       for item in pairs(limits) do
-        limits[item] = math.min(limits[item], graph.edges[edge].capacity)
+        limits[item] = math.max(0, math.min(limits[item], graph.edges[edge].capacity))
       end
-      totals[edge] = math.min(total_of(edge), graph.edges[edge].capacity)
+      totals[edge] = math.max(0, math.min(total_of(edge), graph.edges[edge].capacity))
     end
   end
   return accept, totals
@@ -1310,7 +1313,14 @@ local function forward(graph, order, crafts, accept, potential, feedback, before
         outs[side] = scaled(matching, fraction_through(matching, limits_of(spec.to[side]), capacity_of(spec.to[side])))
         if spec.filter.overflow then
           -- (an inserter between belts takes what it can of what its filter lets through; the rest goes on along the belt)
-          others = plus(others, minus(matching, outs[side]))
+          if potential == "entitle" then
+            -- (for what could reach the machines after it, all of it goes on, as a tap's far lane does above: the hand fills to its
+            -- capacity in this pass, and the machines further along the belt were entitled to only what was left, which starved them
+            -- while the hand put down far less than it could carry)
+            others = plus(others, matching)
+          else
+            others = plus(others, minus(matching, outs[side]))
+          end
         end
         outs[other] = scaled(others, fraction_through(others, limits_of(spec.to[other]), capacity_of(spec.to[other])))
       else
@@ -3417,17 +3427,31 @@ function flow.job(graph, options)
   local result = { lanes = {}, machines = {}, notes = {}, lost = {}, iterations = 0, units = 0 }
   -- (the machines that follow others: solved again until they hold still, see Graph:follow)
   local follow_rounds = 0
+  -- What this job has found of the machines that follow others and the ones they follow (their speed, and whether what they make held them
+  -- back), kept by the job and put on the machines of the graph each time it runs: the quick estimate and the real figures are two jobs on one
+  -- graph, and with it on the machines the real job went on from where the quick one had locked a loop, while a machine that joined the game,
+  -- which makes the real job alone, did not (and the two sides of a game came apart).
+  local follow_state = {}
   for follower, leader in pairs(graph.follows or {}) do
-    graph.machines[follower].max = 0
+    follow_state[follower] = { max = 0 }
     -- (a machine held back because what it makes had no room, the last time, starts again from its own speed)
     local led = graph.machines[leader]
     if led.base_max == nil then
       led.base_max = led.max
     end
-    if not led.trapped and not led.starved then
-      led.max = led.base_max
+    follow_state[leader] = { max = (led.trapped or led.starved) and 0 or led.base_max }
+  end
+  local function put_follow_state()
+    for id, state in pairs(follow_state) do
+      local machine = graph.machines[id]
+      machine.max, machine.held, machine.locked = state.max, state.held, state.locked
     end
-    led.held, led.locked = nil, nil
+  end
+  local function keep_follow_state()
+    for id, state in pairs(follow_state) do
+      local machine = graph.machines[id]
+      state.max, state.held, state.locked = machine.max, machine.held, machine.locked
+    end
   end
   local function within_follow()
     return meter.total < (options.work or 100000) * UNITS_PER_WORK * FOLLOW_WORK
@@ -3459,17 +3483,22 @@ function flow.job(graph, options)
         if leader_machine.held or short >= made * 0.999 then
           leader_machine.max, leader_machine.locked = 0, top
         else
+          -- (held to what found room of what the follower made, not of what the one it follows did since: the follower is a round behind, and
+          -- in a loop that grows round by round the one it follows had grown on, so it was held to more than there was room for, the
+          -- follower was short again, and the loop locked up at nothing)
           leader_machine.held = top
-          leader_machine.max = math.min(leader_machine.base_max or leader_machine.max, (led and led.crafts or 0) * math.max(0, 1 - short / made))
+          leader_machine.max = math.min(leader_machine.base_max or leader_machine.max, (done and done.crafts or 0) * math.max(0, 1 - short / made))
         end
         moved = true
       end
-      local crafts = led and led.crafts or 0
+      -- (and the follower no more than the one it follows is now held to: one round at what it did before being held, and it was short again)
+      local crafts = math.min(led and led.crafts or 0, leader_machine.max)
       if math.abs(crafts - machine.max) > 1e-6 * math.max(1, crafts) then
         machine.max = crafts
         moved = true
       end
     end
+    keep_follow_state()
     return moved
   end
   local task, key, mark, marks, replaying
@@ -3529,6 +3558,8 @@ function flow.job(graph, options)
   own.weight = math.min(MAX_PASS_WEIGHT, math.max(1, kind_count / ITEMS_PER_WEIGHT))
   function job:run(slice)
     local started = meter.total
+    -- (this job's, whatever another job on the graph left there)
+    put_follow_state()
     if not parts then
       -- (the splitting counts no units: the cuts of the solving fall where they would, however the splitting was cut up)
       if not splitting.step(slice == math.huge and math.huge or math.max(1, slice) * SPLIT_PER_UNIT) then
