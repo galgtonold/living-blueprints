@@ -231,19 +231,29 @@ function lab.update_param(player, id, key, value, keep_formulas)
         -- (and, once the edit is saved, what placements chose and what designs placing this one hand it: kept with the edit, see
         -- lab.apply_option_renames, as an edit thrown away renames nothing)
         open.option_renames = open.option_renames or {}
+        -- (one step for all of this change, from the map as it was: names swapped or shifted - "a, b" to "b, a" - each go where this change
+        -- sends them; changed one by one, the second rename caught the first and both ended on one option. A name renamed in an earlier change
+        -- of this edit goes on from where that one sent it.)
         local kept = open.option_renames[id] or {}
+        local merged = {}
+        for first, now in pairs(kept) do
+          merged[first] = renamed[now] or now
+        end
         for old, new in pairs(renamed) do
-          -- (a name renamed twice in one edit goes from the first to the last)
-          for first, now in pairs(kept) do
-            if now == old then
-              kept[first] = new
+          if merged[old] == nil then
+            local earlier = false
+            for _, now in pairs(kept) do
+              if now == old then
+                earlier = true
+              end
+            end
+            -- (a name that is itself an earlier rename's result is carried above; only a name the placements may hold is added)
+            if not earlier then
+              merged[old] = new
             end
           end
-          if kept[old] == nil then
-            kept[old] = new
-          end
         end
-        open.option_renames[id] = kept
+        open.option_renames[id] = merged
       end
     end
   elseif key == "default" and param.type == "entity" then
@@ -1510,6 +1520,11 @@ function lab.apply_option_renames(definition_id, renames)
         end
       end
     end
+    -- (a design that is open in an edit right now is left as it is: that edit holds its own copy of the values it hands on and writes them back
+    -- when it is saved)
+    if changed and (lab.is_open(other_id) or (lab.container_open and lab.container_open(other_id))) then
+      changed = false
+    end
     if changed then
       local copy = library.read(other_id)
       for _, link in pairs(copy.children or {}) do
@@ -1524,7 +1539,10 @@ function lab.apply_option_renames(definition_id, renames)
           end
         end
       end
+      copy.version = (copy.version or 1) + 1
       library.write(copy)
+      -- (its placements hand on the renamed value from now on)
+      pcall(shared.sync.definition_changed, other_id)
     end
   end
 end

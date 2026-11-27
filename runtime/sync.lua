@@ -493,6 +493,10 @@ end
 -- once-a-second look (control.lua) finds it even when the placement has no part under that id yet.
 local function wait_for(instance, element_id, kind, element_state)
   instance.pending[element_id] = kind
+  -- (a new wait is looked at afresh, whatever an earlier one under this id left)
+  if instance.pending_resumed then
+    instance.pending_resumed[element_id] = nil
+  end
   if element_state and element_state.position then
     local hx, hy = world.half_extents(element_state)
     instance.pending_at = instance.pending_at or {}

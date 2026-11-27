@@ -63,7 +63,7 @@ function adopt.begin(event)
       local design = holder.get_blueprint_entity_tag(index, "lb_def")
       if design ~= nil then
         local tags = { lb_def = design, lb_el = holder.get_blueprint_entity_tag(index, "lb_el"),
-          lb_save = holder.get_blueprint_entity_tag(index, "lb_save") }
+          lb_save = holder.get_blueprint_entity_tag(index, "lb_save"), lb_uuid = holder.get_blueprint_entity_tag(index, "lb_uuid") }
         if lab.tags_known(tags) then
           return true
         end

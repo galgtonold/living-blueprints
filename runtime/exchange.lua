@@ -135,12 +135,14 @@ end
 -- The parts of a design's blueprint as an export has them: everything it holds, and its data (links, parameters, bindings, its uuid) in the tags of
 -- its first part. Library and book blueprints that carried that data keep it when the mod brings them up to date (see library.update_blueprints).
 function exchange.export_entities(id)
-  local entities = library.editing_stack(id).get_blueprint_entities()
+  local source = library.editing_stack(id)
+  local entities = source.get_blueprint_entities()
   if entities and #entities > 0 then
     entities[1].tags = entities[1].tags or {}
     entities[1].tags.lb_meta = meta_of(id, entities)
   end
-  return entities
+  -- (and the blueprint they come from: its tiles, its label and its snapping go with them)
+  return entities, source
 end
 library.export_entities_hook = exchange.export_entities
 

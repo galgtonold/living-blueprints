@@ -437,7 +437,11 @@ function lab.permission_group_edited(event)
     end
     local old_copy = game.permissions.get_group(EDITOR_GROUP .. ":" .. event.old_name)
     if old_copy and group.name ~= "Default" then
-      old_copy.name = EDITOR_GROUP .. ":" .. group.name
+      -- (in a guard: a group of the new name left from before would make the game refuse the name, and an error here stops every player's game)
+      local ok = pcall(function() old_copy.name = EDITOR_GROUP .. ":" .. group.name end)
+      if not ok then
+        pcall(editor_group_for, group)
+      end
     end
     return
   end

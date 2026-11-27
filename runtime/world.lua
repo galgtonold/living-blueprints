@@ -159,7 +159,11 @@ function world.with_child_pole_wires(elements, wires)
     if prototype and prototype.type == "electric-pole" then
       poles[#poles + 1] = id
       local ok, distance = pcall(prototype.get_max_wire_distance, element_state.quality or "normal")
-      reach[id] = ok and distance or prototype.max_wire_distance or 7.5
+      -- (2.1 has no max_wire_distance field: read, it is an error outside the guard; asked for a quality that is gone, the normal one)
+      if not ok then
+        ok, distance = pcall(prototype.get_max_wire_distance, "normal")
+      end
+      reach[id] = ok and distance or 7.5
     end
   end
   if #poles < 2 then

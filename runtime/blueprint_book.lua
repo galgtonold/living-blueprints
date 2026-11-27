@@ -59,7 +59,14 @@ function blueprint_book.sync(records, definitions, stack_of, export_of)
             local place = table.remove(free, 1)
             if place then
               -- (with the design's data for importing it elsewhere, as the book was given: see exchange.export_entities)
-              local ok, exported = pcall(function() return export_of and export_of(definition.id) end)
+              local ok, exported, exported_from = pcall(function()
+                if export_of then
+                  return export_of(definition.id)
+                end
+              end)
+              if ok and exported and exported_from and exported_from.valid_for_read then
+                source = exported_from
+              end
               place.set_blueprint_entities((ok and exported) or source.get_blueprint_entities())
               place.set_blueprint_tiles(source.get_blueprint_tiles())
               place.label = definition.name

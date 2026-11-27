@@ -726,6 +726,12 @@ local function stage_extras(player, ctx)
   end)
   definition.requester_fills = #fills > 0 and fills or nil
   definition.tiles = tiles_in(lab_surface, ctx.area, open.origin)
+  -- (and the trains standing in it: placed, moved or taken away in the editing area, they were never saved - the design kept the trains it was
+  -- made with, and the editing area even asked about them as an unsaved change)
+  definition.trains = world.capture_trains(lab_surface, player.force, ctx.area, open.origin)
+  if #definition.trains == 0 then
+    definition.trains = nil
+  end
   -- A design built for a space platform stands on platform foundation (see lab.platform_floor): so it can be built on a platform as it is.
   if open.meta and open.meta.surface == "space-platform" and prototypes.tile["space-platform-foundation"] then
     local clashes = lab.platform_floor(definition)

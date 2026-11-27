@@ -24,6 +24,7 @@ local sharing = require("runtime.sharing")
 local world = require("runtime.world")
 local variants = require("runtime.variants")
 local lab_shared = require("runtime.lab_shared")
+local production = require("runtime.production")
 variants.connect(lab, lab_shared)
 -- (every handler registered below is timed when profiling is on, see runtime/perf.lua)
 local script = perf.timed(script)
@@ -279,6 +280,12 @@ script.on_configuration_changed(function()
   lab.refresh_key_groups()
   library.fill_auto_icons()
   hide_own_surfaces()
+  -- (every design has a uuid, carried by its blueprints: those made before that was so are given theirs here, see library.write)
+  library.give_uuids()
+  -- (stored figures and settings of items a removed mod had: see production.prune_missing)
+  if production.prune_missing then
+    production.prune_missing()
+  end
   -- (the undo bar of older versions: undo is the game's own queue now)
   storage.lb.undo = nil
   for _, player in pairs(game.players) do
@@ -2002,73 +2009,73 @@ script.on_nth_tick(60, function()
       break
     end
     local instance = sorted[(start + step - 1) % count + 1]
+    -- (what is kept of waits that are over is forgotten, also when none is left: a part that waits again later starts afresh)
+    for _, kept in ipairs({ instance.pending_at or {}, instance.pending_resumed or {} }) do
+      for element_id in pairs(kept) do
+        if not (instance.pending and instance.pending[element_id]) then
+          kept[element_id] = nil
+        end
+      end
+    end
     if instance.pending and next(instance.pending) ~= nil then
       local surface = game.surfaces[instance.surface_index]
       local region = nil
       local resumed = instance.pending_resumed or {}
-      for element_id in pairs(instance.pending) do
+      -- (a placement with more waiting parts than the budget goes on from where it stopped: next(pending, last))
+      local element_id = instance.pending_next
+      if element_id ~= nil and instance.pending[element_id] == nil then
+        element_id = nil
+      end
+      element_id = element_id or next(instance.pending)
+      local seen = 0
+      local total = table_size(instance.pending)
+      while element_id ~= nil and seen < total do
         if looks >= WAITING_LOOKS then
           break
         end
-        looks = looks + 1
-        -- (where it waits: the place kept when it began to wait, else the part the placement has there)
-        local at = instance.pending_at and instance.pending_at[element_id]
-        local part = instance.base and instance.base[element_id]
-        local spot = at or (part and part.position and { x = part.position.x, y = part.position.y, hx = 0.5, hy = 0.5 })
+        looks, seen = looks + 1, seen + 1
         -- (a wait that ended is checked once, and again only after ten seconds if it still shows as waiting: a wait the check cannot end - a
-        -- removal the player called off - was queued every second, and kept the sweep from ever getting to anything else)
-        if surface and spot and not still_waiting(surface, spot) and game.tick - (resumed[element_id] or -math.huge) >= 600 then
-          resumed[element_id] = game.tick
-          instance.pending_resumed = resumed
-          local reach_x, reach_y = (spot.hx or 0.5) + 3, (spot.hy or 0.5) + 3
-          local l, t, r, b = spot.x - reach_x, spot.y - reach_y, spot.x + reach_x, spot.y + reach_y
-          -- (and where the placement had the old part, when that was elsewhere)
-          if part and part.position then
-            l, t = math.min(l, part.position.x - 3), math.min(t, part.position.y - 3)
-            r, b = math.max(r, part.position.x + 3), math.max(b, part.position.y + 3)
+        -- removal the player called off - was queued every second, and kept the sweep from ever getting to anything else. The cheap test first.)
+        if game.tick - (resumed[element_id] or -math.huge) >= 600 then
+          -- (where it waits: the place kept when it began to wait, else the part the placement has there)
+          local at = instance.pending_at and instance.pending_at[element_id]
+          local part = instance.base and instance.base[element_id]
+          local spot = at or (part and part.position and { x = part.position.x, y = part.position.y, hx = 0.5, hy = 0.5 })
+          if surface and spot and not still_waiting(surface, spot) then
+            resumed[element_id] = game.tick
+            instance.pending_resumed = resumed
+            local reach_x, reach_y = (spot.hx or 0.5) + 3, (spot.hy or 0.5) + 3
+            local l, t, r, b = spot.x - reach_x, spot.y - reach_y, spot.x + reach_x, spot.y + reach_y
+            -- (and where the placement had the old part, when that was elsewhere)
+            if part and part.position then
+              l, t = math.min(l, part.position.x - 3), math.min(t, part.position.y - 3)
+              r, b = math.max(r, part.position.x + 3), math.max(b, part.position.y + 3)
+            end
+            if region then
+              region.left, region.top = math.min(region.left, l), math.min(region.top, t)
+              region.right, region.bottom = math.max(region.right, r), math.max(region.bottom, b)
+            else
+              region = { left = l, top = t, right = r, bottom = b }
+            end
           end
-          if region then
-            region.left, region.top = math.min(region.left, l), math.min(region.top, t)
-            region.right, region.bottom = math.max(region.right, r), math.max(region.bottom, b)
-          else
-            region = { left = l, top = t, right = r, bottom = b }
-          end
         end
+        element_id = next(instance.pending, element_id) or next(instance.pending)
       end
-      -- (the waiting parts that are no longer waiting are forgotten here too)
-      for element_id in pairs(instance.pending_at or {}) do
-        if not instance.pending[element_id] then
-          instance.pending_at[element_id] = nil
-        end
-      end
-      for element_id in pairs(instance.pending_resumed or {}) do
-        if not instance.pending[element_id] then
-          instance.pending_resumed[element_id] = nil
-        end
-      end
+      instance.pending_next = element_id
       if region then
         if not queued then
           queued = {}
           for _, item in ipairs(queue) do
-            queued[sweep_id(item)] = true
+            if type(item) == "table" and item.waiting then
+              queued[item.id] = true
+            end
           end
         end
-        -- (as the changes seen in the world are queued, see queue_changed: the placement with the area to look at, which the sweep cuts into
-        -- strips when it is large)
-        storage.lb.sweep_region = storage.lb.sweep_region or {}
-        local regions = storage.lb.sweep_region
-        if regions[instance.id] ~= false then
-          local box = regions[instance.id]
-          if box then
-            box.left, box.top = math.min(box.left, region.left), math.min(box.top, region.top)
-            box.right, box.bottom = math.max(box.right, region.right), math.max(box.bottom, region.bottom)
-          else
-            regions[instance.id] = region
-          end
-        end
+        -- (the area of the waits that ended, as an item of its own: kept apart from the whole check a background round asks for, which would
+        -- have swallowed it, and checked as one region - it is a few tiles around each part)
         if not queued[instance.id] then
           queued[instance.id] = true
-          queue[#queue + 1] = instance.id
+          queue[#queue + 1] = { id = instance.id, region = region, waiting = true }
         end
       end
     end

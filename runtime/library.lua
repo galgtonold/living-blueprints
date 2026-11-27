@@ -614,8 +614,11 @@ end
 
 function library.write(definition)
   -- (every design has its uuid from its first write on: its blueprints carry it, see library.foreign)
+  -- (a copy read before the design had its uuid - a save in steps, an undo, the undoing of a nesting - keeps the one stored since: given a second
+  -- one, the design's own blueprints counted as another save's)
   if not definition.uuid then
-    definition.uuid = save_token.new_uuid()
+    local stored = definitions()[definition.id]
+    definition.uuid = stored and stored.uuid or save_token.new_uuid()
   end
   definitions()[definition.id] = copy(definition)
   storage.lb.library_epoch = (storage.lb.library_epoch or 0) + 1
@@ -795,10 +798,14 @@ local function update_blueprint(holder)
       break
     end
   end
+  -- (all of it from one blueprint: an export is made from the design's editing blueprint, which lies otherwise than the plain one - no shift to
+  -- the grid's corner, no hub of a platform -, so its tiles and its snapping come from there too, or the floor lay beside the buildings)
   local new_entities = nil
   if exported and library.export_entities_hook then
-    local ok, list = pcall(library.export_entities_hook, design)
-    new_entities = ok and list or nil
+    local ok, list, source = pcall(library.export_entities_hook, design)
+    if ok and list and source and source.valid_for_read then
+      new_entities, mirror = list, source
+    end
   end
   holder.set_blueprint_entities(new_entities or mirror.get_blueprint_entities())
   pcall(function() holder.set_blueprint_tiles(mirror.get_blueprint_tiles() or {}) end)
@@ -1127,6 +1134,15 @@ function library.foreign(tags)
     end
   end
   return false
+end
+
+-- Gives every stored design that has none its uuid (designs made before every design had one).
+function library.give_uuids()
+  for _, stored in pairs(definitions()) do
+    if not stored.uuid then
+      stored.uuid = save_token.new_uuid()
+    end
+  end
 end
 
 -- A fresh internal id. Players see names, never ids.

@@ -740,8 +740,11 @@ function lab.switch_in_place(player, definition_id, async)
       return nil
     end
   end
-  local record = { original_force = old.original_force, cheat = old.cheat, character = old.character, return_to = old.return_to, view = old.view,
-    zoom = old.zoom, held = old.held, controller = old.controller }
+  -- (the way back of this player: the edit's own one when they opened it, or theirs among its members when they joined it - the one who opened
+  -- it may have left it to them; sent back the opener's way, they took that player's character, place and force, and their own hand was lost)
+  local mine = (old.members and old.members[player.index]) or old
+  local record = { original_force = mine.original_force, cheat = mine.cheat, character = mine.character, return_to = mine.return_to, view = mine.view,
+    zoom = mine.zoom, held = mine.held, controller = mine.controller }
   clear_area(surface(), old.origin)
   shared.close_session(root, player.index)
   lab.drop_unsaved_new(old.definition)
