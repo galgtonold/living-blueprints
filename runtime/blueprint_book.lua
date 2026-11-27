@@ -2,6 +2,7 @@
 -- library. The designs already in it are kept up to date by library.update_blueprints like any blueprint of a design; a design made later is put
 -- into one of the empty blueprints the book comes with (a script can change the records of the library but cannot add new ones). The library
 -- of "game blueprints" is shared by everyone in a multiplayer game, so everyone then has the new design.
+local save_token = require("runtime.save_token")
 local blueprint_book = {}
 
 local TITLE = "Living Blueprints"
@@ -32,7 +33,7 @@ local function survey(record, present, free)
         if child.is_blueprint_setup() then
           local entities = child.get_blueprint_entities()
           local tags = entities and entities[1] and entities[1].tags
-          if tags and tags.lb_def then
+          if tags and tags.lb_def and not save_token.foreign(tags) then
             present[tags.lb_def] = true
           end
         else

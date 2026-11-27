@@ -51,6 +51,14 @@ local function clear()
     end
   end
   storage.lb.render = {}
+  for _, list in pairs(storage.lb.render_by or {}) do
+    for _, object in pairs(list) do
+      if object.valid then
+        object.destroy()
+      end
+    end
+  end
+  storage.lb.render_by = {}
 end
 
 -- The area an element covers, from its prototype's selection box, turned for east and west.
@@ -309,8 +317,8 @@ local function cached_box(definitions, instance)
   return kept.left, kept.top, kept.right, kept.bottom
 end
 
--- Whether each placement's box was drawn amber (waiting for a part to go, or in conflict), as it was drawn last: see map.stale.
-local drawn_amber = {}
+-- Whether each placement's box was drawn amber (waiting for a part to go, or in conflict), as it was drawn last: see map.stale. Kept in storage
+-- (storage.lb.drawn_amber): it decides whether the map is redrawn, which changes the game, so a joining machine must see the same as the others.
 
 -- Whether a placement is to be shown amber: it waits for a part to be removed, or has conflicts.
 local function is_amber(instance)
@@ -321,11 +329,13 @@ end
 -- conflicts came or went, without a redraw. (The wait for a part's removal begins in the check after a design is saved, and ends when the robots
 -- are done, both without a part placed: the box stayed green while it waited, or amber after.)
 function map.stale(instance)
-  return (drawn_amber[instance.id] or false) ~= is_amber(instance)
+  local drawn = storage.lb.drawn_amber
+  return ((drawn and drawn[instance.id]) or false) ~= is_amber(instance)
 end
 
-local function draw_placements(player, definitions)
-  for _, instance in ipairs(instances.sorted()) do
+-- Draws one placement for one player: its box, label, buttons, connections and conflict rings. Every drawing goes into the placement's own list
+-- (storage.lb.render_by[id]) and every button is marked with it, so a placement that changed is drawn again alone (see map.refresh).
+local function draw_one(player, definitions, instance)
     local surface = game.surfaces[instance.surface_index]
     local definition = definitions[instance.definition]
     -- Each drawing belongs to its own surface, so it is drawn whatever surface the player is on.
@@ -539,8 +549,8 @@ local function draw_placements(player, definitions)
         end
       end
     end
-  end
 end
+
 
 -- The button drawn on the map at a position, or nil. Positions are in map tiles.
 function map.button_at(player, position)
@@ -1047,21 +1057,93 @@ local function remove_old_tags()
   storage.lb.chart_tags = nil
 end
 
--- Rebuilds every player's drawings. Only players who have the overlay on get any.
-function map.refresh()
-  clear()
-  -- (the stored designs as they are, not copies: the drawing only reads them)
-  local definitions = library.peek_all()
-  remove_old_tags()
-  for _, player in pairs(game.players) do
-    if player.connected and map.enabled(player) then
-      draw_placements(player, definitions)
+-- Every drawing of the map, as one list (for tests, and what looks at them all).
+function map.all_drawings()
+  local all = {}
+  for _, object in pairs(storage.lb.render or {}) do
+    all[#all + 1] = object
+  end
+  for _, list in pairs(storage.lb.render_by or {}) do
+    for _, object in pairs(list) do
+      all[#all + 1] = object
     end
   end
-  -- (the colour each placement is drawn in now, whether or not anyone has the boxes shown: see map.stale)
-  drawn_amber = {}
-  for _, instance in ipairs(instances.sorted()) do
-    drawn_amber[instance.id] = is_amber(instance)
+  return all
+end
+
+-- Takes away one placement's drawings and buttons.
+local function forget(id)
+  for _, object in pairs(storage.lb.render_by[id] or {}) do
+    if object.valid then
+      object.destroy()
+    end
+  end
+  storage.lb.render_by[id] = nil
+  for index, list in pairs(storage.lb.map_buttons or {}) do
+    local kept = {}
+    for _, button in ipairs(list) do
+      if button.owner ~= id then
+        kept[#kept + 1] = button
+      end
+    end
+    storage.lb.map_buttons[index] = kept
+  end
+end
+
+-- Draws one placement for every player who has the overlay on, into its own list of drawings, its buttons marked as its own.
+local function draw_instance(definitions, instance)
+  local list = {}
+  storage.lb.render_by[instance.id] = list
+  local before = redirect
+  redirect = list
+  for _, player in pairs(game.players) do
+    if player.connected and map.enabled(player) then
+      storage.lb.map_buttons[player.index] = storage.lb.map_buttons[player.index] or {}
+      local buttons = storage.lb.map_buttons[player.index]
+      local mark = #buttons
+      draw_one(player, definitions, instance)
+      for index = mark + 1, #buttons do
+        buttons[index].owner = instance.id
+      end
+    end
+  end
+  redirect = before
+end
+
+-- Draws the placements again: all of them, or only those of `ids` (a list of placement ids: those that changed, or were added or removed).
+-- Destroying and drawing every box, label and button of a megabase's 715 placements was some 13,000 drawings a player, each time any one changed.
+function map.refresh(ids)
+  storage.lb.render_by = storage.lb.render_by or {}
+  storage.lb.map_buttons = storage.lb.map_buttons or {}
+  storage.lb.drawn_amber = storage.lb.drawn_amber or {}
+  -- (the stored designs as they are, not copies: the drawing only reads them)
+  local definitions = library.peek_all()
+  local drawn = storage.lb.drawn_amber
+  if ids == nil then
+    clear()
+    remove_old_tags()
+    drawn = {}
+    storage.lb.drawn_amber = drawn
+    for _, instance in ipairs(instances.sorted()) do
+      draw_instance(definitions, instance)
+      -- (the colour each placement is drawn in now, whether or not anyone has the boxes shown: see map.stale)
+      drawn[instance.id] = is_amber(instance)
+    end
+  else
+    local seen = {}
+    for _, id in ipairs(ids) do
+      if not seen[id] then
+        seen[id] = true
+        forget(id)
+        local instance = instances.get(id)
+        if instance then
+          draw_instance(definitions, instance)
+          drawn[id] = is_amber(instance)
+        else
+          drawn[id] = nil
+        end
+      end
+    end
   end
   -- Under each button an invisible entity, so the building behind it is not selected by the mouse over the button (only what changed is touched).
   local flat = {}

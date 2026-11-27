@@ -17,6 +17,7 @@ local params = require("core.params")
 local blueprint_book = require("runtime.blueprint_book")
 local sharing = require("runtime.sharing")
 local world = require("runtime.world")
+local save_token = require("runtime.save_token")
 local folders = require("runtime.folders")
 
 local library = {}
@@ -300,6 +301,7 @@ local function refresh_mirror(definition_id, editing, overrides)
     entities[index] = state.to_blueprint_entity(elements[element_id], index, {
       lb_def = definition_id,
       lb_el = element_id,
+      lb_save = library.save_token(),
       -- How many parts the whole design had, so a copy of one part is told from an older copy of the whole.
       lb_total = #ids + #(stored.trains or {}),
     })
@@ -311,7 +313,8 @@ local function refresh_mirror(definition_id, editing, overrides)
     for key, value in pairs(train) do
       train_entity[key] = value
     end
-    train_entity.tags = { lb_def = definition_id, lb_el = "train" .. train.entity_number, lb_total = #ids + #(stored.trains or {}) }
+    train_entity.tags = { lb_def = definition_id, lb_el = "train" .. train.entity_number, lb_total = #ids + #(stored.trains or {}),
+      lb_save = library.save_token() }
     train_entity.entity_number = #ids + train.entity_number
     if train.stock_connections then
       train_entity.stock_connections = {}
@@ -629,7 +632,25 @@ end
 -- A text that changes whenever the design, or a design it reaches (inside it, or named by a parameter, by its own or by the given values), is
 -- written: what is worked out from a design for a placement (its parts, its box) holds while this stays the same. Unlike the library's epoch it does
 -- not change with a design the placement has nothing to do with: saving one design made every placement of the base be worked out again.
+-- (worked out once a tick for a design placed without values: the map and the change check ask it for every placement of a base, 715 on a
+-- megabase, every half second. It only reads storage, so keeping it within a tick is the same answer on every machine.)
+local stamp_memo = { tick = -1, by = {} }
 function library.reach_stamp(definition_id, values)
+  if values == nil or next(values) == nil then
+    if stamp_memo.tick ~= game.tick or stamp_memo.epoch ~= storage.lb.library_epoch then
+      stamp_memo = { tick = game.tick, epoch = storage.lb.library_epoch, by = {} }
+    end
+    local known = stamp_memo.by[definition_id]
+    if known == nil then
+      known = library.reach_stamp_of(definition_id, nil)
+      stamp_memo.by[definition_id] = known
+    end
+    return known
+  end
+  return library.reach_stamp_of(definition_id, values)
+end
+
+function library.reach_stamp_of(definition_id, values)
   local all = definitions()
   local stamps = storage.lb.write_epochs or {}
   local seen, parts = {}, {}
@@ -652,6 +673,9 @@ function library.reach_stamp(definition_id, values)
         visit(param.default)
         for _, option in ipairs(param.options or {}) do
           visit(option)
+        end
+        for _, rule in ipairs(param.rules or {}) do
+          visit(rule.value)
         end
       end
     end
@@ -745,7 +769,7 @@ local function update_blueprint(holder)
   local first = entities[1].tags
   local design = first and first.lb_def
   local total = first and first.lb_total
-  if not design or total ~= #entities then
+  if not design or total ~= #entities or library.foreign(first) then
     return
   end
   for _, entity in ipairs(entities) do
@@ -850,7 +874,7 @@ function library.take_native_settings(player)
   local entities = stack.get_blueprint_entities()
   local first = entities and entities[1] and entities[1].tags
   local design = first and first.lb_def
-  if not design or first.lb_total ~= #entities or not definitions()[design] then
+  if not design or first.lb_total ~= #entities or not definitions()[design] or library.foreign(first) then
     return false
   end
   for _, entity in ipairs(entities) do
@@ -943,13 +967,18 @@ local function ask_words(outputs)
   end
   storage.lb.translations = storage.lb.translations or {}
   storage.lb.translating = storage.lb.translating or {}
+  -- (asked once: not again while the answer is on its way - every answer names the designs again, which asked for every item still unanswered -,
+  -- and not again after the game had no words for it: storage.lb.untranslatable)
+  storage.lb.asked_words = storage.lb.asked_words or {}
+  local untranslatable = storage.lb.untranslatable or {}
   for _, output in ipairs(outputs) do
     local key = output.type .. "/" .. output.name
     local prototype = output.type == "fluid" and prototypes.fluid[output.name] or prototypes.item[output.name]
-    if prototype and not storage.lb.translations[key] then
+    if prototype and not storage.lb.translations[key] and not storage.lb.asked_words[key] and not untranslatable[key] then
       local id = player.request_translation(prototype.localised_name)
       if id then
         storage.lb.translating[id] = key
+        storage.lb.asked_words[key] = true
       end
     end
   end
@@ -962,7 +991,12 @@ function library.translated(event)
     return false
   end
   storage.lb.translating[event.id] = nil
+  if storage.lb.asked_words then
+    storage.lb.asked_words[key] = nil
+  end
   if not event.translated or (event.result or "") == "" then
+    storage.lb.untranslatable = storage.lb.untranslatable or {}
+    storage.lb.untranslatable[key] = true
     return false
   end
   storage.lb.translations[key] = event.result
@@ -970,6 +1004,9 @@ function library.translated(event)
   for definition_id, stored in pairs(definitions()) do
     if stored.auto_name and library.outputs_hook then
       local ok, outputs = pcall(library.outputs_hook, definition_id)
+      if not ok then
+        log("living-blueprints: what blueprint " .. tostring(definition_id) .. " makes could not be worked out for its name: " .. tostring(outputs))
+      end
       local name = ok and library.name_from(outputs, definition_id)
       if name and name ~= stored.name then
         stored.name = name
@@ -1055,6 +1092,10 @@ function library.refresh_auto(definition_id)
     storage.lb.blueprints_dirty = true
   end
 end
+
+-- (the token of this save in blueprint tags: see save_token.lua)
+library.save_token = save_token.get
+library.foreign = save_token.foreign
 
 -- A fresh internal id. Players see names, never ids.
 function library.next_id()

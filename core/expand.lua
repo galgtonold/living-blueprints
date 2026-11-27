@@ -154,7 +154,8 @@ local function repeats(value)
   if number ~= number or number < 0 then
     return 0
   end
-  return math.min(MAX_REPEATS, math.floor(number))
+  -- (a hair over, so a count worked out as 0.3 / 0.1 = 2.9999999999999996 is the 3 it means)
+  return math.min(MAX_REPEATS, math.floor(number + 1e-9))
 end
 expand.MAX_REPEATS = MAX_REPEATS
 
@@ -208,6 +209,13 @@ local function active_links(definition, values, edit)
   for grid_id, entry in pairs(grids) do
     table.sort(entry.order)
     local wanted = repeats(values[entry.param])
+    -- (the limit holds for the whole grid, not for its rows alone: a thousand rows of a thousand copies were a million expansions, at every sync
+    -- on every machine of a game)
+    local widest = 1
+    for _, row in ipairs(entry.order) do
+      widest = math.max(widest, #entry.rows[row])
+    end
+    wanted = math.min(wanted, math.floor(MAX_REPEATS / widest))
     for rank, row in ipairs(entry.order) do
       if rank <= wanted then
         for _, member in ipairs(entry.rows[row]) do
@@ -270,6 +278,12 @@ local function candidates(definition)
       end
       for _, option in ipairs(param.options or {}) do
         list[#list + 1] = option
+      end
+      -- (and the ones its rules pick: a rule may name any design, not only an option)
+      for _, rule in ipairs(param.rules or {}) do
+        if rule.value ~= nil then
+          list[#list + 1] = rule.value
+        end
       end
     end
   end

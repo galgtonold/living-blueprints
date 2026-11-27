@@ -80,7 +80,7 @@ local function mark_changed(entity)
     changed = {}
     storage.lb.changed = changed
   end
-  if #changed < 200 then
+  if #changed < 2000 then
     -- (with the tiles it covers: a machine put partly over a part of a placement is a conflict with it, though its middle is beside it)
     local box = entity.bounding_box
     changed[#changed + 1] = { surface_index = entity.surface.index, x = entity.position.x, y = entity.position.y,
@@ -122,7 +122,7 @@ end
 local function track(entity, tags, tick, player_index, stack)
   -- (builds of the mod's own, which set the tick they run in: only that tick counts, so a build that failed half way cannot leave the
   -- tracking of placed blueprints off)
-  if storage.lb.suppress_tracking == game.tick or not tags or not tags.lb_def then
+  if storage.lb.suppress_tracking == game.tick or not tags or not tags.lb_def or library.foreign(tags) then
     return
   end
   if not (entity and entity.valid) then
@@ -263,10 +263,20 @@ script.on_event(defines.events.on_player_removed, function(event)
         "merge_part_alt", "merge_part_location", "nav", "object_open", "object_request", "overlay", "own_group", "panel",
         "param_drags", "params_ui", "pastes", "pending_escape", "pick_request", "pick_toggle", "picker", "picker_closed", "placed",
         "prod_filter", "prod_item", "prod_show_excluded", "prod_sort", "prod_surface", "prod_unit", "quick_mining", "rate_unit",
-        "rates_key", "renaming_meta", "reopen_main", "snap_buttons", "snap_corner", "tabs", "top" }) do
+        "rates_key", "renaming_meta", "reopen_main", "snap_buttons", "snap_corner", "tabs", "top", "next_conflict", "prod_goto", "stack" }) do
       if type(storage.lb[key]) == "table" then
         storage.lb[key][event.player_index] = nil
       end
+    end
+    -- (the surfaces the merge window showed that player's previews on: kept with their ground for the next look, never looked at again now)
+    local previews = storage.lb.preview_surfaces and storage.lb.preview_surfaces[event.player_index]
+    for name in pairs(previews or {}) do
+      if game.surfaces[name] then
+        game.delete_surface(name)
+      end
+    end
+    if storage.lb.preview_surfaces then
+      storage.lb.preview_surfaces[event.player_index] = nil
     end
   end
 end)
@@ -290,6 +300,8 @@ end)
 
 script.on_event(defines.events.on_player_joined_game, function(event)
   local player = game.get_player(event.player_index)
+  -- (words asked of a player who left before answering are asked again: see library's ask_words)
+  storage.lb.asked_words = nil
   if player then
     lab.restore_force(player)
     gui.add_button(player)
@@ -1406,6 +1418,28 @@ script.on_event(defines.events.on_undo_applied, function(event)
   undo.apply(event.actions)
 end)
 
+-- Ctrl+Y: a marker of the window's own actions that Ctrl+Z took back is done again (see gui.redo_from_queue). The game takes the marker away again
+-- itself, as the action it redoes; any that is left is taken away.
+script.on_event(defines.events.on_redo_applied, function(event)
+  local player = game.get_player(event.player_index)
+  for _, action in ipairs(event.actions or {}) do
+    local id = action.tags and action.tags["lb-undo"]
+    if id then
+      local surface = action.surface_index and game.surfaces[action.surface_index]
+      if surface and action.target and action.target.position then
+        for _, found in pairs(surface.find_entities_filtered({ position = action.target.position, radius = 0.5 })) do
+          if found.name == "lb-undo-marker" or (found.type == "entity-ghost" and found.ghost_name == "lb-undo-marker") then
+            found.destroy()
+          end
+        end
+      end
+      if player and player.valid then
+        gui.redo_from_queue(player, id)
+      end
+    end
+  end
+end)
+
 -- A turn, a flip or pasted settings change a building without building or removing it; the placement it
 -- belongs to is checked soon after, like for a build.
 script.on_event(defines.events.on_entity_settings_pasted, function(event)
@@ -1441,12 +1475,44 @@ local function queue_changed()
   -- (and each touched placement notes when it was last built on: the sweep waits until that stops, see SWEEP_HOLD)
   storage.lb.sweep_hold = storage.lb.sweep_hold or {}
   storage.lb.sweep_region = storage.lb.sweep_region or {}
+  -- (the changes by surface and chunk: each placement then looks only at those in the chunks its box covers, not at every change; with 715
+  -- placements and 200 changes that was 143,000 comparisons every half second)
+  local by_chunk = {}
+  for _, spot in ipairs(changed) do
+    local on_surface = by_chunk[spot.surface_index]
+    if not on_surface then
+      on_surface = {}
+      by_chunk[spot.surface_index] = on_surface
+    end
+    local key = math.floor(spot.x / 32) .. "," .. math.floor(spot.y / 32)
+    local list = on_surface[key]
+    if not list then
+      list = {}
+      on_surface[key] = list
+    end
+    list[#list + 1] = spot
+  end
   -- (all of them, in the order they are kept: sorting them for this held the tick up in a base with many)
   for _, instance in pairs(storage.lb.instances or {}) do
+    local on_surface = by_chunk[instance.surface_index]
+    local near = nil
+    local left, top, right, bottom
+    if on_surface then
+      left, top, right, bottom = map.box_for(definitions, instance)
+    end
+    if left then
+      for cx = math.floor((left - 1) / 32), math.floor((right + 1) / 32) do
+        for cy = math.floor((top - 1) / 32), math.floor((bottom + 1) / 32) do
+          for _, spot in ipairs(on_surface[cx .. "," .. cy] or {}) do
+            near = near or {}
+            near[#near + 1] = spot
+          end
+        end
+      end
+    end
     do
-      local left, top, right, bottom = map.box_for(definitions, instance)
       local tiles
-      for _, spot in ipairs(left and changed or {}) do
+      for _, spot in ipairs(near or {}) do
         if spot.surface_index == instance.surface_index and spot.x >= left - 1 and spot.x <= right + 1
           and spot.y >= top - 1 and spot.y <= bottom + 1 then
           -- (and on a tile one of its parts covers: what is built beside its parts is no conflict with it)
@@ -1507,7 +1573,12 @@ script.on_nth_tick(RESOLVE_INTERVAL, function()
   perf.measure("30: update_outlines", lab.update_outlines)
   local made, owners = perf.measure("30: resolve_pending", instances.resolve_pending)
   if #made > 0 then
-    perf.measure("30: map refresh", map.refresh)
+    -- (only the new placements are drawn: the others are as they were)
+    local ids = {}
+    for _, instance in ipairs(made) do
+      ids[#ids + 1] = instance.id
+    end
+    perf.measure("30: map refresh", map.refresh, ids)
     -- A design with parameters asks for their values when it is placed.
     for index, instance in ipairs(made) do
       local owner = owners[index] and game.get_player(owners[index])
@@ -1743,6 +1814,18 @@ script.on_nth_tick(15, function(event)
   end
 end)
 
+-- How many waiting parts are looked at a second (see the 60-tick handler), and whether one still waits: something at its place is still marked
+-- for an upgrade or for removal.
+local WAITING_LOOKS = 2000
+local function still_waiting(surface, instance, part)
+  for _, found in pairs(surface.find_entities_filtered({ position = part.position, radius = 0.5 })) do
+    if found.valid and found.type ~= "entity-ghost" and (found.to_be_upgraded() or found.to_be_deconstructed()) then
+      return true
+    end
+  end
+  return false
+end
+
 script.on_nth_tick(60, function()
   -- The interfaces of the editing area give and take power: each second they are brought back to half full (see runtime/lab_power.lua).
   if storage.lb and storage.lb.lab and next(storage.lb.lab.open or {}) then
@@ -1855,27 +1938,57 @@ script.on_nth_tick(60, function()
       end
     end
   end
-  local definitions = nil
-  local changed = false
+  local changed = {}
+  -- Placements with parts waiting (an upgrade or a removal the robots have not done yet): each waiting part is looked at where it stands, and
+  -- only when its wait is over (nothing marked there any more) is the area around it checked, by the sweep, a few at a time. Checking every such
+  -- placement whole here, all in one tick, cost about a second each second after a change that 100 placements waited for.
+  local queue = storage.lb.sweep or {}
+  local queued = nil
+  local looks = 0
   for _, instance in ipairs(instances.sorted()) do
-    if instance.pending and next(instance.pending) ~= nil then
-      -- (each design copied when it is first looked at: copying the whole library took a hundredth of a second each time)
-      definitions = definitions or library.read_lazily()
-      local plan = check_placement(instance.id, definitions, "replacement check")
-      -- (only when something was really done to the world: a placement that keeps waiting changes nothing, and the windows are not redrawn for it)
-      if plan and (plan.done or #plan.actions) > 0 then
-        changed = true
+    if instance.pending and next(instance.pending) ~= nil and looks < WAITING_LOOKS then
+      local surface = game.surfaces[instance.surface_index]
+      local left, top, right, bottom
+      for element_id in pairs(instance.pending) do
+        local part = instance.base and instance.base[element_id]
+        looks = looks + 1
+        if surface and part and part.position and not still_waiting(surface, instance, part) then
+          local x, y = part.position.x, part.position.y
+          left, top = math.min(left or x, x), math.min(top or y, y)
+          right, bottom = math.max(right or x, x), math.max(bottom or y, y)
+        elseif not part then
+          -- (a waiting part the placement no longer knows where: the whole placement is looked at, as before)
+          left = false
+          break
+        end
+      end
+      if left ~= nil then
+        if not queued then
+          queued = {}
+          for _, item in ipairs(queue) do
+            queued[sweep_id(item)] = true
+          end
+        end
+        if not queued[instance.id] then
+          queued[instance.id] = true
+          if left == false then
+            queue_whole(queue, nil, instance)
+          else
+            queue[#queue + 1] = { id = instance.id, region = { left = left - 4, top = top - 4, right = right + 4, bottom = bottom + 4 } }
+          end
+        end
       end
     end
     -- (a placement that began or stopped waiting, or whose conflicts came or went, without anything placed: its box in the other colour)
     local now = instances.get(instance.id)
     if now and map.stale(now) then
-      changed = true
+      changed[#changed + 1] = now.id
     end
   end
-  -- Boxes are redrawn only when a part was actually placed or removed, or a box would change colour, not every second.
-  if changed then
-    map.refresh()
+  storage.lb.sweep = queue
+  -- Boxes are redrawn only when a box would change colour, not every second: and only those boxes.
+  if #changed > 0 then
+    map.refresh(changed)
     gui.refresh_open()
   end
 end)
@@ -2067,6 +2180,8 @@ script.on_nth_tick(SWEEP_STEP, function()
     end
     if (result and #result.actions > 0) or shown_state(id) ~= before then
       storage.lb.sweep_changed = true
+      storage.lb.sweep_changed_ids = storage.lb.sweep_changed_ids or {}
+      storage.lb.sweep_changed_ids[#storage.lb.sweep_changed_ids + 1] = id
     end
     ::next_id::
   end
@@ -2078,7 +2193,10 @@ script.on_nth_tick(SWEEP_STEP, function()
     -- costs nothing here.
     if storage.lb.sweep_changed then
       storage.lb.sweep_changed = false
-      map.refresh()
+      -- (only the placements the sweep changed are drawn again)
+      local ids = storage.lb.sweep_changed_ids
+      storage.lb.sweep_changed_ids = nil
+      map.refresh(ids)
       gui.refresh_open()
     end
   end

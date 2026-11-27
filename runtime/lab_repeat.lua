@@ -311,6 +311,12 @@ function lab.is_open(definition_id)
       return true
     end
   end
+  -- (and one being opened step by step: deleting it then left the opening without its design)
+  for _, ctx in pairs(state_root().opening or {}) do
+    if ctx.definition_id == definition_id then
+      return true
+    end
+  end
   return false
 end
 

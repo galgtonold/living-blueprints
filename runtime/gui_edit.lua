@@ -366,13 +366,13 @@ function gui.build_merge(player, instance_id)
       local anchor_state = states.design or states.mine or states.base
       grid.add({ type = "label", caption = anchor_state and entity_caption(anchor_state.name) or element_id })
       grid.add({ type = "label", caption = describe_side(states.base, "lb.merge-none") })
-      local design_label = grid.add({ type = "label", caption = describe_side(states.design, "lb.merge-removed") })
+      local design_label = grid.add({ type = "label", name = "lb-merge-design-" .. element_id, caption = describe_side(states.design, "lb.merge-removed") })
       -- Where the design's part is blocked, what stands there is the blocking building.
       local mine_text = describe_side(states.mine, "lb.merge-gone")
       if not states.mine and blocked and item.blocker then
         mine_text = { "", entity_caption(item.blocker) }
       end
-      local mine_label = grid.add({ type = "label", caption = mine_text })
+      local mine_label = grid.add({ type = "label", name = "lb-merge-mine-" .. element_id, caption = mine_text })
       if choice == "master" then
         design_label.style.font_color = shared.TONE.ok
       else
@@ -389,6 +389,39 @@ function gui.build_merge(player, instance_id)
   end
   dialog_footer(frame, { name = "lb-merge-cancel", caption = { "lb.cancel" } },
     { name = "lb-merge-apply", caption = { "lb.merge-apply" }, tags = { instance = instance_id } })
+end
+
+-- Shows the choices of the open merge window as they are now: which side of each part is marked, and where each switch stands. Updating the window
+-- in place keeps where it was scrolled to and where the player moved it; building it again at every switch flip put it back at the top and in the
+-- middle, and redrew every row of a long list.
+function gui.update_merge(player)
+  local frame = player.gui.screen[MERGE]
+  local session = storage.lb.merge and storage.lb.merge[player.index]
+  if not (frame and frame.valid and session) then
+    return false
+  end
+  local found = 0
+  local function walk(element)
+    for _, child in ipairs(element.children) do
+      local name = child.name or ""
+      local id = name:match("^lb%-merge%-design%-(.+)$")
+      if id then
+        child.style.font_color = session.choices[id] == "master" and shared.TONE.ok or { 1, 1, 1 }
+        found = found + 1
+      end
+      id = name:match("^lb%-merge%-mine%-(.+)$")
+      if id then
+        child.style.font_color = session.choices[id] ~= "master" and shared.TONE.ok or { 1, 1, 1 }
+      end
+      id = name:match("^lb%-merge%-pick%-(.+)$")
+      if id and child.type == "switch" then
+        child.switch_state = session.choices[id] == "master" and "left" or "right"
+      end
+      walk(child)
+    end
+  end
+  walk(frame)
+  return found > 0
 end
 
 -- Applies one choice to every conflict of a placement. Returns how many were resolved.

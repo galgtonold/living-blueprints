@@ -134,7 +134,9 @@ local function on_merge_all_master(player, element, tags, name)
         session.choices[item.element_id] = tags.choice == "master" and "master" or "local"
       end
     end
-    gui.build_merge(player, session.instance)
+    if not gui.update_merge(player) then
+      gui.build_merge(player, session.instance)
+    end
   end
 end
 HANDLERS["lb-merge-all-master"] = on_merge_all_master
@@ -145,7 +147,9 @@ PREFIX_HANDLERS[#PREFIX_HANDLERS + 1] = { "lb-merge-pick-", function(player, ele
   local session = storage.lb.merge and storage.lb.merge[player.index]
   if session then
     session.choices[tags.element] = element.switch_state == "left" and "master" or "local"
-    gui.build_merge(player, session.instance)
+    if not gui.update_merge(player) then
+      gui.build_merge(player, session.instance)
+    end
   end
 end }
 

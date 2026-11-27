@@ -375,7 +375,7 @@ end
 -- (for tests) the outlines drawn on the map for placements (rectangles of width 2), and the tile box of one placement.
 function api.map_outlines(instance_id)
   local boxes = {}
-  for _, object in pairs(storage.lb.render or {}) do
+  for _, object in pairs(map.all_drawings()) do
     if object.valid and object.type == "rectangle" and object.width == 2 then
       local lt, rb = object.left_top.position, object.right_bottom.position
       local c = object.color
@@ -666,7 +666,7 @@ function api.reset_all()
       end
     end
   end
-  for _, object in pairs(storage.lb.render or {}) do
+  for _, object in pairs(map.all_drawings()) do
     if object.valid then
       object.destroy()
     end
@@ -684,6 +684,7 @@ function api.reset_all()
   storage.lb.detached = {}
   storage.lb.pending = {}
   storage.lb.render = {}
+  storage.lb.render_by = {}
   storage.lb.lab = nil
   storage.lb.lab_pending = {}
   storage.lb.overlay = {}
@@ -2084,7 +2085,7 @@ function api.map_connection_marks(definition_id, tests)
   end
   map.refresh()
   local marks = {}
-  for _, object in pairs(storage.lb.render or {}) do
+  for _, object in pairs(map.all_drawings()) do
     if object.valid and object.type == "sprite" and object.only_in_alt_mode and object.render_mode == "game"
       and object.sprite ~= "utility/entity_info_dark_background" then
       local at = object.target.position

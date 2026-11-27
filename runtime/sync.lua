@@ -104,7 +104,7 @@ local function match_locals(base, master, entries)
   local rank, marked_ones, next_rank = {}, {}, 0
   for index, entry in ipairs(entries) do
     local world_entity = entry.world
-    if world_entity ~= nil and world_entity.valid and world_entity.to_be_deconstructed == true then
+    if world_entity ~= nil and world_entity.valid and world_entity.to_be_deconstructed() then
       marked_ones[#marked_ones + 1] = index
     else
       next_rank = next_rank + 1
@@ -422,7 +422,7 @@ function sync.lay_foundation_for(instance, element_state)
   if not (surface and force) then
     return
   end
-  local tiles = design_tiles(library.read_all(), instance.definition,
+  local tiles = design_tiles(library.peek_all(), instance.definition,
     instances.transform(instance), {}, {})
   lay_foundation(surface, force, tiles, element_state)
 end
@@ -491,7 +491,9 @@ end
 -- in the editor has a new id.
 local function call_off_wanted_removals(surface, force, instance, master, locals, world_entities)
   for element_id, wanted in pairs(master) do
-    if not locals[element_id] then
+    -- (only a part the placement never had under this id: one it has, marked by the player with the deconstruction planner, is theirs to take
+    -- down - captures leave marked parts out, so it only looks missing here)
+    if not locals[element_id] and instance.base[element_id] == nil then
       local marked = marked_at(surface, force, wanted)
       if marked and marked.valid and marked.direction == (wanted.direction or defines.direction.north) then
         marked.cancel_deconstruction(force)
@@ -550,6 +552,33 @@ local function connect_design_wires(instance, definitions, master_key, master, f
   if ok_wires and #wires > 0 then
     -- (the parts only looked up by id: not copied)
     world.connect_wires(surface, force, wires, full_master)
+  end
+  -- Wires the design had when last built here and has no longer (taken away or moved in the editor) are taken away here too: connecting alone
+  -- left every old wire in every placement, and networks that should be apart were joined. Known per placement by the wires last built
+  -- (instance.built_wires), so a wire the player added by hand is never touched. Worked out on checks of the whole placement.
+  if ok_wires and not region then
+    local now, by_key = {}, {}
+    for _, wire in ipairs(wires) do
+      local key = world.wire_key(wire)
+      now[key] = true
+      by_key[key] = wire
+    end
+    local gone = {}
+    for key, wire in pairs(instance.built_wires or {}) do
+      if not now[key] then
+        gone[#gone + 1] = wire
+      end
+    end
+    if #gone > 0 then
+      -- (the old wire's ends by the old ids: the parts that stand there now, looked up in what the placement had)
+      local states = {}
+      for _, wire in ipairs(gone) do
+        states[wire.a] = full_master[wire.a] or (instance.base and instance.base[wire.a])
+        states[wire.b] = full_master[wire.b] or (instance.base and instance.base[wire.b])
+      end
+      world.disconnect_wires(surface, force, gone, states)
+    end
+    instance.built_wires = by_key
   end
 end
 
@@ -656,7 +685,8 @@ function sync.instance(instance_id, definitions, region, with_tiles)
   -- (the design's tiles, worked out when they are needed: a check of a strip that builds nothing needs none)
   local tiles
   local function design_tiles_now()
-    tiles = tiles or design_tiles(definitions, instance.definition, transform, {}, {})
+    -- (read from the stored designs as they are: only their tiles are looked at, and copying a large design to read them was tens of milliseconds)
+    tiles = tiles or design_tiles(library.peek_all(), instance.definition, transform, {}, {})
     return tiles
   end
   if not region or with_tiles then

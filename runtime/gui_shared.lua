@@ -128,6 +128,11 @@ local function delete_blocker(id, definitions)
               return "msg-delete-named"
             end
           end
+          for _, rule in ipairs(param.rules or {}) do
+            if rule.value == id then
+              return "msg-delete-named"
+            end
+          end
         end
       end
     end
@@ -415,8 +420,52 @@ function shared.undo_from_queue(player, id)
   map.refresh()
   gui.refresh_open()
   shared.notify(player, { "lb.undone", entry.text })
+  -- (kept for Ctrl+Y: see redo_from_queue)
+  storage.lb.redo_queue = storage.lb.redo_queue or {}
+  storage.lb.redo_queue[id] = entry
 end
 gui.undo_from_queue = shared.undo_from_queue
+
+-- Ctrl+Y after Ctrl+Z took one of the mod's actions back: a placement unlinked again, a blueprint deleted again, if nothing has changed it since.
+-- The game puts its item back into the undo queue with the same tag, so the entry goes back to the undo queue for another Ctrl+Z. What only holds
+-- in an edit (parts taken out, a wiring up, repeats, parameters) is not done again: the edit has the game's own undo for its parts.
+function shared.redo_from_queue(player, id)
+  local entry = storage.lb.redo_queue and storage.lb.redo_queue[id]
+  if not entry then
+    return
+  end
+  storage.lb.redo_queue[id] = nil
+  local done = false
+  if entry.kind == "instance" then
+    local instance = instances.get(entry.data.id)
+    if instance then
+      sync.cancel_waiting(instance)
+      entry.data = shared.deep_copy(instance)
+      instances.remove(instance.id)
+      done = true
+    end
+  elseif entry.kind == "definition" then
+    local id_of = entry.data.id
+    if library.exists(id_of) and not delete_blocker(id_of) then
+      local design = library.read(id_of)
+      design.lb_owner, design.lb_shared = sharing.owner(id_of), sharing.is_shared(id_of)
+      library.remove(id_of)
+      entry.data = design
+      done = true
+    end
+  end
+  if not done then
+    shared.warn(player, { "lb.redo-stale" })
+    return
+  end
+  entry.guard = guard_of(entry.kind, entry.data)
+  storage.lb.undo_queue = storage.lb.undo_queue or {}
+  storage.lb.undo_queue[id] = entry
+  map.refresh()
+  gui.refresh_open()
+  shared.notify(player, { "lb.redone", entry.text })
+end
+gui.redo_from_queue = shared.redo_from_queue
 
 -- Small builders for what every window repeats, so a window is written as what it holds, not as spacing and alignment.
 -- A horizontal row of controls, vertically centred, with the game's spacing (8).
@@ -540,9 +589,10 @@ local function destroy(player, name)
     if toolbar then
       toolbar.destroy()
     end
-    -- The windows of editing (the pickers of designs and items, the parameters, the repeat) do not outlive it.
+    -- The windows of editing (the pickers of designs and items, the parameters, the repeat, the research and the dashboard) do not outlive it:
+    -- the research window's sliders set the force the player is on, which after the edit is their real one.
     if not lab.open_for(player) then
-      for _, window in ipairs({ "lb-picker", "lb-dpick", "lb-params", "lb-repeat" }) do
+      for _, window in ipairs({ "lb-picker", "lb-dpick", "lb-params", "lb-repeat", "lb-research", "lb-dashboard" }) do
         local found = player.gui.screen[window]
         if found then
           found.destroy()

@@ -428,6 +428,43 @@ def main() -> int:
         game.call("gui_click", "lb-discard")
         game.call("gui_click", "lb-do-discard")
 
+        # ---- labs fed from a machine and from a chest, not a belt: an assembler makes red science from infinity chests of copper and gears and an
+        # inserter puts it into a lab; a second lab takes red science from an infinity chest. Both labs are consumers in the figures, and the
+        # assembler is not shown blocked (its packs go somewhere).
+        game.call("create_definition", "ug_labs_fed")
+        game.call("lab_open_player", "ug_labs_fed")
+        t.wait_until(lambda: (lambda o: o.get("open") and not o.get("opening"))(game.call("lab_opening")), 120, 0.5)
+        o = game.call("lab_origin", "ug_labs_fed")
+        ox, oy = o["x"], o["y"]
+
+        def put(name, x, py, direction=0, setup=""):
+            return game.run(f"local s=game.surfaces['{LAB}'] local e=s.create_entity{{name='{name}', position={{x={ox + x},y={oy + py}}}, "
+                            f"force=game.players[1].force, direction={direction}, raise_built=true}} {setup} rcon.print(e and e.name or 'none')").strip()
+
+        def endless(item):
+            return f"e.set_infinity_container_filter(1, {{name='{item}', count=50, mode='exactly'}})"
+
+        built = [put("assembling-machine-2", 20.5, 20.5, 0, "e.set_recipe('automation-science-pack')"),
+                 put("infinity-chest", 16.5, 19.5, 0, endless("copper-plate")), put("inserter", 17.5, 19.5, 4),
+                 put("infinity-chest", 16.5, 21.5, 0, endless("iron-gear-wheel")), put("inserter", 17.5, 21.5, 4),
+                 put("inserter", 22.5, 20.5, 4), put("lab", 24.5, 20.5),
+                 put("infinity-chest", 30.5, 20.5, 0, endless("automation-science-pack")), put("inserter", 31.5, 20.5, 4), put("lab", 33.5, 20.5),
+                 put("substation", 21.5, 24.5), put("substation", 30.5, 24.5)]
+        t.check("an assembler of red science feeding a lab, and a chest feeding another lab, are built", "none" not in built, built)
+        game.call("wire_run")
+        game.wait_ticks(300)
+        game.call("flow_refresh_now")
+        t.wait_until(lambda: game.last_flow_report().get("machines") is not None and not (game.last_flow_report().get("debug") or {}).get("job"), 300, 0.5)
+        machines = game.last_flow_report().get("machines", [])
+        research = [m for m in machines if m.get("recipe") == "research"]
+        science = [m for m in machines if m.get("recipe") == "automation-science-pack"]
+        t.check("both labs are consumers of red science in the figures (fed from a machine and from a chest)",
+                len(research) == 2 and all(set(m.get("takes", {})) == {"automation-science-pack"} for m in research), research)
+        t.check("the assembler making the packs runs (its packs go into the lab)",
+                len(science) == 1 and (science[0].get("crafts") or 0) > 0, science)
+        game.call("gui_click", "lb-discard")
+        game.call("gui_click", "lb-do-discard")
+
     return t.summary()
 
 

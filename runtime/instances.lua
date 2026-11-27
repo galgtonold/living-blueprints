@@ -280,7 +280,10 @@ function instances.resolve_pending()
     return {}, {}
   end
 
-  local definitions = library.read_all()
+  -- (the stored designs as they are, for looking at: copying them, every 30 ticks while robots built a large placement, was tens of
+  -- milliseconds each time. A placement made here gets copies: its parts are kept in it and must not share tables with the design.)
+  local definitions = library.peek_all()
+  local copies = nil
   local created, owners = {}, {}
 
   -- An entry already explained by a tracked instance (e.g. a ghost built later) is skipped. A fix spreading to a hundred placements has robots build
@@ -380,7 +383,8 @@ function instances.resolve_pending()
       and not instances.is_detached(cluster.definition, cluster.surface_index, cluster.anchor, cluster.rotation, cluster.mirror) then
       local surface = game.surfaces[cluster.surface_index]
       if surface then
-        created[#created + 1] = instances.register(definitions, cluster.definition, surface, cluster.force,
+        copies = copies or library.read_lazily()
+        created[#created + 1] = instances.register(copies, cluster.definition, surface, cluster.force,
           cluster.anchor, cluster.rotation, cluster.mirror)
         -- (made from what was just put down: it stands in the world, so taking all of it away again lets go of it, see sync.instance)
         created[#created].seen = true

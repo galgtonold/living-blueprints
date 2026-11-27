@@ -169,9 +169,26 @@ for _, name in ipairs({ "infinity-chest", "lb-platform-hub", "infinity-pipe", "l
   "lb-infinity-pipe-under-west" }) do
   TEST_SET[name] = true
 end
-for _, name in ipairs(LOADERS) do
-  TEST_SET[name] = true
+-- The game's loaders are test parts only while they are hidden, as the game has them: a mod that makes them buildable (and craftable) makes them
+-- real buildings of a design, which must not be taken out of it when it is saved, or out of its placements. Asked on first use (prototypes are
+-- not there yet when this file is loaded).
+local loaders_checked = false
+local function check_loaders()
+  loaders_checked = true
+  for _, name in ipairs(LOADERS) do
+    local prototype = prototypes.entity[name]
+    TEST_SET[name] = (prototype ~= nil and prototype.hidden) or nil
+  end
 end
+
+-- (the set is read directly in many places: a name not in it asks for the loaders once)
+setmetatable(TEST_SET, { __index = function(set, name)
+  if not loaders_checked then
+    check_loaders()
+    return rawget(set, name)
+  end
+  return nil
+end })
 
 function lab.is_test_part(name)
   return TEST_SET[name] == true
@@ -180,6 +197,9 @@ end
 -- The names of every test part that exists in this game (a loader of Space Age is not there without it), for
 -- searching the editing area.
 local function test_names()
+  if not loaders_checked then
+    check_loaders()
+  end
   local names = {}
   for name in pairs(TEST_SET) do
     if prototypes.entity[name] then

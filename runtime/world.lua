@@ -2,6 +2,7 @@
 -- overlap tests and applying actions. Uses the blueprint API for capture and build,
 -- because it carries settings and wires that a plain create_entity call would not.
 local state = require("runtime.state")
+local save_token = require("runtime.save_token")
 
 local world = {}
 
@@ -243,6 +244,51 @@ function world.connect_wires(surface, force, wires, states)
   return connected
 end
 
+-- Takes away wires a design no longer has (`wires`, as connect_wires takes them) between the buildings standing at the parts' places: only a
+-- connection made like the design's own (player origin), between the two parts it joined. Ends that are gone are left (nothing to undo there).
+function world.disconnect_wires(surface, force, wires, states)
+  local cache = {}
+  local function lookup(id)
+    if cache[id] == nil then
+      local element_state = states[id]
+      local found = element_state and surface.find_entities_filtered({ position = element_state.position, radius = 0.3, name = element_state.name,
+        force = force })[1]
+      if not found and element_state then
+        for _, ghost in pairs(surface.find_entities_filtered({ position = element_state.position, radius = 0.3, type = "entity-ghost", force = force })) do
+          if ghost.ghost_name == element_state.name then
+            found = ghost
+          end
+        end
+      end
+      cache[id] = found or false
+    end
+    return cache[id]
+  end
+  local removed = 0
+  for _, wire in ipairs(wires or {}) do
+    local one, two = lookup(wire.a), lookup(wire.b)
+    if one and two then
+      pcall(function()
+        local first = one.get_wire_connector(wire.ca, false)
+        local second = two.get_wire_connector(wire.cb, false)
+        if first and second and first.disconnect_from(second, defines.wire_origin.player) then
+          removed = removed + 1
+        end
+      end)
+    end
+  end
+  return removed
+end
+
+-- A text for one wire, the same whichever end is named first.
+function world.wire_key(wire)
+  local a, b = wire.a .. "#" .. tostring(wire.ca), wire.b .. "#" .. tostring(wire.cb)
+  if a > b then
+    a, b = b, a
+  end
+  return a .. "|" .. b
+end
+
 local VEHICLE_TYPES = { locomotive = true, ["cargo-wagon"] = true, ["fluid-wagon"] = true, ["artillery-wagon"] = true }
 world.VEHICLE_TYPES = VEHICLE_TYPES
 
@@ -391,7 +437,7 @@ function world.apply_settings(surface, force, definition_id, element_id, element
   local stack = scratch()
   -- (a part the game does not know, from a design made with other mods: the game refuses it with an error, which must not end the game)
   if not pcall(stack.set_blueprint_entities, {
-    state.to_blueprint_entity(element_state, 1, { lb_def = definition_id, lb_el = element_id }),
+    state.to_blueprint_entity(element_state, 1, { lb_def = definition_id, lb_el = element_id, lb_save = save_token.get() }),
   }) then
     return false
   end
@@ -447,7 +493,7 @@ end
 function world.build_element(surface, force, definition_id, element_id, element_state, mode)
   ensure_chunk(surface, element_state.position)
   local stack = scratch()
-  local tags = { lb_def = definition_id, lb_el = element_id }
+  local tags = { lb_def = definition_id, lb_el = element_id, lb_save = save_token.get() }
   -- A single entity is re-centred by Factorio, which puts it on the build position.
   if not pcall(stack.set_blueprint_entities, {
     state.to_blueprint_entity(element_state, 1, tags),

@@ -786,6 +786,11 @@ end
 
 local function stage_write(player, ctx)
   library.write(ctx.definition)
+  -- (written: a new design is kept from now on, even when the steps after this one are dropped; it used to be counted as unsaved until the
+  -- last step, so a save dropped in between - the player gone after a server restart - let the minute check delete what was just written)
+  if storage.lb.fresh_designs then
+    storage.lb.fresh_designs[ctx.definition.id] = nil
+  end
   -- (a shared design may not be made of a private one: what was put in it is shared with it)
   if sharing.is_shared(ctx.definition.id) then
     sharing.share(ctx.definition.id)
@@ -941,6 +946,8 @@ end
 function lab.commit_tick()
   return jobs.run(state_root().committing, {
     label = "lab.commit_step", title = "lb.saving-on", first = COMMIT_NAMES[1],
+    -- (a save of a player who is gone is finished when its design is already written, not dropped half way: see lab.commit_abort)
+    abort = function(index) lab.commit_abort(index) end,
     step = function(player, ctx)
       return lab.commit_step(player, ctx, per_step()) and { summary = ctx.result.summary, reason = ctx.result.reason } or nil
     end,

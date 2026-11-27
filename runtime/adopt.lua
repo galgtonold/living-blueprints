@@ -30,11 +30,13 @@ function adopt.begin(event)
   if not (player and player.valid) then
     return
   end
-  local entities, label = lab.held_blueprint(player)
+  -- (the blueprint's parts are not read here: pasting one of five thousand parts read them all, at every paste of a drag; its count and the tags
+  -- of its parts are asked one by one, and only when it may be adopted)
+  local holder, count, label = lab.held_holder(player)
   -- How many parts the blueprint in the hand has, for the buildings that follow: a copy of one part
   -- of a design is not a new placement. (The build events of ghosts do not carry the blueprint.)
   storage.lb.held = storage.lb.held or {}
-  storage.lb.held[event.player_index] = entities and { tick = game.tick, count = #entities } or nil
+  storage.lb.held[event.player_index] = holder and { tick = game.tick, count = count } or nil
   -- Copy and paste (Ctrl+C, Ctrl+V) puts a temporary blueprint in the hand: loose buildings being
   -- moved around, not a blueprint someone chose to place, so it never becomes a design.
   local copied = false
@@ -52,14 +54,25 @@ function adopt.begin(event)
   if in_lab and not lab.open_for(player) then
     return
   end
-  if not entities or #entities < 2 then
+  if not holder or count < 2 then
     return
   end
-  -- A blueprint with any of our own tags is already a design, or a part of one.
-  for _, entity in pairs(entities) do
-    if entity.tags and entity.tags.lb_def and lab.tags_known(entity.tags) then
-      return
+  -- A blueprint with any of our own tags is already a design, or a part of one. (Each part's tags asked alone: the parts are not read whole.)
+  local ok_tags, ours = pcall(function()
+    for index = 1, count do
+      local design = holder.get_blueprint_entity_tag(index, "lb_def")
+      if design ~= nil then
+        local tags = { lb_def = design, lb_el = holder.get_blueprint_entity_tag(index, "lb_el"),
+          lb_save = holder.get_blueprint_entity_tag(index, "lb_save") }
+        if lab.tags_known(tags) then
+          return true
+        end
+      end
     end
+    return false
+  end)
+  if ok_tags and ours then
+    return
   end
   pending()[event.player_index] = { tick = game.tick, surface_index = player.surface.index,
     force = player.force.name, label = label, parts = {}, lab = in_lab or nil }

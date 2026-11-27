@@ -255,6 +255,11 @@ end
 
 -- A slider was moved: the force follows, and the value is kept for the next edit.
 function gui.research_changed(player, element)
+  -- (only while editing: the sliders set the editing area's force, never the player's real one)
+  if not lab.open_for(player) then
+    destroy(player, WINDOW)
+    return
+  end
   local found_rows = rows()
   local number = element.slider_value
   if number == nil then

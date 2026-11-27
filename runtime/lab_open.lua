@@ -23,12 +23,28 @@ local function per_step()
   return storage.lb.parts_per_step or REAL_PER_STEP
 end
 
+-- A switch to another design (lab.switch_in_place) has already closed the old edit: when the new one cannot be opened, the player goes back to
+-- the world the old edit's way (character, place, held stack), or they would stay in the editing area with no edit at all.
+local function return_from_switch(player, ctx)
+  if ctx.switch and ctx.reopen and not ctx.returned and player and player.valid then
+    ctx.returned = true
+    if ctx.origin then
+      clear_area(surface(), ctx.origin)
+    end
+    shared.return_player(player, ctx.reopen)
+  end
+end
+
 local function fail(player, ctx, reason)
   if player.valid and ctx.original_force and player.index > 0 then
     player.force = ctx.original_force
   end
   state_root().opening = state_root().opening or {}
   state_root().opening[player.index] = nil
+  -- (a switch opened step by step: nobody else is waiting to send the player back; one opened at once is sent back by switch_in_place)
+  if ctx.async then
+    return_from_switch(player, ctx)
+  end
   return false, reason
 end
 
@@ -695,6 +711,7 @@ function lab.open_abort(player_index)
   if player and player.valid and ctx.original_force and player.index > 0 then
     player.force = game.forces[ctx.original_force] or game.forces.player
   end
+  return_from_switch(player, ctx)
   progress.hide(player)
 end
 

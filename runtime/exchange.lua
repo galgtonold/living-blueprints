@@ -669,7 +669,7 @@ local function design_from(stack, path, context)
   if not meta and #entities > 0 then
     local own = true
     for _, entity in ipairs(entities) do
-      own = own and entity.tags ~= nil and entity.tags.lb_def ~= nil
+      own = own and entity.tags ~= nil and entity.tags.lb_def ~= nil and not library.foreign(entity.tags)
     end
     if own then
       return nil

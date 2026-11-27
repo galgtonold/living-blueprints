@@ -59,7 +59,11 @@ end
 -- Whether tags a blueprint's part carries name a part of a design that this game has. A blueprint from another game (or of a design that was
 -- changed since, or deleted) names parts that are not here: it is a plain blueprint then.
 function lab.tags_known(tags)
-  local definition = tags and tags.lb_def and library.read(tags.lb_def)
+  -- (a blueprint of another save names its own designs: see save_token.lua)
+  if library.foreign(tags) then
+    return false
+  end
+  local definition = tags and tags.lb_def and library.peek(tags.lb_def)
   if not definition then
     return false
   end
@@ -145,6 +149,38 @@ end
 -- The blueprint the player holds, whether an item, the active blueprint of a book, or one taken
 -- from the blueprint library (held as a record, with an empty cursor stack). Returns its entities
 -- and label, or nil.
+-- The blueprint (an item or a library record) the player builds from, without reading its parts: the holder, its part count and its label.
+function lab.held_holder(player)
+  local ok, holder, count, label = pcall(function()
+    local stack = player.cursor_stack
+    if stack and stack.valid_for_read then
+      if stack.is_blueprint_book then
+        local inventory = stack.get_inventory(defines.inventory.item_main)
+        local active = inventory and inventory[stack.active_index]
+        stack = active and active.valid_for_read and active.is_blueprint and active or nil
+      end
+      if stack and stack.is_blueprint and stack.is_blueprint_setup() then
+        return stack, stack.get_blueprint_entity_count(), stack.label
+      end
+      return nil
+    end
+    local record = player.cursor_record
+    if record and record.valid then
+      if record.type == "blueprint-book" then
+        record = record.get_selected_record(player)
+      end
+      if record and record.valid and record.type == "blueprint" and record.is_blueprint_setup() then
+        return record, record.get_blueprint_entity_count(), record.label
+      end
+    end
+    return nil
+  end)
+  if ok and holder then
+    return holder, count, label
+  end
+  return nil
+end
+
 function lab.held_blueprint(player)
   local ok, entities, label = pcall(function()
     local stack = player.cursor_stack
