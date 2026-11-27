@@ -39,17 +39,61 @@ expand.is_rotatable = function(name)
   return true
 end
 
--- A steam engine or turbine looks the same both ways along its length: the game reports it in the first of the two directions (see core/expand.lua).
-expand.direction_count = function(name)
-  local prototype = prototypes.entity[name]
-  return prototype and prototype.type == "generator" and 8 or 16
+-- (a property the game has only for some kinds of prototypes: reading it on another raises an error)
+local function prototype_flag(prototype, key)
+  local ok, value = pcall(function()
+    return prototype[key]
+  end)
+  if ok then
+    return value
+  end
+  return nil
 end
 
--- What keeps a mirrored state of its own when a blueprint is flipped (the game's `mirror`): crafting machines and inserters, measured in the game.
-local MIRRORING = { ["assembling-machine"] = true, furnace = true, ["rocket-silo"] = true, inserter = true }
+-- What a flip or a turn does to a part, by its name, from the game's prototypes: worked out once a name (a placement of many parts asks for
+-- each of them under eight ways of lying, see instances.cluster). The prototypes do not change while the game runs.
+local how_parts_turn = {}
+local function how_it_turns(name)
+  local known = how_parts_turn[name or ""]
+  if known then
+    return known
+  end
+  local ok, prototype = pcall(function()
+    return prototypes.entity[name]
+  end)
+  prototype = ok and prototype or nil
+  known = { type = prototype and prototype.type or name }
+  -- A steam engine or turbine looks the same both ways along its length, so does a tank that tells only two directions apart, and a straight
+  -- track: the game reports them in the first of the two directions (see core/expand.lua).
+  known.half = prototype ~= nil and (prototype.type == "generator" or prototype_flag(prototype, "two_direction_only") == true)
+  -- What keeps a mirrored state of its own when a blueprint is flipped (the game's `mirror`): what the prototype says it mirrors (crafting
+  -- machines made so, inserters, and since 2.1.7 mining drills and pumpjacks). Without that word from the prototype, the kinds measured in the
+  -- game: crafting machines and inserters.
+  local uses = prototype and prototype_flag(prototype, "use_mirroring")
+  if uses ~= nil then
+    known.mirror = uses == true
+  else
+    known.mirror = prototype ~= nil and ({ ["assembling-machine"] = true, furnace = true, ["rocket-silo"] = true, inserter = true })[prototype.type] == true
+  end
+  how_parts_turn[name or ""] = known
+  return known
+end
+
+-- A flip moves the direction of some kinds of parts in their own way (signals, train stops, curved tracks: see core/expand.lua).
+expand.part_type = function(name)
+  return how_it_turns(name).type
+end
+
+local tracks_half = expand.direction_count
+expand.direction_count = function(name)
+  if how_it_turns(name).half then
+    return 8
+  end
+  return tracks_half(name)
+end
+
 expand.can_mirror = function(name)
-  local prototype = prototypes.entity[name]
-  return prototype ~= nil and MIRRORING[prototype.type] == true
+  return how_it_turns(name).mirror
 end
 
 -- Changes in the world (a building placed, mined or destroyed) queue the placements they touch for a
