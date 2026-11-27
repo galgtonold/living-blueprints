@@ -34,11 +34,39 @@ expand.is_rotatable = function()
   return true
 end
 
--- How many of the sixteen directions a part tells apart: a steam engine looks the same both ways along its length, and the game reports it in the
--- first of the two (8 for those, 16 for the rest). The runtime replaces this with a check against the game's prototypes.
-expand.direction_count = function()
-  return 16
+-- The kind of a part as the game's prototypes say (a rail signal, a curved rail): a flip moves some kinds' directions differently from the rest.
+-- The runtime replaces this with the prototype's type; by default the name is taken, as the game's own rails, signals and stops are named so.
+expand.part_type = function(name)
+  return name
 end
+
+-- Kinds the game reports in the first half of the directions, as they look the same turned half round: a straight track (also a half diagonal
+-- one, also raised), the pillar under a raised track.
+local HALF_DIRECTIONS = { ["straight-rail"] = true, ["elevated-straight-rail"] = true, ["half-diagonal-rail"] = true,
+  ["elevated-half-diagonal-rail"] = true, ["rail-support"] = true }
+
+-- How many of the sixteen directions a part tells apart: a steam engine or a straight track looks the same both ways along its length, and the
+-- game reports it in the first of the two (8 for those, 16 for the rest). The runtime adds the game's prototypes (generators, two-way tanks).
+expand.direction_count = function(name)
+  return HALF_DIRECTIONS[expand.part_type(name)] and 8 or 16
+end
+
+-- What a flip adds to the plain reflection of a part's direction (in sixteenths of a turn), where the game's flipped part does not simply face
+-- the mirrored way:
+-- - a rail signal or a train stop stands on the right of the track for the trains it is for. Mirrored, it stands on their left, so it is for the
+--   trains that come the other way: turned half round.
+-- - a curved track (and a half diagonal one) is numbered by its pieces: the mirror image of the piece "north" (straight end below, bending to the
+--   left) is the piece "north-east" (bending to the right), one step on, not "north" again. Seen in the game's rail pictures
+--   (base/prototypes/entity/rail-pictures.lua with graphics/entity/rails/rail/rail-metals.png): curves N<->NE, E<->NW, SE<->W, S<->SW, half
+--   diagonals N (north-north-west) <-> NE (north-north-east), E <-> SE. The old curved rail of 1.1 pairs up the same way.
+-- - a storage tank that tells two directions apart has its pipes at two opposite corners: mirrored they are at the other two, which is the
+--   tank turned a quarter.
+-- (Worked out from the game's data, not yet measured: tools/flip_rails_test.py places such a blueprint flipped both ways.)
+local FLIP_TURN = { ["rail-signal"] = 8, ["rail-chain-signal"] = 8, ["train-stop"] = 8,
+  ["curved-rail-a"] = 2, ["curved-rail-b"] = 2, ["elevated-curved-rail-a"] = 2, ["elevated-curved-rail-b"] = 2, ["legacy-curved-rail"] = 2,
+  ["half-diagonal-rail"] = 2, ["elevated-half-diagonal-rail"] = 2 }
+local TWO_WAY_TANK_TURN = 4
+expand.FLIP_TURN = FLIP_TURN
 
 -- Whether a part keeps a mirrored state of its own when its placement is flipped (a crafting machine, an inserter: the game's `mirror`). The runtime
 -- replaces this with a check against the game's prototypes.
@@ -72,10 +100,20 @@ function expand.placed_direction(state, quarter_turns, mirror)
     return state.direction
   end
   local direction = state.direction or 0
+  local kind = expand.part_type(state.name)
+  local count = expand.direction_count(state.name)
   if mirror then
-    direction = (DIRECTIONS - direction) % DIRECTIONS
+    direction = (DIRECTIONS - direction + (FLIP_TURN[kind] or 0)) % DIRECTIONS
+    if kind == "storage-tank" and count == 8 then
+      direction = direction + TWO_WAY_TANK_TURN
+    end
   end
-  return rotate_direction(direction, quarter_turns) % expand.direction_count(state.name)
+  direction = rotate_direction(direction, quarter_turns)
+  if kind == "legacy-straight-rail" and direction % 4 == 0 then
+    -- (the straight track of 1.1: along an axis it looks the same both ways and is reported in the first; its diagonal pieces are four apart)
+    return direction % 8
+  end
+  return direction % count
 end
 
 -- The settings of a part in a flipped placement: what is on its left is on its right (a splitter's priorities), and a part that keeps a mirrored
