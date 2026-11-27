@@ -27,7 +27,7 @@
 Fix a smelting column, a circuit block or a rocket-part line once, and every copy in your base follows. Before you place it, you already know
 what it makes, what it needs, and what holds it back.
 
-For Factorio 2.1, with Space Age and Quality. Multiplayer ready. · [Discord](DISCORD_URL)
+For Factorio 2.1, with Space Age and Quality. Multiplayer ready. · [Discord](https://discord.gg/HYVuqC8kdP)
 
 ![Showcase](R2/showcase.mp4)
 
@@ -109,6 +109,6 @@ Run `/lb-before-removal` (as an administrator, with no blueprint open in the edi
 
 Export the blueprint (its **Export** button) and attach the string to your report in the discussion tab, with what you did and what you expected.
 
-Questions, ideas and blueprints to share: join the [Discord](DISCORD_URL).
+Questions, ideas and blueprints to share: join the [Discord](https://discord.gg/HYVuqC8kdP).
 
 MIT licensed.
