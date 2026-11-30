@@ -125,6 +125,10 @@ local function stage_prepare(player, ctx)
     local link = definition.children[link_id]
     if link then
       link.position = { x = moved.x, y = moved.y }
+      -- (and turned as it was pasted, its loop going on the turned way: else it was looked for the old way round, and nearly all its parts were
+      -- taken for parts taken away)
+      link.rotation = moved.rotation or link.rotation
+      link.loop = moved.loop and lab.copy_value(moved.loop) or link.loop
     end
   end
 
@@ -725,7 +729,14 @@ local function stage_extras(player, ctx)
     return a.y < b.y
   end)
   definition.requester_fills = #fills > 0 and fills or nil
-  definition.tiles = tiles_in(lab_surface, ctx.area, open.origin)
+  -- (only the tiles inside the outline, by the test the parts are kept by (see stage_match): the search covers the whole band, and concrete laid
+  -- outside the outline was saved with the design when the parts there were not)
+  definition.tiles = {}
+  for _, tile in ipairs(tiles_in(lab_surface, ctx.area, open.origin)) do
+    if inside_outline({ x = tile.x + 0.5, y = tile.y + 0.5 }, size_at(open.origin), shared.lead_at(open.origin)) then
+      definition.tiles[#definition.tiles + 1] = tile
+    end
+  end
   -- (and the trains standing in it: placed, moved or taken away in the editing area, they were never saved - the design kept the trains it was
   -- made with, and the editing area even asked about them as an unsaved change)
   definition.trains = world.capture_trains(lab_surface, player.force, ctx.area, open.origin)

@@ -206,8 +206,9 @@ function nesting.undone(player, actions)
       links[link_id] = true
     end
   end
+  -- (quietly: this is Ctrl+Z itself, and the removal is not one for the next Ctrl+Z to give back, see lab.note_removed_link)
   for link_id in pairs(links) do
-    if lab.remove_pending_link(player, link_id) then
+    if lab.remove_pending_link(player, link_id, true) then
       count = count + 1
     end
   end

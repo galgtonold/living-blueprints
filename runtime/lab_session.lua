@@ -130,11 +130,14 @@ local function return_player(player, session)
   end
   restore_force()
   -- Whatever the editing left in the hand is items made out of nothing: it goes away, not into the
-  -- character's inventory.
-  if player.valid and player.controller_type == defines.controllers.god and player.cursor_stack then
+  -- character's inventory. Only for a player the edit made a god (see to_god_controller): one who was a god already (sandbox) had the hand and
+  -- the underground belts as their own, and the edit neither put the hand away nor stocked the belts; they were taken from them.
+  -- (open.controller is god only for a player who was one when the edit began: a session of any save has it)
+  local made_god = open.controller ~= defines.controllers.god
+  if made_god and player.valid and player.controller_type == defines.controllers.god and player.cursor_stack then
     player.cursor_stack.clear()
   end
-  if player.valid and player.controller_type == defines.controllers.god then
+  if made_god and player.valid and player.controller_type == defines.controllers.god then
     lab.unstock_undergrounds(player)
   end
   local back = open.return_to

@@ -699,13 +699,14 @@ end)
 script.on_event(defines.events.on_marked_for_deconstruction, function(event)
   local entity = event.entity
   if entity and entity.valid and entity.surface.name == lab.surface_name() then
-    -- A part of a design inside that goes this way is remembered, so Ctrl+Z gives the design back (see lab.undo_removed_links).
-    for _, player in pairs(game.connected_players) do
-      local open = lab.open_for(player) and storage.lb.lab.open[player.index]
-      local owned = open and entity.unit_number and open.child_units and open.child_units[entity.unit_number]
-      if owned then
-        lab.note_removed_link(player, owned.key)
-      end
+    -- A part of a design inside that goes this way is remembered, so Ctrl+Z gives the design back (see lab.undo_removed_links). Only for the
+    -- player who marked it: the removal is in that player's undo queue, not in the others' of the same edit. Marked by no player (a script, another
+    -- mod), it is nobody's to take back with Ctrl+Z, so it is not remembered.
+    local player = event.player_index and game.get_player(event.player_index)
+    local open = player and lab.open_for(player) and storage.lb.lab.open[player.index]
+    local owned = open and entity.unit_number and open.child_units and open.child_units[entity.unit_number]
+    if owned then
+      lab.note_removed_link(player, owned.key)
     end
     -- (a rail with a train on it cannot go yet: the rails of a selection are often marked before the train on them is taken away. It is tried
     -- again on the next ticks, see lab_removals below; it stood there marked for good.)

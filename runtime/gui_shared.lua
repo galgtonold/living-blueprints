@@ -284,6 +284,8 @@ local function queue_undo(player, offer, text)
   end
   if stack.get_undo_item_count() > before then
     stack.set_undo_tag(1, 1, "lb-undo", id)
+    -- (the next Ctrl+Z takes this step back: a design inside removed before it is not given back with it, see lab.forget_removed_links)
+    lab.forget_removed_links(player)
     storage.lb.undo_queue = storage.lb.undo_queue or {}
     storage.lb.undo_queue[id] = { player = player.index, kind = offer.kind, data = offer.data, text = text, guard = guard_of(offer.kind, offer.data) }
     offer.id = id
