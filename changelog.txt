@@ -7,5 +7,16 @@ Date: 2026-11-30
     - Blueprints inside blueprints, repeated in rows and grids; parameters chosen per placement.
     - The Production tab: what the whole factory makes and uses, from every placement.
     - Shared blueprints in multiplayer, edited together.
+  Features:
+    - Every machine in the editor shows what holds it back; the performance report lists the biggest problems.
+    - Add inputs and outputs in one click: belts, pipes, power and heat are fed and drained where the blueprint is open to the outside.
+    - Labs, rocket silos, recyclers, loaders, fluids and heat are part of the figures.
+    - Export and import of blueprints and books as strings, with their parameters and the blueprints inside them; importing again is safe.
+    - Undo and redo of unlinking and deleting through the game's own Ctrl+Z and Ctrl+Y.
+    - Space platform blueprints, Quality and Elevated Rails.
+  Compatibility:
+    - Tested with Space Exploration, Pyanodon, Krastorio 2, Bob's and Angel's, Factorissimo 3, AAI Loaders, Miniloader Redux, Cargo Ships, Maraxsis,
+      Cerys and Moshine.
+    - Optional help pages for Informatron.
   Info:
     - First public release.
