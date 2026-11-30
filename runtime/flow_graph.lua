@@ -1881,9 +1881,9 @@ local function silo_cargo(st)
   -- is shared by weight. Cargo that does not come fast enough holds the finished rockets, and the silo stops building, as it does in the game.
   local lift
   pcall(function()
-    lift = prototypes.utility_constants.rocket_lift_weight
+    lift = prototypes.utility_constants.default_rocket_lift_weight
   end)
-  -- (the game does not tell it to a mod: what a rocket of Space Age lifts, in grams)
+  -- (should the game not tell it: what a rocket of Space Age lifts, in grams)
   lift = lift or 1000000
   for unit_number, made in pairs(st.machine_of) do
     if made.rocket_parts and made.entity.valid then
@@ -2289,7 +2289,8 @@ local function drill_phases(st)
         end
       end
       if from and to and from ~= to then
-        local ok_speed, speed = pcall(function() return pump.prototype.pumping_speed end)
+        -- (a pump of a better quality moves more: the speed is the prototype's at the pump's quality, a tick)
+        local ok_speed, speed = pcall(function() return pump.prototype.get_pumping_speed(pump.quality) end)
         local rate = (ok_speed and type(speed) == "number" and speed or 20) * 60
         -- (the fluids the pipes after it take, and those the pipes before it hold: the pump moves whatever is there)
         local fluids = {}

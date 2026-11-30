@@ -331,6 +331,7 @@ local function candidates(definition)
   end
   return list
 end
+expand.candidates = candidates
 
 -- Whether `from` is, or contains (through its links or the designs a parameter may name), a design in `targets`.
 local function reaches(definitions, from, targets, seen)

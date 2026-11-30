@@ -338,12 +338,46 @@ local function resume(job, target)
   return entry
 end
 
+-- The keys some placement wants now: their figures are never dropped to make room (a placement whose figures went would want them again at once,
+-- and with more placements of other values than are kept the job would work the same figures out again and again without end).
+local function live_keys()
+  local live = {}
+  local registry = storage.lb.instances
+  if not registry then
+    return live
+  end
+  local definitions = library.peek_all()
+  for _, instance in pairs(registry) do
+    if instance.definition then
+      local key = key_of(definitions, instance.definition, instance.params)
+      if key then
+        live[key] = true
+      end
+    end
+  end
+  return live
+end
+
 local function remember(state, key, summary)
   state.results[key] = summary
   state.order[#state.order + 1] = key
-  while #state.order > KEEP do
-    state.results[table.remove(state.order, 1)] = nil
+  if #state.order <= KEEP then
+    return
   end
+  -- (the oldest go first, but only those no placement wants: past the limit when every one kept is wanted)
+  local live = live_keys()
+  live[key] = true
+  local kept = {}
+  local extra = #state.order - KEEP
+  for _, old in ipairs(state.order) do
+    if extra > 0 and not live[old] then
+      state.results[old] = nil
+      extra = extra - 1
+    else
+      kept[#kept + 1] = old
+    end
+  end
+  state.order = kept
 end
 
 local function finish(state, job, target, result)
