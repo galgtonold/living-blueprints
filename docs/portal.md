@@ -2,9 +2,9 @@
 
      Media
        * Clips: short MP4s (H.264, no sound, 5-15 s, a few MB each) hosted on Cloudflare R2 and embedded with image syntax,
-         ![](https://<bucket>.r2.dev/<file>.mp4): the portal plays them inline, as on the AI Combinator page. Replace R2/ below with the bucket URL.
+         ![](https://<bucket>.r2.dev/<file>.mp4): the portal plays them inline, as on the AI Combinator page. Uploaded to the ai-combinator bucket under living-blueprints/ (wrangler r2 object put ai-combinator/living-blueprints/<file> --remote).
          Made from docs/video/showcase.mp4 scenes (`python tools/showcase.py video`), cut one per feature.
-       * Hero: R2/overview.png, an overview graphic (placement on the map -> editor with numbers -> every copy updated). Also gallery picture 1.
+       * Hero: living-blueprints/overview.png on R2, an overview graphic (placement on the map -> editor with numbers -> every copy updated). Also gallery picture 1.
        * Gallery (docs/images/gallery, made by `python tools/showcase.py gallery` on a megabase), in this order, with these captions:
            01-placements.png           Every placement stays linked to its blueprint; click its name to see what it makes.
            02-fix-spreads.png          Fix the blueprint once: every placement gets the fix, and your robots build it.
@@ -20,7 +20,7 @@
 
      Summary field (info.json "description", shown in search results): keep it to one punchy line, see info.json. -->
 
-![Living Blueprints](R2/overview.png)
+![Living Blueprints](https://pub-9645bce205344b639c5666a0559b5528.r2.dev/living-blueprints/overview.png)
 
 **Blueprints that stay linked to every placement, and tell you what they produce before you build them.**
 
@@ -29,7 +29,7 @@ what it makes, what it needs, and what holds it back.
 
 For Factorio 2.1, with Space Age and Quality. Multiplayer ready. · [Discord](https://discord.gg/gxBufGc9F9)
 
-![Showcase](R2/showcase.mp4)
+![Showcase](https://pub-9645bce205344b639c5666a0559b5528.r2.dev/living-blueprints/showcase.mp4)
 
 ---
 
@@ -41,7 +41,7 @@ lives. Change it, and every placement gets the change as ghosts for your robots,
 - Every placement has a box on the map: green when up to date, amber when it needs your attention.
 - Changed a copy by hand? Keep your change or take the blueprint's, part by part, side by side.
 
-![Fix once, every copy follows](R2/fix-spreads.mp4)
+![Fix once, every copy follows](https://pub-9645bce205344b639c5666a0559b5528.r2.dev/living-blueprints/fix-spreads.mp4)
 
 ## See what it makes before you build it
 
@@ -49,7 +49,7 @@ The editor works out what a blueprint makes and uses: at the end of every belt, 
 **Add inputs and outputs** feeds and drains it in one click, and each machine says what holds it back: a slow inserter, a full belt, an ingredient
 nothing brings.
 
-![Numbers at every belt end](R2/belt-ends.mp4)
+![Numbers at every belt end](https://pub-9645bce205344b639c5666a0559b5528.r2.dev/living-blueprints/belt-ends.mp4)
 
 **Reading it:** the number at a belt end is what really comes out there, once the build has settled. Where a belt splits, "up to" beside it is
 what would arrive if the other branch took nothing. A machine that does less than it could carries an icon saying why, and the
@@ -61,7 +61,7 @@ Put a blueprint inside another, repeat it in a row or a grid, and a change reach
 placement choose a recipe, an item, a quality, a belt tier, a number or which blueprint to place inside; numbers can follow by formula.
 One slider scales a whole line in its ratio.
 
-![One slider scales the line](R2/parameters.mp4)
+![One slider scales the line](https://pub-9645bce205344b639c5666a0559b5528.r2.dev/living-blueprints/parameters.mp4)
 
 ## Also
 
