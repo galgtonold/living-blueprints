@@ -1137,6 +1137,119 @@ end
 -- ---------------------------------------------------------------------------------------------------------------------
 -- Taking things back (the undo bar, the game's Ctrl+Z)
 
+-- Where a bound part stands and what kind of building it is: kept with its binding, as the place of a building that is gone cannot be read any more.
+local function note_spot(bound, entity)
+  local position = entity.position
+  bound.spot = { x = position.x, y = position.y, type = entity.type }
+end
+
+-- A building is about to be put in the editing area (by hand, from a blueprint, or by the upgrade planner, see control.lua): every bound part
+-- that stands is noted as standing now. One of them that is gone when the new building is there was replaced by it in this very tick (a
+-- fast-replace, an upgrade), not mined some time before.
+function lab.note_bound_standing()
+  local tick, noted = game.tick, {}
+  for _, open in pairs(state_root().open or {}) do
+    if not noted[open] then
+      noted[open] = true
+      for _, bound in pairs(open.bound or {}) do
+        if bound.entity.valid then
+          note_spot(bound, bound.entity)
+          bound.spot.standing = tick
+        end
+      end
+    end
+  end
+end
+
+-- Whether what a part was bound to (`set`) still applies to the building that took its place: its own quality always does; a building
+-- parameter if the new building is of the parameter's kind (an underground or splitter of a belt parameter: of the kind it was); a setting
+-- (a recipe, a filter, a signal) if the new building holds one at that place, which a fast-replace carries over where the building can take it.
+local function set_fits(open, set, entity, spot, state)
+  if set.path == "quality" then
+    return true
+  end
+  if set.path == "name" then
+    local param = find(open.meta and open.meta.params or {}, set.param)
+    local kind = (not set.map) and param and param.entity_type or spot.type
+    return entity.type == kind
+  end
+  return state ~= nil and params.read_path(state, set.path) ~= nil
+end
+
+local function state_of(entity)
+  local box = entity.bounding_box
+  for _, entry in ipairs(world.capture(entity.surface, entity.force, { { box.left_top.x + 0.01, box.left_top.y + 0.01 },
+      { box.right_bottom.x - 0.01, box.right_bottom.y - 0.01 } }, true)) do
+    if entry.world == entity then
+      return entry.state
+    end
+  end
+  return nil
+end
+
+-- A building was built in the editing area where a bound part stood that was replaced by it in the same tick (a fast-replace of an
+-- assembling machine 2 by a 3, the upgrade planner, a blueprint pasted over it): the new building is a new entity, and the bindings were kept by
+-- the old one's number, so they were lost without a word and the placements went on making the old recipe. They go over to the new building
+-- where they still apply; those that do not are let go of, said at once and counted as let go when the blueprint is saved. Returns the players
+-- to tell, with how many were let go: { { player_index, count } }.
+function lab.carry_bindings(entity)
+  local told = {}
+  if not (entity and entity.valid and entity.unit_number and entity.type ~= "entity-ghost" and entity.surface.name == lab.surface_name()) then
+    return told
+  end
+  local tick, position, seen = game.tick, entity.position, {}
+  for index, open in pairs(state_root().open or {}) do
+    if not seen[open] then
+      seen[open] = true
+      local carried, dropped = false, 0
+      if open.bound and not open.bound[entity.unit_number] then
+        for key, bound in pairs(open.bound) do
+          local spot = bound.spot
+          if not bound.entity.valid and spot and (spot.gone == tick or spot.standing == tick)
+              and math.abs(spot.x - position.x) < 0.3 and math.abs(spot.y - position.y) < 0.3 then
+            open.bound[key] = nil
+            local state = state_of(entity)
+            local sets = {}
+            for _, set in ipairs(bound.sets or {}) do
+              if set_fits(open, set, entity, spot, state) then
+                sets[#sets + 1] = set
+              else
+                dropped = dropped + 1
+              end
+            end
+            bound.sets = sets
+            if #sets > 0 or #(bound.when or {}) > 0 then
+              bound.entity = entity
+              note_spot(bound, entity)
+              open.bound[entity.unit_number] = bound
+            end
+            carried = true
+            break
+          end
+        end
+      end
+      if carried then
+        open.dirty = true
+        -- (counted with those a save lets go of, see lab.collect_bindings)
+        open.replace_released = (open.replace_released or 0) + dropped
+        local player = game.get_player(index)
+        if player and player.valid then
+          lab.refresh_categories(player)
+          lab.refresh_markers(player)
+        end
+        if dropped > 0 then
+          for other, other_open in pairs(state_root().open) do
+            if other_open == open then
+              told[#told + 1] = { other, dropped }
+            end
+          end
+        end
+      end
+    end
+  end
+  return told
+end
+
 -- A part bound to parameters is removed: what it was bound to is remembered with its place, so that the game's undo, which builds the part again
 -- as a new building, binds it again (see lab.rebind_after_undo).
 function lab.note_removed_binding(entity)
@@ -1147,6 +1260,11 @@ function lab.note_removed_binding(entity)
   for _, open in pairs(state_root().open or {}) do
     local bound = not noted[open] and open.bound and open.bound[entity.unit_number]
     noted[open] = true
+    -- (where it stood and that it went in this tick: a building put there in the same tick took its place, see lab.carry_bindings)
+    if bound then
+      note_spot(bound, entity)
+      bound.spot.gone = game.tick
+    end
     if bound and open.origin and (#(bound.sets or {}) > 0 or #(bound.when or {}) > 0) then
       open.removed_bound = open.removed_bound or {}
       open.removed_bound[#open.removed_bound + 1] = { name = entity.name, x = entity.position.x - open.origin.x, y = entity.position.y - open.origin.y,
@@ -1272,7 +1390,8 @@ end
 -- A part that no longer holds what its parameter says is let go of (the player changed it by hand): returns the
 -- bindings and the number of parts let go.
 function lab.collect_bindings(open, entries, ids, definition_params)
-  local bindings, released = {}, 0
+  -- (and those let go of when the part was replaced by a building they do not fit, see lab.carry_bindings)
+  local bindings, released = {}, open.replace_released or 0
   local known = {}
   for _, param in ipairs(definition_params or {}) do
     known[param.id] = param

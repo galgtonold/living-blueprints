@@ -205,6 +205,19 @@ local function track(entity, tags, tick, player_index, stack)
   instances.note_placement(tags.lb_def, tags.lb_el, entity, tick, player_index)
 end
 
+-- A building put in the editing area where a part bound to parameters was replaced by it (see lab.carry_bindings): the bindings go over to it,
+-- and the players of that edit are told of those that do not fit it and were let go of.
+local function carry_bindings(entity)
+  for _, note in ipairs(lab.carry_bindings(entity)) do
+    local player = game.get_player(note[1])
+    if player and player.valid then
+      gui.notify(player, { "lb.bind-lost-on-replace", note[2] })
+    end
+  end
+end
+-- (set while the editing area's own upgrade is carried out: its building is looked at after its settings are put back, not when it is built)
+local upgrading_in_lab = false
+
 local function ensure_buttons()
   for _, player in pairs(game.players) do
     gui.add_button(player)
@@ -771,6 +784,11 @@ script.on_event(defines.events.on_marked_for_upgrade, function(event)
     end
   end
   local made
+  -- (the bound parts that stand now: the one this upgrade replaces gives its bindings to the new building, see lab.carry_bindings)
+  if not ghost then
+    lab.note_bound_standing()
+  end
+  upgrading_in_lab = not ghost
   local ok = pcall(function()
     if ghost then
       entity.destroy()
@@ -785,6 +803,10 @@ script.on_event(defines.events.on_marked_for_upgrade, function(event)
     before.position = made.position
     before.quality = made.quality.name
     world.apply_settings(surface, force, nil, nil, before)
+  end
+  upgrading_in_lab = false
+  if ok and made and made.valid then
+    carry_bindings(made)
   end
   if not ok and entity.valid then
     entity.cancel_upgrade(force)
@@ -1207,6 +1229,8 @@ script.on_event(defines.events.on_pre_build, function(event)
   local builder = game.get_player(event.player_index)
   if builder and builder.surface.name == lab.surface_name() then
     pcall(lab.paste_hub, builder, builder.cursor_stack)
+    -- (a fast-replace or a blueprint pasted over bound parts: see lab.carry_bindings)
+    lab.note_bound_standing()
   end
   -- Buildings made directly (drills and pumps need ore or water) raise no build event; they join the group.
   for _, entity in ipairs(lab.pre_build(event)) do
@@ -1323,6 +1347,8 @@ script.on_event(defines.events.on_built_entity, function(event)
     if pasting then
       lab.adopt_pasted_child(pasting, built, pasted_tags, event.tick)
     end
+    -- (put over a part bound to parameters, as a fast-replace does: its bindings go over to the new building)
+    carry_bindings(built)
   end
 end)
 
@@ -1348,6 +1374,7 @@ script.on_event(defines.events.on_robot_built_entity, function(event)
   supply.register(event.entity)
   track(event.entity, tags_of(event.entity, event.tags), event.tick)
   mark_changed(event.entity)
+  carry_bindings(event.entity)
 end)
 
 script.on_event(defines.events.script_raised_built, function(event)
@@ -1357,6 +1384,9 @@ script.on_event(defines.events.script_raised_built, function(event)
   supply.register(event.entity)
   track(event.entity, tags_of(event.entity), event.tick)
   mark_changed(event.entity)
+  if not upgrading_in_lab then
+    carry_bindings(event.entity)
+  end
 end)
 
 for _, removed in ipairs({ defines.events.on_player_mined_entity, defines.events.on_robot_mined_entity,
