@@ -189,11 +189,16 @@ def hero(game: t.Game) -> tuple:
     return (boxes[0]["left"] + boxes[0]["right"]) / 2, (boxes[0]["top"] + boxes[-1]["bottom"]) / 2
 
 
+# (the gallery tells the fix with the inserter alone: a belt that turned from yellow to red between before and after looked like a change of its
+# own. The video keeps the slow belt as the second thing to fix.)
+SLOW_BELT = True
+
+
 def gear_row() -> list:
     """The parts of a gear row, as (name, x, y, direction, recipe) from its top left: a slow belt of iron plates along the top, three fast
     assemblers (a speed module each: 6 plates a second), each with a bulk inserter in (the last a plain one: too slow) and one out, the gears on
     a fast belt along the bottom, small poles."""
-    belt, east = "transport-belt", 4
+    belt, east = ("transport-belt" if SLOW_BELT else "fast-transport-belt"), 4
     # (the gears go out on a fast belt: the bulk inserters put them all on its far lane, and a slow belt's lane takes 7.5 a second)
     parts = [(belt, x + 0.5, 0.5, east, None) for x in range(9)] + [("fast-transport-belt", x + 0.5, 6.5, east, None) for x in range(9)]
     for k in range(3):
@@ -367,6 +372,8 @@ def bug_spot(game: t.Game) -> tuple:
 def top_belt(game: t.Game) -> list:
     """The belt along the top, in the blueprint's own coordinates, left to right."""
     belts = [e for e in game.call("definition", GEAR)["elements"] if e["name"] == "transport-belt"]
+    if not belts:
+        return []
     top = min(e["y"] for e in belts)
     return sorted(((e["x"], e["y"], e.get("direction", 4)) for e in belts if e["y"] == top), key=lambda b: b[0])
 
@@ -671,7 +678,7 @@ def balancers(game: t.Game) -> str:
 
 # ---- pictures --------------------------------------------------------------------------------------------------------------------------------------
 
-def picture(game: t.Game, name: str, gui: bool = True, position=None, zoom: float = 1.0, alt: bool = False) -> pathlib.Path:
+def picture(game: t.Game, name: str, gui: bool = True, position=None, zoom: float = 1.0, alt: bool = True) -> pathlib.Path:
     """A picture by the game: the player's screen with the windows open, looking where camera() or editor_look() set the view (the player's own
     zoom, set by a script, doesn't reach the client's screen: the view is given to the picture), or the world alone at `position` and `zoom`."""
     target = OUTPUT / f"{name}.png"
@@ -880,6 +887,15 @@ def box_center(box) -> tuple:
     return (box[0] + box[2]) / 2, (box[1] + box[3]) / 2
 
 
+def button_point(game: t.Game, name: str):
+    """The middle of a button on the 1920 picture, or None when it can't be found (its callout is then left out)."""
+    try:
+        return box_center(element_box(game, name)[0])
+    except RuntimeError as error:
+        print("no point for", name, error, flush=True)
+        return None
+
+
 def window_point(game: t.Game, name: str) -> tuple:
     """The middle of a window on the 1920 picture: found as a button is (element_box); a window that shows no change greyed, by its corner."""
     try:
@@ -961,13 +977,15 @@ def gallery(game: t.Game) -> None:
     wire_up(game)
     out = gear_out(game)
     editor_look(game, 1240, 2.6, at=(out[0] - 2, out[1]))
-    keep(picture(game, "belt-ends"), "03-belt-ends", {"out": screen_of(game, out[0] + 1.1, out[1] - 0.1)})
+    keep(picture(game, "belt-ends"), "03-belt-ends", {"out": screen_of(game, out[0] + 1.1, out[1] - 0.1),
+                                                       "wire": button_point(game, "lb-wire")})
     game.call("gui_click", "lb-efficiency")
     figures_ready(game)
     editor_look(game, 960, 2.1, at=starved(game))
     sx, sy = slot(game, GEAR)
     bx, by, _ = bug_spot(game)
-    keep(picture(game, "status"), "04-machine-status", {"inserter": screen_of(game, sx + bx, sy + by)})
+    keep(picture(game, "status"), "04-machine-status", {"inserter": screen_of(game, sx + bx, sy + by),
+                                                         "button": button_point(game, "lb-efficiency")})
     game.call("gui_click", "lb-dashboard-open")
     game.wait_ticks(30)
     place_window(game, "lb-dashboard", WIDTH - 900, 260)
@@ -979,7 +997,7 @@ def gallery(game: t.Game) -> None:
 
     # One copy before the fix (for the picture of before and after: the top row, close), and the map's view of a placement (for the overview).
     top = game.call("map_outlines", rows[0])["tile"]
-    close_up = ((top["left"] + top["right"]) / 2, (top["top"] + top["bottom"]) / 2 - 0.5, 2.2)
+    close_up = ((top["left"] + top["right"]) / 2, (top["top"] + top["bottom"]) / 2 - 0.5, 1.8)
     camera(game, *close_up)
     keep(picture(game, "before"), "02-before")
     camera(game, hero_x + 3, hero_y - 5, 1.2)
@@ -990,6 +1008,9 @@ def gallery(game: t.Game) -> None:
     wire_up(game)
     fix_bug(game)
     figures_ready(game)
+    sx, sy = slot(game, GEAR)
+    editor_look(game, 960, 1.8, at=(sx + 4.5, sy + 3.5))
+    keep(picture(game, "fixed"), "02-editor")
     leave_editor(game, save=True)
     camera(game, hero_x, hero_y - 5, 1.5)
     t.wait_until(lambda: bots_flying(game, ROBOT_AREA) > 6, 60, 0.1)
@@ -1017,15 +1038,20 @@ def gallery(game: t.Game) -> None:
     game.call("gui_click", "lb-merge-part-cancel")
     close_windows(game)
 
-    # Parameters: the circuit line in the editor, with its parameters (one chosen, two worked out by formulas, the machine)...
+    # Blueprints inside blueprints: the circuit line in the editor is three cells, each a blueprint of its own, repeated in a row.
     edit(game, LINE_IDS["line"])
     wire_up(game)
+    editor_look(game, 960, 1.05)
+    lx, ly = slot(game, LINE_IDS["line"])
+    keep(picture(game, "nested"), "07-nested", {"cell": screen_of(game, lx + 2.5, ly + CELL_ROWS["C"] + 3.5),
+                                               "row": screen_of(game, lx + 1 + 3 * 5, ly + CELL_ROWS["F"] + 3.5)})
+    # Parameters: the circuit line in the editor, with its parameters (one chosen, two worked out by formulas, the machine)...
     game.call("params_editor_open")
     game.wait_ticks(30)
     place_window(game, "lb-params", WIDTH - 1000, 200)
     editor_look(game, 760, 1.05)
     path = picture(game, "line-editor")
-    keep(path, "07-line-parameters", {"window": window_point(game, "lb-params")})
+    keep(path, "08-line-parameters", {"window": window_point(game, "lb-params")})
     close_windows(game)
     leave_editor(game, save=False)
     # ...and in the world, set to 4 circuit assemblers: 10 furnaces and 6 cable assemblers came with them; its ore and plates come from the west.
@@ -1035,7 +1061,7 @@ def gallery(game: t.Game) -> None:
     game.wait_ticks(20)
     place_window(game, "lb-pp", WIDTH - 780, 220)
     path = picture(game, "line")
-    keep(path, "08-line-scaled", {"slider": box_center(element_box(game, "lb-pp-slider")[0])})
+    keep(path, "09-line-scaled", {"slider": box_center(element_box(game, "lb-pp-slider")[0])})
     close_windows(game)
 
     # The balancer: 4 belts in, 8 out, the balancer the rules picked for that, built, with its belts.
@@ -1052,13 +1078,13 @@ def gallery(game: t.Game) -> None:
     game.call("params_values_open", balancer)
     game.wait_ticks(20)
     place_window(game, "lb-pp", WIDTH - 780, 220)
-    keep(picture(game, "balancer"), "09-balancer", {"balancer": screen_of(game, box["right"], centre[1])})
+    keep(picture(game, "balancer"), "10-balancer", {"balancer": screen_of(game, box["right"], centre[1])})
     close_windows(game)
 
     # The whole factory: what every placement makes and uses, added up (the base's power left out: it is made outside the blueprints).
     camera(game, CIRCUITS[0], CIRCUITS[1], 0.55)
     main_window(game, 3)
-    keep(picture(game, "production"), "10-production")
+    keep(picture(game, "production"), "11-production")
     close_windows(game)
 
     # The library, in folders.
@@ -1066,7 +1092,7 @@ def gallery(game: t.Game) -> None:
     main_window(game, 1)
     game.call("gui_click", "lb-folder-go-Circuits", {"path": "Circuits"}, True)
     game.wait_ticks(20)
-    keep(picture(game, "library"), "11-library")
+    keep(picture(game, "library"), "12-library")
     close_windows(game)
     annotate()
 
@@ -1076,18 +1102,29 @@ def gallery(game: t.Game) -> None:
 # screenshot as the main thing and gets at most a callout or two: a Factorio-style label with a thin line to what it is about, and where a figure
 # is small, a magnified inset of it. Points come from the capture (meta.json); offsets and sizes are in pixels of the 1920 picture.
 ANNOTATIONS = {
-    "01-placements": [{"point": "name", "text": "Every copy shows its blueprint", "offset": (-380, 170)}],
-    "03-belt-ends": [{"point": "out", "text": "What comes out, each second", "offset": (-300, -260),
+    "01-placements": [{"point": "name", "shift": (-45, 0), "text": "Every copy shows its blueprint", "offset": (-335, 170)}],
+    "03-belt-ends": [{"point": "wire", "heading": "1  Add inputs and outputs",
+                      "text": "Test belts and power, only in the editor: never placed", "offset": (520, 140)},
+                     {"point": "out", "heading": "2  Read the numbers", "text": "What comes out, each second", "offset": (-200, 330),
                       "inset": {"dx": 70, "size": (200, 70), "zoom": 2.6}}],
-    "04-machine-status": [{"point": "inserter", "text": "Too slow for its machine", "offset": (-420, -170)}],
-    "05-performance-report": [{"point": "report", "text": "How fast it runs, the biggest problems first", "offset": (-760, 330)}],
-    "06-conflict": [{"point": "window", "text": "Keep yours or the blueprint's, part by part", "offset": (0, 420)}],
-    "07-line-parameters": [{"point": "window", "text": "One number chosen, the others follow by formula", "offset": (-560, 380)}],
-    "08-line-scaled": [{"point": "slider", "text": "One slider for the whole line", "offset": (-520, 200)}],
-    "09-balancer": [{"point": "balancer", "text": "4 belts in, 8 out: its rules picked this balancer", "offset": (260, 300)}],
+    "04-machine-status": [{"point": "button", "heading": "Machine status", "text": "This button marks what holds each machine back",
+                           "offset": (520, 60)},
+                          {"point": "inserter", "text": "Too slow for its machine", "offset": (-420, -170)}],
+    "05-performance-report": [{"point": "report", "shift": (-300, 150), "text": "How fast it runs, the biggest problems first", "offset": (-460, 180)}],
+    "06-conflict": [{"point": "window", "shift": (0, 222), "heading": "Changed a copy by hand?",
+                     "text": "When the blueprint then changes the same part, you choose: yours or the blueprint's", "offset": (0, 198)}],
+    "07-nested": [{"point": "cell", "shift": (202, 0), "heading": "A blueprint inside a blueprint", "text": "Change the cell once: every line that holds it follows",
+                   "offset": (380, 0)},
+                  {"point": "row", "heading": "Repeated in a row", "text": "As many copies as the placement asks for", "offset": (380, -110)}],
+    "08-line-parameters": [{"point": "window", "shift": (-298, 200), "heading": "The blueprint's parameters",
+                            "text": "One number chosen, the others follow by formula", "offset": (-262, 180)}],
+    "09-line-scaled": [{"point": "slider", "shift": (0, 180), "heading": "Made from the parameters",
+                        "text": "Each placement gets this window: one slider for the whole line", "offset": (-130, 380)}],
+    "10-balancer": [{"point": "balancer", "heading": "Two parameters, two sliders",
+                     "text": "4 belts in, 8 out: its rules picked this balancer", "offset": (260, 300)}],
 }
 GALLERY_ORDER = ["01-placements", "02-fix-spreads", "03-belt-ends", "04-machine-status", "05-performance-report", "06-conflict",
-                 "07-line-parameters", "08-line-scaled", "09-balancer", "10-production", "11-library"]
+                 "07-nested", "08-line-parameters", "09-line-scaled", "10-balancer", "11-production", "12-library"]
 CREAM = (255, 230, 192)
 
 
@@ -1149,9 +1186,9 @@ def callout(image, point: tuple, spec: dict, source=None) -> None:
         draw.rectangle(frame, fill=(20, 20, 20, 255), outline=CREAM + (255,), width=3)
         image.paste(zoomed.convert("RGBA"), (ix, iy))
         leader(image, ((region[0] + region[2]) / 2, region[1] if frame[3] < region[1] else region[3]), frame)
-        box = label_box(image, spec["text"], (centre[0], frame[1] - 40), 34)
+        box = label_box(image, spec["text"], (centre[0], frame[1] - (70 if spec.get("heading") else 40)), 34, heading=spec.get("heading"))
     else:
-        box = label_box(image, spec["text"], centre, 34)
+        box = label_box(image, spec["text"], centre, 34, heading=spec.get("heading"))
         leader(image, point, box)
 
 
@@ -1174,7 +1211,10 @@ def annotate() -> None:
             image = raw_picture(name)
             source = image.copy()
             for spec in ANNOTATIONS.get(name, []):
-                callout(image, tuple(meta[name]["points"][spec["point"]]), spec, source)
+                point = meta[name]["points"].get(spec["point"])
+                if point:
+                    shift = spec.get("shift", (0, 0))
+                    callout(image, (point[0] + shift[0], point[1] + shift[1]), spec, source)
         image.convert("RGB").save(GALLERY / f"{name}.png", optimize=True)
         print("gallery:", name, flush=True)
     overview(meta).convert("RGB").save(GALLERY / "00-overview.png", optimize=True)
@@ -1182,14 +1222,17 @@ def annotate() -> None:
 
 
 def before_after():
-    """One copy before the fix (the slow inserter, the slow belt: the last machine short) and after it (built by the robots), side by side."""
+    """One copy before the fix (a slow inserter: the last machine short), the fix made once in the editor, and every copy after it (built by the
+    robots), side by side."""
     from PIL import Image
     image = Image.new("RGBA", (1920, 1080), (20, 19, 18, 255))
-    for k, (name, heading, line) in enumerate((("02-before", "Before", "A slow inserter, a slow belt"),
-                                                ("02-after", "After", "Fixed once: built in every copy"))):
-        half = raw_picture(name).crop((480, 0, 1440, 1080)).crop((5, 0, 955, 1080))
-        image.paste(half, (k * 970, 0))
-        label_box(image, line, (k * 970 + 475, 110), 40, heading=heading)
+    panels = (("02-before", "1  Before", "A slow inserter"), ("02-editor", "2  Fix it in the editor", "Once, in the blueprint"),
+              ("02-after", "3  Every copy follows", "Robots build the fix"))
+    width, gap = 634, 9
+    for k, (name, heading, line) in enumerate(panels):
+        third = raw_picture(name).crop((960 - width // 2, 0, 960 + width // 2, 1080))
+        image.paste(third, (k * (width + gap), 0))
+        label_box(image, line, (k * (width + gap) + width / 2, 110), 34, heading=heading)
     return image
 
 
@@ -1198,7 +1241,7 @@ def overview(meta: dict):
     the robots; arrows between them and a caption under each. Readable at 800 pixels across."""
     from PIL import Image, ImageDraw
     W, H = 1800, 720
-    image = end_background(0.35).resize((W, int(W * 1080 / 1920)), Image.LANCZOS).crop((0, 0, W, H)).convert("RGBA")
+    image = blueprint_paper(W, H)
     # (each panel: the picture, the point it is about, where the middle of the crop is from that point, and how wide the crop is)
     panels = [
         ("ov-map", meta["ov-map"]["points"]["name"], (160, 190), 760, "Place a blueprint", "It stays linked"),
@@ -1528,6 +1571,20 @@ def draw_mouse(image, at, pressed: bool, ring) -> None:
     image.alpha_composite(shade.filter(ImageFilter.GaussianBlur(3)))
     draw.polygon(points, fill=(255, 255, 255, 255), outline=(20, 20, 20, 255), width=2)
     image.alpha_composite(layer)
+
+
+def blueprint_paper(width: int, height: int):
+    """Blueprint paper: dark blue with its grid of tiles, every fifth line stronger, and nothing else on it."""
+    from PIL import Image, ImageDraw
+    image = Image.new("RGBA", (width, height), (16, 38, 68, 255))
+    draw = ImageDraw.Draw(image, "RGBA")
+    for k in range(0, width // 32 + 2):
+        major = k % 5 == 0
+        draw.line((k * 32, 0, k * 32, height), fill=(140, 190, 240, 60 if major else 24), width=2 if major else 1)
+    for k in range(0, height // 32 + 2):
+        major = k % 5 == 0
+        draw.line((0, k * 32, width, k * 32), fill=(140, 190, 240, 60 if major else 24), width=2 if major else 1)
+    return image
 
 
 def end_background(phase: float):
@@ -1963,6 +2020,8 @@ def main() -> int:
     if command not in ("world", "gallery", "video"):
         print("unknown command", command)
         return 1
+    global SLOW_BELT
+    SLOW_BELT = command == "video"
     game = start(fresh=True)
     prepare(game)
     if command == "world":

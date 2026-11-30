@@ -7,16 +7,17 @@
        * Hero: living-blueprints/overview.png on R2, an overview graphic (placement on the map -> editor with numbers -> every copy updated). Also gallery picture 1.
        * Gallery (docs/images/gallery, made by `python tools/showcase.py gallery` on a megabase), in this order, with these captions:
            01-placements.png           Every placement stays linked to its blueprint; click its name to see what it makes.
-           02-fix-spreads.png          Fix the blueprint once: every placement gets the fix, and your robots build it.
-           03-belt-ends.png            Add inputs and outputs with one click: every belt end tells you what comes out.
-           04-machine-status.png       The machine status shows what holds each machine back.
+           02-fix-spreads.png          Before, the fix made once in the editor, and every copy after: your robots build it.
+           03-belt-ends.png            Add inputs and outputs (test parts, only in the editor, never placed): every belt end tells you what comes out.
+           04-machine-status.png       The machine status button shows what holds each machine back.
            05-performance-report.png   The performance report: how fast it runs, and the biggest problems.
-           06-conflict.png             Changed a placement by hand? Choose part by part what to keep.
-           07-line-parameters.png      Parameters: one number chosen, the others follow by formula.
-           08-line-scaled.png          One slider: the circuit line grows with furnaces, cable and circuit assemblers in their ratio.
-           09-balancer.png             Two sliders, and the blueprint picks the balancer that fits.
-           10-production.png           Your whole factory, added up from every placement.
-           11-library.png              Your library: folders, icons, descriptions and search.
+           06-conflict.png             Changed a copy by hand, and the blueprint changes the same part? Choose part by part what to keep.
+           07-nested.png               Blueprints inside blueprints: cells repeated in a row, changed once for every line that holds them.
+           08-line-parameters.png      Parameters: one number chosen, the others follow by formula.
+           09-line-scaled.png          Each placement gets a window made from the blueprint's parameters: one slider scales the line.
+           10-balancer.png             Two sliders, and the blueprint picks the balancer that fits.
+           11-production.png           Your whole factory, added up from every placement.
+           12-library.png              Your library: folders, icons, descriptions and search.
 
      Summary field (info.json "description", shown in search results): keep it to one punchy line, see info.json. -->
 
