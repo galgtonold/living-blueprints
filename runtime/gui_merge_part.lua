@@ -458,6 +458,9 @@ function gui.merge_part_close(player)
   preview.clear(player)
 end
 
+-- (made below: named here, so the function that follows calls it and not a global of the same name, which is nil)
+local go_to
+
 -- Applies the choices; with `advance`, the next conflict opens afterwards. Returns true when it did.
 function gui.merge_part_apply(player, advance)
   local session = storage.lb.merge_part and storage.lb.merge_part[player.index]
@@ -486,7 +489,7 @@ end
 
 -- The view on the map goes to a conflict's place, as the window steps to it (not from the editor: the view stays in the editing area). Going there
 -- closes what the game has open, so the window is built after.
-local function go_to(player, entry)
+function go_to(player, entry)
   local instance = instances.get(entry.instance)
   local states = entry.item and entry.item.states
   local where = states and (states.mine or states.design or states.base)
