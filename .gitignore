@@ -10,3 +10,4 @@ tools/sandbox/saves/
 # videos are hosted on Cloudflare R2, not in Git (made by tools/showcase.py)
 docs/video/*.mp4
 docs/video/clips/
+.wrangler/
