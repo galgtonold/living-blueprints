@@ -10,10 +10,29 @@ words.CONFLICT = {
   world_removed = "lb.reason-world-removed",
   could_not_build = "lb.reason-could-not",
   different_entity = "lb.reason-else",
+  replaced = "lb.reason-replaced",
+}
+
+-- What the player did to a part in conflict (the conflict's `change`, see diff.change_of), as the merge window says it beside what stands there.
+-- ("other", another building, needs no word: the window names the building.)
+words.CHANGE = {
+  turned = "lb.merge-change-turned",
+  settings = "lb.merge-change-settings",
+  ["turned-settings"] = "lb.merge-change-turned-settings",
+}
+
+-- The reason of a part the blueprint put another one in place of, by what the player did to it.
+local REPLACED = {
+  turned = "lb.reason-replaced-turned",
+  settings = "lb.reason-replaced-settings",
+  ["turned-settings"] = "lb.reason-replaced-turned-settings",
 }
 
 -- The localised reason of a conflict, without what the window adds (the blocking building's picture, what the ground lacks).
 function words.conflict(item)
+  if item and item.code == "replaced" and REPLACED[item.change] then
+    return { REPLACED[item.change] }
+  end
   return { words.CONFLICT[item and item.code] or "lb.reason-else" }
 end
 

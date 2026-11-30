@@ -524,7 +524,7 @@ end
 -- Name the blocking entity in conflicts, so players see what is in the way.
 local function name_blockers(plan, extras, locals)
   for _, item in ipairs(plan.conflicts) do
-    if item.code == "blocked" then
+    if item.code == "blocked" or item.code == "replaced" then
       local extra_index = tonumber(string.match(item.blocker_id or "", "^extra:(%d+)$"))
       local blocker = nil
       if extra_index and extras[extra_index] then
@@ -631,7 +631,8 @@ local function settle_conflicts(plan, instance, master, locals, agreed)
   for _, item in ipairs(plan.conflicts) do
     local element_id = item.element_id
     local design, mine = element_id and master[element_id], element_id and locals[element_id]
-    if design and mine and plain(design) == plain(mine) then
+    -- (a part the design replaced is never this: the old part standing as the new one is matched to it before, see match_replaced_parts)
+    if design and mine and plain(design) == plain(mine) and not item.replaces then
       agreed(element_id, design)
     else
       kept[#kept + 1] = item
@@ -641,7 +642,9 @@ local function settle_conflicts(plan, instance, master, locals, agreed)
   for _, item in ipairs(plan.conflicts) do
     local element_id = item.element_id
     if element_id then
-      item.states = { base = instance.base[element_id], design = master[element_id], mine = locals[element_id] }
+      -- A part the design replaced (see core/diff.lua, "replaced"): what was built and what stands are those of the old part, which stands there.
+      local own = item.replaces or element_id
+      item.states = { base = instance.base[own], design = master[element_id], mine = locals[own] }
     end
   end
 end

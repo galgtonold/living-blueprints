@@ -208,13 +208,8 @@ local function on_merge_apply(player, element, tags, name)
   local session = storage.lb.merge and storage.lb.merge[player.index]
   local done = 0
   if session then
-    -- (the design expanded once for all of them; the map drawn again once, below)
-    local batch = {}
-    for element_id, choice in pairs(session.choices) do
-      if commands.resolve_element(session.instance, element_id, choice, batch).ok then
-        done = done + 1
-      end
-    end
+    -- (the map drawn again once, below)
+    done = commands.resolve_choices(session.instance, session.choices)
   end
   close_window(player, MERGE)
   map.refresh()

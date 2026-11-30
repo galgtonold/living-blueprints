@@ -367,7 +367,7 @@ function gui.build_merge_part(player, instance_id, element_id)
     local blocked = item.code == "blocked"
     local row = inner.add({ type = "flow", direction = "horizontal" })
     row.style.vertical_align = "center"
-    local label = row.add({ type = "label", caption = entity_caption(side_of(item).name) })
+    local label = row.add({ type = "label", caption = shared.conflict_caption(item) })
     label.style.maximal_width = 240
     shared.filler(row)
     local pick = row.add({ type = "switch", name = "lb-merge-part-pick-" .. item.element_id,
@@ -458,6 +458,9 @@ function gui.merge_part_close(player)
   preview.clear(player)
 end
 
+-- (made below: named here, so the function that follows calls it and not a global of the same name, which is nil)
+local go_to
+
 -- Applies the choices; with `advance`, the next conflict opens afterwards. Returns true when it did.
 function gui.merge_part_apply(player, advance)
   local session = storage.lb.merge_part and storage.lb.merge_part[player.index]
@@ -466,14 +469,11 @@ function gui.merge_part_apply(player, advance)
     following = neighbour(session, 1)
   end
   if session then
-    -- (the design expanded once for all of them; the map drawn again once, below)
-    local batch = {}
-    for element_id, choice in pairs(session.choices) do
-      local result = commands.resolve_element(session.instance, element_id, choice, batch)
-      -- (a choice that could not be carried out says why, instead of nothing happening)
-      if result and not result.ok then
-        shared.print(player, { "lb." .. (result.key or "msg-could-not-build"), result.detail or "" }, "error")
-      end
+    -- (the map drawn again once, below)
+    local _, failed = commands.resolve_choices(session.instance, session.choices)
+    -- (a choice that could not be carried out says why, instead of nothing happening)
+    for _, result in ipairs(failed) do
+      shared.print(player, { "lb." .. (result.key or "msg-could-not-build"), result.detail or "" }, "error")
     end
   end
   gui.merge_part_close(player)
@@ -489,7 +489,7 @@ end
 
 -- The view on the map goes to a conflict's place, as the window steps to it (not from the editor: the view stays in the editing area). Going there
 -- closes what the game has open, so the window is built after.
-local function go_to(player, entry)
+function go_to(player, entry)
   local instance = instances.get(entry.instance)
   local states = entry.item and entry.item.states
   local where = states and (states.mine or states.design or states.base)

@@ -625,9 +625,7 @@ local function find_named(element, name, found)
 end
 
 -- Plain-language version of a conflict reason, for players.
--- Players see wording chosen by the conflict's code; the blocker is shown by its localised name.
-local CONFLICT_TEXT = words.CONFLICT
-
+-- Players see wording chosen by the conflict's code (see words.conflict); the blocker is shown by its localised name.
 local function plain(item, name)
   if item.code == "blocked" and item.blocker then
     return { "lb.reason-blocked-by", entity_caption(item.blocker) }
@@ -641,7 +639,18 @@ local function plain(item, name)
   elseif prototype and item.code == "could_not_build" then
     return { "lb.reason-ground" }
   end
-  return { CONFLICT_TEXT[item.code] or "lb.reason-else" }
+  return words.conflict(item)
+end
+
+-- The part a conflict is about, as the merge windows name it: a part the blueprint put another one in place of is both, "Inserter -> Fast inserter".
+local function conflict_caption(item)
+  local states = item.states or {}
+  local old = item.replaces and (states.base or states.mine)
+  if old and states.design then
+    return { "lb.merge-part-replaced", entity_caption(old.name), entity_caption(states.design.name) }
+  end
+  local anchor = states.design or states.mine or states.base
+  return anchor and entity_caption(anchor.name) or item.element_id
 end
 
 -- Every button in a conflict entry and its placement actions has this width, so they form a grid.
@@ -655,8 +664,9 @@ local function decision_row(card, instance, item)
   local part = base and base.name or item.part
   local position = item.position or (base and base.position)
   -- The reason has a line of its own, so it is not squeezed beside the buttons; the buttons follow.
+  -- (a part the blueprint put another one in place of is named as both: the reason speaks of the old one)
   local text = card.add({ type = "label", caption = { "lb.needs-decision",
-    part and entity_caption(part) or { "lb.a-part" }, plain(item) } })
+    item.replaces and conflict_caption(item) or part and entity_caption(part) or { "lb.a-part" }, plain(item) } })
   text.style.single_line = false
   text.style.maximal_width = 620
   -- A conflict is a warning, so it is drawn in the warning colour.
@@ -1124,6 +1134,7 @@ shared.tool_button = tool_button
 shared.destroy = destroy
 shared.find_named = find_named
 shared.plain = plain
+shared.conflict_caption = conflict_caption
 shared.decision_row = decision_row
 shared.sorted_definitions = sorted_definitions
 shared.placed_count = placed_count

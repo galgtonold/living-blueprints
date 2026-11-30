@@ -1,5 +1,6 @@
 local shared = require("runtime.gui_shared")
 local perf = require("runtime.perf")
+local words = require("runtime.words")
 local instances, library, commands, lab, map, sync = shared.instances, shared.library, shared.commands, shared.lab, shared.map, shared.sync
 local gui, MERGE, FRAME, BANNER = shared.gui, shared.MERGE, shared.FRAME, shared.BANNER
 local entity_caption, say, open_window, destroy, find_named, title_bar = shared.entity_caption, shared.say, shared.open_window, shared.destroy, shared.find_named, shared.title_bar
@@ -363,14 +364,18 @@ function gui.build_merge(player, instance_id)
       local blocked = item.code == "blocked"
       local choice = session.choices[element_id] or (blocked and "local" or "master")
       session.choices[element_id] = choice
-      local anchor_state = states.design or states.mine or states.base
-      grid.add({ type = "label", caption = anchor_state and entity_caption(anchor_state.name) or element_id })
+      -- (a part the blueprint put another one in place of is one row, named as both: "Inserter -> Fast inserter")
+      grid.add({ type = "label", caption = shared.conflict_caption(item) })
       grid.add({ type = "label", caption = describe_side(states.base, "lb.merge-none") })
       local design_label = grid.add({ type = "label", name = "lb-merge-design-" .. element_id, caption = describe_side(states.design, "lb.merge-removed") })
       -- Where the design's part is blocked, what stands there is the blocking building.
       local mine_text = describe_side(states.mine, "lb.merge-gone")
       if not states.mine and blocked and item.blocker then
         mine_text = { "", entity_caption(item.blocker) }
+      end
+      -- What the player did to it, in words: a part only turned by hand says so.
+      if states.mine and words.CHANGE[item.change] then
+        mine_text = { "lb.merge-mine-changed", mine_text, { words.CHANGE[item.change] } }
       end
       local mine_label = grid.add({ type = "label", name = "lb-merge-mine-" .. element_id, caption = mine_text })
       if choice == "master" then
