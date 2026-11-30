@@ -12,12 +12,12 @@
            04-machine-status.png       The machine status button shows what holds each machine back.
            05-performance-report.png   The performance report: how fast it runs, and the biggest problems.
            06-conflict.png             Changed a copy by hand, and the blueprint changes the same part? Choose part by part what to keep.
-           07-nested.png               Blueprints inside blueprints: cells repeated in a row, changed once for every line that holds them.
-           08-line-parameters.png      Parameters: one number chosen, the others follow by formula.
-           09-line-scaled.png          Each placement gets a window made from the blueprint's parameters: one slider scales the line.
-           10-balancer.png             Two sliders, and the blueprint picks the balancer that fits.
-           11-production.png           Your whole factory, added up from every placement.
-           12-library.png              Your library: folders, icons, descriptions and search.
+           07-library.png              Your library: folders, icons, descriptions and search.
+           08-production.png           Your whole factory, added up from every placement.
+           09-nested.png               Blueprints inside blueprints: cells repeated in a row, changed once for every line that holds them.
+           10-line-parameters.png      Parameters: one number chosen, the others follow by formula.
+           11-line-scaled.png          Each placement gets a window made from the blueprint's parameters: one slider scales the line.
+           12-balancer.png             Two sliders, and the blueprint picks the balancer that fits.
 
      Summary field (info.json "description", shown in search results): keep it to one punchy line, see info.json. -->
 

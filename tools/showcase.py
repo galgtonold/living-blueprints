@@ -1043,7 +1043,7 @@ def gallery(game: t.Game) -> None:
     wire_up(game)
     editor_look(game, 960, 1.05)
     lx, ly = slot(game, LINE_IDS["line"])
-    keep(picture(game, "nested"), "07-nested", {"cell": screen_of(game, lx + 2.5, ly + CELL_ROWS["C"] + 3.5),
+    keep(picture(game, "nested"), "09-nested", {"cell": screen_of(game, lx + 2.5, ly + CELL_ROWS["C"] + 3.5),
                                                "row": screen_of(game, lx + 1 + 3 * 5, ly + CELL_ROWS["F"] + 3.5)})
     # Parameters: the circuit line in the editor, with its parameters (one chosen, two worked out by formulas, the machine)...
     game.call("params_editor_open")
@@ -1051,7 +1051,7 @@ def gallery(game: t.Game) -> None:
     place_window(game, "lb-params", WIDTH - 1000, 200)
     editor_look(game, 760, 1.05)
     path = picture(game, "line-editor")
-    keep(path, "08-line-parameters", {"window": window_point(game, "lb-params")})
+    keep(path, "10-line-parameters", {"window": window_point(game, "lb-params")})
     close_windows(game)
     leave_editor(game, save=False)
     # ...and in the world, set to 4 circuit assemblers: 10 furnaces and 6 cable assemblers came with them; its ore and plates come from the west.
@@ -1061,7 +1061,7 @@ def gallery(game: t.Game) -> None:
     game.wait_ticks(20)
     place_window(game, "lb-pp", WIDTH - 780, 220)
     path = picture(game, "line")
-    keep(path, "09-line-scaled", {"slider": box_center(element_box(game, "lb-pp-slider")[0])})
+    keep(path, "11-line-scaled", {"slider": box_center(element_box(game, "lb-pp-slider")[0])})
     close_windows(game)
 
     # The balancer: 4 belts in, 8 out, the balancer the rules picked for that, built, with its belts.
@@ -1078,13 +1078,13 @@ def gallery(game: t.Game) -> None:
     game.call("params_values_open", balancer)
     game.wait_ticks(20)
     place_window(game, "lb-pp", WIDTH - 780, 220)
-    keep(picture(game, "balancer"), "10-balancer", {"balancer": screen_of(game, box["right"], centre[1])})
+    keep(picture(game, "balancer"), "12-balancer", {"balancer": screen_of(game, box["right"], centre[1])})
     close_windows(game)
 
     # The whole factory: what every placement makes and uses, added up (the base's power left out: it is made outside the blueprints).
     camera(game, CIRCUITS[0], CIRCUITS[1], 0.55)
     main_window(game, 3)
-    keep(picture(game, "production"), "11-production")
+    keep(picture(game, "production"), "08-production")
     close_windows(game)
 
     # The library, in folders.
@@ -1092,7 +1092,7 @@ def gallery(game: t.Game) -> None:
     main_window(game, 1)
     game.call("gui_click", "lb-folder-go-Circuits", {"path": "Circuits"}, True)
     game.wait_ticks(20)
-    keep(picture(game, "library"), "12-library")
+    keep(picture(game, "library"), "07-library")
     close_windows(game)
     annotate()
 
@@ -1113,18 +1113,18 @@ ANNOTATIONS = {
     "05-performance-report": [{"point": "report", "shift": (-300, 150), "text": "How fast it runs, the biggest problems first", "offset": (-460, 180)}],
     "06-conflict": [{"point": "window", "shift": (0, 222), "heading": "Changed a copy by hand?",
                      "text": "When the blueprint then changes the same part, you choose: yours or the blueprint's", "offset": (0, 198)}],
-    "07-nested": [{"point": "cell", "shift": (202, 0), "heading": "A blueprint inside a blueprint", "text": "Change the cell once: every line that holds it follows",
+    "09-nested": [{"point": "cell", "shift": (202, 0), "heading": "A blueprint inside a blueprint", "text": "Change the cell once: every line that holds it follows",
                    "offset": (380, 0)},
                   {"point": "row", "heading": "Repeated in a row", "text": "As many copies as the placement asks for", "offset": (380, -110)}],
-    "08-line-parameters": [{"point": "window", "shift": (-298, 200), "heading": "The blueprint's parameters",
+    "10-line-parameters": [{"point": "window", "shift": (-298, 200), "heading": "The blueprint's parameters",
                             "text": "One number chosen, the others follow by formula", "offset": (-262, 180)}],
-    "09-line-scaled": [{"point": "slider", "shift": (0, 180), "heading": "Made from the parameters",
+    "11-line-scaled": [{"point": "slider", "shift": (0, 180), "heading": "Made from the parameters",
                         "text": "Each placement gets this window: one slider for the whole line", "offset": (-130, 380)}],
-    "10-balancer": [{"point": "balancer", "heading": "Two parameters, two sliders",
+    "12-balancer": [{"point": "balancer", "heading": "Two parameters, two sliders",
                      "text": "4 belts in, 8 out: its rules picked this balancer", "offset": (260, 300)}],
 }
 GALLERY_ORDER = ["01-placements", "02-fix-spreads", "03-belt-ends", "04-machine-status", "05-performance-report", "06-conflict",
-                 "07-nested", "08-line-parameters", "09-line-scaled", "10-balancer", "11-production", "12-library"]
+                 "07-library", "08-production", "09-nested", "10-line-parameters", "11-line-scaled", "12-balancer"]
 CREAM = (255, 230, 192)
 
 
@@ -1574,22 +1574,14 @@ def draw_mouse(image, at, pressed: bool, ring) -> None:
 
 
 def blueprint_paper(width: int, height: int):
-    """Blueprint paper: dark blue with its grid of tiles, every fifth line stronger, and nothing else on it."""
-    from PIL import Image, ImageDraw
-    image = Image.new("RGBA", (width, height), (16, 38, 68, 255))
-    draw = ImageDraw.Draw(image, "RGBA")
-    for k in range(0, width // 32 + 2):
-        major = k % 5 == 0
-        draw.line((k * 32, 0, k * 32, height), fill=(140, 190, 240, 60 if major else 24), width=2 if major else 1)
-    for k in range(0, height // 32 + 2):
-        major = k % 5 == 0
-        draw.line((0, k * 32, width, k * 32), fill=(140, 190, 240, 60 if major else 24), width=2 if major else 1)
-    return image
+    """Blueprint paper for the overview: the end card's ground, standing still."""
+    from PIL import Image
+    return end_background(0.35).resize((width, int(width * 1080 / 1920)), Image.LANCZOS).crop((0, 0, width, height)).convert("RGBA")
 
 
 def end_background(phase: float):
-    """The end card's ground: dark blueprint paper with its grid, and on it, faintly, the same cell drawn again and again in rows, as copies of
-    one blueprint; all of it drifting slowly."""
+    """The end card's ground: dark blueprint paper with its grid, faint lines for the tiles and stronger ones every fifth, drifting slowly.
+    (Nothing drawn on it: the cells drawn on it in chalk were busy behind the pictures.)"""
     from PIL import Image, ImageDraw
     import math
     image = Image.new("RGB", (1920, 1080), (16, 38, 68))
@@ -1605,25 +1597,6 @@ def end_background(phase: float):
         y = k * 32
         major = (k % 5) == 0
         draw.line((0, y, 1920, y), fill=(140, 190, 240, 46 if major else 18), width=2 if major else 1)
-    chalk = (210, 232, 252, 34)
-    for row in range(3):
-        for col in range(-1, 6):
-            cx, cy = col * 400 + 200 + shift % 400 - (0 if row % 2 else 200), row * 400 + 140
-            s = 64
-            draw.rectangle((cx - s, cy - s, cx + s, cy + s), outline=chalk, width=4)
-            pts = []
-            for i in range(33):
-                a = 2 * math.pi * i / 32
-                rr = s * 0.48 if i % 4 in (1, 2) else s * 0.36
-                pts.append((cx + rr * math.cos(a), cy + rr * math.sin(a)))
-            draw.line(pts, fill=chalk, width=4)
-            for side in (-1, 1):
-                by = cy + side * (s + 44)
-                draw.rectangle((cx - 160, by - 14, cx + 160, by + 14), outline=chalk, width=3)
-                for j in range(-3, 4):
-                    bx = cx + j * 46
-                    draw.line((bx - 6, by - 7, bx + 6, by, bx - 6, by + 7), fill=chalk, width=3)
-                draw.line((cx, cy + side * s, cx, by - side * 14), fill=chalk, width=4)
     return image.convert("RGBA")
 
 
