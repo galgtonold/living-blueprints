@@ -70,7 +70,16 @@ local function max_power(entity, ghost)
     end
     return per_tick * 60 * math.max(0.2, 1 + bonus)
   end)
-  return ok and watts or 0
+  -- (what makes or stores power is no use of it: the editing area's power interface reports an endless draw, which made the panel's peak power
+  -- infinite - "in MW" - once inputs and outputs were added)
+  if not ok or watts ~= watts or watts >= 1e15 then
+    return 0
+  end
+  local prototype_type = ghost and entity.ghost_type or entity.type
+  if prototype_type == "electric-energy-interface" then
+    return 0
+  end
+  return watts
 end
 
 -- The machines in an area of a surface. Returns {inputs, outputs, machines}: per second, each entry {key, type,

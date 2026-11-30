@@ -43,6 +43,42 @@ def instance_conflicts(game: "t.Game") -> int:
     return [i for i in game.call("instances") if i["definition"] == "gcell"][0]["conflicts"]
 
 
+def run_replaced_turned(game: "t.Game") -> None:
+    """An inserter turned by hand, which the blueprint then swaps for a fast inserter: one conflict, and its default never leaves the spot empty."""
+    game.call("clear_area", 50, 0, 100, 40)
+    game.call("place", "iron-chest", 55.5, 6.5, 0)
+    game.call("place", "inserter", 56.5, 6.5, 4)
+    game.call("place", "iron-chest", 57.5, 6.5, 0)
+    game.call("capture", "rcell", 55, 6, 58, 7)
+    game.call("clear_area", 50, 0, 60, 20)
+    game.call("give", "rcell")
+    game.call("place_from_cursor", 80.5, 20.5, 0)
+    found = t.wait_until(lambda: [i for i in game.call("instances") if i["definition"] == "rcell"])
+    instance = found[0]
+    area = "{{70, 10}, {90, 30}}"
+    # (placed as ghosts: built, as robots would)
+    game.run("for _, g in pairs(game.surfaces.nauvis.find_entities_filtered{name='entity-ghost', area=%s}) do g.revive{raise_revive=true} end" % area)
+    game.call("sync_instance", instance["id"])
+    # Turned by hand.
+    game.run("local i = game.surfaces.nauvis.find_entities_filtered{name='inserter', area=%s}[1] i.direction = defines.direction.south" % area)
+    game.call("sync_instance", instance["id"])
+    old = [e for e in game.call("definition", "rcell")["elements"] if e["name"] == "inserter"][0]
+    game.call("edit_definition", "rcell", {"op": "remove", "element_id": old["id"]})
+    game.call("edit_definition", "rcell", {"op": "add", "element_id": "fast", "name": "fast-inserter", "x": old["x"], "y": old["y"],
+                                           "direction": old.get("direction", 4), "settings": {}})
+    conflicts = t.wait_until(lambda: game.call("instance_conflicts", instance["id"]) or None, 6) or game.call("instance_conflicts", instance["id"])
+    t.check("a turned part the blueprint replaces is one conflict, saying it was turned", len(conflicts) == 1 and conflicts[0]["code"] == "replaced"
+            and conflicts[0]["replaces"] == old["id"] and conflicts[0]["change"] == "turned", conflicts)
+    game.call("gui_click", "lb-merge-open", {"instance": instance["id"]})
+    game.call("gui_click", "lb-merge-apply", {"instance": instance["id"]})
+    spot = lambda: game.run("local s = game.surfaces.nauvis local n = 0 "
+                            "for _, e in pairs(s.find_entities_filtered{area=%s}) do "
+                            "if e.name == 'fast-inserter' or (e.name == 'entity-ghost' and e.ghost_name == 'fast-inserter') "
+                            "or (e.name == 'inserter' and e.to_be_deconstructed()) then n = n + 1 end end rcon.print(tostring(n))" % area).strip()
+    t.check("applying the merge as it comes swaps in the fast inserter (or orders it), never an empty spot",
+            spot() != "0" and game.call("instance_conflicts", instance["id"]) == [], (spot(), game.call("instance_conflicts", instance["id"])))
+
+
 def main() -> int:
     keep = "--keep" in sys.argv
     rcon = t.start_server()
@@ -484,6 +520,7 @@ def main() -> int:
         t.check("once upgraded it keeps its recipe and the plates in it, with no conflict", after.split()[:2] == ["iron-gear-wheel", "10"]
                 and conflicts == [], (after, conflicts))
         t.check("and the module the design added is asked for", after.split()[2] != "0" or after.split()[3] == "1", after)
+        run_replaced_turned(game)
     finally:
         rcon.close()
         if not keep:

@@ -118,6 +118,11 @@ local function consumption(entity)
       active = active * math.max(0.2, 1 + bonus)
     end
   end)
+  -- A beacon uses what it uses all the time, working or not: its whole use counted as standing use, once. (The prototype's drain of a beacon is
+  -- reported as its whole use as well, and added to it every beacon counted twice: 960 kW for the game's 480.)
+  if prototype.type == "beacon" then
+    return 0, active
+  end
   return active, drain
 end
 

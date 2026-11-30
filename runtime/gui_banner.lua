@@ -481,6 +481,10 @@ end
 local format_rate = require("runtime.format").rate
 
 local function format_power(watts)
+  -- (a number that is no number, or endless, is never shown as one)
+  if watts ~= watts or watts >= 1e15 then
+    return "?"
+  end
   if watts >= 1e6 then
     return string.format("%.2f MW", watts / 1e6)
   end
@@ -611,6 +615,23 @@ function gui.update_rates(player)
     storage.lb.efficiency[player.index] = efficiency
   else
     storage.lb.efficiency[player.index] = nil
+  end
+  -- (once the figures are worked out, the panel says what the performance report says: the machines' average share of their full speed in the
+  -- figures. Measured from the game it started at 0 % before power came, and followed so slowly that it showed 17 % while the machines ran at
+  -- 88 and 100 % and the report said 47 %.)
+  local open = storage.lb.lab and storage.lb.lab.open and storage.lb.lab.open[player.index]
+  local report = open and not open.flow_stale and open.flow_report
+  if report and report.machines then
+    local sum, count = 0, 0
+    for _, machine in ipairs(report.machines) do
+      if machine.recipe and (machine.max or 0) > 0 then
+        sum = sum + math.min(1, (machine.crafts or 0) / machine.max)
+        count = count + 1
+      end
+    end
+    if count > 0 then
+      efficiency = sum / count
+    end
   end
   local percent = efficiency and math.floor(efficiency * 100 + 0.5) or nil
   local parts = { unit, tostring(result.machines), string.format("%.0f", result.power), tostring(percent) }

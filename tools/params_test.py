@@ -1059,6 +1059,45 @@ def run_snap_grid0(game):
             and tile in [{k: box[k] for k in ("left", "top", "right", "bottom")} for box in outlines["boxes"]], outlines)
 
 
+def run_bind_upgrade(game):
+    """A bound machine upgraded in the editor keeps its binding: by hand (fast replace) and by the upgrade planner. One mined and built again
+    later starts unbound."""
+    game.call("ensure_character")
+    game.call("create_definition", "bupg")
+    game.call("lab_open_player", "bupg")
+    game.call("lab_place", "bupg", "assembling-machine-2", 10.5, 10.5, 0, "iron-gear-wheel")
+    game.call("lab_place", "bupg", "assembling-machine-2", 20.5, 10.5, 0, "iron-gear-wheel")
+    game.call("lab_place", "bupg", "assembling-machine-2", 30.5, 10.5, 0, "iron-gear-wheel")
+    recipe = game.call("lab_param_add", "recipe", "recipe")
+    bound = game.call("lab_bind", "bupg", recipe["id"], 8, 8, 33, 13)
+    t.check("three machines bound to the recipe", bound["done"] == 3, bound)
+    origin = game.call("lab_origin", "bupg")
+    lab = "game.surfaces['living-blueprints-lab']"
+    # By hand: an assembling machine 3 in the cursor built over the first.
+    game.run("local p = game.players[1] p.cursor_stack.set_stack({name='assembling-machine-3', count=5}) "
+             "p.build_from_cursor{position={%s, %s}} p.clear_cursor()" % (origin["x"] + 10.5, origin["y"] + 10.5))
+    # The upgrade planner on the second.
+    game.run("local m = %s.find_entities_filtered{name='assembling-machine-2', position={%s, %s}, radius=0.5}[1] "
+             "m.order_upgrade{target='assembling-machine-3', force=m.force}" % (lab, origin["x"] + 20.5, origin["y"] + 10.5))
+    count = lambda: len([e for e in game.call("lab_entities", "bupg") if e["name"] == "assembling-machine-3" and not e["ghost"]])
+    t.check("both machines are upgraded", bool(t.wait_until(lambda: count() == 2, 6)), game.call("lab_entities", "bupg"))
+    # The third mined, and a machine built there a while later.
+    force = game.run("local m = %s.find_entities_filtered{name='assembling-machine-2', position={%s, %s}, radius=0.5}[1] "
+                     "local f = m.force.name m.destroy{raise_destroy=true} rcon.print(f)" % (lab, origin["x"] + 30.5, origin["y"] + 10.5)).strip()
+    game.wait_ticks(30)
+    game.run("local m = %s.create_entity{name='assembling-machine-3', position={%s, %s}, force='%s', raise_built=true} "
+             "m.set_recipe('iron-gear-wheel')" % (lab, origin["x"] + 30.5, origin["y"] + 10.5, force))
+    game.wait_ticks(5)
+    state = game.call("lab_params_state")
+    t.check("the upgraded machines keep their binding; the one built later over a mined one has none", state["bound"] == 2, state)
+    saved = game.call("lab_commit_player")
+    t.check("saving drops no binding", saved.get("released_bindings") == 0, saved)
+    expanded = game.call("params_expand", "bupg", {recipe["id"]: "copper-cable"})
+    cables = [e for e in expanded if e.startswith("assembling-machine-3:copper-cable")]
+    t.check("placed with copper cable, the two upgraded machines make it, the third still gears", len(cables) == 2
+            and len([e for e in expanded if e.startswith("assembling-machine-3:iron-gear-wheel")]) == 1, expanded)
+
+
 def run_belt_family(game):
     """A belt parameter takes the undergrounds and splitters along: one binding, and each part becomes the one of the chosen tier."""
     game.call("ensure_character")
@@ -2408,6 +2447,14 @@ def run_power(game):
     machine = [g for g in power["groups"] if abs(g["x"] - game.call("lab_origin", "pwr1")["x"] - 10) < 6]
     t.check("the group of the idle machine uses what it draws standing, up to it working",
             len(machine) == 1 and 2000 < machine[0]["uses"] < 3000 and 75000 < machine[0]["uses_max"] < 80000 and machine[0]["makes_max"] == 0, power)
+    rated = game.call("lab_rates")["power"]
+    t.check("the editor's peak power leaves out the power interfaces (it was endless: 'in MW')", 0 < rated < 1e7, rated)
+    game.call("lab_place", "pwr1", "beacon", 9.5, 13.5, 0)
+    game.call("lab_ensure_power")
+    power = game.call("lab_power")
+    machine = [g for g in power["groups"] if abs(g["x"] - game.call("lab_origin", "pwr1")["x"] - 10) < 6]
+    t.check("a beacon counts its 480 kW once, working or not (it was counted twice)",
+            len(machine) == 1 and 470000 < machine[0]["uses"] - 2500 < 490000 and 470000 < machine[0]["uses_max"] - 77500 < 490000, power)
     game.call("gui_click", "lb-discard")
     game.call("gui_click", "lb-do-discard")
     # Steam engines on a group of poles: the interface takes what they make, so they run at full (with steam to make it from).
@@ -2644,7 +2691,7 @@ def main() -> int:
         # (`LB_ONLY=run_snap,run_rules` runs only those parts: each makes its own designs, so what was just changed is tested alone and not the rest)
         only = [name for name in os.environ.get("LB_ONLY", "").split(",") if name]
         for part in (run, run_editor, run_links, run_mismatch, run_cut_paste, run_repeat_features, run_rules, run_switch, run_restructure, run_snap,
-                     run_snap_layout, run_snap_more, run_emptied, run_emptied_ghosts, run_snap_grid0, run_belt_family, run_param_markers, run_give_temporary, run_supply_steady, run_wire_boiler, run_wire_drains, run_power_no_room, run_flipped, run_child_over_tests, run_interface_unchanged, run_map_zoom, run_rich_names, run_name_tip, run_design_summary, run_variant_figures, run_spike_probe, run_variant_large, run_science_wiring, run_steel_guess, run_build_stutter, run_science_inserters, run_green_inserter, run_too_few_makers, run_blue_engines, run_slow_design, run_output_inserter, run_research_follows_game, run_furnace_guess, run_part_overrides, run_snap_oracle, run_relayout, run_wire_between, run_child_poles, run_stale_blueprint, run_power, run_design_panel, run_types):
+                     run_snap_layout, run_snap_more, run_emptied, run_emptied_ghosts, run_snap_grid0, run_belt_family, run_bind_upgrade, run_param_markers, run_give_temporary, run_supply_steady, run_wire_boiler, run_wire_drains, run_power_no_room, run_flipped, run_child_over_tests, run_interface_unchanged, run_map_zoom, run_rich_names, run_name_tip, run_design_summary, run_variant_figures, run_spike_probe, run_variant_large, run_science_wiring, run_steel_guess, run_build_stutter, run_science_inserters, run_green_inserter, run_too_few_makers, run_blue_engines, run_slow_design, run_output_inserter, run_research_follows_game, run_furnace_guess, run_part_overrides, run_snap_oracle, run_relayout, run_wire_between, run_child_poles, run_stale_blueprint, run_power, run_design_panel, run_types):
             if not only or part.__name__ in only:
                 part(game)
     return t.summary()

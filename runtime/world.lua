@@ -481,6 +481,32 @@ function world.build_quietly(surface, force, element_state)
       built = built or ghost
     end
   end
+  -- (and what the part asks to have put in - modules, mostly - put in at once: revived, a plan of a building with modules stood there without them,
+  -- and the figures worked out from the copies left out modules and beacons: a beaconed column counted as a third of what it makes)
+  if built and built.valid then
+    local ok_find, proxies = pcall(surface.find_entities_filtered, { type = "item-request-proxy", position = built.position, radius = 0.5 })
+    for _, proxy in pairs(ok_find and proxies or {}) do
+      if proxy.valid and proxy.proxy_target == built then
+        for _, plan in pairs(proxy.insert_plan or {}) do
+          local id = plan.id
+          local name = type(id) == "table" and id.name or id
+          local quality = type(id) == "table" and id.quality or nil
+          for _, place in pairs(plan.items and plan.items.in_inventory or {}) do
+            pcall(function()
+              local inventory = built.get_inventory(place.inventory)
+              local slot = inventory and inventory[(place.stack or 0) + 1]
+              if slot then
+                slot.set_stack({ name = name, count = place.count or 1, quality = quality })
+              else
+                built.insert({ name = name, count = place.count or 1, quality = quality })
+              end
+            end)
+          end
+        end
+        proxy.destroy()
+      end
+    end
+  end
   -- (a drill with no ore under it, or a pump away from water, is refused as a plan: it is put there as it is, without its settings)
   if not built then
     local made

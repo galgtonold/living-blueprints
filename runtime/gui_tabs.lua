@@ -27,6 +27,36 @@ end
 
 -- The tooltip of a design: its name, what it says about itself, how big it is, what it is made of (as the game's own icons), what is inside it
 -- and where it is used. (A tooltip cannot hold a picture of the design: the text is what there is room for.)
+-- How many parts a blueprint places, those of the blueprints inside it included, with their default values: a block of 800 parts made only of
+-- blueprints inside showed as "0 parts". (`seen`: counts already made during one redraw, by id; `active`: the ids being counted, against loops)
+local expand = require("core.expand")
+local params = require("core.params")
+local function total_parts(definitions, id, seen, active)
+  if seen[id] then
+    return seen[id]
+  end
+  local definition = definitions[id]
+  if not definition or active[id] then
+    return 0
+  end
+  active[id] = true
+  local total = 0
+  for _ in pairs(definition.elements or {}) do
+    total = total + 1
+  end
+  if next(definition.children or {}) then
+    local ok, links = pcall(function()
+      return expand.child_links(definitions, definition, params.values(definition, nil, definitions), nil, active)
+    end)
+    for _, entry in ipairs(ok and links or {}) do
+      total = total + total_parts(definitions, entry.child_id, seen, active)
+    end
+  end
+  active[id] = nil
+  seen[id] = total
+  return total
+end
+
 local function plain_text(text)
   return (tostring(text or ""):gsub("%[", "("))
 end
@@ -84,7 +114,7 @@ local function design_tooltip(id, definition)
   end
   if total > 0 and left ~= math.huge then
     add(FACT, { "lb.tt-size" }, "[/font] ", math.floor(right - left + 1.5), " × ", math.floor(bottom - top + 1.5), " ", { "lb.tt-tiles" },
-      "   " .. FACT, { "lb.tt-parts" }, "[/font] ", total)
+      "   " .. FACT, { "lb.tt-parts" }, "[/font] ", total_parts(storage.lb.definitions, id, {}, {}))
   end
   local kinds = {}
   for name, count in pairs(counts) do
@@ -396,6 +426,7 @@ local function fill_designs(scroll, player)
     end
     return
   end
+  local part_counts = {}
   for _, entry in ipairs(list) do
     local id, definition = entry.id, entry.definition
     if not searching and folders.of(definition) ~= folder then
@@ -412,10 +443,7 @@ local function fill_designs(scroll, player)
     text.style.vertical_spacing = 4
     text.style.horizontally_stretchable = true
     local times = placed_count(id)
-    local parts = 0
-    for _ in pairs(definition.elements or {}) do
-      parts = parts + 1
-    end
+    local parts = total_parts(storage.lb.definitions, id, part_counts, {})
     local container = not (times > 0) and placed_inside(id) or nil
     local facts = { "", "   " .. shared.tone_text("muted"), counted(parts, "lb.parts-one", "lb.parts-many") }
     if searching and folders.of(definition) ~= "" then
