@@ -262,6 +262,121 @@ check("after applying a clean plan, a second plan is empty (idempotent)", functi
   assert_equal(#second.conflicts, 0)
 end)
 
+-- A part replaced in the design (a new id at the same place) ---------------
+
+-- (sizes and overlaps as the game has them, by a size in the state: 1 x 1 unless it says otherwise)
+local function half_of(s)
+  return (s.w or 1) / 2, (s.h or 1) / 2
+end
+local function overlap_of(a, b)
+  local ax, ay = half_of(a)
+  local bx, by = half_of(b)
+  return math.abs(a.position.x - b.position.x) < ax + bx and math.abs(a.position.y - b.position.y) < ay + by
+end
+local REAL = { overlaps = overlap_of, half_extents = half_of }
+
+-- The base given as states (as sync gives it), so what the player did can be told.
+local function replaced_plan(base, locals, master, extras)
+  return diff.plan({ base_states = base, base_sig = sig, locals = locals, extras = extras or {}, master = master }, REAL)
+end
+
+check("what the player did to a part: turned, settings, both, another part, nothing", function()
+  local before = state("inserter", 1.5, 0.5, 4)
+  assert_equal(diff.change_of(before, state("inserter", 1.5, 0.5, 8)), "turned")
+  assert_equal(diff.change_of(before, state("inserter", 1.5, 0.5, 4, { filters = { "iron-plate" } })), "settings")
+  assert_equal(diff.change_of(before, state("inserter", 1.5, 0.5, 0, { filters = { "iron-plate" } })), "turned-settings")
+  assert_equal(diff.change_of(before, state("fast-inserter", 1.5, 0.5, 4)), "other")
+  assert_equal(diff.change_of(before, state("inserter", 2.5, 0.5, 4)), "other")
+  assert_equal(diff.change_of(before, state("inserter", 1.5, 0.5, 4)), nil)
+  -- (a ghost of the very same part is the same part)
+  local ghost = state("inserter", 1.5, 0.5, 4)
+  ghost.ghost = true
+  assert_equal(diff.change_of(before, ghost), nil)
+  -- (no direction is north)
+  local northward = state("inserter", 1.5, 0.5, 0)
+  northward.direction = nil
+  assert_equal(diff.change_of(state("inserter", 1.5, 0.5, 0), northward), nil)
+end)
+
+check("an inserter turned by hand that the design made a fast inserter: one conflict, which says it was turned", function()
+  local old = state("inserter", 1.5, 0.5, 4)
+  local plan = replaced_plan({ old = old, belt = belt }, { old = state("inserter", 1.5, 0.5, 8), belt = belt },
+    { new = state("fast-inserter", 1.5, 0.5, 4), belt = belt })
+  assert_equal(#plan.conflicts, 1, "one conflict for the one spot")
+  local item = plan.conflicts[1]
+  assert_equal(item.element_id, "new")
+  assert_equal(item.code, "replaced")
+  assert_equal(item.replaces, "old")
+  assert_equal(item.change, "turned")
+  assert_equal(item.part, "fast-inserter")
+  -- Nothing is built or taken away until the player decides; the old part keeps its base meanwhile, the new one has none.
+  assert_equal(#plan.actions, 0)
+  assert_equal(plan.base_updates.old, sig(old))
+  assert_equal(plan.base_updates.new, nil)
+end)
+
+check("an inserter whose settings the player changed, replaced in the design: one conflict that says settings", function()
+  local old = state("inserter", 1.5, 0.5, 4)
+  local plan = replaced_plan({ old = old }, { old = state("inserter", 1.5, 0.5, 4, { filters = { "coal" } }) },
+    { new = state("fast-inserter", 1.5, 0.5, 4) })
+  assert_equal(#plan.conflicts, 1)
+  assert_equal(plan.conflicts[1].code, "replaced")
+  assert_equal(plan.conflicts[1].change, "settings")
+end)
+
+check("a replaced part the player did not touch is no conflict: it goes and the new one comes", function()
+  local old = state("inserter", 1.5, 0.5, 4)
+  local plan = replaced_plan({ old = old }, { old = old }, { new = state("fast-inserter", 1.5, 0.5, 4) })
+  assert_equal(#plan.conflicts, 0)
+  assert_equal(count_ops(plan, "remove"), 1)
+  assert_equal(count_ops(plan, "add"), 1)
+end)
+
+check("a new part of another size where a changed part was removed: two conflicts, not one", function()
+  local old = state("inserter", 1.5, 1.5, 4)
+  local big = state("assembling-machine-1", 1.5, 1.5, 0)
+  big.w, big.h = 3, 3
+  local plan = replaced_plan({ old = old }, { old = state("inserter", 1.5, 1.5, 8) }, { big = big })
+  assert_equal(#plan.conflicts, 2)
+  local codes = {}
+  for _, item in ipairs(plan.conflicts) do
+    codes[item.element_id] = item.code
+  end
+  assert_equal(codes.old, "master_removed")
+  assert_equal(codes.big, "blocked")
+end)
+
+check("two parts replaced side by side, both changed by the player: each new part is paired with the old one at its place", function()
+  local plan = replaced_plan(
+    { a = state("inserter", 1.5, 0.5, 4), b = state("inserter", 3.5, 0.5, 4) },
+    { a = state("inserter", 1.5, 0.5, 8), b = state("inserter", 3.5, 0.5, 0) },
+    { x = state("fast-inserter", 1.5, 0.5, 4), y = state("fast-inserter", 3.5, 0.5, 4) })
+  assert_equal(#plan.conflicts, 2)
+  local replaces = {}
+  for _, item in ipairs(plan.conflicts) do
+    replaces[item.element_id] = item.replaces
+  end
+  assert_equal(replaces.x, "a")
+  assert_equal(replaces.y, "b")
+end)
+
+check("keeping a turned inserter the design replaced: the new part counts as taken, the old one stands as the player's version of it", function()
+  -- What resolving with Mine stores (see commands.resolve_element): the old id forgotten, the new id's base the design's part. The inserter that
+  -- stands there is matched to the new id by its place (the two are of one kind): kept as the player's change, no conflict, nothing built.
+  local fast = state("fast-inserter", 1.5, 0.5, 4)
+  local plan = replaced_plan({ new = fast }, { new = state("inserter", 1.5, 0.5, 8) }, { new = fast })
+  assert_equal(#plan.conflicts, 0)
+  assert_equal(#plan.actions, 0)
+  assert_equal(plan.local_changes[1], "new")
+end)
+
+check("the design's choice for a replaced part: once the old one is gone, the new one is built", function()
+  -- What resolving with Blueprint stores: the old id forgotten, the new one without a base until it is built.
+  local plan = replaced_plan({}, {}, { new = state("fast-inserter", 1.5, 0.5, 4) })
+  assert_equal(#plan.conflicts, 0)
+  assert_equal(count_ops(plan, "add"), 1)
+end)
+
 -- Expansion and nesting ----------------------------------------------------
 
 local function build_definitions()

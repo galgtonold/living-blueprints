@@ -1507,6 +1507,7 @@ function api.instance_conflicts(instance_id)
   local list = {}
   for _, item in ipairs(instance and instance.conflicts or {}) do
     list[#list + 1] = { id = item.element_id, code = item.code, part = item.part, blocker = item.blocker, blocker_id = item.blocker_id,
+      replaces = item.replaces, change = item.change,
       x = item.position and item.position.x, y = item.position and item.position.y }
   end
   return json(list)
