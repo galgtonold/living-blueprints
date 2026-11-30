@@ -221,6 +221,9 @@ local function slot_origin(definition_id)
   return root.slots[definition_id]
 end
 
+-- The editing area's own floor (see data.lua), and the lab floor it is made from.
+local FLOOR_NAMES = { "lb-floor-1", "lb-floor-2", "lab-dark-1", "lab-dark-2" }
+
 -- Empties a slot. What stands there was made from nothing (editing has unlimited items), so it is
 -- removed without a trace: nothing goes into the player's inventory or onto the ground.
 local function clear_area(lab_surface, origin)
@@ -233,13 +236,12 @@ local function clear_area(lab_surface, origin)
     end
   end
   -- Tiles laid there (concrete, landfill...) go as well, or a discarded edit would leave them for the next one.
+  -- (only the tiles that are not the editing area's own floor are asked for: asking for every tile of the area, to keep the few laid there, took
+  -- 50 to 70 milliseconds, twice at every switch between designs - the area left and the one opened -, and the game stuttered in every client)
   local floor = {}
-  for _, tile in pairs(lab_surface.find_tiles_filtered({ area = area })) do
-    local name = tile.name
-    if name:sub(1, 8) ~= "lb-floor" and name:sub(1, 8) ~= "lab-dark" then
-      floor[#floor + 1] = { name = (tile.position.x + tile.position.y) % 2 == 0 and "lb-floor-1" or "lb-floor-2",
-        position = tile.position }
-    end
+  for _, tile in pairs(lab_surface.find_tiles_filtered({ area = area, name = FLOOR_NAMES, invert = true })) do
+    floor[#floor + 1] = { name = (tile.position.x + tile.position.y) % 2 == 0 and "lb-floor-1" or "lb-floor-2",
+      position = tile.position }
   end
   if #floor > 0 then
     lab_surface.set_tiles(floor)

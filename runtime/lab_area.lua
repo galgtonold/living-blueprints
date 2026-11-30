@@ -341,7 +341,7 @@ function lab.has_changes(player, ignore_meta)
   if open.tests_key and lab.tests_key(open) ~= open.tests_key then
     return true, "tests"
   end
-  if tiles_key(tiles_in(surface(), area, open.origin)) ~= tiles_key(definition.tiles) then
+  if tiles_key(tiles_in(surface(), area, open.origin, true)) ~= tiles_key(definition.tiles) then
     return true, "tiles"
   end
   if #world.capture_trains(surface(), player.force, area, open.origin) ~= #(definition.trains or {}) then

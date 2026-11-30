@@ -231,9 +231,17 @@ end
 
 -- Tiles a player can place (concrete, landfill...) in an area, relative to an origin. Natural ground is not
 -- one of them, so a design is not made of the terrain it happened to stand on.
-local function tiles_in(surface_ref, area, origin)
+-- (the editing area's own floor and the lab floor it is made from, which nothing places: left out of the search itself. Reading every tile of the
+-- area, the floor too, to keep the few laid there took 100 to 200 milliseconds on a large area - at every look whether an edit has changes, so at
+-- every step into a design inside and back, in every player's game.)
+local FLOOR_NAMES = { "lb-floor-1", "lb-floor-2", "lab-dark-1", "lab-dark-2" }
+local function tiles_in(surface_ref, area, origin, without_floor)
   local list = {}
-  for _, tile in ipairs(surface_ref.find_tiles_filtered({ area = area })) do
+  local filter = { area = area }
+  if without_floor then
+    filter.name, filter.invert = FLOOR_NAMES, true
+  end
+  for _, tile in ipairs(surface_ref.find_tiles_filtered(filter)) do
     local place = tile.prototype.items_to_place_this
     if place and #place > 0 then
       list[#list + 1] = { name = tile.name, x = tile.position.x - origin.x, y = tile.position.y - origin.y }
