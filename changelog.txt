@@ -6,6 +6,8 @@ Date: ????
   Bugfixes:
     - A blueprint whose repeat count is a parameter: the inputs and outputs at the end of the row (shown in Alt mode, and used for the production
       numbers of a placement with other values) now move with the count, instead of staying where the row ended in the editor.
+    - A blueprint inside another whose parts were all taken away no longer stays behind as an empty box with its name: saving drops it, and
+      one an earlier save kept is no longer drawn and goes on the next save.
 ---------------------------------------------------------------------------------------------------
 Version: 0.1.1
 Date: 2026-12-01

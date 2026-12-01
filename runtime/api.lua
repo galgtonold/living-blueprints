@@ -442,6 +442,11 @@ function api.edit_definition(definition_id, change)
   end
   if change.op == "remove" then
     definition.elements[change.element_id] = nil
+  elseif change.op == "link_overrides" then
+    -- (what each design inside has changed or taken away of its parts, as a save writes it)
+    for _, link in pairs(definition.children or {}) do
+      link.part_overrides = change.overrides
+    end
   else
     local element_id = change.element_id or ("e" .. (storage.lb.element_counter or 0) + 1)
     storage.lb.element_counter = math.max(storage.lb.element_counter or 0, tonumber(string.match(element_id, "%d+")) or 0)

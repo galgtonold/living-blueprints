@@ -264,13 +264,23 @@ local function stage_match(player, ctx)
     return prototype ~= nil and not (prototype.type == "mining-drill" or prototype.type == "offshore-pump" or prototype.type:find("rail", 1, true)
       or prototype.type:find("wagon", 1, true) or prototype.type == "locomotive")
   end
+  local found_of, missing_of = {}, {}
   for spot, base in pairs(ctx.child_at or {}) do
-    if not found_spots[spot] and always_built(base.state.name) then
-      local link_id, rest = base.id:match("^([^/]+)/(.+)$")
-      if link_id then
-        part_changes[link_id] = part_changes[link_id] or {}
-        part_changes[link_id][rest] = { removed = true }
-      end
+    local link_id, rest = base.id:match("^([^/]+)/(.+)$")
+    if link_id and found_spots[spot] then
+      found_of[link_id] = true
+    elseif link_id and always_built(base.state.name) then
+      missing_of[link_id] = true
+      part_changes[link_id] = part_changes[link_id] or {}
+      part_changes[link_id][rest] = { removed = true }
+    end
+  end
+  -- A design inside none of whose parts is left is no longer inside this one: its link goes, as the editing area drops it once it has seen its
+  -- parts go (see lab.prune_links). Taken away and saved before that look, it stayed, every part taken away: an empty box with its name.
+  for link_id in pairs(missing_of) do
+    if not found_of[link_id] then
+      definition.children[link_id] = nil
+      part_changes[link_id] = nil
     end
   end
   -- The parts of designs inside as this design has them now: what differs from the design inside is kept with its link, what is back as it was goes.

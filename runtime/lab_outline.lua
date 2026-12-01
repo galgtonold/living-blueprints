@@ -2,6 +2,7 @@ local shared = require("runtime.lab_shared")
 local perf = require("runtime.perf")
 local hits = require("runtime.hits")
 local richname = require("runtime.richname")
+local expand = require("core.expand")
 local library, map, lab, state_root = shared.library, shared.map, shared.lab, shared.state_root
 local TEST_SET, surface = shared.TEST_SET, shared.surface
 
@@ -105,8 +106,19 @@ local function child_boxes(session)
       return
     end
     local anchor = { x = session.origin.x + link.position.x, y = session.origin.y + link.position.y }
+    -- (around the parts it has here: not those this design took away of it. One with none left has no box: it stood as an empty box with
+    -- its name, over nothing)
+    local ok, placed = pcall(expand.instance_elements, definitions, link.definition, { position = anchor, rotation = link.rotation or 0 })
+    if ok and link.part_overrides then
+      for element_id in pairs(placed) do
+        local changed = link.part_overrides[element_id]
+        if type(changed) == "table" and changed.removed then
+          placed[element_id] = nil
+        end
+      end
+    end
     local left, top, right, bottom = map.tile_box_for(definitions, { definition = link.definition, anchor = anchor,
-      rotation = link.rotation or 0 })
+      rotation = link.rotation or 0 }, ok and placed or nil)
     if left then
       -- A design a parameter picks says so: which parameter, after its name.
       local driver = link.design_param
