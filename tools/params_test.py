@@ -1357,9 +1357,10 @@ def run_flipped(game):
     for label, horizontal, vertical, at in (("left to right", True, False, 890.5), ("top to bottom", False, True, 930.5)):
         game.run("local p = game.players[1] p.clear_cursor() p.get_main_inventory().clear() p.teleport({x=%s, y=52}, game.surfaces.nauvis)" % at)
         game.call("give", "flip1")
+        # (counted before the paste: the placement is made within half a second of it, and counted after, it was sometimes already there)
+        before = len(mine())
         game.call("place_from_cursor", at, 30.5, 0, horizontal, vertical)
         game.run("game.players[1].clear_cursor()")
-        before = len(mine())
         placed = t.wait_until(lambda: len(mine()) > before, 30)
         ghosts = lambda: game.run("rcon.print(tostring(#game.surfaces.nauvis.find_entities_filtered{area={{%s, 15}, {%s, 50}}, type='entity-ghost'}))"
                                   % (at - 20, at + 20)).strip()
@@ -1368,7 +1369,9 @@ def run_flipped(game):
         # (seven parts, and the one the design gained in the round before)
         t.check("flipped %s: one placement, flipped, with every part still there" % label,
                 bool(placed) and instance.get("mirror") is True and ghosts() == ("7" if horizontal else "8"), (instance, ghosts()))
-        plan = game.call("sync_instance", instance["id"]) if placed else {}
+        if not placed:
+            continue
+        plan = game.call("sync_instance", instance["id"])
         t.check("flipped %s: nothing in conflict" % label, placed and len(game.call("instance", instance["id"])["conflicts"]) == 0,
                 (plan, game.call("instance", instance["id"]) if placed else None))
         # The design gains a chemical plant: the placement builds it flipped, mirrored as the game flips it.
