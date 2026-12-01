@@ -119,6 +119,12 @@ def main() -> int:
         game.call("undo_queue_apply")  # (Ctrl+Z of the player who deleted it)
         t.check("taking the delete back brings it back as its maker's, private", game.call("mp_sharing", gone) == {"owner": me, "shared": False, "enforced": True},
                 game.call("mp_sharing", gone))
+        # Ctrl+Y deletes it again (the game drops the step from its redo queue, so the mod does it), and it is in the undo queue again for Ctrl+Z.
+        redone = game.call("redo_latest")
+        t.check("Ctrl+Y deletes it again, and Ctrl+Z can take that back", redone.get("done") is True and redone.get("tag") is not None
+                and "Gone" not in game.call("mp_visible", me), redone)
+        game.call("undo_queue_apply")
+        t.check("which brings it back once more", "Gone" in game.call("mp_visible", me), game.call("mp_visible", me))
 
         # --- the window end to end: a conflict, a choice, the import, and taking the replace back
         undo_me = game.call("mp_create_design", me, "UndoMe", 660, 600, 664, 602)["id"]

@@ -26,13 +26,20 @@ data:extend({
       cursor_box_type = "copy",
     },
   },
-  -- (a key for it too: Alt+B takes the tool into the cursor, as the shortcut bar does)
+  -- (a key for it too: Ctrl+Alt+B takes the tool into the cursor, as the shortcut bar does; Alt+B is the game's own "Make new blueprint")
   {
     type = "custom-input",
     name = "lb-selection-hotkey",
-    key_sequence = "ALT + B",
+    key_sequence = "CONTROL + ALT + B",
     action = "spawn-item",
     item_to_spawn = "lb-selection-tool",
+  },
+  -- (the game's redo key, Ctrl+Y as the player has it: the mod's own steps taken back with Ctrl+Z are done again, see shared.redo_latest)
+  {
+    type = "custom-input",
+    name = "lb-redo",
+    key_sequence = "",
+    linked_game_control = "redo",
   },
   {
     type = "shortcut",

@@ -411,9 +411,12 @@ local function draw_one(player, definitions, instance)
           local row_buttons, text = buttons, label_text
           local room = right - left
           if width + 0.3 + #buttons * 1.2 > room + 0.05 then
+            -- (the name is shortened first: stop tracking is left out only where even a short name would not fit beside it. A box of 7 tiles
+            -- lost its X as soon as a conflict's sign or the values button came, and a playtester found no way to unlink it on the map)
+            local keep_all = math.floor((room - 0.3 - #buttons * 1.2 - 1) / 0.19) - (conflicts and 4 or 0) >= 6
             row_buttons = {}
             for _, button in ipairs(buttons) do
-              if button.action ~= "lb-detach" then
+              if keep_all or button.action ~= "lb-detach" then
                 row_buttons[#row_buttons + 1] = button
               end
             end

@@ -6,12 +6,12 @@ No. The mod needs only the base game of Factorio 2.1. Space Age, Quality and Ele
 
 ## Can I add it to a game I already play?
 
-Yes, at any time. Nothing you built before is linked, but pressing `Alt + B` and dragging over it makes a blueprint, and that area becomes
+Yes, at any time. Nothing you built before is linked, but pressing `Ctrl + Alt + B` and dragging over it makes a blueprint, and that area becomes
 its first placement.
 
 ## How do I get started?
 
-Press `Alt + B` (or the button in the shortcut bar) and drag over something you have built. It opens in the editor: name it and press
+Press `Ctrl + Alt + B` (or the button in the shortcut bar) and drag over something you have built. It opens in the editor: name it and press
 **Save changes**. Then open the window with `Ctrl + Shift + B`, take the blueprint from the list and place it. Change it in the editor, and
 every placement follows.
 

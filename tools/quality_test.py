@@ -520,6 +520,12 @@ def main() -> int:
         t.check("a new design is named after what its machines make while it is edited", meta.get("name") == "Iron gear wheel", meta)
         t.check("and gets that item as its icon", meta.get("icons") == [{"type": "item", "name": "iron-gear-wheel"}], meta)
         game.call("lab_commit_player")
+        # A name typed for it later is kept: saved, the blueprint no longer follows what it makes (the playtest's "Gear cell" went back).
+        game.call("lab_open_player", "namecell")
+        game.call("lab_meta", "Gear cell", None, None)
+        game.call("lab_commit_player")
+        kept = game.run("__living-blueprints__ local d = storage.lb.definitions['namecell'] rcon.print(d.name .. '|' .. tostring(d.auto_name))").strip()
+        t.check("a name typed in the editor is saved as the player's own, no longer made from what it makes", kept == "Gear cell|nil", kept)
 
         # ---- wiring up recyclers: what one puts in front of it gets a drain, and a second one gets what the first recycles
         game.call("clear_area", *RECYCLERS_AREA)

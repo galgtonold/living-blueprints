@@ -3598,6 +3598,14 @@ function api.undo_queue_apply()
   return json({ id = id })
 end
 
+-- (for tests) what Ctrl+Y does after that: the mod's newest step taken back is done again (see gui.redo_latest), and is in the undo queue anew.
+function api.redo_latest()
+  local player = game.players[1]
+  local done = gui.redo_latest(player)
+  local stack = player.undo_redo_stack
+  return json({ done = done, tag = stack.get_undo_item_count() > 0 and stack.get_undo_tag(1, 1, "lb-undo") or nil })
+end
+
 -- (for tests) the research of the editing area as it is: what the player set (kept in the game, applied whenever an edit opens) and what the editing
 -- force has. A test that sets it hands it back with research_restore, so what it sets does not stay for the suites after it.
 local RESEARCH_PROPERTIES = { "inserter_stack_size_bonus", "bulk_inserter_capacity_bonus", "belt_stack_size_bonus", "mining_drill_productivity_bonus" }

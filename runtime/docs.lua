@@ -135,7 +135,11 @@ function docs.content(page_name, element, width, player)
   end
   for _, key in ipairs(PAGES[page_name] or {}) do
     if key:sub(1, 6) == "image_" then
-      local picture = element.add({ type = "sprite", sprite = "lb-help-" .. key:sub(7) })
+      -- (in a flow of its own: Informatron makes every element of the page squashable, and a squashed picture was drawn nothing wide, a blank
+      -- space where it belongs)
+      local holder = element.add({ type = "flow", direction = "horizontal" })
+      local picture = holder.add({ type = "sprite", sprite = "lb-help-" .. key:sub(7) })
+      picture.style.horizontally_squashable = false
       picture.style.top_margin = 4
       picture.style.bottom_margin = 4
     elseif key:sub(1, 6) == "scene_" then

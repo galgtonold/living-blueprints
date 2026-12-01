@@ -430,7 +430,10 @@ function shared.undo_from_queue(player, id)
   map.refresh()
   gui.refresh_open()
   shared.notify(player, { "lb.undone", entry.text })
-  -- (kept for Ctrl+Y: see redo_from_queue)
+  -- (kept for Ctrl+Y: see redo_from_queue and shared.redo_latest; with the state of the player's queues now, so that Ctrl+Y does it again only
+  -- while nothing else was done or undone since)
+  local stack = player.undo_redo_stack
+  entry.mark = stack and { undo = stack.get_undo_item_count(), redo = stack.get_redo_item_count(), tick = game.tick } or nil
   storage.lb.redo_queue = storage.lb.redo_queue or {}
   storage.lb.redo_queue[id] = entry
 end
@@ -439,6 +442,67 @@ gui.undo_from_queue = shared.undo_from_queue
 -- Ctrl+Y after Ctrl+Z took one of the mod's actions back: a placement unlinked again, a blueprint deleted again, if nothing has changed it since.
 -- The game puts its item back into the undo queue with the same tag, so the entry goes back to the undo queue for another Ctrl+Z. What only holds
 -- in an edit (parts taken out, a wiring up, repeats, parameters) is not done again: the edit has the game's own undo for its parts.
+-- (does what the entry stands for again: true when it could)
+local function redo_entry(player, entry)
+  local done = false
+  if entry.kind == "instance" then
+    local instance = instances.get(entry.data.id)
+    if instance then
+      sync.cancel_waiting(instance)
+      entry.data = shared.deep_copy(instance)
+      instances.remove(instance.id)
+      done = true
+    end
+  elseif entry.kind == "definition" then
+    local id_of = entry.data.id
+    if library.exists(id_of) and not delete_blocker(id_of) then
+      local design = library.read(id_of)
+      design.lb_owner, design.lb_shared = sharing.owner(id_of), sharing.is_shared(id_of)
+      library.remove(id_of)
+      entry.data = design
+      done = true
+    end
+  end
+  return done
+end
+
+-- Ctrl+Y, as the game's redo key (see the custom input lb-redo in data.lua). The game itself cannot redo the mod's steps: Ctrl+Z gives the marker
+-- back as a ghost, which the mod has to take away (in the world robots would come for it), and with it the game drops the step from its redo
+-- queue, so Ctrl+Y did nothing (found in a playtest). So the mod does its newest step taken back again itself, while the player's queues are as
+-- that Ctrl+Z left them: nothing done since (the undo queue as it was), nothing of the game's own to redo first (the redo queue as it was, or less
+-- by the dropped step, as the game may have counted it already). Done again, it goes into the undo queue anew, for another Ctrl+Z.
+function shared.redo_latest(player)
+  local stack = player.undo_redo_stack
+  local queue = storage.lb.redo_queue
+  if not (stack and queue) then
+    return false
+  end
+  local newest, newest_id
+  for id, entry in pairs(queue) do
+    if entry.player == player.index and entry.mark and (not newest_id or id > newest_id) then
+      newest, newest_id = entry, id
+    end
+  end
+  if not newest then
+    return false
+  end
+  local undo_count, redo_count = stack.get_undo_item_count(), stack.get_redo_item_count()
+  if undo_count ~= newest.mark.undo or (redo_count ~= newest.mark.redo and redo_count ~= newest.mark.redo - 1) then
+    return false
+  end
+  queue[newest_id] = nil
+  if not redo_entry(player, newest) then
+    shared.warn(player, { "lb.redo-stale" })
+    return false
+  end
+  map.refresh()
+  gui.refresh_open()
+  shared.notify(player, { "lb.redone", newest.text })
+  shared.offer_undo(player, newest.text, newest.kind, newest.data)
+  return true
+end
+gui.redo_latest = shared.redo_latest
+
 function shared.redo_from_queue(player, id)
   local entry = storage.lb.redo_queue and storage.lb.redo_queue[id]
   if not entry then

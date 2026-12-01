@@ -108,12 +108,22 @@ local function design_tooltip(id, definition)
     counts[element.name] = (counts[element.name] or 0) + 1
     local position = element.position
     if position then
-      left, top = math.min(left, position.x), math.min(top, position.y)
-      right, bottom = math.max(right, position.x), math.max(bottom, position.y)
+      -- (the tiles each part covers, turned with it, as the editor's box measures them: from the centres alone a blueprint of 7 × 6 was 7 × 4)
+      local prototype = prototypes.entity[element.name]
+      local box = prototype and prototype.collision_box
+      local half_x, half_y = 0.5, 0.5
+      if box then
+        half_x, half_y = math.max(0.5, (box.right_bottom.x - box.left_top.x) / 2), math.max(0.5, (box.right_bottom.y - box.left_top.y) / 2)
+        if (element.direction or 0) % 8 == 4 then
+          half_x, half_y = half_y, half_x
+        end
+      end
+      left, top = math.min(left, math.floor(position.x - half_x + 0.05)), math.min(top, math.floor(position.y - half_y + 0.05))
+      right, bottom = math.max(right, math.ceil(position.x + half_x - 0.05)), math.max(bottom, math.ceil(position.y + half_y - 0.05))
     end
   end
   if total > 0 and left ~= math.huge then
-    add(FACT, { "lb.tt-size" }, "[/font] ", math.floor(right - left + 1.5), " × ", math.floor(bottom - top + 1.5), " ", { "lb.tt-tiles" },
+    add(FACT, { "lb.tt-size" }, "[/font] ", right - left, " × ", bottom - top, " ", { "lb.tt-tiles" },
       "   " .. FACT, { "lb.tt-parts" }, "[/font] ", total_parts(storage.lb.definitions, id, {}, {}))
   end
   local kinds = {}

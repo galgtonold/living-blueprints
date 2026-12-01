@@ -2,6 +2,16 @@
 Version: 0.1.1
 Date: ????
   Changes:
+    - The selection tool's key is now Ctrl+Alt+B: Alt+B is the game's own "Make new blueprint".
+    - A name typed in the editor is kept: it no longer goes back to one made from what the blueprint makes.
+    - A blueprint whose machines make something is no longer named "Power" after the solar panels that run it.
+  Bugfixes:
+    - Ctrl+Y redoes unlinking a placement and deleting a blueprint again (Ctrl+Z took the step out of the game's redo queue).
+    - A placement's X on the map stays beside a conflict's sign and the values button; the name is shortened first.
+    - The size of a blueprint in the library counts the tiles its parts cover (7 × 6 was shown as 7 × 4).
+    - The pictures of the help pages show in Informatron too.
+    - "Nothing to add" says where inputs and outputs go, and how to fill or empty a chest.
+    - Opening and saving a blueprint no longer write timing lines to the game's log.
     - The Production tab and the editor panel count mining drills (with the ore under them) and beacons (in the machines they reach).
 ---------------------------------------------------------------------------------------------------
 Version: 0.1.0

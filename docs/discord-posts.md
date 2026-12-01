@@ -28,6 +28,6 @@ This is the place for everything about the mod. Where things go:
 - **#lb-bug-reports**: one post per problem. Please include the mod version, what you did and what you expected, other mods you use, and the blueprint string (the **Export** button of the blueprint).
 - **#lb-blueprints**: share blueprint strings, as a file if they are long.
 
-**Getting started:** press **Alt + B** and drag over something you built. It opens in the editor: name it and press **Save changes**. Then open the window with **Ctrl + Shift + B**, take the blueprint and place it. From now on, change it in the editor and every placement follows.
+**Getting started:** press **Ctrl + Alt + B** and drag over something you built. It opens in the editor: name it and press **Save changes**. Then open the window with **Ctrl + Shift + B**, take the blueprint and place it. From now on, change it in the editor and every placement follows.
 
 The **?** in each window opens its help.

@@ -134,7 +134,7 @@ local function stage_ground(player, ctx, budget)
   local timer = helpers.create_profiler()
   local done = shared.ground_step(surface(), ctx.ground, budget == math.huge and math.huge or GROUND_PER_STEP)
   timer.stop()
-  log({ "", "living-blueprints: opening, the ground: ", timer })
+  shared.timing({ "", "living-blueprints: opening, the ground: ", timer })
   if done then
     ctx.ground = nil
   end
@@ -147,7 +147,7 @@ local function stage_prepare(player, ctx)
   local lab_surface = surface()
   clear_area(lab_surface, ctx.origin)
   timer.stop()
-  log({ "", "living-blueprints: opening, clearing: ", timer })
+  shared.timing({ "", "living-blueprints: opening, clearing: ", timer })
   timer.reset()
   -- The player is on the editor force from here until the edit ends, so what they build belongs to it. (Building the session again for
   -- players who are in it already, see lab.rebuild_session: they are on it, and their way back is kept.)
@@ -165,7 +165,7 @@ local function stage_prepare(player, ctx)
       lab.apply_research_settings(editor, game.forces[ctx.original_force])
     end
     timer.stop()
-    log({ "", "living-blueprints: opening, researching: ", timer })
+    shared.timing({ "", "living-blueprints: opening, researching: ", timer })
     timer.reset()
     pcall(function() player.clear_recipe_notifications() end)
     -- Remembered outside the session too, so a player never stays on the editor force.
@@ -253,7 +253,7 @@ local function stage_build(player, ctx)
     return fail(player, ctx, { "lb.reason-slot" })
   end
   timer.stop()
-  log({ "", "living-blueprints: opening, building the design: ", timer })
+  shared.timing({ "", "living-blueprints: opening, building the design: ", timer })
   timer.reset()
   -- The test parts from the last time stand there again.
   for _, part in ipairs(definition.tests or {}) do
@@ -296,7 +296,7 @@ local function stage_build(player, ctx)
   -- The parts that stand for the design's own elements (to bind them to their parameters again) and those of linked children.
   ctx.restored, ctx.child_parts = {}, {}
   timer.stop()
-  log({ "", "living-blueprints: opening, the plan of the design: ", timer })
+  shared.timing({ "", "living-blueprints: opening, the plan of the design: ", timer })
   return true
 end
 
@@ -333,7 +333,7 @@ local function stage_real(player, ctx, budget)
   end
   ctx.index = last + 1
   timer.stop()
-  log({ "", "living-blueprints: opening, making parts real: ", timer })
+  shared.timing({ "", "living-blueprints: opening, making parts real: ", timer })
   if ctx.index > #ghosts then
     ctx.ghosts = nil
     return true
@@ -429,7 +429,9 @@ local function stage_session(player, ctx)
     meta = { name = definition.name, description = definition.description or "", group = definition.group,
       icons = library.read(definition_id).icons or {}, snap = library.read(definition_id).snap,
       params = library.read(definition_id).params or {}, param_counter = library.read(definition_id).param_counter,
-      ask_params = library.read(definition_id).ask_params, surface = definition.surface },
+      ask_params = library.read(definition_id).ask_params, surface = definition.surface,
+      -- (a name made from what it makes, which goes on following that until a player types one: see lab.set_meta)
+      auto_name = definition.auto_name or nil },
     -- Saved child links the player removed in this edit; they are removed from the design on Save.
     removed = {},
     original_force = original_force,
@@ -461,7 +463,7 @@ local function stage_session(player, ctx)
   root.open[player.index] = session
   root.opening[player.index] = nil
   timer.stop()
-  log({ "", "living-blueprints: opening, drills and outline: ", timer })
+  shared.timing({ "", "living-blueprints: opening, drills and outline: ", timer })
   timer.reset()
   for _, part in ipairs(child_parts) do
     lab.track_child(session, part.entity, part.key)
@@ -484,7 +486,7 @@ local function stage_session(player, ctx)
     player.force = editor_force()
   end
   timer.stop()
-  log({ "", "living-blueprints: opening, bindings and markers: ", timer })
+  shared.timing({ "", "living-blueprints: opening, bindings and markers: ", timer })
   timer.reset()
   if ctx.reopen and not ctx.switch then
     -- (a session built again: the players stand where they were, with the view they had)

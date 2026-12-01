@@ -19,7 +19,7 @@ A mod for Factorio 2.1. Space Age is not required; it works with Space Age, Qual
 
 ## Getting started
 
-1. Press `Alt + B` (or the button in the shortcut bar) and drag over something you have built. It opens in the editor: name it and
+1. Press `Ctrl + Alt + B` (or the button in the shortcut bar) and drag over something you have built. It opens in the editor: name it and
    press **Save changes**. The area you took it from is its first placement.
 2. Open the window with `Ctrl + Shift + B`, take the blueprint from the list and place it.
 3. From now on, change it in the editor and every placement follows.

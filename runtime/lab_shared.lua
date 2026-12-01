@@ -376,6 +376,13 @@ shared.open_of = function(player)
   return state_root().open[player.index]
 end
 shared.hide_from_surface_list = hide_from_surface_list
+-- How long a step of opening or saving took, in the game's log: only while profiling is on (/lb-profile, tools/perf_large.py), not in play, where
+-- every opening and saving wrote lines nobody reads (found in a playtest).
+function shared.timing(message)
+  if storage.lb and storage.lb.perf == true then
+    log(message)
+  end
+end
 shared.EDITOR_FORCE = EDITOR_FORCE
 shared.editor_force = editor_force
 shared.research_everything = research_everything

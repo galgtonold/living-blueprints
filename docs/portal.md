@@ -81,7 +81,7 @@ One slider scales a whole line in its ratio.
 
 ## Getting started
 
-1. Press `Alt + B` (or the button in the shortcut bar) and drag over something you have built. It opens in the editor: name it and
+1. Press `Ctrl + Alt + B` (or the button in the shortcut bar) and drag over something you have built. It opens in the editor: name it and
    press **Save changes**. The area you took it from is its first placement.
 2. Open the window with `Ctrl + Shift + B`, take the blueprint from the list and place it.
 3. From now on, change it in the editor and every placement follows.
@@ -102,7 +102,7 @@ The **?** in each window's title bar opens its help. With [Informatron](https://
 
 ## Good to know
 
-- Works in an existing save. What you built before is not linked, but `Alt + B` over it makes a blueprint, and that area becomes its first placement.
+- Works in an existing save. What you built before is not linked, but `Ctrl + Alt + B` over it makes a blueprint, and that area becomes its first placement.
 - New parts arrive as ghosts: robots or you build them, nothing is taken from your inventory.
 - The production shown is the long run, what a build settles at after a while. It agrees with the game on some 300 community blueprints
   (vanilla and Pyanodon). Approximated: robots count as always there; several items sharing one side of a belt are worked out roughly;

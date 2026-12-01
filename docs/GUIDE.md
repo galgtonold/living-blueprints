@@ -5,7 +5,7 @@ A **Living Blueprint** is a blueprint that stays linked to the places where it w
 every placement follows; where you changed a placement by hand, the difference is flagged as a **conflict** and you decide.
 
 ## Getting started
-1. Press `Alt + B` (or the button in the shortcut bar) and drag over something you have built. It opens in the editor: name it and
+1. Press `Ctrl + Alt + B` (or the button in the shortcut bar) and drag over something you have built. It opens in the editor: name it and
    press **Save changes**. The area you took it from is its first placement.
 2. Open the window with `Ctrl + Shift + B`, take the blueprint from the list and place it.
 3. From now on, change it in the editor and every placement follows.
@@ -26,8 +26,8 @@ Quality and Elevated Rails are optional.
   are bound to it in the editor.
 
 ## Making a blueprint
-- **From the map:** press `Alt + B`, or take the selection tool from the shortcut bar or the window's Blueprints tab, and drag over
-  buildings. The blueprint opens in the editor straight away as "Blueprint N"; rename it with the pen.
+- **From the map:** press `Ctrl + Alt + B`, or take the selection tool from the shortcut bar or the window's Blueprints tab, and drag over
+  buildings. The blueprint opens in the editor straight away, named after what it makes; rename it with the pen. A name you type is kept.
 - **From scratch:** the "+" in the Blueprints tab starts an empty blueprint.
 - **By placing a plain blueprint:** one of the game's own blueprints becomes a Living Blueprint when you place it (setting
   "Link every plain blueprint I place"). Copy and paste of loose buildings never does.

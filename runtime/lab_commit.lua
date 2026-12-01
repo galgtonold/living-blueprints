@@ -291,10 +291,9 @@ local function stage_match(player, ctx)
   if open.meta then
     if open.meta.name and open.meta.name ~= "" then
       definition.name = open.meta.name
-      -- (a name made from what it makes keeps following that: see lab.name_from_figures)
-      if open.meta.auto_name then
-        definition.auto_name = true
-      end
+      -- (a name made from what it makes keeps following that, see lab.name_from_figures; one a player typed is kept from then on: the
+      -- playtest's "Gear cell" went back to "Iron gear wheel" on the next look at what the blueprint makes)
+      definition.auto_name = open.meta.auto_name and true or nil
     end
     definition.description = open.meta.description or ""
     definition.group = open.meta.group ~= "" and open.meta.group or nil
@@ -931,7 +930,7 @@ function lab.commit_step(player, ctx, budget)
     ctx.result = { reason = { "lb.msg-click-failed" } }
   end
   timer.stop()
-  log({ "", "living-blueprints: saving, step ", stage, ": ", timer })
+  shared.timing({ "", "living-blueprints: saving, step ", stage, ": ", timer })
   if ctx.result then
     state_root().committing[player.index] = nil
     state_root().last_commit_tick = game.tick

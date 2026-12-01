@@ -1526,6 +1526,13 @@ script.on_event(defines.events.on_redo_applied, function(event)
   end
 end)
 
+script.on_event("lb-redo", function(event)
+  local player = game.get_player(event.player_index)
+  if player and player.valid then
+    gui.redo_latest(player)
+  end
+end)
+
 -- A turn, a flip or pasted settings change a building without building or removing it; the placement it
 -- belongs to is checked soon after, like for a build.
 script.on_event(defines.events.on_entity_settings_pasted, function(event)

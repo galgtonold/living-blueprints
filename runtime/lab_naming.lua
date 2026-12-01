@@ -10,6 +10,11 @@ local words = require("runtime.words")
 local function purpose_of(open, summary)
   local kinds = {}
   for _, machine in ipairs(open.flow_report and open.flow_report.machines or {}) do
+    -- (a machine with a recipe makes something, though it only goes into a chest: such a design is named after that, not after the solar
+    -- panels that power it; a gear cell with three solar panels was renamed "Power")
+    if machine.recipe and prototypes.recipe[machine.recipe] then
+      return nil
+    end
     if (machine.crafts or 0) > 0 then
       kinds[machine.recipe or ""] = true
     end
