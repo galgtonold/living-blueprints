@@ -59,11 +59,12 @@ the orange box is its area. Everything is researched there and items are free.
 ### Production in the editor
 What the blueprint takes in and puts out, from every machine's recipe, speed and modules (what one machine makes and
 another uses cancels out). Shown per second, or per minute or hour with the buttons; what is made too slowly to read there is shown in the unit it reads in ("5.0/h"). "Peak power" is the electric draw of all parts with their modules.
-Machines with no recipe set, drills and beacons are not counted.
+Blueprints inside, mining drills (on the ore under them) and beacons (in the machines they reach) count; machines with no recipe set don't.
 
 ## Production and dependencies
 The **Production** tab adds up every placement: what all machines make and use together per second, minute or hour,
-the balance (shortfalls first), machines, the most power, and placements with conflicts. The book button of a blueprint
+the balance (shortfalls first), machines, the most power, and placements with conflicts. Drills count with the ore under each
+placement, and beacons in the machines they reach. The book button of a blueprint
 shows what it contains, what contains it, which blueprints make what it needs and which use what it makes.
 
 ## Managing blueprints

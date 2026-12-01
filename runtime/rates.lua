@@ -92,6 +92,28 @@ function rates.of_area(surface, area)
   local function tally(entity)
     local ghost = entity.type == "entity-ghost"
     power = power + max_power(entity, ghost)
+    -- A built mining drill: the resource it digs, at its speed (modules and beacons) and productivity (which includes the force's mining
+    -- productivity), and a tenth of the fluid the resource needs a cycle (as in flow_graph). A spring counts at its normal yield.
+    if not ghost and entity.type == "mining-drill" then
+      local target = entity.mining_target
+      local resource = target and target.valid and target.prototype
+      local mineable = resource and resource.mineable_properties
+      if mineable and (mineable.mining_time or 0) > 0 then
+        local ok_speed, speed_bonus = pcall(function() return entity.speed_bonus end)
+        local cycles = (entity.prototype.mining_speed or 0.5) * (1 + (ok_speed and speed_bonus or 0)) / mineable.mining_time
+        local bonus = entity.productivity_bonus or 0
+        for _, product in pairs(mineable.products or {}) do
+          local chance = product.probability or 1
+          local amount = (product.amount or (((product.amount_min or 1) + (product.amount_max or 1)) / 2)) * chance
+          local key = key_of(product)
+          net[key] = (net[key] or 0) + amount * (1 + bonus) * cycles
+        end
+        if mineable.required_fluid and (mineable.fluid_amount or 0) > 0 then
+          local key = "fluid/" .. mineable.required_fluid
+          net[key] = (net[key] or 0) - mineable.fluid_amount / 10 * cycles
+        end
+      end
+    end
     if CRAFTERS[ghost and entity.ghost_type or entity.type] then
       local recipe = recipe_of(entity, ghost)
       if recipe and recipe.energy and recipe.energy > 0 then
@@ -158,10 +180,117 @@ end
 local NOT_CONSUMERS = { ["electric-energy-interface"] = true, accumulator = true, ["solar-panel"] = true, generator = true,
   ["burner-generator"] = true, ["lightning-attractor"] = true, ["fusion-generator"] = true }
 
+-- The effects of the modules a part holds, from the blueprint's insert plans (a module of a better quality does more: its effects at its quality,
+-- where the game tells them).
+local function held_effects(element_state)
+  local total = { speed = 0, productivity = 0, consumption = 0, quality = 0 }
+  for _, plan in pairs(element_state.settings and element_state.settings.items or {}) do
+    local id = plan.id
+    local item = prototypes.item[type(id) == "table" and id.name or id]
+    local module_quality = type(id) == "table" and item_key.quality_name(id.quality) or nil
+    if not (module_quality and prototypes.quality[module_quality]) then
+      module_quality = "normal"
+    end
+    local effects = item and item.module_effects
+    if effects then
+      local ok_effects, scaled = pcall(function() return item.get_module_effects(module_quality) end)
+      if ok_effects and type(scaled) == "table" then
+        effects = scaled
+      end
+      local count = #(plan.items and plan.items.in_inventory or {})
+      for key in pairs(total) do
+        total[key] = total[key] + (effects[key] or 0) * count
+      end
+    end
+  end
+  return total
+end
+
+-- The box a part covers: its collision box, turned with it (a quarter turn swaps width and height), around its position.
+local function box_of(prototype, element_state)
+  local box = prototype.collision_box
+  local left, top, right, bottom = box.left_top.x, box.left_top.y, box.right_bottom.x, box.right_bottom.y
+  if (element_state.direction or 0) % 8 == 4 then
+    left, top, right, bottom = -bottom, left, -top, right
+  end
+  local x, y = element_state.position.x, element_state.position.y
+  return x + left, y + top, x + right, y + bottom
+end
+
+-- What the beacons of a blueprint give each part they reach, by element id: { speed, productivity, consumption, quality }. As the game counts
+-- it: a beacon reaches every machine whose box overlaps its own box grown by its supply distance; it passes on its modules' effects times its
+-- distribution effectivity (more at a better quality), times its profile for the number of beacons that reach that machine.
+local function beacon_effects(elements)
+  local beacons = {}
+  for _, element_state in pairs(elements) do
+    local prototype = prototypes.entity[element_state.name]
+    if prototype and prototype.type == "beacon" and element_state.position then
+      local held = held_effects(element_state)
+      if held.speed ~= 0 or held.productivity ~= 0 or held.consumption ~= 0 or held.quality ~= 0 then
+        local quality = prototypes.quality[item_key.quality_name(element_state.quality) or "normal"] or prototypes.quality.normal
+        local ok_reach, reach = pcall(function() return prototype.get_supply_area_distance(quality) end)
+        reach = ok_reach and reach or 3
+        local share = (prototype.distribution_effectivity or 1)
+          + (prototype.distribution_effectivity_bonus_per_quality_level or 0) * (quality and quality.level or 0)
+        local ok_profile, profile = pcall(function() return prototype.profile end)
+        local left, top, right, bottom = box_of(prototype, element_state)
+        beacons[#beacons + 1] = { left = left - reach, top = top - reach, right = right + reach, bottom = bottom + reach, held = held,
+          share = share, profile = ok_profile and type(profile) == "table" and #profile > 0 and profile or nil }
+      end
+    end
+  end
+  local result = {}
+  if #beacons == 0 then
+    return result
+  end
+  for element_id, element_state in pairs(elements) do
+    local prototype = prototypes.entity[element_state.name]
+    local ok_receiver, receiver = pcall(function() return prototype.effect_receiver end)
+    if prototype and prototype.type ~= "beacon" and element_state.position and ok_receiver and receiver and receiver.uses_beacon_effects ~= false then
+      local left, top, right, bottom = box_of(prototype, element_state)
+      local reaching = {}
+      for _, beacon in ipairs(beacons) do
+        if left < beacon.right - 0.01 and right > beacon.left + 0.01 and top < beacon.bottom - 0.01 and bottom > beacon.top + 0.01 then
+          reaching[#reaching + 1] = beacon
+        end
+      end
+      if #reaching > 0 then
+        local total = { speed = 0, productivity = 0, consumption = 0, quality = 0 }
+        for _, beacon in ipairs(reaching) do
+          local factor = beacon.share * (beacon.profile and beacon.profile[math.min(#reaching, #beacon.profile)] or 1)
+          for key in pairs(total) do
+            total[key] = total[key] + beacon.held[key] * factor
+          end
+        end
+        result[element_id] = total
+      end
+    end
+  end
+  return result
+end
+
+-- The resource a drill of a blueprint is counted on: what the editor lays under it at first (iron ore for drills of ore, crude oil for
+-- those of fluid, see supply.default_resource). The Production tab puts the ore really under each placement in its place.
+local function default_resource(prototype)
+  local categories = prototype.resource_categories or {}
+  if categories["basic-solid"] and prototypes.entity["iron-ore"] then
+    return prototypes.entity["iron-ore"]
+  elseif categories["basic-fluid"] and prototypes.entity["crude-oil"] then
+    return prototypes.entity["crude-oil"]
+  end
+  for _, resource in pairs(prototypes.get_entity_filtered({ { filter = "type", type = "resource" } })) do
+    if categories[resource.resource_category] then
+      return resource
+    end
+  end
+  return nil
+end
+
 function rates.of_elements(elements, force)
   local produced, consumed, parts = {}, {}, {}
   local machines, power = 0, 0
-  for _, element_state in pairs(elements) do
+  local beaconed = beacon_effects(elements)
+  for element_id, element_state in pairs(elements) do
     parts[element_state.name] = (parts[element_state.name] or 0) + 1
     local prototype = prototypes.entity[element_state.name]
     if prototype then
@@ -183,26 +312,14 @@ function rates.of_elements(elements, force)
         consumption = consumption + (base_effect.consumption or 0)
         quality = quality + (base_effect.quality or 0)
       end
-      for _, plan in pairs(element_state.settings and element_state.settings.items or {}) do
-        local id = plan.id
-        local item = prototypes.item[type(id) == "table" and id.name or id]
-        -- (a module of a better quality does more: its effects at its quality, where the game tells them)
-        local module_quality = type(id) == "table" and item_key.quality_name(id.quality) or nil
-        if not (module_quality and prototypes.quality[module_quality]) then
-          module_quality = "normal"
-        end
-        local effects = item and item.module_effects
-        if effects then
-          local ok_effects, scaled = pcall(function() return item.get_module_effects(module_quality) end)
-          if ok_effects and type(scaled) == "table" then
-            effects = scaled
-          end
-          local count = #(plan.items and plan.items.in_inventory or {})
-          speed = speed + (effects.speed or 0) * count
-          productivity = productivity + (effects.productivity or 0) * count
-          consumption = consumption + (effects.consumption or 0) * count
-          quality = quality + (effects.quality or 0) * count
-        end
+      local held = held_effects(element_state)
+      speed, productivity = speed + held.speed, productivity + held.productivity
+      consumption, quality = consumption + held.consumption, quality + held.quality
+      -- (and what the beacons around it give, see beacon_effects)
+      local from_beacons = beaconed[element_id]
+      if from_beacons then
+        speed, productivity = speed + from_beacons.speed, productivity + from_beacons.productivity
+        consumption, quality = consumption + from_beacons.consumption, quality + from_beacons.quality
       end
       local ok_power, watts = pcall(function()
         -- (what makes or stores power is no use of it: an interface of the editing area reports an endless draw)
@@ -219,6 +336,27 @@ function rates.of_elements(elements, force)
       -- (a machine with no recipe set is a machine too: a furnace gets its recipe from what it is given)
       if CRAFTERS[prototype.type] and not (recipe_name and prototypes.recipe[recipe_name]) then
         machines = machines + 1
+      end
+      -- A mining drill: one cycle is the resource's mining time over the drill's mining speed (with its modules and beacons); it gives the
+      -- resource's products times its productivity and the force's mining productivity, and takes a tenth of the fluid the resource needs (as
+      -- the game counts it; the extra ore of productivity takes none). A spring counts at its normal yield.
+      if prototype.type == "mining-drill" then
+        local resource = default_resource(prototype)
+        local mineable = resource and resource.mineable_properties
+        if mineable and mineable.minable and (mineable.mining_time or 0) > 0 then
+          local cycles = (prototype.mining_speed or 0.5) * math.max(0.2, 1 + speed) / mineable.mining_time
+          local bonus = productivity + (force and force.mining_drill_productivity_bonus or 0)
+          for _, product in pairs(mineable.products or {}) do
+            local chance = product.probability or 1
+            local amount = (product.amount or (((product.amount_min or 1) + (product.amount_max or 1)) / 2)) * chance
+            local key = product.type == "fluid" and ("fluid/" .. product.name) or ("item/" .. item_key.of(product.name, "normal"))
+            produced[key] = (produced[key] or 0) + amount * (1 + bonus) * cycles
+          end
+          if mineable.required_fluid and (mineable.fluid_amount or 0) > 0 then
+            local key = "fluid/" .. mineable.required_fluid
+            consumed[key] = (consumed[key] or 0) + mineable.fluid_amount / 10 * cycles
+          end
+        end
       end
       if recipe_name and CRAFTERS[prototype.type] then
         local recipe = prototypes.recipe[recipe_name]

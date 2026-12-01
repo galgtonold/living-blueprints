@@ -34,8 +34,8 @@ trash button in its editor panel, once no placement and no other blueprint uses 
 
 ## Are drills and beacons counted in the production numbers?
 
-In the editor, yes: the numbers at belt ends and each machine's status come from the layout itself, drills and beacons included. The
-Production tab's totals over all placements are worked out from recipes and modules, and leave drills and beacons out.
+Yes. In the editor the numbers come from the layout itself. The Production tab counts each placement's drills with the ore under them, and
+each beacon's modules in the machines it reaches.
 
 ## Does it cost UPS?
 

@@ -819,6 +819,26 @@ def main() -> int:
                 sorted(s["name"] for s in everywhere["surfaces"]) == ["nauvis", "test-moon"] and everywhere["machines"] == 3, everywhere)
         t.check("and shows one surface's alone", home["machines"] == 2 and moon["machines"] == 1
                 and abs(moon["produced"].get("item/iron-gear-wheel", 0) - 1.5) < 0.01, (home, moon))
+        # Beacons and drills count in the totals worked out from the parts: a beacon with two speed modules next to a gear machine speeds it up as
+        # the game does (modules times distribution effectivity times the profile for one beacon), and a drill gives its ore.
+        slots = [{"inventory": 1, "stack": 0}, {"inventory": 1, "stack": 1}]
+        game.call("create_definition", "prod_beacon")
+        game.call("edit_definition", "prod_beacon", {"op": "add", "element_id": "m", "name": "assembling-machine-2",
+                                                     "x": 1.5, "y": 1.5, "direction": 0, "settings": {"recipe": "iron-gear-wheel"}})
+        game.call("edit_definition", "prod_beacon", {"op": "add", "element_id": "b", "name": "beacon", "x": 5.5, "y": 1.5, "direction": 0,
+                                                     "settings": {"items": [{"id": {"name": "speed-module"}, "items": {"in_inventory": slots}}]}})
+        game.call("edit_definition", "prod_beacon", {"op": "add", "element_id": "d", "name": "electric-mining-drill", "x": 1.5, "y": 8.5,
+                                                     "direction": 0})
+        game.call("track", "prod_beacon", ORIGIN + 70, ORIGIN + 90, 0, "test-moon")
+        boost = float(game.run("local b = prototypes.entity.beacon local m = prototypes.item['speed-module'].module_effects "
+                               "rcon.print(tostring(2 * m.speed * b.distribution_effectivity * ((b.profile or {})[1] or 1)))").strip())
+        mining = float(game.run("rcon.print(tostring(game.forces.player.mining_drill_productivity_bonus))").strip())
+        moon = game.call("production", "test-moon")
+        gears = moon["produced"].get("item/iron-gear-wheel", 0) - 1.5
+        t.check("the Production tab counts a beacon's modules in the machines it reaches", abs(gears - 1.5 * (1 + boost)) < 0.01,
+                (gears, boost, moon))
+        t.check("and a drill's ore (iron ore where none is under it)", abs(moon["produced"].get("item/iron-ore", 0) - 0.5 * (1 + mining)) < 0.01, moon)
+        t.check("the drill is not counted as a machine making something from a recipe", moon["machines"] == 2, moon)
         if not game.call("gui_click", "lb-toggle").get("frame"):
             game.call("gui_click", "lb-toggle")
         game.call("gui_select_tab", 3)
