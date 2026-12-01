@@ -2,7 +2,7 @@
 
 **Change a blueprint once, every copy follows. See what it makes before you build it.**
 
-A mod for Factorio 2.1, with Space Age and Quality.
+A mod for Factorio 2.1. Space Age is not required; it works with Space Age, Quality and Elevated Rails too.
 [Mod portal](https://mods.factorio.com/mod/living-blueprints) · [Discord](https://discord.gg/gxBufGc9F9) · MIT licensed
 
 ![From a placement on the map to the editor's numbers to every copy updated](docs/images/gallery/00-overview.png)
@@ -19,11 +19,12 @@ A mod for Factorio 2.1, with Space Age and Quality.
 
 ## Getting started
 
-1. Press `Alt + B` and drag over something you have built. It opens in the editor: name it and press **Save changes**.
+1. Press `Alt + B` (or the button in the shortcut bar) and drag over something you have built. It opens in the editor: name it and
+   press **Save changes**. The area you took it from is its first placement.
 2. Open the window with `Ctrl + Shift + B`, take the blueprint from the list and place it.
-3. Change it in the editor, and every placement follows.
+3. From now on, change it in the editor and every placement follows.
 
-The full player guide is [docs/GUIDE.md](docs/GUIDE.md).
+The full player guide is [docs/GUIDE.md](docs/GUIDE.md); the words it uses are explained at its top.
 
 ## Bugs and ideas
 

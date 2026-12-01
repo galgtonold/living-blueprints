@@ -4,9 +4,30 @@
 A **Living Blueprint** is a blueprint that stays linked to the places where it was built (**placements**). Fix a blueprint once and
 every placement follows; where you changed a placement by hand, the difference is flagged as a **conflict** and you decide.
 
+## Getting started
+1. Press `Alt + B` (or the button in the shortcut bar) and drag over something you have built. It opens in the editor: name it and
+   press **Save changes**. The area you took it from is its first placement.
+2. Open the window with `Ctrl + Shift + B`, take the blueprint from the list and place it.
+3. From now on, change it in the editor and every placement follows.
+
+The mod's window opens with `Ctrl + Shift + B` or the button at the top left of the screen. It works in the base game; Space Age,
+Quality and Elevated Rails are optional.
+
+## Words used
+
+- **Blueprint:** one of the mod's blueprints, kept in its own library. The game's own blueprints are called **plain blueprints**.
+- **Placement:** a place on the map where a blueprint was built. It stays linked: it follows every change of its blueprint.
+- **Editor:** where you change a blueprint: a checkered floor with the blueprint's parts, where items are free and everything is researched.
+- **Conflict:** a part of a placement you changed by hand where the blueprint changed it too. You choose which one stays.
+- **Test parts / inputs and outputs:** belts that supply or drain, infinity pipes and power, used only in the editor to work out the
+  numbers. They are never placed.
+- **Blueprint inside:** a blueprint placed inside another one. Change it and every blueprint that holds it follows.
+- **Parameter:** a value each placement chooses for itself (a recipe, an item, a quality, a belt tier, a number). The parts that use it
+  are bound to it in the editor.
+
 ## Making a blueprint
-- **From the map:** take the selection tool (the button in the window's Blueprints tab), drag over buildings. The blueprint
-  opens in the editor straight away as "Blueprint N"; rename it with the pen.
+- **From the map:** press `Alt + B`, or take the selection tool from the shortcut bar or the window's Blueprints tab, and drag over
+  buildings. The blueprint opens in the editor straight away as "Blueprint N"; rename it with the pen.
 - **From scratch:** the "+" in the Blueprints tab starts an empty blueprint.
 - **By placing a plain blueprint:** one of the game's own blueprints becomes a Living Blueprint when you place it (setting
   "Link every plain blueprint I place"). Copy and paste of loose buildings never does.

@@ -28,7 +28,7 @@
 Fix a smelting column, a circuit block or a rocket-part line once, and every copy in your base follows. Before you place it, you already know
 what it makes, what it needs, and what holds it back.
 
-For Factorio 2.1, with Space Age and Quality. Multiplayer ready. · [Discord](https://discord.gg/gxBufGc9F9)
+For Factorio 2.1. Space Age is **not required**: it works in the base game, and with Space Age, Quality and Elevated Rails. Multiplayer ready. · [Discord](https://discord.gg/gxBufGc9F9)
 
 ![Showcase](https://pub-9645bce205344b639c5666a0559b5528.r2.dev/living-blueprints/showcase.mp4)
 
@@ -88,9 +88,21 @@ One slider scales a whole line in its ratio.
 
 The **?** in each window's title bar opens its help. With [Informatron](https://mods.factorio.com/mod/informatron) the help pages are there too.
 
+## Words used
+
+- **Blueprint:** one of the mod's blueprints, kept in its own library. The game's own blueprints are called **plain blueprints**.
+- **Placement:** a place on the map where a blueprint was built. It stays linked: it follows every change of its blueprint.
+- **Editor:** where you change a blueprint: a checkered floor with the blueprint's parts, where items are free and everything is researched.
+- **Conflict:** a part of a placement you changed by hand where the blueprint changed it too. You choose which one stays.
+- **Test parts / inputs and outputs:** belts that supply or drain, infinity pipes and power, used only in the editor to work out the
+  numbers. They are never placed.
+- **Blueprint inside:** a blueprint placed inside another one. Change it and every blueprint that holds it follows.
+- **Parameter:** a value each placement chooses for itself (a recipe, an item, a quality, a belt tier, a number). The parts that use it
+  are bound to it in the editor.
+
 ## Good to know
 
-- Only placements made with the mod are linked; what you built before it is not.
+- Works in an existing save. What you built before is not linked, but `Alt + B` over it makes a blueprint, and that area becomes its first placement.
 - New parts arrive as ghosts: robots or you build them, nothing is taken from your inventory.
 - The production shown is the long run, what a build settles at after a while. It agrees with the game on some 300 community blueprints
   (vanilla and Pyanodon). Approximated: robots count as always there; several items sharing one side of a belt are worked out roughly;
@@ -98,7 +110,7 @@ The **?** in each window's title bar opens its help. With [Informatron](https://
 
 ## Compatibility
 
-Space Age, Quality and Elevated Rails. Tested entity by entity with **Space Exploration**, **Pyanodon**, **Krastorio 2**, **Bob's & Angel's**,
+Base game alone, or with Space Age, Quality and Elevated Rails (all optional). Tested entity by entity with **Space Exploration**, **Pyanodon**, **Krastorio 2**, **Bob's & Angel's**,
 **Factorissimo 3**, **Maraxsis**, **Cerys**, **Moshine**, loaders and more (full list in the FAQ). Mods that add their own machines, belts or
 inserters usually just work: the mod reads what the game says about each entity.
 
