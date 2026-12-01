@@ -1,7 +1,8 @@
 ---------------------------------------------------------------------------------------------------
 Version: 0.1.1
-Date: ????
+Date: 2026-12-01
   Changes:
+    - The Production tab and the editor panel count mining drills (with the ore under them) and beacons (in the machines they reach).
     - The selection tool's key is now Ctrl+Alt+B: Alt+B is the game's own "Make new blueprint".
     - A name typed in the editor is kept: it no longer goes back to one made from what the blueprint makes.
     - A blueprint whose machines make something is no longer named "Power" after the solar panels that run it.
@@ -12,7 +13,6 @@ Date: ????
     - The pictures of the help pages show in Informatron too.
     - "Nothing to add" says where inputs and outputs go, and how to fill or empty a chest.
     - Opening and saving a blueprint no longer write timing lines to the game's log.
-    - The Production tab and the editor panel count mining drills (with the ore under them) and beacons (in the machines they reach).
 ---------------------------------------------------------------------------------------------------
 Version: 0.1.0
 Date: 2026-11-30
