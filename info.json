@@ -7,7 +7,6 @@
   "description": "Change a blueprint once, every copy follows. See what it makes before you build it.",
   "dependencies": [
     "base >= 2.1.0",
-    "? informatron",
     "(?) space-age",
     "(?) quality",
     "(?) elevated-rails",
