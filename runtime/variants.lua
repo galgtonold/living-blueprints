@@ -278,7 +278,10 @@ local function begin(state)
           left, top = math.min(left, element.position.x), math.min(top, element.position.y)
           right, bottom = math.max(right, element.position.x), math.max(bottom, element.position.y)
         end
-        for _, part in ipairs(definition.tests or {}) do
+        -- (the test parts where they stand for these values: beside the end of a repeat they move with its count, see expand.local_tests)
+        local okt, placed_tests = pcall(expand.local_tests, definitions, wanted.definition, wanted.params)
+        placed_tests = okt and placed_tests or definition.tests or {}
+        for _, part in ipairs(placed_tests) do
           left, top = math.min(left, part.x), math.min(top, part.y)
           right, bottom = math.max(right, part.x), math.max(bottom, part.y)
         end
@@ -290,7 +293,7 @@ local function begin(state)
           end
         end
         local tests = {}
-        for index, part in ipairs(definition.tests or {}) do
+        for index, part in ipairs(placed_tests) do
           tests[index] = part
         end
         state.job = { key = key, tests = tests, version = definition.version or 0, definition = wanted.definition, params = wanted.params, stage = "clear", index = 1, elements = list, states = states,

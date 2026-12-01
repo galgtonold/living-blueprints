@@ -102,6 +102,22 @@ def run(game):
             len(belts) == 1 and belts[0]["direction"] == 4 and not parts(game, "transport-belt"), parts(game))
     xs = [m["x"] for m in parts(game, "assembling-machine-1")]
     t.check("the copies of the loop lie along its step", [round(b - a, 1) for a, b in zip(xs, xs[1:])] == [3.0, 3.0], xs)
+
+    # In Alt mode a drain beside the last copy of the repeat is shown where the row ends for the placement's count, not where it ended in the editor.
+    drain = [{"name": "lb-supply", "x": 17.5, "y": 5.5, "direction": 4, "data": {"supply": {"left": [], "right": []}}}]
+
+    def drain_marks():
+        return sorted(m["x"] for m in game.call("map_connection_marks", "pdesign", drain) if m["sprite"] == "utility/export")
+    at_three = drain_marks()
+    game.call("params_set", instance, {"p4": 1})
+    t.wait_until(lambda: len(parts(game, "assembling-machine-1")) == 1)
+    at_one = drain_marks()
+    moved = ([x for x in at_three if x not in at_one], [x for x in at_one if x not in at_three])
+    t.check("the drain marker of a repeat moves with its count (two copies more: two steps on)",
+            len(moved[0]) == 1 and len(moved[1]) == 1 and abs(moved[0][0] - moved[1][0] - 6) < 0.01, (at_three, at_one))
+    game.call("map_connection_marks", "pdesign", [])
+    game.call("params_set", instance, {"p4": 3})
+    t.wait_until(lambda: len(parts(game, "assembling-machine-1")) == 3)
     t.check("the placement keeps only what differs from the defaults",
             game.call("params_state", instance)["overrides"] == {"p1": "copper-cable", "p2": "fast-transport-belt",
                                                                  "p3": True, "p4": 3}, game.call("params_state", instance))

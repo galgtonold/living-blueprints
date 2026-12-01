@@ -145,6 +145,52 @@ return function(check, assert_equal, state, build_definitions)
     assert_equal(count_of(fewer), 2 + 1)
   end)
 
+  check("a test part beside the end of a repeat moves with its count", function()
+    local definitions = parametric()
+    -- (a drain after the last copy, a supply before the first, one beside the design's own belt)
+    definitions.outer.tests = { { name = "lb-supply", x = 15.5, y = 0.5 }, { name = "lb-supply", x = 9.5, y = 0.5 },
+      { name = "lb-supply", x = 4.5, y = 1.5 } }
+    local anchors = expand.test_anchors(definitions, "outer")
+    assert_equal(anchors[1], "k2", "the drain belongs to the last copy")
+    assert_equal(anchors[2], "k1")
+    assert_equal(anchors[3], false, "the design's own belt is nearer")
+    local function at(values)
+      local tests = expand.local_tests(definitions, "outer", values, anchors)
+      return tests[1].x, tests[2].x, tests[3].x
+    end
+    local drain, supply, own = at({ p2 = 2 })
+    assert_equal(drain, 15.5, "the stored count: where it was placed")
+    assert_equal(supply, 9.5)
+    assert_equal(own, 4.5)
+    drain, supply = at({ p2 = 4 })
+    assert_equal(drain, 21.5, "two copies more: two steps on")
+    assert_equal(supply, 9.5, "the start of the row stays")
+    drain = at({ p2 = 1 })
+    assert_equal(drain, 12.5, "one copy: a step back")
+    local tests = expand.local_tests(definitions, "outer", { p2 = 4 })
+    assert_equal(tests[1].stored_x, 15.5, "where it was placed is kept")
+    assert_equal(definitions.outer.tests[1].x, 15.5, "the stored test part is not changed")
+  end)
+
+  check("a test part beside the last row of a grid moves with its rows and columns", function()
+    local definitions = parametric()
+    definitions.outer.params[#definitions.outer.params + 1] = { id = "p6", name = "rows", type = "number", default = 2, min = 1, max = 5, integer = true }
+    local function child(position_x, position_y, column, row)
+      return { definition = "inner", position = { x = position_x, y = position_y }, rotation = 0,
+        loop = { id = "r" .. row, index = column, count = 2, count_param = "p2", step = { x = 3, y = 0 },
+          grid = { id = "g1", rows = 2, row = row, gap = 0, direction = "south", step = { x = 0, y = 3 }, rows_param = "p6" } } }
+    end
+    definitions.outer.children = { k1 = child(10, 0, 1, 0), k2 = child(13, 0, 2, 0), k3 = child(10, 3, 1, 1), k4 = child(13, 3, 2, 1) }
+    definitions.outer.tests = { { name = "lb-supply", x = 15.5, y = 3.5 }, { name = "lb-supply", x = 15.5, y = 0.5 } }
+    local tests = expand.local_tests(definitions, "outer", { p2 = 4, p6 = 3 })
+    assert_equal(tests[1].x, 21.5, "the last row's end: two columns on")
+    assert_equal(tests[1].y, 6.5, "and a row down")
+    assert_equal(tests[2].x, 21.5, "the first row's end: two columns on")
+    assert_equal(tests[2].y, 0.5, "and not down")
+    tests = expand.local_tests(definitions, "outer", { p2 = 2, p6 = 1 })
+    assert_equal(tests[1].y, 0.5, "one row: a row up")
+  end)
+
   check("a link with a condition, and a link that places the design a parameter names", function()
     local definitions = parametric()
     definitions.alt = { id = "alt", name = "alt", elements = { z = state("lab", 0.5, 0.5) }, children = {} }

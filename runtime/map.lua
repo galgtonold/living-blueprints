@@ -193,10 +193,33 @@ local function drain_items_of(instance)
   end
 end
 
+-- The test parts of a placement's design where they stand for its values: one beside the end of a repeat whose count is a parameter moves with it
+-- (see expand.local_tests). Which copy each belongs to is kept while the designs it is made of stay as they are.
+local function placed_tests(instance, definition)
+  if not (definition.tests and #definition.tests > 0) then
+    return {}
+  end
+  local definitions = library.peek_all()
+  local cache = storage.lb.test_anchors
+  if not cache then
+    cache = {}
+    storage.lb.test_anchors = cache
+  end
+  local key = library.reach_stamp(instance.definition, nil)
+  local kept = cache[instance.definition]
+  if not (kept and kept.key == key) then
+    local ok, anchors = pcall(expand.test_anchors, definitions, instance.definition)
+    kept = { key = key, anchors = ok and anchors or {} }
+    cache[instance.definition] = kept
+  end
+  local ok, tests = pcall(expand.local_tests, definitions, instance.definition, instance.params, kept.anchors)
+  return ok and tests or definition.tests
+end
+
 local function draw_connections(player, instance, definition, surface)
   local transform = instances.transform(instance)
   local drained
-  for _, part in ipairs(definition.tests or {}) do
+  for _, part in ipairs(placed_tests(instance, definition)) do
     local placed = expand.transform_position({ x = part.x, y = part.y }, transform)
     local at = { x = placed.x + transform.position.x, y = placed.y + transform.position.y }
     local data = type(part.data) == "table" and part.data or {}
@@ -247,7 +270,7 @@ local function draw_connections(player, instance, definition, surface)
       if #left == 0 and #right == 0 then
         -- A drain: what the design gives out there on each lane, when the editor worked it out (laid out as the supplies are); else an arrow out.
         drained = drained == nil and (drain_items_of(instance) or false) or drained
-        local found = drained and drained(part.x, part.y)
+        local found = drained and (drained(part.x, part.y) or (part.stored_x and drained(part.stored_x, part.stored_y)))
         if found then
           local out_left, out_right = found.left, found.right
           if transform.mirror then
@@ -273,7 +296,7 @@ local function draw_connections(player, instance, definition, surface)
       local sprite = fluid and ("fluid/" .. fluid)
       if not sprite then
         drained = drained == nil and (drain_items_of(instance) or false) or drained
-        local found = drained and drained(part.x, part.y)
+        local found = drained and (drained(part.x, part.y) or (part.stored_x and drained(part.stored_x, part.stored_y)))
         sprite = found and found.all[1] or "utility/export"
       end
       connection_icon(player, surface, at, sprite)

@@ -3,6 +3,9 @@ Version: 0.1.2
 Date: ????
   Changes:
     - Informatron is no longer listed as an optional dependency: it finds the help pages without it, and the mod's own help window has them all.
+  Bugfixes:
+    - A blueprint whose repeat count is a parameter: the inputs and outputs at the end of the row (shown in Alt mode, and used for the production
+      numbers of a placement with other values) now move with the count, instead of staying where the row ended in the editor.
 ---------------------------------------------------------------------------------------------------
 Version: 0.1.1
 Date: 2026-12-01

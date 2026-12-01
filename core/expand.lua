@@ -512,6 +512,154 @@ function expand.local_elements(definitions, definition_id, overrides, edit)
   return result
 end
 
+-- Which design inside each test part of a design belongs to: for each of definition.tests (by its index), the id of the link whose parts are
+-- nearest to it (within 3 tiles, so a drain beside a pipe out of a large machine counts too), or false (the design's own parts are nearer, or
+-- nothing is near). Worked out on the layout as stored (every copy of a repeat), which is where the test parts were placed.
+local ANCHOR_REACH = 3.2
+function expand.test_anchors(definitions, definition_id)
+  local definition = definitions[definition_id]
+  local anchors = {}
+  local tests = definition and definition.tests or {}
+  if #tests == 0 then
+    return anchors
+  end
+  local ok, elements = pcall(expand.local_elements, definitions, definition_id, nil, true)
+  if not ok then
+    elements = {}
+  end
+  local best = {}
+  for element_id, element in pairs(elements) do
+    local position = element.position
+    for index, part in ipairs(tests) do
+      local dx, dy = position.x - (tonumber(part.x) or 0), position.y - (tonumber(part.y) or 0)
+      local distance = dx * dx + dy * dy
+      local kept = best[index]
+      if distance <= ANCHOR_REACH * ANCHOR_REACH
+        and (not kept or distance < kept.distance or (distance == kept.distance and element_id < kept.id)) then
+        best[index] = { distance = distance, id = element_id }
+      end
+    end
+  end
+  for index = 1, #tests do
+    local found = best[index]
+    local link_id = found and found.id:match("^([^/]+)/")
+    anchors[index] = (link_id and (definition.children or {})[link_id]) and link_id or false
+  end
+  return anchors
+end
+
+-- How far a test part beside the last copy of a repeat whose count is a parameter (or beside the last row of a grid whose number of rows is) is
+-- to move for the given values: the end of the row moves with the count, and what is to be brought or taken away there with it. { x, y }.
+local function anchor_shift(definition, link_id, values)
+  local link = (definition.children or {})[link_id]
+  local loop = link and link.loop
+  local dx, dy = 0, 0
+  if type(loop) ~= "table" then
+    return dx, dy
+  end
+  -- (the place of copy `rank` of a row whose stored copies are `members`, by their place in it: past the stored ones, along the step)
+  local function place(members, rank, step)
+    local stored = #members
+    if rank >= 1 and rank <= stored then
+      return members[rank]
+    end
+    if not step then
+      return rank < 1 and members[1] or members[stored]
+    end
+    if rank > stored then
+      local last = members[stored]
+      return { x = last.x + (rank - stored) * step.x, y = last.y + (rank - stored) * step.y }
+    end
+    return { x = members[1].x - (1 - rank) * step.x, y = members[1].y - (1 - rank) * step.y }
+  end
+  if loop.count_param and values[loop.count_param] ~= nil then
+    local members = {}
+    for _, other in pairs(definition.children) do
+      if type(other.loop) == "table" and other.loop.id == loop.id and other.loop.count_param == loop.count_param then
+        members[#members + 1] = other
+      end
+    end
+    table.sort(members, function(a, b) return (a.loop.index or 0) < (b.loop.index or 0) end)
+    if members[#members] == link then
+      local step = loop.step
+      if not step and #members >= 2 then
+        local before = members[#members - 1].position
+        step = { x = link.position.x - before.x, y = link.position.y - before.y }
+      end
+      local spots = {}
+      for rank, member in ipairs(members) do
+        spots[rank] = member.position
+      end
+      local from, to = place(spots, #members, step), place(spots, repeats(values[loop.count_param]), step)
+      dx, dy = dx + to.x - from.x, dy + to.y - from.y
+    end
+  end
+  local grid = loop.grid
+  if type(grid) == "table" and grid.rows_param and values[grid.rows_param] ~= nil then
+    -- (each row by where its first copy stands)
+    local firsts, widest, counts = {}, 1, {}
+    for _, other in pairs(definition.children) do
+      local other_grid = type(other.loop) == "table" and other.loop.grid
+      if type(other_grid) == "table" and other_grid.id == grid.id and other_grid.row ~= nil then
+        local row = other_grid.row
+        counts[row] = (counts[row] or 0) + 1
+        widest = math.max(widest, counts[row])
+        if not firsts[row] or (other.loop.index or 0) < (firsts[row].loop.index or 0) then
+          firsts[row] = other
+        end
+      end
+    end
+    local rows = {}
+    for row in pairs(firsts) do
+      rows[#rows + 1] = row
+    end
+    table.sort(rows)
+    if rows[#rows] == grid.row then
+      local spots = {}
+      for rank, row in ipairs(rows) do
+        spots[rank] = firsts[row].position
+      end
+      local wanted = math.min(repeats(values[grid.rows_param]), math.floor(MAX_GRID_COPIES / widest))
+      local from, to = place(spots, #rows, grid.step), place(spots, wanted, grid.step)
+      dx, dy = dx + to.x - from.x, dy + to.y - from.y
+    end
+  end
+  return dx, dy
+end
+
+-- The test parts of a design (its supplies, drains and infinity pipes) as they stand for the given values: a copy of each of definition.tests,
+-- moved with the end of the repeat it is beside (see anchor_shift); `stored_x`, `stored_y` is where it was placed in the editor. `anchors` as
+-- expand.test_anchors gives them (worked out here when not given).
+function expand.local_tests(definitions, definition_id, overrides, anchors)
+  local definition = definitions[definition_id]
+  local list = {}
+  if not (definition and definition.tests) then
+    return list
+  end
+  anchors = anchors or expand.test_anchors(definitions, definition_id)
+  local values = params.values(definition, overrides, definitions)
+  local shifts = {}
+  for index, part in ipairs(definition.tests) do
+    local copy = {}
+    for key, value in pairs(part) do
+      copy[key] = value
+    end
+    copy.stored_x, copy.stored_y = part.x, part.y
+    local link_id = anchors[index]
+    if link_id then
+      local shift = shifts[link_id]
+      if not shift then
+        local dx, dy = anchor_shift(definition, link_id, values)
+        shift = { dx, dy }
+        shifts[link_id] = shift
+      end
+      copy.x, copy.y = (tonumber(part.x) or 0) + shift[1], (tonumber(part.y) or 0) + shift[2]
+    end
+    list[#list + 1] = copy
+  end
+  return list
+end
+
 -- Returns a map of element id -> state, placed at an instance transform ({ position, rotation, params }).
 function expand.instance_elements(definitions, definition_id, transform)
   local placed = {}
