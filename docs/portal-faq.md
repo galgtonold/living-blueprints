@@ -48,7 +48,6 @@ computer). Setting "largest blueprint, in belts" to 0 turns them off.
 Yes. Your blueprints are private until you share them (the green button), or until you place one. Shared blueprints can be edited by
 several players at once, and you can follow another player in the editor.
 
-
 ## Which mods were tested?
 
 Checked entity by entity: each one placed, made into a blueprint, its production worked out, opened and saved in the editor, and placed again.

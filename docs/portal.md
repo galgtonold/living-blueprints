@@ -123,5 +123,3 @@ Run `/lb-before-removal` (as an administrator, with no blueprint open in the edi
 Export the blueprint (its **Export** button) and attach the string to your report in the discussion tab, with what you did and what you expected.
 
 Questions, ideas and blueprints to share: join the [Discord](https://discord.gg/gxBufGc9F9).
-
-MIT licensed.
