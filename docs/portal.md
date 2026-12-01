@@ -28,7 +28,7 @@
 Fix a smelting column, a circuit block or a rocket-part line once, and every copy in your base follows. Before you place it, you already know
 what it makes, what it needs, and what holds it back.
 
-For Factorio 2.1. Space Age is **not required**: it works in the base game, and with Space Age, Quality and Elevated Rails. Multiplayer ready. · [Discord](https://discord.gg/gxBufGc9F9)
+For Factorio 2.1. Space Age is **not required**: it works in the base game, and with Space Age, Quality and Elevated Rails. Multiplayer ready.
 
 ![Showcase](https://pub-9645bce205344b639c5666a0559b5528.r2.dev/living-blueprints/showcase.mp4)
 
