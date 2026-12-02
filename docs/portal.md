@@ -5,7 +5,7 @@
          ![](https://<bucket>.r2.dev/<file>.mp4): the portal plays them inline, as on the AI Combinator page. Uploaded to the ai-combinator bucket under living-blueprints/ (wrangler r2 object put ai-combinator/living-blueprints/<file> --remote).
          Made from docs/video/showcase.mp4 scenes (`python tools/showcase.py video`), cut one per feature.
        * Hero: living-blueprints/overview-2.png on R2 (docs/images/gallery/00-overview.png): what the mod is, three pictures side by side (the figures
-         of a build a calculator gets wrong, the fix made in the editor, every copy following). Also gallery picture 1.
+         of a build a calculator gets wrong, the fix made in the editor, every copy following). Not in the gallery: it would show twice on the page.
        * living-blueprints/long-run.png on R2 (docs/images/long-run.png): that build with callouts, beside "Know what it really makes".
        * Gallery (docs/images/gallery, made by `python tools/showcase.py gallery` on a megabase), in this order, with these captions:
            01-placements.png           Every placement stays linked to its blueprint; click its name to see what it makes.
