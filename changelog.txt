@@ -1,6 +1,6 @@
 ---------------------------------------------------------------------------------------------------
 Version: 0.1.2
-Date: ????
+Date: 2026-12-02
   Changes:
     - Informatron is no longer listed as an optional dependency: it finds the help pages without it, and the mod's own help window has them all.
   Bugfixes:
