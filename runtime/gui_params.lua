@@ -461,7 +461,9 @@ end
 
 local LIST_WIDTH, DETAIL_WIDTH = 290, 560
 -- (the inner margins of the list's lines and of its header bar, the same on both, and the room a scroll bar takes on the right)
-local LIST_LEFT, LIST_RIGHT, LIST_SCROLLBAR = 8, 8, 12
+local LIST_LEFT, LIST_RIGHT, LIST_SCROLLBAR = 8, 12, 12
+-- (how much further in the lines' right edge is than the header bar's own: the count in the bar is moved in by as much, to stay above the values)
+local LIST_RIGHT_EXTRA = 4
 
 -- The height of the window's two panes: one for both, so the window does not jump from one selection to the next.
 local function editor_height(player)
@@ -555,8 +557,9 @@ end
 -- (the height of a line of the game's list boxes: the stripes of the list's background are drawn every ITEM_HEIGHT, so lines of another height
 -- drift off them)
 local ITEM_HEIGHT, ITEM_LIFT = 28, 4
--- (how many designs inside their list shows before it scrolls, and the space a list box keeps above its first line)
-local LINKS_SHOWN, LIST_INSET = 3, 4
+-- (how many designs inside their list shows before it scrolls, and what a list box takes besides its lines: the room above the first and the gap
+-- under the last, so that its striped background ends with a whole stripe)
+local LINKS_SHOWN, LIST_INSET = 3, 8
 local function list_item(scroll, name, tags, selected, sprite, caption, value, warning, tooltip, inner_width)
   -- (each in a flow of its own: the lines share a name, which is unique only within a parent)
   local holder = scroll.add({ type = "flow", direction = "vertical" })
@@ -633,7 +636,7 @@ local function headed_list(deep, name, caption, count, stretch, scrolls)
   bar.style.horizontally_stretchable = true
   local row = row_in(bar, 8)
   row.style.horizontally_stretchable = true
-  row.style.right_padding = scrolls and LIST_SCROLLBAR or 0
+  row.style.right_padding = LIST_RIGHT_EXTRA + (scrolls and LIST_SCROLLBAR or 0)
   row.add({ type = "label", caption = caption, style = "subheader_caption_label" })
   shared.filler(row)
   if count > 0 then
@@ -656,14 +659,20 @@ local function list_pane(parent, player, list, detail)
   column.style.width = LIST_WIDTH
   column.style.vertically_stretchable = true
   local deep = column.add({ type = "frame", style = "inside_deep_frame", direction = "vertical" })
-  deep.style.vertically_stretchable = true
   deep.style.horizontally_stretchable = true
   local entries = link_entries(player)
   local shown_links = math.min(#entries, LINKS_SHOWN)
-  local links_height = #entries > 0 and (HEADER_HEIGHT + ITEM_HEIGHT * shown_links + LIST_INSET) or 0
-  local room = editor_height(player) - HEADER_HEIGHT - LIST_INSET - links_height - LIST_FOOT
-  local scroll = headed_list(deep, "lb-pm-list", { "lb.pm-parameters" }, #list, true, #list * ITEM_HEIGHT > room)
-  local inner = LIST_WIDTH - LIST_LEFT - LIST_RIGHT - (#list * ITEM_HEIGHT > room and LIST_SCROLLBAR or 0)
+  local links_height = #entries > 0 and (HEADER_HEIGHT + ITEM_HEIGHT * shown_links) or 0
+  -- (the list is as high as a whole number of lines, as many as fit, so its striped background ends with a whole stripe; what is left of the
+  -- column's height stays under the switch at its foot)
+  -- (the height the panes were given: the window's own, or a lower one set from outside, as the help's pictures do)
+  local given = parent.style.minimal_height
+  local room = ((given and given > 0) and given or editor_height(player)) - HEADER_HEIGHT - LIST_INSET - links_height - LIST_FOOT
+  local fits = math.max(3, math.floor(room / ITEM_HEIGHT))
+  local scrolls = #list > fits
+  local scroll = headed_list(deep, "lb-pm-list", { "lb.pm-parameters" }, #list, false, scrolls)
+  scroll.style.height = fits * ITEM_HEIGHT + LIST_INSET
+  local inner = LIST_WIDTH - LIST_LEFT - LIST_RIGHT - (scrolls and LIST_SCROLLBAR or 0)
   for _, param in ipairs(list) do
     local parts, inside, others = uses_of(player, param, list)
     local unused = parts + inside + others == 0
@@ -674,7 +683,8 @@ local function list_pane(parent, player, list, detail)
   if #entries > 0 then
     -- (a list of its own, as high as its lines up to LINKS_SHOWN, so the parameters keep the room)
     local links = headed_list(deep, "lb-pm-links", { "lb.pm-inside" }, #entries, false, #entries > LINKS_SHOWN)
-    links.style.height = ITEM_HEIGHT * shown_links + LIST_INSET
+    -- (its lines fill it: no stripes show, so it needs no room under them; with more lines than shown, a part of the next would show)
+    links.style.height = ITEM_HEIGHT * shown_links
     -- (the same design inside twice or more is numbered; the one selected is framed in the editing area)
     local captions = link_captions(entries)
     for _, entry in ipairs(entries) do

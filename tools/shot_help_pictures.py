@@ -184,9 +184,11 @@ def main() -> int:
         game.wait_ticks(120)
         game.call("params_editor_open")
         # (at the machine, which is bound to the first three: its parts and what binds them are on the right; a height that fits the four)
-        game.call("gui_act", "lb-params", "lb-pm-edit", "click", None, 2)
         game.run("local f = game.players[1].gui.screen['lb-params'] for _, c in pairs(f.children) do if c.name == 'lb-pm-body' then "
-                 "c.style.height = 440 end end f.force_auto_center()")
+                 "c.style.height = 440 end end")
+        # (the click fills the window again, at that height: the list is as high as the lines that fit in it)
+        game.call("gui_act", "lb-params", "lb-pm-edit", "click", None, 2)
+        game.run("game.players[1].gui.screen['lb-params'].force_auto_center()")
         game.wait_ticks(30)
         window_cut(game, "params-list", "lb-params", "params-list")
     finally:
