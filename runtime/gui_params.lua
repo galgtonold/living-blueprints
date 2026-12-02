@@ -181,6 +181,9 @@ local function default_controls(row, player, param, compact)
     local button = row.add({ type = "choose-elem-button", name = "lb-pm-default", elem_type = kind, tags = tags,
       elem_filters = kind == "recipe" and recipe_filters(param) or nil })
     button.elem_value = param.default
+    if not compact then
+      row.add({ type = "label", caption = param.default and prototypes[kind][param.default] and prototypes[kind][param.default].localised_name or { "lb.pm-nothing" } })
+    end
     -- The parts that hold the value would not follow it, except for the recipes, which are put on the machines, and the qualities, which are
     -- put on the parts (see lab.update_param).
     if sets > 0 and kind ~= "recipe" and kind ~= "quality" then
@@ -435,11 +438,13 @@ local LIST_WIDTH, DETAIL_WIDTH = 290, 560
 local KIND_SPRITES = {
   recipe = "virtual-signal/signal-item-parameter", item = "virtual-signal/signal-item-parameter", entity = "virtual-signal/signal-item-parameter",
   fluid = "virtual-signal/signal-fluid-parameter", quality = "virtual-signal/signal-any-quality", number = "virtual-signal/signal-number-sign",
-  boolean = "virtual-signal/signal-check", choice = "virtual-signal/signal-menu", design = "item/blueprint",
+  boolean = "virtual-signal/signal-check", choice = "virtual-signal/signal-shuffle", design = "item/blueprint",
 }
+-- (the kinds whose value has a picture of the same size as the others: a quality's is a badge for the corner of a slot, drawn small and low)
+local PICTURED = { recipe = true, item = true, fluid = true, entity = true }
 local function param_sprite(param)
   local kind = param.type
-  if NAME_KINDS[kind] and param.default and helpers.is_valid_sprite_path(kind .. "/" .. param.default) then
+  if PICTURED[kind] and param.default and helpers.is_valid_sprite_path(kind .. "/" .. param.default) then
     return kind .. "/" .. param.default
   end
   if kind == "boolean" and not param.default then
@@ -519,14 +524,15 @@ local function list_item(scroll, name, tags, selected, sprite, caption, value, w
   local button = holder.add({ type = "button", name = name, style = "list_box_item", tags = tags, tooltip = tooltip })
   button.style.horizontally_stretchable = true
   button.style.height = 36
-  button.style.left_padding = 4
+  -- (the picture lines up under the caption of the list's header bar)
+  button.style.left_padding = 8
   button.style.right_padding = 6
   button.toggled = selected
   local row = button.add({ type = "flow", direction = "horizontal", ignored_by_interaction = true })
   row.style.vertical_align = "center"
   row.style.horizontal_spacing = 6
   -- (a flow in a button does not stretch to it: it is given the width of the line, less the scroll bar's)
-  row.style.width = LIST_WIDTH - 30
+  row.style.width = LIST_WIDTH - 34
   row.style.height = 36
   local icon = row.add({ type = "sprite", sprite = sprite })
   icon.style.size = 28
@@ -559,13 +565,22 @@ local function link_short(entry, list)
   return fields.loop and ("× " .. entry.count) or { "lb.pm-sum-single" }
 end
 
--- A heading in the list, as the game puts one over a group of lines.
-local function list_heading(scroll, caption)
-  local heading = scroll.add({ type = "label", caption = caption, style = "caption_label" })
-  heading.style.left_margin = 8
-  heading.style.top_margin = 6
-  heading.style.bottom_margin = 2
-  return heading
+-- A list under a header bar, as the game heads a list box (the bar holds its name and how many lines it has); returns the list.
+local function headed_list(deep, name, caption, count, stretch)
+  local bar = deep.add({ type = "frame", style = "subheader_frame", direction = "horizontal" })
+  bar.style.horizontally_stretchable = true
+  local row = row_in(bar, 8)
+  row.style.horizontally_stretchable = true
+  row.style.right_padding = 8
+  row.add({ type = "label", caption = caption, style = "subheader_caption_label" })
+  shared.filler(row)
+  if count > 0 then
+    muted(row.add({ type = "label", caption = tostring(count) }))
+  end
+  local scroll = deep.add({ type = "scroll-pane", name = name, style = "list_box_under_subheader_scroll_pane", horizontal_scroll_policy = "never" })
+  scroll.style.horizontally_stretchable = true
+  scroll.style.vertically_stretchable = stretch
+  return scroll
 end
 
 local function list_pane(parent, player, list, detail)
@@ -576,13 +591,10 @@ local function list_pane(parent, player, list, detail)
   local deep = column.add({ type = "frame", style = "inside_deep_frame", direction = "vertical" })
   deep.style.vertically_stretchable = true
   deep.style.horizontally_stretchable = true
-  local scroll = deep.add({ type = "scroll-pane", name = "lb-pm-list", style = "list_box_scroll_pane", horizontal_scroll_policy = "never" })
-  scroll.style.vertically_stretchable = true
-  scroll.style.horizontally_stretchable = true
-  list_heading(scroll, { "lb.pm-parameters" })
+  local scroll = headed_list(deep, "lb-pm-list", { "lb.pm-parameters" }, #list, true)
   if #list == 0 then
     local none = muted(scroll.add({ type = "label", caption = { "lb.pm-list-none" } }))
-    none.style.left_margin = 8
+    none.style.margin = { 8, 8 }
     none.style.single_line = false
     none.style.maximal_width = LIST_WIDTH - 24
   end
@@ -594,11 +606,13 @@ local function list_pane(parent, player, list, detail)
   end
   local entries = link_entries(player)
   if #entries > 0 then
-    list_heading(scroll, { "lb.pm-inside" }).style.top_margin = 12
+    -- (a list of its own, as high as its lines up to three, so the parameters keep the room)
+    local links = headed_list(deep, "lb-pm-links", { "lb.pm-inside" }, #entries, false)
+    links.style.height = 36 * math.min(#entries, 3) + 4
     for _, entry in ipairs(entries) do
       local child = library.read(entry.fields.definition)
       local selected = detail ~= nil and detail.kind == "link" and entry_matches(entry, detail)
-      list_item(scroll, "lb-pm-link-edit", link_tags(entry.fields), selected, "item/blueprint", child and child.name or "?",
+      list_item(links, "lb-pm-link-edit", link_tags(entry.fields), selected, "item/blueprint", child and child.name or "?",
         link_short(entry, list), false, { "lb.pm-link-edit-tip" })
     end
   end
@@ -725,6 +739,84 @@ local function allowed_cell(cell, param)
   said.style.maximal_width = #options > 0 and 200 or 330
 end
 
+-- What the designs inside and the other parameters take from a parameter, one line for each with what it is used for, and a button with its name
+-- that goes to it (a value passed down to a design inside is chosen there, so this is where to look for it).
+local function uses_lines(body, player, param, list)
+  local lines = {}
+  for _, entry in ipairs(link_entries(player)) do
+    local fields = entry.fields
+    local data = fields.data
+    local pending, loop = fields.ref.pending, fields.loop
+    local how = {}
+    if (pending and loop and loop.count_param or (not pending and data.count_param)) == param.id then
+      how[#how + 1] = { "lb.pm-use-count" }
+    end
+    if (pending and loop and loop.grid and loop.grid.rows_param or (not pending and data.rows_param)) == param.id then
+      how[#how + 1] = { "lb.pm-use-rows" }
+    end
+    if data.design_param == param.id then
+      how[#how + 1] = { "lb.pm-use-design" }
+    end
+    local conditioned = false
+    for _, condition in ipairs(data.when or {}) do
+      conditioned = conditioned or condition.param == param.id
+    end
+    if conditioned then
+      how[#how + 1] = { "lb.pm-use-when" }
+    end
+    local child = library.read(fields.definition)
+    for _, child_param in ipairs(child and child.params or {}) do
+      local passed = data.params and data.params[child_param.id]
+      if passed and passed.param == param.id then
+        how[#how + 1] = { "lb.pm-use-passed", child_param.name }
+      end
+    end
+    if #how > 0 then
+      lines[#lines + 1] = { name = "lb-pm-goto-link", caption = child and child.name or "?", tags = link_tags(fields), sprite = "item/blueprint", how = how }
+    end
+  end
+  for _, other in ipairs(list) do
+    if other ~= param then
+      local how = {}
+      if formula_mentions(other.formula, param.name) then
+        how[#how + 1] = { "lb.pm-use-formula" }
+      end
+      local ruled = false
+      for _, rule in ipairs(other.rules or {}) do
+        for _, condition in ipairs(rule.when or {}) do
+          ruled = ruled or condition.param == param.id
+        end
+      end
+      if ruled then
+        how[#how + 1] = { "lb.pm-use-rules" }
+      end
+      if #how > 0 then
+        lines[#lines + 1] = { name = "lb-pm-goto-param", caption = other.name, tags = { param = other.id }, sprite = param_sprite(other), how = how }
+      end
+    end
+  end
+  for _, line in ipairs(lines) do
+    local row = row_in(body, 8)
+    local icon = row.add({ type = "sprite", sprite = line.sprite })
+    icon.style.size = 24
+    icon.style.stretch_image_to_widget_size = true
+    local go = row.add({ type = "button", name = line.name, caption = line.caption, tags = line.tags, tooltip = { "lb.pm-goto-tip" } })
+    go.style.minimal_width = 0
+    go.style.height = 28
+    go.style.padding = { 0, 8 }
+    local said = { "" }
+    for index, part in ipairs(line.how) do
+      if index > 1 then
+        said[#said + 1] = ", "
+      end
+      said[#said + 1] = part
+    end
+    local how = row.add({ type = "label", caption = said })
+    how.style.single_line = false
+    how.style.maximal_width = DETAIL_WIDTH - 260
+  end
+end
+
 -- The section of what follows a parameter: the parts bound to it as the game shows items (a slot each, with how many), what else uses it, and
 -- the buttons that bind and unbind. A parameter nothing uses changes nothing: that is said in the colour of a warning.
 local function used_section(body, player, param, list)
@@ -747,6 +839,7 @@ local function used_section(body, player, param, list)
     if picks > 0 then
       row.add({ type = "button", name = "lb-pm-design-release", caption = { "lb.pm-release" }, tooltip = { "lb.pm-design-release-tip" }, tags = tags })
     end
+    uses_lines(body, player, param, list)
     local hint = muted(body.add({ type = "label", caption = { "lb.pm-design-hint" } }))
     hint.style.single_line = false
     hint.style.maximal_width = DETAIL_WIDTH - 40
@@ -767,14 +860,16 @@ local function used_section(body, player, param, list)
         tooltip = { "", prototype and prototype.localised_name or part.name, " × ", part.count } })
     end
   end
-  if parts + inside + others > 0 then
-    summary.add({ type = "label", caption = uses_text(parts, inside, others) })
-  else
+  -- (the parts by count; what designs inside and other parameters take is said line by line below)
+  if parts > 0 then
+    summary.add({ type = "label", caption = { "lb.pm-used-parts", parts } })
+  elseif inside + others == 0 then
     local warning = body.add({ type = "label", name = "lb-pm-unused", caption = { "", "[img=utility/warning_icon] ", { "lb.pm-unused" } } })
     warning.style.font_color = shared.TONE.warn
     warning.style.single_line = false
     warning.style.maximal_width = DETAIL_WIDTH - 40
   end
+  uses_lines(body, player, param, list)
   -- A switch or a choice binds parts by being there: they exist only while it has the value picked here.
   if param.type == "boolean" or param.type == "choice" then
     local row = row_in(body)
@@ -880,7 +975,8 @@ local function value_mode(player, param)
   if param.rules and #param.rules > 0 then
     return "rules"
   end
-  local modes = ui_state(player).mode
+  -- (kept with this edit: ids of parameters repeat from one design to another)
+  local modes = lab.session_ui(player).mode
   local mode = modes and modes[param.id] or "chosen"
   -- (a formula is only for numbers: a parameter that changed kind since is chosen again)
   return (mode == "formula" and param.type ~= "number") and "chosen" or mode
@@ -1169,11 +1265,13 @@ function gui.fill_params_editor(player)
     overview_pane(body, player, list)
   end
   -- (the list keeps the selected line in view: it is drawn again after every change)
-  local scroll = find_named(body, "lb-pm-list")[1]
-  for _, holder in ipairs(scroll and scroll.children or {}) do
-    local item = holder.type == "flow" and holder.children[1]
-    if item and item.type == "button" and item.toggled then
-      scroll.scroll_to_element(item, "in-view")
+  for _, list_name in ipairs({ "lb-pm-list", "lb-pm-links" }) do
+    local scroll = find_named(body, list_name)[1]
+    for _, holder in ipairs(scroll and scroll.children or {}) do
+      local item = holder.type == "flow" and holder.children[1]
+      if item and item.type == "button" and item.toggled then
+        scroll.scroll_to_element(item, "in-view")
+      end
     end
   end
 end
@@ -1761,7 +1859,7 @@ function gui.set_param_mode(player, element)
     return
   end
   local mode = element.tags.mode
-  local state = ui_state(player)
+  local state = lab.session_ui(player)
   state.mode = state.mode or {}
   local before = lab.snapshot_params(player)
   local lost = (mode ~= "formula" and param.formula and param.formula ~= "") or (mode ~= "rules" and param.rules and #param.rules > 0)
@@ -2000,9 +2098,9 @@ function gui.params_click(player, element)
       lab.session_ui(player).detail = nil
     end
     gui.refresh_params_editor(player)
-  elseif name == "lb-pm-edit" then
+  elseif name == "lb-pm-edit" or name == "lb-pm-goto-param" then
     gui.show_params_detail(player, { kind = "param", id = tags.param })
-  elseif name == "lb-pm-link-edit" then
+  elseif name == "lb-pm-link-edit" or name == "lb-pm-goto-link" then
     gui.show_params_detail(player, { kind = "link", loop = tags.loop, link = tags.link, pending = tags.pending })
   elseif name == "lb-pm-back" then
     finish_renames(player)
