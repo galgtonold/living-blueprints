@@ -424,7 +424,7 @@ local function entry_matches(entry, detail)
   if detail.loop then
     return fields.loop ~= nil and (fields.loop.grid and ("g" .. fields.loop.grid.id) or fields.loop.id) == detail.loop
   end
-  return not fields.loop and ((detail.link and fields.ref.link == detail.link) or (detail.pending and fields.ref.pending == detail.pending))
+  return not fields.loop and ((detail.link ~= nil and fields.ref.link == detail.link) or (detail.pending ~= nil and fields.ref.pending == detail.pending))
 end
 
 -- ---------------------------------------------------------------------------------------------------------------------
@@ -433,6 +433,8 @@ end
 -- pane sums up the design's parameters and how they work.
 
 local LIST_WIDTH, DETAIL_WIDTH = 290, 560
+-- (the inner margins of the list's lines and of its header bar, the same on both, and the room a scroll bar takes on the right)
+local LIST_LEFT, LIST_RIGHT, LIST_SCROLLBAR = 8, 8, 12
 
 -- The picture of a parameter in the list and the header: the value it starts as, when that is a prototype, else a sign of its kind.
 local KIND_SPRITES = {
@@ -517,25 +519,29 @@ end
 
 -- One line of the list: a button the width of the list, holding a picture, the name, and on the right what it is now (and a warning sign when
 -- nothing uses it). The one shown on the right is lit, as the game lights the chosen line of a list.
+-- (the height of a line of the game's list boxes: the stripes of the list's background are drawn every ITEM_HEIGHT, so lines of another height
+-- drift off them)
+local ITEM_HEIGHT = 28
 local function list_item(scroll, name, tags, selected, sprite, caption, value, warning, tooltip)
   -- (each in a flow of its own: the lines share a name, which is unique only within a parent)
   local holder = scroll.add({ type = "flow", direction = "vertical" })
   holder.style.horizontally_stretchable = true
   local button = holder.add({ type = "button", name = name, style = "list_box_item", tags = tags, tooltip = tooltip })
   button.style.horizontally_stretchable = true
-  button.style.height = 36
-  -- (the picture lines up under the caption of the list's header bar)
-  button.style.left_padding = 8
-  button.style.right_padding = 6
-  button.toggled = selected
+  button.style.height = ITEM_HEIGHT
+  button.style.padding = 0
+  -- (the picture lines up under the caption of the list's header bar, the value's right edge under the count at its right)
+  button.style.left_padding = LIST_LEFT
+  button.style.right_padding = LIST_RIGHT
+  button.toggled = selected == true
   local row = button.add({ type = "flow", direction = "horizontal", ignored_by_interaction = true })
   row.style.vertical_align = "center"
   row.style.horizontal_spacing = 6
   -- (a flow in a button does not stretch to it: it is given the width of the line, less the scroll bar's)
-  row.style.width = LIST_WIDTH - 34
-  row.style.height = 36
+  row.style.width = LIST_WIDTH - LIST_LEFT - LIST_RIGHT - LIST_SCROLLBAR
+  row.style.height = ITEM_HEIGHT
   local icon = row.add({ type = "sprite", sprite = sprite })
-  icon.style.size = 28
+  icon.style.size = 20
   icon.style.stretch_image_to_widget_size = true
   local title = row.add({ type = "label", caption = caption })
   title.style.maximal_width = 150
@@ -556,6 +562,22 @@ local function list_item(scroll, name, tags, selected, sprite, caption, value, w
   return button
 end
 
+-- The names of the designs inside for the list and the header bar, by link key: the same design inside twice or more is numbered, in the order of
+-- the list ("Gear machine #2").
+local function link_captions(entries)
+  local total, seen, captions = {}, {}, {}
+  for _, entry in ipairs(entries) do
+    total[entry.fields.definition] = (total[entry.fields.definition] or 0) + 1
+  end
+  for _, entry in ipairs(entries) do
+    local definition = entry.fields.definition
+    local child = library.read(definition)
+    seen[definition] = (seen[definition] or 0) + 1
+    captions[entry.fields.key] = (child and child.name or "?") .. (total[definition] > 1 and (" #" .. seen[definition]) or "")
+  end
+  return captions
+end
+
 local function link_short(entry, list)
   local fields = entry.fields
   local count_param = fields.loop and params.find({ params = list }, count_param_of(fields))
@@ -571,13 +593,15 @@ local function headed_list(deep, name, caption, count, stretch)
   bar.style.horizontally_stretchable = true
   local row = row_in(bar, 8)
   row.style.horizontally_stretchable = true
-  row.style.right_padding = 8
+  row.style.right_padding = LIST_SCROLLBAR
   row.add({ type = "label", caption = caption, style = "subheader_caption_label" })
   shared.filler(row)
   if count > 0 then
     muted(row.add({ type = "label", caption = tostring(count) }))
   end
-  local scroll = deep.add({ type = "scroll-pane", name = name, style = "list_box_under_subheader_scroll_pane", horizontal_scroll_policy = "never" })
+  -- (the scroll bar's room is kept whether it shows or not: the values stay at one right edge, under the count)
+  local scroll = deep.add({ type = "scroll-pane", name = name, style = "list_box_under_subheader_scroll_pane", horizontal_scroll_policy = "never",
+    vertical_scroll_policy = "auto-and-reserve-space" })
   scroll.style.horizontally_stretchable = true
   scroll.style.vertically_stretchable = stretch
   return scroll
@@ -592,12 +616,6 @@ local function list_pane(parent, player, list, detail)
   deep.style.vertically_stretchable = true
   deep.style.horizontally_stretchable = true
   local scroll = headed_list(deep, "lb-pm-list", { "lb.pm-parameters" }, #list, true)
-  if #list == 0 then
-    local none = muted(scroll.add({ type = "label", caption = { "lb.pm-list-none" } }))
-    none.style.margin = { 8, 8 }
-    none.style.single_line = false
-    none.style.maximal_width = LIST_WIDTH - 24
-  end
   for _, param in ipairs(list) do
     local parts, inside, others = uses_of(player, param, list)
     local unused = parts + inside + others == 0
@@ -608,11 +626,13 @@ local function list_pane(parent, player, list, detail)
   if #entries > 0 then
     -- (a list of its own, as high as its lines up to three, so the parameters keep the room)
     local links = headed_list(deep, "lb-pm-links", { "lb.pm-inside" }, #entries, false)
-    links.style.height = 36 * math.min(#entries, 3) + 4
+    links.style.height = ITEM_HEIGHT * math.min(#entries, 3) + 8
+    -- (the same design inside twice or more is numbered; the one selected is framed in the editing area)
+    local captions = link_captions(entries)
     for _, entry in ipairs(entries) do
-      local child = library.read(entry.fields.definition)
+      local caption = captions[entry.fields.key]
       local selected = detail ~= nil and detail.kind == "link" and entry_matches(entry, detail)
-      list_item(links, "lb-pm-link-edit", link_tags(entry.fields), selected, "item/blueprint", child and child.name or "?",
+      list_item(links, "lb-pm-link-edit", link_tags(entry.fields), selected, "item/blueprint", caption,
         link_short(entry, list), false, { "lb.pm-link-edit-tip" })
     end
   end
@@ -743,7 +763,9 @@ end
 -- that goes to it (a value passed down to a design inside is chosen there, so this is where to look for it).
 local function uses_lines(body, player, param, list)
   local lines = {}
-  for _, entry in ipairs(link_entries(player)) do
+  local entries = link_entries(player)
+  local captions = link_captions(entries)
+  for _, entry in ipairs(entries) do
     local fields = entry.fields
     local data = fields.data
     local pending, loop = fields.ref.pending, fields.loop
@@ -772,7 +794,7 @@ local function uses_lines(body, player, param, list)
       end
     end
     if #how > 0 then
-      lines[#lines + 1] = { name = "lb-pm-goto-link", caption = child and child.name or "?", tags = link_tags(fields), sprite = "item/blueprint", how = how }
+      lines[#lines + 1] = { name = "lb-pm-goto-link", caption = captions[fields.key] or "?", tags = link_tags(fields), sprite = "item/blueprint", how = how }
     end
   end
   for _, other in ipairs(list) do
@@ -1129,7 +1151,7 @@ local function link_detail(parent, player, entry, list)
   local icon = bar.add({ type = "sprite", sprite = "item/blueprint" })
   icon.style.size = 28
   icon.style.stretch_image_to_widget_size = true
-  bar.add({ type = "label", caption = child and child.name or "?", style = "subheader_caption_label" })
+  bar.add({ type = "label", caption = link_captions(link_entries(player))[fields.key] or (child and child.name) or "?", style = "subheader_caption_label" })
   section(body, { "lb.pm-repeat" }, true)
   local grid = field_grid(body)
   -- Repeating: always on offer.
@@ -1261,6 +1283,7 @@ function gui.fill_params_editor(player)
     lab.highlight_param(player, shown_param.id)
   elseif shown_entry then
     link_detail(body, player, shown_entry, list)
+    lab.highlight_link(player, shown_entry.fields.ref)
   else
     overview_pane(body, player, list)
   end
@@ -1341,13 +1364,17 @@ end
 -- While the binding tool is in the hand the parameters window is out of the way, and this small strip says what is being bound, how many
 -- parts follow it so far, and how to finish: the way back is written on the screen, not a trigger to guess.
 local STRIP = "lb-bind-strip"
+local STRIP_WIDTH = 760
 
 function gui.show_bind_strip(player, param)
   destroy(player, STRIP)
   local frame = player.gui.screen.add({ type = "frame", name = STRIP, direction = "vertical" })
   frame.auto_center = false
-  local width = math.floor(player.display_resolution.width / (player.display_scale or 1))
-  frame.location = { x = math.max(0, math.floor(width / 2) - 300), y = 56 }
+  -- (one width, so it can be centred: a location is in pixels of the screen, the width in pixels before the interface scale; it stands under the
+  -- editor's toolbar, which takes the top of the middle of the screen)
+  local scale = player.display_scale or 1
+  frame.style.width = STRIP_WIDTH
+  frame.location = { x = math.max(0, math.floor((player.display_resolution.width - STRIP_WIDTH * scale) / 2)), y = math.floor(64 * scale) }
   local row = frame.add({ type = "flow", direction = "horizontal", style = "player_input_horizontal_flow" })
   row.style.vertical_align = "center"
   row.add({ type = "label", caption = { "lb.pm-bind-strip", param.name }, style = "caption_label" })

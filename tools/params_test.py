@@ -706,6 +706,12 @@ def run_rules(game):
     placed = game.call("lab_place_child", "rphold", "rpchld", 20, 20)
     game.wait_ticks(60)
     waiting = game.call("lab_pending_now")["pending"]
+    # (a design inside placed in this edit, not saved yet, is selected in the window like a saved one: it once failed, its line not lit)
+    game.call("params_editor_open")
+    game.call("gui_act", "lb-params", "lb-pm-link-edit", "click")
+    t.check("a design inside placed in this edit opens in the parameters window",
+            game.call("gui_count", "lb-params", "lb-pm-repeat")["count"] == 1 and game.call("lab_highlights")["count"] > 0,
+            game.call("lab_highlights"))
     committed = game.call("lab_commit_player")
     links = game.call("links", "rphold")["links"]
     t.check("a design placed from a design parameter is driven by it",

@@ -188,6 +188,31 @@ function lab.child_boxes_now(player_index)
   return session and session.origin and child_boxes(session) or {}
 end
 
+-- The design inside the parameters window shows is framed in the editing area, as the parts of a parameter are (see lab.highlight_param): with the
+-- same design inside placed twice, the frame says which one the window is at. `ref` is { link } or { pending }; returns how many were framed.
+function lab.highlight_link(player, ref)
+  lab.clear_highlights(player)
+  local session = state_root().open[player.index]
+  if not (session and session.origin) then
+    return 0
+  end
+  for _, box in ipairs(child_boxes(session)) do
+    local found = false
+    for _, member in ipairs(box.members or {}) do
+      found = found or (ref.link ~= nil and member.link == ref.link) or (ref.pending ~= nil and member.pending == ref.pending)
+    end
+    if found then
+      session.highlights = session.highlights or {}
+      session.highlights[#session.highlights + 1] = rendering.draw_rectangle({
+        color = { r = 1, g = 0.85, b = 0.1 }, width = 4, filled = false, surface = player.surface, forces = { shared.EDITOR_FORCE },
+        left_top = { x = box.left - 0.15, y = box.top - 0.15 }, right_bottom = { x = box.right + 0.15, y = box.bottom + 0.15 },
+      })
+      return 1
+    end
+  end
+  return 0
+end
+
 -- Draws a box and a name around every child design, so what was placed inside this design can be seen.
 local function children_key(boxes)
   local key = {}
