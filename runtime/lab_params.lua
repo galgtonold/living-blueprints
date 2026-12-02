@@ -747,15 +747,15 @@ local function matching_paths(element_state, param)
     -- What a quality parameter sets (param.target): the building's own quality, the quality of the recipe it makes, or the qualities its filters
     -- name; all three when none is chosen. A building of normal quality has none written down: it counts as normal (an inserter could not be
     -- bound before, as the machines of better quality could).
+    -- Any quality is taken, as a building parameter takes any building of its kind: binding then puts the parameter's quality on it (see
+    -- lab.bind_area). (Only those of the parameter's quality were taken before: a parameter that got its value from a part of better quality
+    -- then passed over every part of normal quality without a word.)
     local target = param.target
-    local function fits(value)
-      return param.default == nil or (value or "normal") == param.default
-    end
-    if (target == nil or target == "building") and fits(element_state.quality) then
+    if target == nil or target == "building" then
       found[#found + 1] = "quality"
     end
     local settings = element_state.settings
-    if (target == nil or target == "recipe") and settings and settings.recipe ~= nil and fits(settings.recipe_quality) then
+    if (target == nil or target == "recipe") and settings and settings.recipe ~= nil then
       found[#found + 1] = "settings.recipe_quality"
     end
     if target == "building" or target == "recipe" then
@@ -881,7 +881,8 @@ function lab.bind_area(player, area, release)
           param.default, param.entity_type = belt_of(entry.state.name), "transport-belt"
         end
         if param.default == nil and #paths > 0 then
-          param.default = params.read_path(entry.state, paths[1])
+          -- (a part of normal quality has none written down: the parameter starts as normal, not as nothing)
+          param.default = params.read_path(entry.state, paths[1]) or (param.type == "quality" and "normal" or nil)
           -- A building parameter swaps buildings of this kind and size only.
           if param.type == "entity" and prototypes.entity[param.default] then
             param.entity_type = prototypes.entity[param.default].type
@@ -937,6 +938,10 @@ function lab.bind_area(player, area, release)
         end
       end
     end
+  end
+  -- The parts bound to a quality take the parameter's: what is saved holds its value, as for a building or a recipe.
+  if param.type == "quality" and param.default and done > 0 and not release then
+    lab.requalify_bound(player, param, param.default)
   end
   lab.refresh_categories(player)
   lab.refresh_markers(player)

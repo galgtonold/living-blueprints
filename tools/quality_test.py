@@ -302,6 +302,12 @@ def main() -> int:
         after = game.run(QUALITIES).strip()
         t.check("changing its value after binding puts the bound buildings at it, keeping their recipe",
                 after == "assembling-machine-2=uncommon/iron-gear-wheel@normal inserter=uncommon", after)
+        # A quality parameter at another quality than a part's still binds it, and the part takes the parameter's (normal parts were passed over).
+        game.call("lab_place", "qparam", "inserter", 12.5, 12.5, 4)
+        bound = game.call("lab_bind", "qparam", building["id"], 8, 8, 14, 14)
+        after = game.run(QUALITIES).strip()
+        t.check("a parameter at uncommon binds a normal inserter too, and puts it at uncommon",
+                bound["done"] == 3 and after == "assembling-machine-2=uncommon/iron-gear-wheel@normal inserter=uncommon inserter=uncommon", (bound, after))
         recipe_quality = game.call("lab_param_add", "quality", "made")
         game.call("lab_param_update", recipe_quality["id"], "default", "normal")
         game.call("lab_param_update", recipe_quality["id"], "target", "recipe")
@@ -310,7 +316,7 @@ def main() -> int:
         game.call("lab_param_update", recipe_quality["id"], "default", "rare")
         after = game.run(QUALITIES).strip()
         t.check("and changing it sets the recipe's quality, the building's staying",
-                after == "assembling-machine-2=uncommon/iron-gear-wheel@rare inserter=uncommon", after)
+                after == "assembling-machine-2=uncommon/iron-gear-wheel@rare inserter=uncommon inserter=uncommon", after)
         # A building of better quality put over one from a ghost in the hand (as the picker gives them) becomes that quality and keeps its recipe.
         game.run("for _, f in pairs(game.forces) do for _, q in ipairs({'epic', 'legendary'}) do f.unlock_quality(q) end end rcon.print('ok')")
         game.run("local p = game.players[1] local a = p.surface.find_entities_filtered{name='assembling-machine-2', position=p.surface.find_entities_filtered"
