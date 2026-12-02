@@ -858,6 +858,8 @@ local function on_repeat_apply(player, element, tags, name)
   local old = before and { direction = before.direction, count = before.count, gap = before.gap, count_param = before.count_param,
     rows = before.grid and before.grid.rows or 1, row_gap = before.grid and before.grid.gap or 0, row_direction = before.grid and before.grid.direction,
     rows_param = before.grid and before.grid.rows_param } or nil
+  local fields = lab.link_fields(player, ref)
+  local at = fields and { position = fields.position, definition = fields.definition }
   local made = lab.set_loop(player, ref, direction, count, gap, rows, row_gap, row_direction,
     count_param, rows_param)
   if made > 0 then
@@ -869,7 +871,7 @@ local function on_repeat_apply(player, element, tags, name)
     say(player, "msg-repeat-done", made)
   end
   gui.build_banner(player)
-  gui.params_after_repeat(player)
+  gui.params_after_repeat(player, ref, at)
 end
 HANDLERS["lb-repeat-apply"] = on_repeat_apply
 

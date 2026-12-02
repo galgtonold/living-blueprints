@@ -325,6 +325,17 @@ local function condition_row(cell, list, candidates, where, condition)
   tool_button(row, "lb-pm-cond-del", "utility/trash", { "lb.pm-cond-del" }, tags)
 end
 
+-- How a condition joins the one before it: "and" (both), or "or" (starts another set of conditions; one set met is enough), as the game's decider
+-- combinators join theirs. In a flow of its own: the drop-downs share a name, which is unique only within a parent.
+local function join_control(parent, where, condition)
+  local row = row_in(parent, 0)
+  local dropdown = row.add({ type = "drop-down", name = "lb-pm-cond-join", items = { { "lb.pm-cond-and" }, { "lb.pm-cond-or" } },
+    selected_index = condition.join == "or" and 2 or 1, tooltip = { "lb.pm-cond-join-tip" },
+    tags = { link = where.link, pending = where.pending, index = where.index, rule = where.rule, param = where.param } })
+  dropdown.style.width = 80
+  return dropdown
+end
+
 -- The parameters of one type, for a dropdown: { ids, labels } after a first entry that means "none".
 local function param_choices(list, kind, first, entity_type)
   local ids, labels = { false }, { first }
@@ -419,12 +430,28 @@ local function link_tags(fields)
     loop = fields.loop and (fields.loop.grid and ("g" .. fields.loop.grid.id) or fields.loop.id) }
 end
 
-local function entry_matches(entry, detail)
+-- Whether a line of the designs inside is the one the window was at: by its loop, or by the link it was selected by, wherever that link is now (a
+-- design inside repeated since is a loop whose first copy is that link; one no longer repeated is that link alone).
+local function entry_matches(player, entry, detail)
   local fields = entry.fields
-  if detail.loop then
-    return fields.loop ~= nil and (fields.loop.grid and ("g" .. fields.loop.grid.id) or fields.loop.id) == detail.loop
+  if detail.loop and fields.loop and (fields.loop.grid and ("g" .. fields.loop.grid.id) or fields.loop.id) == detail.loop then
+    return true
   end
-  return not fields.loop and ((detail.link ~= nil and fields.ref.link == detail.link) or (detail.pending ~= nil and fields.ref.pending == detail.pending))
+  -- (by its link, or by where it stands: a repeat laid again makes its copies anew, under new ids, the first where the old first stood)
+  local function same(ref, position)
+    return (detail.link ~= nil and ref.link == detail.link) or (detail.pending ~= nil and ref.pending == detail.pending)
+      or (detail.at ~= nil and position ~= nil and detail.at.x == position.x and detail.at.y == position.y and detail.definition == fields.definition)
+  end
+  if same(fields.ref, fields.position) then
+    return true
+  end
+  for _, member in ipairs(fields.loop and (fields.loop.grid and lab.grid_members_of(player, fields.loop.grid.id)
+      or lab.loop_members_of(player, fields.loop.id)) or {}) do
+    if same(member.ref, member.link and member.link.position) then
+      return true
+    end
+  end
+  return false
 end
 
 -- ---------------------------------------------------------------------------------------------------------------------
@@ -435,6 +462,12 @@ end
 local LIST_WIDTH, DETAIL_WIDTH = 290, 560
 -- (the inner margins of the list's lines and of its header bar, the same on both, and the room a scroll bar takes on the right)
 local LIST_LEFT, LIST_RIGHT, LIST_SCROLLBAR = 8, 8, 12
+
+-- The height of the window's two panes: one for both, so the window does not jump from one selection to the next.
+local function editor_height(player)
+  local screen = math.floor(player.display_resolution.height / (player.display_scale or 1))
+  return math.max(360, math.min(600, screen - 200))
+end
 
 -- The picture of a parameter in the list and the header: the value it starts as, when that is a prototype, else a sign of its kind.
 local KIND_SPRITES = {
@@ -521,8 +554,10 @@ end
 -- nothing uses it). The one shown on the right is lit, as the game lights the chosen line of a list.
 -- (the height of a line of the game's list boxes: the stripes of the list's background are drawn every ITEM_HEIGHT, so lines of another height
 -- drift off them)
-local ITEM_HEIGHT = 28
-local function list_item(scroll, name, tags, selected, sprite, caption, value, warning, tooltip)
+local ITEM_HEIGHT, ITEM_LIFT = 28, 4
+-- (how many designs inside their list shows before it scrolls, and the space a list box keeps above its first line)
+local LINKS_SHOWN, LIST_INSET = 3, 4
+local function list_item(scroll, name, tags, selected, sprite, caption, value, warning, tooltip, inner_width)
   -- (each in a flow of its own: the lines share a name, which is unique only within a parent)
   local holder = scroll.add({ type = "flow", direction = "vertical" })
   holder.style.horizontally_stretchable = true
@@ -532,14 +567,16 @@ local function list_item(scroll, name, tags, selected, sprite, caption, value, w
   button.style.padding = 0
   -- (the picture lines up under the caption of the list's header bar, the value's right edge under the count at its right)
   button.style.left_padding = LIST_LEFT
-  button.style.right_padding = LIST_RIGHT
+  -- (the header bar's count stands a scroll bar's width in from the frame: a line with no scroll bar beside it keeps that width on its right too)
+  button.style.right_padding = LIST_RIGHT + ((inner_width + LIST_LEFT + LIST_RIGHT >= LIST_WIDTH) and LIST_SCROLLBAR or 0)
   button.toggled = selected == true
   local row = button.add({ type = "flow", direction = "horizontal", ignored_by_interaction = true })
   row.style.vertical_align = "center"
   row.style.horizontal_spacing = 6
-  -- (a flow in a button does not stretch to it: it is given the width of the line, less the scroll bar's)
-  row.style.width = LIST_WIDTH - LIST_LEFT - LIST_RIGHT - LIST_SCROLLBAR
-  row.style.height = ITEM_HEIGHT
+  -- (a flow in a button does not stretch to it: it is given the width of the line, less a scroll bar's when there is one; and it starts below the
+  -- button's top edge, so it is lower than the line by as much: centred in a lower height, its middle is the line's)
+  row.style.width = inner_width
+  row.style.height = ITEM_HEIGHT - 2 * ITEM_LIFT
   local icon = row.add({ type = "sprite", sprite = sprite })
   icon.style.size = 20
   icon.style.stretch_image_to_widget_size = true
@@ -588,24 +625,30 @@ local function link_short(entry, list)
 end
 
 -- A list under a header bar, as the game heads a list box (the bar holds its name and how many lines it has); returns the list.
-local function headed_list(deep, name, caption, count, stretch)
+-- A list under a header bar, as the game heads a list box (the bar holds its name and how many lines it has); returns the list. `scrolls`: whether it
+-- will have a scroll bar (worked out by the caller from its lines and its height): then the bar's room is kept on the right of the lines and of the
+-- header, so the values end under the count either way; without one the lines take the whole width.
+local function headed_list(deep, name, caption, count, stretch, scrolls)
   local bar = deep.add({ type = "frame", style = "subheader_frame", direction = "horizontal" })
   bar.style.horizontally_stretchable = true
   local row = row_in(bar, 8)
   row.style.horizontally_stretchable = true
-  row.style.right_padding = LIST_SCROLLBAR
+  row.style.right_padding = scrolls and LIST_SCROLLBAR or 0
   row.add({ type = "label", caption = caption, style = "subheader_caption_label" })
   shared.filler(row)
   if count > 0 then
     muted(row.add({ type = "label", caption = tostring(count) }))
   end
-  -- (the scroll bar's room is kept whether it shows or not: the values stay at one right edge, under the count)
   local scroll = deep.add({ type = "scroll-pane", name = name, style = "list_box_under_subheader_scroll_pane", horizontal_scroll_policy = "never",
-    vertical_scroll_policy = "auto-and-reserve-space" })
+    vertical_scroll_policy = scrolls and "auto-and-reserve-space" or "auto" })
   scroll.style.horizontally_stretchable = true
   scroll.style.vertically_stretchable = stretch
   return scroll
 end
+
+-- The heights of what the left column holds besides the lists (header bar, the button and the switch under the list, gaps), to work out
+-- whether the parameters' list will scroll.
+local HEADER_HEIGHT, LIST_FOOT = 36, 28 + 8 + 24 + 8 + 8
 
 local function list_pane(parent, player, list, detail)
   local column = parent.add({ type = "flow", direction = "vertical" })
@@ -615,25 +658,30 @@ local function list_pane(parent, player, list, detail)
   local deep = column.add({ type = "frame", style = "inside_deep_frame", direction = "vertical" })
   deep.style.vertically_stretchable = true
   deep.style.horizontally_stretchable = true
-  local scroll = headed_list(deep, "lb-pm-list", { "lb.pm-parameters" }, #list, true)
+  local entries = link_entries(player)
+  local shown_links = math.min(#entries, LINKS_SHOWN)
+  local links_height = #entries > 0 and (HEADER_HEIGHT + ITEM_HEIGHT * shown_links + LIST_INSET) or 0
+  local room = editor_height(player) - HEADER_HEIGHT - LIST_INSET - links_height - LIST_FOOT
+  local scroll = headed_list(deep, "lb-pm-list", { "lb.pm-parameters" }, #list, true, #list * ITEM_HEIGHT > room)
+  local inner = LIST_WIDTH - LIST_LEFT - LIST_RIGHT - (#list * ITEM_HEIGHT > room and LIST_SCROLLBAR or 0)
   for _, param in ipairs(list) do
     local parts, inside, others = uses_of(player, param, list)
     local unused = parts + inside + others == 0
     list_item(scroll, "lb-pm-edit", { param = param.id }, detail ~= nil and detail.kind == "param" and detail.id == param.id, param_sprite(param),
-      param.name, short_value(param), unused, { "", { "lb.ptype-" .. param.type }, "\n", unused and { "lb.pm-unused-short" } or uses_text(parts, inside, others) })
+      param.name, short_value(param), unused, { "", { "lb.ptype-" .. param.type }, "\n", unused and { "lb.pm-unused-short" } or uses_text(parts, inside, others) },
+      inner)
   end
-  local entries = link_entries(player)
   if #entries > 0 then
-    -- (a list of its own, as high as its lines up to three, so the parameters keep the room)
-    local links = headed_list(deep, "lb-pm-links", { "lb.pm-inside" }, #entries, false)
-    links.style.height = ITEM_HEIGHT * math.min(#entries, 3) + 8
+    -- (a list of its own, as high as its lines up to LINKS_SHOWN, so the parameters keep the room)
+    local links = headed_list(deep, "lb-pm-links", { "lb.pm-inside" }, #entries, false, #entries > LINKS_SHOWN)
+    links.style.height = ITEM_HEIGHT * shown_links + LIST_INSET
     -- (the same design inside twice or more is numbered; the one selected is framed in the editing area)
     local captions = link_captions(entries)
     for _, entry in ipairs(entries) do
       local caption = captions[entry.fields.key]
-      local selected = detail ~= nil and detail.kind == "link" and entry_matches(entry, detail)
+      local selected = detail ~= nil and detail.kind == "link" and entry_matches(player, entry, detail)
       list_item(links, "lb-pm-link-edit", link_tags(entry.fields), selected, "item/blueprint", caption,
-        link_short(entry, list), false, { "lb.pm-link-edit-tip" })
+        link_short(entry, list), false, { "lb.pm-link-edit-tip" }, LIST_WIDTH - LIST_LEFT - LIST_RIGHT - (#entries > LINKS_SHOWN and LIST_SCROLLBAR or 0))
     end
   end
   -- Adding a parameter, as the game adds a row ("+ Add section"): one flat button the width of the list. It makes a number parameter and shows it,
@@ -973,7 +1021,7 @@ local function rules_cell(cell, player, param, list)
     tool_button(head, "lb-pm-rule-del", "utility/trash", { "lb.pm-rule-del" }, { param = param.id, rule = number })
     for position, condition in ipairs(rule.when or {}) do
       if position > 1 then
-        muted(box.add({ type = "label", caption = { "lb.pm-cond-and" } }))
+        join_control(box, { rule = number, param = param.id, index = position }, condition)
       end
       condition_row(box, list, candidates, { rule = number, param = param.id, index = position }, condition)
     end
@@ -1224,7 +1272,7 @@ local function link_detail(parent, player, entry, list)
     end
     for position, condition in ipairs(conditions) do
       if position > 1 then
-        muted(body.add({ type = "label", caption = { "lb.pm-cond-and" } }))
+        join_control(body, { link = tags.link, pending = tags.pending, index = position }, condition)
       end
       condition_row(body, list, candidates, { link = tags.link, pending = tags.pending, index = position }, condition)
     end
@@ -1268,7 +1316,7 @@ function gui.fill_params_editor(player)
     end
   elseif detail and detail.kind == "link" then
     for _, entry in ipairs(link_entries(player)) do
-      if not shown_entry and entry_matches(entry, detail) then
+      if not shown_entry and entry_matches(player, entry, detail) then
         shown_entry = entry
       end
     end
@@ -1328,8 +1376,7 @@ function gui.open_params_editor(player)
   -- The two panes side by side, as the game sets frames in a window; one height for both, so the window does not jump from one selection to the next.
   local body = frame.add({ type = "flow", name = "lb-pm-body", direction = "horizontal" })
   body.style.horizontal_spacing = 12
-  local screen = math.floor(player.display_resolution.height / (player.display_scale or 1))
-  body.style.height = math.max(360, math.min(600, screen - 200))
+  body.style.height = editor_height(player)
   -- (no button row: the window's work is done as it goes, so its only way out is the close button of its title bar, docs/gui-design.md rule 5)
   gui.fill_params_editor(player)
 end
@@ -1340,6 +1387,13 @@ function gui.refresh_params_editor(player)
     gui.fill_params_editor(player)
   end
   gui.build_banner_params(player)
+end
+
+-- The designs inside the edit changed (one placed, taken away, repeated): an open parameters window lists them anew.
+lab.children_listener = function(player)
+  if player.gui.screen[EDITOR] then
+    gui.fill_params_editor(player)
+  end
 end
 
 -- The parameters window was closed (its Close button, the X of its title bar, Escape): what it showed ends with it, so the parts of a parameter
@@ -1415,9 +1469,13 @@ function gui.check_binding_ended(player)
 end
 
 -- A repeat was set from the window: the list shows the new loop.
-function gui.params_after_repeat(player)
+-- `ref` and `at`: the link the repeat was set on and where it stood before (see entry_matches).
+function gui.params_after_repeat(player, ref, at)
   local state = lab.session_ui(player)
-  if state.detail and state.detail.kind == "link" then
+  -- (the window stays at the design inside it was at: found again by its link, or where that stood)
+  if state.detail and state.detail.kind == "link" and ref then
+    state.detail = { kind = "link", link = ref.link, pending = ref.pending, at = at and at.position, definition = at and at.definition }
+  elseif state.detail and state.detail.kind == "link" and not (state.detail.link or state.detail.pending) then
     state.detail = nil
   end
   if player.gui.screen[EDITOR] then
@@ -2032,6 +2090,15 @@ function gui.params_selected(player, element)
     end
     return true
   end
+  if name == "lb-pm-cond-join" then
+    each_conditions(player, tags, function(when)
+      local current = when[tags.index]
+      if current then
+        current.join = index == 2 and "or" or nil
+      end
+    end)
+    return true
+  end
   if name == "lb-pm-cond-param" or name == "lb-pm-cond-op" or name == "lb-pm-cond-value" then
     local list = lab.params(player)
     each_conditions(player, tags, function(when)
@@ -2294,7 +2361,7 @@ function gui.params_click(player, element)
       lab.set_loop(player, { link = tags.link, pending = tags.pending }, tags.direction or "east", 1, tags.gap or 0)
     end
     gui.build_banner(player)
-    gui.params_after_repeat(player)
+    gui.params_after_repeat(player, { link = tags.link, pending = tags.pending }, fields and { position = fields.position, definition = fields.definition })
   elseif name == "lb-pm-forward" or name == "lb-pm-forward-all" then
     local fields = lab.link_fields(player, { link = tags.link, pending = tags.pending })
     local child = fields and library.read(fields.definition)

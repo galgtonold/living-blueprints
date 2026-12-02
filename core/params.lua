@@ -511,13 +511,20 @@ function params.holds(condition, values)
   return a >= b
 end
 
+-- Whether a list of conditions holds. Each after the first is joined to the one before by "and" (the default) or "or" (`join = "or"`), and "and"
+-- binds closer, as in the game's decider combinators: A and B or C is (A and B) or C. An empty list holds.
 function params.all_hold(conditions, values)
-  for _, condition in ipairs(conditions or {}) do
-    if not params.holds(condition, values) then
-      return false
+  local group = true
+  for index, condition in ipairs(conditions or {}) do
+    if index > 1 and condition.join == "or" then
+      if group then
+        return true
+      end
+      group = true
     end
+    group = group and params.holds(condition, values)
   end
-  return true
+  return group
 end
 
 local function copy(value)

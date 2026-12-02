@@ -475,6 +475,15 @@ def run_links(game):
     state = game.call("lab_params_state")
     t.check("the count of a repeated design can come from a number parameter made right there",
             len(state["params"]) == before + 1 and state["params"][-1]["type"] == "number", state)
+    # Another copy placed while the window is open is listed at once, and the window stays at the one it was at; so does a change of the repeat.
+    game.call("lab_place_child", "plparent", "plchild", 20, 32)
+    t.check("a design inside placed while the window is open is listed at once",
+            bool(t.wait_until(lambda: game.call("gui_count", "lb-params", "lb-pm-link-edit")["count"] == 2)))
+    t.check("and the window stays at the design inside it was at", game.call("gui_count", "lb-params", "lb-pm-unrepeat")["count"] == 1)
+    game.call("gui_act", "lb-params", "lb-pm-unrepeat", "click")
+    t.check("no longer repeated, it is still the one shown",
+            game.call("gui_count", "lb-params", "lb-pm-link-param")["count"] == 1 and game.call("gui_count", "lb-params", "lb-pm-repeat")["count"] == 1
+            and game.call("gui_count", "lb-params", "lb-pm-name")["count"] == 0)
     game.call("gui_click", "lb-discard")
     game.call("gui_click", "lb-do-discard")
 
@@ -687,8 +696,32 @@ def run_rules(game):
     game.call("gui_act", "lb-params", "lb-pm-rule-del", "click")
     belt = [p for p in game.call("lab_params_state")["params"] if p["id"] == "d"][0]
     t.check("a rule is taken away again", not belt.get("rules"), belt)
+    # Conditions joined by "or" as well as "and", "and" binding closer (as in the game's decider combinators): the window offers the join...
+    game.call("gui_act", "lb-params", "lb-pm-mode", "check", True, 2)
+    game.call("gui_act", "lb-params", "lb-pm-cond-add", "click")
+    t.check("a second condition of a rule is joined by a choice of and / or", game.call("gui_count", "lb-params", "lb-pm-cond-join")["count"] == 1)
+    game.call("gui_act", "lb-params", "lb-pm-cond-join", "select", 2)
+    belt = [p for p in game.call("lab_params_state")["params"] if p["id"] == "d"][0]
+    t.check("and or is kept on the condition", belt["rules"][0]["when"][1].get("join") == "or", belt)
     game.call("gui_click", "lb-discard")
     game.call("gui_click", "lb-do-discard")
+    # ...and a part that is there under (tier is fast and big) or small is there when either set holds.
+    game.call("params_define", "prules", {
+        "params": [
+            {"id": "t", "name": "tier", "type": "choice", "options": ["basic", "fast"], "default": "basic"},
+            {"id": "b", "name": "big", "type": "boolean", "default": False},
+            {"id": "s", "name": "small", "type": "boolean", "default": False},
+        ],
+        "bindings": {"belt": {"when": [{"param": "t", "op": "==", "value": "fast"}, {"param": "b", "op": "truthy"},
+                                       {"param": "s", "op": "truthy", "join": "or"}]}},
+    })
+    def has_belt(values):
+        return any(e.startswith("transport-belt") for e in game.call("params_expand", "prules", values))
+    t.check("A and B or C: there when A and B, or when C, not when A alone or B alone",
+            has_belt({"t": "fast", "b": True, "s": False}) and has_belt({"t": "basic", "b": False, "s": True})
+            and not has_belt({"t": "fast", "b": False, "s": False}) and not has_belt({"t": "basic", "b": True, "s": False}),
+            [has_belt(v) for v in ({"t": "fast", "b": True, "s": False}, {"t": "basic", "b": False, "s": True},
+                                   {"t": "fast", "b": False, "s": False}, {"t": "basic", "b": True, "s": False})])
     # "Place it" of a design parameter takes the design into the hand; where it is put, it is the design the parameter picks.
     game.call("ensure_character")
     game.call("clear_area", 630, 0, 700, 25)

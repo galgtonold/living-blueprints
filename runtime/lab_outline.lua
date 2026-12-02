@@ -996,6 +996,19 @@ function lab.update_outlines()
         child_key = children_key(boxes)
       end
       if child_key and child_key ~= session.child_key then
+        -- (the parameters window lists the designs inside: one added, taken away, repeated or pasted again is listed at once)
+        local members = {}
+        for _, box in ipairs(boxes) do
+          for _, member in ipairs(box.members or {}) do
+            members[#members + 1] = tostring(member.link) .. "/" .. tostring(member.pending)
+          end
+        end
+        table.sort(members)
+        local listed = table.concat(members, ",")
+        if session.children_listed ~= nil and session.children_listed ~= listed and lab.children_listener then
+          lab.children_listener(player)
+        end
+        session.children_listed = listed
         clear_children(session, index)
         session.child_draw, session.child_key = draw_children(lab_surface, player, boxes), child_key
         pcall(connect_child_poles, session, lab_surface)
