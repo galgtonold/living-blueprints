@@ -463,7 +463,7 @@ def clear(game: t.Game, x1, y1, x2, y2) -> None:
 # makes 3 cable a second, a circuit assembler 2 takes 4.5): each circuit assembler runs at two thirds. In one pair the cable goes over by a plain
 # inserter, about 2.5 a second: that pair is shorter still. Built and taken where the ground is empty, north-west of the gear district.
 PAIRS = (-2440, 241)
-PAIRS_ID, PAIRS_COUNT, SLOW_PAIR = "sc-pairs", 4, 2
+PAIRS_ID, PAIRS_COUNT, SLOW_PAIR = "sc-pairs", 4, 0  # (the first pair: beside the editor's window, for the picture of the fix)
 
 
 def pair_entities(k: int) -> list:
@@ -520,7 +520,9 @@ def overview_shots(game: t.Game) -> None:
         if old then local d = old.direction old.destroy()
           s.create_entity{{name = 'fast-inserter', position = {{{slow[0]}, {slow[1]}}}, direction = d, force = 'player', raise_built = true}} end""")
     figures_ready(game)
-    editor_look(game, 770, 1.6)
+    # (the first pair just right of the editor's window, so a picture of the fix can show both at their size)
+    left, _, right, _ = editor_box(game)
+    editor_look(game, 405 + (right - left) / 2 * 32 * 1.6, 1.6)
     keep(picture(game, "ov-editor"), "ov-editor", {"inserter": screen_of(game, *slow), "save": button_point(game, "lb-commit")})
     game.call("gui_click", "lb-efficiency")
     leave_editor(game, save=False)
@@ -1200,32 +1202,46 @@ ANNOTATIONS = {
 }
 LONG_RUN = [{"point": "out", "heading": "3.9 a second, not 6", "text": "Cable one to one: each circuit assembler runs at two thirds",
              "offset": (-20, 190)},
-            {"point": "inserter", "heading": "A plain inserter", "text": "Too slow for the cable: this pair is shorter still", "offset": (620, -150)}]
+            {"point": "inserter", "heading": "A plain inserter", "text": "Too slow for the cable: this pair is shorter still", "offset": (905, -130)}]
 GALLERY_ORDER = ["01-placements", "02-fix-spreads", "03-belt-ends", "04-machine-status", "05-performance-report", "06-conflict",
                  "07-library", "08-production", "09-nested", "10-line-parameters", "11-line-scaled", "12-balancer"]
 CREAM = (255, 230, 192)
 
 
-def label_box(image, text: str, centre: tuple, size: int = 36, heading: str = None) -> tuple:
-    """A Factorio panel with `text` (orange, or a `heading` in orange over the text in cream) centred at `centre`: its box."""
+def gui_note(image, heading, text, size: int, at: tuple, anchor: str = "centre", alpha: float = 1.0) -> tuple:
+    """A small Factorio window: the heading as its title, the text in its light panel (or only the text, when there is no heading). `at` is its
+    middle, or with anchor "bottom-left" that corner. Gives its box."""
     from PIL import Image, ImageDraw
-    big, small = font("Bold", size), font("SemiBold", int(size * 0.8))
+    title_size, text_size = size, round(size * 0.78)
+    face = font("SemiBold", text_size)
     measure = ImageDraw.Draw(image)
-    lines = [(heading, big, ORANGE), (text, small, CREAM)] if heading else [(text, big, ORANGE)]
-    width = max(measure.textlength(t_, font=f) for t_, f, _ in lines) + 48
-    height = sum(f.size + 14 for _, f, _ in lines) + 26
-    x1, y1 = centre[0] - width / 2, centre[1] - height / 2
-    box = (x1, y1, x1 + width, y1 + height)
+    pad, inner_x, inner_y = 12, 18, 12
+    bar = round(title_size * 1.5)
+    text_w = measure.textlength(text, font=face) if text else 0
+    title_w = measure.textlength(heading, font=font("Bold", title_size)) + 4 + 14 + 60 if heading else 0
+    width = max(title_w, text_w + 2 * inner_x) + 2 * pad
+    panel_h = text_size + 2 * inner_y + 6 if text else 0
+    height = pad + (bar + 6 if heading else 0) + panel_h + pad
+    if anchor == "bottom-left":
+        x1, y1 = at[0], at[1] - height
+    else:
+        x1, y1 = at[0] - width / 2, at[1] - height / 2
+    box = (int(x1), int(y1), int(x1 + width), int(y1 + height))
     layer = Image.new("RGBA", image.size, (0, 0, 0, 0))
-    shadow(layer, box)
-    draw = ImageDraw.Draw(layer, "RGBA")
-    frame_box(draw, box)
-    y = y1 + 14
-    for t_, f, colour in lines:
-        draw.text((x1 + 24, y), t_, font=f, fill=colour)
-        y += f.size + 14
+    top = gui_window(layer, box, heading, size=title_size) if heading else box[1] + pad
+    if text:
+        panel = (box[0] + pad, top, box[2] - pad, top + panel_h)
+        gui_panel(layer, panel)
+        ImageDraw.Draw(layer).text((panel[0] + inner_x, panel[1] + inner_y - text_size * 0.12), text, font=face, fill=WHITE)
+    if alpha < 1:
+        layer.putalpha(layer.getchannel("A").point(lambda a: int(a * alpha)))
     image.alpha_composite(layer)
     return box
+
+
+def label_box(image, text: str, centre: tuple, size: int = 36, heading: str = None) -> tuple:
+    """A callout's label: a small Factorio window centred at `centre` (see gui_note); its box."""
+    return gui_note(image, heading, text, size, centre)
 
 
 def leader(image, start: tuple, box: tuple) -> None:
@@ -1256,12 +1272,12 @@ def callout(image, point: tuple, spec: dict, source=None) -> None:
         ix, iy = int(centre[0] - zoomed.width / 2), int(centre[1] - zoomed.height / 2)
         draw = ImageDraw.Draw(image, "RGBA")
         draw.rectangle(region, outline=CREAM + (255,), width=3)
-        frame = (ix - 6, iy - 6, ix + zoomed.width + 6, iy + zoomed.height + 6)
+        # (the magnified part in a Factorio window of its own, in its deep frame)
+        frame = (ix - 16, iy - 16, ix + zoomed.width + 16, iy + zoomed.height + 16)
         layer = Image.new("RGBA", image.size, (0, 0, 0, 0))
-        shadow(layer, frame)
+        gui_window(layer, frame)
+        gui_deep(layer, (ix - 4, iy - 4, ix + zoomed.width + 4, iy + zoomed.height + 4))
         image.alpha_composite(layer)
-        draw = ImageDraw.Draw(image, "RGBA")
-        draw.rectangle(frame, fill=(20, 20, 20, 255), outline=CREAM + (255,), width=3)
         image.paste(zoomed.convert("RGBA"), (ix, iy))
         leader(image, ((region[0] + region[2]) / 2, region[1] if frame[3] < region[1] else region[3]), frame)
         box = label_box(image, spec["text"], (centre[0], frame[1] - (70 if spec.get("heading") else 40)), 34, heading=spec.get("heading"))
@@ -1323,39 +1339,92 @@ def before_after():
     return image
 
 
-def overview(meta: dict):
-    """The overview: what the mod is, in three pictures side by side, each with a caption under it: the figures of a build that a calculator
-    gets wrong (cable handed one to one, see PAIRS: 3.9 circuits a second, not 6); the fix made in the editor as in a build; and the copies
-    being changed by the robots. Readable at 800 pixels across."""
+def raw_region(name: str, centre: tuple, width: float, size: tuple):
+    """A part of a picture as the game took it (2560 across, sharper than the 1920 copy): `centre` and `width` in pixels of the 1920 picture,
+    the part as wide as `size` is tall in its ratio, scaled to `size`."""
+    from PIL import Image
+    image = Image.open(RAW / f"{name}.png").convert("RGBA")
+    k = image.width / 1920
+    height = width * size[1] / size[0]
+    cx = min(max(centre[0], width / 2), 1920 - width / 2)
+    cy = min(max(centre[1], height / 2), 1080 - height / 2)
+    box = tuple(int(v * k) for v in (cx - width / 2, cy - height / 2, cx + width / 2, cy + height / 2))
+    return image.crop(box).resize(size, Image.LANCZOS)
+
+
+def wrap(text: str, face, width: float) -> list:
     from PIL import Image, ImageDraw
-    W, H = 1800, 720
+    measure = ImageDraw.Draw(Image.new("RGB", (1, 1)))
+    lines, line = [], ""
+    for word in text.split():
+        trial = (line + " " + word).strip()
+        if line and measure.textlength(trial, font=face) > width:
+            lines.append(line)
+            line = word
+        else:
+            line = trial
+    return lines + ([line] if line else [])
+
+
+# The overview, for the portal's page (shown about 900 pixels across): one Factorio window a row, each with its title, a picture in a deep frame
+# and what it says beside it in the light panel, every edge on the same lines.
+OVERVIEW = [
+    {"picture": "ov-figures", "centre": (950, 500), "width": 960, "title": "Know what it really makes",
+     "lead": "3.9 circuits a second, not the 6 a calculator gives.",
+     "text": "Cable is handed over one to one, and one inserter is too slow. The editor works out what this layout settles at, and shows "
+             "each machine's share and what holds it back."},
+    {"picture": "ov-editor", "centre": (340, 525), "width": 680, "title": "Edit it like a build",
+     "lead": "Open it on its own floor.",
+     "text": "Change it with the game's own tools: here a fast inserter in place of the slow one. Save changes, and the blueprint is changed."},
+    {"picture": "ov-robots", "centre": (960, 540), "width": 1240, "title": "Every copy follows",
+     "lead": "Every placement gets the change.",
+     "text": "It arrives as ghosts at each copy of the blueprint in your base, and your robots build it. A copy you changed by hand asks you first."},
+]
+
+
+def overview(meta: dict):
+    """The overview (see OVERVIEW): 1200 across, the rows stacked."""
+    from PIL import Image, ImageDraw
+    W, margin, gap = 1200, 36, 30
+    pad, bar = 12, 51
+    pic = (640, 480)
+    window_h = pad + bar + 6 + pic[1] + 8 + pad
+    H = 2 * margin + len(OVERVIEW) * window_h + (len(OVERVIEW) - 1) * gap
     image = blueprint_paper(W, H)
-    # (each panel: the picture, the middle of the crop and its width, in pixels of the 1920 picture)
-    panels = [
-        ("ov-figures", (950, 500), 960, "Know what it really makes", "3.9 a second, not 6: the long run"),
-        ("ov-editor", (545, 425), 1090, "Edit it like a build", "Swap the inserter, save the change"),
-        ("ov-robots", (960, 540), 1240, "Every copy follows", "Robots build the change"),
-    ]
-    pw, ph, gap = 500, 380, 80
-    left = (W - 3 * pw - 2 * gap) / 2
-    for k, (name, (cx, cy), rw, heading, line) in enumerate(panels):
-        picture_ = raw_picture(name)
-        rh = rw * ph / pw
-        cx, cy = min(max(cx, rw / 2), 1920 - rw / 2), min(max(cy, rh / 2), 1080 - rh / 2)
-        if name == "ov-editor":
+    lead_font, text_font = font("Bold", 30), font("Regular", 26)
+    for k, row in enumerate(OVERVIEW):
+        x1, y1 = margin, margin + k * (window_h + gap)
+        x2, y2 = W - margin, y1 + window_h
+        top = gui_window(image, (x1, y1, x2, y2), row["title"], size=34)
+        # (the picture in its deep frame, 4 pixels of frame round it)
+        deep = (x1 + pad, top, x1 + pad + pic[0] + 8, top + pic[1] + 8)
+        gui_deep(image, deep)
+        if "point" in row:
+            point = meta[row["picture"]]["points"][row["point"]]
+            centre = (point[0] + row["shift"][0], point[1] + row["shift"][1])
+        else:
+            centre = row["centre"]
+        picture_ = raw_region(row["picture"], centre, row["width"], pic)
+        if row["picture"] == "ov-editor":
             # (the pointer on the inserter just placed)
-            at = meta[name]["points"]["inserter"]
-            draw_mouse(picture_, (at[0] + 4, at[1] + 4), False, None)
-        crop = picture_.crop((int(cx - rw / 2), int(cy - rh / 2), int(cx + rw / 2), int(cy + rh / 2))).resize((pw, ph), Image.LANCZOS)
-        x, y = int(left + k * (pw + gap)), 80
-        frame = (x - 8, y - 8, x + pw + 8, y + ph + 8)
-        layer = Image.new("RGBA", image.size, (0, 0, 0, 0))
-        shadow(layer, frame)
-        image.alpha_composite(layer)
-        draw = ImageDraw.Draw(image, "RGBA")
-        frame_box(draw, frame)
-        image.paste(crop, (x, y))
-        label_box(image, line, (x + pw / 2, y + ph + 115), 44, heading=heading)
+            at = meta["ov-editor"]["points"]["inserter"]
+            scale = pic[0] / row["width"]
+            draw_mouse(picture_, ((at[0] - centre[0]) * scale + pic[0] / 2 + 6, (at[1] - centre[1]) * scale + pic[1] / 2 + 6), False, None)
+        image.alpha_composite(picture_, (deep[0] + 4, deep[1] + 4))
+        # (the text in the light panel beside it, as tall as the picture's frame)
+        panel = (deep[2] + pad, deep[1], x2 - pad, deep[3])
+        gui_panel(image, panel)
+        draw = ImageDraw.Draw(image)
+        inner = panel[2] - panel[0] - 2 * 22
+        leads, texts = wrap(row["lead"], lead_font, inner), wrap(row["text"], text_font, inner)
+        y = (panel[1] + panel[3]) / 2 - (len(leads) * 40 + 14 + len(texts) * 36) / 2 - 4
+        for line in leads:
+            draw.text((panel[0] + 22, y), line, font=lead_font, fill=WHITE)
+            y += 40
+        y += 14
+        for line in texts:
+            draw.text((panel[0] + 22, y), line, font=text_font, fill=(225, 225, 225))
+            y += 36
     return image
 
 
@@ -1533,23 +1602,93 @@ def font(kind: str, size: int):
 ORANGE, BEIGE = (255, 166, 50), (255, 230, 192)
 
 
-def frame_box(draw, box) -> None:
-    """A Factorio window: dark grey with a light top edge and a dark bottom one, in a black outline."""
-    x1, y1, x2, y2 = box
-    draw.rectangle((x1 - 2, y1 - 2, x2 + 2, y2 + 2), fill=(10, 10, 10, 220))
-    draw.rectangle(box, fill=(49, 48, 49, 242))
-    draw.line((x1, y1, x2, y1), fill=(96, 94, 96, 255), width=2)
-    draw.line((x1, y1, x1, y2), fill=(72, 71, 72, 255), width=2)
-    draw.line((x1, y2, x2, y2), fill=(22, 21, 22, 255), width=2)
-    draw.line((x2, y1, x2, y2), fill=(28, 27, 28, 255), width=2)
+# ---- Factorio's own look -----------------------------------------------------------------------------------------------------------------------
+# The game's window parts (tools/showcase-gui, as the AI Combinator launcher has them): the window's frame and the light frame of a panel inside
+# it, each a 17-pixel square cut in nine (corners kept, edges and middle stretched); the strip of the title bar that the window is dragged by.
+# A window: the frame in the game's grey, the title in its cream, the drag strip after it; inside it a light panel for text, or a deep one,
+# sunken and dark, for a picture. Sizes are for a 1920 picture; `k` scales them.
+GUI = ROOT / "tools" / "showcase-gui"
+CREAM_TITLE, WHITE = (255, 230, 192), (255, 255, 255)
 
 
-def inset_box(draw, box) -> None:
-    """The sunken panel inside a Factorio window."""
-    x1, y1, x2, y2 = box
-    draw.rectangle(box, fill=(36, 35, 36, 250))
-    draw.line((x1, y1, x2, y1), fill=(14, 14, 14, 255), width=3)
-    draw.line((x1, y2, x2, y2), fill=(80, 78, 80, 255), width=1)
+def nine_slice(name: str, width: int, height: int, corner: int = 8, k: float = 1.0):
+    from PIL import Image
+    src = Image.open(GUI / f"{name}.png").convert("RGBA")
+    if k != 1.0:
+        src = src.resize((round(src.width * k), round(src.height * k)), Image.LANCZOS)
+        corner = round(corner * k)
+    width, height = max(int(width), 2 * corner + 1), max(int(height), 2 * corner + 1)
+    out = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+    w, h, c = src.width, src.height, corner
+    cols = [(0, c, 0, c), (c, w - c, c, width - c), (w - c, w, width - c, width)]
+    rows = [(0, c, 0, c), (c, h - c, c, height - c), (h - c, h, height - c, height)]
+    for sx1, sx2, dx1, dx2 in cols:
+        for sy1, sy2, dy1, dy2 in rows:
+            if dx2 > dx1 and dy2 > dy1:
+                out.paste(src.crop((sx1, sy1, sx2, sy2)).resize((dx2 - dx1, dy2 - dy1), Image.LANCZOS), (dx1, dy1))
+    return out
+
+
+def gui_window(image, box, title: str = None, size: int = 30, k: float = 1.0) -> int:
+    """A Factorio window on `image` (RGBA) at `box`, with its shadow, and the title bar when there is a title: gives where its content starts
+    (the y below the title bar, or inside the frame)."""
+    from PIL import Image, ImageDraw
+    x1, y1, x2, y2 = (int(v) for v in box)
+    shadow(image, (x1, y1, x2, y2))
+    frame = nine_slice("window_frame", x2 - x1, y2 - y1, k=k)
+    image.alpha_composite(frame, (x1, y1))
+    pad = round(12 * k)
+    if not title:
+        return y1 + pad
+    bold = font("Bold", size)
+    draw = ImageDraw.Draw(image)
+    bar = round(size * 1.5)
+    # (centred on the bar by the letters' own height: the caps and the dots of the i, without what hangs below)
+    _, top_, _, bottom_ = draw.textbbox((0, 0), "Ag", font=bold)
+    _, cap_top, _, base = draw.textbbox((0, 0), "A", font=bold)
+    text_y = y1 + pad + (bar - (base - cap_top)) / 2 - cap_top
+    draw.text((x1 + pad + round(4 * k), text_y), title, font=bold, fill=CREAM_TITLE)
+    # (the drag strip: from after the title to the window's edge, two thirds of the bar's height, in the game's ridged texture)
+    start = x1 + pad + round(4 * k) + draw.textlength(title, font=bold) + round(14 * k)
+    if x2 - pad - start > 20:
+        strip_h = round(bar * 0.62)
+        strip = tile_strip(int(x2 - pad - start), strip_h, k)
+        image.alpha_composite(strip, (int(start), int(y1 + pad + (bar - strip_h) / 2)))
+    return y1 + pad + bar + round(6 * k)
+
+
+def tile_strip(width: int, height: int, k: float = 1.0):
+    from PIL import Image
+    t = max(2, round(4 * k))
+    parts = {n: Image.open(GUI / f"draggable_space_{n}.png").convert("RGBA").resize((t, t), Image.LANCZOS) for n in ("top", "center", "bottom")}
+    out = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+    for y in range(0, height, t):
+        part = parts["top"] if y == 0 else parts["bottom"] if y + t >= height else parts["center"]
+        for x in range(0, width, t):
+            out.alpha_composite(part, (x, y))
+    return out
+
+
+def gui_panel(image, box, k: float = 1.0) -> None:
+    """The light panel inside a window (where its text stands), in its light frame."""
+    x1, y1, x2, y2 = (int(v) for v in box)
+    from PIL import Image
+    fill = Image.new("RGBA", (x2 - x1, y2 - y1), (65, 64, 65, 255))
+    image.alpha_composite(fill, (x1, y1))
+    image.alpha_composite(nine_slice("outer_frame_light", x2 - x1, y2 - y1, k=k * 0.6), (x1, y1))
+
+
+def gui_deep(image, box, k: float = 1.0) -> None:
+    """The deep, sunken frame a picture sits in: dark, with the shade on its top and left edges and a light line along the bottom."""
+    from PIL import ImageDraw
+    x1, y1, x2, y2 = (int(v) for v in box)
+    d = ImageDraw.Draw(image, "RGBA")
+    d.rectangle((x1, y1, x2, y2), fill=(31, 30, 31, 255))
+    e = max(2, round(3 * k))
+    d.rectangle((x1, y1, x2, y1 + e), fill=(14, 13, 14, 255))
+    d.rectangle((x1, y1, x1 + e, y2), fill=(18, 17, 18, 255))
+    d.line((x1, y2, x2, y2), fill=(94, 92, 94, 255), width=max(1, round(2 * k)))
+    d.line((x2, y1, x2, y2), fill=(70, 68, 70, 255), width=max(1, round(1 * k)))
 
 
 def shadow(image, box) -> None:
@@ -1561,48 +1700,34 @@ def shadow(image, box) -> None:
 
 
 def caption(image, heading: str, line: str = None, alpha: float = 1.0) -> None:
-    """A caption at the bottom left, as a Factorio window: the heading in orange, the line in beige on the sunken panel."""
-    from PIL import Image, ImageDraw
-    heading_font, line_font = font("Bold", 46), font("SemiBold", 34)
-    measure = ImageDraw.Draw(image)
-    width = max(measure.textlength(heading, font=heading_font), measure.textlength(line, font=line_font) if line else 0) + 68
-    height = 86 + (66 if line else 0)
-    x1, y1 = 56, 1080 - 56 - height
-    box = (x1, y1, x1 + width, y1 + height)
-    layer = Image.new("RGBA", image.size, (0, 0, 0, 0))
-    shadow(layer, box)
-    draw = ImageDraw.Draw(layer, "RGBA")
-    frame_box(draw, box)
-    draw.text((x1 + 34, y1 + 15), heading, font=heading_font, fill=ORANGE)
-    if line:
-        inset_box(draw, (x1 + 14, y1 + 80, x1 + width - 14, y1 + height - 14))
-        draw.text((x1 + 34, y1 + 88), line, font=line_font, fill=BEIGE)
-    if alpha < 1:
-        layer.putalpha(layer.getchannel("A").point(lambda a: int(a * alpha)))
-    image.alpha_composite(layer)
+    """A caption at the bottom left, as a small Factorio window (see gui_note)."""
+    gui_note(image, heading, line, 46, (56, 1080 - 56), anchor="bottom-left", alpha=alpha)
 
 
 def title(image, alpha: float = 1.0) -> None:
-    """The title in the middle, as a Factorio window: the mod's icon, its name in orange and what it does in beige."""
+    """The title in the middle, as a Factorio window titled with the mod's name: its icon in a deep frame, and in the light panel beside it what
+    it does."""
     from PIL import Image, ImageDraw
     icon = Image.open(ROOT / "docs" / "images" / "thumbnail-large.png").convert("RGBA").resize((168, 168), Image.LANCZOS)
-    name_font, line_font, small_font = font("Bold", 84), font("SemiBold", 38), font("SemiBold", 30)
-    name, line, small = "Living Blueprints", "Blueprints that stay linked to every copy you place", "A mod for Factorio 2.1, on the mod portal"
+    line_font, small_font = font("Bold", 40), font("SemiBold", 30)
+    line, small = "Blueprints you edit like a build", "Every copy follows. A mod for Factorio 2.1"
     measure = ImageDraw.Draw(image)
-    text_width = max(measure.textlength(name, font=name_font), measure.textlength(line, font=line_font))
-    width, height = 168 + 48 + text_width + 96, 300
+    text_width = max(measure.textlength(line, font=line_font), measure.textlength(small, font=small_font))
+    pad = 12
+    width = pad + 184 + pad + text_width + 2 * 32 + pad
+    height = pad + 96 + 6 + 184 + pad
     x1, y1 = (1920 - width) / 2, (1080 - height) / 2
-    box = (x1, y1, x1 + width, y1 + height)
+    box = (int(x1), int(y1), int(x1 + width), int(y1 + height))
     layer = Image.new("RGBA", image.size, (0, 0, 0, 0))
-    shadow(layer, box)
-    draw = ImageDraw.Draw(layer, "RGBA")
-    frame_box(draw, box)
-    inset_box(draw, (x1 + 18, y1 + 18, x1 + 18 + 196, y1 + height - 18))
-    layer.alpha_composite(icon, (int(x1 + 32), int(y1 + (height - 168) / 2)))
-    tx = x1 + 18 + 196 + 40
-    draw.text((tx, y1 + 40), name, font=name_font, fill=ORANGE)
-    draw.text((tx, y1 + 150), line, font=line_font, fill=BEIGE)
-    draw.text((tx, y1 + 206), small, font=small_font, fill=(190, 182, 168))
+    top = gui_window(layer, box, "Living Blueprints", size=64)
+    deep = (box[0] + pad, top, box[0] + pad + 184, top + 184)
+    gui_deep(layer, deep)
+    layer.alpha_composite(icon, (deep[0] + 8, deep[1] + 8))
+    panel = (deep[2] + pad, top, box[2] - pad, deep[3])
+    gui_panel(layer, panel)
+    draw = ImageDraw.Draw(layer)
+    draw.text((panel[0] + 32, panel[1] + 42), line, font=line_font, fill=WHITE)
+    draw.text((panel[0] + 32, panel[1] + 108), small, font=small_font, fill=(210, 210, 210))
     if alpha < 1:
         layer.putalpha(layer.getchannel("A").point(lambda a: int(a * alpha)))
     image.alpha_composite(layer)
@@ -1660,9 +1785,12 @@ def draw_mouse(image, at, pressed: bool, ring) -> None:
 
 
 def blueprint_paper(width: int, height: int):
-    """Blueprint paper for the overview: the end card's ground, standing still."""
+    """Blueprint paper for the overview: the end card's ground, standing still, scaled to cover the whole picture."""
     from PIL import Image
-    return end_background(0.35).resize((width, int(width * 1080 / 1920)), Image.LANCZOS).crop((0, 0, width, height)).convert("RGBA")
+    k = max(width / 1920, height / 1080)
+    ground = end_background(0.35).resize((round(1920 * k), round(1080 * k)), Image.LANCZOS)
+    x, y = (ground.width - width) // 2, (ground.height - height) // 2
+    return ground.crop((x, y, x + width, y + height)).convert("RGBA")
 
 
 def end_background(phase: float):
