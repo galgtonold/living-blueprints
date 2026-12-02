@@ -134,6 +134,37 @@ function lab.param_uses(player, id)
   return sets, whens
 end
 
+-- The parts that follow a parameter, by building, as { { name, count } } with the most first (what the parameters window shows of them).
+function lab.param_parts(player, id)
+  local open = open_of(player)
+  local counts = {}
+  for _, bound in pairs(open and open.bound or {}) do
+    local entity = bound.entity
+    if entity.valid then
+      local uses = false
+      for _, set in ipairs(bound.sets or {}) do
+        uses = uses or set.param == id
+      end
+      for _, condition in ipairs(bound.when or {}) do
+        uses = uses or condition.param == id
+      end
+      if uses then
+        local name = entity.type == "entity-ghost" and entity.ghost_name or entity.name
+        counts[name] = (counts[name] or 0) + 1
+      end
+    end
+  end
+  local parts = {}
+  for name, count in pairs(counts) do
+    parts[#parts + 1] = { name = name, count = count }
+  end
+  table.sort(parts, function(a, b)
+    if a.count ~= b.count then return a.count > b.count end
+    return a.name < b.name
+  end)
+  return parts
+end
+
 -- How many designs inside this one use a parameter (a condition, a count, a design choice, or a value it passes down).
 function lab.param_link_uses(player, id)
   local count = 0

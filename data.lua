@@ -685,7 +685,7 @@ end
 -- (and those of conflicts and parameters, tools/shot_help_pictures.py; "tip-" ones are the same smaller, for the tips-and-tricks texts)
 for name, size in pairs({ editor = { 620, 318 }, adopt = { 472, 260 }, placements = { 390, 240 }, production = { 470, 497 },
   numbers = { 1400, 760, 0.6 }, ["conflict-map"] = { 700, 300, 0.9 }, ["conflict-merge"] = { 940, 554, 0.75 },
-  ["params-list"] = { 980, 462, 0.7 }, ["params-values"] = { 584, 380, 0.8 }, ["params-map"] = { 700, 300, 0.9 } }) do
+  ["params-list"] = { 1108, 616, 0.7 }, ["params-values"] = { 580, 384, 0.8 }, ["params-map"] = { 700, 300, 0.9 } }) do
   data:extend({ {
     type = "sprite",
     name = "lb-help-" .. name,

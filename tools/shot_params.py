@@ -32,7 +32,7 @@ def main() -> int:
         game.call("ensure_character")
         game.call("import_text", TEXT.read_text().strip())
         designs = {d["name"]: d for d in game.call("designs_overview")}
-        parent = designs["Design 1"]["id"]
+        parent = (designs.get("Design 1") or designs.get("Blueprint 1") or next(d for d in designs.values() if d["name"].endswith(" 1")))["id"]
         game.rcon.command("/lb-probe on")
         game.call("lab_open_player", parent)
         time.sleep(3)
@@ -41,10 +41,8 @@ def main() -> int:
         shots.mark(game, "params-02-list")
         game.call("gui_act", "lb-params", "lb-pm-edit", "click", None, 4)
         shots.mark(game, "params-03-building-detail")
-        game.call("gui_act", "lb-params", "lb-pm-back", "click")
         game.call("gui_act", "lb-params", "lb-pm-link-edit", "click")
         shots.mark(game, "params-04-design-inside")
-        game.call("gui_act", "lb-params", "lb-pm-back", "click")
         game.call("gui_act", "lb-params", "lb-pm-edit", "click", None, 1)
         shots.mark(game, "params-05-number-detail")
         print(shots.pick_pictures())

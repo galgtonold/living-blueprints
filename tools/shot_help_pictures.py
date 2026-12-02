@@ -27,7 +27,7 @@ SHOTS = t.ITEST / f"client-data{t.SUFFIX}" / "script-output" / "lb-help"
 
 
 # The sizes of the pictures of windows, as data.lua declares them.
-SIZES = {"conflict-merge": (940, 554), "params-values": (584, 380), "params-list": (980, 462)}
+SIZES = {"conflict-merge": (940, 554), "params-values": (580, 384), "params-list": (1108, 616)}
 
 
 def shot(game, name: str) -> pathlib.Path:
@@ -183,6 +183,10 @@ def main() -> int:
         game.call("lab_open_player", blueprint)
         game.wait_ticks(120)
         game.call("params_editor_open")
+        # (at the machine, which is bound to the first three: its parts and what binds them are on the right; a height that fits the four)
+        game.call("gui_act", "lb-params", "lb-pm-edit", "click", None, 2)
+        game.run("local f = game.players[1].gui.screen['lb-params'] for _, c in pairs(f.children) do if c.name == 'lb-pm-body' then "
+                 "c.style.height = 440 end end f.force_auto_center()")
         game.wait_ticks(30)
         window_cut(game, "params-list", "lb-params", "params-list")
     finally:
