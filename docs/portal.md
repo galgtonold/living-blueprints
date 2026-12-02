@@ -4,7 +4,9 @@
        * Clips: short MP4s (H.264, no sound, 5-15 s, a few MB each) hosted on Cloudflare R2 and embedded with image syntax,
          ![](https://<bucket>.r2.dev/<file>.mp4): the portal plays them inline, as on the AI Combinator page. Uploaded to the ai-combinator bucket under living-blueprints/ (wrangler r2 object put ai-combinator/living-blueprints/<file> --remote).
          Made from docs/video/showcase.mp4 scenes (`python tools/showcase.py video`), cut one per feature.
-       * Hero: living-blueprints/overview.png on R2, an overview graphic (placement on the map -> editor with numbers -> every copy updated). Also gallery picture 1.
+       * Hero: living-blueprints/overview-2.png on R2 (docs/images/gallery/00-overview.png): what the mod is, three pictures side by side (the figures
+         of a build a calculator gets wrong, the fix made in the editor, every copy following). Also gallery picture 1.
+       * living-blueprints/long-run.png on R2 (docs/images/long-run.png): that build with callouts, beside "Know what it really makes".
        * Gallery (docs/images/gallery, made by `python tools/showcase.py gallery` on a megabase), in this order, with these captions:
            01-placements.png           Every placement stays linked to its blueprint; click its name to see what it makes.
            02-fix-spreads.png          Before, the fix made once in the editor, and every copy after: your robots build it.
@@ -21,12 +23,13 @@
 
      Summary field (info.json "description", shown in search results): keep it to one punchy line, see info.json. -->
 
-![Living Blueprints](https://pub-9645bce205344b639c5666a0559b5528.r2.dev/living-blueprints/overview.png)
+![Living Blueprints](https://pub-9645bce205344b639c5666a0559b5528.r2.dev/living-blueprints/overview-2.png)
 
-**Blueprints that stay linked to every placement, and tell you what they produce before you build them.**
+**Blueprints you can open, change and test like a build. They stay linked to every placement and know what they will really make.**
 
-Fix a smelting column, a circuit block or a rocket-part line once, and every copy in your base follows. Before you place it, you already know
-what it makes, what it needs, and what holds it back.
+Open a blueprint and change it as you would a build: move, add, upgrade, and try it with test inputs. Save, and every placement in your base
+follows. The production you see is not a ratio from recipe times: it is what this exact layout settles at in the long run, with its belts,
+inserters and splitters and what each machine actually gets. It matches the game on some 300 community blueprints.
 
 For Factorio 2.1. Space Age is **not required**: it works in the base game, and with Space Age, Quality and Elevated Rails. Multiplayer ready.
 
@@ -34,19 +37,30 @@ For Factorio 2.1. Space Age is **not required**: it works in the base game, and 
 
 ---
 
+## Edit a blueprint like a build
+
+In the base game a blueprint is a stamp: to change it you build it, change it and take it again, and each copy already placed stays as it was.
+Here you open a blueprint in the editor, a floor of its own where items are free and everything is researched, and change it with the game's
+own tools: place, remove, rotate, upgrade, copy and paste. Press **Save changes** and the blueprint is changed.
+
 ## Change it once, every placement follows
 
-In the base game a blueprint is a stamp: once placed, each copy is on its own. With Living Blueprints the blueprint is the one place your design
-lives. Change it, and every placement gets the change as ghosts for your robots, with settings and upgrades applied where they stand.
+The blueprint is the one place your design lives. Save a change, and every placement gets it as ghosts for your robots, with settings and
+upgrades applied where they stand.
 
 - Every placement has a box on the map: green when up to date, amber when it needs your attention.
 - Changed a copy by hand? Keep your change or take the blueprint's, part by part, side by side.
 
 ![Fix once, every copy follows](https://pub-9645bce205344b639c5666a0559b5528.r2.dev/living-blueprints/fix-spreads.mp4)
 
-## See what it makes before you build it
+## Know what it really makes, before you build it
 
-The editor works out what a blueprint makes and uses: at the end of every belt, for every machine, per second, minute or hour.
+The editor works out what a blueprint makes and uses in the long run: at the end of every belt, for every machine, per second, minute or hour.
+These are not ratios from recipe times, as a calculator gives them. They are what this layout settles at once it has run for a while: an
+inserter too slow for its machine, a belt side that runs short, a splitter that sends too little one way all count.
+
+![3.9 a second, not 6](https://pub-9645bce205344b639c5666a0559b5528.r2.dev/living-blueprints/long-run.png)
+
 **Add inputs and outputs** feeds and drains it in one click, and each machine says what holds it back: a slow inserter, a full belt, an ingredient
 nothing brings.
 

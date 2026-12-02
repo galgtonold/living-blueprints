@@ -4,7 +4,7 @@
   "title": "Living Blueprints",
   "author": "Philipp",
   "factorio_version": "2.1",
-  "description": "Change a blueprint once, every copy follows. See what it makes before you build it.",
+  "description": "Blueprints you edit like a build. Every copy follows, and you see what the layout really makes.",
   "dependencies": [
     "base >= 2.1.0",
     "(?) space-age",

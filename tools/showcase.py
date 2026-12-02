@@ -85,7 +85,12 @@ def snapshot_mod() -> None:
     other scripts than the server: a script mismatch), or plays half-done work."""
     import io
     import tarfile
-    target = MODS / "living-blueprints_0.1.0"
+    for old in MODS.glob("living-blueprints_*"):  # (from before the folder lost its version: the game takes the bare name or the current version)
+        if os.path.isjunction(old) or old.is_symlink():
+            os.rmdir(old)
+        else:
+            shutil.rmtree(old)
+    target = MODS / "living-blueprints"
     # (a link there, to the repository as the other instances have it, is taken away as a link: emptied as a folder, it took the repository's own
     # files with it)
     if os.path.isjunction(target) or target.is_symlink():
@@ -341,6 +346,7 @@ def prepare(game: t.Game) -> None:
     gear_district(game)
     # (west of the district: the circuit line and the balancer, each with its parameters, built and powered, a roboport beside each)
     circuit_line(game)
+    circuit_pairs(game)
     line_in_world(game)
     run_lua(game, GEAR_FEEDER % {"rows": "storage.gear_feed"})
     balancers(game)
@@ -450,6 +456,74 @@ def put(game: t.Game, parts: list, ox: float, oy: float) -> None:
 def clear(game: t.Game, x1, y1, x2, y2) -> None:
     game.run(f"for _, e in pairs(game.surfaces.nauvis.find_entities_filtered{{area = {{{{{x1}, {y1}}}, {{{x2}, {y2}}}}}}}) do "
              "if e.valid and e.type ~= 'character' then e.destroy() end end")
+
+
+# The overview's example of figures a calculator gets wrong: electronic circuits as players build them, a cable assembler handing its cable
+# straight to the circuit assembler below it, but one cable assembler to each circuit assembler instead of three to two (a cable assembler 2
+# makes 3 cable a second, a circuit assembler 2 takes 4.5): each circuit assembler runs at two thirds. In one pair the cable goes over by a plain
+# inserter, about 2.5 a second: that pair is shorter still. Built and taken where the ground is empty, north-west of the gear district.
+PAIRS = (-2440, 241)
+PAIRS_ID, PAIRS_COUNT, SLOW_PAIR = "sc-pairs", 4, 2
+
+
+def pair_entities(k: int) -> list:
+    """The parts of the k-th pair (3 wide), as (name, x, y, direction, recipe), from the top left of the build: copper plates along the top,
+    the cable assembler, the inserter that hands the cable down, the circuit assembler, its circuits out on the belt below it and iron plates
+    in by a long inserter from the belt below that."""
+    north, south, east = 0, 8, 4
+    x = 3 * k
+    belt = "fast-transport-belt"
+    hand = "inserter" if k == SLOW_PAIR else "fast-inserter"
+    return ([(belt, x + i + 0.5, 0.5, east, None) for i in range(3)] +
+            [("fast-inserter", x + 1.5, 1.5, north, None), ("small-electric-pole", x + 0.5, 1.5, north, None),
+             ("assembling-machine-2", x + 1.5, 3.5, north, "copper-cable"),
+             (hand, x + 1.5, 5.5, north, None), ("small-electric-pole", x + 0.5, 5.5, north, None),
+             ("assembling-machine-2", x + 1.5, 7.5, north, "electronic-circuit"),
+             ("long-handed-inserter", x + 0.5, 9.5, south, None), ("fast-inserter", x + 1.5, 9.5, north, None),
+             ("small-electric-pole", x + 2.5, 9.5, north, None)] +
+            [(belt, x + i + 0.5, 10.5, east, None) for i in range(3)] + [(belt, x + i + 0.5, 11.5, east, None) for i in range(3)])
+
+
+def circuit_pairs(game: t.Game) -> None:
+    """The pairs made a blueprint: built, taken, and the ground cleared again."""
+    ox, oy = PAIRS
+    game.call("remove_design", PAIRS_ID)
+    clear(game, ox - 2, oy - 2, ox + 3 * PAIRS_COUNT + 2, oy + 14)
+    put(game, [part for k in range(PAIRS_COUNT) for part in pair_entities(k)], ox, oy)
+    game.call("capture", PAIRS_ID, ox, oy, ox + 3 * PAIRS_COUNT, oy + 12)
+    clear(game, ox - 2, oy - 2, ox + 3 * PAIRS_COUNT + 2, oy + 14)
+    game.call("rename", PAIRS_ID, "Electronic circuits")
+    game.call("design_meta", PAIRS_ID, "Circuits", "Cable handed straight to the circuit assemblers, one to one.")
+
+
+def overview_shots(game: t.Game) -> None:
+    """The overview's pictures of the pairs (see PAIRS) in the editor: the figures, with each machine's status; and the editor with its window
+    after the fix, the plain cable inserter swapped for a fast one. Kept with the gallery's (`python tools/showcase.py overview` takes them alone, in the
+    running world, beside the pictures taken before)."""
+    if not META and (RAW / "meta.json").exists():
+        META.update(json.loads((RAW / "meta.json").read_text(encoding="utf-8")))
+    if not on_nauvis(game):
+        leave_editor(game, save=False)
+    edit(game, PAIRS_ID)
+    wire_up(game)
+    sx, sy = slot(game, PAIRS_ID)
+    slow = (sx + 3 * SLOW_PAIR + 1.5, sy + 5.5)
+    game.call("gui_click", "lb-efficiency")
+    figures_ready(game)
+    editor_look(game, 900, 1.6)
+    points = {"inserter": screen_of(game, *slow), "middle": screen_of(game, sx + 6, sy + 6), "out": screen_of(game, sx + 3 * PAIRS_COUNT + 2, sy + 10.5)}
+    keep(picture(game, "ov-figures"), "ov-figures", points)
+    # (the fix, made as a player makes it: the plain inserter swapped for a fast one, and the figures again)
+    run_lua(game, f"""
+        local s = game.players[1].surface
+        local old = s.find_entity('inserter', {{{slow[0]}, {slow[1]}}})
+        if old then local d = old.direction old.destroy()
+          s.create_entity{{name = 'fast-inserter', position = {{{slow[0]}, {slow[1]}}}, direction = d, force = 'player', raise_built = true}} end""")
+    figures_ready(game)
+    editor_look(game, 770, 1.6)
+    keep(picture(game, "ov-editor"), "ov-editor", {"inserter": screen_of(game, *slow), "save": button_point(game, "lb-commit")})
+    game.call("gui_click", "lb-efficiency")
+    leave_editor(game, save=False)
 
 
 def circuit_line(game: t.Game) -> None:
@@ -1094,6 +1168,7 @@ def gallery(game: t.Game) -> None:
     game.wait_ticks(20)
     keep(picture(game, "library"), "07-library")
     close_windows(game)
+    overview_shots(game)
     annotate()
 
 
@@ -1123,6 +1198,9 @@ ANNOTATIONS = {
     "12-balancer": [{"point": "balancer", "heading": "Two parameters, two sliders",
                      "text": "4 belts in, 8 out: its rules picked this balancer", "offset": (260, 300)}],
 }
+LONG_RUN = [{"point": "out", "heading": "3.9 a second, not 6", "text": "Cable one to one: each circuit assembler runs at two thirds",
+             "offset": (-20, 190)},
+            {"point": "inserter", "heading": "A plain inserter", "text": "Too slow for the cable: this pair is shorter still", "offset": (620, -150)}]
 GALLERY_ORDER = ["01-placements", "02-fix-spreads", "03-belt-ends", "04-machine-status", "05-performance-report", "06-conflict",
                  "07-library", "08-production", "09-nested", "10-line-parameters", "11-line-scaled", "12-balancer"]
 CREAM = (255, 230, 192)
@@ -1219,6 +1297,15 @@ def annotate() -> None:
         print("gallery:", name, flush=True)
     overview(meta).convert("RGB").save(GALLERY / "00-overview.png", optimize=True)
     print("gallery: 00-overview", flush=True)
+    # (the portal's picture of the long run, beside its text: the pairs with their figures)
+    if "ov-figures" in meta:
+        image = raw_picture("ov-figures")
+        source = image.copy()
+        for spec in LONG_RUN:
+            point = meta["ov-figures"]["points"][spec["point"]]
+            callout(image, point, spec, source)
+        image.convert("RGB").save(GALLERY.parent / "long-run.png", optimize=True)
+        print("long-run", flush=True)
 
 
 def before_after():
@@ -1237,26 +1324,30 @@ def before_after():
 
 
 def overview(meta: dict):
-    """The overview: three panels, left to right: a placement on the map, the editor with the figures at the belt ends, the copies being fixed by
-    the robots; arrows between them and a caption under each. Readable at 800 pixels across."""
+    """The overview: what the mod is, in three pictures side by side, each with a caption under it: the figures of a build that a calculator
+    gets wrong (cable handed one to one, see PAIRS: 3.9 circuits a second, not 6); the fix made in the editor as in a build; and the copies
+    being changed by the robots. Readable at 800 pixels across."""
     from PIL import Image, ImageDraw
     W, H = 1800, 720
     image = blueprint_paper(W, H)
-    # (each panel: the picture, the point it is about, where the middle of the crop is from that point, and how wide the crop is)
+    # (each panel: the picture, the middle of the crop and its width, in pixels of the 1920 picture)
     panels = [
-        ("ov-map", meta["ov-map"]["points"]["name"], (160, 190), 760, "Place a blueprint", "It stays linked"),
-        ("03-belt-ends", meta["03-belt-ends"]["points"]["out"], (-170, -70), 640, "See what it makes", "Numbers at every belt end"),
-        ("ov-robots", (960, 540), (0, 0), 1240, "Fix it once", "Every copy follows"),
+        ("ov-figures", (950, 500), 960, "Know what it really makes", "3.9 a second, not 6: the long run"),
+        ("ov-editor", (545, 425), 1090, "Edit it like a build", "Swap the inserter, save the change"),
+        ("ov-robots", (960, 540), 1240, "Every copy follows", "Robots build the change"),
     ]
-    pw, ph, gap = 480, 365, 120
+    pw, ph, gap = 500, 380, 80
     left = (W - 3 * pw - 2 * gap) / 2
-    for k, (name, point, shift, rw, heading, line) in enumerate(panels):
+    for k, (name, (cx, cy), rw, heading, line) in enumerate(panels):
         picture_ = raw_picture(name)
-        cx, cy = point[0] + shift[0], point[1] + shift[1]
         rh = rw * ph / pw
         cx, cy = min(max(cx, rw / 2), 1920 - rw / 2), min(max(cy, rh / 2), 1080 - rh / 2)
+        if name == "ov-editor":
+            # (the pointer on the inserter just placed)
+            at = meta[name]["points"]["inserter"]
+            draw_mouse(picture_, (at[0] + 4, at[1] + 4), False, None)
         crop = picture_.crop((int(cx - rw / 2), int(cy - rh / 2), int(cx + rw / 2), int(cy + rh / 2))).resize((pw, ph), Image.LANCZOS)
-        x, y = int(left + k * (pw + gap)), 90
+        x, y = int(left + k * (pw + gap)), 80
         frame = (x - 8, y - 8, x + pw + 8, y + ph + 8)
         layer = Image.new("RGBA", image.size, (0, 0, 0, 0))
         shadow(layer, frame)
@@ -1264,12 +1355,7 @@ def overview(meta: dict):
         draw = ImageDraw.Draw(image, "RGBA")
         frame_box(draw, frame)
         image.paste(crop, (x, y))
-        label_box(image, line, (x + pw / 2, y + ph + 110), 46, heading=f"{k + 1}  {heading}")
-        if k < 2:
-            ax = x + pw + gap / 2
-            ay = y + ph / 2
-            draw = ImageDraw.Draw(image, "RGBA")
-            draw.polygon([(ax - 34, ay - 46), (ax + 30, ay), (ax - 34, ay + 46), (ax - 18, ay)], fill=ORANGE + (255,), outline=(20, 20, 20, 255))
+        label_box(image, line, (x + pw / 2, y + ph + 115), 44, heading=heading)
     return image
 
 
@@ -1988,6 +2074,13 @@ def main() -> int:
         clips()
         return 0
     if command == "annotate":
+        annotate()
+        return 0
+    if command == "overview":
+        game = start()
+        if PAIRS_ID not in names(game):
+            circuit_pairs(game)
+        overview_shots(game)
         annotate()
         return 0
     if command not in ("world", "gallery", "video"):
