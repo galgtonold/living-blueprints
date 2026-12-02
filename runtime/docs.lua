@@ -1,6 +1,5 @@
--- The mod's pages for Informatron (the in-game help; optional). Informatron asks every mod with this interface for a
--- menu and for the content of its pages. The texts are in the locale file, in the section named like the mod:
--- menu_<page>, title_<page> and page_<page>_<key>.
+-- The pages of the mod's guide, shown in its help window (runtime/gui_help.lua). The texts are in the locale file, in the section named like
+-- the mod: menu_<page>, title_<page> and page_<page>_<key>.
 local help_scenes = require("runtime.help_scenes")
 
 local docs = {}
@@ -60,19 +59,7 @@ local PAGES = {
     },
   }
 
-function docs.menu()
-  return {
-    designs = 1,
-    library = 1,
-    editor = { testparts = 1, rates = 1 },
-    placements = 1,
-    parameters = 1,
-    production = 1,
-    settings = 1,
-  }
-end
-
--- The pages in the order of the menu, for the mod's own help window (see runtime/gui_help.lua): { page, indent }.
+-- The pages in the order of the help window's menu (see runtime/gui_help.lua): { page, indent }.
 docs.ORDER = {
   { page = "living-blueprints" }, { page = "designs" }, { page = "library" }, { page = "editor" }, { page = "testparts", indent = true },
   { page = "rates", indent = true }, { page = "placements" }, { page = "parameters" }, { page = "production" }, { page = "settings" },
@@ -120,8 +107,8 @@ local TABLES = {
   ["settings-map"] = { "lb-flow-units-per-tick", "lb-flow-max-belts", "lb-lab-unit-seconds" },
 }
 
--- The texts, pictures, key tables and live scenes of a page, added to `element`. With `width`, the texts wrap at it (Informatron wraps them itself);
--- with `player`, a scene is shown live (the mod's help window), without, it is left out (Informatron, which cannot show one).
+-- The texts, pictures, key tables and live scenes of a page, added to `element`. With `width`, the texts wrap at it; with `player`, a scene is
+-- shown live, without, it is left out.
 --   lead: the page's first line, bold; heading_<x>: a heading; image_<name>: the picture "lb-help-<name>"; scene_<name>: a live scene (see
 --   runtime/help_scenes.lua); keys_<page>: a table of the page's key bindings; anything else: a paragraph.
 function docs.content(page_name, element, width, player)
@@ -135,8 +122,7 @@ function docs.content(page_name, element, width, player)
   end
   for _, key in ipairs(PAGES[page_name] or {}) do
     if key:sub(1, 6) == "image_" then
-      -- (in a flow of its own: Informatron makes every element of the page squashable, and a squashed picture was drawn nothing wide, a blank
-      -- space where it belongs)
+      -- (in a flow of its own, not squashable: a squashed picture was drawn nothing wide, a blank space where it belongs)
       local holder = element.add({ type = "flow", direction = "horizontal" })
       local picture = holder.add({ type = "sprite", sprite = "lb-help-" .. key:sub(7) })
       picture.style.horizontally_squashable = false
@@ -190,25 +176,12 @@ function docs.content(page_name, element, width, player)
       label.style.bottom_margin = 4
     elseif key:sub(1, 7) == "heading" then
       local label = text(key)
-      -- Informatron's own headings use a style it defines; the game's bold caption is always there.
       label.style = "caption_label"
       label.style.top_margin = 8
     else
       text(key)
     end
   end
-end
-
--- The functions Informatron calls; control.lua puts them on the mod's remote interface.
-function docs.interface()
-  return {
-    informatron_menu = function()
-      return docs.menu()
-    end,
-    informatron_page_content = function(data)
-      docs.content(data.page_name, data.element)
-    end,
-  }
 end
 
 return docs

@@ -1,4 +1,15 @@
 ---------------------------------------------------------------------------------------------------
+Version: 0.1.3
+  Changes:
+    - The parameters window is in two panes: the parameters and blueprints inside listed on the left (a warning sign on one nothing uses), the
+      selected one on the right, with how it gets its value (chosen per placement, a formula or rules) and what uses it.
+    - The values window of a placement names what each button holds and takes a single value back to its default.
+    - Conditions of rules and of blueprints inside can be joined by "or" as well as "and".
+    - The help pages are no longer offered to Informatron: the mod's own help window (the ? in each window's title bar) has them all.
+  Bugfixes:
+    - A quality parameter binds parts of any quality and gives them its own; parts of normal quality were passed over.
+    - Selecting a blueprint inside that was placed in this edit, not saved yet, no longer fails.
+---------------------------------------------------------------------------------------------------
 Version: 0.1.2
 Date: 2026-12-02
   Changes:

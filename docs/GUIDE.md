@@ -159,5 +159,4 @@ For the whole game:
 - Labs: seconds of a research unit (30).
 
 ## Help in the game
-The **?** in the title bar of each window opens its help. With the Informatron mod installed (optional), press I: the guide is
-there as "Living Blueprints".
+The **?** in the title bar of each window opens its help: a window with every page of the guide, with pictures and live scenes.

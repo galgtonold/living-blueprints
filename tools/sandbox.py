@@ -127,10 +127,6 @@ def stage_mod():
     if extra.exists():
         for folder in extra.iterdir():
             shutil.copytree(folder, MODS / folder.name)
-    # Informatron (the in-game help), when it was unpacked to .itest/informatron_src, so the help pages can be seen.
-    help_mod = ROOT / ".itest" / "informatron_src" / "informatron_0.5.0"
-    if help_mod.exists():
-        shutil.copytree(help_mod, MODS / "informatron_0.5.0")
 
 
 def main(argv):

@@ -20,7 +20,7 @@ SHIPPED = ["control.lua", "data.lua", "data-final-fixes.lua", "settings.lua", "l
 def build(target: str) -> pathlib.Path:
     info = json.loads((ROOT / "info.json").read_text(encoding="utf-8"))
     info["factorio_version"] = target
-    # (only the base game's version follows the target: the optional and hidden ones, Informatron and the load order, stay as info.json has them)
+    # (only the base game's version follows the target: the optional and hidden ones and the load order, stay as info.json has them)
     info["dependencies"] = [f"base >= {target}.0"] + [d for d in info.get("dependencies", []) if d.split()[0] != "base"]
     folder_name = f"{info['name']}_{info['version']}"
     staging = DIST / target / folder_name

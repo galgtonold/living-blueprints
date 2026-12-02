@@ -167,8 +167,7 @@ hold the game's lock file) and does the clicking and screenshots.
 - The sandbox has no Space Age: a part of the game that exists on the host (the turbo loader) may not exist there.
   A crash found only in the sandbox is such a case; guard with `prototypes.entity[name]`.
 - Never type text with `key` unless a text field is focused (check with a screenshot first): letters are hotkeys
-  (m opens the map, e the picker, i Informatron).
-- `tools/sandbox.py launch` also installs Informatron when it is unpacked in `.itest/informatron_src/` (press I).
+  (m opens the map, e the picker).
 
 - Keep the "Windows Sandbox" window open and not minimized. A minimized session stops the game drawing,
   so every screenshot is identical. It can sit behind other windows.

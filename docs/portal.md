@@ -101,7 +101,7 @@ One slider scales a whole line in its ratio.
 2. Open the window with `Ctrl + Shift + B`, take the blueprint from the list and place it.
 3. From now on, change it in the editor and every placement follows.
 
-The **?** in each window's title bar opens its help. With [Informatron](https://mods.factorio.com/mod/informatron) the help pages are there too.
+The **?** in each window's title bar opens its help: every page of the guide, with pictures.
 
 ## Words used
 

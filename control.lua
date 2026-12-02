@@ -2347,11 +2347,9 @@ script.on_nth_tick(SWEEP_STEP, function()
   end
 end)
 
--- The test interface is only registered when the test-only harness mod is present; every
--- test run loads it, and a player's game never does.
--- The interface carries the help pages for Informatron (it ignores a mod without them, and the interface costs
--- nothing when Informatron is not there); in a test run it carries the test functions as well.
-local interface = require("runtime.docs").interface()
+-- The mod's remote interface: empty in a player's game. The test interface is only registered when the test-only harness mod is present;
+-- every test run loads it, and a player's game never does.
+local interface = {}
 -- (and what the mod's tips-and-tricks simulations ask of it, see runtime/simulation.lua: only there, and in a test run. Among them is one that forgets
 -- every placement and blueprint, which no other mod or console command of a real game may call)
 local in_simulation = false

@@ -787,15 +787,9 @@ def main() -> int:
         game.call("gui_click", "lb-do-commitforce")
         t.check("saving anyway saves it", len(game.call("definition", "ov_child")["elements"]) == 2)
 
-        # ---- the help pages for Informatron
-        menu = game.run("local m = remote.call('living-blueprints', 'informatron_menu', {player_index = 1}) "
-                        "local n = 0 for _ in pairs(m) do n = n + 1 end rcon.print(n)").strip()
-        t.check("the mod offers a menu of help pages", menu == "7", menu)
-        pages = game.run("local f = game.players[1].gui.screen.add{type='flow', name='lb-doc-test'} local out = {} "
-                         "for _, page in ipairs({'living-blueprints','designs','editor','testparts','rates','placements','parameters','production','library','settings'}) do "
-                         "f.clear() remote.call('living-blueprints', 'informatron_page_content', {page_name = page, element = f, player_index = 1}) "
-                         "out[#out + 1] = #f.children end f.destroy() rcon.print(table.concat(out, ','))").strip()
-        t.check("every help page has content", pages and "0" not in pages.split(","), pages)
+        # ---- the help is the mod's own window (ux_test opens every page): Informatron is not offered pages any more
+        offered = game.run("rcon.print(tostring(remote.interfaces['living-blueprints'].informatron_menu ~= nil))").strip()
+        t.check("the mod offers Informatron no help pages", offered == "false", offered)
 
         # ---- the production tab adds up the placements
         game.call("create_definition", "prod_cell")

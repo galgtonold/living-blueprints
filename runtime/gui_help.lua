@@ -1,4 +1,4 @@
--- The help window: the pages of the guide, the same ones Informatron shows (see runtime/docs.lua), there whether Informatron is installed or not.
+-- The help window: the pages of the guide (see runtime/docs.lua).
 -- The pages are listed on the left and the one chosen is shown on the right; the "?" of a window (see shared.title_bar) opens the page about it.
 local shared = require("runtime.gui_shared")
 local docs = require("runtime.docs")
