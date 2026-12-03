@@ -1,5 +1,6 @@
 ---------------------------------------------------------------------------------------------------
 Version: 0.1.3
+Date: 2026-12-03
   Changes:
     - The parameters window is in two panes: the parameters and blueprints inside listed on the left (a warning sign on one nothing uses), the
       selected one on the right, with how it gets its value (chosen per placement, a formula or rules) and what uses it.
