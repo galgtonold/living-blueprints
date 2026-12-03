@@ -915,6 +915,27 @@ def main() -> int:
         t.check("...and is back as god, where they were", back == "true,nauvis,%d,%d" % (ORIGIN + 30, ORIGIN + 30), back)
         game.run("local p = game.players[1] local c = storage.parked_character if c and c.valid then p.set_controller{type=defines.controllers.character, character=c} end")
 
+        # ---- a part moved by a mod (Even Pickier Dollies teleports it and raises script_raised_teleported): the box round the design follows
+        game.call("create_definition", "moved")
+        game.call("lab_open_player", "moved")
+        game.wait_ticks(60)
+        o = game.call("lab_origin", "moved")
+        ox, oy = o["x"], o["y"]
+        lab = "game.surfaces['living-blueprints-lab']"
+        game.run(f"for _, x in pairs({{30.5, 32.5}}) do {lab}.create_entity{{name='wooden-chest', position={{{ox} + x, {oy + 30.5}}}, force=game.players[1].force}} end")
+        key = "/c __living-blueprints__ local s = storage.lb.lab.open[1] rcon.print(tostring(s and s.outline_key))"
+        t.wait_until(lambda: game.rcon.command(key).strip() not in ("", "nil"), 10)
+        game.wait_ticks(200)
+        before = game.rcon.command(key).strip()
+        game.rcon.command(f"/c __lb-screenshot-probe__ local e = {lab}.find_entity('wooden-chest', {{{ox + 32.5},{oy + 30.5}}}) local old = e.position "
+                          f"e.teleport({{{ox + 38.5},{oy + 33.5}}}) script.raise_script_teleported{{entity = e, old_position = old, old_surface_index = e.surface.index}}")
+        t.wait_until(lambda: game.rcon.command(key).strip() != before, 10)
+        after = game.rcon.command(key).strip()
+        t.check("a part moved by a mod widens the box round the design to where it is now", after != before
+                and after.split(":")[2] != before.split(":")[2], (before, after))
+        game.call("gui_click", "lb-discard")
+        game.call("gui_click", "lb-do-discard")
+
     return t.summary()
 
 

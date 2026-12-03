@@ -12,6 +12,10 @@ Version: 0.1.4
     - Loaders count as inserters for Add inputs and outputs: the belt into a loader that fills a machine gets a supply, the belt out of one that
       empties it a drain. A loader with nothing on its belt side gets the supply or drain right there.
     - The test pole is in the item picker's test parts, and so are the game's loaders, in rows by kind.
+    - Add inputs and outputs powers inserters and lamps no pole reaches too, after the machines (whose test poles often reach them already).
+    - The platform hub's stand-in was listed twice in the item picker.
+    - A building moved by a mod such as Even Pickier Dollies is followed: the box round the blueprint in the editor, and the placements where it
+      was and where it is now.
     - After the mod list changed, a name of an item that came back from translation late gave an internal error.
 ---------------------------------------------------------------------------------------------------
 Version: 0.1.3

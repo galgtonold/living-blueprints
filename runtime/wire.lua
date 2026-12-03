@@ -1187,21 +1187,24 @@ local function place_spot(machine)
   return ok and at or nil
 end
 
--- The machines given a test pole when no pole reaches them (see power_unreached). Not inserters, lamps and the like: one the design's own poles
--- miss beside a machine they reach is a gap in the design, to be seen, and a pole for each such part was clutter.
-local POWERED_TYPES = { ["assembling-machine"] = true, furnace = true, ["rocket-silo"] = true, ["mining-drill"] = true, lab = true, beacon = true,
-  pump = true, radar = true, ["agricultural-tower"] = true }
+-- What is given a test pole when no pole reaches it (see power_unreached): machines first, then inserters and lamps, which the machines' poles
+-- often reach already.
+local POWERED_TYPES = { ["assembling-machine"] = 1, furnace = 1, ["rocket-silo"] = 1, ["mining-drill"] = 1, lab = 1, beacon = 1,
+  pump = 1, radar = 1, ["agricultural-tower"] = 1, inserter = 2, lamp = 2 }
 
--- A design need not have its own poles: one placed beside the world's gets its power from those. In the editing area a machine that uses
+-- A design need not have its own poles: one placed beside the world's gets its power from those. In the editing area a part that uses
 -- electricity and that no pole reaches (none of the design's, no test pole) gets a test pole beside it (lb-power-pole, never part of the design;
 -- also in the picker's test parts), which ensure_power then gives a source like any other group. One pole serves every machine it reaches.
 -- Of the free spots round the machine the pole takes the one that also reaches the most inserters no pole reaches (those that serve the machine).
--- (`parts`: the design's machines of POWERED_TYPES; `inserters`: its inserters.)
+-- (`parts`: the design's parts of POWERED_TYPES; `inserters`: its inserters.)
 local function power_unreached(surface, force, parts, inserters)
   if not prototypes.entity["lb-power-pole"] then
     return
   end
   table.sort(parts, function(a, b)
+    if POWERED_TYPES[a.type] ~= POWERED_TYPES[b.type] then
+      return POWERED_TYPES[a.type] < POWERED_TYPES[b.type]
+    end
     return a.unit_number < b.unit_number
   end)
   -- (whether a pole reaches a part is its network id: the game's is_connected_to_electric_network says no while the network has no source, as every

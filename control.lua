@@ -1548,6 +1548,44 @@ for _, event_name in ipairs({ "on_player_rotated_entity", "on_player_flipped_ent
   end
 end
 
+-- A building moved by a mod (Even Pickier Dollies, or any that teleports it and says so): in the editing area the box round the design is drawn
+-- again, and grows when it went beyond; in the world the placements where it was and where it is now are checked, as for a build and a removal.
+local function moved(entity, from)
+  if not (entity and entity.valid) then
+    return
+  end
+  if entity.surface.name == lab.surface_name() then
+    lab.grow_for_built(entity)
+    lab.note_moved()
+    return
+  end
+  mark_changed(entity)
+  local changed = storage.lb.changed
+  if from and changed and changed[#changed] and #changed < 2000 then
+    -- (the tiles it covered where it stood before: those of where it is now, shifted back)
+    local now = changed[#changed]
+    local dx, dy = math.floor((from.x or from[1]) - entity.position.x + 0.5), math.floor((from.y or from[2]) - entity.position.y + 0.5)
+    changed[#changed + 1] = { surface_index = now.surface_index, x = from.x or from[1], y = from.y or from[2],
+      left = now.left + dx, top = now.top + dy, right = now.right + dx, bottom = now.bottom + dy }
+  end
+end
+
+script.on_event(defines.events.script_raised_teleported, function(event)
+  moved(event.entity, event.old_position)
+end)
+
+-- (Even Pickier Dollies' own event: in its transporter mode a belt or loader is cloned to the new place, not teleported, and only this is raised)
+do
+  local ok, dolly = pcall(function()
+    return prototypes.custom_event["even-pickier-dollies-on-entity-moved"]
+  end)
+  if ok and dolly then
+    script.on_event(dolly.event_id, function(event)
+      moved(event.moved_entity, event.start_pos)
+    end)
+  end
+end
+
 -- Placements touched by recent changes (on the tiles of their parts) are queued for the sweep, which checks them a few at a time.
 local function queue_changed()
   local changed = storage.lb.changed

@@ -110,11 +110,16 @@ local function picker_catalogue()
     return picker_groups
   end
   local by_group = {}
+  -- (the test parts come in their own group, see fill_picker: one that is not hidden, the platform hub's stand-in, was in its item group as well)
+  local tests = {}
+  for _, name in ipairs(lab.test_parts()) do
+    tests[name] = true
+  end
   for name, item in pairs(prototypes.item) do
     local ok, hidden = pcall(function()
       return item.hidden or item.parameter
     end)
-    if not (ok and hidden) and is_pickable(item) then
+    if not (ok and hidden) and not tests[name] and is_pickable(item) then
       local group, subgroup = item.group, item.subgroup
       local entry = by_group[group.name]
       if not entry then

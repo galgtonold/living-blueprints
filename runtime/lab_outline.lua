@@ -883,6 +883,14 @@ function lab.note_built(player)
   end
 end
 
+-- Something in the editing area was moved by a mod (see control.lua, moved): every open edit's box is looked at again at the next round (a move
+-- changes no count, which is what the round watches).
+function lab.note_moved()
+  for _, session in pairs(state_root().open) do
+    session.outline_recheck = game.tick
+  end
+end
+
 -- Keeps every open editing outline around what is placed in it. Called on a timer.
 function lab.update_outlines()
   local stage = perf.stages("outlines")
