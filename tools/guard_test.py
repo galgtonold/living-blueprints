@@ -38,6 +38,14 @@ def main() -> int:
         game.wait_ticks(30)
         t.check("mended, the handler runs again without errors",
                 (game.call("strict", True).get("errors") or {}).get("supply.tick", {}).get("count") == caught.get("count"))
+
+        # (a bug report: the words of an item asked for before the mods changed came after the kept words were let go, and the answer failed)
+        late = game.rcon.command(
+            '/c __living-blueprints__ local library = package.loaded["__living-blueprints__/runtime/library.lua"] '
+            'storage.lb.translating = storage.lb.translating or {} storage.lb.translating[987654] = "item/iron-plate" storage.lb.translations = nil '
+            'local ok, err = pcall(library.translated, { id = 987654, translated = true, result = "Iron plate", player_index = 1 }) '
+            'rcon.print(tostring(ok) .. " " .. tostring(storage.lb.translations and storage.lb.translations["item/iron-plate"]) .. " " .. tostring(err))').strip()
+        t.check("an item's words that come after the kept words were let go are kept again, no error", late.startswith("true Iron plate"), late)
     return t.summary()
 
 

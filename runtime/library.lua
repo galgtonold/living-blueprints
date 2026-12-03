@@ -1025,6 +1025,8 @@ function library.translated(event)
     storage.lb.untranslatable[key] = true
     return false
   end
+  -- (an answer asked for before the mods changed comes after the words kept were let go, see production.lua: they are kept again from it)
+  storage.lb.translations = storage.lb.translations or {}
   storage.lb.translations[key] = event.result
   local renamed = false
   for definition_id, stored in pairs(definitions()) do
