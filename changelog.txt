@@ -1,5 +1,6 @@
 ---------------------------------------------------------------------------------------------------
 Version: 0.1.4
+Date: 2026-12-04
   Changes:
     - The ring round what holds a machine back goes round the icon Alt mode draws on the machine, clear of its figures, and the line
       ends at the ring.
@@ -14,7 +15,7 @@ Version: 0.1.4
     - The test pole is in the item picker's test parts, and so are the game's loaders, in rows by kind.
     - Add inputs and outputs powers inserters and lamps no pole reaches too, after the machines (whose test poles often reach them already).
     - The platform hub's stand-in was listed twice in the item picker.
-    - A building moved by a mod such as Even Pickier Dollies is followed: the box round the blueprint in the editor, and the placements where it
+    - A building moved by a mod such as Even Pickier Dollies (now an optional dependency) is followed: the box round the blueprint in the editor, and the placements where it
       was and where it is now.
     - After the mod list changed, a name of an item that came back from translation late gave an internal error.
 ---------------------------------------------------------------------------------------------------
