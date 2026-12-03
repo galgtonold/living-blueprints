@@ -311,7 +311,11 @@ HANDLERS["lb-clear-filter"] = on_clear_filter
 local function after_wire(player, report)
   if report.inputs + report.outputs + report.fluid_inputs + report.fluid_outputs == 0 and #report.skipped == 0
       and not report.reconfigured then
-    say(player, (report.existing or 0) > 0 and "msg-wired-already" or "msg-wired-nothing", (report.existing or 0) > 0 and report.existing or (report.lines or 0), report.feeds or 0)
+    if (report.power or 0) > 0 then
+      say(player, "msg-wired-power", report.power)
+    else
+      say(player, (report.existing or 0) > 0 and "msg-wired-already" or "msg-wired-nothing", (report.existing or 0) > 0 and report.existing or (report.lines or 0), report.feeds or 0)
+    end
   else
     say(player, "msg-wired", report.inputs, report.outputs, report.fluid_inputs + report.fluid_outputs,
       #report.items > 0 and table.concat(report.items, ", ") or "-")

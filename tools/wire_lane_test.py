@@ -2,6 +2,8 @@
 
 A gear assembler drops its gears on the south lane of a belt that runs east. Two machines further along take iron plates and copper plates from the
 same belt. Wiring up feeds the free lane only: it must not put anything on the south lane, and says what it could not bring.
+Also: requester chests ask for what their machines need; a recycler with no pole and nothing in front gets power and a drain; loaders count as
+inserters.
 
 Usage: python tools/wire_lane_test.py
 """
@@ -106,6 +108,62 @@ def main() -> int:
                 and chests[1].split(":")[2].split("/")[0] not in ("", "0"), chests)
         t.check("but not with what the design puts into a provider chest (the copper cable)", chests[1].split(":")[2].split("/")[1] == "0"
                 and "copper-cable" not in chests[1].split(":")[1], chests)
+        game.call("gui_click", "lb-discard")
+        game.call("gui_click", "lb-do-discard")
+
+        def count(name, x1, y1, x2, y2):
+            return int(game.run(f"rcon.print(game.surfaces['living-blueprints-lab'].count_entities_filtered{{name='{name}', "
+                                f"area={{{{{ox + x1},{oy + y1}}},{{{ox + x2},{oy + y2}}}}}}})").strip())
+
+        def done(name):
+            return int(game.run(f"local m = game.surfaces['living-blueprints-lab'].find_entities_filtered{{name='{name}', "
+                                f"area={{{{{ox + 20},{oy + 20}}},{{{ox + 70},{oy + 70}}}}}}}[1] rcon.print(m and m.products_finished or -1)").strip())
+
+        # A recycler with no pole, fed by an inserter from a belt, nothing where it puts what it makes (a bug report: "Nothing to add", no power):
+        # wiring up gives it scrap, a drain in front and power by a test pole, and it recycles.
+        game.call("create_definition", "recycler")
+        game.call("lab_open_player", "recycler")
+        game.wait_ticks(60)  # (the editing area and the client settle)
+        o = game.call("lab_origin", "recycler")
+        ox, oy = o["x"], o["y"]
+        put("recycler", 34, 34, north)
+        for x in range(30, 37):
+            put("transport-belt", x + 0.5, 37.5, east)
+        put("inserter", 33.5, 36.5, south)
+        wired = game.call("wire_run")
+        print("recycler", wired)
+        t.check("a recycler with nothing in front gets a drain there and its belt a supply", wired.get("outputs") == 1 and wired.get("inputs") == 1
+                and "scrap" in wired.get("items", []), wired)
+        t.check("a recycler no pole reaches gets power: a test pole and an interface", wired.get("power") == 1
+                and count("lb-power-pole", 25, 25, 45, 45) >= 1 and count("electric-energy-interface", 0, 0, 80, 80) == 1, wired)
+        t.wait_until(lambda: done("recycler") > 0, 30, 0.5)
+        t.check("and it recycles, what it makes taken away", done("recycler") > 0, done("recycler"))
+        again = game.call("wire_run")
+        t.check("wiring up again adds nothing and keeps the drain", again.get("outputs") == 0 and again.get("power") == 0
+                and count("lb-supply", 25, 25, 45, 45) == 2, again)
+        game.call("gui_click", "lb-discard")
+        game.call("gui_click", "lb-do-discard")
+
+        # An assembler fed and emptied by loaders: a loader is an inserter as fast as its belt. The belt into the loader gets a supply of plates, the one
+        # out of the other loader a drain.
+        game.call("create_definition", "loaders")
+        game.call("lab_open_player", "loaders")
+        game.wait_ticks(60)  # (the editing area and the client settle)
+        o = game.call("lab_origin", "loaders")
+        ox, oy = o["x"], o["y"]
+        put("assembling-machine-1", 34.5, 34.5, recipe="iron-gear-wheel")
+        for y in (28.5, 29.5, 30.5, 38.5, 39.5, 40.5):
+            put("transport-belt", 34.5, y, south)
+        game.run("local s, f = game.surfaces['living-blueprints-lab'], game.players[1].force "
+                 f"s.create_entity{{name='loader', position={{{ox + 34.5}, {oy + 32}}}, direction={south}, force=f, type='input'}} "
+                 f"s.create_entity{{name='loader', position={{{ox + 34.5}, {oy + 37}}}, direction={south}, force=f, type='output'}}")
+        wired = game.call("wire_run")
+        print("loaders", wired)
+        t.check("a belt that runs into a loader into a machine gets a supply of what the machine needs", wired.get("inputs") == 1
+                and wired.get("items") == ["iron-plate"], wired)
+        t.check("and the belt out of a loader that empties it a drain", wired.get("outputs") == 1, wired)
+        t.wait_until(lambda: done("assembling-machine-1") > 0, 30, 0.5)
+        t.check("and the machine makes its gears", done("assembling-machine-1") > 0, done("assembling-machine-1"))
 
     return t.summary()
 

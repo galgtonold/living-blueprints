@@ -6,6 +6,11 @@ Version: 0.1.4
     - What holds a machine back is written on a dark backdrop, easier to read over the machine's picture.
     - Dragging out a blueprint highlights only what goes into it, as the game's blueprint does: not your character, nor the buttons the
       mod draws over placements.
+  Bugfixes:
+    - Add inputs and outputs gives a recycler with nothing in front of it a drain there, where it puts what it makes; it said "Nothing to add".
+    - Add inputs and outputs powers what no pole of the blueprint reaches: a test pole beside it, and a power source.
+    - Loaders count as inserters for Add inputs and outputs: the belt into a loader that fills a machine gets a supply, the belt out of one that
+      empties it a drain.
 ---------------------------------------------------------------------------------------------------
 Version: 0.1.3
 Date: 2026-12-03

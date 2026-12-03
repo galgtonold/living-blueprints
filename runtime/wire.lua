@@ -256,6 +256,10 @@ local INSERTER_SPEED = { inserter = 0.83, ["long-handed-inserter"] = 1.15, ["fas
   ["bulk-inserter"] = 4.62, ["stack-inserter"] = 4.62 }
 
 local function inserter_throughput(inserter)
+  -- (a loader, a table and not an entity, see loader_as_inserter: as much as its belt carries)
+  if type(inserter) == "table" then
+    return inserter.rate
+  end
   -- (the figure the flow model uses, hand size included)
   local ok, rate = pcall(flow_graph.inserter_rate, inserter)
   return ok and rate or INSERTER_SPEED[inserter.name] or 0.83
@@ -592,6 +596,10 @@ end
 
 -- The lane (1 left, 2 right, looking along the belt) an inserter puts its items on: the one on the far side of the belt from the inserter.
 local function drop_lane(inserter)
+  -- (a loader fills both lanes)
+  if type(inserter) == "table" then
+    return nil
+  end
   local target = inserter.drop_target
   if not (target and target.valid and BELT_KINDS[target.type]) then
     return nil
@@ -1136,6 +1144,130 @@ local function allocate_items(requests)
   end
 end
 
+-- A loader between a belt and a machine (or a chest) does what an inserter does there, as fast as its belt: one that loads into the machine takes from the
+-- belt that runs into it, one that unloads it puts on the belt that runs out of it. It is read as an inserter with those targets (the fields wiring
+-- up asks an inserter for), so the belt behind a loader into a machine gets a supply with what the machine needs, and the belt after one out of it a
+-- drain. nil for a loader with no belt or nothing in front of it, and for one that serves a test part (an infinity chest).
+local function loader_as_inserter(loader)
+  local ok, container = pcall(function()
+    return loader.loader_container
+  end)
+  if not (ok and container and container.valid) or lab.is_test_part(container.name) then
+    return nil
+  end
+  local neighbours = loader.belt_neighbours
+  local input = loader.loader_type == "input"
+  local belt = (input and neighbours.inputs or neighbours.outputs)[1]
+  if not (belt and belt.valid) then
+    return nil
+  end
+  -- (only a whitelist names what it takes; a blacklist or no filtering lets anything through)
+  local ok_mode, mode = pcall(function()
+    return loader.loader_filter_mode
+  end)
+  local slots = (ok_mode and mode == "whitelist") and loader.filter_slot_count or 0
+  local ok_speed, speed = pcall(function()
+    return loader.prototype.belt_speed
+  end)
+  return { loader = loader, valid = true, name = loader.name, position = loader.position, unit_number = loader.unit_number,
+    pickup_target = input and belt or container, drop_target = input and container or belt, filter_slot_count = slots,
+    get_filter = function(slot)
+      return loader.get_filter(slot)
+    end,
+    -- (both lanes: a belt moves `belt_speed` tiles a tick, four items to a tile on each lane)
+    rate = (ok_speed and speed or 0.03125) * 60 * 8 }
+end
+
+-- Where a machine that puts what it makes straight in front of it (a recycler) puts it, nil for any other.
+local function place_spot(machine)
+  local ok, at = pcall(function()
+    return machine.prototype.vector_to_place_result and machine.drop_position
+  end)
+  return ok and at or nil
+end
+
+-- The machines given a test pole when no pole reaches them (see power_unreached). Not inserters, lamps and the like: one the design's own poles
+-- miss beside a machine they reach is a gap in the design, to be seen, and a pole for each such part was clutter.
+local POWERED_TYPES = { ["assembling-machine"] = true, furnace = true, ["rocket-silo"] = true, ["mining-drill"] = true, lab = true, beacon = true,
+  pump = true, radar = true, ["agricultural-tower"] = true }
+
+-- A design need not have its own poles: one placed beside the world's gets its power from those. In the editing area a machine that uses
+-- electricity and that no pole reaches (none of the design's, no test pole) gets a test pole beside it (lb-power-pole, never part of the design;
+-- also in the picker's test parts), which ensure_power then gives a source like any other group. One pole serves every machine it reaches.
+-- Of the free spots round the machine the pole takes the one that also reaches the most inserters no pole reaches (those that serve the machine).
+-- (`parts`: the design's machines of POWERED_TYPES; `inserters`: its inserters.)
+local function power_unreached(surface, force, parts, inserters)
+  if not prototypes.entity["lb-power-pole"] then
+    return
+  end
+  table.sort(parts, function(a, b)
+    return a.unit_number < b.unit_number
+  end)
+  -- (a pole put in now joins the network only on the next tick: what the poles placed here reach is worked out from their supply areas)
+  local placed = {}
+  local reach = prototypes.entity["lb-power-pole"].get_supply_area_distance()
+  local function covers(at, box)
+    return at.x + reach > box.left_top.x and at.x - reach < box.right_bottom.x and at.y + reach > box.left_top.y and at.y - reach < box.right_bottom.y
+  end
+  local function reached(box)
+    for _, at in ipairs(placed) do
+      if covers(at, box) then
+        return true
+      end
+    end
+    return false
+  end
+  local dark = {}
+  for _, inserter in ipairs(inserters) do
+    local ok, unpowered = pcall(function()
+      return inserter.valid and not inserter.is_connected_to_electric_network() and inserter.prototype.electric_energy_source_prototype ~= nil
+    end)
+    if ok and unpowered then
+      dark[#dark + 1] = inserter.bounding_box
+    end
+  end
+  for _, part in ipairs(parts) do
+    local ok, wants = pcall(function()
+      return part.valid and part.prototype.electric_energy_source_prototype ~= nil and not part.is_connected_to_electric_network()
+        and not reached(part.bounding_box)
+    end)
+    if ok and wants then
+      -- (the first free tile just outside the part, which the pole's supply area takes in: along the top and bottom, then the sides)
+      local box = part.bounding_box
+      local left, top = math.floor(box.left_top.x) - 1, math.floor(box.left_top.y) - 1
+      local right, bottom = math.ceil(box.right_bottom.x), math.ceil(box.right_bottom.y)
+      local spots = {}
+      for x = left, right do
+        spots[#spots + 1] = { x = x + 0.5, y = top + 0.5 }
+        spots[#spots + 1] = { x = x + 0.5, y = bottom + 0.5 }
+      end
+      for y = top + 1, bottom - 1 do
+        spots[#spots + 1] = { x = left + 0.5, y = y + 0.5 }
+        spots[#spots + 1] = { x = right + 0.5, y = y + 0.5 }
+      end
+      local best, best_score = nil, -1
+      for _, spot in ipairs(spots) do
+        if free(surface, "lb-power-pole", spot, nil, force) then
+          local score = 0
+          for _, box in ipairs(dark) do
+            if covers(spot, box) and not reached(box) then
+              score = score + 1
+            end
+          end
+          if score > best_score then
+            best, best_score = spot, score
+          end
+        end
+      end
+      local pole = best and surface.create_entity({ name = "lb-power-pole", position = best, force = force, raise_built = false,
+        create_build_effect_smoke = false })
+      if pole and pole.valid then
+        placed[#placed + 1] = best
+      end
+    end
+  end
+end
+
 local function scan(player, ctx)
   local surface, area = lab.editing_area(player)
   local report = { inputs = 0, outputs = 0, fluid_inputs = 0, fluid_outputs = 0, items = {}, skipped = {}, slow = {} }
@@ -1145,12 +1277,6 @@ local function scan(player, ctx)
   end
   local force = player.force
   local stage = perf.stages("wiring up")
-  -- Every group of poles with something on it gets an interface, here and only here; one with no room for it is said.
-  local _, missing = lab.ensure_power(player)
-  for _, group in ipairs(missing or {}) do
-    report.skipped[#report.skipped + 1] = { "lb.wire-no-room-power", group.x, group.y, group.members }
-  end
-  stage("powering poles")
 
   -- A supply or drain with no belt left beside it (the belts it served were removed with a design that was taken out) is of no use and would
   -- only be saved with the design: it is taken away, and wiring up places what the design needs now.
@@ -1160,13 +1286,25 @@ local function scan(player, ctx)
     for _, other in ipairs(surface.find_entities_filtered({ type = { "transport-belt", "underground-belt", "splitter" }, position = part.position, radius = 1.6 })) do
       served = served or not supply.is_supply(other.name)
     end
+    -- (nor is the drain where a recycler puts what it makes, see below)
+    for _, machine in ipairs(served and {} or surface.find_entities_filtered({ type = "furnace", position = part.position, radius = 4 })) do
+      local at = place_spot(machine)
+      served = served or (at and math.abs(at.x - part.position.x) < 0.6 and math.abs(at.y - part.position.y) < 0.6) or false
+    end
     if not served then
       part.destroy()
     end
   end
-  local belts, inserters, drills, machines, bare, placers = {}, {}, {}, {}, {}, {}
+  local belts, inserters, drills, machines, bare, placers, powered = {}, {}, {}, {}, {}, {}, {}
   for _, entity in pairs(surface.find_entities_filtered({ area = area })) do
+    -- (a loader, the game's hidden one too, which is a test part: between a belt and a machine it is an inserter, see loader_as_inserter)
+    if entity.type == "loader" or entity.type == "loader-1x1" then
+      inserters[#inserters + 1] = loader_as_inserter(entity)
+    end
     if entity.type ~= "entity-ghost" and not lab.is_test_part(entity.name) then
+      if POWERED_TYPES[entity.type] then
+        powered[#powered + 1] = entity
+      end
       if BELT_TYPES[entity.type] then
         belts[#belts + 1] = entity
       elseif entity.type == "inserter" then
@@ -1206,6 +1344,15 @@ local function scan(player, ctx)
   end
 
   stage("reading the area")
+  -- Every group of poles with something on it gets an interface, here and only here; one with no room for it is said. A part no pole reaches gets
+  -- a test pole first.
+  power_unreached(surface, force, powered, inserters)
+  local sources, missing = lab.ensure_power(player)
+  report.power = sources or 0
+  for _, group in ipairs(missing or {}) do
+    report.skipped[#report.skipped + 1] = { "lb.wire-no-room-power", group.x, group.y, group.members }
+  end
+  stage("powering poles")
   local lines = belt_lines(belts)
   stage("finding the belt lines")
   -- (which line each belt part is on, found once: looking through all the lines for every inserter made wiring up slow on large designs)
@@ -1731,6 +1878,22 @@ local function scan(player, ctx)
         if line.ends[index].type == "splitter" and place_drain(surface, force, line.ends[index], report) then
           report.outputs = report.outputs + 1
         end
+      end
+    end
+  end
+  -- A recycler with nothing where it puts what it makes stops at once: a drain goes there, which takes it all away (as one at the end of its belt
+  -- would). One standing there from an earlier wiring up is kept.
+  for _, machine in ipairs(placers) do
+    local at = machine.valid and place_spot(machine)
+    if at and not surface.find_entities_filtered({ position = at, radius = 0.4, limit = 1, collision_mask = "object" })[1] then
+      if free(surface, supply.NAME, at, machine.direction, force) then
+        local entity = surface.create_entity({ name = supply.NAME, position = at, direction = machine.direction, force = force, raise_built = false })
+        if entity then
+          supply.configure(entity, {}, {})
+          report.outputs = report.outputs + 1
+        end
+      else
+        report.skipped[#report.skipped + 1] = { "lb.wire-no-output", { "lb.wire-no-room" } }
       end
     end
   end
