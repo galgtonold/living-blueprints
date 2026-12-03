@@ -164,6 +164,23 @@ def main() -> int:
         t.check("and the belt out of a loader that empties it a drain", wired.get("outputs") == 1, wired)
         t.wait_until(lambda: done("assembling-machine-1") > 0, 30, 0.5)
         t.check("and the machine makes its gears", done("assembling-machine-1") > 0, done("assembling-machine-1"))
+        game.call("gui_click", "lb-discard")
+        game.call("gui_click", "lb-do-discard")
+
+        # Machines a pole of the design reaches get no test pole, though its group has no power yet (the game says such a machine is not connected
+        # until the interface is in: a test pole went beside every machine); one the pole does not reach gets one.
+        game.call("create_definition", "poles")
+        game.call("lab_open_player", "poles")
+        game.wait_ticks(60)  # (the editing area and the client settle)
+        o = game.call("lab_origin", "poles")
+        ox, oy = o["x"], o["y"]
+        for x in (30.5, 33.5, 36.5, 39.5):
+            put("assembling-machine-2", x, 35.5, recipe="iron-gear-wheel")
+        put("medium-electric-pole", 33.5, 33.5)
+        wired = game.call("wire_run")
+        poles = game.run(f"local t = {{}} for _, e in pairs(game.surfaces['living-blueprints-lab'].find_entities_filtered{{name='lb-power-pole', "
+                         f"area={{{{{ox + 20},{oy + 20}}},{{{ox + 50},{oy + 50}}}}}}}) do t[#t+1] = e.position.x - {ox} end rcon.print(table.concat(t, ' '))").strip()
+        t.check("only the machine the design's pole does not reach gets a test pole", len(poles.split()) == 1 and 37 <= float(poles) <= 41.5, (poles, wired))
 
     return t.summary()
 

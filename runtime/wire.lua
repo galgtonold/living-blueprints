@@ -1203,7 +1203,9 @@ local function power_unreached(surface, force, parts, inserters)
   table.sort(parts, function(a, b)
     return a.unit_number < b.unit_number
   end)
-  -- (a pole put in now joins the network only on the next tick: what the poles placed here reach is worked out from their supply areas)
+  -- (whether a pole reaches a part is its network id: the game's is_connected_to_electric_network says no while the network has no source, as every
+  -- one has before its interface is put in. A pole put in now joins the network only on the next tick: what the poles placed here reach is worked
+  -- out from their supply areas.)
   local placed = {}
   local reach = prototypes.entity["lb-power-pole"].get_supply_area_distance()
   local function covers(at, box)
@@ -1220,7 +1222,7 @@ local function power_unreached(surface, force, parts, inserters)
   local dark = {}
   for _, inserter in ipairs(inserters) do
     local ok, unpowered = pcall(function()
-      return inserter.valid and not inserter.is_connected_to_electric_network() and inserter.prototype.electric_energy_source_prototype ~= nil
+      return inserter.valid and inserter.electric_network_id == nil and inserter.prototype.electric_energy_source_prototype ~= nil
     end)
     if ok and unpowered then
       dark[#dark + 1] = inserter.bounding_box
@@ -1228,7 +1230,7 @@ local function power_unreached(surface, force, parts, inserters)
   end
   for _, part in ipairs(parts) do
     local ok, wants = pcall(function()
-      return part.valid and part.prototype.electric_energy_source_prototype ~= nil and not part.is_connected_to_electric_network()
+      return part.valid and part.prototype.electric_energy_source_prototype ~= nil and part.electric_network_id == nil
         and not reached(part.bounding_box)
     end)
     if ok and wants then
