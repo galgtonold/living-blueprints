@@ -1158,8 +1158,9 @@ local function loader_as_inserter(loader)
   local neighbours = loader.belt_neighbours
   local input = loader.loader_type == "input"
   local belt = (input and neighbours.inputs or neighbours.outputs)[1]
-  if not (belt and belt.valid) then
-    return nil
+  -- (nothing on its belt side, or only a supply or drain: its belt side is an open end itself, see open_loaders in scan)
+  if not (belt and belt.valid) or supply.is_supply(belt.name) then
+    return nil, { loader = loader, container = container, input = input, feeder = belt and belt.valid and belt or nil }
   end
   -- (only a whitelist names what it takes; a blacklist or no filtering lets anything through)
   local ok_mode, mode = pcall(function()
@@ -1288,6 +1289,8 @@ local function scan(player, ctx)
     for _, other in ipairs(surface.find_entities_filtered({ type = { "transport-belt", "underground-belt", "splitter" }, position = part.position, radius = 1.6 })) do
       served = served or not supply.is_supply(other.name)
     end
+    -- (nor is the supply or drain on a loader's belt side, see open_loaders below)
+    served = served or surface.find_entities_filtered({ type = { "loader", "loader-1x1" }, position = part.position, radius = 1.6, limit = 1 })[1] ~= nil
     -- (nor is the drain where a recycler puts what it makes, see below)
     for _, machine in ipairs(served and {} or surface.find_entities_filtered({ type = "furnace", position = part.position, radius = 4 })) do
       local at = place_spot(machine)
@@ -1297,11 +1300,13 @@ local function scan(player, ctx)
       part.destroy()
     end
   end
-  local belts, inserters, drills, machines, bare, placers, powered = {}, {}, {}, {}, {}, {}, {}
+  local belts, inserters, drills, machines, bare, placers, powered, open_loaders = {}, {}, {}, {}, {}, {}, {}, {}
   for _, entity in pairs(surface.find_entities_filtered({ area = area })) do
     -- (a loader, the game's hidden one too, which is a test part: between a belt and a machine it is an inserter, see loader_as_inserter)
     if entity.type == "loader" or entity.type == "loader-1x1" then
-      inserters[#inserters + 1] = loader_as_inserter(entity)
+      local proxy, open = loader_as_inserter(entity)
+      inserters[#inserters + 1] = proxy
+      open_loaders[#open_loaders + 1] = open
     end
     if entity.type ~= "entity-ghost" and not lab.is_test_part(entity.name) then
       if POWERED_TYPES[entity.type] then
@@ -1346,15 +1351,6 @@ local function scan(player, ctx)
   end
 
   stage("reading the area")
-  -- Every group of poles with something on it gets an interface, here and only here; one with no room for it is said. A part no pole reaches gets
-  -- a test pole first.
-  power_unreached(surface, force, powered, inserters)
-  local sources, missing = lab.ensure_power(player)
-  report.power = sources or 0
-  for _, group in ipairs(missing or {}) do
-    report.skipped[#report.skipped + 1] = { "lb.wire-no-room-power", group.x, group.y, group.members }
-  end
-  stage("powering poles")
   local lines = belt_lines(belts)
   stage("finding the belt lines")
   -- (which line each belt part is on, found once: looking through all the lines for every inserter made wiring up slow on large designs)
@@ -1899,7 +1895,76 @@ local function scan(player, ctx)
       end
     end
   end
+  -- A loader into a machine with nothing on its belt side is an open start, as a belt is: a supply goes there with what the machine needs (one item on
+  -- both lanes, more taking turns on the two); one out of a machine with nothing after it is an open end and gets a drain. A loader that fills or
+  -- empties a chest gets nothing: a chest says nothing of what it needs (an infinity chest in its place does that). One standing there from an
+  -- earlier wiring up is kept, and set again to what the machine needs now.
+  for _, open in ipairs(open_loaders) do
+    local loader, target = open.loader, open.container
+    local vector = loader.valid and target.valid and VECTOR[loader.direction]
+    if vector and (open.input and (CRAFTER_TYPES[target.type] or target.type == "lab") or not open.input and target.type ~= "container") then
+      local reach = (loader.type == "loader-1x1" and 0.5 or 1) + 0.5
+      local sign = open.input and -1 or 1
+      local at = { x = loader.position.x + sign * vector.x * reach, y = loader.position.y + sign * vector.y * reach }
+      local left, right = {}, {}
+      if open.input then
+        local names = wanted_items(target, setmetatable({}, { __index = function(_, name)
+          return direct[target.unit_number] and direct[target.unit_number][name]
+        end }), recipe_of(target))
+        if #names == 0 and not recipe_of(target) and is_recycler(target) then
+          names = #recycled > 0 and recycled or { "scrap" }
+        end
+        if #names == 1 then
+          left, right = { names[1] }, { names[1] }
+        else
+          for index, name in ipairs(names) do
+            table.insert(index % 2 == 1 and left or right, name)
+          end
+        end
+      end
+      local feeder = open.feeder
+      if feeder and feeder.valid then
+        local current = supply.read(feeder)
+        local function joined(list)
+          local out = {}
+          for _, item in ipairs(list or {}) do
+            out[#out + 1] = item.name or item
+          end
+          return table.concat(out, ",")
+        end
+        if joined(current.left) ~= joined(left) or joined(current.right) ~= joined(right) then
+          supply.configure(feeder, left, right)
+          report.reconfigured = (report.reconfigured or 0) + 1
+        end
+      elseif open.input and #left + #right == 0 then
+        -- (a machine with no recipe, or one given all it needs otherwise: nothing to bring)
+      elseif free(surface, supply.NAME, at, loader.direction, force) then
+        local entity = surface.create_entity({ name = supply.NAME, position = at, direction = loader.direction, force = force, raise_built = false })
+        if entity then
+          supply.configure(entity, left, right)
+          if open.input then
+            report.inputs = report.inputs + 1
+            for _, name in ipairs(left) do report.items[#report.items + 1] = name end
+            for _, name in ipairs(right) do report.items[#report.items + 1] = name end
+          else
+            report.outputs = report.outputs + 1
+          end
+        end
+      else
+        report.skipped[#report.skipped + 1] = open.input and { "lb.wire-no-room-supply" } or { "lb.wire-no-output", { "lb.wire-no-room" } }
+      end
+    end
+  end
   stage("placing supplies and drains")
+  -- Every group of poles with something on it gets an interface, here and only here; one with no room for it is said. A machine no pole reaches gets
+  -- a test pole first. (after the supplies and drains: a pole or an interface put first took the tile behind a belt's start)
+  power_unreached(surface, force, powered, inserters)
+  local sources, missing = lab.ensure_power(player)
+  report.power = sources or 0
+  for _, group in ipairs(missing or {}) do
+    report.skipped[#report.skipped + 1] = { "lb.wire-no-room-power", group.x, group.y, group.members }
+  end
+  stage("powering poles")
   ctx.machines = machines
   return report
 end

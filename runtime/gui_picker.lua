@@ -191,7 +191,7 @@ local function fill_qualities(player, frame, state)
 end
 
 -- Fills the picker's body: the chosen group, or what matches the search in every group.
--- The items of a group that match the search, by subgroup; the test parts are one subgroup of their own.
+-- The items of a group that match the search, by subgroup; the test parts are a group of their own, a row for each kind.
 local function matching_subgroups(group, needle)
   local subgroups = {}
   for _, sub in ipairs(group.subgroups) do
@@ -213,10 +213,17 @@ local function fill_picker(player, frame)
   local state = storage.lb.picker and storage.lb.picker[player.index] or {}
   local groups = picker_catalogue()
   -- The test parts of the editing area come as a group of their own, last.
-  local parts = { name = SETUPS_GROUP, subgroups = { { items = {} } } }
-  for _, name in ipairs(lab.test_parts()) do
-    if prototypes.item[name] then
-      parts.subgroups[1].items[#parts.subgroups[1].items + 1] = { name = name }
+  -- (a row for each kind: see lab.test_part_rows)
+  local parts = { name = SETUPS_GROUP, subgroups = {} }
+  for _, row in ipairs(lab.test_part_rows()) do
+    local items = {}
+    for _, name in ipairs(row) do
+      if prototypes.item[name] then
+        items[#items + 1] = { name = name }
+      end
+    end
+    if #items > 0 then
+      parts.subgroups[#parts.subgroups + 1] = { items = items }
     end
   end
   local all = {}
@@ -278,7 +285,10 @@ local function fill_picker(player, frame)
   -- The scroll bar takes room only when the rows do not fit: ten slots wide, no gap.
   -- What the window shows now: with no search and the first group it is as a fresh window shows it.
   state.pristine = (state.text or "") == "" and state.group == nil
-  state.parts = #parts.subgroups[1].items
+  state.parts = 0
+  for _, sub in ipairs(parts.subgroups) do
+    state.parts = state.parts + #sub.items
+  end
 end
 
 -- The picker is built once and then only hidden and shown, as building it takes a moment: when it opens again it is

@@ -10,8 +10,8 @@ Version: 0.1.4
     - Add inputs and outputs gives a recycler with nothing in front of it a drain there, where it puts what it makes; it said "Nothing to add".
     - Add inputs and outputs powers a machine no pole reaches: a test pole beside it (also reaching its inserters), and a power source.
     - Loaders count as inserters for Add inputs and outputs: the belt into a loader that fills a machine gets a supply, the belt out of one that
-      empties it a drain.
-    - The test pole is in the item picker's test parts, and so are the game's loaders.
+      empties it a drain. A loader with nothing on its belt side gets the supply or drain right there.
+    - The test pole is in the item picker's test parts, and so are the game's loaders, in rows by kind.
     - After the mod list changed, a name of an item that came back from translation late gave an internal error.
 ---------------------------------------------------------------------------------------------------
 Version: 0.1.3

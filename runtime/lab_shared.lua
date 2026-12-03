@@ -211,17 +211,28 @@ local function test_names()
 end
 
 -- The single parts offered in the bar (the input and output setups come as blueprints).
-function lab.test_parts()
-  local parts = { "lb-supply", "infinity-chest", "infinity-pipe", "electric-energy-interface", "lb-power-pole", "heat-interface" }
+-- In rows by what they are for, as the picker shows them: items and fluids, power and heat, the loaders from slow to fast, and the platform's hub.
+function lab.test_part_rows()
+  local rows = { { "lb-supply", "infinity-chest", "infinity-pipe" }, { "electric-energy-interface", "lb-power-pole", "heat-interface" }, {} }
   -- (the game's loaders while they are hidden, as test parts: between a belt and a machine they are what a loader of a mod would be)
   for _, name in ipairs(LOADERS) do
     if TEST_SET[name] and prototypes.item[name] then
-      parts[#parts + 1] = name
+      table.insert(rows[3], name)
     end
   end
   -- (and, with Space Age, the stand-in for a platform's hub: see data-final-fixes.lua)
   if prototypes.entity["lb-platform-hub"] then
-    parts[#parts + 1] = "lb-platform-hub"
+    rows[#rows + 1] = { "lb-platform-hub" }
+  end
+  return rows
+end
+
+function lab.test_parts()
+  local parts = {}
+  for _, row in ipairs(lab.test_part_rows()) do
+    for _, name in ipairs(row) do
+      parts[#parts + 1] = name
+    end
   end
   return parts
 end

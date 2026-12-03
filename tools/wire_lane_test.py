@@ -167,6 +167,33 @@ def main() -> int:
         game.call("gui_click", "lb-discard")
         game.call("gui_click", "lb-do-discard")
 
+        # Loaders with nothing on their belt side: that side is an open end, as a belt's is. The one into the machine gets a supply of what the machine
+        # needs, the one out of it a drain; a loader into a chest gets nothing. Wiring up again keeps them.
+        game.call("create_definition", "open-loaders")
+        game.call("lab_open_player", "open-loaders")
+        game.wait_ticks(60)  # (the editing area and the client settle)
+        o = game.call("lab_origin", "open-loaders")
+        ox, oy = o["x"], o["y"]
+        put("assembling-machine-1", 34.5, 34.5, recipe="iron-gear-wheel")
+        put("iron-chest", 44.5, 34.5)
+        game.run("local s, f = game.surfaces['living-blueprints-lab'], game.players[1].force "
+                 f"s.create_entity{{name='loader', position={{{ox + 34.5}, {oy + 32}}}, direction={south}, force=f, type='input'}} "
+                 f"s.create_entity{{name='loader', position={{{ox + 34.5}, {oy + 37}}}, direction={south}, force=f, type='output'}} "
+                 f"s.create_entity{{name='loader', position={{{ox + 44.5}, {oy + 32}}}, direction={south}, force=f, type='input'}}")
+        wired = game.call("wire_run")
+        print("open loaders", wired)
+        t.check("a loader into a machine with nothing behind it gets a supply there of what the machine needs", wired.get("inputs") == 1
+                and wired.get("items") == ["iron-plate"] and count("lb-supply", 34, 30, 35, 31) == 1, wired)
+        t.check("one out of it with nothing after it a drain, and the loader into a chest nothing", wired.get("outputs") == 1
+                and count("lb-supply", 34, 38, 35, 39) == 1 and count("lb-supply", 40, 25, 50, 45) == 0, wired)
+        t.wait_until(lambda: done("assembling-machine-1") > 0, 30, 0.5)
+        t.check("and the machine makes its gears", done("assembling-machine-1") > 0, done("assembling-machine-1"))
+        again = game.call("wire_run")
+        t.check("wiring up again keeps both and adds nothing", again.get("inputs") == 0 and again.get("outputs") == 0
+                and count("lb-supply", 25, 25, 45, 45) == 2, again)
+        game.call("gui_click", "lb-discard")
+        game.call("gui_click", "lb-do-discard")
+
         # Machines a pole of the design reaches get no test pole, though its group has no power yet (the game says such a machine is not connected
         # until the interface is in: a test pole went beside every machine); one the pole does not reach gets one.
         game.call("create_definition", "poles")
