@@ -296,6 +296,8 @@ end
 local DIM_ALPHA = 0.3
 -- The dark edge under the lines to a machine's trouble (premultiplied: half see-through black).
 local EDGE = { r = 0, g = 0, b = 0, a = 0.6 }
+-- The backdrop under what holds a machine back (premultiplied: dark, mostly opaque).
+local BACKDROP = { r = 0.06, g = 0.06, b = 0.06, a = 0.78 }
 local function set_stale(open, stale)
   if (open.flow_stale or false) == stale then
     return
@@ -769,6 +771,47 @@ local function trouble_lines(machine_labels)
   return lines
 end
 
+-- Where the ring of a machine's trouble goes: round the icon Alt mode draws on a machine there (its middle, moved by the prototype's
+-- icon_draw_specification), or round the place itself. Returns the ring's middle and radius.
+local ICON_MACHINES = { "assembling-machine", "furnace", "rocket-silo" }
+local function alt_icon_ring(surface, at)
+  local machine = surface.find_entities_filtered({ position = at, type = ICON_MACHINES, limit = 1 })[1]
+  if not machine then
+    return at, 0.42
+  end
+  local ok, spec = pcall(function() return machine.prototype.icon_draw_specification end)
+  spec = ok and spec or {}
+  local shift = spec.shift or { 0, 0 }
+  local sx, sy = shift.x or shift[1] or 0, shift.y or shift[2] or 0
+  local position = machine.position
+  return { x = position.x + sx, y = position.y + sy }, 0.45 * (spec.scale or 1)
+end
+
+-- About how wide a line of machine figures is drawn at scale 0.75, in tiles, for the backdrop under it (the game does not measure drawn text):
+-- a rich-text icon, a character, the words of the few texts it uses (their English length; others take a few letters' room).
+local ICON_WIDTH, CHAR_WIDTH = 0.42, 0.13
+local BACKDROP_PAD = 0.14
+local WORDS = { ["lb.flow-as-used"] = "as used", ["lb.flow-cargo"] = " cargo", ["lb.flow-stuck"] = " stuck", ["lb.flow-full"] = " full",
+  ["lb.flow-none"] = " none", ["lb.flow-unused"] = " unused", ["lb.flow-heat-used"] = "[i] % of its heat used" }
+local function text_width(text)
+  if type(text) == "string" then
+    local icons = 0
+    local rest = text:gsub("%[[%w%-]+=[^%]]*%]", function() icons = icons + 1 return "" end)
+    rest = rest:gsub("%[i%]", function() icons = icons + 1 return "" end)
+    return icons * ICON_WIDTH + #rest * CHAR_WIDTH
+  elseif type(text) == "table" then
+    local width = 0
+    for index = 2, #text do
+      width = width + text_width(text[index])
+    end
+    if text[1] ~= "" then
+      width = width + text_width(WORDS[text[1]] or "xxxxx")
+    end
+    return width
+  end
+  return text and text_width(tostring(text)) or 0
+end
+
 local function show(player, open, surface, result, provisional)
   -- (kept for the tests, which read the figures instead of the drawn text)
   open.flow_report = { fluid_ends = result.fluid_ends or {}, machines = result.machines or {}, trapped = result.trapped or {} }
@@ -911,16 +954,25 @@ local function show(player, open, surface, result, provisional)
       open.flow_mark_colors[#open.flow_marks] = color
       open.flow_mark_owner[#open.flow_marks] = line.owner
     end
-    mark(rendering.draw_line({ color = EDGE, width = 6, gap_length = 0.2, dash_length = 0.5, from = line.from, to = line.to, surface = surface,
+    -- (a ring where the trouble is; on a machine it goes round the icon Alt mode draws on it, a little above its middle, and the line ends at the
+    -- ring: round the middle it missed the icon and ran over the figures under it)
+    local ring, radius, to = line.to, 0.42, line.to
+    if line.place then
+      ring, radius = alt_icon_ring(surface, line.to)
+      local dx, dy = ring.x - line.from.x, ring.y - line.from.y
+      local length = math.sqrt(dx * dx + dy * dy)
+      to = length > radius and { x = ring.x - dx / length * radius, y = ring.y - dy / length * radius } or ring
+    end
+    mark(rendering.draw_line({ color = EDGE, width = 6, gap_length = 0.2, dash_length = 0.5, from = line.from, to = to, surface = surface,
       forces = { shared.EDITOR_FORCE } }), EDGE)
-    mark(rendering.draw_line({ color = bright, width = 3, gap_length = 0.2, dash_length = 0.5, from = line.from, to = line.to, surface = surface,
+    mark(rendering.draw_line({ color = bright, width = 3, gap_length = 0.2, dash_length = 0.5, from = line.from, to = to, surface = surface,
       forces = { shared.EDITOR_FORCE } }), bright)
     local key = line.to.x .. "," .. line.to.y
     if line.place and not circled[key] then
       circled[key] = true
-      mark(rendering.draw_circle({ color = EDGE, radius = 0.42, width = 6, filled = false, target = line.to, surface = surface,
+      mark(rendering.draw_circle({ color = EDGE, radius = radius, width = 6, filled = false, target = ring, surface = surface,
         forces = { shared.EDITOR_FORCE } }), EDGE)
-      mark(rendering.draw_circle({ color = bright, radius = 0.42, width = 3, filled = false, target = line.to, surface = surface,
+      mark(rendering.draw_circle({ color = bright, radius = radius, width = 3, filled = false, target = ring, surface = surface,
         forces = { shared.EDITOR_FORCE } }), bright)
     end
   end
@@ -929,10 +981,30 @@ local function show(player, open, surface, result, provisional)
     -- (the share above the machine's middle, what holds it back below it: alt mode draws the recipe's icon in the middle, a little above it, and
     -- a second line right under the share ran over that icon)
     local below = label.from and (label.from.y + math.min(0.35, (label.size or 3) * 0.12)) or nil
+    -- (what holds it back on a dark, plain backdrop: over the machine's picture its icons and words were hard to make out)
+    if below and #label.lines > 1 then
+      local width = 0
+      for index = 2, #label.lines do
+        width = math.max(width, text_width(label.lines[index]))
+      end
+      local half = width / 2 + BACKDROP_PAD
+      open.flow_marks[#open.flow_marks + 1] = rendering.draw_rectangle({
+        color = BACKDROP, filled = true, surface = surface, forces = { shared.EDITOR_FORCE },
+        left_top = { x = label.x - half, y = below + 0.02 }, right_bottom = { x = label.x + half, y = below + (#label.lines - 2) * 0.32 + 0.42 },
+      })
+      open.flow_mark_colors[#open.flow_marks] = BACKDROP
+      open.flow_mark_owner[#open.flow_marks] = label.from
+    end
     for index, line in ipairs(label.lines) do
       local y = (index > 1 and below) and (below + (index - 2) * 0.32) or (label.y + (index - 1) * 0.32)
+      -- (a line on the backdrop starts where its estimated width puts it: the game centres text with icons a little to the right of where it
+      -- is asked to, so the backdrop had room on the left and its last icon stuck out on the right)
+      local x, align = label.x, "center"
+      if index > 1 and below then
+        x, align = label.x - text_width(line) / 2 - 0.07, "left"
+      end
       open.flow_marks[#open.flow_marks + 1] = rendering.draw_text({
-        text = line, surface = surface, target = { x = label.x, y = y }, color = label.color, scale = 0.75, alignment = "center",
+        text = line, surface = surface, target = { x = x, y = y }, color = label.color, scale = 0.75, alignment = align,
         forces = { shared.EDITOR_FORCE }, use_rich_text = true,
       })
       open.flow_mark_colors[#open.flow_marks] = label.color

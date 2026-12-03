@@ -1,4 +1,10 @@
 ---------------------------------------------------------------------------------------------------
+Version: 0.1.4
+  Changes:
+    - The ring round what holds a machine back goes round the icon Alt mode draws on the machine, clear of its figures, and the line
+      ends at the ring.
+    - What holds a machine back is written on a dark backdrop, easier to read over the machine's picture.
+---------------------------------------------------------------------------------------------------
 Version: 0.1.3
 Date: 2026-12-03
   Changes:

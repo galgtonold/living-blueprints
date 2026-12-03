@@ -2387,7 +2387,7 @@ function api.flow_marks()
   local open = storage.lb.lab.open[1]
   local texts = {}
   for _, object in ipairs(open and open.flow_marks or {}) do
-    if object.valid then
+    if object.valid and object.type == "text" then
       local text = object.text
       texts[#texts + 1] = type(text) == "table" and (text[1] .. "|" .. tostring(text[2])) or text
     end
