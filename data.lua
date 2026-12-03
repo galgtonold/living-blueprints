@@ -1,5 +1,6 @@
 -- The selection tool: select an area to inspect the placements inside it, or the buildings in it to make
--- a design from them. It stays in the cursor and is not stackable.
+-- a design from them. It stays in the cursor and is not stackable. It highlights what the game's blueprint would take ("blueprint" mode): no
+-- character, no tree, nor the mod's own pads under its map buttons (not-blueprintable). What is captured is worked out from the area anyway.
 data:extend({
   {
     type = "selection-tool",
@@ -12,17 +13,17 @@ data:extend({
     stack_size = 1,
     select = {
       border_color = { r = 0.3, g = 0.9, b = 0.4 },
-      mode = { "any-entity" },
+      mode = { "blueprint", "any-entity", "any-tile" },
       cursor_box_type = "copy",
     },
     alt_select = {
       border_color = { r = 1, g = 0.7, b = 0.1 },
-      mode = { "any-entity" },
+      mode = { "blueprint", "any-entity", "any-tile" },
       cursor_box_type = "copy",
     },
     reverse_select = {
       border_color = { r = 1, g = 0.7, b = 0.1 },
-      mode = { "any-entity" },
+      mode = { "blueprint", "any-entity", "any-tile" },
       cursor_box_type = "copy",
     },
   },
@@ -69,17 +70,20 @@ data:extend({
     stack_size = 1,
     select = {
       border_color = { r = 0.4, g = 0.8, b = 1 },
-      mode = { "any-entity" },
+      mode = { "blueprint", "any-entity" },
+      ignore_cannot_select_tiles = true,
       cursor_box_type = "copy",
     },
     alt_select = {
       border_color = { r = 1, g = 0.7, b = 0.1 },
-      mode = { "any-entity" },
+      mode = { "blueprint", "any-entity" },
+      ignore_cannot_select_tiles = true,
       cursor_box_type = "not-allowed",
     },
     reverse_select = {
       border_color = { r = 1, g = 0.7, b = 0.1 },
-      mode = { "any-entity" },
+      mode = { "blueprint", "any-entity" },
+      ignore_cannot_select_tiles = true,
       cursor_box_type = "not-allowed",
     },
   },
