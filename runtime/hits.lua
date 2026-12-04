@@ -5,12 +5,26 @@
 -- Two sizes of entity (lb-hit-half, lb-hit-one, see data.lua); a button of more than half a tile is covered by several whole-tile ones side by side.
 local hits = {}
 
+-- A rectangle a tile high and 1.5 to 12 tiles wide (the plate of a placement's name) gets one entity as wide as it, lb-hit-w<halves> (see data.lua):
+-- pointing at it outlines the whole plate, not the one tile of it under the mouse.
+local WIDE_MIN, WIDE_MAX = 3, 24
+
+-- The names of every size, for finding them.
+hits.NAMES = { "lb-hit-one", "lb-hit-half" }
+for halves = WIDE_MIN, WIDE_MAX do
+  hits.NAMES[#hits.NAMES + 1] = "lb-hit-w" .. halves
+end
+
 -- The entities that cover a rectangle (in tiles) on a surface, as a list. They are not destructible.
 function hits.make(surface, force, left, top, right, bottom)
   local width, height = right - left, bottom - top
   local spots = {}
   local name = "lb-hit-one"
-  if width <= 0.55 and height <= 0.55 then
+  local halves = math.floor(width * 2 + 0.5)
+  if height >= 0.9 and height <= 1.05 and width > 1.05 and halves >= WIDE_MIN and halves <= WIDE_MAX then
+    name = "lb-hit-w" .. halves
+    spots[1] = { x = (left + right) / 2, y = (top + bottom) / 2 }
+  elseif width <= 0.55 and height <= 0.55 then
     name = "lb-hit-half"
     spots[1] = { x = (left + right) / 2, y = (top + bottom) / 2 }
   else

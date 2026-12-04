@@ -1601,9 +1601,10 @@ def run_map_zoom(game):
             not far, far)
     game.run("game.players[1].zoom = 1")
     game.wait_ticks(40)
-    near = game.call("map_button_of", "mzm1")
-    near["width"] = near.get("width", 0.9) if isinstance(near, dict) else 0
-    t.check("zoomed in, the game view's buttons are used, at their own size", near.get("view") == "game" and abs(near.get("width", 0) - 0.9) < 0.01, near)
+    near = game.call("map_button_of", "mzm1", "lb-map-name")
+    near = near if isinstance(near, dict) else {}
+    t.check("zoomed in, the game view's label is used: in a box of 3 tiles the name, the buttons making way for it",
+            near.get("view") == "game" and near.get("left") == 1002 and near.get("right", 99) <= 1005.01, near)
     # A wide design (40 by 6) has its name and buttons inside its box, along the top; a tall one (6 by 40) down its left side.
     game.run("local p = game.players[1] p.set_controller{type=defines.controllers.character, character=p.character}")
     game.call("clear_area", 1000, 0, 1020, 10)
@@ -1699,6 +1700,15 @@ def run_name_tip(game):
     game.call("point_at")
     gone = tips_of().get("hover")
     t.check("pointing at the name shows it, and it goes when the mouse leaves", pointed["pointed"] and hovered is not None and gone is None, (pointed, hovered, gone))
+    # One invisible entity as wide as the plate stands under the name, so the game outlines the whole name, not one tile of it; either end of the
+    # name is pointed at as well.
+    covers = game.run("local n, l, r = 0, nil, nil for _, e in pairs(game.surfaces.nauvis.find_entities_filtered{position = {%f, %f}, radius = 8}) do "
+                      "if e.name:find('^lb%%-hit%%-w') then n = n + 1 local b = e.selection_box l, r = b.left_top.x, b.right_bottom.x end end "
+                      "rcon.print(n .. ',' .. tostring(l) .. ',' .. tostring(r))" % (plate["x"], plate["y"])).strip().split(",")
+    whole = covers[0] == "1" and abs(float(covers[1]) - plate["left"]) < 0.3 and abs(float(covers[2]) - plate["right"]) < 0.3
+    ends = [game.call("point_at", x, plate["y"])["pointed"] for x in (plate["left"] + 0.15, plate["right"] - 0.15)]
+    game.call("point_at")
+    t.check("one outline covers the whole name, and both its ends are pointed at", whole and all(ends), (covers, plate, ends))
     stop = game.call("map_button_of", "tipwide", "lb-detach")
     game.call("point_at", stop["x"], stop["y"])
     hint = tips_of().get("hover")
@@ -1729,6 +1739,25 @@ def run_name_tip(game):
             (again, reopened, elsewhere))
     game.run("local p = game.players[1] p.zoom = 1 p.set_controller{type=defines.controllers.character, character=p.character}")
     game.call("clear_area", 1160, 0, 1220, 12)
+    # A narrow placement (3 tiles) with a long name: the buttons make way, and the name stays, shortened (the pencil once took the room, and no
+    # name was shown at all).
+    game.call("clear_area", 1160, 20, 1180, 30)
+    for y in range(3):
+        game.call("place", "transport-belt", 1160.5, 20.5 + y, 0)
+        game.call("place", "transport-belt", 1162.5, 20.5 + y, 0)
+    game.call("capture", "tipnarrow", 1160, 20, 1163, 23)
+    game.call("clear_area", 1160, 20, 1180, 30)
+    game.call("rename", "tipnarrow", "Iron gear wheel row with a long name")
+    game.call("track", "tipnarrow", 1170, 20, 0)
+    in_game_view(game)
+    game.run("game.players[1].teleport({x=1172, y=26}, game.surfaces.nauvis)")
+    game.wait_ticks(20)
+    named = game.call("map_button_of", "tipnarrow", "lb-map-name")
+    texts = game.run("local o = {} for _, r in pairs(rendering.get_all_objects('living-blueprints')) do if r.type == 'text' and r.render_mode == 'game' "
+                     "and r.surface.name == 'nauvis' and r.target.position.x > 1169 and r.target.position.x < 1174 and r.target.position.y < 21 then "
+                     "o[#o+1] = serpent.line(r.text) end end rcon.print(table.concat(o, ' || '))").strip()
+    t.check("a narrow placement shows its name shortened in the game view", named.get("view") == "game" and "Iron" in texts, (named, texts))
+    game.call("clear_area", 1160, 20, 1180, 30)
 
 
 def run_design_summary(game):

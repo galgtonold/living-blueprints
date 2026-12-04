@@ -1,4 +1,5 @@
 local perf = require("runtime.perf")
+local hits = require("runtime.hits")
 local shared = require("runtime.lab_shared")
 local library, expand, lab, state_root = shared.library, shared.expand, shared.lab, shared.state_root
 local surface = shared.surface
@@ -194,7 +195,7 @@ function lab.prune_links(player)
     -- (not the invisible entities under the buttons of the boxes, which come and go as the boxes are drawn again: a part removed and a button drawn in
     -- the same moment left the count as it was, and the link of a design inside whose parts were all gone stayed)
     local count = lab_surface.count_entities_filtered({ area = { { area.left_top.x, area.left_top.y }, { area.right_bottom.x, area.right_bottom.y } },
-      name = { "lb-hit-one", "lb-hit-half" }, invert = true })
+      name = hits.NAMES, invert = true })
     if count == open.prune_count and game.tick < (open.prune_tick or 0) + 3000 then
       return false
     end

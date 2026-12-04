@@ -655,7 +655,13 @@ data:extend({
 -- What stands under each button drawn in the editing area: an entity nobody sees, which the game selects (highest selection priority) instead of the
 -- building behind the button, so that hovering and clicking the button never selects or opens that building. Two sizes; a bigger button is covered
 -- by several (see runtime/lab_outline.lua, add_hit). Not part of any blueprint, not mined or deconstructed.
-for _, size in ipairs({ { "half", 0.25 }, { "one", 0.5 } }) do
+-- And one a tile high for each width of a name's plate (lb-hit-w3 to lb-hit-w24: 1.5 to 12 tiles, in half tiles), so pointing at a name outlines all
+-- of it, not the one tile under the mouse (see runtime/hits.lua, WIDE).
+local hit_sizes = { { "half", 0.25 }, { "one", 0.5 } }
+for halves = 3, 24 do
+  hit_sizes[#hit_sizes + 1] = { "w" .. halves, 0.5, halves / 4 }
+end
+for _, size in ipairs(hit_sizes) do
   data:extend({
     {
       type = "simple-entity-with-owner",
@@ -668,7 +674,7 @@ for _, size in ipairs({ { "half", 0.25 }, { "one", 0.5 } }) do
       hidden_in_factoriopedia = true,
       collision_box = { { 0, 0 }, { 0, 0 } },
       collision_mask = { layers = {} },
-      selection_box = { { -size[2], -size[2] }, { size[2], size[2] } },
+      selection_box = { { -(size[3] or size[2]), -size[2] }, { size[3] or size[2], size[2] } },
       selection_priority = 255,
       selectable_in_game = true,
       max_health = 1,

@@ -2,6 +2,7 @@
 -- and available to other mods. Functions return JSON strings so they can be
 -- printed over RCON.
 local library = require("runtime.library")
+local hits = require("runtime.hits")
 local folders = require("runtime.folders")
 local instances = require("runtime.instances")
 local sync = require("runtime.sync")
@@ -173,7 +174,15 @@ end
 -- (for tests) what pointing the mouse at a spot of the map's drawings does (the entity under it, as the game would select it), or at nothing.
 function api.point_at(x, y)
   local player = game.players[1]
-  local pointed = x and player.surface.find_entities_filtered({ position = { x, y }, radius = 0.8, name = { "lb-hit-one", "lb-hit-half" } })[1] or nil
+  -- (the one whose outline holds the spot, as the game selects it: a name's is as wide as its plate)
+  local pointed
+  for _, entity in ipairs(x and player.surface.find_entities_filtered({ position = { x, y }, radius = 7, name = hits.NAMES }) or {}) do
+    local box = entity.selection_box
+    if x >= box.left_top.x and x <= box.right_bottom.x and y >= box.left_top.y and y <= box.right_bottom.y then
+      pointed = entity
+      break
+    end
+  end
   map.hover(player, pointed)
   return json({ pointed = pointed ~= nil })
 end
@@ -3859,7 +3868,8 @@ function api.map_button_of(definition_id, action)
     local instance = button.tags and button.tags.instance and instances.get(button.tags.instance)
     local of = button.tags and (button.tags.definition or (instance and instance.definition))
     if button.action == (action or "lb-open-def") and of == definition_id and (button.view == nil or button.view == view) then
-      return json({ x = (button.left + button.right) / 2, y = (button.top + button.bottom) / 2, view = button.view })
+      return json({ x = (button.left + button.right) / 2, y = (button.top + button.bottom) / 2, view = button.view, left = button.left,
+        right = button.right })
     end
   end
   return json({})

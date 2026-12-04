@@ -434,24 +434,37 @@ local function draw_one(player, definitions, instance)
           local row_buttons, text = buttons, label_text
           local room = right - left
           if width + 0.3 + #buttons * 1.2 > room + 0.05 then
-            -- (the name is shortened first: stop tracking is left out only where even a short name would not fit beside it. A box of 7 tiles
-            -- lost its X as soon as a conflict's sign or the values button came, and a playtester found no way to unlink it on the map)
-            local keep_all = math.floor((room - 0.3 - #buttons * 1.2 - 1) / 0.19) - (conflicts and 4 or 0) >= 6
-            row_buttons = {}
+            -- What is given up, in turn, until the name fits shortened to a few letters: stop tracking, then the other buttons (all of them
+            -- are in the placement's list in the window too). A box of 7 tiles lost its X as soon as a
+            -- conflict's sign or the values button came, and a playtester found no way to unlink it on the map; a box of 3 tiles showed no name
+            -- at all, the pencil taking the room.
+            local without_x = {}
             for _, button in ipairs(buttons) do
-              if keep_all or button.action ~= "lb-detach" then
-                row_buttons[#row_buttons + 1] = button
+              if button.action ~= "lb-detach" then
+                without_x[#without_x + 1] = button
               end
             end
-            local left_for_name = room - 0.3 - #row_buttons * 1.2
-            local chars = math.floor((left_for_name - 1) / 0.19) - (conflicts and 4 or 0)
-            if chars >= 3 then
+            local function room_for(row)
+              local left_for_name = room - (#row > 0 and 0.3 + #row * 1.2 or 0)
+              return math.floor((left_for_name - 1) / 0.19) - (conflicts and 4 or 0), left_for_name
+            end
+            local chosen
+            for _, option in ipairs({ { buttons, 6 }, { without_x, 6 }, { without_x, 3 }, { {}, 3 } }) do
+              if room_for(option[1]) >= option[2] then
+                chosen = option[1]
+                break
+              end
+            end
+            if chosen then
+              row_buttons = chosen
+              local chars, left_for_name = room_for(chosen)
               local short = richname.shorten(definition.name, chars)
               text = conflicts and (#instance.conflicts == 1 and { "lb-map.map-conflicts-one", short }
                 or { "lb-map.map-conflicts-many", short, #instance.conflicts }) or { "lb-map.map-name", short }
               width = math.min(width, math.max(1.5, left_for_name))
             else
-              text, width = nil, 0
+              -- (too small for even a few letters: the buttons but the X, as before)
+              row_buttons, text, width = without_x, nil, 0
             end
           end
           if text then
