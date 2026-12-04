@@ -1,4 +1,11 @@
 ---------------------------------------------------------------------------------------------------
+Version: 0.1.5
+Date: ????
+  Bugfixes:
+    - A placement whose blueprint holds a building on the very spot of the same building of a blueprint inside it (as one made from a
+      blueprint string or by script can) no longer shows a false conflict when a parameter changes that building: the building standing
+      there was taken for the other one, and the changed one for removed.
+---------------------------------------------------------------------------------------------------
 Version: 0.1.4
 Date: 2026-12-04
   Changes:

@@ -802,6 +802,98 @@ def run_switch(game):
         t.check("and the chosen design's parts stand there (" + choice + ")", bool(t.wait_until(lambda: parts(game, name))), parts(game))
 
 
+def run_loop_machine_swap(game):
+    """The showcase's circuit line: rows of cells repeated by formulas of one slider, and a machine parameter handed to two of the cells. The slider
+    moved up twice and the line built, then the machine changed: every cell's machine is upgraded, and no part is taken for removed (the first
+    copy's cable assembler once was: "removed in world but changed in master", while it stood there, because the line held a part of its own on
+    the same spot)."""
+    import showcase
+    game.call("ensure_character")
+    ox, oy = 540, 2
+    game.run("game.players[1].teleport({x=%d, y=%d})" % (ox + 20, oy - 6))
+    # (in the area the parts before used: their placements go first, so no check of theirs builds into this one)
+    for earlier in game.call("instances"):
+        if earlier["definition"] in ("pdesign", "dsparent"):
+            game.call("drop_instance", earlier["id"])
+    ids = {"line": "lmline", "F": "lmsmelt", "C": "lmcable", "E": "lmcircuit"}
+    area = (ox - 6, oy - 4, ox + 60, oy + 34)
+    game.run("local s = game.surfaces.nauvis s.request_to_generate_chunks({%d, %d}, 3) s.force_generate_chunk_requests()" % (ox + 25, oy + 12))
+    game.call("clear_area", *area)
+    for kind, row in showcase.CELL_ROWS.items():
+        showcase.put(game, showcase.cell_entities(kind), ox, oy + row)
+        game.call("capture", ids[kind], ox, oy + row, ox + 3, oy + row + (8 if kind == "E" else 7))
+    showcase.put(game, [(n, x, y, d, None) for n, x, y, d in showcase.LINE_JOINS], ox, oy)
+    # (the line taken with the cells still standing, as the showcase once did: its box takes their first column too, so the line holds an
+    # assembler of its own on the very spot of the first cable copy's. One building stands there for both, and it was given to the line's own
+    # part: the cable copy's, the one the machine parameter changes, was taken for removed)
+    game.call("capture", ids["line"], ox - 1, oy, ox, oy + 17)
+    game.call("clear_area", *area)
+    t.check("the line holds an assembler of its own, stacked on the first cable copy's",
+            any(e["name"] == "assembling-machine-1" for e in game.call("definition", ids["line"])["elements"]))
+    machine = {"id": "machine", "name": "machine", "type": "entity", "default": "assembling-machine-1", "entity_type": "assembling-machine"}
+    for kind in ("C", "E"):
+        element = next(e for e in game.call("definition", ids[kind])["elements"] if e["name"] == "assembling-machine-1")
+        game.call("params_define", ids[kind], {"params": [machine], "bindings": {element["id"]: {"sets": [{"path": "name", "param": "machine"}]}}})
+    counts, defaults, patches = {"F": "furnaces", "C": "cable", "E": "circuits"}, {"F": 5, "C": 3, "E": 2}, {}
+    for kind, row in showcase.CELL_ROWS.items():
+        for index in range(defaults[kind]):
+            link = game.call("link", ids["line"], ids[kind], 1 + 3 * index, row, 0)
+            patches[link["link"]] = {"loop": {"id": "loop" + kind, "index": index, "count": defaults[kind], "direction": "east", "gap": 0,
+                                              "step": {"x": 3, "y": 0}, "count_param": counts[kind]}}
+            if kind in ("C", "E"):
+                patches[link["link"]]["params"] = {"machine": {"param": "machine"}}
+    defined = game.call("params_define", ids["line"], {
+        "params": [
+            {"id": "circuits", "name": "circuits", "type": "number", "default": 2, "min": 1, "max": 4, "integer": True},
+            {"id": "cable", "name": "cable", "type": "number", "default": 3, "integer": True, "formula": "ceil(circuits * 1.5)"},
+            {"id": "furnaces", "name": "furnaces", "type": "number", "default": 5, "integer": True, "formula": "ceil(circuits * 2.4)"},
+            machine,
+        ],
+        "links": patches})
+    t.check("the line with its repeated cells is defined", "error" not in defined, defined)
+
+    def world(name=None):
+        return [e for e in game.call("entities", *area) if name is None or e["name"] == name]
+    # (the plans built as robots would: revived with the game's event, and an ordered upgrade carried out as a robot does it)
+    build = ("local n = 0 local s = game.surfaces.nauvis local a = {{%d, %d}, {%d, %d}} "
+             "for _, g in pairs(s.find_entities_filtered{area = a, type = 'entity-ghost'}) do g.revive({raise_revive = true}) n = n + 1 end "
+             "for _, e in pairs(s.find_entities_filtered{area = a, to_be_upgraded = true}) do local target = e.get_upgrade_target() "
+             "local r = e.get_recipe() local b = s.create_entity{name = target.name, position = e.position, direction = e.direction, force = e.force, "
+             "fast_replace = true, spill = false, raise_built = true} if b and r then b.set_recipe(r) end n = n + 1 end "
+             "for _, e in pairs(s.find_entities_filtered{area = a, to_be_deconstructed = true}) do e.destroy({raise_destroy = true}) n = n + 1 end "
+             "rcon.print(tostring(n))") % area
+
+    def built():
+        game.wait_ticks(20)
+        return game.run(build).strip() == "0"
+    game.run("local p = game.players[1] p.cursor_stack.clear() p.get_main_inventory().clear()")
+    game.call("give", ids["line"])
+    game.call("place_from_cursor", ox, oy, 0)
+    game.call("clear_cursor")
+    placed = t.wait_until(lambda: [i for i in game.call("instances") if i["definition"] == ids["line"]])
+    t.check("the line is placed", bool(placed), world())
+    instance = placed[0]["id"]
+    t.wait_until(built, 60)
+    machines = lambda name: len(world(name))
+    t.check("placed at its defaults: 3 cable and 2 circuit assemblers", machines("assembling-machine-1") == 5, world("assembling-machine-1"))
+    for circuits, wanted in ((3, 5 + 3), (4, 6 + 4)):
+        game.call("params_set", instance, {"circuits": circuits})
+        t.wait_until(built, 60)
+        t.check("at %d circuit assemblers the line has %d assemblers, with no conflict" % (circuits, wanted),
+                machines("assembling-machine-1") == wanted and game.call("instance", instance)["conflicts"] == [],
+                (machines("assembling-machine-1"), game.call("instance", instance)["conflicts"]))
+    changed = game.call("params_set", instance, {"machine": "assembling-machine-2"})
+    t.check("swapping the machine leaves no conflict", changed.get("conflicts") == 0, (changed, game.call("instance", instance)["conflicts"]))
+    t.wait_until(built, 60)
+    game.wait_ticks(90)
+    t.check("every assembler of the line is upgraded, and the line has no conflict",
+            machines("assembling-machine-2") == 10 and machines("assembling-machine-1") == 0
+            and game.call("instance", instance)["conflicts"] == [],
+            (machines("assembling-machine-2"), machines("assembling-machine-1"), game.call("instance", instance)["conflicts"]))
+    game.call("drop_instance", instance)
+    game.call("clear_area", *area)
+
+
 def run_restructure(game):
     """Making the parts of a placed design a design inside it (the same parts under other ids) changes nothing in the world: they are not rebuilt."""
     game.call("ensure_character")
@@ -2744,7 +2836,7 @@ def main() -> int:
     with pt.joined_game() as game:
         # (`LB_ONLY=run_snap,run_rules` runs only those parts: each makes its own designs, so what was just changed is tested alone and not the rest)
         only = [name for name in os.environ.get("LB_ONLY", "").split(",") if name]
-        for part in (run, run_editor, run_links, run_mismatch, run_cut_paste, run_repeat_features, run_rules, run_switch, run_restructure, run_snap,
+        for part in (run, run_editor, run_links, run_mismatch, run_cut_paste, run_repeat_features, run_rules, run_switch, run_loop_machine_swap, run_restructure, run_snap,
                      run_snap_layout, run_snap_more, run_emptied, run_emptied_ghosts, run_snap_grid0, run_belt_family, run_bind_upgrade, run_param_markers, run_give_temporary, run_supply_steady, run_wire_boiler, run_wire_drains, run_power_no_room, run_flipped, run_child_over_tests, run_interface_unchanged, run_map_zoom, run_rich_names, run_name_tip, run_design_summary, run_variant_figures, run_spike_probe, run_variant_large, run_science_wiring, run_steel_guess, run_build_stutter, run_science_inserters, run_green_inserter, run_too_few_makers, run_blue_engines, run_slow_design, run_output_inserter, run_research_follows_game, run_furnace_guess, run_part_overrides, run_snap_oracle, run_relayout, run_wire_between, run_child_poles, run_stale_blueprint, run_power, run_design_panel, run_types):
             if not only or part.__name__ in only:
                 part(game)

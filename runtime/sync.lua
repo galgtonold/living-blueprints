@@ -257,6 +257,43 @@ local function same_value(a, b)
   return count == 0
 end
 
+-- Two parts of a placement on the very same spot (a design holding a part where a design inside it has the same one, as a blueprint string or a
+-- design made by script can have): one building stands there, and match_locals gave it to whichever came first. It goes to the part it fits
+-- best: the one built as it stands (by name), then the one the design changed (to be upgraded, not taken for removed while it stands there).
+-- The other is a part the world does not have, as before: with its design unchanged, nothing is done about it.
+local function settle_stacked(base, master, locals, world_entities)
+  local holders
+  local function key(position)
+    return math.floor(position.x * 2 + 0.5) * 4194304 + math.floor(position.y * 2 + 0.5)
+  end
+  local function score(element_id, name)
+    local stored, wanted = base[element_id], master[element_id]
+    return ((stored and stored.name == name) and 2 or 0) + ((stored and wanted and not same_value(stored, wanted)) and 1 or 0)
+  end
+  for element_id, stored in pairs(base) do
+    if not locals[element_id] then
+      -- (where every part stands, made only when one is missing: most checks find them all)
+      if not holders then
+        holders = {}
+        for holder, state in pairs(locals) do
+          local k = key(state.position)
+          holders[k] = holders[k] or {}
+          table.insert(holders[k], holder)
+        end
+      end
+      for _, holder in ipairs(holders[key(stored.position)] or {}) do
+        local state = locals[holder]
+        if state and base[holder] and same_part(state.name, stored.name) and same_point(state.position, stored.position)
+            and score(element_id, state.name) > score(holder, state.name) then
+          locals[element_id], world_entities[element_id] = state, world_entities[holder]
+          locals[holder], world_entities[holder] = nil, nil
+          break
+        end
+      end
+    end
+  end
+end
+
 local function adopt_new_ids(instance, master, master_sigs)
   local base = instance.base
   local function master_sig(element_id)
@@ -815,6 +852,7 @@ function sync.instance(instance_id, definitions, region, with_tiles)
     base_view, full_base = instance.base, instance.base
   end
   local locals, world_entities, extras = match_locals(base_view, master, entries)
+  settle_stacked(base_view, master, locals, world_entities)
   take_upgrades_under_way(world_entities, locals)
   match_replaced_parts(instance, base_view, full_master, master, locals, world_entities)
   stage("matching")

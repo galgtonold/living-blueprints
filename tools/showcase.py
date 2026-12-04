@@ -538,6 +538,9 @@ def circuit_line(game: t.Game) -> None:
     for kind, row in CELL_ROWS.items():
         put(game, cell_entities(kind), ox, oy + row)
         game.call("capture", LINE_IDS[kind], ox, oy + row, ox + 3, oy + row + (8 if kind == "E" else 7))
+    # (the cells taken away before the line is: its box touches their first column, and took their belts, a furnace and the first cable
+    # assembler as parts of the line's own, stacked on the first copies')
+    clear(game, ox - 6, oy - 4, ox + 60, oy + 34)
     put(game, [(n, x, y, d, None) for n, x, y, d in LINE_JOINS], ox, oy)
     game.call("capture", LINE_IDS["line"], ox - 1, oy, ox, oy + 17)
     clear(game, ox - 6, oy - 4, ox + 60, oy + 34)
