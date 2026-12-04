@@ -193,6 +193,10 @@ def main() -> int:
         game.run("local p = game.players[1] p.game_view_settings.show_entity_info = false p.gui.screen['lb-merge-part'].location = {x = 321, y = 111}")
         game.call("gui_click", "lb-merge-part-cancel")
         t.check("closing the visual merge puts alt mode back", game.run("rcon.print(tostring(game.players[1].game_view_settings.show_entity_info))").strip() == "false")
+        # (back from the view of the conflict, as Escape does: the client of a test game reused from an earlier run kept its remote view on
+        # the map, where the part is not there to click, only its small button)
+        game.run("game.players[1].exit_remote_view()")
+        t.wait_until(lambda: game.run("rcon.print(tostring(game.players[1].render_mode == defines.render_mode.game))").strip() == "true", 5)
         game.call("merge_part_click", 1, False)
         placed = game.run("local f = game.players[1].gui.screen['lb-merge-part'] rcon.print(f.location.x .. ',' .. f.location.y .. ',' .. tostring(game.players[1].game_view_settings.show_entity_info))").strip()
         t.check("the visual merge opens where it was, with alt mode on", placed == "321,111,true", placed)

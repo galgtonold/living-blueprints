@@ -1120,10 +1120,19 @@ end)
 script.on_event(defines.events.on_gui_location_changed, function(event)
   if event.element and event.element.valid and event.element.name == "lb-frame" then
     storage.lb.placed = storage.lb.placed or {}
-    storage.lb.placed[event.player_index] = event.element.location
-    -- (the window is being dragged: it is not built again under the hand, see gui.refresh_open)
-    storage.lb.dragged = storage.lb.dragged or {}
-    storage.lb.dragged[event.player_index] = event.tick
+    local was = storage.lb.placed[event.player_index]
+    local now = event.element.location
+    storage.lb.placed[event.player_index] = now
+    -- (the window is being dragged: it is not built again under the hand, see gui.refresh_open. Not when it was only put back where it was, as a
+    -- rebuild does, nor when the game centred a window just opened: that held the refresh after it back as well)
+    local centring = storage.lb.centring and storage.lb.centring[event.player_index]
+    if centring then
+      storage.lb.centring[event.player_index] = nil
+    end
+    if not centring and not (was and now and was.x == now.x and was.y == now.y) then
+      storage.lb.dragged = storage.lb.dragged or {}
+      storage.lb.dragged[event.player_index] = event.tick
+    end
   end
 end)
 

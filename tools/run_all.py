@@ -268,6 +268,10 @@ def main() -> int:
             t.Game(cleaner).call("clear_area", -50, -50, 460, 60)
             # ... and the player's cursor and inventory, which the suites fill with blueprints.
             cleaner.command('/c local p = game.players[1] p.clear_cursor() p.get_main_inventory().clear()')
+            # ... and the view: an earlier run may have left the player on the map or zoomed out (the game view's clicks then go
+            # to the map's buttons, and the visual merge did not open).
+            cleaner.command('/c local p = game.players[1] if p.character then p.set_controller{type = defines.controllers.character, '
+                            'character = p.character} end p.zoom = 1')
             cleaner.close()
             print("== start: reusing the running server and client", flush=True)
         else:

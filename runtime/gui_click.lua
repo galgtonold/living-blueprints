@@ -290,7 +290,7 @@ local function next_conflict(player, definition)
     local left, top, right, bottom = map.box_for(library.read_all(), instance)
     position = left and { x = (left + right) / 2, y = (top + bottom) / 2 } or instance.anchor
   end
-  look_at(player, position, game.surfaces[instance.surface_index])
+  look_at(player, position, game.surfaces[instance.surface_index], true)
 end
 HANDLERS["lb-next-conflict"] = function(player)
   next_conflict(player, nil)

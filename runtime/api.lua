@@ -710,6 +710,12 @@ function api.reset_all()
   storage.lb.stack = {}
   storage.lb.tabs = {}
   storage.lb.filter = {}
+  -- (the windows' own state: a test game reused from an earlier run kept its folder and search in the list, and the visual merge's, and the
+  -- next run's checks then met that run's leftovers)
+  for _, key in ipairs({ "design_view", "nav", "merge", "merge_part", "merge_part_alt", "merge_part_location", "next_conflict", "folder_pick",
+    "design_pick", "info_closed", "reopen_main", "folders", "folder_meta" }) do
+    storage.lb[key] = nil
+  end
   storage.lb.placed = {}
   storage.lb.sweep = nil
   storage.lb.sweep_background = nil

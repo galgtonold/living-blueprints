@@ -51,6 +51,11 @@ function gui.build(player, candidate)
   end
   local frame = player.gui.screen.add({ type = "frame", name = candidate and CANDIDATE or FRAME, direction = "vertical" })
   frame.auto_center = location == nil
+  if location == nil and not candidate then
+    -- (the game centres it a moment later, which it tells as a move: not one of the player's, see on_gui_location_changed in control.lua)
+    storage.lb.centring = storage.lb.centring or {}
+    storage.lb.centring[player.index] = true
+  end
   -- A fixed width, so a conflict row or a long name cannot widen the window and move Close.
   frame.style.width = 840
   if location then

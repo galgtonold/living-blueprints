@@ -494,7 +494,7 @@ function go_to(player, entry)
   local states = entry.item and entry.item.states
   local where = states and (states.mine or states.design or states.base)
   if instance and where and where.position and not shared.lab.open_for(player) then
-    pcall(shared.look_at, player, where.position, game.surfaces[instance.surface_index])
+    pcall(shared.look_at, player, where.position, game.surfaces[instance.surface_index], true)
   end
 end
 

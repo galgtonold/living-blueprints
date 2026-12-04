@@ -245,8 +245,10 @@ function gui.build_panel(player, list)
 end
 
 -- Moves the camera to a placement without moving the character. The windows stay open; the map key or Escape
--- in the remote view brings the camera back to the character.
-local function look_at(player, position, surface)
+-- in the remote view brings the camera back to the character. `close`: a part is to be seen (a conflict), so the view comes in to the game
+-- view's zoom (the remote view keeps the zoom it last had: stepping to a conflict once showed it on the map, where the part
+-- is not there to click).
+local function look_at(player, position, surface, close)
   -- (a design is open: the map would leave the editing area half way, with its windows still open)
   if lab.open_for(player) then
     shared.say(player, "away-no-look")
@@ -260,6 +262,10 @@ local function look_at(player, position, surface)
     player.force.chart(surface, { { position.x - 64, position.y - 64 }, { position.x + 64, position.y + 64 } })
   end)
   player.set_controller({ type = defines.controllers.remote, position = position, surface = surface })
+  -- (whatever the render mode says: it is the client's, and tells the view before this one)
+  if close then
+    player.zoom = 1
+  end
   -- The game closes the window that is "opened" when the view changes; it is opened again where it was.
   if had_frame and not player.gui.screen[FRAME] then
     gui.build(player)
