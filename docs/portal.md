@@ -4,10 +4,10 @@
        * Clips: short MP4s (H.264, no sound, 5-15 s, a few MB each) hosted on Cloudflare R2 and embedded with image syntax,
          ![](https://<bucket>.r2.dev/<file>.mp4): the portal plays them inline, as on the AI Combinator page. Uploaded to the ai-combinator bucket under living-blueprints/ (wrangler r2 object put ai-combinator/living-blueprints/<file> --remote).
          Made from docs/video/showcase.mp4 scenes (`python tools/showcase.py video`), cut one per feature. A new version gets a new name
-         (showcase-3.mp4, ...): the portal's page and browsers keep the old file under the old one.
+         (showcase-2.mp4, ...): the portal's page and browsers keep the old file under the old one.
        * Hero: living-blueprints/overview-4.png on R2 (docs/images/gallery/00-overview.png): what the mod is, four Factorio windows stacked (1200
          across: the portal page is narrow, not short): the figures of a build a calculator gets wrong, the fix made in the editor, every copy following (with what one makes), a line sized by one slider. Not in the gallery: it would show twice on the page.
-       * living-blueprints/long-run-3.png on R2 (docs/images/long-run.png): that build with callouts, beside "Know what it really makes".
+       * living-blueprints/long-run-2.png on R2 (docs/images/long-run.png): that build with callouts, beside "Know what it really makes".
        * Gallery (docs/images/gallery, made by `python tools/showcase.py gallery` on a megabase), in this order, with these captions:
            01-placements.png           Every placement stays linked to its blueprint; click its name to see what it makes.
            02-fix-spreads.png          Before, the fix made once in the editor, and every copy after: your robots build it.
@@ -34,7 +34,7 @@ inserters and splitters and what each machine actually gets. It matches the game
 
 For Factorio 2.1. Space Age is **not required**: it works in the base game, and with Space Age, Quality and Elevated Rails. Multiplayer ready.
 
-![Showcase](https://pub-9645bce205344b639c5666a0559b5528.r2.dev/living-blueprints/showcase-3.mp4)
+![Showcase](https://pub-9645bce205344b639c5666a0559b5528.r2.dev/living-blueprints/showcase-2.mp4)
 
 ---
 
@@ -52,7 +52,7 @@ upgrades applied where they stand.
 - Every placement has a box on the map: green when up to date, amber when it needs your attention.
 - Changed a copy by hand? Keep your change or take the blueprint's, part by part, side by side.
 
-![Fix once, every copy follows](https://pub-9645bce205344b639c5666a0559b5528.r2.dev/living-blueprints/fix-spreads-3.mp4)
+![Fix once, every copy follows](https://pub-9645bce205344b639c5666a0559b5528.r2.dev/living-blueprints/fix-spreads-2.mp4)
 
 ## Know what it really makes, before you build it
 
@@ -60,12 +60,12 @@ The editor works out what a blueprint makes and uses in the long run: at the end
 These are not ratios from recipe times, as a calculator gives them. They are what this layout settles at once it has run for a while: an
 inserter too slow for its machine, a belt side that runs short, a splitter that sends too little one way all count.
 
-![3.9 a second, not 6](https://pub-9645bce205344b639c5666a0559b5528.r2.dev/living-blueprints/long-run-3.png)
+![3.9 a second, not 6](https://pub-9645bce205344b639c5666a0559b5528.r2.dev/living-blueprints/long-run-2.png)
 
 **Add inputs and outputs** feeds and drains it in one click, and each machine says what holds it back: a slow inserter, a full belt, an ingredient
 nothing brings.
 
-![Numbers at every belt end](https://pub-9645bce205344b639c5666a0559b5528.r2.dev/living-blueprints/belt-ends-3.mp4)
+![Numbers at every belt end](https://pub-9645bce205344b639c5666a0559b5528.r2.dev/living-blueprints/belt-ends-2.mp4)
 
 **Reading it:** the number at a belt end is what really comes out there, once the build has settled. Where a belt splits, "up to" beside it is
 what would arrive if the other branch took nothing. A machine that does less than it could carries an icon saying why, and the
@@ -77,7 +77,7 @@ Put a blueprint inside another, repeat it in a row or a grid, and a change reach
 placement choose a recipe, an item, a quality, a belt tier, a number or which blueprint to place inside; numbers can follow by formula.
 One slider scales a whole line in its ratio.
 
-![One slider scales the line](https://pub-9645bce205344b639c5666a0559b5528.r2.dev/living-blueprints/parameters-3.mp4)
+![One slider scales the line](https://pub-9645bce205344b639c5666a0559b5528.r2.dev/living-blueprints/parameters-2.mp4)
 
 ## Also
 
