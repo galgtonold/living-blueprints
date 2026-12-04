@@ -659,7 +659,7 @@ def balancer_in_world(game: t.Game) -> int:
     return placements(game, "sc-balancer")[0]["id"]
 
 
-def show_info(game: t.Game, instance_id: int) -> None:
+def show_info(game: t.Game, instance_id: int, beside: bool = False) -> None:
     """The small window about a placement, as a click on its name opens it, put beside the name on the picture (the game puts it where the
     player's own view has the name: the pictures look elsewhere)."""
     box = game.call("map_outlines", instance_id)["tile"]
@@ -672,6 +672,8 @@ def show_info(game: t.Game, instance_id: int) -> None:
     view = game.run("local v = storage.view rcon.print(v.x .. ',' .. v.y .. ',' .. v.z)").strip().split(",")
     vx, vy, vz = (float(v) for v in view)
     sx, sy = (box["left"] - vx) * 32 * vz + WIDTH / 2, (box["top"] - vy) * 32 * vz + HEIGHT / 2
+    if beside:  # (right of the placement's box instead of over it)
+        sx, sy = (box["right"] - vx) * 32 * vz + WIDTH / 2 + 40, sy - 10
     place_window(game, "lb-map-info", int(min(max(sx, 20), WIDTH - 700)), int(min(max(sy + 30, 20), HEIGHT - 400)))
 
 
@@ -1091,7 +1093,10 @@ def gallery(game: t.Game) -> None:
     camera(game, hero_x, hero_y - 5, 1.5)
     t.wait_until(lambda: bots_flying(game, ROBOT_AREA) > 6, 60, 0.1)
     game.wait_ticks(30)
-    keep(picture(game, "robots"), "ov-robots")
+    # (and what one copy makes, from a click on its name: the window beside the row, clear of the robots)
+    show_info(game, rows[1], beside=True)
+    keep(picture(game, "robots"), "ov-robots", {"name": screen_of(game, *map_button(game, "lb-map-name", rows[1]))})
+    close_windows(game)
     (x1, y1), (x2, y2) = ROBOT_AREA
     t.wait_until(lambda: game.run(f"local s, a = game.surfaces.nauvis, {{{{{x1}, {y1}}}, {{{x2}, {y2}}}}} rcon.print(tostring("
                                   "s.count_entities_filtered{area = a, type = 'entity-ghost'} + s.count_entities_filtered{area = a, to_be_upgraded = true}))")
@@ -1374,28 +1379,34 @@ OVERVIEW = [
      "text": "Cable is handed over one to one, and one inserter is too slow. The editor works out what this layout settles at, and shows "
              "each machine's share and what holds it back."},
     {"picture": "ov-editor", "centre": (340, 525), "width": 680, "title": "Edit it like a build",
-     "lead": "Open it on its own floor.",
+     "lead": "Open it on its own floor.", "mouse": "inserter",
      "text": "Change it with the game's own tools: here a fast inserter in place of the slow one. Save changes, and the blueprint is changed."},
-    {"picture": "ov-robots", "centre": (960, 540), "width": 1240, "title": "Every copy follows",
-     "lead": "Every placement gets the change.",
-     "text": "It arrives as ghosts at each copy of the blueprint in your base, and your robots build it. A copy you changed by hand asks you first."},
+    {"picture": "ov-robots", "centre": (1030, 500), "width": 820, "title": "Every copy follows",
+     "lead": "Every placement gets the change.", "mouse": "name",
+     "text": "It arrives as ghosts at each copy, and your robots build it. Click a placement's name to see what it makes. A copy you changed "
+             "by hand asks you first."},
+    {"picture": "11-line-scaled", "centre": (1218, 445), "width": 1180, "title": "Blueprints that scale", "mouse": "slider",
+     "lead": "One slider sizes the whole line.",
+     "text": "Blueprints inside blueprints, with parameters: choose 4 circuit assemblers, and the 6 cable assemblers and 10 furnaces they need "
+             "come with them, by formula."},
 ]
 
 
 def overview(meta: dict):
-    """The overview (see OVERVIEW): 1200 across, the rows stacked."""
+    """The overview (see OVERVIEW): 1200 across, the rows stacked; each row low (a 5:3 picture), so four fit in about the height three took."""
     from PIL import Image, ImageDraw
-    W, margin, gap = 1200, 36, 30
-    pad, bar = 12, 51
-    pic = (640, 480)
+    W, margin, gap = 1200, 28, 24
+    pad, bar = 12, 45
+    pic = (560, 336)
     window_h = pad + bar + 6 + pic[1] + 8 + pad
-    H = 2 * margin + len(OVERVIEW) * window_h + (len(OVERVIEW) - 1) * gap
+    rows = [row for row in OVERVIEW if row["picture"] in meta or (RAW / f"{row['picture']}.png").exists()]
+    H = 2 * margin + len(rows) * window_h + (len(rows) - 1) * gap
     image = blueprint_paper(W, H)
-    lead_font, text_font = font("Bold", 30), font("Regular", 26)
-    for k, row in enumerate(OVERVIEW):
+    lead_font, text_font = font("Bold", 27), font("Regular", 23)
+    for k, row in enumerate(rows):
         x1, y1 = margin, margin + k * (window_h + gap)
         x2, y2 = W - margin, y1 + window_h
-        top = gui_window(image, (x1, y1, x2, y2), row["title"], size=34)
+        top = gui_window(image, (x1, y1, x2, y2), row["title"], size=30)
         # (the picture in its deep frame, 4 pixels of frame round it)
         deep = (x1 + pad, top, x1 + pad + pic[0] + 8, top + pic[1] + 8)
         gui_deep(image, deep)
@@ -1405,26 +1416,26 @@ def overview(meta: dict):
         else:
             centre = row["centre"]
         picture_ = raw_region(row["picture"], centre, row["width"], pic)
-        if row["picture"] == "ov-editor":
-            # (the pointer on the inserter just placed)
-            at = meta["ov-editor"]["points"]["inserter"]
+        if row.get("mouse") in meta.get(row["picture"], {}).get("points", {}):
+            # (the pointer where the row says: on the inserter just placed, on the name pointed at)
+            at = meta[row["picture"]]["points"][row["mouse"]]
             scale = pic[0] / row["width"]
             draw_mouse(picture_, ((at[0] - centre[0]) * scale + pic[0] / 2 + 6, (at[1] - centre[1]) * scale + pic[1] / 2 + 6), False, None)
         image.alpha_composite(picture_, (deep[0] + 4, deep[1] + 4))
-        # (the text in the light panel beside it, as tall as the picture's frame)
-        panel = (deep[2] + pad, deep[1], x2 - pad, deep[3])
+        # (the text in the sunken panel beside it, as tall as the picture's frame)
+        panel = (deep[2] + pad + 4, deep[1] + 4, x2 - pad - 4, deep[3] - 4)
         gui_panel(image, panel)
         draw = ImageDraw.Draw(image)
         inner = panel[2] - panel[0] - 2 * 22
         leads, texts = wrap(row["lead"], lead_font, inner), wrap(row["text"], text_font, inner)
-        y = (panel[1] + panel[3]) / 2 - (len(leads) * 40 + 14 + len(texts) * 36) / 2 - 4
+        y = (panel[1] + panel[3]) / 2 - (len(leads) * 35 + 12 + len(texts) * 31) / 2 - 4
         for line in leads:
             draw.text((panel[0] + 22, y), line, font=lead_font, fill=WHITE)
-            y += 40
-        y += 14
+            y += 35
+        y += 12
         for line in texts:
             draw.text((panel[0] + 22, y), line, font=text_font, fill=(225, 225, 225))
-            y += 36
+            y += 31
     return image
 
 
@@ -1670,12 +1681,40 @@ def tile_strip(width: int, height: int, k: float = 1.0):
 
 
 def gui_panel(image, box, k: float = 1.0) -> None:
-    """The light panel inside a window (where its text stands), in its light frame."""
+    """The light panel inside a window (where its text stands), sunk in as the game's inside_shallow_frame: its edge drawn round the box (a dark
+    line above, darker sides, a light line below; shallow_frame, cut from the game's gui-new.png, the window's own grey left out) and the black
+    inner shadow along its inside edges (inner_glow, at half size, as the game draws it)."""
+    from PIL import Image, ImageChops
     x1, y1, x2, y2 = (int(v) for v in box)
+    s = 1.5 * k
+    image.alpha_composite(Image.new("RGBA", (x2 - x1, y2 - y1), (62, 61, 62, 255)), (x1, y1))
+    edge = Image.open(GUI / "shallow_frame.png").convert("RGBA")
+    away = ImageChops.difference(edge.convert("RGB"), Image.new("RGB", edge.size, edge.getpixel((0, 0))[:3]))
+    away = ImageChops.lighter(ImageChops.lighter(*away.split()[:2]), away.split()[2]).point(lambda v: 255 if v > 1 else 0)
+    edge.putalpha(ImageChops.multiply(edge.getchannel("A"), away))
+    c = round(8 * s)
+    image.alpha_composite(nine_slice_image(edge, x2 - x1 + 2 * c, y2 - y1 + 2 * c, 8, s, hollow=True), (x1 - c, y1 - c))
+    glow = Image.new("RGBA", (17, 17), (0, 0, 0, 255))
+    glow.putalpha(Image.open(GUI / "inner_glow.png").convert("RGBA").getchannel("A"))
+    image.alpha_composite(nine_slice_image(glow, x2 - x1, y2 - y1, 8, 0.5 * s, hollow=True), (x1, y1))
+
+
+def nine_slice_image(src, width: int, height: int, corner: int, k: float, hollow: bool = False):
+    """nine_slice for a picture already loaded; `hollow` leaves the middle out."""
     from PIL import Image
-    fill = Image.new("RGBA", (x2 - x1, y2 - y1), (65, 64, 65, 255))
-    image.alpha_composite(fill, (x1, y1))
-    image.alpha_composite(nine_slice("outer_frame_light", x2 - x1, y2 - y1, k=k * 0.6), (x1, y1))
+    src = src.resize((max(3, round(src.width * k)), max(3, round(src.height * k))), Image.LANCZOS)
+    c = max(1, round(corner * k))
+    out = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+    w, h = src.width, src.height
+    cols = [(0, c, 0, c), (c, w - c, c, width - c), (w - c, w, width - c, width)]
+    rows = [(0, c, 0, c), (c, h - c, c, height - c), (h - c, h, height - c, height)]
+    for i, (sx1, sx2, dx1, dx2) in enumerate(cols):
+        for j, (sy1, sy2, dy1, dy2) in enumerate(rows):
+            if hollow and i == 1 and j == 1:
+                continue
+            if dx2 > dx1 and dy2 > dy1 and sx2 > sx1 and sy2 > sy1:
+                out.paste(src.crop((sx1, sy1, sx2, sy2)).resize((dx2 - dx1, dy2 - dy1), Image.LANCZOS), (dx1, dy1))
+    return out
 
 
 def gui_deep(image, box, k: float = 1.0) -> None:
