@@ -191,6 +191,16 @@ class Game:
         report = self.call("flow_last_report")
         return report if isinstance(report, dict) else {}
 
+    def peek(self, path: str = "", depth: int = 4, whole: bool = False):
+        """A value of the mod's storage (storage.lb), by keys joined with dots ("dragged.1"): what a /c command cannot see. See tools/peek.py."""
+        result = self.call("storage_peek", path, depth)
+        return result if whole else (result.get("value") if isinstance(result, dict) else None)
+
+    def view_state(self) -> dict:
+        """What decides how the player sees and clicks: render mode, controller, open windows, the mod's window on top, a held refresh."""
+        result = self.call("view_state")
+        return result if isinstance(result, dict) else {}
+
     def wait_ticks(self, ticks: int) -> None:
         """Lets the game run for this many ticks (60 are a second; the mod resolves every 30). For checks that
         something did not change, where there is no state to wait for."""
@@ -232,10 +242,20 @@ def summary() -> int:
     return 1 if failed else 0
 
 
+# Called on a failed check for what to add to its line (run_all.py sets it to the player's view, see Game.view_state): the state that decided a
+# failure is then in the failure itself, and the cause is often plain without a run to find it.
+ON_FAILURE = None
+
+
 def check(name: str, condition: bool, detail=""):
     RESULTS.append((name, bool(condition), detail))
     marker = "PASS" if condition else "FAIL"
     print(f"{marker}: {name}" + (f"  [{detail}]" if detail and not condition else ""))
+    if not condition and ON_FAILURE is not None:
+        try:
+            print(f"      view: {ON_FAILURE()}")
+        except Exception as error:  # (a game that is gone says nothing more)
+            print(f"      view: (not read: {error})")
 
 
 def normalise(value):

@@ -4250,4 +4250,77 @@ function api.quick_mine_at(x, y)
     kept = player.get_main_inventory().get_item_count(name) })
 end
 
+-- (for tests and tools/peek.py) A value of the mod's storage as data: `path` is the keys below storage.lb joined by dots ("dragged.1",
+-- "top", "" for all of it), a number key taken as a number where the table has one. Game objects are given as their kind and whether they are
+-- valid, and tables below `depth` levels (default 4) as how many keys they have. A console command (/c) cannot see the mod's storage at all.
+function api.storage_peek(path, depth)
+  local value = storage.lb
+  for key in string.gmatch(path or "", "[^%.]+") do
+    if type(value) ~= "table" then
+      return json({ path = path, missing = key })
+    end
+    local number = tonumber(key)
+    local next_value = value[key]
+    if next_value == nil and number then
+      next_value = value[number]
+    end
+    value = next_value
+  end
+  local function plain(v, left)
+    local kind = type(v)
+    if kind == "userdata" or (kind == "table" and v.object_name) then
+      local ok, valid = pcall(function() return v.valid end)
+      return "<" .. (v.object_name or "userdata") .. (ok and (valid and "" or " invalid") or "") .. ">"
+    elseif kind == "table" then
+      local count = 0
+      for _ in pairs(v) do
+        count = count + 1
+      end
+      if left <= 0 then
+        return "<table of " .. count .. ">"
+      end
+      local out = {}
+      for k, item in pairs(v) do
+        out[tostring(k)] = plain(item, left - 1)
+      end
+      return out
+    elseif kind == "function" then
+      return "<function>"
+    end
+    return v
+  end
+  return json({ path = path, value = plain(value, depth or 4) })
+end
+
+-- (for tests) What decides how the player sees and clicks the world and the mod's windows: where the checks of the game view and the map often
+-- fail. run_all.py adds it to every failed check.
+function api.view_state()
+  local player = game.players[1]
+  if not player then
+    return json({})
+  end
+  local windows = {}
+  for _, child in pairs(player.gui.screen.children) do
+    if child.visible then
+      windows[#windows + 1] = child.name
+    end
+  end
+  local character = player.character
+  return json({
+    tick = game.tick,
+    render_mode = ({ [defines.render_mode.game] = "game", [defines.render_mode.chart] = "map", [defines.render_mode.chart_zoomed_in] = "map close" })[player.render_mode],
+    controller = player.controller_type,
+    surface = player.surface.name,
+    position = { x = player.position.x, y = player.position.y },
+    character = character and character.valid and { x = character.position.x, y = character.position.y } or nil,
+    cursor = player.cursor_stack and player.cursor_stack.valid_for_read and player.cursor_stack.name or nil,
+    opened = player.opened and (player.opened.name or player.opened.object_name) or nil,
+    windows = windows,
+    top = storage.lb.top and storage.lb.top[player.index],
+    editing = storage.lb.lab and storage.lb.lab.open and storage.lb.lab.open[player.index] and true or false,
+    refresh_held = storage.lb.refresh_deferred or false,
+    dragged_ticks_ago = storage.lb.dragged and storage.lb.dragged[player.index] and game.tick - storage.lb.dragged[player.index] or nil,
+  })
+end
+
 return api

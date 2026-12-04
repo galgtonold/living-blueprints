@@ -291,7 +291,10 @@ def main() -> int:
         pt.start_client = lambda: None
         pt.stop_client = lambda: None
         pt.wait_for_player = lambda _game: None
-        failures = run_suites(t.Game(connect()), client_pid, suites)
+        shared = t.Game(connect())
+        # (each failed check says how the player's view stood, see integration_test.check)
+        t.ON_FAILURE = lambda: {k: v for k, v in shared.view_state().items() if v not in (None, False, [], {})}
+        failures = run_suites(shared, client_pid, suites)
     finally:
         # The game stays up for the next run, so a run without mod changes skips the start-up.
         # Pass --stop to shut it down.

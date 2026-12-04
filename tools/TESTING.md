@@ -16,8 +16,14 @@ Prerequisites: `pip install lupa pillow`, the Steam install of Factorio (path in
 ## Game tests (`run_all.py`)
 
 - Only what was changed: `LB_ONLY=run_snap,run_rules python tools/run_all.py params_test` runs just those parts of `params_test` (each part makes its own
-  designs, so a new check goes into its own `run_*` part and is tested alone). The big linear suites (`gui_test`, `ux_test`) are not split like this:
-  put new checks in a part of `params_test`, or a small suite of their own, and leave them out of the broad ones.
+  designs, so a new check goes into its own `run_*` part and is tested alone). `gui_test` has parts too (`LB_ONLY=run_conflicts python tools/run_all.py
+  gui_test`, the names are in its `PARTS`): each sets up the example cell and opens the window when it runs alone. `ux_test` is not split yet.
+- A failed check prints, under its line, how the player's view stood (`view: {render_mode, controller, windows, top, refresh_held, ...}`, see
+  `api.view_state`): look there first. Many failures of the game view and the map are decided by it (on the map, or in the remote view, a click
+  goes to the map's buttons).
+- Find the cause before changing code: one run with a probe of the state at the failing step, not a fix per run. The mod's storage from the
+  running test game: `python tools/peek.py dragged.1` (keys below `storage.lb`, joined by dots), `python tools/peek.py --view`; in a test
+  `game.peek("top.1")` and `game.view_state()`. For anything else, `/c __living-blueprints__ ...` runs in the mod (see the rcon quirks below).
 - Runs every suite in one session; each suite also runs alone (`python tools/ux_test.py`).
 - A suite's frame comes from the harness: `with pt.joined_game() as game:` (a server of the instance with the client joined, closed
   afterwards; `run_all.py` keeps its shared ones), checks with `t.check(...)`, and `return t.summary()` at the end. Shared helpers live there
