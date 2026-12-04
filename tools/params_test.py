@@ -810,6 +810,7 @@ def run_loop_machine_swap(game):
     import showcase
     game.call("ensure_character")
     ox, oy = 540, 2
+    home = game.run("local p = game.players[1].position rcon.print(p.x .. ',' .. p.y)").strip()
     game.run("game.players[1].teleport({x=%d, y=%d})" % (ox + 20, oy - 6))
     # (in the area the parts before used: their placements go first, so no check of theirs builds into this one)
     for earlier in game.call("instances"):
@@ -892,6 +893,7 @@ def run_loop_machine_swap(game):
             (machines("assembling-machine-2"), machines("assembling-machine-1"), game.call("instance", instance)["conflicts"]))
     game.call("drop_instance", instance)
     game.call("clear_area", *area)
+    game.run("game.players[1].teleport({%s})" % home)
 
 
 def run_restructure(game):
@@ -2836,8 +2838,8 @@ def main() -> int:
     with pt.joined_game() as game:
         # (`LB_ONLY=run_snap,run_rules` runs only those parts: each makes its own designs, so what was just changed is tested alone and not the rest)
         only = [name for name in os.environ.get("LB_ONLY", "").split(",") if name]
-        for part in (run, run_editor, run_links, run_mismatch, run_cut_paste, run_repeat_features, run_rules, run_switch, run_loop_machine_swap, run_restructure, run_snap,
-                     run_snap_layout, run_snap_more, run_emptied, run_emptied_ghosts, run_snap_grid0, run_belt_family, run_bind_upgrade, run_param_markers, run_give_temporary, run_supply_steady, run_wire_boiler, run_wire_drains, run_power_no_room, run_flipped, run_child_over_tests, run_interface_unchanged, run_map_zoom, run_rich_names, run_name_tip, run_design_summary, run_variant_figures, run_spike_probe, run_variant_large, run_science_wiring, run_steel_guess, run_build_stutter, run_science_inserters, run_green_inserter, run_too_few_makers, run_blue_engines, run_slow_design, run_output_inserter, run_research_follows_game, run_furnace_guess, run_part_overrides, run_snap_oracle, run_relayout, run_wire_between, run_child_poles, run_stale_blueprint, run_power, run_design_panel, run_types):
+        for part in (run, run_editor, run_links, run_mismatch, run_cut_paste, run_repeat_features, run_rules, run_switch, run_restructure, run_snap,
+                     run_snap_layout, run_snap_more, run_emptied, run_emptied_ghosts, run_snap_grid0, run_belt_family, run_bind_upgrade, run_param_markers, run_give_temporary, run_supply_steady, run_wire_boiler, run_wire_drains, run_power_no_room, run_flipped, run_child_over_tests, run_interface_unchanged, run_map_zoom, run_rich_names, run_name_tip, run_design_summary, run_variant_figures, run_spike_probe, run_variant_large, run_science_wiring, run_steel_guess, run_build_stutter, run_science_inserters, run_green_inserter, run_too_few_makers, run_blue_engines, run_slow_design, run_output_inserter, run_research_follows_game, run_furnace_guess, run_part_overrides, run_snap_oracle, run_relayout, run_wire_between, run_child_poles, run_stale_blueprint, run_power, run_design_panel, run_types, run_loop_machine_swap):
             if not only or part.__name__ in only:
                 part(game)
     return t.summary()
