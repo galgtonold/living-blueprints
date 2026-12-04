@@ -358,6 +358,39 @@ end
 
 -- Draws one placement for one player: its box, label, buttons, connections and conflict rings. Every drawing goes into the placement's own list
 -- (storage.lb.render_by[id]) and every button is marked with it, so a placement that changed is drawn again alone (see map.refresh).
+-- The other placements' boxes by surface, gathered when a narrow box first asks during one refresh and dropped at its end (from what is stored
+-- alone, so the same for every player).
+local others_index
+-- (set while a placement is drawn when its label wanted more room than its box: see map.refresh, which draws such neighbours of a change again)
+local narrow_now = false
+local function others_on(definitions, surface_index)
+  if not others_index then
+    others_index = {}
+    for _, other in ipairs(instances.sorted()) do
+      local l, t, r, b = cached_box(definitions, other)
+      if l then
+        local list = others_index[other.surface_index] or {}
+        others_index[other.surface_index] = list
+        list[#list + 1] = { id = other.id, left = l, top = t, right = r, bottom = b }
+      end
+    end
+  end
+  return others_index[surface_index] or {}
+end
+
+-- How far a label starting at x = `left`, between `top` and `bottom`, may run to the right (at most `limit`) before it meets another
+-- placement's box, or in the game view (`with_rows`) the name row above that box. A box with another right beside it gets no more than itself.
+local function free_run(definitions, instance, left, top, bottom, limit, with_rows)
+  local run = limit
+  for _, other in ipairs(others_on(definitions, instance.surface_index)) do
+    if other.id ~= instance.id and other.right > left and other.left < left + run
+      and other.top - (with_rows and 1.4 or 0) < bottom and other.bottom > top then
+      run = math.min(run, other.left - left - 0.1)
+    end
+  end
+  return run
+end
+
 local function draw_one(player, definitions, instance)
     local surface = game.surfaces[instance.surface_index]
     local definition = definitions[instance.definition]
@@ -433,7 +466,13 @@ local function draw_one(player, definitions, instance)
           -- fit are left out, stop tracking first (it is in the placement's list in the window too), and the name is shortened to what is left.
           local row_buttons, text = buttons, label_text
           local room = right - left
-          if width + 0.3 + #buttons * 1.2 > room + 0.05 then
+          local wanted = width + 0.3 + #buttons * 1.2
+          if wanted > room + 0.05 then
+            -- (past the box where nothing else is: a placement standing alone shows its whole row, however narrow)
+            narrow_now = true
+            room =math.max(room, free_run(definitions, instance, left, label_y - 0.5, label_y + 0.5, wanted + 0.1, true))
+          end
+          if wanted > room + 0.05 then
             -- What is given up, in turn, until the name fits shortened to a few letters: stop tracking, then the other buttons (all of them
             -- are in the placement's list in the window too). A box of 7 tiles lost its X as soon as a
             -- conflict's sign or the values button came, and a playtester found no way to unlink it on the map; a box of 3 tiles showed no name
@@ -484,8 +523,8 @@ local function draw_one(player, definitions, instance)
         end
 
         -- The map: the name inside the box at its top left corner, and the buttons after it; down the left side, turned, for a box much taller
-        -- than wide. The way is the box's shape alone. A box too small for the name shows the buttons alone, and one too small for those nothing but
-        -- itself: never anything outside it, where it would lie over other placements.
+        -- than wide. The way is the box's shape alone. A box too small for the name runs the label on out of it, to the right, as far as no other
+        -- placement is there (it would lie over that one); where one is, the box shows the buttons alone, or nothing but itself.
         do
           local px = chart_tiles_per_pixel()
           local pad, button_size = CHART_PAD_PX * px, CHART_BUTTON_PX * px
@@ -511,6 +550,30 @@ local function draw_one(player, definitions, instance)
           end
           local with_name = chart_text ~= nil and room > 0
           local shown = across >= thickness and (with_name or pad + buttons_length <= along)
+          if not (shown and with_name) then
+            -- A box too small for its name runs the whole label on, out of it to the right, where no other placement is: a placement standing
+            -- alone showed nothing at all on the map.
+            -- (shortened, as far as it must, to the room there is; or the buttons alone)
+            narrow_now = true
+            local char = CHART_CHAR_PX * px
+            local full = label_length * char
+            local wanted = pad + full + pad + buttons_length
+            local run = free_run(definitions, instance, left, top, top + thickness, wanted + 0.1, false)
+            local letters = math.min(label_length, math.floor((run - pad - pad - buttons_length) / char)) - (conflicts and 4 or 0)
+            if letters >= 4 then
+              turned, shown, with_name, text_scale = false, true, true, 1
+              if run >= wanted then
+                chart_text, text_length = label_text, full
+              else
+                local short = richname.shorten(shown_name, letters)
+                chart_text = conflicts and (#instance.conflicts == 1 and { "lb-map.map-conflicts-one", short }
+                  or { "lb-map.map-conflicts-many", short, #instance.conflicts }) or { "lb-map.map-name", short }
+                text_length = (richname.width(short) + (conflicts and 4 or 0)) * char
+              end
+            elseif not shown and run >= pad + buttons_length then
+              turned, shown, with_name = false, true, false
+            end
+          end
           if shown then
             local length = pad + (with_name and text_length + pad or 0) + buttons_length
             -- (positions along the label: from the corner, across the box or down it)
@@ -1135,6 +1198,7 @@ local function draw_instance(definitions, instance)
   storage.lb.render_by[instance.id] = list
   local before = redirect
   redirect = list
+  narrow_now = false
   for _, player in pairs(game.players) do
     if player.connected and map.enabled(player) then
       storage.lb.map_buttons[player.index] = storage.lb.map_buttons[player.index] or {}
@@ -1147,6 +1211,28 @@ local function draw_instance(definitions, instance)
     end
   end
   redirect = before
+  -- (where it stands, and whether its label looked for room beside it, for the neighbours' sake when something changes: see map.refresh)
+  local left, top, right, bottom = cached_box(definitions, instance)
+  storage.lb.drawn_box[instance.id] = left and { surface_index = instance.surface_index, left = left, top = top, right = right,
+    bottom = bottom, narrow = narrow_now } or nil
+end
+
+-- The placements whose label may run out of their box into where one of `boxes` stands or stood: to the left of it, about level with it.
+local function narrow_neighbours(boxes, skip)
+  local found = {}
+  for id, box in pairs(storage.lb.drawn_box) do
+    if box.narrow and not skip[id] then
+      for _, near in ipairs(boxes) do
+        if near.surface_index == box.surface_index and box.left < near.left and near.left - box.left < 60
+          and box.top - 1.5 < near.bottom and box.top + 4.5 > near.top - 1.5 then
+          found[#found + 1] = id
+          break
+        end
+      end
+    end
+  end
+  table.sort(found)
+  return found
 end
 
 -- Draws the placements again: all of them, or only those of `ids` (a list of placement ids: those that changed, or were added or removed).
@@ -1158,32 +1244,54 @@ function map.refresh(ids)
   -- (the stored designs as they are, not copies: the drawing only reads them)
   local definitions = library.peek_all()
   local drawn = storage.lb.drawn_amber
+  others_index = nil
   if ids == nil then
     clear()
     remove_old_tags()
     drawn = {}
     storage.lb.drawn_amber = drawn
+    storage.lb.drawn_box = {}
     for _, instance in ipairs(instances.sorted()) do
       draw_instance(definitions, instance)
       -- (the colour each placement is drawn in now, whether or not anyone has the boxes shown: see map.stale)
       drawn[instance.id] = is_amber(instance)
     end
   else
-    local seen = {}
+    storage.lb.drawn_box = storage.lb.drawn_box or {}
+    local seen, boxes = {}, {}
+    local function again(id)
+      seen[id] = true
+      forget(id)
+      local old = storage.lb.drawn_box[id]
+      storage.lb.drawn_box[id] = nil
+      local instance = instances.get(id)
+      if instance then
+        draw_instance(definitions, instance)
+        drawn[id] = is_amber(instance)
+      else
+        drawn[id] = nil
+      end
+      -- (only a box that came, went or moved concerns the neighbours: most redraws are a change of colour)
+      local new = storage.lb.drawn_box[id]
+      if not (old and new and old.surface_index == new.surface_index and old.left == new.left and old.top == new.top
+          and old.right == new.right and old.bottom == new.bottom) then
+        boxes[#boxes + 1] = old
+        boxes[#boxes + 1] = new
+      end
+    end
     for _, id in ipairs(ids) do
       if not seen[id] then
-        seen[id] = true
-        forget(id)
-        local instance = instances.get(id)
-        if instance then
-          draw_instance(definitions, instance)
-          drawn[id] = is_amber(instance)
-        else
-          drawn[id] = nil
-        end
+        again(id)
+      end
+    end
+    -- A label that ran out of its box beside one that changed may now lie over it, or one kept short may now find room where that one was.
+    if #boxes > 0 then
+      for _, id in ipairs(narrow_neighbours(boxes, seen)) do
+        again(id)
       end
     end
   end
+  others_index = nil
   -- Under each button an invisible entity, so the building behind it is not selected by the mouse over the button (only what changed is touched).
   local flat = {}
   for _, list in pairs(storage.lb.map_buttons or {}) do

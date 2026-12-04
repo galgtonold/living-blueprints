@@ -3,8 +3,9 @@ Version: 0.1.5
 Date: ????
   Changes:
     - Pointing at a placement's name outlines the whole name, not one tile of it.
-    - A narrow placement keeps its name, shortened: its buttons make way for it (they are in the placement's list in the window too).
-      Before, a placement of 3 tiles showed only its pencil and no name.
+    - A narrow placement with nothing beside it shows its whole name and its buttons, running on past its box, in the game view and on the
+      map (where a small one showed nothing). One with another placement right beside it keeps its name, shortened, within its box, the
+      buttons making way (they are in the placement's list in the window too). Before, a placement of 3 tiles showed only its pencil.
   Bugfixes:
     - A placement whose blueprint holds a building on the very spot of the same building of a blueprint inside it (as one made from a
       blueprint string or by script can) no longer shows a false conflict when a parameter changes that building: the building standing

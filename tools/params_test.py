@@ -1596,15 +1596,33 @@ def run_map_zoom(game):
     game.run("game.players[1].set_controller{type=defines.controllers.remote, position={x=1003, y=3}}")
     game.run("game.players[1].zoom = 0.1")
     game.wait_ticks(40)
-    far = game.call("map_button_of", "mzm1")
-    t.check("on the map, the small design's box cannot hold its buttons: it shows none (nothing outside the box)",
-            not far, far)
+    far = game.call("map_button_of", "mzm1", "lb-map-name")
+    t.check("on the map, a small placement with nothing beside it runs its label on out of its box: name and buttons",
+            far.get("view") == "chart" and 1002 < far.get("left", 0) < 1003 and far.get("right", 0) > 1005
+            and game.call("map_button_of", "mzm1", "lb-detach").get("view") == "chart", far)
     game.run("game.players[1].zoom = 1")
     game.wait_ticks(40)
     near = game.call("map_button_of", "mzm1", "lb-map-name")
     near = near if isinstance(near, dict) else {}
-    t.check("zoomed in, the game view's label is used: in a box of 3 tiles the name, the buttons making way for it",
-            near.get("view") == "game" and near.get("left") == 1002 and near.get("right", 99) <= 1005.01, near)
+    stop = game.call("map_button_of", "mzm1", "lb-detach")
+    t.check("zoomed in, the game view's label is used, the same: the row runs on past a box of 3 tiles, X and all",
+            near.get("view") == "game" and near.get("left") == 1002 and near.get("right", 0) >= 1004.99
+            and stop.get("view") == "game" and stop.get("left", 0) > 1005.5, (near, stop))
+    # Another placement right beside it: the row keeps within its own box again, the buttons making way for the name; on the map the box
+    # shows nothing, while the one beside it, with nothing on its right, runs on.
+    second = game.call("track", "mzm1", 1003, 0, 0)["instance"]
+    near = game.call("map_button_of", "mzm1", "lb-map-name")
+    stop = game.call("map_button_of", "mzm1", "lb-detach")
+    t.check("beside another, a box of 3 tiles keeps its row to itself: the name, the buttons making way",
+            near.get("view") == "game" and near.get("left") == 1002 and near.get("right", 99) <= 1005.01
+            and stop.get("left", 0) > 1008, (near, stop))
+    game.run("game.players[1].zoom = 0.1")
+    game.wait_ticks(40)
+    far = game.call("map_button_of", "mzm1", "lb-map-name")
+    t.check("on the map the first shows nothing over its neighbour; the neighbour's label runs on", far.get("left", 0) > 1005, far)
+    game.call("drop_instance", second)
+    game.run("game.players[1].zoom = 1")
+    game.wait_ticks(40)
     # A wide design (40 by 6) has its name and buttons inside its box, along the top; a tall one (6 by 40) down its left side.
     game.run("local p = game.players[1] p.set_controller{type=defines.controllers.character, character=p.character}")
     game.call("clear_area", 1000, 0, 1020, 10)
@@ -1739,8 +1757,8 @@ def run_name_tip(game):
             (again, reopened, elsewhere))
     game.run("local p = game.players[1] p.zoom = 1 p.set_controller{type=defines.controllers.character, character=p.character}")
     game.call("clear_area", 1160, 0, 1220, 12)
-    # A narrow placement (3 tiles) with a long name: the buttons make way, and the name stays, shortened (the pencil once took the room, and no
-    # name was shown at all).
+    # A narrow placement (3 tiles) with a long name and nothing beside it: the row runs on past the box (once the pencil took the room and no name
+    # was shown at all; then the name stayed, shortened, and the buttons were gone).
     game.call("clear_area", 1160, 20, 1180, 30)
     for y in range(3):
         game.call("place", "transport-belt", 1160.5, 20.5 + y, 0)
@@ -1756,7 +1774,15 @@ def run_name_tip(game):
     texts = game.run("local o = {} for _, r in pairs(rendering.get_all_objects('living-blueprints')) do if r.type == 'text' and r.render_mode == 'game' "
                      "and r.surface.name == 'nauvis' and r.target.position.x > 1169 and r.target.position.x < 1174 and r.target.position.y < 21 then "
                      "o[#o+1] = serpent.line(r.text) end end rcon.print(table.concat(o, ' || '))").strip()
-    t.check("a narrow placement shows its name shortened in the game view", named.get("view") == "game" and "Iron" in texts, (named, texts))
+    pencil = game.call("map_button_of", "tipnarrow")
+    t.check("a narrow placement with nothing beside it shows its whole name in the game view, and its buttons after it",
+            named.get("view") == "game" and "row with a" in texts and pencil.get("view") == "game" and pencil.get("left", 0) > named.get("right", 99),
+            (named, texts, pencil))
+    # Pointing at the name of such a row outlines it all, out past the box.
+    covers = game.run("local n, r = 0, nil for _, e in pairs(game.surfaces.nauvis.find_entities_filtered{position = {%f, %f}, radius = 8}) do "
+                      "if e.name:find('^lb%%-hit%%-w') then n = n + 1 r = e.selection_box.right_bottom.x end end "
+                      "rcon.print(n .. ',' .. tostring(r))" % (named["x"], named["y"])).strip().split(",")
+    t.check("its outline runs out past the box with the name", covers[0] == "1" and float(covers[1]) > 1173.5, covers)
     game.call("clear_area", 1160, 20, 1180, 30)
 
 

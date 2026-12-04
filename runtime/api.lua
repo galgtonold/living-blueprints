@@ -700,6 +700,7 @@ function api.reset_all()
   storage.lb.render = {}
   storage.lb.render_by = {}
   storage.lb.drawn_amber = nil
+  storage.lb.drawn_box = nil
   storage.lb.sweep_changed_ids = nil
   storage.lb.lab = nil
   storage.lb.lab_pending = {}
