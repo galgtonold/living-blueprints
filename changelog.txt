@@ -1,8 +1,10 @@
 ---------------------------------------------------------------------------------------------------
 Version: 0.1.5
-Date: ????
+Date: 2026-12-05
   Changes:
     - Pointing at a placement's name outlines the whole name, not one tile of it.
+    - Stepping to a conflict (Next and Previous in the window of a conflicted part, and Next conflict) brings the view in close enough to see
+      the part: a view left zoomed out showed it on the map.
     - A narrow placement with nothing beside it shows its whole name and its buttons, running on past its box, in the game view and on the
       map (where a small one showed nothing). One with another placement right beside it keeps its name, shortened, within its box, the
       buttons making way (they are in the placement's list in the window too). Before, a placement of 3 tiles showed only its pencil.
@@ -10,6 +12,7 @@ Date: ????
     - A placement whose blueprint holds a building on the very spot of the same building of a blueprint inside it (as one made from a
       blueprint string or by script can) no longer shows a false conflict when a parameter changes that building: the building standing
       there was taken for the other one, and the changed one for removed.
+    - The main window, just opened, takes in changes at once: the game centring it was taken for a drag, which held them back half a second.
 ---------------------------------------------------------------------------------------------------
 Version: 0.1.4
 Date: 2026-12-04
