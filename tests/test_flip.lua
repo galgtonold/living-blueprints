@@ -157,4 +157,24 @@ return function(check, assert_equal)
     assert_equal(upside.signal.direction, 0)
     assert_equal(upside.curve.direction, 10)
   end)
+
+  check("turn and flip: an inserter's own pickup and drop spots (Bob's Adjustable Inserters) turn and flip with the placement", function()
+    local definitions = { arm = { id = "arm", name = "arm", version = 1, children = {}, elements = {
+      reach = { name = "inserter", quality = "normal", direction = 12, position = { x = 2.5, y = 1.5 },
+        settings = { pickup_position = { -2, 0 }, drop_position = { 1.2, 0 } } },
+      plain = { name = "inserter", quality = "normal", direction = 12, position = { x = 4.5, y = 1.5 }, settings = {} },
+    } } }
+    local function spots(transform)
+      transform.position = { x = 0, y = 0 }
+      local placed = expand.instance_elements(definitions, "arm", transform).reach.settings
+      return placed.pickup_position[1] .. "," .. placed.pickup_position[2] .. " " .. placed.drop_position[1] .. "," .. placed.drop_position[2]
+    end
+    assert_equal(spots({ rotation = 0 }), "-2,0 1.2,0")
+    -- (a quarter turn clockwise: west is north; as the game turns them when it builds the blueprint turned)
+    assert_equal(spots({ rotation = 1 }), "0,-2 0,1.2")
+    assert_equal(spots({ rotation = 2 }), "2,0 -1.2,0")
+    assert_equal(spots({ rotation = 0, mirror = true }), "2,0 -1.2,0")
+    assert_equal(definitions.arm.elements.reach.settings.pickup_position[1], -2)
+    assert_equal(next(expand.instance_elements(definitions, "arm", { position = { x = 0, y = 0 }, rotation = 1 }).plain.settings), nil)
+  end)
 end

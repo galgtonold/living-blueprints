@@ -1595,6 +1595,19 @@ do
   end
 end
 
+-- (Bob's Adjustable Inserters' own event: where an inserter picks up and drops, changed with its keys, raises no event of the game; with its
+-- window it is also seen when the window closes, see on_gui_closed)
+do
+  local ok, adjusted = pcall(function()
+    return prototypes.custom_event["on_bobs_inserter_adjusted"]
+  end)
+  if ok and adjusted then
+    script.on_event(adjusted.event_id, function(event)
+      mark_changed(event.entity)
+    end)
+  end
+end
+
 -- Placements touched by recent changes (on the tiles of their parts) are queued for the sweep, which checks them a few at a time.
 local function queue_changed()
   local changed = storage.lb.changed

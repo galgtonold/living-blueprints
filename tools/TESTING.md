@@ -236,6 +236,9 @@ with Space Age. The zips came from the mod portal (signed in, checked against it
 get landfill, a planet's building gets its planet's surface conditions on nauvis for its turn, and the cell grows with the building.
 What still can't stand anywhere on nauvis (a sea pump at the shore, Maraxsis's trench duct) is listed as a test limit.
 
+`python tools/bob_inserters_test.py` checks Bob's Adjustable Inserters (an inserter's own pickup and drop spots in the figures, the
+blueprint, turned placements, the editor and Bob's own event), in instance c with `.itest/mods-bobins`, which it makes from the zips the first time.
+
 ## The test instance is separate from the sample game
 
 `python tools/run_all.py` sets `LB_INSTANCE=t`: its own server and client (config `*-t.ini`, data in `.itest/data-t` and

@@ -135,6 +135,33 @@ local function mirror_settings(state)
   return settings
 end
 
+-- The settings that are a spot relative to the part: where an inserter picks up and drops, when a mod lets them be changed (Bob's Adjustable
+-- Inserters). Stored as the blueprint has them, as the design lies; a turned or flipped placement has them turned and flipped as its parts.
+local VECTOR_SETTINGS = { "pickup_position", "drop_position" }
+local function vector_settings(settings, transform)
+  if type(settings) ~= "table" or not (settings.pickup_position or settings.drop_position)
+      or ((transform.rotation or 0) % 4 == 0 and not transform.mirror) then
+    return settings
+  end
+  local copy = {}
+  for key, value in pairs(settings) do
+    copy[key] = value
+  end
+  for _, key in ipairs(VECTOR_SETTINGS) do
+    local value = settings[key]
+    if type(value) == "table" then
+      local x, y = value.x or value[1], value.y or value[2]
+      if type(x) == "number" and type(y) == "number" then
+        local turned = expand.transform_position({ x = x, y = y }, transform)
+        -- (in the shape it came in: the blueprint's list of two, or x and y)
+        copy[key] = value.x ~= nil and { x = turned.x, y = turned.y } or { turned.x, turned.y }
+      end
+    end
+  end
+  return copy
+end
+expand.vector_settings = vector_settings
+
 -- Apply a transform {position = {x, y}, rotation = quarter turns, mirror = flipped or not} to a state.
 local function transform_state(state, transform)
   local placed = expand.transform_position(state.position, transform)
@@ -143,7 +170,7 @@ local function transform_state(state, transform)
     quality = state.quality,
     direction = expand.placed_direction(state, transform.rotation or 0, transform.mirror),
     position = { x = placed.x + transform.position.x, y = placed.y + transform.position.y },
-    settings = transform.mirror and mirror_settings(state) or state.settings,
+    settings = vector_settings(transform.mirror and mirror_settings(state) or state.settings, transform),
   }
 end
 
