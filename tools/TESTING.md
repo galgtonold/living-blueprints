@@ -32,7 +32,12 @@ Prerequisites: `pip install lupa pillow`, the Steam install of Factorio (path in
   `python tools/run_all.py ux_test gui_test` (named suites), `python tools/run_all.py --changed`
   (the suites covering the files changed since the last fully green run, via the `AFFECTS` table in
   `run_all.py`; a file not in the table runs everything), `--list` shows the table.
-  A full green run moves the baseline. Per-suite times of the last run are in `.itest/timings.json`.
+  A full green run moves the baseline. Per-suite times of the last run are in `.itest/timings.json`, and each suite's slowest
+  stretches between checks in `.itest/steps.json` (`--profile` prints them). The params_test checks timed by the clock
+  ("... ticks take more than 10 ms") fail in a test game that has run several full suites for hours and pass in a fresh
+  one: before taking such a failure for a slowdown, rerun it alone after `--stop` (`LB_ONLY=run_slow_design`), and compare
+  the old code there too.
+
 - The game stays up between runs, so a run without code changes starts at once. In tests wait for a state with
   `t.wait_until(...)`, and for a check that something did *not* change use `game.wait_ticks(90)` (game ticks, 60 per
   second), never `time.sleep`. Wait for the state that comes, not for one that may not: after opening a design wait for its

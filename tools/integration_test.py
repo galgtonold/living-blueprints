@@ -138,8 +138,9 @@ def start_server(from_save=None) -> Rcon:
     raise RuntimeError("server did not start")
 
 
-def wait_until(condition, timeout: float = 15.0, interval: float = 0.25):
-    """Polls until condition() returns a value, so a step continues as soon as the game has caught up."""
+def wait_until(condition, timeout: float = 15.0, interval: float = 0.1):
+    """Polls until condition() returns a value, so a step continues as soon as the game has caught up. (Every tenth of a second: a quarter
+    left each of the some hundred waits of a full run an eighth of a second late on average)"""
     deadline = time.time() + timeout
     while time.time() < deadline:
         value = condition()
@@ -228,11 +229,14 @@ class Game:
                 self.run("game.speed = %s" % (before or "1"))
 
 
-# Waits of at least this many ticks run at FAST_SPEED (see Game.wait_ticks).
+# Waits of at least this many ticks run at FAST_SPEED (see Game.wait_ticks). (Not lower: map labels, button rows and clicks need the client to
+# draw at speed 1 during shorter waits, and broke at 60)
 LONG_WAIT = 300
 FAST_SPEED = 32
 
 RESULTS = []
+# (when each check was made, by the clock: run_all --profile shows the slowest stretches between checks)
+CHECK_TIMES = []
 
 
 def summary() -> int:
@@ -249,6 +253,7 @@ ON_FAILURE = None
 
 def check(name: str, condition: bool, detail=""):
     RESULTS.append((name, bool(condition), detail))
+    CHECK_TIMES.append(time.time())
     marker = "PASS" if condition else "FAIL"
     print(f"{marker}: {name}" + (f"  [{detail}]" if detail and not condition else ""))
     if not condition and ON_FAILURE is not None:

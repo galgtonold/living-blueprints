@@ -11,6 +11,7 @@ Usage: python tools/run_all.py                  every suite (do this once before
                                                   the last fully green run (all of them for a file
                                                   with no entry in AFFECTS)
        python tools/run_all.py --list             the suites and what covers what
+       add --profile to print each suite's slowest stretches between checks (always kept in .itest/steps.json)
        add --stop to shut the game down afterwards
 """
 import hashlib
@@ -71,6 +72,8 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 KEEP = t.ITEST / f"keep{t.SUFFIX}.json"
 GREEN = t.ITEST / "last-green.json"
 TIMINGS = t.ITEST / "timings.json"
+# (the slowest stretches of each suite, see slowest_steps)
+STEPS = t.ITEST / "steps.json"
 # Which suites exercise which source files. A file that is not listed here (or a listed one that matches
 # "*") can affect anything, so a change to it runs every suite.
 AFFECTS = {
@@ -176,9 +179,20 @@ def connect() -> t.Rcon:
     return rcon
 
 
-def run_suites(game, client_pid: str, suites) -> int:
+def slowest_steps(name, began, before, count=8):
+    """The stretches of a suite that took longest, each up to the check it ended with: (seconds, check)."""
+    steps, last = [], began
+    for (label, _, _), when in zip(t.RESULTS[before:], t.CHECK_TIMES[before:]):
+        steps.append((round(when - last, 1), label))
+        last = when
+    return sorted(steps, reverse=True)[:count]
+
+
+def run_suites(game, client_pid: str, suites, profile=False) -> int:
     failures = 0
-    timings = {}
+    # (the times of the suites not run now are kept: a run of a few suites does not lose the others')
+    timings = json.loads(TIMINGS.read_text()) if TIMINGS.exists() else {}
+    steps = json.loads(STEPS.read_text()) if STEPS.exists() else {}
     for name in suites:
         # Some suites delete the client's pid file when they finish; the next one still reads it.
         pt.CLIENT_PID.write_text(client_pid)
@@ -199,7 +213,12 @@ def run_suites(game, client_pid: str, suites) -> int:
         timings[name] = round(time.time() - began, 1)
         print(f"== {name}: {len(results) - len(failed)} passed, {len(failed)} failed, {timings[name]:.1f} s",
               flush=True)
+        steps[name] = slowest_steps(name, began, before)
+        if profile:
+            for seconds, label in steps[name]:
+                print(f"     {seconds:6.1f} s  up to: {label[:110]}", flush=True)
     TIMINGS.write_text(json.dumps(timings, indent=1))
+    STEPS.write_text(json.dumps(steps, indent=1))
     return failures
 
 
@@ -294,7 +313,7 @@ def main() -> int:
         shared = t.Game(connect())
         # (each failed check says how the player's view stood, see integration_test.check)
         t.ON_FAILURE = lambda: {k: v for k, v in shared.view_state().items() if v not in (None, False, [], {})}
-        failures = run_suites(shared, client_pid, suites)
+        failures = run_suites(shared, client_pid, suites, profile="--profile" in sys.argv)
     finally:
         # The game stays up for the next run, so a run without mod changes skips the start-up.
         # Pass --stop to shut it down.
