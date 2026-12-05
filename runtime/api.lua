@@ -2398,6 +2398,11 @@ function api.flow_report(x1, y1, x2, y2)
   return json(flow_graph.solve(game.surfaces.nauvis, { { x1, y1 }, { x2, y2 } }))
 end
 
+-- (for tests) the same on another surface, the editing area's for one: { machines, ... }.
+function api.flow_report_on(surface_name, x1, y1, x2, y2)
+  return json(flow_graph.solve(game.surfaces[surface_name], { { x1, y1 }, { x2, y2 } }))
+end
+
 -- The figures drawn at belt ends in the editing area of the first player: { texts }.
 function api.flow_marks()
   local open = storage.lb.lab.open[1]

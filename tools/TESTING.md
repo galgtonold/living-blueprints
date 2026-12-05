@@ -240,6 +240,9 @@ What still can't stand anywhere on nauvis (a sea pump at the shore, Maraxsis's t
 blueprint, turned placements, the editor and Bob's own event), in instance c with `.itest/mods-bobins`, which it makes from the zips the first time.
 `python tools/inserter_geometry.py` measures what each inserter moves for every pickup and drop spot within three tiles (chest to chest, a hand
 of one, about 10 minutes) into `tools/inserter_geometry.json`, which the swing model of `runtime/flow_graph.lua` (`swing_ticks`) is checked against.
+`python tools/inserter_geometry_belts.py` does the same with a belt at one end (taking from a full belt, or dropping on one), for hands 1, 2, 3, 5,
+8 and 12 (headless on instance c with Bob's mods, about an hour) into `tools/inserter_geometry_belts.json`; `python tools/gen_inserter_belt_rates.py`
+turns it into `runtime/inserter_belt_rates.lua`, the rates the figures use for a moved inserter at a belt.
 
 ## The test instance is separate from the sample game
 

@@ -65,6 +65,10 @@ local BASE_ROTATION = { inserter = 0.014, ["long-handed-inserter"] = 0.02, ["fas
 -- its ends (chest or machine on both sides, a belt to drop on, a belt to take from). Between the measured hand sizes the rate is interpolated, beyond
 -- them it goes on with the last slope.
 local MEASURED = require("runtime.inserter_rates")
+-- And for an inserter whose pickup and drop spots were moved (Bob's Adjustable Inserters) with a belt at an end: what it moves at every spot within
+-- three tiles, by the way the belt runs (tools/inserter_geometry_belts.py, runtime/inserter_belt_rates.lua). Where the items come from along the
+-- belt matters a lot: the same spots move three times as much when the belt brings the items to the side the hand swings to.
+local BELT_RIGS = require("runtime.inserter_belt_rates")
 
 local function measured(kind, scenario, hand)
   local row = MEASURED[kind] and MEASURED[kind][scenario]
@@ -97,26 +101,120 @@ local function swing_ticks(pickup, drop, rotation, extension)
 end
 flow_graph.swing_ticks = swing_ticks
 
--- How much faster (above 1) or slower an inserter moves than with its own reach, when its pickup and drop spots were moved (Bob's Adjustable
--- Inserters): the measured rates are for its own reach. 1 for one that picks up and drops where it was made to.
-function flow_graph.reach_factor(inserter, record)
-  if record and record.loader then
-    return 1
+-- How fast each inserter swings and its own reach, by name (see data-final-fixes.lua), read from the game once: every read of a mod-data's
+-- `data` makes a new copy of the whole table, and the figures ask for every inserter.
+local inserter_speeds_cache
+local function inserter_speeds(name)
+  if inserter_speeds_cache == nil then
+    local data = prototypes.mod_data and prototypes.mod_data["lb-inserter-speeds"]
+    inserter_speeds_cache = data and data.data or false
   end
-  local data = prototypes.mod_data and prototypes.mod_data["lb-inserter-speeds"]
-  local own = data and data.data and data.data[inserter.name]
+  return inserter_speeds_cache and inserter_speeds_cache[name]
+end
+
+-- An inserter's own speeds and reach (see data-final-fixes.lua), and where it picks up and drops now, relative to it, when a mod moved them (Bob's
+-- Adjustable Inserters); nil for a loader, for one whose data is missing and for one that picks up and drops where it was made to.
+local function moved_spots(inserter, record)
+  if record and record.loader then
+    return nil
+  end
+  local own = inserter_speeds(inserter.name)
   if not (own and own.pickup and own.insert and (own.rotation or 0) > 0 and (own.extension or 0) > 0) then
-    return 1
+    return nil
   end
   local position = record and record.position or inserter.position
   local ok, pickup, drop = pcall(function()
     return record and record.pickup_position or inserter.pickup_position, record and record.drop_position or inserter.drop_position
   end)
   if not (ok and pickup and drop and position) then
+    return nil
+  end
+  pickup, drop = { pickup.x - position.x, pickup.y - position.y }, { drop.x - position.x, drop.y - position.y }
+  local function same(a, b)
+    local bx, by = b.x or b[1], b.y or b[2]
+    return math.abs(a[1] - bx) < 0.01 and math.abs(a[2] - by) < 0.01
+  end
+  -- (its own reach, in any of the four ways it can face: not moved)
+  for _, step in ipairs({ 0, 4, 8, 12 }) do
+    local angle = step * math.pi / 8
+    local function rot(spot)
+      local x, y = spot.x or spot[1], spot.y or spot[2]
+      return { x * math.cos(angle) - y * math.sin(angle), x * math.sin(angle) + y * math.cos(angle) }
+    end
+    if same(pickup, rot(own.pickup)) and same(drop, rot(own.insert)) then
+      return nil
+    end
+  end
+  return own, pickup, drop
+end
+
+-- How much faster (above 1) or slower an inserter moves than with its own reach, chest to chest, when its pickup and drop spots were moved (Bob's
+-- Adjustable Inserters): the measured rates are for its own reach. 1 for one that picks up and drops where it was made to.
+function flow_graph.reach_factor(inserter, record)
+  local own, pickup, drop = moved_spots(inserter, record)
+  if not own then
     return 1
   end
-  local now = swing_ticks({ pickup.x - position.x, pickup.y - position.y }, { drop.x - position.x, drop.y - position.y }, own.rotation, own.extension)
-  return swing_ticks(own.pickup, own.insert, own.rotation, own.extension) / now
+  return swing_ticks(own.pickup, own.insert, own.rotation, own.extension) / swing_ticks(pickup, drop, own.rotation, own.extension)
+end
+
+-- (one way of the swing from a belt: the inserter grabs an item coming along the belt a little before it reaches the pickup spot, up to `back` of a
+-- tile upstream (`way`: where the belt runs), wherever that makes the swing shortest; measured, see tools/inserter_geometry_belts.py)
+local function belt_swing_ticks(pickup, drop, way, back, rotation, extension)
+  local best
+  for step = 0, 6 do
+    local shift = back * step / 6
+    local ticks = swing_ticks({ pickup[1] - way[1] * shift, pickup[2] - way[2] * shift }, drop, rotation, extension)
+    best = best and math.min(best, ticks) or ticks
+  end
+  return best
+end
+
+-- (which way a belt runs, as a vector; nil if the game does not say)
+local function belt_way(belt)
+  local ok, direction = pcall(function() return belt.direction end)
+  if not (ok and direction) then
+    return nil
+  end
+  local angle = direction * math.pi / 8
+  return { math.sin(angle), -math.cos(angle) }
+end
+
+-- (the turns and mirrors of the square, as {xx, xy, yx, yy}: a placed inserter's spots and belt are matched to a measured rig by one of them)
+local SYMMETRIES = { { 1, 0, 0, 1 }, { 0, -1, 1, 0 }, { -1, 0, 0, -1 }, { 0, 1, -1, 0 }, { -1, 0, 0, 1 }, { 1, 0, 0, -1 }, { 0, 1, 1, 0 },
+  { 0, -1, -1, 0 } }
+
+-- (what an inserter of `kind` moves at these spots, relative to it, with the belt running `way`, as measured; nil where no rig was measured)
+local function rig_rate(kind, side, pickup, drop, way, hand)
+  local entry = BELT_RIGS[kind] and BELT_RIGS[kind][side]
+  if not (entry and way) then
+    return nil
+  end
+  local function tile(v)
+    return math.floor(v + 0.5)
+  end
+  local p, d, w = { tile(pickup[1]), tile(pickup[2]) }, { tile(drop[1]), tile(drop[2]) }, { tile(way[1]), tile(way[2]) }
+  for _, m in ipairs(SYMMETRIES) do
+    local function at(v)
+      return (m[1] * v[1] + m[2] * v[2]) .. "," .. (m[3] * v[1] + m[4] * v[2])
+    end
+    local rates = entry.rigs[at(p) .. "," .. at(d) .. "," .. at(w)]
+    if rates then
+      local hands = entry.hands
+      if hand >= hands[#hands] then
+        local last = hands[#hands]
+        return rates[#rates] * (measured(kind, side, hand) or 1) / (measured(kind, side, last) or 1)
+      end
+      for index = 1, #hands - 1 do
+        if hand <= hands[index + 1] then
+          local low, high = hands[index], hands[index + 1]
+          local fraction = math.max(0, (hand - low) / (high - low))
+          return rates[index] + (rates[index + 1] - rates[index]) * fraction
+        end
+      end
+    end
+  end
+  return nil
 end
 
 -- (`record`: what the reader has read of it already, see inserter_record: whether its ends are belts)
@@ -142,21 +240,49 @@ function flow_graph.inserter_rate(inserter, record)
   -- (a mod's own inserter, or one whose rotation a mod changed: the basic one's table, scaled by how much faster it swings)
   local kind = MEASURED[inserter.name] and inserter.name or "inserter"
   local scale = 1
-  local data = prototypes.mod_data and prototypes.mod_data["lb-inserter-speeds"]
-  local speed = data and data.data and data.data[inserter.name]
+  local speed = inserter_speeds(inserter.name)
   if speed and speed.rotation and BASE_ROTATION[kind] then
     scale = speed.rotation / BASE_ROTATION[kind]
   elseif inserter.name == "burner-inserter" then
     scale = 0.6 / 0.86
   end
-  local rate
-  if scenario == "both" then
-    rate = math.min(measured(kind, "to_belt", hand), measured(kind, "from_belt", hand))
-  else
-    rate = measured(kind, scenario, hand)
+  local own, pickup, drop = moved_spots(inserter, record)
+  local function rate_for(side)
+    local rate = measured(kind, side, hand) * scale
+    if not own then
+      return rate
+    end
+    -- (its spots moved: the swing a longer or shorter way. Chest to chest the time scales with the swing; with a belt at an end the inserter also
+    -- waits for the items or for room, a time of its own that the table's rate holds besides its usual swing: that is kept, the swing changed)
+    local leg_own, leg_now = swing_ticks(own.pickup, own.insert, own.rotation, own.extension), swing_ticks(pickup, drop, own.rotation, own.extension)
+    if side == "direct" then
+      return rate * leg_own / leg_now
+    end
+    -- (a measured rig of its spots and belt: that rate; else the swing worked out, see below)
+    local belt = side == "from_belt" and (record and record.pickup or inserter.pickup_target) or (record and record.drop or inserter.drop_target)
+    local found = math.abs(scale - 1) < 0.001 and belt and belt.valid and rig_rate(kind, side, pickup, drop, belt_way(belt), hand)
+    if found then
+      return found
+    end
+    if side == "from_belt" then
+      local back = kind == "long-handed-inserter" and 0.5 or 0.75
+      local target = record and record.pickup or inserter.pickup_target
+      local way = target and target.valid and belt_way(target)
+      local px, py = own.pickup.x or own.pickup[1], own.pickup.y or own.pickup[2]
+      -- (the table's rigs: the belt across the arm)
+      local across = math.abs(px) >= math.abs(py) and { 0, 1 } or { 1, 0 }
+      leg_own = belt_swing_ticks({ px, py }, own.insert, across, back, own.rotation, own.extension)
+      if way then
+        leg_now = belt_swing_ticks(pickup, drop, way, back, own.rotation, own.extension)
+      end
+    end
+    local wait = 60 * hand / rate - 2 * leg_own
+    return 60 * hand / math.max(2 * leg_now + wait, 2.5)
   end
-  -- (its spots moved: the swing a longer or shorter way; for a belt at an end too, where it also waits for the items, so less exactly)
-  return rate * scale * flow_graph.reach_factor(inserter, record)
+  if scenario == "both" then
+    return math.min(rate_for("to_belt"), rate_for("from_belt"))
+  end
+  return rate_for(scenario)
 end
 
 -- Things that stand on a tile without stopping a belt from going on.
@@ -2019,6 +2145,15 @@ local function inserter_phases(st)
     st.lane_far_from = function(inserter, segment, dropping)
       local forward = vector(segment.direction)
       local left = { forward[2], -forward[1] }
+      -- (an inserter drops on the lane its drop spot is over: the far one for the game's own inserters, the near one, or either, with Bob's
+      -- Adjustable Inserters; on the belt's middle, the far one)
+      local spot = dropping and inserter.drop_position
+      if spot then
+        local side = (spot.x - segment.x) * left[1] + (spot.y - segment.y) * left[2]
+        if math.abs(side) > 0.01 then
+          return side > 0 and 1 or 2
+        end
+      end
       local on_left = (inserter.position.x - segment.x) * left[1] + (inserter.position.y - segment.y) * left[2]
       if dropping and math.abs(on_left) <= 0.01 then
         return 2

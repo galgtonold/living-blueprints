@@ -59,6 +59,35 @@ def spots(found):
     return [(round(i["px"], 2), round(i["py"], 2)) for i in found]
 
 
+LAB = "living-blueprints-lab"
+FIXTURES = pathlib.Path(__file__).with_name("fixtures")
+
+
+def compare(game, fixture, seconds=120):
+    """A design opened in the editor: for each machine (recipe, figures, maximum, what the game made a second over `seconds`)."""
+    design = game.call("import_text", (FIXTURES / fixture).read_text().strip())["ids"][-1]
+    if not game.call("lab_open", design).get("ok"):
+        return []
+    box = json.loads(game.run(
+        "local x1, y1, x2, y2 = 1e9, 1e9, -1e9, -1e9 "
+        "for _, e in pairs(game.surfaces['%s'].find_entities_filtered{type = {'assembling-machine', 'inserter', 'transport-belt'}}) do "
+        "x1 = math.min(x1, e.position.x) y1 = math.min(y1, e.position.y) x2 = math.max(x2, e.position.x) y2 = math.max(y2, e.position.y) end "
+        "rcon.print(helpers.table_to_json({x1 - 3, y1 - 3, x2 + 3, y2 + 3}))" % LAB))
+    count = ("local out = {} for _, e in pairs(game.surfaces['%s'].find_entities_filtered{type = 'assembling-machine', area = {{%f, %f}, {%f, %f}}}) "
+             "do out[#out + 1] = {x = e.position.x, y = e.position.y, done = e.products_finished} end rcon.print(helpers.table_to_json(out))" % (LAB, *box))
+    game.wait_ticks(1800)
+    report = game.call("flow_report_on", LAB, *box)
+    before = {(m["x"], m["y"]): m["done"] for m in json.loads(game.run(count))}
+    game.wait_ticks(seconds * 60)
+    after = {(m["x"], m["y"]): m["done"] for m in json.loads(game.run(count))}
+    game.call("lab_commit")
+    out = []
+    for m in sorted(report.get("machines", []), key=lambda m: (m["recipe"], m["y"])):
+        made = [(after[k] - before[k]) / seconds for k in after if abs(k[0] - m["x"]) < 0.1 and abs(k[1] - m["y"]) < 0.1]
+        out.append((m["recipe"], round(m["crafts"] or 0, 3), m["max"], round(made[0], 3) if made else None))
+    return out
+
+
 def main() -> int:
     t.MODS = mods_folder()
     game = t.Game(t.start_server())
@@ -166,6 +195,20 @@ def main() -> int:
             t.check(f"the swing of {kind} as measured: within 3 % for nine spots in ten, 16 % at worst",
                     errors_by_spot[int(len(errors_by_spot) * 0.9)] < 0.03 and errors_by_spot[-1] < 0.16,
                     (errors_by_spot[len(errors_by_spot) // 2], errors_by_spot[int(len(errors_by_spot) * 0.9)], errors_by_spot[-1]))
+        # Designs of players with Bob's (tools/fixtures/bob_*.txt), opened in the editor: the figures of each machine against what it makes there.
+        game.run("game.forces.player.research_all_technologies() local f = game.forces.player "
+                 "f.inserter_stack_size_bonus = 0 f.bulk_inserter_capacity_bonus = 0 f.belt_stack_size_bonus = 0")
+        near = compare(game, "bob_near_drop_cable.txt")
+        t.check("cable dropped on the near lane is counted there: every machine's figures as in the game, within 0.05 a second",
+                near and all(abs(f - g) <= 0.05 for _, f, _, g in near), near)
+        # An inserter that takes plates from the belt right beside the machine (pickup three tiles off, drop a tile along): the belt brings the
+        # items from the far side, so the hand waits for them; with a hand of one and of three.
+        for hand in (1, 3):
+            game.run(f"game.forces.player.inserter_stack_size_bonus = {hand - 1}")
+            short = compare(game, "bob_short_swing_gears.txt")
+            t.check(f"a short swing from a belt with a hand of {hand}: the gears' figures as in the game, within 5 %",
+                    short and all(g and abs(f - g) <= 0.05 * g for _, f, _, g in short), short)
+        game.run("game.forces.player.inserter_stack_size_bonus = 0")
         errors = game.call("strict", False).get("errors") or {}
         t.check("no error caught", not errors, errors)
     finally:

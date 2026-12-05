@@ -1890,8 +1890,9 @@ script.on_nth_tick(SYNC_INTERVAL, function()
   if not storage.lb.keep_editor_sessions then
     local gone = {}
     for index in pairs(storage.lb.lab and storage.lb.lab.open or {}) do
-      local player = game.get_player(index)
-      if not (player and player.valid and player.connected) then
+      -- (index 0: the stand-in of tests without a player, see api.lab_open; no player of the game)
+      local player = index >= 1 and game.get_player(index)
+      if index >= 1 and not (player and player.valid and player.connected) then
         gone[#gone + 1] = index
       end
     end

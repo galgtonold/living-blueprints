@@ -10,6 +10,10 @@ Date: ????
       Bob's keys counts as a change made there.
       The figures time each inserter's swing from its own spots: how far it turns and reaches out, measured in the game for every spot within
       three tiles. A short swing, pickup and drop side by side at the far end, moves about ten times what the inserter does with its usual reach.
+      An inserter set to drop on the near lane of a belt puts its items there in the figures too (they went on the far lane).
+      With a belt at an end the figures take what was measured for the spots and the way the belt runs: the same spots move three times as
+      much when the belt brings the items to the side the hand swings to. A short swing from a belt read 1.5 gears a second where the game
+      makes 0.85.
   Bugfixes:
     - The window of the editor's infinity pipe turned east to west was titled with an unknown key.
     - A machine held back by its input belt, at a tile where inserters put on and take off, read "[entity=nil] full": it names the belt again,
