@@ -703,8 +703,11 @@ def main() -> int:
                 and game.run("rcon.print(game.players[1].gui.top['lb-undo-bar'] and 1 or 0)").strip() == "0"
                 and queued.get("tag") is not None
                 and len(game.call("instances")) == tracked - 1, (stop_hit, queued, tracked, len(game.call("instances"))))
-        game.call("undo_queue_apply")
-        t.check("Ctrl+Z brings the placement back", len(game.call("instances")) == tracked)
+        applied = game.call("undo_queue_apply")
+        # (waited for: it failed once beside other test games, with nothing said of why; the detail says what was undone)
+        t.wait_until(lambda: len(game.call("instances")) == tracked, 5)
+        t.check("Ctrl+Z brings the placement back", len(game.call("instances")) == tracked,
+                (applied, tracked, len(game.call("instances")), game.call("undo_queue_state")))
         game.run("game.players[1].set_controller{type=defines.controllers.character, "
                  "character=game.players[1].character}")
         t.wait_until(lambda: "x" in game.call("map_button", "lb-open-def"), 4)
@@ -720,7 +723,9 @@ def main() -> int:
         game.run("local p = game.players[1] p.cursor_stack.set_stack{name='iron-plate', count=1}")
         # Zoomed far out the game itself shows the map, where the buttons also work with something in the hand.
         game.run("game.players[1].zoom = 1")
-        game.wait_ticks(10)
+        # (the client leaves the map when it has the new zoom: on a busy computer, with other test games beside it, ten ticks were not
+        # always enough, the click was still a map click and pressed the button, and the editor it opened spoiled the steps after it)
+        t.wait_until(lambda: game.run("rcon.print(tostring(game.players[1].render_mode == defines.render_mode.game))").strip() == "true", 5)
         held_hit = game.call("map_click", edit_button["x"], edit_button["y"])
         t.check("a click with an item in the hand is not a button press", held_hit["pressed"] is False, held_hit)
         game.run("game.players[1].clear_cursor()")

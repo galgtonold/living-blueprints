@@ -6,6 +6,7 @@ Usage: python tools/flow_test.py
 """
 import os
 import sys
+import time
 
 os.environ.setdefault("LB_INSTANCE", "t")
 
@@ -289,7 +290,7 @@ def linked_belt(game):
     t.check("and the game does the same", near(measured["left"].get("iron-plate", 0), 3, 0.3) and near(measured["right"].get("copper-plate", 0), 4, 0.3), str(measured))
 
 
-def mining(game):
+def mining(game, only=None):
     # An electric mining drill puts 0.5 ore a second on the belt in front of it, 0.6 with 20% productivity; from the side of a belt it lands on the lane
     # next to it, from the end on the right lane; on two ores it gives them in the proportions of their tiles in its area (all measured).
     def ore(x0, y0, w, h, name):
@@ -329,6 +330,8 @@ def mining(game):
             ("east", 0.0, 0, {"right": {"iron-ore": 0.5}}),
             ("parallel", 0.2, 0, {"right": {"iron-ore": 0.6}}),
             ("parallel", 0.0, 2, {"right": {"iron-ore": 0.3, "copper-ore": 0.2}})]):
+        if only is not None and slot != only:
+            continue
         x, y, end = layout(slot, side, productivity, copper_rows)
         result = game.call("flow_report", x - 1, y - 1, x + 22, y + 16)
         last = tile(result, end[0], end[1])
@@ -358,6 +361,18 @@ def mining(game):
             for item, rate in items.items():
                 game_fine = game_fine and near(measured[lane].get(item, 0), rate, 0.07)
         t.check("and the game gives the same", game_fine, str(measured))
+
+
+def mining_layout(slot):
+    """One drill layout of `mining` as a step of its own (each has its own place and sets the productivity it needs), so the shards of the
+    suite can take them apart: the five together took 170 s beside other games."""
+    def step(game):
+        mining(game, slot)
+    step.__name__ = f"mining_{slot}"
+    return step
+
+
+MINING = [mining_layout(slot) for slot in range(5)]
 
 
 def fuel(game):
@@ -739,14 +754,41 @@ def async_open(game):
             and steps["n"] > 1, f"{final} after {steps['n']} looks")
 
 
+# What each step took (s, at the game speed of run_all, beside three other games), for the shards: STEP_SECONDS are the weights of
+# shard_steps, so the shards take about as long each. A step not listed counts as 10 s. (Measured 2026-12-05, mining_N shared out from the
+# 171 s of the whole mining step; worth measuring again when a step grows: run_all prints "== step NAME: s" for each.)
+STEP_SECONDS = {"loop": 19, "splitter_pickup": 6, "underground_sideload": 8, "linked_belt": 4, "fuel": 18, "pumpjack": 18, "plastic": 18,
+                "display": 5, "mining_0": 20, "mining_1": 20, "mining_2": 20, "mining_3": 20, "mining_4": 90, "drills_and_furnaces": 27,
+                "fluid": 21, "boiler": 21, "in_line": 14, "async_open": 3, "priority_and_filter": 1, "machine": 1, "sideload_priority": 1,
+                "splitter": 1, "side_load": 1, "stores": 1, "underground_curve": 1, "furnace_without_recipe": 1}
+
+
+def shard_steps(steps, shard, shards):
+    """The steps of shard `shard` of `shards`: the longest first, each to the shard with least so far. The same for every shard, as it
+    depends on the list and STEP_SECONDS alone (each shard runs in a game of its own and works it out for itself)."""
+    loads = [[0.0, set()] for _ in range(shards)]
+    for step in sorted(steps, key=lambda s: (-STEP_SECONDS.get(s.__name__, 10), steps.index(s))):
+        load = min(loads, key=lambda entry: entry[0])
+        load[0] += STEP_SECONDS.get(step.__name__, 10)
+        load[1].add(step)
+    return loads[shard - 1][1]
+
+
 def main() -> int:
     with pt.joined_game() as game:
-        STEPS = [splitter, priority_and_filter, side_load, machine, stores, loop, underground_curve, sideload_priority, underground_sideload, splitter_pickup, linked_belt, mining, fuel, drills_and_furnaces, furnace_without_recipe, fluid, pumpjack, boiler, plastic, in_line, display, async_open]
+        STEPS = [splitter, priority_and_filter, side_load, machine, stores, loop, underground_curve, sideload_priority, underground_sideload, splitter_pickup, linked_belt, *MINING, fuel, drills_and_furnaces, furnace_without_recipe, fluid, pumpjack, boiler, plastic, in_line, display, async_open]
         names = {step.__name__ for step in STEPS}
         wanted = [a for a in sys.argv[1:] if a in names]
+        # (`LB_SHARD=2/3`: only the second of three shards of the steps, so run_all can spread the suite over games: see run_all.SHARDS)
+        shard, shards = (int(n) for n in os.environ.get("LB_SHARD", "1/1").split("/"))
+        mine = shard_steps(STEPS, shard, shards)
         for step in STEPS:
+            if step not in mine:
+                continue
             if not wanted or step.__name__ in wanted:
+                began = time.time()
                 step(game)
+                print(f"== step {step.__name__}: {time.time() - began:.1f} s", flush=True)
     return t.summary()
 
 

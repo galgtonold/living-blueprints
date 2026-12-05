@@ -60,10 +60,23 @@ def stop_client() -> None:
         CLIENT_PID.unlink(missing_ok=True)
 
 
+# The graphics of a lean test client (LB_CLIENT_LEAN=1, set by run_all): with the game's defaults (very high: the high resolution sprites, all
+# video memory, 32 loading threads) a client took 7 to 8 GB while it loaded and kept 5 GB, and four runners started at once used up the 64 GB
+# of the computer (none of them got to the end of loading). The suites read the interface through the mod, not the pictures, so sprites of
+# normal resolution, loaded when first drawn, do. (In the file given with --config: the game reads its settings from there.)
+LEAN_GRAPHICS = """
+[graphics]
+graphics-quality=medium
+video-memory-usage=low
+texture-streaming=true
+max-threads=8
+"""
+
+
 def start_client() -> None:
-    t.instance_config("config-client", "client-data")
-    stop_old_clients()
     import os
+    t.instance_config("config-client", "client-data", LEAN_GRAPHICS if os.environ.get("LB_CLIENT_LEAN") == "1" else "")
+    stop_old_clients()
     import shutil
     # Pictures from earlier runs are not needed again; clearing them keeps the folder from growing.
     shutil.rmtree(t.ITEST / f"client-data{t.SUFFIX}" / "script-output" / "lb-probe", ignore_errors=True)

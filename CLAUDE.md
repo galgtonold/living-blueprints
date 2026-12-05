@@ -5,7 +5,7 @@ Full guide: `tools/TESTING.md`. The short version:
 
 - While iterating run only the suites you touched: `python tools/run_all.py ux_test gui_test`, or
   `python tools/run_all.py --changed` (suites covering files changed since the last fully green run).
-  Run everything once (`python tools/run_all.py`, about 11 minutes; params_test and flow_test are most of it) before handing over. Per-suite times: `.itest/timings.json`.
+  Run everything once (`python tools/run_all.py`, about 5 to 7 minutes on four games at once; `--jobs=1` runs them on one) before handing over. Per-suite times: `.itest/timings.json`.
 - Rebuild with `python tools/build.py`, then leave the sample game running (`python tools/demo_game.py`,
   about 30 s from the saved world; `--rebuild` if the sample changed).
 - In tests wait for state with `t.wait_until(...)`; for "nothing changed" checks use `game.wait_ticks(90)`. Never `time.sleep`.

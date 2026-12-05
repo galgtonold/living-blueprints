@@ -1,4 +1,4 @@
-"""Runs every player-level test in one session: one headless server and one joined client.
+"""Runs every player-level test: on a few games at once, each a headless server and one joined client (see RUNNERS).
 
 Starting the server and the windowed client costs most of the time in each test, so the
 suites run back to back against the same game instead of restarting it for each one. Each
@@ -11,9 +11,12 @@ Usage: python tools/run_all.py                  every suite (do this once before
                                                   the last fully green run (all of them for a file
                                                   with no entry in AFFECTS)
        python tools/run_all.py --list             the suites and what covers what
+       add --jobs=N to spread the suites over N games at once (default 4, the instances in RUNNERS; --jobs=1 runs them all on `t`);
+           each game's output is in .itest/run-INSTANCE.log
        add --profile to print each suite's slowest stretches between checks (always kept in .itest/steps.json)
        add --stop to shut the game down afterwards
 """
+import contextlib
 import hashlib
 import importlib
 import json
@@ -25,6 +28,8 @@ import time
 
 # The tests run in an instance of their own (other ports, folders and pid files), so a sample game being played goes on.
 os.environ.setdefault("LB_INSTANCE", "t")
+# (its clients load light graphics, see player_test.LEAN_GRAPHICS: several run at once)
+os.environ.setdefault("LB_CLIENT_LEAN", "1")
 
 import integration_test as t  # noqa: E402
 import player_test as pt  # noqa: E402
@@ -160,7 +165,9 @@ def fingerprint() -> str:
 
 def running_game():
     """The kept server and client, if they still run from the same code and a player is joined."""
-    if not KEEP.exists() or json.loads(KEEP.read_text())["fingerprint"] != fingerprint():
+    kept = json.loads(KEEP.read_text()) if KEEP.exists() else {}
+    # (a client started with other graphics than asked for now is started again, see player_test.LEAN_GRAPHICS)
+    if kept.get("fingerprint") != fingerprint() or kept.get("lean", False) != (os.environ.get("LB_CLIENT_LEAN") == "1"):
         return None
     try:
         rcon = connect()
@@ -188,24 +195,30 @@ def slowest_steps(name, began, before, count=8):
     return sorted(steps, reverse=True)[:count]
 
 
-def run_suites(game, client_pid: str, suites, profile=False) -> int:
+def run_suites(game, client_pid: str, suites, profile=False):
+    """Runs the suites on this runner's game: (failures, {suite: seconds}, {suite: slowest stretches})."""
     failures = 0
-    # (the times of the suites not run now are kept: a run of a few suites does not lose the others')
-    timings = json.loads(TIMINGS.read_text()) if TIMINGS.exists() else {}
-    steps = json.loads(STEPS.read_text()) if STEPS.exists() else {}
+    timings, steps = {}, {}
     for name in suites:
+        # (a unit "flow_test#1/2": the first of the two shards of flow_test, see SHARDS)
+        suite, _, shard = name.partition("#")
         # Some suites delete the client's pid file when they finish; the next one still reads it.
         pt.CLIENT_PID.write_text(client_pid)
         game.call("reset_all")
+        # (and the hand: a suite that failed half way left an iron plate in it, and the next suite's blueprints could not be given)
+        game.run("local p = game.players[1] if p and p.connected then p.clear_cursor() p.clear_cursor() end")
         before = len(t.RESULTS)
         began = time.time()
         # (the suites that wait for figures: they are worked out a slice a tick, so a faster game has them sooner; these suites click through
         # the mod's interface, not with the mouse, so nothing waits on the client's own timing)
-        game.run("game.speed = %d" % (FIGURE_SPEED if name in FIGURE_SUITES else 1))
+        game.run("game.speed = %d" % (FIGURE_SPEED if suite in FIGURE_SUITES else 1))
+        os.environ["LB_SHARD"] = shard or "1/1"
         try:
-            importlib.import_module(name).main()
+            importlib.import_module(suite).main()
         except Exception as error:  # a suite that raises counts as failed; the others still run
             t.check(f"{name} ran to the end ({error})", False)
+        finally:
+            os.environ.pop("LB_SHARD", None)
         results = t.RESULTS[before:]
         failed = [label for label, ok, _ in results if not ok]
         failures += len(failed)
@@ -217,18 +230,25 @@ def run_suites(game, client_pid: str, suites, profile=False) -> int:
         if profile:
             for seconds, label in steps[name]:
                 print(f"     {seconds:6.1f} s  up to: {label[:110]}", flush=True)
-    TIMINGS.write_text(json.dumps(timings, indent=1))
-    STEPS.write_text(json.dumps(steps, indent=1))
-    return failures
+    return failures, timings, steps
+
+
+def save_times(timings, steps) -> None:
+    """Adds the times of the suites just run to the kept ones (a run of a few suites does not lose the others')."""
+    for path, new in ((TIMINGS, timings), (STEPS, steps)):
+        kept = json.loads(path.read_text()) if path.exists() else {}
+        kept.update(new)
+        path.write_text(json.dumps(kept, indent=1))
 
 
 def selected_suites(argv):
     names = [a for a in argv if not a.startswith("--")]
-    unknown = [n for n in names if n not in SUITES]
+    unknown = [n for n in names if n.partition("#")[0] not in SUITES]
     if unknown:
         raise SystemExit(f"unknown suite(s): {', '.join(unknown)}; choose from {', '.join(SUITES)}")
     if names:
-        return [n for n in SUITES if n in names]
+        # (in the order of SUITES; a unit "flow_test#1/2" where its suite stands, see SHARDS)
+        return sorted(names, key=lambda n: (SUITES.index(n.partition("#")[0]), n))
     if "--changed" in argv:
         return changed_suites()
     return list(SUITES)
@@ -257,28 +277,69 @@ def desync_lines() -> list:
     return found
 
 
-def main() -> int:
-    if "--list" in sys.argv:
-        for name in SUITES:
-            covers = [f for f, suites in AFFECTS.items() if name in suites]
-            print(f"{name:22} {', '.join(covers) or '(only runs for changes to files not listed in AFFECTS)'}")
-        return 0
-    note_log_sizes()
-    suites = selected_suites(sys.argv[1:])
-    if not suites:
-        print("Nothing changed since the last green run: no suite needs to run.")
-        return 0
-    print(f"== suites: {', '.join(suites)}", flush=True)
+def free_memory_gb() -> float:
+    """The computer's free memory (available physical memory, as Windows counts it), in GB."""
+    import ctypes
+
+    class Status(ctypes.Structure):
+        _fields_ = [("length", ctypes.c_ulong), ("load", ctypes.c_ulong), ("total", ctypes.c_ulonglong), ("available", ctypes.c_ulonglong),
+                    ("total_page", ctypes.c_ulonglong), ("available_page", ctypes.c_ulonglong), ("total_virtual", ctypes.c_ulonglong),
+                    ("available_virtual", ctypes.c_ulonglong), ("extended", ctypes.c_ulonglong)]
+    status = Status()
+    status.length = ctypes.sizeof(Status)
+    ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status))
+    return status.available / 2 ** 30
+
+
+# What a client needs free before it starts loading, in GB: a lean one (player_test.LEAN_GRAPHICS) peaked at 4.1 GB while it
+# loads the game's pictures.
+CLIENT_PEAK_GB = 5
+CLIENT_TURN = t.ITEST / "client-start.lock"
+
+
+@contextlib.contextmanager
+def client_start_turn():
+    """One client of the runners loads at a time, and only with CLIENT_PEAK_GB free: started all at once, four of them each grew to 7 GB while
+    loading, the computer ran out of memory, and none got to the end (each runner then gave up). Waits its turn; a runner that started
+    its client and was ended leaves the lock file to the next (the lock is the file's, held by the open handle, not its being there)."""
+    import msvcrt
+    handle = open(CLIENT_TURN, "a+")
+    waited = time.time()
+    while True:
+        try:
+            msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+            break
+        except OSError:
+            time.sleep(1)
+    try:
+        # (a client of full graphics peaked at 7.5 GB)
+        need = CLIENT_PEAK_GB if os.environ.get("LB_CLIENT_LEAN") == "1" else 8
+        while free_memory_gb() < need and time.time() - waited < 600:
+            time.sleep(2)
+        if time.time() - waited > 5:
+            print(f"== start: waited {time.time() - waited:.0f} s for the turn to start a client ({free_memory_gb():.1f} GB free)", flush=True)
+        yield
+    finally:
+        handle.seek(0)
+        msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
+        handle.close()
+
+
+def run_here(suites, argv) -> dict:
+    """Runs the suites on this instance's own game (started, or the kept one reused): what a runner reports, see main."""
     started = time.time()
     real_stop_server = t.stop_server
+    real_stop_client = pt.stop_client
     client_pid = None
     failures = 0
     game_up = False
+    timings, steps = {}, {}
     # (the code the game runs: taken before it starts, and kept as that, so that code changed while the suites run is not
     # taken for loaded - the next run then reused a game with the old code)
     loaded = fingerprint()
     try:
-        kept = running_game()
+        # (--fresh: a new world and client, even when a kept game could be reused: see QUIET_PARTS)
+        kept = None if "--fresh" in argv else running_game()
         if kept:
             kept.close()
             # The last run left its designs and placements on the test ground; clear it so the
@@ -296,8 +357,9 @@ def main() -> int:
         else:
             rcon = t.start_server()
             game = t.Game(rcon)
-            pt.start_client()
-            pt.wait_for_player(game)
+            with client_start_turn():
+                pt.start_client()
+                pt.wait_for_player(game)
             rcon.close()
             print(f"== start: server and client joined in {time.time() - started:.1f} s", flush=True)
         client_pid = pt.CLIENT_PID.read_text().strip()
@@ -310,36 +372,200 @@ def main() -> int:
         pt.start_client = lambda: None
         pt.stop_client = lambda: None
         pt.wait_for_player = lambda _game: None
+        # (a runner started early, to wait until the others are done: see run_parallel)
+        go = os.environ.get("LB_WAIT_FILE")
+        if go:
+            print("== waiting for the other games to finish", flush=True)
+            while not pathlib.Path(go).exists():
+                time.sleep(0.5)
         shared = t.Game(connect())
         # (each failed check says how the player's view stood, see integration_test.check)
         t.ON_FAILURE = lambda: {k: v for k, v in shared.view_state().items() if v not in (None, False, [], {})}
-        failures = run_suites(shared, client_pid, suites, profile="--profile" in sys.argv)
+        failures, timings, steps = run_suites(shared, client_pid, suites, profile="--profile" in argv)
     finally:
         # The game stays up for the next run, so a run without mod changes skips the start-up.
         # Pass --stop to shut it down.
-        if "--stop" in sys.argv or not game_up:
+        if "--stop" in argv or not game_up:
             if client_pid:
                 subprocess.run(["taskkill", "/PID", client_pid, "/F"], capture_output=True)
+            else:
+                # (a client that was started but did not join: it is not left running, see client_start_turn)
+                real_stop_client()
             real_stop_server()
             KEEP.unlink(missing_ok=True)
         elif client_pid:
-            KEEP.write_text(json.dumps({"fingerprint": loaded}))
+            KEEP.write_text(json.dumps({"fingerprint": loaded, "lean": os.environ.get("LB_CLIENT_LEAN") == "1"}))
 
     # The client joined the server like a second machine of a multiplayer game: neither log may speak of a desync.
     if game_up:
         found = desync_lines()
         t.check("neither the server nor the client reports a desync", not found, found[:3])
         failures += 0 if not found else 1
-    # The texts: one word for one thing (docs/ui/glossary.md), and the game's own words where we name its things and its interface.
-    for checker in ("glossary_test.py", "game_terms_test.py"):
-        result = subprocess.run([sys.executable, str(pathlib.Path(__file__).with_name(checker))], capture_output=True, text=True)
-        t.check(f"the texts pass {checker}", result.returncode == 0, result.stdout.strip().splitlines()[-5:])
-        failures += 0 if result.returncode == 0 else 1
-    total = len(t.RESULTS)
+    return {"failures": failures, "total": len(t.RESULTS), "game_up": game_up, "timings": timings, "steps": steps,
+            "failed": [label for label, ok, _ in t.RESULTS if not ok]}
+
+
+# The instances the suites are spread over (see run_parallel): each a server and a client of its own (ports, folders, pid files, see
+# integration_test.PORT_OFFSET), kept running between runs like `t`. A full run on one game took about 1100 s; the suites mostly wait for
+# the game (the commands, the figures worked out a slice a tick, the client drawing at speed 1), so several games side by side take
+# a part of it each.
+RUNNERS = ["t", "t2", "t3", "t4"]
+
+
+def option(argv, name, default):
+    for arg in argv:
+        if arg.startswith(name + "="):
+            return arg.split("=", 1)[1]
+    return default
+
+
+# Suites long enough to be the whole wait of a parallel run, split into shards that can run on different games (the suite runs a share of
+# its steps, LB_SHARD: see flow_test.shard_steps). flow_test alone took 250 to 320 s while the others were done in about 200.
+SHARDS = {"flow_test": 3}
+
+
+def plan(suites, count):
+    """The suites (and the shards of those in SHARDS) in `count` groups of about the same time, by the last run's times (the longest first,
+    each to the group with least so far); in a group in the order of SUITES."""
+    known = json.loads(TIMINGS.read_text()) if TIMINGS.exists() else {}
+    units = {}
+    for name in suites:
+        n = SHARDS.get(name, 1) if count > 1 else 1
+        for i in range(1, n + 1):
+            unit = f"{name}#{i}/{n}" if n > 1 else name
+            units[unit] = known.get(unit, known.get(name, 30) / n)
+    groups = [[0.0, []] for _ in range(count)]
+    for unit in sorted(units, key=lambda u: -units[u]):
+        group = min(groups, key=lambda g: g[0])
+        group[0] += units[unit]
+        group[1].append(unit)
+    return [sorted(names, key=lambda n: (SUITES.index(n.partition("#")[0]), n)) for _, names in groups if names]
+
+
+# The parts of a suite timed by the clock ("no tick of the work takes more than 10 ms"): beside three other games they failed by a few ticks,
+# and alone on a game that had just run flow_test too (as on a game that has run for hours, see TESTING.md), while on a new game they pass. So a
+# parallel run leaves them out of their suite (LB_SKIP) and runs them on a game of their own, QUIET_RUNNER: started new while the others run,
+# it waits for them to finish and then runs these parts alone (LB_ONLY: see params_test.main), and is shut down afterwards.
+QUIET_PARTS = {"params_test": ["run_variant_figures", "run_variant_large", "run_build_stutter", "run_slow_design"]}
+QUIET_RUNNER = "t5"
+
+
+def start_worker(instance, group, argv, label, env=None):
+    """A `run_all.py --worker` of the suites `group` on `instance`; its lines are printed as they come, marked with `label`, and kept in
+    .itest/run-INSTANCE.log. Gives (label, process, thread, report)."""
+    import threading
+    report = t.ITEST / f"run-report-{instance}.json"
+    report.unlink(missing_ok=True)
+    print(f"== [{label}] {', '.join(group)}", flush=True)
+    command = [sys.executable, "-u", __file__, "--worker", f"--report={report}"] + group + [a for a in argv if a in ("--stop", "--profile", "--fresh")]
+    process = subprocess.Popen(command, env=dict(os.environ, LB_INSTANCE=instance, PYTHONIOENCODING="utf-8", **(env or {})),
+                               stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace")
+
+    def relay():
+        with open(t.ITEST / f"run-{instance}.log", "a" if label != instance else "w", encoding="utf-8") as log:
+            for line in process.stdout:
+                log.write(line)
+                print(f"[{label}] {line.rstrip()}", flush=True)
+
+    thread = threading.Thread(target=relay, daemon=True)
+    thread.start()
+    return label, process, thread, report
+
+
+def collect(workers, total, times=True) -> None:
+    """Waits for the workers and adds their reports to `total` (with their suites' times unless not `times`)."""
+    for label, process, thread, report in workers:
+        process.wait()
+        thread.join()
+        if not report.exists():
+            # (a runner that stopped without its report: its suites count as failed, see .itest/run-INSTANCE.log)
+            total["failures"] += 1
+            total["total"] += 1
+            total["game_up"] = False
+            total["failed"].append(f"[{label}] the runner ended without its report (exit code {process.returncode})")
+            continue
+        part = json.loads(report.read_text())
+        for key in ("failures", "total"):
+            total[key] += part[key]
+        total["game_up"] = total["game_up"] and part["game_up"]
+        if times:
+            total["timings"].update(part["timings"])
+            total["steps"].update(part["steps"])
+        total["failed"] += [f"[{label}] {name}" for name in part["failed"]]
+
+
+def run_parallel(suites, count, argv) -> dict:
+    """Runs the suites on `count` instances at once, each a worker of its own, and then the QUIET_PARTS of them alone on `t`; adds up the
+    reports."""
+    quiet = {name: parts for name, parts in QUIET_PARTS.items() if name in suites}
+    skip = {"LB_SKIP": ",".join(part for parts in quiet.values() for part in parts)} if quiet else None
+    go = t.ITEST / "quiet-go"
+    go.unlink(missing_ok=True)
+    quiet_worker = None
+    if quiet:
+        # (the times of these parts are not the suite's: the next plan takes the suite's time without them)
+        quiet_worker = start_worker(QUIET_RUNNER, list(quiet), ["--fresh", "--stop"] + argv, QUIET_RUNNER,
+                                    {"LB_ONLY": ",".join(part for parts in quiet.values() for part in parts), "LB_WAIT_FILE": str(go),
+                                     # (full graphics: with the lean client, which loads pictures as they are first drawn, the large design's
+                                     # check failed 4 of 4 times on a new game, old code too; with full graphics it passed 2 of 2)
+                                     "LB_CLIENT_LEAN": "0"})
+    workers = [start_worker(instance, group, argv, instance, skip) for instance, group in zip(RUNNERS, plan(suites, count))]
+    total = {"failures": 0, "total": 0, "game_up": True, "timings": {}, "steps": {}, "failed": []}
+    collect(workers, total)
+    go.write_text("go")
+    if quiet_worker:
+        collect([quiet_worker], total, times=False)
+    go.unlink(missing_ok=True)
+    return total
+
+
+def main() -> int:
+    argv = sys.argv[1:]
+    if "--list" in argv:
+        for name in SUITES:
+            covers = [f for f, suites in AFFECTS.items() if name in suites]
+            print(f"{name:22} {', '.join(covers) or '(only runs for changes to files not listed in AFFECTS)'}")
+        return 0
+    note_log_sizes()
+    suites = selected_suites(argv)
+    if not suites:
+        print("Nothing changed since the last green run: no suite needs to run.")
+        return 0
+    started = time.time()
+    worker = "--worker" in argv
+    count = min(int(option(argv, "--jobs", len(RUNNERS))), len(RUNNERS), len(suites))
+    # The texts: one word for one thing (docs/ui/glossary.md), and the game's own words where we name its things and its interface. Started
+    # first and run beside the suites: they need no game, and game_terms_test takes over two minutes.
+    checkers = [] if worker else [
+        (checker, subprocess.Popen([sys.executable, str(pathlib.Path(__file__).with_name(checker))], stdout=subprocess.PIPE,
+                                   stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace"))
+        for checker in ("glossary_test.py", "game_terms_test.py")]
+    if worker or count <= 1:
+        print(f"== suites: {', '.join(suites)}", flush=True)
+        result = run_here(suites, argv)
+    else:
+        print(f"== suites on {count} games at once", flush=True)
+        result = run_parallel(suites, count, argv)
+    if worker:
+        pathlib.Path(option(argv, "--report", str(t.ITEST / "run-report.json"))).write_text(json.dumps(result))
+        return 1 if result["failures"] else 0
+    # (not the times of a run of some parts of a suite, LB_ONLY: they would plan the next full run as if the suite were short)
+    if not os.environ.get("LB_ONLY"):
+        save_times(result["timings"], result["steps"])
+    failures = result["failures"]
+    for checker, process in checkers:
+        output, _ = process.communicate()
+        t.check(f"the texts pass {checker}", process.returncode == 0, output.strip().splitlines()[-5:])
+        failures += 0 if process.returncode == 0 else 1
+    total = result["total"] + 2
     elapsed = time.time() - started
     # Only a run of every suite, with no failures, moves the baseline that --changed compares against.
-    if suites == list(SUITES) and game_up and not failures:
+    if suites == list(SUITES) and result["game_up"] and not failures:
         GREEN.write_text(json.dumps(file_hashes()))
+    if count > 1 and result["failed"]:
+        print("\nFailed:")
+        for label in result["failed"]:
+            print(f"  {label[:200]}")
     print(f"\nAll suites: {total - failures} passed, {failures} failed, in {elapsed:.0f} s")
     return 1 if failures else 0
 

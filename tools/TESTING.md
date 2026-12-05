@@ -33,10 +33,19 @@ Prerequisites: `pip install lupa pillow`, the Steam install of Factorio (path in
   (the suites covering the files changed since the last fully green run, via the `AFFECTS` table in
   `run_all.py`; a file not in the table runs everything), `--list` shows the table.
   A full green run moves the baseline. Per-suite times of the last run are in `.itest/timings.json`, and each suite's slowest
-  stretches between checks in `.itest/steps.json` (`--profile` prints them). The params_test checks timed by the clock
-  ("... ticks take more than 10 ms") fail in a test game that has run several full suites for hours and pass in a fresh
-  one: before taking such a failure for a slowdown, rerun it alone after `--stop` (`LB_ONLY=run_slow_design`), and compare
-  the old code there too.
+  stretches between checks in `.itest/steps.json` (`--profile` prints them).
+- Several games at once: with more than one suite, `run_all.py` spreads them over four games (instances `t`, `t2`, `t3`, `t4`, each a
+  server and a client, kept running between runs like `t`), balanced by the last run's times; flow_test is split in three shards
+  of about the same time (`SHARDS`, `LB_SHARD=1/3`, the weights in `flow_test.STEP_SECONDS`). Each game's lines are printed marked `[t2]` and kept in `.itest/run-t2.log`. A full run takes about 5 to 7
+  minutes instead of about 18. `--jobs=1` runs everything on `t` as before. The clients load light graphics (`LB_CLIENT_LEAN`, see
+  `player_test.LEAN_GRAPHICS`: about 2.7 GB each instead of 5 to 8) and start one at a time with enough memory free
+  (`run_all.client_start_turn`): started at once with the default graphics, four clients used up the computer's memory and none
+  finished loading.
+- The params_test parts timed by the clock ("... ticks take more than 10 ms", `run_all.QUIET_PARTS`) do not run beside the other games:
+  a fifth game (`t5`, full graphics, started new each run) waits for the others to finish, runs them alone and is shut down. They
+  still depend on what else the computer is doing (with other programs busy they failed for the code of the last green run too):
+  before taking such a failure for a slowdown, run the part alone on a new game for both the old and the new code
+  (`LB_INSTANCE=t5 LB_ONLY=run_slow_design python tools/run_all.py --jobs=1 --fresh --stop params_test`).
 
 - The game stays up between runs, so a run without code changes starts at once. In tests wait for a state with
   `t.wait_until(...)`, and for a check that something did *not* change use `game.wait_ticks(90)` (game ticks, 60 per

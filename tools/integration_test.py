@@ -25,7 +25,8 @@ FACTORIO = pathlib.Path(r"C:\Program Files (x86)\Steam\steamapps\common\Factorio
 CONFIG = ITEST / f"config{SUFFIX}.ini"
 SAVE = ITEST / f"itest{SUFFIX}.zip"
 PID_FILE = ITEST / f"server{SUFFIX}.pid"
-PORT_OFFSET = {"": 0, "t": 1, "p": 2, "x": 3, "q": 4, "g": 6, "v": 7, "r": 8}.get(INSTANCE, 5)  # (q: a Pyanodon game to look at by hand; v: showcase; r: a second test runner)
+PORT_OFFSET = {"": 0, "t": 1, "p": 2, "x": 3, "q": 4, "g": 6, "v": 7, "r": 8,
+               "t2": 31, "t3": 32, "t4": 33, "t5": 34, "t6": 35}.get(INSTANCE, 5)  # (q: a Pyanodon game to look at by hand; v: showcase; r: a second test runner; t2.. the parallel runners of run_all, past 27031-27036, which Steam holds)
 RCON_PORT = 27015 + PORT_OFFSET
 GAME_PORT = 34197 + PORT_OFFSET
 SERVER_SETTINGS = ITEST / f"server-settings{SUFFIX}.json"
@@ -46,16 +47,17 @@ FLAT_MAP_GEN = {
 }
 
 
-def instance_config(name: str, data_folder: str) -> pathlib.Path:
-    """The config file of this instance's `name` ("config" or "config-client"): the main instance's, with its own data folder.
-    Made when missing. The client's login is copied into the instance's folder (it stays on this machine)."""
+def instance_config(name: str, data_folder: str, extra: str = "") -> pathlib.Path:
+    """The config file of this instance's `name` ("config" or "config-client"): the main instance's, with its own data folder, and `extra`
+    after it (sections of settings: the game takes its settings from this file, see player_test.LEAN_GRAPHICS). Made when missing. The client's
+    login is copied into the instance's folder (it stays on this machine)."""
     main = ITEST / f"{name}.ini"
     path = ITEST / f"{name}{SUFFIX}.ini"
     if not INSTANCE:
         return main
     folder = ITEST / f"{data_folder}{SUFFIX}"
     folder.mkdir(parents=True, exist_ok=True)
-    text = main.read_text(encoding="utf-8").replace(str(ITEST / data_folder), str(folder))
+    text = main.read_text(encoding="utf-8").replace(str(ITEST / data_folder), str(folder)) + extra
     if not path.exists() or path.read_text(encoding="utf-8") != text:
         path.write_text(text, encoding="utf-8")
     login = ITEST / data_folder / "player-data.json"
