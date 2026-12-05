@@ -17,6 +17,9 @@ Date: ????
     - An inserter that takes from both lanes of a belt, from the near one as the items come and from the far one between them, loses time
       going to and fro (measured: a basic or long-handed inserter up to a third with a large hand); the figures count it. A machine whose
       cable came on the far lane read 0.73 crafts a second where the game makes 0.54.
+    - Machines putting on one lane that is backed up from where it is taken off share the gaps: their inserters wait in a queue and take
+      turns, not the first in line all it wants. One at the start of the belt, where nothing of another machine comes by, still finds room
+      at once. A cable machine at the head of such a queue read 0.42 crafts a second where the game makes 0.68.
   Bugfixes:
     - The window of the editor's infinity pipe turned east to west was titled with an unknown key.
     - A machine held back by its input belt, at a tile where inserters put on and take off, read "[entity=nil] full": it names the belt again,

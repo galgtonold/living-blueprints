@@ -56,9 +56,13 @@ function cause.explainer(graph, result)
   local lanes = result.lanes or {}
   local solved = result.machines or {}
   local approximate = false
+  -- (a drop held back in a queue along a backed-up lane, see flow.forward: its lane is the one where the queue ends, full there)
+  local queue_lane = {}
   for _, note in ipairs(result.notes or {}) do
     if note.kind == "unsettled" then
       approximate = true
+    elseif note.kind == "queue" then
+      queue_lane[note.drop] = note.lane
     end
   end
 
@@ -720,9 +724,10 @@ function cause.explainer(graph, result)
           local mine, stuck = {}, true
           for _, drop in ipairs(drops[id] or {}) do
             local spec = graph.nodes[drop].spec
-            local here = graph.nodes[drop].spec.to
+            local here = queue_lane[drop] or graph.nodes[drop].spec.to
             -- (no room: a full lane, or one whose takers take no more - unless a taker further on is short of this very item and takes all it gets)
-            if not group_tight(spec.group or drop) and not full(here) and (not backed(here) or wanted(here, item, {}, 0)) then
+            -- (one held back in a queue along a backed-up lane waits for its turn: no room for it, whatever the lane shows)
+            if not queue_lane[drop] and not group_tight(spec.group or drop) and not full(here) and (not backed(here) or wanted(here, item, {}, 0)) then
               stuck = false
             end
             mine[#mine + 1] = drop
@@ -761,7 +766,7 @@ function cause.explainer(graph, result)
         if next(starved) and next(blocked) then
           for item, list in pairs(blocked) do
             for _, drop in ipairs(list) do
-              if full(graph.nodes[drop].spec.to) then
+              if full(queue_lane[drop] or graph.nodes[drop].spec.to) then
                 starved, decided = {}, true
               end
             end
@@ -795,11 +800,12 @@ function cause.explainer(graph, result)
           local found = {}
           for _, drop in ipairs(list) do
             local spec = graph.nodes[drop].spec
+            local lane = queue_lane[drop] or spec.to
             -- (at its rate with room after it, or handing straight into the next machine: the inserter is what is too slow)
-            if group_tight(spec.group or drop) and (not backed(spec.to) or hand(spec.to)) then
+            if not queue_lane[drop] and group_tight(spec.group or drop) and (not backed(spec.to) or hand(spec.to)) then
               root(found, { kind = "inserter", key = spec.group or drop, machine = id, side = "out", at = spec.at, item = item })
             else
-              local further = why_stuck(spec.to, item, {}, 0, id)
+              local further = why_stuck(lane, item, {}, 0, id)
               -- (the belt it puts on is full itself, and only full belts further on are found: named where it puts on, the place to make wider)
               local only_lanes = next(further) ~= nil
               for _, r in pairs(further) do
@@ -807,9 +813,9 @@ function cause.explainer(graph, result)
                   only_lanes = false
                 end
               end
-              if only_lanes and full(spec.to) then
+              if only_lanes and full(lane) then
                 further = {}
-                root(further, { kind = "lane", key = spec.to, item = item })
+                root(further, { kind = "lane", key = lane, item = item })
               end
               union(found, further)
             end

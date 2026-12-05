@@ -1079,6 +1079,20 @@ local function drops_after_taps(graph, order)
   return known
 end
 
+-- (the node that reads each lane along a belt: a pass, tap or drop; for following a lane on from a drop, see the queues in forward)
+local function lane_readers(graph)
+  if not graph.lane_reader then
+    local reader = {}
+    for id, node in pairs(graph.nodes) do
+      if (node.kind == "pass" or node.kind == "tap" or node.kind == "drop") and node.spec.from then
+        reader[node.spec.from] = id
+      end
+    end
+    graph.lane_reader = reader
+  end
+  return graph.lane_reader
+end
+
 local function forward(graph, order, crafts, accept, potential, feedback, before, ent, totals, produced, actual)
   local lanes = {}
   for edge in pairs(feedback) do
@@ -1090,6 +1104,11 @@ local function forward(graph, order, crafts, accept, potential, feedback, before
   -- (with loops: the drops that come after all the taps of their machine, and the machines whose output was held to what they took)
   local looped = next(feedback) and not potential and drops_after_taps(graph, order) or nil
   local supported = {}
+  -- Where machines put what they make on a lane that is backed up from where it is taken off, the inserters along the queue wait for the gaps
+  -- that the taking opens, and share them, an inserter about as many as another (measured): not the first in line all it wants. An inserter
+  -- that puts on a lane where nothing of another machine comes by (the start of a belt) finds room at once and is not in the queue. `owner`:
+  -- the machine that put everything on a lane, false when it holds others' too; `queue_share`: what each drop in a queue may put down.
+  local owner, queue_share = {}, {}
   -- (inserters that take from the nearest lane first: the groups of taps with a near one)
   local near_groups = {}
   if potential == "entitle" then
@@ -1197,6 +1216,7 @@ local function forward(graph, order, crafts, accept, potential, feedback, before
     elseif node.kind == "pass" then
       local arriving = lanes[spec.from] or {}
       lanes[spec.to] = scaled(arriving, fraction_through(arriving, limits_of(spec.to), capacity_of(spec.to)))
+      owner[spec.to] = owner[spec.from]
       packed[spec.to] = packed[spec.from]
     elseif node.kind == "join" then
       local a, b = lanes[spec.a] or {}, lanes[spec.b] or {}
@@ -1261,6 +1281,7 @@ local function forward(graph, order, crafts, accept, potential, feedback, before
         lanes[spec.to] = minus(arriving, take)
       end
       tap_take[id] = take
+      owner[spec.to] = owner[spec.from]
     elseif node.kind == "drop" then
       local arriving = lanes[spec.from] or {}
       local machine = graph.machines[spec.machine]
@@ -1303,6 +1324,60 @@ local function forward(graph, order, crafts, accept, potential, feedback, before
         end
         limit_rate = math.min(limit_rate, spec.rate * math.min(1, made / group_offer[group]))
       end
+      if not potential and queue_share[id] == nil and total(arriving) > EPSILON and owner[spec.from] ~= spec.machine then
+        -- (the first drop in a queue: every drop after it along the lane, up to where something is taken off or it is not a belt any more,
+        -- shares the room that is left)
+        local members, reader, edge, steps = {}, lane_readers(graph), spec.from, 0
+        local last_edge = spec.to
+        while edge and steps < 400 do
+          local next_id = reader[edge]
+          local next_node = next_id and graph.nodes[next_id]
+          -- (a tap ends the queue: it is where the gaps open, and what comes after it is another stretch)
+          if not next_node or next_node.kind == "tap" then
+            break
+          end
+          if next_node.kind == "drop" and queue_share[next_id] == nil then
+            local nspec = next_node.spec
+            local made = 0
+            for item, rate in pairs(pool[nspec.machine] or {}) do
+              if not nspec.only or nspec.only[item] then
+                made = made + ((fair[next_id] and fair[next_id][item]) or rate)
+              end
+            end
+            members[#members + 1] = { id = next_id, want = math.min(nspec.rate or INF, made) }
+          end
+          last_edge = next_node.spec.to or last_edge
+          edge, steps = next_node.spec.to, steps + 1
+        end
+        -- (only where what is taken off at the end is less than the lane carries: the lane stands and the gaps come back along it. Where the lane
+        -- itself is the limit it moves on packed, there are no gaps, and the first in line puts down all it can: measured, both)
+        local lane_capacity = graph.edges[last_edge] and graph.edges[last_edge].capacity or INF
+        -- (each drop of the stretch is looked at once a pass: no queue is false, so the next drop along does not walk the lane again)
+        for _, member in ipairs(members) do
+          queue_share[member.id] = false
+        end
+        if #members > 1 and capacity_of(last_edge) < lane_capacity * 0.98 then
+          table.sort(members, function(a, b) return a.want < b.want end)
+          local room = math.max(0, capacity_of(spec.to) - total(arriving))
+          local left, wanted = room, 0
+          for index, member in ipairs(members) do
+            local give = math.min(member.want, left / (#members - index + 1))
+            queue_share[member.id] = give
+            left = left - give
+            wanted = wanted + member.want
+          end
+          -- (a queue that uses all the room: its drops wait for their turn, and their lane is full where the queue ends, for what the machines
+          -- are told, see flow_cause. Once the rounds have settled each wants just its share, so it is the queue as a whole that says so)
+          if wanted >= room - 1e-6 then
+            for _, member in ipairs(members) do
+              notes[#notes + 1] = { kind = "queue", drop = member.id, lane = last_edge }
+            end
+          end
+        end
+      end
+      if queue_share[id] then
+        limit_rate = math.min(limit_rate, queue_share[id])
+      end
       local add
       packed[spec.to] = packed[spec.from]
       if machine and machine.spill and packed[spec.from] and not potential then
@@ -1335,6 +1410,11 @@ local function forward(graph, order, crafts, accept, potential, feedback, before
         placed[spec.machine][item] = (placed[spec.machine][item] or 0) + rate
       end
       lanes[spec.to] = plus(arriving, add)
+      if total(arriving) <= EPSILON then
+        owner[spec.to] = total(add) > EPSILON and spec.machine or nil
+      else
+        owner[spec.to] = owner[spec.from] == spec.machine and spec.machine or false
+      end
     elseif node.kind == "splitter" then
       local arriving = lanes[spec.from] or {}
       local outs = { {}, {} }

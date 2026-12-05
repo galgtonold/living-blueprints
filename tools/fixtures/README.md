@@ -9,5 +9,7 @@ Blueprint strings of real designs that went wrong, kept for tests (read by tools
 - `bob_near_drop_cable.txt` (Bob's Adjustable Inserters): 3 cable and 2 circuit machines on one belt; two cable inserters drop on the near lane, so
   the cable goes on both lanes. The figures put it on the far lane only (the cable machines looked blocked). With a hand of three the
   circuit inserters take from both lanes and lose time going between them: the near-lane cable machine read 0.73 where the game makes 0.54.
+- `cable_queue_one_lane.txt`: 3 cable machines put on the one lane 2 circuit machines take from; with a hand of three the lane backs up past
+  the top and middle cable machines, whose inserters share the gaps. The figures let the upstream drops go first (top 0.42, game 0.68).
 - `bob_short_swing_gears.txt` (Bob's Adjustable Inserters): a gear machine fed by an inserter whose pickup and drop are side by side at the far end
   of its reach, from a belt. The figures took a belt like a chest: 1.49 gears a second where the game makes 0.83 (a hand of one).

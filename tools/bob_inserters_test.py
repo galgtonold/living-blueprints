@@ -208,6 +208,14 @@ def main() -> int:
         t.check("taking from both lanes with a hand of three: every machine's figures as in the game, within 0.12 a second",
                 near and all(abs(f - g) <= 0.12 for _, f, _, g in near), near)
         game.run("game.forces.player.inserter_stack_size_bonus = 0")
+        # Three cable machines putting on the one lane two circuit machines take from, with a hand of three: the lane is backed up from where the
+        # cable is taken off past the top and middle machines, whose inserters share the gaps; the bottom one, at the start of the belt, finds room
+        # at once (the figures gave the middle all it wanted and the top what was left: 0.42 where the game makes 0.68).
+        game.run("game.forces.player.inserter_stack_size_bonus = 2")
+        queue = compare(game, "cable_queue_one_lane.txt")
+        t.check("drops along a backed-up lane share its gaps: every machine's figures as in the game, within 0.12 a second",
+                queue and all(abs(f - g) <= 0.12 for _, f, _, g in queue), queue)
+        game.run("game.forces.player.inserter_stack_size_bonus = 0")
         # An inserter that takes plates from the belt right beside the machine (pickup three tiles off, drop a tile along): the belt brings the
         # items from the far side, so the hand waits for them; with a hand of one and of three.
         for hand in (1, 3):
