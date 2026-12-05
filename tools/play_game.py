@@ -11,7 +11,10 @@ Usage: python tools/play_game.py            start the server on the save (made o
        python tools/play_game.py --megabase play the megabase instead (Klonan's 4k trains Megagrid with 26 blueprints and 715 placements
                                             set up by tools/megabase.py; base and Elevated Rails, no Space Age). Its own save,
                                             .itest/play/megabase.zip (a copy of the set-up save on the first start), kept like the play save.
-                                            --stop and --save act on whichever of the two is running.
+       python tools/play_game.py --bob      a Space Age game with Bob's Adjustable Inserters (and its library), its research done, to try the
+                                            inserters' own pickup and drop spots: its own save, .itest/play/bob.zip, and mods folder,
+                                            .itest/mods-bob-play (made from the zips in .itest/mod-downloads/bobangel).
+                                            --stop and --save act on whichever is running.
 
 After `python tools/build.py`, do `--stop` and start again to play with the new mod.
 """
@@ -34,6 +37,9 @@ RUNNING = FOLDER / "running.txt"  # which save the running game is: the play sav
 MEGABASE_SAVE = FOLDER / "megabase.zip"
 MEGABASE_SET_UP = t.ITEST / "data-m" / "saves" / "lb-megabase-715-placements.zip"
 MEGABASE_MODS = t.ITEST / "mods-mega-play"
+BOB_SAVE = FOLDER / "bob.zip"
+BOB_MODS = t.ITEST / "mods-bob-play"
+BOB_ZIPS = t.ITEST / "mod-downloads" / "bobangel"
 
 
 def use_megabase() -> None:
@@ -41,6 +47,27 @@ def use_megabase() -> None:
     global PLAY_SAVE
     PLAY_SAVE = MEGABASE_SAVE
     t.MODS = MEGABASE_MODS
+
+
+def use_bob() -> None:
+    """The Bob's game in place of the play save: Space Age, Bob's Adjustable Inserters and its library, this mod."""
+    global PLAY_SAVE
+    PLAY_SAVE = BOB_SAVE
+    t.MODS = BOB_MODS
+    if (BOB_MODS / "mod-list.json").exists():
+        return
+    BOB_MODS.mkdir(parents=True, exist_ok=True)
+    root = pathlib.Path(__file__).resolve().parent.parent
+    # (this mod by its bare name: a folder with a version in its name has to match info.json's)
+    subprocess.run(["cmd", "/c", "mklink", "/J", str(BOB_MODS / "living-blueprints"), str(root)], check=True, capture_output=True)
+    for pattern in ("bobinserters_*.zip", "boblibrary_*.zip"):
+        source = sorted(BOB_ZIPS.glob(pattern))[-1]
+        os.link(source, BOB_MODS / source.name)
+    enabled = {"base": True, "elevated-rails": True, "quality": True, "recycler": True, "space-age": True, "boblibrary": True,
+               "bobinserters": True, "living-blueprints": True}
+    (BOB_MODS / "mod-list.json").write_text(json.dumps({"mods": [{"name": k, "enabled": v} for k, v in enabled.items()]}, indent=1))
+
+
 SETTINGS = FOLDER / "map-gen-settings.json"
 MAX = {"frequency": 6, "size": 6, "richness": 6}
 NONE = {"frequency": 0, "size": 0, "richness": 0}
@@ -142,6 +169,9 @@ def main() -> int:
     if "--megabase" in sys.argv or (not {"--new"} & set(sys.argv) and RUNNING.exists() and RUNNING.read_text().strip() == "megabase"
                                     and {"--stop", "--save"} & set(sys.argv)):
         use_megabase()
+    running_bob = RUNNING.exists() and RUNNING.read_text().strip() == "bob"
+    if "--bob" in sys.argv or (not {"--new"} & set(sys.argv) and running_bob and {"--stop", "--save"} & set(sys.argv)):
+        use_bob()
     if "--stop" in sys.argv:
         stop()
         return 0
@@ -163,13 +193,17 @@ def main() -> int:
         print("Making the world ...")
         make_world()
     FOLDER.mkdir(parents=True, exist_ok=True)
-    RUNNING.write_text("megabase" if PLAY_SAVE == MEGABASE_SAVE else "play")
+    RUNNING.write_text("megabase" if PLAY_SAVE == MEGABASE_SAVE else "bob" if PLAY_SAVE == BOB_SAVE else "play")
     rcon = start_server()
     # No enemies at all: no expansion, no attacks, whatever the map made.
     rcon.command("/c game.map_settings.enemy_expansion.enabled = false game.map_settings.enemy_evolution.enabled = false")
     if made:
         rcon.command('/c if remote.interfaces.freeplay then remote.call("freeplay", "set_skip_intro", true) '
                      'remote.call("freeplay", "set_disable_crashsite", true) end')
+        if PLAY_SAVE == BOB_SAVE:
+            # (Bob's research of the inserters done, so their spots can be set from the start)
+            rcon.command("/c for name, tech in pairs(game.forces.player.technologies) do "
+                         "if name:find('inserter', 1, true) then tech.researched = true end end")
     pt.start_client()
     pt.wait_for_player(rcon and t.Game(rcon))
     rcon.command("/c for _, p in pairs(game.connected_players) do p.admin = true end")

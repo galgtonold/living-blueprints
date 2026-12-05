@@ -8,6 +8,8 @@ Date: ????
     - Bob's Adjustable Inserters (now an optional dependency): an inserter's own pickup and drop spots are counted in the figures and kept in
       blueprints, and every placement follows a change made in the editor, a turned or flipped one too. A spot changed on a placement with
       Bob's keys counts as a change made there.
+      The figures time each inserter's swing from its own spots: how far it turns and reaches out, measured in the game for every spot within
+      three tiles. A short swing, pickup and drop side by side at the far end, moves about ten times what the inserter does with its usual reach.
   Bugfixes:
     - The window of the editor's infinity pipe turned east to west was titled with an unknown key.
     - A machine held back by its input belt, at a tile where inserters put on and take off, read "[entity=nil] full": it names the belt again,

@@ -2,7 +2,10 @@
 -- the rotation of the long-handed one). The flow model reads it at run time (it cannot ask the game for it).
 local speeds = {}
 for name, prototype in pairs(data.raw["inserter"] or {}) do
-  speeds[name] = { rotation = prototype.rotation_speed, extension = prototype.extension_speed }
+  -- (and its own reach, where it picks up and drops as it stands: one whose spots were moved, by Bob's Adjustable Inserters, swings a longer or
+  -- shorter way, see flow_graph.reach_factor)
+  speeds[name] = { rotation = prototype.rotation_speed, extension = prototype.extension_speed, pickup = prototype.pickup_position,
+    insert = prototype.insert_position }
 end
 data:extend({ { type = "mod-data", name = "lb-inserter-speeds", data = speeds } })
 

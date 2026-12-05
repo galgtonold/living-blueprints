@@ -4323,4 +4323,15 @@ function api.view_state()
   })
 end
 
+-- (for tests) the items a second the figures give an inserter of a kind with a hand of one, chest to chest, for pickup and drop spots relative to
+-- it, each a list {x, y}: to set against what was measured (tools/inserter_geometry.json).
+function api.swing_rates(kind, spots)
+  local data = prototypes.mod_data["lb-inserter-speeds"].data[kind]
+  local rates = {}
+  for index, spot in ipairs(spots) do
+    rates[index] = 30 / flow_graph.swing_ticks(spot[1], spot[2], data.rotation, data.extension)
+  end
+  return json(rates)
+end
+
 return api

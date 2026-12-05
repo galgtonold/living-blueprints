@@ -84,6 +84,41 @@ local function measured(kind, scenario, hand)
   return row[low] + (row[low + 1] - row[low]) * fraction
 end
 
+-- How long one way of an inserter's swing takes, in ticks, from where it picks up to where it drops (spots relative to it): it turns and reaches
+-- out at once, the slower of the two sets the time, in whole ticks. Measured with Bob's Adjustable Inserters for every pickup and drop within three
+-- tiles (tools/inserter_geometry.py, tools/inserter_geometry.json): a hand of one moves 30 / this items a second chest to chest, within 2 % for
+-- most spots and 15 % for the shortest swings (a swing of a tick or two takes about 1.25).
+local function swing_ticks(pickup, drop, rotation, extension)
+  local px, py = pickup.x or pickup[1], pickup.y or pickup[2]
+  local dx, dy = drop.x or drop[1], drop.y or drop[2]
+  local turn = math.abs((math.atan2(dy, dx) - math.atan2(py, px) + math.pi) % (2 * math.pi) - math.pi) / (2 * math.pi)
+  local reach = math.abs(math.sqrt(dx * dx + dy * dy) - math.sqrt(px * px + py * py))
+  return math.max(1.25, math.floor(math.max(turn / rotation, reach / extension) + 0.02))
+end
+flow_graph.swing_ticks = swing_ticks
+
+-- How much faster (above 1) or slower an inserter moves than with its own reach, when its pickup and drop spots were moved (Bob's Adjustable
+-- Inserters): the measured rates are for its own reach. 1 for one that picks up and drops where it was made to.
+function flow_graph.reach_factor(inserter, record)
+  if record and record.loader then
+    return 1
+  end
+  local data = prototypes.mod_data and prototypes.mod_data["lb-inserter-speeds"]
+  local own = data and data.data and data.data[inserter.name]
+  if not (own and own.pickup and own.insert and (own.rotation or 0) > 0 and (own.extension or 0) > 0) then
+    return 1
+  end
+  local position = record and record.position or inserter.position
+  local ok, pickup, drop = pcall(function()
+    return record and record.pickup_position or inserter.pickup_position, record and record.drop_position or inserter.drop_position
+  end)
+  if not (ok and pickup and drop and position) then
+    return 1
+  end
+  local now = swing_ticks({ pickup.x - position.x, pickup.y - position.y }, { drop.x - position.x, drop.y - position.y }, own.rotation, own.extension)
+  return swing_ticks(own.pickup, own.insert, own.rotation, own.extension) / now
+end
+
 -- (`record`: what the reader has read of it already, see inserter_record: whether its ends are belts)
 function flow_graph.inserter_rate(inserter, record)
   local override = inserter.inserter_stack_size_override
@@ -120,7 +155,8 @@ function flow_graph.inserter_rate(inserter, record)
   else
     rate = measured(kind, scenario, hand)
   end
-  return rate * scale
+  -- (its spots moved: the swing a longer or shorter way; for a belt at an end too, where it also waits for the items, so less exactly)
+  return rate * scale * flow_graph.reach_factor(inserter, record)
 end
 
 -- Things that stand on a tile without stopping a belt from going on.

@@ -238,6 +238,8 @@ What still can't stand anywhere on nauvis (a sea pump at the shore, Maraxsis's t
 
 `python tools/bob_inserters_test.py` checks Bob's Adjustable Inserters (an inserter's own pickup and drop spots in the figures, the
 blueprint, turned placements, the editor and Bob's own event), in instance c with `.itest/mods-bobins`, which it makes from the zips the first time.
+`python tools/inserter_geometry.py` measures what each inserter moves for every pickup and drop spot within three tiles (chest to chest, a hand
+of one, about 10 minutes) into `tools/inserter_geometry.json`, which the swing model of `runtime/flow_graph.lua` (`swing_ticks`) is checked against.
 
 ## The test instance is separate from the sample game
 

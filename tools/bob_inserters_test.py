@@ -3,7 +3,8 @@
 Runs in an instance of its own (c, no client) with a mods folder of this mod, Bob's Adjustable Inserters and Bob's Library (.itest/mods-bobins,
 made here from the zips in .itest/mod-downloads/bobangel the first time). Not part of run_all: it needs those mods.
 
-  - the figures count the spot the inserter really picks up from (a chest two tiles away);
+  - the figures count the spot the inserter really picks up from (a chest two tiles away), and how long its swing takes there (a short one
+    moves much more), against the game and against every spot measured by tools/inserter_geometry.py;
   - capturing keeps the spots, and a placement built from the blueprint has them, turned with it;
   - a reach changed in the editor and saved reaches every placement, a turned one too, with no conflict;
   - a reach changed on a placement with Bob's keys (its own event, no event of the game) counts as a change made there.
@@ -83,6 +84,38 @@ def main() -> int:
         report = game.call("flow_report", X - 1, Y - 1, X + 10, Y + 5)
         crafts = [m.get("crafts") or 0 for m in report.get("machines", [])]
         t.check("the figures count the chest it reaches: the gear machine gets plates", crafts and crafts[0] > 0.3, report.get("machines"))
+        # (a swing of the same length as its own reach, half a turn: as fast as an inserter of the game, 0.88 a second, so 0.44 gears)
+        t.check("a reach that swings as far as its own moves as fast", crafts and abs(crafts[0] - 0.44) < 0.05, crafts)
+
+        # A short swing: the chest two tiles north of the inserter, the drop a tile north-east, an eighth of a turn. Measured 3.8 plates a second
+        # (tools/inserter_geometry.json), enough for the gear machine's 1.5 gears; at an inserter's usual rate it would make 0.44.
+        SX, SY = X, Y + 20
+        game.run(
+            "local s = game.surfaces.nauvis "
+            "local c = s.create_entity{name = 'infinity-chest', position = {%d.5, %d.5}, force = 'player'} "
+            "c.set_infinity_container_filter(1, {name = 'iron-plate', count = 50, index = 1}) "
+            "s.create_entity{name = 'assembling-machine-2', position = {%d.5, %d.5}, force = 'player'}.set_recipe('iron-gear-wheel') "
+            "s.create_entity{name = 'electric-energy-interface', position = {%d, %d}, force = 'player'} "
+            "s.create_entity{name = 'medium-electric-pole', position = {%d.5, %d.5}, force = 'player'} "
+            "local i = s.create_entity{name = 'inserter', position = {%d.5, %d.5}, direction = defines.direction.west, force = 'player'} "
+            "i.pickup_position = {%d.5, %d.5} i.drop_position = {%d.7, %d.3} "
+            "s.create_entity{name = 'fast-inserter', position = {%d.5, %d.5}, direction = defines.direction.west, force = 'player'} "
+            "s.create_entity{name = 'infinity-chest', position = {%d.5, %d.5}, force = 'player'} "
+            % (SX + 2, SY - 1, SX + 4, SY + 1, SX + 8, SY + 4, SX + 5, SY + 3, SX + 2, SY + 1, SX + 2, SY - 1, SX + 3, SY, SX + 6, SY + 1,
+               SX + 7, SY + 1))
+        report = game.call("flow_report", SX - 1, SY - 2, SX + 10, SY + 5)
+        crafts = [m.get("crafts") or 0 for m in report.get("machines", [])]
+        t.check("a short swing moves more: the gear machine runs at full speed in the figures", crafts and crafts[0] > 1.4, report.get("machines"))
+        game.wait_ticks(1200)
+        made = int(game.run("local a = game.surfaces.nauvis.find_entities_filtered{name = 'assembling-machine-2', position = {%d.5, %d.5}}[1] "
+                            "rcon.print(tostring(a.products_finished))" % (SX + 4, SY + 1)).strip())
+        state = game.run("local s = game.surfaces.nauvis local a = s.find_entities_filtered{name = 'assembling-machine-2', position = {%d.5, %d.5}}[1] "
+                         "local i = s.find_entities_filtered{name = 'inserter', position = {%d.5, %d.5}}[1] "
+                         "local n = {} for k, v in pairs(defines.entity_status) do n[v] = k end "
+                         "rcon.print(serpent.line({n[a.status], a.get_inventory(defines.inventory.crafter_input).get_contents(), n[i.status], i.energy, i.pickup_target and i.pickup_target.name, "
+                         "i.drop_target and i.drop_target.name, i.pickup_position, i.drop_position, i.held_stack.valid_for_read and i.held_stack.count}))" % (SX + 4, SY + 1, SX + 2, SY + 1)).strip()
+        t.check("and in the game it does: about 1.5 gears a second", made >= 25, (made, state))
+        game.call("clear_area", SX - 2, SY - 3, SX + 12, SY + 6)
 
         design = game.call("create_design", "long reach", X - 1, Y - 1, X + 10, Y + 5)
         stored = [e["settings"] for e in game.call("definition", design["id"])["elements"] if e["name"] == "inserter"]
@@ -125,6 +158,14 @@ def main() -> int:
         t.wait_until(lambda: game.call("instance", 1).get("local_changes"), 20)
         t.check("a reach changed on a placement with Bob's keys is a change made there", game.call("instance", 1).get("local_changes"),
                 game.call("instance", 1))
+        # The swing model against every spot measured (tools/inserter_geometry.py): within 3 % for nine in ten, 16 % at worst.
+        measured = json.loads((pathlib.Path(__file__).with_name("inserter_geometry.json")).read_text())
+        for kind, rows in measured.items():
+            model = game.call("swing_rates", kind, [[r["pickup"], r["drop"]] for r in rows])
+            errors_by_spot = sorted(abs(m - r["rate"]) / r["rate"] for m, r in zip(model, rows))
+            t.check(f"the swing of {kind} as measured: within 3 % for nine spots in ten, 16 % at worst",
+                    errors_by_spot[int(len(errors_by_spot) * 0.9)] < 0.03 and errors_by_spot[-1] < 0.16,
+                    (errors_by_spot[len(errors_by_spot) // 2], errors_by_spot[int(len(errors_by_spot) * 0.9)], errors_by_spot[-1]))
         errors = game.call("strict", False).get("errors") or {}
         t.check("no error caught", not errors, errors)
     finally:
