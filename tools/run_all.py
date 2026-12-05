@@ -402,7 +402,7 @@ def run_here(suites, argv) -> dict:
         t.check("neither the server nor the client reports a desync", not found, found[:3])
         failures += 0 if not found else 1
     return {"failures": failures, "total": len(t.RESULTS), "game_up": game_up, "timings": timings, "steps": steps,
-            "failed": [label for label, ok, _ in t.RESULTS if not ok]}
+            "failed": [label for label, ok, _ in t.RESULTS if not ok], "warnings": [name for name, _ in t.WARNINGS]}
 
 
 # The instances the suites are spread over (see run_parallel): each a server and a client of its own (ports, folders, pid files, see
@@ -492,6 +492,7 @@ def collect(workers, total, times=True) -> None:
             total["timings"].update(part["timings"])
             total["steps"].update(part["steps"])
         total["failed"] += [f"[{label}] {name}" for name in part["failed"]]
+        total["warnings"] += [f"[{label}] {name}" for name in part.get("warnings", [])]
 
 
 def run_parallel(suites, count, argv) -> dict:
@@ -510,7 +511,7 @@ def run_parallel(suites, count, argv) -> dict:
                                      # check failed 4 of 4 times on a new game, old code too; with full graphics it passed 2 of 2)
                                      "LB_CLIENT_LEAN": "0"})
     workers = [start_worker(instance, group, argv, instance, skip) for instance, group in zip(RUNNERS, plan(suites, count))]
-    total = {"failures": 0, "total": 0, "game_up": True, "timings": {}, "steps": {}, "failed": []}
+    total = {"failures": 0, "total": 0, "game_up": True, "timings": {}, "steps": {}, "failed": [], "warnings": []}
     collect(workers, total)
     go.write_text("go")
     if quiet_worker:
@@ -566,7 +567,13 @@ def main() -> int:
         print("\nFailed:")
         for label in result["failed"]:
             print(f"  {label[:200]}")
-    print(f"\nAll suites: {total - failures} passed, {failures} failed, in {elapsed:.0f} s")
+    if result["warnings"]:
+        # (checks timed by the clock, see integration_test.timed_check: not failures, but worth a comparison with the old code)
+        print("\nWarnings (timed by the clock; run the part alone on a new game for the old and the new code before taking one for a slowdown):")
+        for label in result["warnings"]:
+            print(f"  {label[:200]}")
+    warned = f", {len(result['warnings'])} timing warnings" if result["warnings"] else ""
+    print(f"\nAll suites: {total - failures} passed, {failures} failed{warned}, in {elapsed:.0f} s")
     return 1 if failures else 0
 
 

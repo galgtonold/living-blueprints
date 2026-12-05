@@ -265,6 +265,24 @@ def check(name: str, condition: bool, detail=""):
             print(f"      view: (not read: {error})")
 
 
+# The timed checks that were not met (name, detail), see timed_check; run_all lists them at the end.
+WARNINGS = []
+
+
+def timed_check(name: str, condition: bool, detail=""):
+    """A check timed by the clock ("no tick takes more than 10 ms"): one not met is a warning, not a failure. They depend on what else the
+    computer does: with other programs busy they failed for the code of the last green run as much as for the new one, so a run that fails
+    on them says nothing of the change. A warning is the sign to run the part alone on a new game for the old and the new code and compare
+    (see TESTING.md)."""
+    if condition:
+        check(name, True)
+        return
+    RESULTS.append((name, True, detail))
+    CHECK_TIMES.append(time.time())
+    WARNINGS.append((name, detail))
+    print(f"WARN: {name}  [{detail}]")
+
+
 def normalise(value):
     # The JSON encoder renders an empty Lua table as {}; treat it as an empty list.
     if isinstance(value, dict):

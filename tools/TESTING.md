@@ -43,8 +43,9 @@ Prerequisites: `pip install lupa pillow`, the Steam install of Factorio (path in
   finished loading.
 - The params_test parts timed by the clock ("... ticks take more than 10 ms", `run_all.QUIET_PARTS`) do not run beside the other games:
   a fifth game (`t5`, full graphics, started new each run) waits for the others to finish, runs them alone and is shut down. They
-  still depend on what else the computer is doing (with other programs busy they failed for the code of the last green run too):
-  before taking such a failure for a slowdown, run the part alone on a new game for both the old and the new code
+  still depend on what else the computer is doing (with other programs busy they failed for the code of the last green run too), so
+  they are `t.timed_check`s: one not met is a WARN, listed at the end of the run, not a failure. A new check timed by the clock uses
+  `t.timed_check` too. Before taking a warning for a slowdown, run the part alone on a new game for both the old and the new code
   (`LB_INSTANCE=t5 LB_ONLY=run_slow_design python tools/run_all.py --jobs=1 --fresh --stop params_test`).
 
 - The game stays up between runs, so a run without code changes starts at once. In tests wait for a state with

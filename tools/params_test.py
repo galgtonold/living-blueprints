@@ -1309,6 +1309,11 @@ def run_param_markers(game):
         game.call("params_editor_open")
         game.call("params_detail", belt["id"])
         before = game.call("params_window_state")
+        # (Escape closes the window the game has open, and the mod closes it only when it is its window on top: both must be the parameters
+        # window first. Beside other test games the Escape once came while it was not, and the window stayed: wait for it, and say what it was)
+        focus = lambda: (game.run("local o = game.players[1].opened rcon.print(o and o.valid and o.name or '-')").strip(), game.peek("top.1"))
+        t.wait_until(lambda: focus() == ("lb-params", "lb-params"), 5)
+        before["focus"] = focus()
         if how == "x":
             game.call("gui_click", "lb-close-window", {"window": "lb-params"})
         else:
@@ -1872,7 +1877,7 @@ def run_variant_figures(game):
     t.check("with a faster machine the placement's figures take more plates than the design's", bool(done) and rate(result["summary"], "iron-plate")
             > rate(base, "iron-plate") * 1.3, (rate(base, "iron-plate"), result))
     # (timed by the clock: one tick may be held up by the computer or the collection of garbage, as other handlers are in the same time)
-    t.check("no tick of the work takes more than 4 ms, but for one", times and sum(1 for value in times if value > 4.0) <= 1, worst)
+    t.timed_check("no tick of the work takes more than 4 ms, but for one", times and sum(1 for value in times if value > 4.0) <= 1, worst)
     t.wait_until(lambda: game.call("variant_of", placed)["stage"] == "", 10)
     t.check("the copy is taken down when the figures are in", game.call("variant_of", placed)["standing"] == 0, game.call("variant_of", placed))
     # The same work taken up again in the middle (as after a load, or on a machine that joined): the same figures.
@@ -2041,7 +2046,7 @@ def run_variant_large(game):
     # code that had passed with three: the count allows for that, the 99th tick in a hundred does not move)
     p99 = times[int(len(times) * 0.99)] if times else 99
     over = sum(1 for value in times if value > 10)
-    t.check("on a large design, 99 of 100 ticks of the work take less than 10 ms, and at most eight more", times and p99 < 10 and over <= 8,
+    t.timed_check("on a large design, 99 of 100 ticks of the work take less than 10 ms, and at most eight more", times and p99 < 10 and over <= 8,
             (p99, over, len(times), {stage: [round(v, 1) for v in values if v > 10] for stage, values in stages.items() if max(values) > 10}))
     game.call("drop_instance", placed)
     # (the limit back to the mod setting: the world is used again by the suites after, see gui_test's /lb-flow-limit)
@@ -2179,7 +2184,7 @@ def run_build_stutter(game):
         return sorted(((round(max(v), 2), name, len(v), sum(1 for x in v if x > 8)) for name, v in times.items()), reverse=True)[:6]
 
     beside = measured([(math.floor(left) - 1 + 0.5, y + 0.5, 8) for y in range(int(math.floor(top)), int(math.floor(bottom)) + 1)])
-    t.check("building belts right beside a placed smelter array, at most one tick of the mod's work takes more than 8 ms (the placement's first check)",
+    t.timed_check("building belts right beside a placed smelter array, at most one tick of the mod's work takes more than 8 ms (the placement's first check)",
             sum(entry[3] for entry in beside) <= 1, beside)
     # (along the column of belts with the most ghosts: a whole belt of the array, top to bottom)
     columns = collections.Counter(b[0] for b in belts)
@@ -2189,7 +2194,7 @@ def run_build_stutter(game):
     # (the placement is checked once building on it has paused: that one check of the whole of it may take longer, not one for each belt; the check
     # every placement has once a minute may fall into the time too)
     slow = sum(entry[3] for entry in on_ghosts)
-    t.check("building its own belts on their ghosts (%s left), at most two ticks of the mod's work take more than 8 ms" % built, slow <= 2,
+    t.timed_check("building its own belts on their ghosts (%s left), at most two ticks of the mod's work take more than 8 ms" % built, slow <= 2,
             on_ghosts)
     game.run("game.players[1].clear_cursor()")
     game.call("drop_instance", placed["id"])
@@ -2362,7 +2367,7 @@ def run_slow_design(game):
     # slowdown shows in many ticks, far above two in a hundred; one tick held up by the computer is not one)
     work = [ms for name, ms, _ in rows if name.startswith("lab.")]
     over = sum(1 for ms in work if ms > 10)
-    t.check("working out the figures of the slow design, at most two ticks in a hundred take more than 10 ms, and none more than 75",
+    t.timed_check("working out the figures of the slow design, at most two ticks in a hundred take more than 10 ms, and none more than 75",
             work and over <= len(work) / 50 and max(work) < 75, (over, len(work), top))
     game.call("gui_click", "lb-efficiency")
     game.call("gui_click", "lb-discard")
