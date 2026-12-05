@@ -4,7 +4,7 @@
   "title": "Living Blueprints",
   "author": "Philipp",
   "factorio_version": "2.1",
-  "description": "Blueprints you edit like a build. Every copy follows, and you see what the layout really makes.",
+  "description": "Blueprints you edit like a build: open one, change it, test it, and every copy in your base follows. You see what the layout really produces, not what the recipes promise. Blueprints can hold other blueprints, and parameters decide what each placement builds. Open it from the shortcut bar or with Ctrl+Shift+B.",
   "dependencies": [
     "base >= 2.1.0",
     "(?) space-age",

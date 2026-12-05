@@ -22,7 +22,8 @@
            11-line-scaled.png          Each placement gets a window made from the blueprint's parameters: one slider scales the line.
            12-balancer.png             Two sliders, and the blueprint picks the balancer that fits.
 
-     Summary field (info.json "description", shown in search results): keep it to one punchy line, see info.json. -->
+     Summary field: set on the portal's edit page, its own field. info.json "description" is what the game's mod list shows: four sentences
+     at most, the idea of the mod, not single features. -->
 
 ![Living Blueprints](https://pub-9645bce205344b639c5666a0559b5528.r2.dev/living-blueprints/overview-4.png)
 
