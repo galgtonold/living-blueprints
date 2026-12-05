@@ -444,6 +444,21 @@ do
     sideways.name = "lb-infinity-pipe-h"
     sideways.fluid_box.pipe_connections = connections(defines.direction.east, defines.direction.west)
     sideways.fast_replaceable_group = "lb-infinity-pipe"
+    -- Each is drawn as a straight pipe its own way, whatever it is joined to: the game picks a pipe's picture by its neighbours, and one with
+    -- none (or one) looked the same either way, so a turn with R showed nothing. (Only its own two sides ever join, so the other pictures are
+    -- not needed: no corner, T or cross.)
+    local function straight(entity, along, ends)
+      local pictures = entity.pictures
+      if pictures and pictures[along] then
+        for _, key in ipairs(ends) do
+          if pictures[key] then
+            pictures[key] = table.deepcopy(pictures[along])
+          end
+        end
+      end
+    end
+    straight(pipe, "straight_vertical", { "straight_vertical_single", "ending_up", "ending_down" })
+    straight(sideways, "straight_horizontal", { "straight_vertical_single", "ending_left", "ending_right" })
     data:extend({ sideways })
     -- The underground infinity pipe, for trying out a tiled blueprint whose pipes end in an underground pipe (the other half is in the next copy):
     -- it stands where that half would be, joined to the blueprint's pipe below ground, and feeds or drains it as the infinity pipe does. One for
@@ -666,6 +681,8 @@ for _, size in ipairs(hit_sizes) do
     {
       type = "simple-entity-with-owner",
       name = "lb-hit-" .. size[1],
+      -- (all of them "Button", as the first two are named in the locale: the wide ones under a name had an unknown key)
+      localised_name = { "entity-name.lb-hit-one" },
       icon = "__base__/graphics/icons/blueprint.png",
       icon_size = 64,
       flags = { "placeable-neutral", "player-creation", "not-on-map", "placeable-off-grid", "hide-alt-info", "not-blueprintable",

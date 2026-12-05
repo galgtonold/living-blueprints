@@ -104,7 +104,7 @@ AFFECTS = {
     "runtime/wire.lua": ["underground_supply_test", "wire_lane_test", "fixture_test"],
     "runtime/sync.lua": ["sync_test", "ux_test", "resave_test", "nested_player_test", "subpart_test", "foundation_test"],
 }
-MOD_FILES = ["control.lua", "data.lua", "settings.lua", "info.json", "locale/en/locale.cfg"]
+MOD_FILES = ["control.lua", "data.lua", "data-final-fixes.lua", "settings.lua", "info.json", "locale/en/locale.cfg"]
 
 
 def source_files():

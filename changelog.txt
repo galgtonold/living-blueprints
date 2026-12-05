@@ -3,6 +3,10 @@ Version: 0.1.6
 Date: ????
   Changes:
     - The mod list in the game describes the mod in a few sentences, and says where to open it.
+    - The infinity pipe of the editor shows which way it runs: an upright pipe joins north and south, a lying one east and west (R turns it).
+      Before, one on its own looked the same either way.
+  Bugfixes:
+    - The window of the editor's infinity pipe turned east to west was titled with an unknown key.
 ---------------------------------------------------------------------------------------------------
 Version: 0.1.5
 Date: 2026-12-05

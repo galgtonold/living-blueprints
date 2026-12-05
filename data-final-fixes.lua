@@ -54,6 +54,7 @@ do
     local proxy = {
       type = "proxy-container",
       name = "lb-platform-hub-proxy",
+      localised_name = { "entity-name.lb-platform-hub" },
       icon = hub.icon,
       icon_size = hub.icon_size or 64,
       flags = { "not-on-map", "placeable-off-grid", "not-blueprintable", "not-deconstructable", "hide-alt-info", "not-selectable-in-game" },
