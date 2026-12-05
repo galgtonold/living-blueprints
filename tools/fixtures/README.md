@@ -7,6 +7,7 @@ Blueprint strings of real designs that went wrong, kept for tests (read by tools
 - `cable_belt_between_inserters.txt`: 3 cable and 2 circuit machines with a belt of cable between them; with inserter and belt stack research a circuit
   machine is held back by that belt, at a tile where inserters put on and take off. Its status named the belt `[entity=nil]` (the lane there had no tile).
 - `bob_near_drop_cable.txt` (Bob's Adjustable Inserters): 3 cable and 2 circuit machines on one belt; two cable inserters drop on the near lane, so
-  the cable goes on both lanes. The figures put it on the far lane only (the cable machines looked blocked).
+  the cable goes on both lanes. The figures put it on the far lane only (the cable machines looked blocked). With a hand of three the
+  circuit inserters take from both lanes and lose time going between them: the near-lane cable machine read 0.73 where the game makes 0.54.
 - `bob_short_swing_gears.txt` (Bob's Adjustable Inserters): a gear machine fed by an inserter whose pickup and drop are side by side at the far end
   of its reach, from a belt. The figures took a belt like a chest: 1.49 gears a second where the game makes 0.83 (a hand of one).

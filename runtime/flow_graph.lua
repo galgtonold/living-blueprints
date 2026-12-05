@@ -217,16 +217,82 @@ local function rig_rate(kind, side, pickup, drop, way, hand)
   return nil
 end
 
--- (`record`: what the reader has read of it already, see inserter_record: whether its ends are belts)
-function flow_graph.inserter_rate(inserter, record)
+-- (how many items an inserter's hand holds: the force's stack size bonus, the bulk capacity bonus for a bulk inserter, or what it is set to)
+local function inserter_hand(inserter)
   local override = inserter.inserter_stack_size_override
   -- (a bulk inserter by what the game says of it, a mod's own as well: its hand takes the bulk bonus)
   local is_bulk, flag = pcall(function()
     return inserter.prototype.bulk
   end)
   local big = (is_bulk and flag == true) or inserter.name == "bulk-inserter" or inserter.name == "stack-inserter"
-  local hand = math.max(1, (override and override > 0) and override
+  return math.max(1, (override and override > 0) and override
     or (1 + ((big and inserter.force.bulk_inserter_capacity_bonus or inserter.force.inserter_stack_size_bonus) or 0)))
+end
+
+-- What a slow arm moves from a belt when it takes from both lanes: it goes for the items the near lane brings and fills its hand from the far
+-- lane between them, and loses time going to and fro (tools/inserter_lane_share.py, runtime/inserter_lane_mix.lua). As eleven values: of its
+-- rate, what it moves in all when it takes 0, 0.1 ... 1 of it from the near lane. Nil for a fast arm (it hardly loses any) and for a loader.
+local LANE_MIX = require("runtime.inserter_lane_mix")
+local lane_mix_cache = {}
+function flow_graph.lane_mix(inserter, record)
+  if record and record.loader then
+    return nil
+  end
+  local kind = inserter.name == "burner-inserter" and "inserter" or (MEASURED[inserter.name] and inserter.name or "inserter")
+  local curves = LANE_MIX[kind]
+  if not curves then
+    return nil
+  end
+  -- (a mod's own inserter that swings much faster than the one whose table it takes: no loss)
+  local speed = inserter_speeds(inserter.name)
+  if speed and speed.rotation and BASE_ROTATION[kind] and speed.rotation > 1.5 * BASE_ROTATION[kind] then
+    return nil
+  end
+  local hand = inserter_hand(inserter)
+  local key = kind .. "/" .. hand
+  if lane_mix_cache[key] then
+    return lane_mix_cache[key]
+  end
+  local hands = {}
+  for h in pairs(curves) do
+    hands[#hands + 1] = h
+  end
+  table.sort(hands)
+  local function at(points, x)
+    for index = 2, #points do
+      local a, b = points[index - 1], points[index]
+      if x <= b[1] then
+        return b[1] > a[1] and a[2] + (b[2] - a[2]) * (x - a[1]) / (b[1] - a[1]) or b[2]
+      end
+    end
+    return 1
+  end
+  -- (between two measured hands, the two curves mixed; beyond the last, its curve)
+  local low, high = hands[1], hands[#hands]
+  for _, h in ipairs(hands) do
+    if h <= hand then
+      low = h
+    end
+  end
+  for index = #hands, 1, -1 do
+    if hands[index] >= hand then
+      high = hands[index]
+    end
+  end
+  high = math.max(high, low)
+  local fraction = high > low and (hand - low) / (high - low) or 0
+  local out = {}
+  for step = 0, 10 do
+    local x = step / 10
+    out[step + 1] = at(curves[low], x) * (1 - fraction) + at(curves[high], x) * fraction
+  end
+  lane_mix_cache[key] = out
+  return out
+end
+
+-- (`record`: what the reader has read of it already, see inserter_record: whether its ends are belts)
+function flow_graph.inserter_rate(inserter, record)
+  local hand = inserter_hand(inserter)
   local function belt_end(target)
     return target and target.valid and (BELT_TYPES[target.type] ~= nil or IS_SUPPLY[target.name])
   end
@@ -2205,6 +2271,7 @@ local function inserter_phases(st)
                 -- (a loader takes from both lanes alike: no near one)
                 segment.taps[#segment.taps + 1] = { machine = entry.id, rate = rate, group = group,
                   near_lane = not inserter.loader and (3 - st.lane_far_from(inserter, segment)) or nil,
+                  mix = flow_graph.lane_mix(inserter.entity, inserter),
                   only = only, at = { x = inserter.position.x, y = inserter.position.y }, inserter = inserter.name }
               end
             end
@@ -2729,7 +2796,7 @@ local function lane_phases(st)
         else
           st.graph[step[1] == "drop" and "drop" or "tap"](st.graph, st.new_id(step[1]),
             { from = current, to = target, machine = step[2].machine, rate = step[2].rate, group = step[2].group, only = step[2].only,
-              near = step[1] == "tap" and step[2].near_lane == lane or nil, at = step[2].at, inserter = step[2].inserter })
+              near = step[1] == "tap" and step[2].near_lane == lane or nil, mix = step[1] == "tap" and step[2].mix or nil, at = step[2].at, inserter = step[2].inserter })
         end
         current = target
       end

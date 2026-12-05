@@ -243,6 +243,10 @@ of one, about 10 minutes) into `tools/inserter_geometry.json`, which the swing m
 `python tools/inserter_geometry_belts.py` does the same with a belt at one end (taking from a full belt, or dropping on one), for hands 1, 2, 3, 5,
 8 and 12 (headless on instance c with Bob's mods, about an hour) into `tools/inserter_geometry_belts.json`; `python tools/gen_inserter_belt_rates.py`
 turns it into `runtime/inserter_belt_rates.lua`, the rates the figures use for a moved inserter at a belt.
+`python tools/inserter_lane_share.py` measures how a basic or long-handed inserter takes from a belt whose near lane brings only some items
+and whose far lane is full (it loses time going between them) into `tools/inserter_lane_share.json` and `runtime/inserter_lane_mix.lua`.
+`python tools/inserter_drop_crowd.py` measures what an inserter puts on a lane that already carries items (`tools/inserter_drop_crowd.json`;
+not used by the figures yet).
 
 ## The test instance is separate from the sample game
 

@@ -201,6 +201,13 @@ def main() -> int:
         near = compare(game, "bob_near_drop_cable.txt")
         t.check("cable dropped on the near lane is counted there: every machine's figures as in the game, within 0.05 a second",
                 near and all(abs(f - g) <= 0.05 for _, f, _, g in near), near)
+        # The same with a hand of three: the circuit inserters take cable from both lanes, from the near one as it comes and the full far one
+        # between, and lose time going to and fro (the near-lane cable machine read 0.73 where the game makes 0.54).
+        game.run("game.forces.player.inserter_stack_size_bonus = 2")
+        near = compare(game, "bob_near_drop_cable.txt")
+        t.check("taking from both lanes with a hand of three: every machine's figures as in the game, within 0.12 a second",
+                near and all(abs(f - g) <= 0.12 for _, f, _, g in near), near)
+        game.run("game.forces.player.inserter_stack_size_bonus = 0")
         # An inserter that takes plates from the belt right beside the machine (pickup three tiles off, drop a tile along): the belt brings the
         # items from the far side, so the hand waits for them; with a hand of one and of three.
         for hand in (1, 3):

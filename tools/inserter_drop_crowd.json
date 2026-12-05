@@ -1,0 +1,634 @@
+{
+"inserter": {
+"1": [
+{
+"passing": 0.0,
+"dropped": 0.878
+},
+{
+"passing": 1.533,
+"dropped": 0.878
+},
+{
+"passing": 3.067,
+"dropped": 0.878
+},
+{
+"passing": 4.611,
+"dropped": 0.867
+},
+{
+"passing": 6.144,
+"dropped": 0.878
+},
+{
+"passing": 6.911,
+"dropped": 0.767
+}
+],
+"2": [
+{
+"passing": 0.0,
+"dropped": 1.722
+},
+{
+"passing": 1.533,
+"dropped": 1.644
+},
+{
+"passing": 3.056,
+"dropped": 1.6
+},
+{
+"passing": 4.589,
+"dropped": 1.533
+},
+{
+"passing": 6.122,
+"dropped": 1.111
+},
+{
+"passing": 6.889,
+"dropped": 0.767
+}
+],
+"3": [
+{
+"passing": 0.0,
+"dropped": 2.333
+},
+{
+"passing": 1.511,
+"dropped": 2.267
+},
+{
+"passing": 3.022,
+"dropped": 2.0
+},
+{
+"passing": 4.522,
+"dropped": 1.7
+},
+{
+"passing": 6.044,
+"dropped": 1.211
+},
+{
+"passing": 6.789,
+"dropped": 0.756
+}
+],
+"5": [
+{
+"passing": 0.0,
+"dropped": 3.222
+},
+{
+"passing": 1.522,
+"dropped": 2.944
+},
+{
+"passing": 3.044,
+"dropped": 2.6
+},
+{
+"passing": 4.556,
+"dropped": 2.089
+},
+{
+"passing": 6.078,
+"dropped": 1.322
+},
+{
+"passing": 6.844,
+"dropped": 0.767
+}
+],
+"8": [
+{
+"passing": 0.0,
+"dropped": 4.144
+},
+{
+"passing": 1.511,
+"dropped": 3.767
+},
+{
+"passing": 3.033,
+"dropped": 3.111
+},
+{
+"passing": 4.556,
+"dropped": 2.444
+},
+{
+"passing": 6.078,
+"dropped": 1.389
+},
+{
+"passing": 6.844,
+"dropped": 0.756
+}
+],
+"12": [
+{
+"passing": 0.0,
+"dropped": 4.844
+},
+{
+"passing": 1.511,
+"dropped": 4.278
+},
+{
+"passing": 3.022,
+"dropped": 3.467
+},
+{
+"passing": 4.544,
+"dropped": 2.611
+},
+{
+"passing": 6.056,
+"dropped": 1.422
+},
+{
+"passing": 6.811,
+"dropped": 0.756
+}
+]
+},
+"long-handed-inserter": {
+"1": [
+{
+"passing": 0.0,
+"dropped": 1.289
+},
+{
+"passing": 1.533,
+"dropped": 1.289
+},
+{
+"passing": 3.067,
+"dropped": 1.289
+},
+{
+"passing": 4.611,
+"dropped": 1.278
+},
+{
+"passing": 6.133,
+"dropped": 1.289
+},
+{
+"passing": 6.911,
+"dropped": 0.767
+}
+],
+"2": [
+{
+"passing": 0.0,
+"dropped": 2.489
+},
+{
+"passing": 1.533,
+"dropped": 2.411
+},
+{
+"passing": 3.056,
+"dropped": 2.267
+},
+{
+"passing": 4.589,
+"dropped": 2.044
+},
+{
+"passing": 6.122,
+"dropped": 1.533
+},
+{
+"passing": 6.889,
+"dropped": 0.767
+}
+],
+"3": [
+{
+"passing": 0.0,
+"dropped": 3.233
+},
+{
+"passing": 1.511,
+"dropped": 3.022
+},
+{
+"passing": 3.022,
+"dropped": 2.733
+},
+{
+"passing": 4.522,
+"dropped": 2.267
+},
+{
+"passing": 6.044,
+"dropped": 1.511
+},
+{
+"passing": 6.789,
+"dropped": 0.756
+}
+],
+"5": [
+{
+"passing": 0.0,
+"dropped": 4.222
+},
+{
+"passing": 1.522,
+"dropped": 3.789
+},
+{
+"passing": 3.044,
+"dropped": 3.267
+},
+{
+"passing": 4.556,
+"dropped": 2.533
+},
+{
+"passing": 6.078,
+"dropped": 1.522
+},
+{
+"passing": 6.844,
+"dropped": 0.767
+}
+],
+"8": [
+{
+"passing": 0.0,
+"dropped": 5.067
+},
+{
+"passing": 1.511,
+"dropped": 4.444
+},
+{
+"passing": 3.033,
+"dropped": 3.644
+},
+{
+"passing": 4.556,
+"dropped": 2.7
+},
+{
+"passing": 6.078,
+"dropped": 1.522
+},
+{
+"passing": 6.844,
+"dropped": 0.756
+}
+],
+"12": [
+{
+"passing": 0.0,
+"dropped": 5.7
+},
+{
+"passing": 1.511,
+"dropped": 4.822
+},
+{
+"passing": 3.022,
+"dropped": 3.911
+},
+{
+"passing": 4.544,
+"dropped": 2.8
+},
+{
+"passing": 6.056,
+"dropped": 1.522
+},
+{
+"passing": 6.811,
+"dropped": 0.756
+}
+]
+},
+"fast-inserter": {
+"1": [
+{
+"passing": 0.0,
+"dropped": 2.556
+},
+{
+"passing": 1.533,
+"dropped": 2.556
+},
+{
+"passing": 3.067,
+"dropped": 2.556
+},
+{
+"passing": 4.611,
+"dropped": 2.556
+},
+{
+"passing": 6.144,
+"dropped": 1.533
+},
+{
+"passing": 6.9,
+"dropped": 0.767
+}
+],
+"2": [
+{
+"passing": 0.0,
+"dropped": 4.911
+},
+{
+"passing": 1.533,
+"dropped": 4.422
+},
+{
+"passing": 3.056,
+"dropped": 4.089
+},
+{
+"passing": 4.589,
+"dropped": 3.067
+},
+{
+"passing": 6.133,
+"dropped": 1.522
+},
+{
+"passing": 6.9,
+"dropped": 0.756
+}
+],
+"3": [
+{
+"passing": 0.0,
+"dropped": 5.667
+},
+{
+"passing": 1.511,
+"dropped": 4.522
+},
+{
+"passing": 3.022,
+"dropped": 4.522
+},
+{
+"passing": 4.522,
+"dropped": 3.022
+},
+{
+"passing": 6.033,
+"dropped": 1.511
+},
+{
+"passing": 6.8,
+"dropped": 0.756
+}
+],
+"5": [
+{
+"passing": 0.0,
+"dropped": 6.333
+},
+{
+"passing": 1.522,
+"dropped": 5.067
+},
+{
+"passing": 3.044,
+"dropped": 4.344
+},
+{
+"passing": 4.567,
+"dropped": 3.044
+},
+{
+"passing": 6.089,
+"dropped": 1.522
+},
+{
+"passing": 6.844,
+"dropped": 0.756
+}
+],
+"8": [
+{
+"passing": 0.0,
+"dropped": 6.756
+},
+{
+"passing": 1.511,
+"dropped": 6.089
+},
+{
+"passing": 3.033,
+"dropped": 4.422
+},
+{
+"passing": 4.556,
+"dropped": 3.044
+},
+{
+"passing": 6.078,
+"dropped": 1.522
+},
+{
+"passing": 6.844,
+"dropped": 0.756
+}
+],
+"12": [
+{
+"passing": 0.0,
+"dropped": 7.0
+},
+{
+"passing": 1.511,
+"dropped": 6.067
+},
+{
+"passing": 3.022,
+"dropped": 4.544
+},
+{
+"passing": 4.533,
+"dropped": 3.033
+},
+{
+"passing": 6.056,
+"dropped": 1.511
+},
+{
+"passing": 6.822,
+"dropped": 0.756
+}
+]
+},
+"bulk-inserter": {
+"1": [
+{
+"passing": 0.0,
+"dropped": 2.556
+},
+{
+"passing": 1.533,
+"dropped": 2.556
+},
+{
+"passing": 3.067,
+"dropped": 2.556
+},
+{
+"passing": 4.611,
+"dropped": 2.556
+},
+{
+"passing": 6.144,
+"dropped": 1.533
+},
+{
+"passing": 6.9,
+"dropped": 0.767
+}
+],
+"2": [
+{
+"passing": 0.0,
+"dropped": 4.9
+},
+{
+"passing": 1.533,
+"dropped": 4.422
+},
+{
+"passing": 3.056,
+"dropped": 4.089
+},
+{
+"passing": 4.589,
+"dropped": 3.067
+},
+{
+"passing": 6.133,
+"dropped": 1.522
+},
+{
+"passing": 6.9,
+"dropped": 0.756
+}
+],
+"3": [
+{
+"passing": 0.0,
+"dropped": 5.667
+},
+{
+"passing": 1.511,
+"dropped": 4.522
+},
+{
+"passing": 3.022,
+"dropped": 4.522
+},
+{
+"passing": 4.522,
+"dropped": 3.022
+},
+{
+"passing": 6.033,
+"dropped": 1.511
+},
+{
+"passing": 6.8,
+"dropped": 0.756
+}
+],
+"5": [
+{
+"passing": 0.0,
+"dropped": 6.333
+},
+{
+"passing": 1.522,
+"dropped": 5.067
+},
+{
+"passing": 3.044,
+"dropped": 4.344
+},
+{
+"passing": 4.567,
+"dropped": 3.044
+},
+{
+"passing": 6.089,
+"dropped": 1.522
+},
+{
+"passing": 6.844,
+"dropped": 0.756
+}
+],
+"8": [
+{
+"passing": 0.0,
+"dropped": 6.767
+},
+{
+"passing": 1.511,
+"dropped": 6.089
+},
+{
+"passing": 3.033,
+"dropped": 4.422
+},
+{
+"passing": 4.556,
+"dropped": 3.044
+},
+{
+"passing": 6.078,
+"dropped": 1.522
+},
+{
+"passing": 6.844,
+"dropped": 0.756
+}
+],
+"12": [
+{
+"passing": 0.0,
+"dropped": 7.0
+},
+{
+"passing": 1.511,
+"dropped": 6.067
+},
+{
+"passing": 3.022,
+"dropped": 4.544
+},
+{
+"passing": 4.533,
+"dropped": 3.033
+},
+{
+"passing": 6.056,
+"dropped": 1.511
+},
+{
+"passing": 6.822,
+"dropped": 0.756
+}
+]
+}
+}

@@ -644,6 +644,40 @@ local function entitlements(graph, order, crafts, pot, caps)
         end
       end
     end
+    -- A slow arm that takes from both lanes loses time going between them (measured, see flow_graph.lane_mix): it goes for what its near lane
+    -- brings, and what it takes from the far lane is held to the time left.
+    for _, group in pairs(groups) do
+      local near = near_of[group]
+      local mix = near and graph.nodes[near].spec.mix
+      if mix and group.rate > EPSILON then
+        local near_sum, near_raw, far_sum = 0, 0, 0
+        for _, id in ipairs(group.taps) do
+          for _, record in pairs(records[id]) do
+            if id == near then
+              near_sum, near_raw = near_sum + (record.kept or 0), near_raw + (record.raw or 0)
+            else
+              far_sum = far_sum + (record.kept or 0)
+            end
+          end
+        end
+        -- (only while it takes all its near lane brings: it waits for those items. Where they stand there, backed up, it waits for nothing)
+        if near_sum > EPSILON and far_sum > EPSILON and near_sum >= near_raw - 1e-6 then
+          local x = math.min(1, near_sum / group.rate) * 10
+          local index = math.min(10, math.floor(x))
+          local share = mix[index + 1] + ((mix[index + 2] or mix[index + 1]) - mix[index + 1]) * (x - index)
+          local allowed = math.max(0, group.rate * share - near_sum)
+          if far_sum > allowed then
+            for _, id in ipairs(group.taps) do
+              if id ~= near then
+                for _, record in pairs(records[id]) do
+                  record.kept = (record.kept or 0) * allowed / far_sum
+                end
+              end
+            end
+          end
+        end
+      end
+    end
     -- An inserter moves what the machine asks of it in the proportions it asks, whichever lane each item is on, up to its rate.
     for _, group in pairs(groups) do
       if near_of[group] then
