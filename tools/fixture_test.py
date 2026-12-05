@@ -70,6 +70,16 @@ def main() -> int:
         game.call("gui_click", "lb-discard")
         game.call("gui_click", "lb-do-discard")
 
+        # A circuit machine held back by its belt of cable, at a tile where inserters put cable on and take it off: the status names that belt and
+        # the line goes to it (the lane between those inserters had no tile, and the status read "[entity=nil] full").
+        load(game, "cable_belt_between_inserters.txt")
+        machines = game.call("lab_flow_summary").get("machines", [])
+        belts = [m["diagnosis"] for m in machines if (m.get("diagnosis") or {}).get("kind") == "belt"]
+        t.check("a machine held back by its belt of cable names the belt and where it is",
+                belts and all(d.get("belt") == "transport-belt" and d.get("at") for d in belts), machines)
+        game.call("gui_click", "lb-discard")
+        game.call("gui_click", "lb-do-discard")
+
         # What could still arrive at the end of a belt that splits to several rows of machines is what the supply brings less what all of them
         # take: 7.5 a second of circuits and of plastic on their lanes, 18 machines that take 3 of each, so 4.5 at every end (each row's end
         # counted as if the others took nothing came to 6.5, and the end past the splitters to the whole 7.5).

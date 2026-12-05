@@ -571,6 +571,7 @@ local function belt_phases(st)
     end
 
     -- Every belt-like piece, by the tile it fills: a segment is one tile of belt, or one half of a splitter.
+    st.edge_segment = {} -- the belt tile of a lane named only by a number (between the inserters of one tile)
     st.segments, st.by_tile, st.list, st.machine_entities, st.inserters, st.splitters, st.chests = {}, {}, {}, {}, {}, {}, {}
     st.drill_entities, st.boilers, st.labs = {}, {}, {}
     st.loaders = {} -- { entity, segment, container, input }: a belt's end that loads into what is in front of it, or a start that unloads it
@@ -2546,6 +2547,8 @@ local function lane_phases(st)
       end
       for index, step in ipairs(steps) do
         local target = index == #steps and to or st.edge(st.new_id("e"), segment.capacity)
+        -- (the lane between two inserters of one tile: its belt, for what a machine waiting on it is told, see flow_explain.lua)
+        st.edge_segment[target] = st.edge_segment[target] or segment
         if step[1] == "put" then
           -- (an inserter from another belt puts its hand on this lane where there is room)
           st.graph:merge(st.new_id("put"), { main = current, side = step[2].hand, to = target, where = tile_key(segment.x, segment.y) })
@@ -2663,6 +2666,7 @@ local function lane_phases(st)
             local source = half == pair.first and a or b
             for _, drop in ipairs(drops) do
               local landed = st.edge(st.new_id("e"), half.capacity)
+              st.edge_segment[landed] = half
               st.graph:drop(st.new_id("drop"), { from = source, to = landed, machine = drop.machine, rate = drop.rate, group = drop.group, only = drop.only })
               source = landed
             end
@@ -2774,7 +2778,7 @@ function flow_graph.builder(surface, area, chosen)
   robot_phases(st)
   lane_phases(st)
   st.phases[#st.phases + 1] = function(budget)
-    st.result = { graph = st.graph, list = st.list, by_tile = st.by_tile, ends = st.ends, open_ends = st.open_ends, machines = st.machine_of, notes = st.notes, out_edge = st.out_edge,
+    st.result = { graph = st.graph, list = st.list, edge_segment = st.edge_segment, by_tile = st.by_tile, ends = st.ends, open_ends = st.open_ends, machines = st.machine_of, notes = st.notes, out_edge = st.out_edge,
       pending = st.pending, fluid_ends = st.fluid_ends or {}, fluid_sources = st.fluid_sources or {}, heat_networks = st.heat_networks or {} }
     return true
   end

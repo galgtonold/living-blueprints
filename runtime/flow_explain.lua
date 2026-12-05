@@ -46,6 +46,9 @@ function explain.stepper(built, solution)
     if belt_of[edge] then
       return belt_of[edge]
     end
+    if built.edge_segment and built.edge_segment[edge] then
+      return built.edge_segment[edge]
+    end
     local text = tostring(edge)
     local id = text:match("^[ipbo](%d+_%d+)_%d+$") or text:match("_to_(%d+_%d+)$")
     return id and segment_by_id[id] or nil

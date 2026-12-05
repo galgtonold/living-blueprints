@@ -7,6 +7,8 @@ Date: ????
       Before, one on its own looked the same either way.
   Bugfixes:
     - The window of the editor's infinity pipe turned east to west was titled with an unknown key.
+    - A machine held back by its input belt, at a tile where inserters put on and take off, read "[entity=nil] full": it names the belt again,
+      and the line goes to it.
 ---------------------------------------------------------------------------------------------------
 Version: 0.1.5
 Date: 2026-12-05

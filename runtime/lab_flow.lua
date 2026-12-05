@@ -407,7 +407,7 @@ function lab.machine_efficiency_lines(machine)
       root = nil
     elseif diagnosis and diagnosis.kind == "belt" then
       -- (the belt that brings it carries all it can, and more could be put on it: the belt is too slow; the line goes to where the item runs out)
-      text = { "lb.flow-full", IN .. icons({ diagnosis.item }) .. " [entity=" .. tostring(diagnosis.belt) .. "]" }
+      text = { "lb.flow-full", IN .. icons({ diagnosis.item }) .. (diagnosis.belt and (" [entity=" .. diagnosis.belt .. "]") or "") }
       root, own = nil, true
     elseif diagnosis and diagnosis.kind == "inserter" then
       -- (the item is there on the belt; the inserters that take it are too slow: the inserter is shown, and the line goes to it)
