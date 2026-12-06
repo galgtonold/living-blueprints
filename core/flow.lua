@@ -493,7 +493,8 @@ local function entitlements(graph, order, crafts, pot, caps)
           available = math.min(available, caps[id][item])
         end
         -- (the taps of an inserter are limited together, below, in the proportions of what they would take; a tap on its own by its rate)
-        local record = { id = id, key = key, group_record = spec.group and groups[spec.group] or nil, available = spec.group and available or math.min(available, spec.rate or INF), raw = available }
+        local record = { id = id, key = key, group_record = spec.group and groups[spec.group] or nil, available = spec.group and available or math.min(available, spec.rate or INF), raw = available,
+          spare = spec.spare }
         by[key].taps[#by[key].taps + 1] = record
         records[id] = records[id] or {}
         records[id][item] = record
@@ -515,11 +516,29 @@ local function entitlements(graph, order, crafts, pot, caps)
         end
         taps[j + 1] = tap
       end
-      for index, tap in ipairs(entry.taps) do
-        local share = left / (#entry.taps - index + 1)
-        local give = math.min(tap.available, share)
-        ent[tap.id][entry.item] = give
-        left = left - give
+      -- (a `spare` tap takes only what the machine's other taps cannot give it, after them: an inserter beside a belt whose end its items stand
+      -- back to, which takes there what passed it before, see runtime/flow_graph.lua st.spoil_here)
+      local fair = 0
+      for _, tap in ipairs(taps) do
+        if not tap.spare then
+          fair = fair + 1
+        end
+      end
+      local index = 0
+      for _, tap in ipairs(taps) do
+        if not tap.spare then
+          index = index + 1
+          local give = math.min(tap.available, left / (fair - index + 1))
+          ent[tap.id][entry.item] = give
+          left = left - give
+        end
+      end
+      for _, tap in ipairs(taps) do
+        if tap.spare then
+          local give = math.min(tap.available, left)
+          ent[tap.id][entry.item] = give
+          left = left - give
+        end
       end
     end
   end

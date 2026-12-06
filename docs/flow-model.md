@@ -227,8 +227,10 @@ Items that spoil turn into what they spoil into (the game's spoil result, of the
   tiles of bacteria behind their supply feed a furnace 0.4 ore a second, the game makes it within 15 %, the same with four more tiles past the
   furnace's inserter; a copper-bacteria blueprint (bacteria, their spoilage to nutrients, their ore to plates) read 0.031
   plates and nutrients a second, the game 0.030 and 0.032 over ten minutes.
-- On the way: the reading solves the design once quickly, finds where each item first spoils on each lane by the figures above, and reads it
-  again with a `spoil` pseudo-machine there that turns all of it. Mash put on 3 % fresh spoils ten tiles along, and spoilage reaches the
+- On the way: the reading solves the design once (fully: a quick solving leaves how fast machines take their items, and so how old the
+  items of a backed-up belt are, unsettled), finds where each item first spoils on each lane by the figures above, and reads it again with a
+  `spoil` pseudo-machine there that turns all of it. The inserters along a belt end's standing stretch take its spoil result only after
+  their own tap on the passing lane (`spare` taps in core/flow.lua), so ore that spoiled before a row of furnaces goes to the first of them. Mash put on 3 % fresh spoils ten tiles along, and spoilage reaches the
   drain, as in the game.
 - An egg that hatches leaves nothing and is named as a warning, under the figures and at the place.
 

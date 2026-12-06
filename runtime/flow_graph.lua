@@ -2930,7 +2930,7 @@ local function lane_phases(st)
               local after = st.edge(st.new_id("e"), segment.capacity)
               st.edge_segment[after], st.edge_lane[after] = segment, lane
               st.graph:tap(st.new_id("tap"), { from = current, to = after, machine = tap.machine, rate = tap.rate, group = tap.group, only = only,
-                near = tap.near_lane == lane or nil, mix = tap.mix, at = tap.at, inserter = tap.inserter })
+                near = tap.near_lane == lane or nil, mix = tap.mix, at = tap.at, inserter = tap.inserter, spare = true })
               current = after
             end
           end
@@ -3746,7 +3746,9 @@ function flow_graph.reader(surface, area, options)
           for key, value in pairs(options or {}) do
             quick[key] = value
           end
-          quick.quick, quick.cache = true, nil
+          -- (the full solving: how old items are hangs on how fast the machines take them, which the quick one does not settle; it had the mash
+          -- of a dead-end belt fresh, and the copper bacteria made of it never spoiled on their way, as they do)
+          quick.cache = nil
           local ok, job = pcall(flow.job, built.graph, quick)
           spoil_job = ok and job or false
         end
