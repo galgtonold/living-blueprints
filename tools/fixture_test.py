@@ -255,6 +255,31 @@ def main() -> int:
         game.call("research_set", {"inserter": 3, "stack_inserter": 11, "belt_stack": 3})
         game.call("gui_click", "lb-discard")
         game.call("gui_click", "lb-do-discard")
+
+        # ---- copper bacteria (Gleba) past three furnaces on a long snake of belt, a filter splitter taking the spoilage off to a nutrients machine:
+        # the furnaces are told they smelt copper ore, the bacteria spoil into it on the way, and how many more bacteria machines it would take
+        # to keep the furnaces busy is a handful (it read 8000115: the spoil point's own speed counted as what was lacked)
+        # (not wired up: a drain at the end of the snake would take the bacteria away before they spoil)
+        design = game.call("import_text", (FIXTURES / "copper_bacteria_furnaces.txt").read_text().strip())["ids"][-1]
+        game.call("lab_open_player", design)
+        t.wait_until(lambda: bl.figured(game), 30)
+        game.call("lab_set_surface", "gleba")
+        # (opened where it is built for Nauvis first, which cannot keep the recipe: set again where it can)
+        game.run("local e = game.surfaces['living-blueprints-lab'].find_entities_filtered{name = 'assembling-machine-3'}[1] if e then e.set_recipe('copper-bacteria') end")
+        game.call("flow_refresh_now")
+        game.wait_ticks(60)
+        t.wait_until(lambda: game.last_flow_report().get("machines") and not (game.last_flow_report().get("debug") or {}).get("job"), 180)
+        report = game.last_flow_report()
+        machines = report.get("machines", [])
+        furnaces = [m for m in machines if m["name"] == "electric-furnace"]
+        t.check("the three furnaces are told they smelt copper ore", len(furnaces) == 3 and all(m.get("recipe") == "copper-plate" for m in furnaces),
+                [(m["name"], m.get("recipe")) for m in machines])
+        t.check("and smelt what the bacteria machine makes", abs(sum(m["crafts"] for m in furnaces)
+                - sum(m["crafts"] for m in machines if m.get("recipe") == "copper-bacteria") * 0.1) < 0.01, machines)
+        more = [(m.get("diagnosis") or {}).get("more") for m in furnaces]
+        t.check("and they would take a handful more bacteria machines, not millions", all(isinstance(n, int) and 1 <= n <= 50 for n in more), more)
+        game.call("gui_click", "lb-discard")
+        game.call("gui_click", "lb-do-discard")
     finally:
         if snapshot:
             game.call("research_restore", snapshot)

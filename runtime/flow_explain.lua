@@ -104,14 +104,30 @@ function explain.stepper(built, solution)
     if per <= 0 then
       return 1
     end
-    local lack = 0
-    for id, machine in pairs(graph.machines) do
-      local done = solution.machines[id]
-      if done and machine.inputs and machine.inputs[item] and tostring(done.limited_by) == "input:" .. item then
-        lack = lack + math.max(0, (done.max or 0) - (done.crafts or 0)) * machine.inputs[item]
+    -- (where the item spoils on its way, a `spoil` pseudo-machine takes it, as fast as anything could come: what is lacked there is what the
+    -- machines that take what it turns into lack of that, the copper ore of copper bacteria for the furnaces. Its own speed meant millions.)
+    -- (each machine once: there is a spoil point on each lane and at each belt end the item reaches, and all lead to the same furnaces)
+    local counted = {}
+    local function lacking(wanted, depth)
+      local lack = 0
+      for id, machine in pairs(graph.machines) do
+        local done = solution.machines[id]
+        if done and machine.inputs and machine.inputs[wanted] and not counted[id .. "|" .. wanted] then
+          counted[id .. "|" .. wanted] = true
+          if machine.spoil then
+            for result in pairs(machine.outputs or {}) do
+              if depth < 4 and result ~= wanted then
+                lack = lack + lacking(result, depth + 1)
+              end
+            end
+          elseif tostring(done.limited_by) == "input:" .. wanted then
+            lack = lack + math.max(0, (done.max or 0) - (done.crafts or 0)) * machine.inputs[wanted]
+          end
+        end
       end
+      return lack
     end
-    return math.max(1, math.ceil(lack / per - 1e-6))
+    return math.max(1, math.ceil(lacking(item, 0) / per - 1e-6))
   end
 
   -- (each machine's causes as its status shows them)
