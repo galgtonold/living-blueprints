@@ -210,6 +210,14 @@ changed); the editor shows it on the supply's Freshness slider, shown only for i
 - A machine's input holds `1 + ceil(1.166 / cycle)` crafts; an item waits about all but half a craft of that when the machine runs at speed
   or is held back by its output, half a craft otherwise. A product starts at the count-weighted average of its spoiling ingredients (as the game
   does: 15 mash at 60 % spoiled and 12 jelly fresh make bioflux at 33.5 %), ages through the craft and, when the output holds it back, while it waits.
+  It also waits for the inserter that takes it out (`product_wait`, by Little's law: what stands in the output over how many are made a
+  second): an inserter with a hand of more than one waits for a full hand, so half a hand stands there; held back by room, a product made
+  by chance (copper bacteria, one craft in ten) still has a couple standing. Measured: 1.6 bacteria stand behind a hand of three, they leave
+  30 % spoiled, the figures 27 %; 2.1 behind a slow inserter, 49 % against 50 %. A hand that takes longer to fill than the products last
+  never fills: they spoil in the output, and what leaves turns on the lane the inserter puts it on, after that inserter (bacteria behind
+  a hand of eleven: the game's first furnace beside their belt smelted all the ore, and so do the figures).
+- Each lane carries a spread too: how far its youngest and oldest items are from the average, as a fraction of their life. A product that
+  waits for a hand gets that wait (some wait none, some twice as long); a merge keeps the youngest and the oldest of both sides.
   Products the recipe marks `reset_freshness_on_craft` (pentapod eggs, bacteria) come out fresh. Chests pass items on as they came.
 - Where an item would spoil completely on its way, the editor names it under the production figures ("spoils on its way through the blueprint", or "in a machine before it is used").
 
@@ -229,7 +237,11 @@ Items that spoil turn into what they spoil into (the game's spoil result, of the
   plates and nutrients a second, the game 0.030 and 0.032 over ten minutes.
 - On the way: the reading solves the design once (fully: a quick solving leaves how fast machines take their items, and so how old the
   items of a backed-up belt are, unsettled), finds where each item first spoils on each lane by the figures above, and reads it again with a
-  `spoil` pseudo-machine there that turns all of it. The inserters along a belt end's standing stretch take its spoil result only after
+  `spoil` pseudo-machine there. With a spread, they turn over a stretch: the oldest where the average plus the spread reaches 1, the
+  youngest last; shares of a sixteenth of all of it are gathered into one place, where half of the share has spoiled, which turns that part
+  of what the lane carries a second (the rest at the last place). If the furnaces beside such a stretch had no recipe, they are guessed again
+  with the places found. Measured: bacteria of 40 % mash behind a hand of three, past three furnaces 8 tiles apart: the game's furnaces
+  smelted 34, 41 and 25 % of the ore over 25 minutes, the figures say 50, 30 and 20 %. The inserters along a belt end's standing stretch take its spoil result only after
   their own tap on the passing lane (`spare` taps in core/flow.lua), so ore that spoiled before a row of furnaces goes to the first of them. Mash put on 3 % fresh spoils ten tiles along, and spoilage reaches the
   drain, as in the game.
 - An egg that hatches leaves nothing and is named as a warning, under the figures and at the place.

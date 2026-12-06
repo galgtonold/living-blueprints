@@ -16,7 +16,10 @@ Date: ????
       splitter that takes the spoilage off such a belt no longer stops it in the figures. Bacteria that run out of time on a long belt turn
       into ore where they do, so the first furnace beside it smelts it all and the belt's end shows no bacteria arriving (the game: the first
       of three furnaces made all 28 plates in 15 minutes). A furnace waiting for ore that bacteria spoil into on the way is told how many
-      more bacteria machines it takes (it read 8000115).
+      more bacteria machines it takes (it read 8000115). Products wait for the inserter that takes them out, as in the game (one with a
+      hand of three waits for three bacteria, and bacteria behind a hand that would take longer to fill than they last spoil there), so they
+      leave the machine older; items of different ages spoil over a stretch of belt rather
+      than at one tile, so a row of furnaces beside it shares the ore (the game: 34, 41 and 25 % over 25 minutes; the figures: 50, 30, 20).
     - Changing the planet a blueprint is built for no longer closes the item picker about a second later, and the picker shows what can be
       built on the new planet at once.
 ---------------------------------------------------------------------------------------------------

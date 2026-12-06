@@ -2357,7 +2357,8 @@ local function inserter_phases(st)
               if #entry.gives > 0 and st.passes(inserter, entry.gives) then
                 for lane = 1, 2 do
                   segment.drops[#segment.drops + 1] = { machine = entry.id, rate = inserter.lane_rate, lane = lane, group = group .. "_" .. lane,
-                    only = st.filtered(inserter, entry.gives), at = { x = inserter.position.x, y = inserter.position.y }, inserter = inserter.name }
+                    only = st.filtered(inserter, entry.gives), at = { x = inserter.position.x, y = inserter.position.y }, inserter = inserter.name,
+                    hand = inserter.entity and inserter_hand(inserter.entity) or nil }
                 end
               end
             end
@@ -2366,7 +2367,8 @@ local function inserter_phases(st)
             for _, entry in ipairs(from_store) do
               if #entry.gives > 0 and st.passes(inserter, entry.gives) then
                 segment.drops[#segment.drops + 1] = { machine = entry.id, rate = rate, lane = 1, group = group, only = st.filtered(inserter, entry.gives),
-                  at = { x = inserter.position.x, y = inserter.position.y }, inserter = inserter.name }
+                  at = { x = inserter.position.x, y = inserter.position.y }, inserter = inserter.name,
+                  hand = inserter.entity and inserter_hand(inserter.entity) or nil }
               end
             end
           elseif segment and segment.splitter then
@@ -2374,7 +2376,8 @@ local function inserter_phases(st)
             for _, entry in ipairs(from_store) do
               if #entry.gives > 0 and st.passes(inserter, entry.gives) then
                 segment.drops[#segment.drops + 1] = { machine = entry.id, rate = rate, lane = st.lane_far_from(inserter, segment, true), group = group,
-                  only = st.filtered(inserter, entry.gives), at = { x = inserter.position.x, y = inserter.position.y }, inserter = inserter.name }
+                  only = st.filtered(inserter, entry.gives), at = { x = inserter.position.x, y = inserter.position.y }, inserter = inserter.name,
+                  hand = inserter.entity and inserter_hand(inserter.entity) or nil }
               end
             end
           elseif segment and IS_SUPPLY[segment.entity.name] then
@@ -2383,7 +2386,8 @@ local function inserter_phases(st)
             for _, entry in ipairs(from_store) do
               if #entry.gives > 0 and st.passes(inserter, entry.gives) then
                 segment.drops[#segment.drops + 1] = { machine = entry.id, rate = rate, lane = st.lane_far_from(inserter, segment, true), group = group,
-                  only = st.filtered(inserter, entry.gives), at = { x = inserter.position.x, y = inserter.position.y }, inserter = inserter.name }
+                  only = st.filtered(inserter, entry.gives), at = { x = inserter.position.x, y = inserter.position.y }, inserter = inserter.name,
+                  hand = inserter.entity and inserter_hand(inserter.entity) or nil }
               end
             end
           else
@@ -2862,7 +2866,8 @@ local function lane_phases(st)
         else
           st.graph[step[1] == "drop" and "drop" or "tap"](st.graph, st.new_id(step[1]),
             { from = current, to = target, machine = step[2].machine, rate = step[2].rate, group = step[2].group, only = step[2].only,
-              near = step[1] == "tap" and step[2].near_lane == lane or nil, mix = step[1] == "tap" and step[2].mix or nil, at = step[2].at, inserter = step[2].inserter })
+              near = step[1] == "tap" and step[2].near_lane == lane or nil, mix = step[1] == "tap" and step[2].mix or nil, at = step[2].at, inserter = step[2].inserter,
+              hand = step[1] == "drop" and step[2].hand or nil })
         end
         current = target
       end
@@ -2881,13 +2886,16 @@ local function lane_phases(st)
       local current = from
       local any_result = false
       local results = {}
-      for _, key in ipairs(items) do
+      for _, entry in ipairs(items) do
+        -- (an item key, or { item, speed }: a share of it that spoils here, as many a second, see flow_graph.spoil_points)
+        local key = type(entry) == "table" and entry.item or entry
+        local share_speed = type(entry) == "table" and entry.speed or nil
         local life = flow_graph.spoil_seconds(key)
-        if life then
+        if life and not (share_speed and share_speed <= 1e-9) then
           local result, hatches = flow_graph.spoil_result(key)
           local id = st.new_id("spoil")
           st.graph:machine(id, { inputs = { [key] = 1 }, outputs = result and { [result] = 1 } or {}, time = 1,
-            speed = standing and standing / life or 1e6 })
+            speed = standing and standing / life or share_speed or 1e6 })
           st.graph.machines[id].spoil = key
           local taken = st.edge(st.new_id("e"), segment.capacity)
           st.edge_segment[taken], st.edge_lane[taken] = segment, lane
@@ -3090,7 +3098,16 @@ local function lane_phases(st)
             if spoiling then
               here = st.spoil_here(segment, lane, here, spoiling, nil, false)
             end
-            st.with_inserters(segment, lane, here, out)
+            -- (and what an inserter of the tile puts on spoiled, after it: copper bacteria that spoiled waiting for a hand that never filled)
+            local after = st.spoil_points and st.spoil_points[segment.id .. ":" .. lane .. ":after"]
+            if after then
+              local put = st.edge(st.new_id("e"), segment.capacity)
+              st.edge_segment[put], st.edge_lane[put] = segment, lane
+              st.with_inserters(segment, lane, here, put)
+              st.graph:pass(st.new_id("pass"), { from = st.spoil_here(segment, lane, put, after, nil, false), to = out })
+            else
+              st.with_inserters(segment, lane, here, out)
+            end
           end
         end
       end
@@ -3142,7 +3159,8 @@ local function lane_phases(st)
             for _, drop in ipairs(drops) do
               local landed = st.edge(st.new_id("e"), half.capacity)
               st.edge_segment[landed] = half
-              st.graph:drop(st.new_id("drop"), { from = source, to = landed, machine = drop.machine, rate = drop.rate, group = drop.group, only = drop.only })
+              st.graph:drop(st.new_id("drop"), { from = source, to = landed, machine = drop.machine, rate = drop.rate, group = drop.group, only = drop.only,
+                hand = drop.hand })
               source = landed
             end
             if half == pair.first then a = source else b = source end
@@ -3625,6 +3643,13 @@ function flow_graph.spoil_points(built, solution)
     return nil
   end
   local points = nil
+  -- (the edges inserters put items on: what spoils as it comes onto one spoils after the inserter, not before the tile)
+  local dropped = {}
+  for _, node in pairs(built.graph.nodes) do
+    if node.kind == "drop" and node.spec.to then
+      dropped[node.spec.to] = true
+    end
+  end
   for _, spoil in ipairs(fresh.crossings or fresh.spoils) do
     if spoil.lane then
       local segment, lane = built.edge_segment[spoil.lane], built.edge_lane and built.edge_lane[spoil.lane]
@@ -3635,9 +3660,14 @@ function flow_graph.spoil_points(built, solution)
       end
       if id and lane then
         points = points or {}
-        local key = id .. ":" .. lane
+        local key = id .. ":" .. lane .. (dropped[spoil.lane] and ":after" or "")
         points[key] = points[key] or {}
-        table.insert(points[key], spoil.item)
+        -- (a part of all of it: as many a second as that part of what the lane carried in this solving, where none had spoiled yet, not the
+        -- share of what reaches the place, which the earlier places have thinned: with it the last furnace of a row got the most ore; all that
+        -- is left as fast as it comes)
+        local part = spoil.part
+        local carried = solution.lanes[spoil.lane] and solution.lanes[spoil.lane].flow or {}
+        table.insert(points[key], { item = spoil.item, speed = part and part * (carried[spoil.item] or 0) or nil })
       end
     end
   end
@@ -3672,6 +3702,7 @@ function flow_graph.reader(surface, area, options)
   local guessing -- (the solving the furnaces' recipes are guessed from, in slices as the main one: in one go it held the game up)
   local known, rounds = {}, 0
   local spoil_checked, spoil_job = false, nil -- (the round that finds where items spoil on their way: see below)
+  local spoil_found = nil -- (the places it found, kept when the design is read again)
   -- How far the reading is, 0 to 1 (the phases of the builder; a second pass comes when recipes were guessed).
   -- (within a phase, the steps it has taken so far move it on towards the next a little, ever less: a long phase, the items of a large design,
   -- stood still on the bar for seconds)
@@ -3726,7 +3757,7 @@ function flow_graph.reader(surface, area, options)
           end
           if added then
             -- (read again with what is known; a further round only when furnaces are still left without a recipe)
-            builder = flow_graph.builder(surface, area, known)
+            builder = flow_graph.builder(surface, area, known, spoil_found)
             if rounds >= GUESS_ROUNDS then
               guessed = true
             end
@@ -3761,7 +3792,13 @@ function flow_graph.reader(surface, area, options)
         local points = ok and spoil_job.result and flow_graph.spoil_points(built, spoil_job.result) or nil
         spoil_job, spoil_checked = nil, true
         if points then
+          spoil_found = points
           builder = flow_graph.builder(surface, area, known, points)
+          -- (what spoils on the way turns into what furnaces further on take, which no lane carried when their recipes were guessed: guessed
+          -- once more, with it, a furnace row beside a long belt of copper bacteria made of old mash)
+          if #built.pending > 0 then
+            guessed, rounds = false, math.max(rounds, GUESS_ROUNDS - 1)
+          end
           return false
         end
       end

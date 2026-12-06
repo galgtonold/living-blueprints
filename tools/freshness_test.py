@@ -348,6 +348,62 @@ def spoiled_before_furnaces(game):
             and counts.get(x + 27.5, 0) == 0 and counts.get(x + 24.5, 0) > 0, f"plates {plates:.3f}, made {made}")
 
 
+def bacteria_spread(game):
+    """Copper bacteria made of mash put on 40 % fresh, taken out by an inserter with a hand of three (they wait in the machine for a full hand,
+    some none and some twice as long): they spoil over a stretch of their belt, not on one tile, and the furnaces beside that stretch share the
+    ore as in the game, each within a quarter of all of it. The belt ends in a drain, which takes the spoilage and what is left."""
+    x, y = BASE[0], BASE[1] + 118
+    fc.clear(game, x, y, 48, 14)
+    game.run("game.forces.player.recipes['copper-bacteria'].enabled = true")
+    bonus = game.run("rcon.print(game.forces.player.inserter_stack_size_bonus)").strip()
+    game.run("game.forces.player.inserter_stack_size_bonus = 2")
+    # (copper bacteria are made only at Gleba's pressure: Nauvis is given it for the step)
+    pressure = game.run("rcon.print(tostring(game.surfaces.nauvis.get_property('pressure')))").strip()
+    game.run("game.surfaces.nauvis.set_property('pressure', 2000)")
+    try:
+        fc.belts(game, x + 1, y + 0.5, 6)
+        fc.supply(game, x + 0.5, y + 0.5, "east", ["yumako-mash"], ["yumako-mash"], 0, 0)
+        game.call("supply_fresh_set", x + 0.5, y + 0.5, 0.4)
+        game.run("local m = game.surfaces.nauvis.create_entity{name = 'assembling-machine-3', position = {x = %s, y = %s}, force = game.forces.player} "
+                 "m.set_recipe('copper-bacteria')" % (x + 5.5, y + 3.5))
+        fc.place_inserter(game, "fast-inserter", x + 5.5, y + 1.5, "assembling-machine-3")
+        # (its products onto a belt east past three furnaces below it, to a drain that takes the spoilage, and what the furnaces leave)
+        fc.belts(game, x + 5.5, y + 6.5, 40)
+        fc.drain(game, x + 45.5, y + 6.5)
+        fc.place_inserter(game, "inserter", x + 5.5, y + 5.5, "transport-belt")
+        spots = (19.5, 27.5, 35.5)
+        for fx in spots:
+            game.run("game.surfaces.nauvis.create_entity{name = 'electric-furnace', position = {x = %s, y = %s}, force = game.forces.player}" % (x + fx, y + 9.5))
+            fc.place_inserter(game, "fast-inserter", x + fx, y + 7.5, "electric-furnace")
+            # (and its plates out into a chest that empties itself)
+            fc.place(game, "infinity-chest", x + fx, y + 12.5, "north", "e.remove_unfiltered_items = true")
+            fc.place_inserter(game, "fast-inserter", x + fx, y + 11.5, "infinity-chest")
+        power(game, x + 8.5, y + 3.5)
+        # (a pole beside each furnace's inserter, which the furnace's pole would not reach)
+        for px, py in ((15.5, 8.5), (20.5, 7.5), (28.5, 7.5), (36.5, 7.5)):
+            game.run("game.surfaces.nauvis.create_entity{name = 'medium-electric-pole', position = {x = %s, y = %s}, force = game.forces.player}" % (x + px, y + py))
+        result = report(game, x, y, 48, 14)
+        furnaces = sorted((m for m in result["machines"] if m.get("recipe") == "copper-plate"), key=lambda m: m["x"])
+        total = sum(m["crafts"] for m in furnaces) or 1
+        figures = [m["crafts"] / total for m in furnaces]
+        game.wait_ticks(60 * 120)
+        before = [int(game.run("rcon.print(game.surfaces.nauvis.find_entity('electric-furnace', {%s, %s}).products_finished)" % (x + fx, y + 9.5)))
+                  for fx in spots]
+        game.wait_ticks(60 * 1500)
+        after = [int(game.run("rcon.print(game.surfaces.nauvis.find_entity('electric-furnace', {%s, %s}).products_finished)" % (x + fx, y + 9.5)))
+                 for fx in spots]
+        made = [a - b for a, b in zip(after, before)]
+        shares = [m / max(1, sum(made)) for m in made]
+        print(f"   furnace shares: figures {[round(f, 2) for f in figures]}, game {[round(g, 2) for g in shares]} ({sum(made)} plates)")
+        t.check("the figures: the bacteria spoil over a stretch, more than one place", len([s for s in result.get("spoiling") or []
+                if s["item"] == "copper-bacteria"]) > 1, str(result.get("spoiling")))
+        t.check("and the furnaces share the ore as in the game, each within a quarter", len(figures) == 3 and sum(made) >= 10
+                and all(abs(f - g) <= 0.25 for f, g in zip(figures, shares)), f"figures {figures}, game {shares}, made {made}")
+    finally:
+        game.run("game.forces.player.inserter_stack_size_bonus = %s" % (bonus or "0"))
+        game.run("game.surfaces.nauvis.set_property('pressure', %s)" % (pressure or "1000"))
+
+
 def filtered_branch(game):
     """Copper bacteria past a splitter that filters spoilage to its right, whose right belt ends: no bacteria come down that belt, so none spoil
     at its end into ore that would have nowhere to go (and stop the splitter in the figures). All the bacteria go on to the drain."""
@@ -378,7 +434,7 @@ def eggs_hatch(game):
     fc.clear(game, x, y, 8, 3)
 
 
-STEPS = [free_belt, backed_up, biochamber, full_speed, editor, spoils_on_way, bacteria_at_end, bacteria_before_end, spoiled_before_furnaces, filtered_branch, eggs_hatch]
+STEPS = [free_belt, backed_up, biochamber, full_speed, editor, spoils_on_way, bacteria_at_end, bacteria_before_end, spoiled_before_furnaces, bacteria_spread, filtered_branch, eggs_hatch]
 
 
 def main() -> int:

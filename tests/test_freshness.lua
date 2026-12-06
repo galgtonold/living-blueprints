@@ -131,6 +131,36 @@ return function(check)
     assert(#f.spoils == 0, "no warning")
   end)
 
+  -- A machine made fresh eggs of mash, 0.1 a second (its input is held back), taken out by an inserter with a hand of `hand`.
+  local function hand_graph(hand)
+    local g = flow.graph()
+    g:edge("a", 7.5):edge("b", 7.5):edge("o0", 7.5):edge("o1", 7.5)
+    g:source("s", { out = "a", items = { mash = 0.1 } })
+    g:tap("t", { from = "a", to = "b", machine = "m", rate = 100 }):sink("k", { from = "b", drain = false })
+    g:machine("m", { inputs = { mash = 1 }, outputs = { egg = 1 }, time = 1, speed = 1 })
+    g.machines.m.fresh = true
+    g:source("e", { out = "o0", items = {} }):drop("d", { from = "o0", to = "o1", machine = "m", rate = 100, hand = hand }):sink("ko", { from = "o1" })
+    return g
+  end
+
+  check("freshness: products wait in the output for a full hand, half a hand on average, from none to twice as long", function()
+    local f = freshness.compute(hand_graph(3), flow.solve(hand_graph(3)), life)
+    near(f.lanes.o1.egg, 15 / 200, "1.5 eggs stand there, made 0.1 a second: 15 s of 200")
+    near(f.spread.o1.egg, 15 / 200, "as far either way")
+  end)
+
+  check("freshness: a hand whose products wait longer than they last: they leave spoiled, and turn on the lane they are put on", function()
+    local g = hand_graph(50)
+    g.edges.o1.seconds = 1 -- (a tile of belt)
+    local f = freshness.compute(g, flow.solve(g), life)
+    assert(f.lanes.o1.egg >= 0.99 and (f.spread.o1.egg or 0) == 0, "50 eggs take 500 s to make, well over their 200: " .. tostring(f.lanes.o1.egg))
+    local found = false
+    for _, crossing in ipairs(f.crossings) do
+      found = found or (crossing.lane == "o1" and crossing.item == "egg" and crossing.share == 1)
+    end
+    assert(found, "all turn on the lane the inserter puts them on")
+  end)
+
   check("freshness: a side-load mixes the two lanes by what each brings", function()
     local g = flow.graph()
     g:edge("m", 7.5):edge("s", 7.5):edge("o", 7.5)

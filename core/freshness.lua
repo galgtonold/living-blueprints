@@ -61,6 +61,34 @@ local function waits(machine, result)
 end
 freshness.waits = waits
 
+-- Seconds a product waits in a machine's output before an inserter takes it, by product (measured in the game, copper bacteria, made one craft
+-- in ten, with spoilage every craft): what stands there of it over how many of it are made a second (Little's law). An inserter with a hand of
+-- more than one waits for a full hand of an item from a working machine: half a hand stands there on average (a hand of 3: 1.6 bacteria, they
+-- left 26 % spoiled where the figures had 7 %). Held back by room, the output stands full: of a product every craft, the crafts it holds
+-- (`output_wait`, as before); of one that comes by chance, a couple stand there all the same, replaced as slowly as it comes (2.1 bacteria behind
+-- a slow inserter: 48 % spoiled on the belt, the figures had 15 %). Also the seconds a full hand takes to be made (`fill`), or none.
+local function product_wait(machine, result, item, output_wait, hand)
+  local crafts = result and result.crafts or 0
+  local count = machine.count or 1
+  local amount = machine.outputs[item] or 0
+  local made = crafts / count * amount * (machine.bonus or 1) -- of this item a second, one machine
+  if made <= EPSILON then
+    return output_wait
+  end
+  local standing, fill = 0, nil
+  if hand and hand > 1 then
+    standing = hand / 2
+    fill = hand / made
+  end
+  local limited = result and type(result.limited_by) == "string" and result.limited_by:sub(1, 7) == "output:"
+  if limited and amount < 1 then
+    local cycle = count / math.max((result and result.max) or machine.max or 0, EPSILON)
+    standing = math.max(standing, buffered_crafts(cycle) - 1)
+  end
+  return math.max(output_wait, standing / made), fill
+end
+freshness.product_wait = product_wait
+
 -- The order to go through the nodes and machines in: each after what it reads, as far as loops allow (a loop is cut at the first node, in the
 -- order the graph declares them, that is left).
 local function ordered(graph)
@@ -189,8 +217,13 @@ function freshness.compute(graph, solution, spoil)
   end
   local start, finish = {}, {} -- edge -> item -> fraction, where items come onto the lane and where they leave it
   local machine_in, machine_out = {}, {}
-  local function set_start(edge, values)
+  -- (how far the items of a lane spread around that, half the width, by item: a supply puts all on alike; a machine's products wait in it for
+  -- a hand or for room, some none and some twice as long as on average, see product_wait; a merge holds the oldest and the youngest of both)
+  local spread = {}
+  local machine_spread = {}
+  local function set_start(edge, values, spreads)
     if not edge then return end
+    spread[edge] = spreads or {}
     start[edge] = values
     local seconds = crossing_of(edge)
     local out = {}
@@ -211,7 +244,7 @@ function freshness.compute(graph, solution, spoil)
     return out
   end
   local function mixed(parts)
-    -- parts: { { values, weights } }: the flow-weighted average of each item
+    -- parts: { { values, weights, spreads } }: the flow-weighted average of each item, and how far the oldest and the youngest of all lie from it
     local sum, weight = {}, {}
     for _, part in ipairs(parts) do
       for item, w in pairs(part[2]) do
@@ -222,9 +255,18 @@ function freshness.compute(graph, solution, spoil)
         end
       end
     end
-    local out = {}
+    local out, spreads = {}, {}
     for item, w in pairs(weight) do out[item] = sum[item] / w end
-    return out
+    for _, part in ipairs(parts) do
+      for item, w in pairs(part[2]) do
+        local value = part[1] and part[1][item]
+        if value and w > EPSILON and out[item] then
+          local reach = math.abs(value - out[item]) + ((part[3] or {})[item] or 0)
+          spreads[item] = math.max(spreads[item] or 0, reach)
+        end
+      end
+    end
+    return out, spreads
   end
   -- (what each tap takes, by item: what reaches it less what goes on)
   local taps_of = {}
@@ -233,6 +275,20 @@ function freshness.compute(graph, solution, spoil)
     if node.kind == "tap" and node.spec.machine then
       taps_of[node.spec.machine] = taps_of[node.spec.machine] or {}
       table.insert(taps_of[node.spec.machine], node)
+    end
+  end
+  -- (the largest hand of the inserters that take each machine's products out, by item: see product_wait)
+  local hand_of = {}
+  for _, id in ipairs(graph.order) do
+    local node = graph.nodes[id]
+    if node.kind == "drop" and node.spec.machine and node.spec.hand then
+      local machine = graph.machines[node.spec.machine]
+      hand_of[node.spec.machine] = hand_of[node.spec.machine] or {}
+      for item in pairs(machine and machine.outputs or {}) do
+        if not node.spec.only or node.spec.only[item] then
+          hand_of[node.spec.machine][item] = math.max(hand_of[node.spec.machine][item] or 0, node.spec.hand)
+        end
+      end
     end
   end
   local function taken(node)
@@ -256,12 +312,12 @@ function freshness.compute(graph, solution, spoil)
     local result = solution.machines[id]
     local parts = {}
     for _, tap in ipairs(taps_of[id] or {}) do
-      parts[#parts + 1] = { finish[tap.spec.from], taken(tap) }
+      parts[#parts + 1] = { finish[tap.spec.from], taken(tap), spread[tap.spec.from] }
     end
-    local arrived = mixed(parts)
+    local arrived, arrived_spread = mixed(parts)
     if machine.store then
       -- (a chest hands on what it gets as it gets it)
-      machine_in[id], machine_out[id] = arrived, arrived
+      machine_in[id], machine_out[id], machine_spread[id] = arrived, arrived, arrived_spread
       return
     end
     if machine.spoil then
@@ -270,7 +326,7 @@ function freshness.compute(graph, solution, spoil)
       for item in pairs(machine.outputs) do
         if seconds_of(item) then out[item] = 0 end
       end
-      machine_in[id], machine_out[id] = {}, out
+      machine_in[id], machine_out[id], machine_spread[id] = {}, out, {}
       return
     end
     local input_wait, cycle, output_wait = waits(machine, result)
@@ -286,18 +342,39 @@ function freshness.compute(graph, solution, spoil)
       end
     end
     local base = count > 0 and sum / count or 0
-    local out = {}
+    -- (the ingredients' spread, as far as the oldest and youngest of them lie from what a craft takes on average)
+    local base_spread = 0
+    for item in pairs(machine.inputs) do
+      if seconds_of(item) and at_start[item] then
+        base_spread = math.max(base_spread, math.abs(at_start[item] - base) + (arrived_spread[item] or 0))
+      end
+    end
+    local out, out_spread = {}, {}
     for item in pairs(machine.outputs) do
       local life = seconds_of(item)
       if life then
-        if always_fresh(machine, item) then
-          out[item] = output_wait / life
+        local wait, fill = product_wait(machine, result, item, output_wait, hand_of[id] and hand_of[id][item])
+        -- (what waits in the output for a hand or for room waits from none to about twice as long as on average)
+        local waited = wait > output_wait + EPSILON and wait / life or 0
+        local made_at = always_fresh(machine, item) and 0 or base + cycle / life
+        if fill and fill >= 1.5 * (1 - made_at) * life then
+          -- (a hand that takes well longer to fill than its items last: as many stand there as are made while one lasts, fewer than a hand, and
+          -- what leaves is spoiled. Well longer: what comes by chance comes in bursts that fill it now and then, a hand of three made in 24 s of
+          -- the 23 the bacteria had left still went on, as in the game.
+          -- Copper bacteria behind a hand of eleven: the game's first furnace beside their belt smelted all the ore. Just short of 1, so that
+          -- they turn on the first lane they come onto, as what they turn into leaves the machine: at 1 they were never found to cross it)
+          out[item] = 1 - 1e-3
+          out_spread[item] = 0
+        elseif always_fresh(machine, item) then
+          out[item] = wait / life
+          out_spread[item] = waited
         else
-          out[item] = base + (cycle + output_wait) / life
+          out[item] = base + (cycle + wait) / life
+          out_spread[item] = base_spread + waited
         end
       end
     end
-    machine_in[id], machine_out[id] = at_start, out
+    machine_in[id], machine_out[id], machine_spread[id] = at_start, out, out_spread
   end
   local function node_step(id)
     local node = graph.nodes[id]
@@ -311,12 +388,13 @@ function freshness.compute(graph, solution, spoil)
       set_start(spec.out, values)
     elseif kind == "splitter" then
       local values = finish[spec.from] or {}
-      set_start(spec.to[1], values)
-      set_start(spec.to[2], values)
+      set_start(spec.to[1], values, spread[spec.from])
+      set_start(spec.to[2], values, spread[spec.from])
     elseif kind == "merge" then
-      set_start(spec.to, mixed({ { finish[spec.main], spoiling_flow(spec.main) }, { finish[spec.side], spoiling_flow(spec.side) } }))
+      set_start(spec.to, mixed({ { finish[spec.main], spoiling_flow(spec.main), spread[spec.main] },
+        { finish[spec.side], spoiling_flow(spec.side), spread[spec.side] } }))
     elseif kind == "join" then
-      set_start(spec.to, mixed({ { finish[spec.a], spoiling_flow(spec.a) }, { finish[spec.b], spoiling_flow(spec.b) } }))
+      set_start(spec.to, mixed({ { finish[spec.a], spoiling_flow(spec.a), spread[spec.a] }, { finish[spec.b], spoiling_flow(spec.b), spread[spec.b] } }))
     elseif kind == "drop" then
       local before, after = spoiling_flow(spec.from), spoiling_flow(spec.to)
       local put = {}
@@ -324,10 +402,10 @@ function freshness.compute(graph, solution, spoil)
         local added = rate - (before[item] or 0)
         if added > EPSILON then put[item] = added end
       end
-      set_start(spec.to, mixed({ { finish[spec.from], before }, { machine_out[spec.machine], put } }))
+      set_start(spec.to, mixed({ { finish[spec.from], before, spread[spec.from] }, { machine_out[spec.machine], put, machine_spread[spec.machine] } }))
     elseif kind ~= "sink" and spec.to then
       -- (a pass or a tap: what is not taken goes on as it is)
-      set_start(spec.to, finish[spec.from] or {})
+      set_start(spec.to, finish[spec.from] or {}, spread[spec.from])
     end
   end
   local order = ordered(graph)
@@ -361,7 +439,25 @@ function freshness.compute(graph, solution, spoil)
   end
   -- Where each item first spoils on its way: a lane it comes onto still good and leaves spoiled, or a machine whose craft takes it spoiled.
   local spoils, named = {}, {}
-  -- (and every lane an item comes onto good and leaves spoiled, not only the first: the places it turns into what it spoils into)
+  -- And where it turns into what it spoils into: the oldest first, where its average and spread reach 1, the youngest last; the share of all
+  -- of it that spoils on each lane (`gone`: how much of it has, from 0 to 1, by the average). Shares of a few percent along one belt are gathered
+  -- into one place (no more than about eight a stretch), which says how much of what reaches it turns there (`share`, 1 for the rest), and how
+  -- much of all of it, as it was before any spoiled (`part`, none for the rest).
+  local function gone(value, half)
+    if half <= 1e-6 then
+      return value >= 1 and 1 or 0
+    end
+    return math.max(0, math.min(1, (value + half - 1) / (2 * half)))
+  end
+  local readers = {}
+  for _, id in ipairs(graph.order) do
+    local ins = flow.node_edges(graph.nodes[id])
+    for _, edge in ipairs(ins) do
+      if edge then readers[edge] = (readers[edge] or 0) + 1 end
+    end
+  end
+  local GATHER = 0.0625
+  local gathered = {} -- edge -> item -> { share = gathered so far, before = gone where the gathering began }
   local crossings = {}
   for _, key in ipairs(order) do
     if key:sub(1, 2) == "m:" then
@@ -373,17 +469,37 @@ function freshness.compute(graph, solution, spoil)
         end
       end
     else
-      local _, outs = flow.node_edges(graph.nodes[key])
+      local node = graph.nodes[key]
+      local ins, outs = flow.node_edges(node)
+      -- (a belt goes on through a pass or an inserter: what was gathered on the lane before goes on gathering)
+      local carried = (#ins == 1 and ins[1] and #outs == 1) and gathered[ins[1]] or nil
       for _, edge in ipairs(outs) do
+        local here = {}
         for item, value in pairs(edge and finish[edge] or {}) do
-          if value >= 1 and (start[edge][item] or 0) < 1 then
-            crossings[#crossings + 1] = { lane = edge, item = item }
-            if not named[item] then
-              named[item] = true
-              spoils[#spoils + 1] = { lane = edge, item = item }
+          local half = (spread[edge] or {})[item] or 0
+          local was = gone(start[edge][item] or 0, half)
+          local now = gone(value, half)
+          if value >= 1 and (start[edge][item] or 0) < 1 and not named[item] then
+            named[item] = true
+            spoils[#spoils + 1] = { lane = edge, item = item }
+          end
+          local before = carried and carried[item]
+          local share = (before and before.share or 0) + math.max(0, now - was)
+          local began = before and before.began or was
+          -- (a gathered stretch turns where half of it has spoiled, its middle, not at its end: there the ore of a stretch past two furnaces
+          -- went all to the second)
+          local middle = before and before.middle or (share >= GATHER / 2 and edge or nil)
+          if share > 1e-6 then
+            local last = now >= 1 - 1e-6 or (readers[edge] or 0) ~= 1
+            if last or share >= GATHER then
+              crossings[#crossings + 1] = { lane = now < 1 - 1e-6 and middle or edge, item = item, share = now >= 1 - 1e-6 and 1 or math.min(1, share / math.max(1e-6, 1 - began)),
+                part = now < 1 - 1e-6 and share or nil }
+            else
+              here[item] = { share = share, began = began, middle = middle }
             end
           end
         end
+        if edge then gathered[edge] = here end
       end
     end
   end
@@ -393,7 +509,7 @@ function freshness.compute(graph, solution, spoil)
       machines[id] = { inputs = machine_in[id] or {}, outputs = machine_out[id] or {} }
     end
   end
-  return { lanes = finish, machines = machines, spoils = spoils, crossings = crossings }
+  return { lanes = finish, spread = spread, machines = machines, spoils = spoils, crossings = crossings }
 end
 
 return freshness
