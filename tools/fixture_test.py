@@ -278,6 +278,11 @@ def main() -> int:
                 - sum(m["crafts"] for m in machines if m.get("recipe") == "copper-bacteria") * 0.1) < 0.01, machines)
         more = [(m.get("diagnosis") or {}).get("more") for m in furnaces]
         t.check("and they would take a handful more bacteria machines, not millions", all(isinstance(n, int) and 1 <= n <= 50 for n in more), more)
+        # (the bacteria spoil over a stretch, in many places: the editor labels it once, the other places a dot)
+        points = [p for p in report.get("spoiling") or [] if p.get("item") == "copper-bacteria"]
+        labels = [m for m in game.call("flow_marks")["texts"] if "lb.flow-spoils-into" in m and "copper-bacteria" in m]
+        print(f"   {len(points)} places where bacteria spoil, {len(labels)} labels")
+        t.check("where the bacteria spoil is labelled once, not at each of its places", len(labels) == 1, (len(points), labels))
         game.call("gui_click", "lb-discard")
         game.call("gui_click", "lb-do-discard")
     finally:

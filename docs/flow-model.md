@@ -216,6 +216,12 @@ changed); the editor shows it on the supply's Freshness slider, shown only for i
   30 % spoiled, the figures 27 %; 2.1 behind a slow inserter, 49 % against 50 %. A hand that takes longer to fill than the products last
   never fills: they spoil in the output, and what leaves turns on the lane the inserter puts it on, after that inserter (bacteria behind
   a hand of eleven: the game's first furnace beside their belt smelted all the ore, and so do the figures).
+  An arm never takes more than the machine's output holds (as many crafts as its input holds): the machine stops with its output full and
+  the arm takes what is there, so its hand counts as at most that (`flow_graph.held_hands`). A product made by chance that fills the output
+  before the arm's hand is full stops the machine each time, until the arm, busy with the other products, has finished its swing and come back
+  (one and a half of its swings) and the arm that feeds it has caught up (one of its swings). Measured: copper bacteria behind an arm with a
+  hand of ten (the editor's inserter research at 9): the output holds 3, the machine stood 3.3 s every 3 bacteria and made 1.10 crafts a
+  second of its 1.25, the figures 1.09; the bacteria left 33 % spoiled, the figures 35 %.
 - Each lane carries a spread too: how far its youngest and oldest items are from the average, as a fraction of their life. A product that
   waits for a hand gets that wait (some wait none, some twice as long); a merge keeps the youngest and the oldest of both sides.
   Products the recipe marks `reset_freshness_on_craft` (pentapod eggs, bacteria) come out fresh. Chests pass items on as they came.
@@ -246,7 +252,8 @@ Items that spoil turn into what they spoil into (the game's spoil result, of the
   drain, as in the game.
 - An egg that hatches leaves nothing and is named as a warning, under the figures and at the place.
 
-The pseudo-machines are no machines of the figures (not shown, not counted for power or names); the editor labels where something spoils.
+The pseudo-machines are no machines of the figures (not shown, not counted for power or names); the editor labels where something spoils:
+one label a stretch ("[bacteria] → [ore]"), under the outlined tile where most of it spoils, and a dot on each other place of the stretch.
 A machine whose craft takes an item already spoiled is still only a warning: what the game does with it there is not modelled.
 
 ## Left out on purpose

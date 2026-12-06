@@ -292,6 +292,11 @@ local function inserter_hand(inserter)
     or (1 + ((big and inserter.force.bulk_inserter_capacity_bonus or inserter.force.inserter_stack_size_bonus) or 0)))
 end
 
+-- (the hand of an arm that takes or puts items, for the figures: none for a loader or anything else that is no inserter)
+local function arm_hand(entity)
+  return entity and entity.valid and entity.type == "inserter" and inserter_hand(entity) or nil
+end
+
 -- What a slow arm moves from a belt when it takes from both lanes: it goes for the items the near lane brings and fills its hand from the far
 -- lane between them, and loses time going to and fro (tools/inserter_lane_share.py, runtime/inserter_lane_mix.lua). As eleven values: of its
 -- rate, what it moves in all when it takes 0, 0.1 ... 1 of it from the near lane. Nil for a fast arm (it hardly loses any) and for a loader.
@@ -412,6 +417,55 @@ function flow_graph.inserter_rate(inserter, record)
     return math.min(rate_for("to_belt"), rate_for("from_belt"))
   end
   return rate_for(scenario)
+end
+
+-- An arm that takes a machine's products out never holds more than the machine's output holds: a machine stops with its output full, at as many
+-- crafts as its input holds (see core/freshness.lua's buffered_crafts), and the arm takes what is there. So its hand counts as at most that
+-- (`spec.hand` of the drop, which the freshness figures read). And a product made by chance (copper bacteria, one craft in ten) that fills the
+-- output before the arm's hand is full stops the machine each time: the arm, busy with the other products, finishes its swing and comes back
+-- (in the game 1.75 s, about one and a half of its swings), and the arm that feeds the machine, held back while it stood, catches up (1.5 s short
+-- of mash, about one of its swings). Bacteria behind an arm with a hand of ten: 3.3 s every 3, the machine made 1.10 crafts a second of its 1.25.
+local function swing_seconds(spec, hand)
+  local kind = MEASURED[spec.inserter] and spec.inserter or "inserter"
+  local full, now = measured(kind, "to_belt", spec.hand or 1), measured(kind, "to_belt", hand)
+  local rate = (spec.rate or 0) * ((full and now and full > 0) and now / full or 1)
+  return rate > 0 and hand / rate or 0
+end
+function flow_graph.held_hands(graph)
+  local feeding = {}
+  for _, node in pairs(graph.nodes) do
+    if node.kind == "tap" and node.spec.machine and node.spec.inserter and (node.spec.rate or 0) > 0 then
+      local id = node.spec.machine
+      feeding[id] = math.max(feeding[id] or 0, (node.spec.hand or 1) / node.spec.rate)
+    end
+  end
+  for _, node in pairs(graph.nodes) do
+    local spec = node.spec
+    local machine = node.kind == "drop" and spec.hand and spec.machine and graph.machines[spec.machine]
+    if machine and not machine.spoil and (machine.max or 0) > 0 then
+      local each = machine.max / (machine.count or 1) -- (crafts a second of one machine)
+      local held = freshness.buffered_crafts(1 / each)
+      local most = 0
+      for item, amount in pairs(machine.outputs or {}) do
+        if not spec.only or spec.only[item] then
+          most = math.max(most, math.ceil(amount - 1e-9))
+        end
+      end
+      local cap = held * math.max(1, most)
+      if spec.hand > cap then
+        local stop = 0
+        for item, amount in pairs(machine.outputs or {}) do
+          if amount < 1 and (not spec.only or spec.only[item]) and not machine.held_back then
+            local fill = cap / (each * amount * (machine.bonus or 1))
+            stop = 1.5 * swing_seconds(spec, cap) + (feeding[spec.machine] or 0)
+            machine.max = machine.max * fill / (fill + stop)
+            machine.held_back = true
+          end
+        end
+        spec.hand = cap
+      end
+    end
+  end
 end
 
 -- Things that stand on a tile without stopping a belt from going on.
@@ -2337,7 +2391,8 @@ local function inserter_phases(st)
                 segment.taps[#segment.taps + 1] = { machine = entry.id, rate = rate, group = group,
                   near_lane = not inserter.loader and (3 - st.lane_far_from(inserter, segment)) or nil,
                   mix = flow_graph.lane_mix(inserter.entity, inserter),
-                  only = only, at = { x = inserter.position.x, y = inserter.position.y }, inserter = inserter.name }
+                  only = only, at = { x = inserter.position.x, y = inserter.position.y }, inserter = inserter.name,
+                  hand = arm_hand(inserter.entity) }
               end
             end
           else
@@ -2358,7 +2413,7 @@ local function inserter_phases(st)
                 for lane = 1, 2 do
                   segment.drops[#segment.drops + 1] = { machine = entry.id, rate = inserter.lane_rate, lane = lane, group = group .. "_" .. lane,
                     only = st.filtered(inserter, entry.gives), at = { x = inserter.position.x, y = inserter.position.y }, inserter = inserter.name,
-                    hand = inserter.entity and inserter_hand(inserter.entity) or nil }
+                    hand = arm_hand(inserter.entity) }
                 end
               end
             end
@@ -2368,7 +2423,7 @@ local function inserter_phases(st)
               if #entry.gives > 0 and st.passes(inserter, entry.gives) then
                 segment.drops[#segment.drops + 1] = { machine = entry.id, rate = rate, lane = 1, group = group, only = st.filtered(inserter, entry.gives),
                   at = { x = inserter.position.x, y = inserter.position.y }, inserter = inserter.name,
-                  hand = inserter.entity and inserter_hand(inserter.entity) or nil }
+                  hand = arm_hand(inserter.entity) }
               end
             end
           elseif segment and segment.splitter then
@@ -2377,7 +2432,7 @@ local function inserter_phases(st)
               if #entry.gives > 0 and st.passes(inserter, entry.gives) then
                 segment.drops[#segment.drops + 1] = { machine = entry.id, rate = rate, lane = st.lane_far_from(inserter, segment, true), group = group,
                   only = st.filtered(inserter, entry.gives), at = { x = inserter.position.x, y = inserter.position.y }, inserter = inserter.name,
-                  hand = inserter.entity and inserter_hand(inserter.entity) or nil }
+                  hand = arm_hand(inserter.entity) }
               end
             end
           elseif segment and IS_SUPPLY[segment.entity.name] then
@@ -2387,7 +2442,7 @@ local function inserter_phases(st)
               if #entry.gives > 0 and st.passes(inserter, entry.gives) then
                 segment.drops[#segment.drops + 1] = { machine = entry.id, rate = rate, lane = st.lane_far_from(inserter, segment, true), group = group,
                   only = st.filtered(inserter, entry.gives), at = { x = inserter.position.x, y = inserter.position.y }, inserter = inserter.name,
-                  hand = inserter.entity and inserter_hand(inserter.entity) or nil }
+                  hand = arm_hand(inserter.entity) }
               end
             end
           else
@@ -2867,7 +2922,7 @@ local function lane_phases(st)
           st.graph[step[1] == "drop" and "drop" or "tap"](st.graph, st.new_id(step[1]),
             { from = current, to = target, machine = step[2].machine, rate = step[2].rate, group = step[2].group, only = step[2].only,
               near = step[1] == "tap" and step[2].near_lane == lane or nil, mix = step[1] == "tap" and step[2].mix or nil, at = step[2].at, inserter = step[2].inserter,
-              hand = step[1] == "drop" and step[2].hand or nil })
+              hand = step[2].hand })
         end
         current = target
       end
@@ -3290,6 +3345,7 @@ function flow_graph.builder(surface, area, chosen, spoil_points)
   robot_phases(st)
   lane_phases(st)
   st.phases[#st.phases + 1] = function(budget)
+    flow_graph.held_hands(st.graph)
     st.result = { graph = st.graph, list = st.list, edge_segment = st.edge_segment, by_tile = st.by_tile, ends = st.ends, open_ends = st.open_ends, machines = st.machine_of, notes = st.notes, out_edge = st.out_edge,
       pending = st.pending, fluid_ends = st.fluid_ends or {}, fluid_sources = st.fluid_sources or {}, heat_networks = st.heat_networks or {},
       spoilers = st.spoilers or {}, edge_lane = st.edge_lane }

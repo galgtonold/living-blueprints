@@ -1075,27 +1075,65 @@ local function show(player, open, surface, result, provisional)
     })
     open.flow_mark_colors[#open.flow_marks] = DEAD_END
   end
-  -- Items that spoil where they stand or go (see flow_graph.lua, st.spoil_here): what they turn into, under the tile; eggs that hatch, as a warning.
-  -- (one label a tile and item: both lanes of a belt end spoil the same)
-  local spoil_shown = {}
+  -- Items that spoil where they stand or go (see flow_graph.lua, st.spoil_here): what they turn into, eggs that hatch as a warning. Items of
+  -- different ages spoil over a stretch of belt, in many places: one label a stretch (places of one item no more than 8 tiles apart), at the
+  -- place where most of it spoils, which is outlined, the label right under it; the stretch's other places only a dot.
+  local groups = {}
   for _, entry in ipairs(result.spoiling or {}) do
-    local key = entry.x .. "," .. entry.y .. "," .. entry.item
-    if not spoil_shown[key] then
-      spoil_shown[key] = true
-      local text
-      if entry.hatches then
-        text = { "lb.flow-hatches", item_key.icon(entry.item) }
-      elseif entry.result then
-        text = { "lb.flow-spoils-into", item_key.icon(entry.item), item_key.icon(entry.result) }
-      else
-        text = { "lb.flow-spoils-away", item_key.icon(entry.item) }
+    local kind = entry.item .. ">" .. tostring(entry.result) .. (entry.hatches and "!" or "")
+    local joined = nil
+    for _, group in ipairs(groups) do
+      if group.kind == kind then
+        for _, other in ipairs(group.entries) do
+          if math.abs(other.x - entry.x) + math.abs(other.y - entry.y) <= 8 then
+            joined = group
+            break
+          end
+        end
       end
-      local color = entry.hatches and DEAD_END or UP_TO
-      open.flow_marks[#open.flow_marks + 1] = rendering.draw_text({
-        text = text, surface = surface, target = { x = entry.x, y = entry.y + 0.55 }, color = color, scale = 0.65, alignment = "center",
-        forces = { shared.EDITOR_FORCE }, use_rich_text = true,
-      })
-      open.flow_mark_colors[#open.flow_marks] = color
+      if joined then break end
+    end
+    if not joined then
+      joined = { kind = kind, entries = {} }
+      groups[#groups + 1] = joined
+    end
+    joined.entries[#joined.entries + 1] = entry
+  end
+  for _, group in ipairs(groups) do
+    local main = group.entries[1]
+    for _, entry in ipairs(group.entries) do
+      if (entry.rate or 0) > (main.rate or 0) then main = entry end
+    end
+    local color = main.hatches and DEAD_END or UP_TO
+    local cx, cy = math.floor(main.x) + 0.5, math.floor(main.y) + 0.5
+    local text
+    if main.hatches then
+      text = { "lb.flow-hatches", item_key.icon(main.item) }
+    elseif main.result then
+      text = { "lb.flow-spoils-into", item_key.icon(main.item), item_key.icon(main.result) }
+    else
+      text = { "lb.flow-spoils-away", item_key.icon(main.item) }
+    end
+    open.flow_marks[#open.flow_marks + 1] = rendering.draw_rectangle({
+      left_top = { x = cx - 0.48, y = cy - 0.48 }, right_bottom = { x = cx + 0.48, y = cy + 0.48 }, color = color, width = 2, filled = false,
+      surface = surface, forces = { shared.EDITOR_FORCE },
+    })
+    open.flow_mark_colors[#open.flow_marks] = color
+    open.flow_marks[#open.flow_marks + 1] = rendering.draw_text({
+      text = text, surface = surface, target = { x = cx, y = cy + 0.5 }, color = color, scale = 0.65, alignment = "center",
+      forces = { shared.EDITOR_FORCE }, use_rich_text = true,
+    })
+    open.flow_mark_colors[#open.flow_marks] = color
+    local dotted = { [cx .. "," .. cy] = true }
+    for _, entry in ipairs(group.entries) do
+      local ex, ey = math.floor(entry.x) + 0.5, math.floor(entry.y) + 0.5
+      if not dotted[ex .. "," .. ey] then
+        dotted[ex .. "," .. ey] = true
+        open.flow_marks[#open.flow_marks + 1] = rendering.draw_circle({
+          target = { x = ex, y = ey }, radius = 0.1, color = color, filled = true, surface = surface, forces = { shared.EDITOR_FORCE },
+        })
+        open.flow_mark_colors[#open.flow_marks] = color
+      end
     end
   end
   for _, label in ipairs(power_labels) do

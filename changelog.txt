@@ -20,6 +20,9 @@ Date: ????
       hand of three waits for three bacteria, and bacteria behind a hand that would take longer to fill than they last spoil there), so they
       leave the machine older; items of different ages spoil over a stretch of belt rather
       than at one tile, so a row of furnaces beside it shares the ore (the game: 34, 41 and 25 % over 25 minutes; the figures: 50, 30, 20).
+      An inserter never takes more out of a machine than its output holds, and a machine whose bacteria fill its output before the inserter's
+      hand is full stops each time until the inserter comes back (the game: 1.10 crafts a second of 1.25; the figures 1.09). Where items
+      spoil is shown once a stretch, "[bacteria] → [ore]" under an outlined tile, with a dot on each other place.
     - Changing the planet a blueprint is built for no longer closes the item picker about a second later, and the picker shows what can be
       built on the new planet at once.
 ---------------------------------------------------------------------------------------------------
