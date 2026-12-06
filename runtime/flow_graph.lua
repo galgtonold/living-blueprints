@@ -2877,9 +2877,10 @@ local function lane_phases(st)
     -- were found to spoil on the way, see flow_graph.reader). `retap`: the inserters of the tile take from what it turns into too (at a belt end
     -- the items wait behind them: the copper ore of copper bacteria is taken by the furnace's inserter there).
     st.spoilers = st.spoilers or {}
-    st.spoil_here = function(segment, lane, from, items, standing, retap)
+    st.spoil_here = function(segment, lane, from, items, standing, retap, along)
       local current = from
       local any_result = false
+      local results = {}
       for _, key in ipairs(items) do
         local life = flow_graph.spoil_seconds(key)
         if life then
@@ -2898,12 +2899,17 @@ local function lane_phases(st)
             st.graph:drop(st.new_id("spoil_drop"), { from = current, to = put, machine = id, rate = 1e6 })
             current = put
             any_result = true
+            results[result] = true
           end
           st.spoilers[#st.spoilers + 1] = { id = id, item = key, result = result, hatches = hatches, x = segment.x, y = segment.y,
-            at_end = standing ~= nil }
+            at_end = standing ~= nil, along = along }
         end
       end
       if retap and any_result then
+        -- (the items stand all along the lane back from the end, and spoil there: what they turn into is taken by the inserters all along it, the
+        -- furnaces of a row beside a belt of copper bacteria that ends past them)
+        -- (those of the end tile take what stands there, as they did; those further back only what the items turn into: what did not spoil
+        -- was there for them before, and is not taken twice)
         for _, tap in ipairs(segment.taps) do
           local after = st.edge(st.new_id("e"), segment.capacity)
           st.edge_segment[after], st.edge_lane[after] = segment, lane
@@ -2911,21 +2917,41 @@ local function lane_phases(st)
             near = tap.near_lane == lane or nil, mix = tap.mix, at = tap.at, inserter = tap.inserter })
           current = after
         end
+        for _, stretch in ipairs(along or {}) do
+          for _, tap in ipairs(stretch ~= segment and stretch.taps or {}) do
+            local only = {}
+            local machine = st.graph.machines[tap.machine]
+            for result in pairs(results) do
+              if (not tap.only or tap.only[result]) and machine and machine.inputs and machine.inputs[result] then
+                only[result] = true
+              end
+            end
+            if next(only) then
+              local after = st.edge(st.new_id("e"), segment.capacity)
+              st.edge_segment[after], st.edge_lane[after] = segment, lane
+              st.graph:tap(st.new_id("tap"), { from = current, to = after, machine = tap.machine, rate = tap.rate, group = tap.group, only = only,
+                near = tap.near_lane == lane or nil, mix = tap.mix, at = tap.at, inserter = tap.inserter })
+              current = after
+            end
+          end
+        end
       end
       return current
     end
     -- How many items stand on a lane up to a belt end, back to where they are put on it (an inserter, a side-load, a supply, a splitter): the
-    -- lane's items a second times the time to cross each tile.
+    -- lane's items a second times the time to cross each tile. And the belts they stand on, from the end back.
     st.standing_items = function(segment, lane)
-      local total, seen, current = 0, {}, segment
+      local total, seen, current, along, parts = 0, {}, segment, {}, {}
       for _ = 1, 400 do
         if not current or seen[current.id] then
           break
         end
         seen[current.id] = true
+        along[#along + 1] = current
         -- (a supply's tile holds its items as a belt's does, though they are put on there: four a lane)
         local seconds = crossing_seconds(st, current)
-        total = total + (seconds > 0 and (current.capacity or 0) * seconds or 4)
+        parts[#parts + 1] = seconds > 0 and (current.capacity or 0) * seconds or 4
+        total = total + parts[#parts]
         local puts = false
         for _, drop in ipairs(current.drops) do
           if drop.lane == lane then
@@ -2937,12 +2963,75 @@ local function lane_phases(st)
         end
         current = current.feeders[1]
       end
-      return total
+      return total, along, parts
+    end
+
+    -- What of a lane standing at a belt end spoils where something can take what it turns into: back from the inserter nearest the end that takes
+    -- it (past it what it turns into has nowhere to go, and stands there for good: the copper ore of bacteria that end past the last furnace of a
+    -- row), or all of it when none does. The items that spoil a second there, and the belts.
+    st.standing_for = function(segment, lane, result)
+      local _, along, parts = st.standing_items(segment, lane)
+      local first = 1
+      for index, stretch in ipairs(along) do
+        local takes = false
+        for _, tap in ipairs(stretch.taps) do
+          local machine = st.graph.machines[tap.machine]
+          if result and machine and machine.inputs and machine.inputs[result] and (not tap.only or tap.only[result]) then
+            takes = true
+          end
+        end
+        if takes then
+          first = index
+          break
+        end
+      end
+      local standing, kept = 0, {}
+      for index = first, #along do
+        standing = standing + parts[index]
+        kept[#kept + 1] = along[index]
+      end
+      return standing, kept
     end
 
     st.splitter_halves = {}
     for _, pair in ipairs(st.splitters) do
       st.splitter_halves[pair.first.id], st.splitter_halves[pair.second.id] = true, true
+    end
+
+    -- Which items can come down a lane from a filter splitter behind it (back along single belts): its filtered items on the filter's side, the
+    -- others on the other. (items_upstream finds all that is put on before it, either side: a belt end behind the spoilage side of a splitter
+    -- that takes the spoilage off a line of copper bacteria never gets bacteria, so none spoil there.)
+    st.filtered_upstream = function(segment)
+      local half_of = {}
+      for _, pair in ipairs(st.splitters) do
+        half_of[pair.first.id], half_of[pair.second.id] = { pair = pair, number = 1 }, { pair = pair, number = 2 }
+      end
+      local current, seen = segment, {}
+      for _ = 1, 400 do
+        if not current or seen[current.id] then
+          break
+        end
+        seen[current.id] = true
+        local half = half_of[current.id]
+        if half then
+          local entity = half.pair.entity
+          local ok_priority, priority = pcall(function() return entity.splitter_output_priority end)
+          local ok_filter, filter = pcall(function() return entity.splitter_filter end)
+          local side = ok_priority and (priority == "left" and 1 or priority == "right" and 2) or nil
+          if not (ok_filter and filter and side) then
+            break
+          end
+          local on_filter_side = half.number == side
+          return function(item)
+            return filter_matches(filter, item) == on_filter_side
+          end
+        end
+        if #current.feeders ~= 1 or #current.sides > 0 then
+          break
+        end
+        current = current.feeders[1]
+      end
+      return function() return true end
     end
 
     st.items_of = function(entity, lane)
@@ -3135,8 +3224,9 @@ local function lane_phases(st)
         -- left standing become copper ore for a furnace).
         local spoiling = {}
         if not IS_SUPPLY[segment.entity.name] then
+          local lets_through = st.filtered_upstream(segment)
           for item in pairs(st.items_upstream(segment)) do
-            if flow_graph.spoil_seconds(item) then
+            if flow_graph.spoil_seconds(item) and lets_through(item) then
               spoiling[#spoiling + 1] = item
             end
           end
@@ -3145,7 +3235,10 @@ local function lane_phases(st)
         for lane = 1, 2 do
           local last = st.out_edge(segment, lane)
           if #spoiling > 0 then
-            last = st.spoil_here(segment, lane, last, spoiling, st.standing_items(segment, lane), true)
+            for _, item in ipairs(spoiling) do
+              local standing, along = st.standing_for(segment, lane, flow_graph.spoil_result(item))
+              last = st.spoil_here(segment, lane, last, { item }, standing, true, along)
+            end
           end
           st.graph:sink(st.new_id("end"), { from = last, drain = false })
         end
@@ -3418,6 +3511,19 @@ function flow_graph.guess_from(built, solution)
         end
       end
       present[key] = here
+    end
+  end
+  -- (and what spoils standing at a belt end all along the belt it stands on: the furnaces of a row beside a belt of copper bacteria that ends past them)
+  for _, spoiler in ipairs(built.spoilers or {}) do
+    if spoiler.result and spoiler.along then
+      for _, segment in ipairs(spoiler.along) do
+        local key = tile_key(segment.x, segment.y)
+        local here = present[key] or {}
+        if not here[spoiler.result] or here[spoiler.result] <= 0 then
+          here[spoiler.result] = 0.001
+        end
+        present[key] = here
+      end
     end
   end
   local chosen = {}

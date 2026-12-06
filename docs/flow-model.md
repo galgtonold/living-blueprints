@@ -220,9 +220,12 @@ Items that spoil turn into what they spoil into (the game's spoil result, of the
 
 - At a belt end, what nothing takes stands and spoils, the front item first: a `spoil` pseudo-machine of the graph takes it off the lane and
   puts its result back, at most as many a second as the standing lane holds over the item's life (four items a tile and lane, back to where
-  items are put on it). The inserters of the end tile take from the result too: copper bacteria left standing become copper ore for a furnace,
-  and a furnace with no recipe is guessed from that ore. Measured: two tiles of bacteria behind their supply feed a furnace 0.4 ore a second,
-  the game makes it within 15 %; a copper-bacteria blueprint (bacteria, their spoilage to nutrients, their ore to plates) read 0.031
+  items are put on it). The inserters all along the standing stretch take from the result too: copper bacteria left standing become copper
+  ore for a row of furnaces beside the belt, and a furnace with no recipe is guessed from that ore. What spoils past the inserter nearest the
+  end that takes the result has nowhere to go and stands there for good, so only the stretch back from that inserter counts (all of it when
+  none takes the result). Items a filter splitter keeps off a belt (bacteria behind its spoilage side) do not spoil at its end. Measured: two
+  tiles of bacteria behind their supply feed a furnace 0.4 ore a second, the game makes it within 15 %, the same with four more tiles past the
+  furnace's inserter; a copper-bacteria blueprint (bacteria, their spoilage to nutrients, their ore to plates) read 0.031
   plates and nutrients a second, the game 0.030 and 0.032 over ten minutes.
 - On the way: the reading solves the design once quickly, finds where each item first spoils on each lane by the figures above, and reads it
   again with a `spoil` pseudo-machine there that turns all of it. Mash put on 3 % fresh spoils ten tiles along, and spoilage reaches the

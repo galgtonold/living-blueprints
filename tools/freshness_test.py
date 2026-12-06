@@ -290,6 +290,46 @@ def bacteria_at_end(game):
     t.check("the game agrees on the plates, to within 15 %", abs(plates - expected) < 0.15 * expected, f"figures {expected:.3f}, game {plates:.3f}")
 
 
+def bacteria_before_end(game):
+    """As bacteria_at_end, but the belt goes on 4 tiles past the furnace's inserter: the ore of the bacteria that spoil past it has nowhere to go
+    and stands there for good, so only the 3 tiles up to the inserter count (0.4 a second again). And the furnace is told it smelts copper ore,
+    though no ore comes to it before it has smelted any."""
+    x, y = BASE[0], BASE[1] + 76
+    fc.clear(game, x, y, 14, 10)
+    fc.belts(game, x + 1, y + 0.5, 6)
+    fc.supply(game, x + 0.5, y + 0.5, "east", ["copper-bacteria"], ["copper-bacteria"], 0, 0)
+    game.run("local s = game.surfaces.nauvis s.create_entity{name = 'electric-furnace', position = {x = %s, y = %s}, force = game.forces.player}"
+             % (x + 2.5, y + 3.5))
+    fc.place_inserter(game, "fast-inserter", x + 2.5, y + 1.5, "electric-furnace")
+    fc.belts(game, x + 2.5, y + 6.5, 4)
+    fc.place_inserter(game, "fast-inserter", x + 2.5, y + 5.5, "transport-belt")
+    fc.drain(game, x + 6.5, y + 6.5)
+    power(game, x + 5.5, y + 3.5)
+    result = report(game, x, y, 14, 10)
+    furnace = [m for m in result["machines"] if m.get("recipe") == "copper-plate"]
+    expected = 2 * 12 / 60
+    t.check("the figures: the furnace beside the belt before its end smelts the ore of the bacteria that spoil up to it", len(furnace) == 1
+            and abs(furnace[0]["crafts"] - expected) < 0.02, str(result["machines"]))
+    plates = drain_rates(game, [(x + 6.5, y + 6.5)], 60 * 150, 60 * 300)[0].get("copper-plate", 0)
+    t.check("the game agrees on the plates, to within 15 %", abs(plates - expected) < 0.15 * expected, f"figures {expected:.3f}, game {plates:.3f}")
+
+
+def filtered_branch(game):
+    """Copper bacteria past a splitter that filters spoilage to its right, whose right belt ends: no bacteria come down that belt, so none spoil
+    at its end into ore that would have nowhere to go (and stop the splitter in the figures). All the bacteria go on to the drain."""
+    x, y = BASE[0], BASE[1] + 90
+    fc.splitter_layout(game, x, y, dead_bottom=True)
+    fc.supply(game, x + 0.5, y + 0.5, "east", ["copper-bacteria"], ["copper-bacteria"], 0.5, 0.5)
+    game.run("local e = game.surfaces.nauvis.find_entity('splitter', {%s, %s}) e.splitter_filter = {name = 'spoilage'} "
+             "e.splitter_output_priority = 'right'" % (x + 5.5, y + 1))
+    spoilers = game.call("flow_spoilers", x - 1, y - 1, x + 16, y + 10)["spoilers"]
+    t.check("the figures: no bacteria spoil at the end of the spoilage belt", not [s for s in spoilers if s["y"] == y + 1.5], str(spoilers))
+    arriving = (tile(report(game, x, y, 16, 3), x + 10.5, y + 0.5) or {})
+    total = sum((arriving.get(side) or {}).get("flow", {}).get("copper-bacteria", 0) if isinstance((arriving.get(side) or {}).get("flow"), dict) else 0
+                for side in ("left", "right"))
+    t.check("and all the bacteria go on to the drain", abs(total - 1.0) < 0.01, str(arriving))
+
+
 def eggs_hatch(game):
     """Pentapod eggs left standing at a belt end hatch: the figures warn."""
     x, y = BASE[0], BASE[1] + 62
@@ -304,7 +344,7 @@ def eggs_hatch(game):
     fc.clear(game, x, y, 8, 3)
 
 
-STEPS = [free_belt, backed_up, biochamber, full_speed, editor, spoils_on_way, bacteria_at_end, eggs_hatch]
+STEPS = [free_belt, backed_up, biochamber, full_speed, editor, spoils_on_way, bacteria_at_end, bacteria_before_end, filtered_branch, eggs_hatch]
 
 
 def main() -> int:

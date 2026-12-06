@@ -12,7 +12,8 @@ Date: ????
       there, as many a second as the belt holds over their minute, which a furnace's inserter at the end takes (and the furnace's recipe is
       guessed from it); items that spoil on their way arrive as what they spoil into (spoilage instead of mash). The editor labels the place;
       pentapod eggs that would hatch are named as a warning. A copper-bacteria blueprint read 0.031 plates and nutrients a second; the game
-      makes 0.030 and 0.032.
+      makes 0.030 and 0.032. A row of furnaces beside a belt of bacteria that ends past them is told it smelts copper ore too, and a filter
+      splitter that takes the spoilage off such a belt no longer stops it in the figures.
     - Changing the planet a blueprint is built for no longer closes the item picker about a second later, and the picker shows what can be
       built on the new planet at once.
 ---------------------------------------------------------------------------------------------------
