@@ -1,6 +1,6 @@
 ---------------------------------------------------------------------------------------------------
 Version: 0.1.7
-Date: ????
+Date: 2026-12-07
   Changes:
     - Freshness in the figures: the production panel shows how fresh each input and output is (for items that spoil), and a supply has a
       Freshness slider for what it puts on. Items age on the belts (a backed-up belt ages them as much more as it moves slower), in the
