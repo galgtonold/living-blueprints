@@ -2404,6 +2404,23 @@ function api.flow_report(x1, y1, x2, y2)
   return json(flow_graph.solve(game.surfaces.nauvis, { { x1, y1 }, { x2, y2 } }))
 end
 
+-- (for tests) Where the reading of a nauvis area has items spoil (see flow_graph.lua, st.spoil_here): { spoilers = { item, result, x, y, at_end,
+-- speed } }, with the furnaces' recipes it settled on.
+function api.flow_spoilers(x1, y1, x2, y2)
+  local prepared = flow_graph.prepare(game.surfaces.nauvis, { { x1, y1 }, { x2, y2 } })
+  local built = prepared.built
+  local list = {}
+  for _, spoiler in ipairs(built and built.spoilers or {}) do
+    local machine = built.graph.machines[spoiler.id]
+    list[#list + 1] = { item = spoiler.item, result = spoiler.result, x = spoiler.x, y = spoiler.y, at_end = spoiler.at_end, speed = machine and machine.max }
+  end
+  local recipes = {}
+  for _, machine in pairs(built and built.machines or {}) do
+    recipes[#recipes + 1] = tostring(machine.recipe)
+  end
+  return json({ spoilers = list, recipes = recipes, pending = built and #built.pending or 0 })
+end
+
 -- (for tests) Sets how fresh the supply at a spot puts its items on (both lanes; 1 fresh): { fresh } as it is now kept.
 function api.supply_fresh_set(x, y, fresh, surface_name)
   local entity = game.surfaces[surface_name or "nauvis"].find_entities_filtered({ name = supply.NAMES, position = { x = x, y = y }, radius = 0.6 })[1]

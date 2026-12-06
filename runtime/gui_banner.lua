@@ -658,7 +658,7 @@ function gui.update_rates(player)
     parts[#parts + 1] = "|"
   end
   for _, spoil in ipairs(result.spoils or {}) do
-    parts[#parts + 1] = "spoils:" .. spoil.item
+    parts[#parts + 1] = "spoils:" .. spoil.item .. (spoil.hatches and ":hatches" or "")
   end
   local key = table.concat(parts, ",")
   storage.lb.rates_key = storage.lb.rates_key or {}
@@ -710,8 +710,10 @@ function gui.update_rates(player)
   -- Items that spoil on their way through the design, before they come out or are used.
   for _, spoil in ipairs(result.spoils or {}) do
     local name = item_key.split(spoil.item)
-    local line = body.add({ type = "label", caption = { spoil.machine and "lb.rates-spoils-machine" or "lb.rates-spoils",
-      "[item=" .. name .. "]", prototypes.item[name] and prototypes.item[name].localised_name or name }, tooltip = { "lb.rates-spoils-tip" } })
+    local caption = spoil.hatches and "lb.rates-hatches" or spoil.machine and "lb.rates-spoils-machine" or "lb.rates-spoils"
+    local line = body.add({ type = "label", caption = { caption,
+      "[item=" .. name .. "]", prototypes.item[name] and prototypes.item[name].localised_name or name },
+      tooltip = { spoil.hatches and "lb.rates-hatches-tip" or "lb.rates-spoils-tip" } })
     line.style.font_color = shared.TONE.error
     line.style.single_line = false
     line.style.maximal_width = 340

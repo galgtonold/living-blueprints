@@ -214,7 +214,97 @@ def editor(game):
     game.call("gui_click", "lb-do-discard")
 
 
-STEPS = [free_belt, backed_up, biochamber, full_speed, editor]
+def drain_rates(game, spots, warm, ticks):
+    """What the drains at `spots` take a second in the game, by item, both lanes together, after `warm` ticks, over `ticks`."""
+    game.wait_ticks(warm)
+    for x, y in spots:
+        game.call("supply_removed", x, y, True)
+    start = int(game.run("rcon.print(game.tick)"))
+    game.wait_ticks(ticks)
+    seconds = (int(game.run("rcon.print(game.tick)")) - start) / 60
+    out = []
+    for x, y in spots:
+        taken = game.call("supply_removed", x, y, False)
+        rates = {}
+        for lane in ("left", "right"):
+            for item, count in (taken[lane] if isinstance(taken[lane], dict) else {}).items():
+                rates[item] = rates.get(item, 0) + count / seconds
+        out.append(rates)
+    return out
+
+
+def arriving(result, x, y):
+    """What arrives on a tile by the figures, by item, both lanes together."""
+    entry = tile(result, x, y) or {}
+    rates = {}
+    for side in ("left", "right"):
+        for item, rate in ((entry.get(side) or {}).get("flow") or {}).items():
+            rates[item] = rates.get(item, 0) + rate
+    return rates
+
+
+def spoils_on_way(game):
+    """Mash put on 3 % fresh (5.4 s left) on 20 tiles of yellow belt: it spoils about ten tiles on, and spoilage comes to the drain instead."""
+    x, y = BASE[0], BASE[1] + 44
+    fc.clear(game, x, y, 24, 3)
+    fc.belts(game, x + 1, y + 0.5, 20)
+    fc.supply(game, x + 0.5, y + 0.5, "east", ["yumako-mash"], ["yumako-mash"], 1, 1)
+    game.call("supply_fresh_set", x + 0.5, y + 0.5, 0.03)
+    fc.drain(game, x + 21.5, y + 0.5)
+    result = report(game, x, y, 24, 3)
+    at_drain = arriving(result, x + 20.5, y + 0.5)
+    spoiling = [s for s in result.get("spoiling") or [] if s["item"] == "yumako-mash"]
+    t.check("the figures: spoilage, not mash, comes to the drain", abs(at_drain.get("spoilage", 0) - 2) < 0.01 and at_drain.get("yumako-mash", 0) == 0,
+            str(at_drain))
+    t.check("and the mash spoils about ten tiles on (5.4 s at 1.875 tiles a second)", spoiling and all(8 <= s["x"] - x <= 12 for s in spoiling),
+            str(spoiling))
+    game_rates = drain_rates(game, [(x + 21.5, y + 0.5)], 600, 1800)[0]
+    t.check("the game agrees: the drain gets spoilage at 2 a second, no mash", abs(game_rates.get("spoilage", 0) - 2) < 0.1
+            and game_rates.get("yumako-mash", 0) < 0.05, str(game_rates))
+
+
+def bacteria_at_end(game):
+    """Copper bacteria put on as fast as they go onto a dead-end belt of 2 tiles behind their supply, an electric furnace's inserter at its end:
+    the bacteria stand until they spoil into copper ore, as many a second as the 3 tiles hold over their minute (12 a lane: 0.4 a second, less
+    than the furnace could smelt), and the furnace smelts that."""
+    x, y = BASE[0], BASE[1] + 48
+    fc.clear(game, x, y, 14, 10)
+    fc.belts(game, x + 1, y + 0.5, 2)
+    fc.supply(game, x + 0.5, y + 0.5, "east", ["copper-bacteria"], ["copper-bacteria"], 0, 0)
+    game.run("local s = game.surfaces.nauvis s.create_entity{name = 'electric-furnace', position = {x = %s, y = %s}, force = game.forces.player}"
+             % (x + 2.5, y + 3.5))
+    fc.place_inserter(game, "fast-inserter", x + 2.5, y + 1.5, "electric-furnace")
+    fc.belts(game, x + 2.5, y + 6.5, 4)
+    fc.place_inserter(game, "fast-inserter", x + 2.5, y + 5.5, "transport-belt")
+    fc.drain(game, x + 6.5, y + 6.5)
+    power(game, x + 5.5, y + 3.5)
+    result = report(game, x, y, 14, 10)
+    furnace = [m for m in result["machines"] if m.get("recipe") == "copper-plate"]
+    spoiling = [s for s in result.get("spoiling") or [] if s["item"] == "copper-bacteria"]
+    expected = 2 * 12 / 60
+    t.check("the figures: the furnace smelts the ore of the bacteria that spoil at the belt end", len(furnace) == 1
+            and abs(furnace[0]["crafts"] - expected) < 0.02, str(result["machines"]))
+    t.check("and the belt end says the bacteria spoil into copper ore there", spoiling and spoiling[0]["result"] == "copper-ore"
+            and abs(sum(s["rate"] for s in spoiling) - expected) < 0.02, str(spoiling))
+    plates = drain_rates(game, [(x + 6.5, y + 6.5)], 60 * 150, 60 * 300)[0].get("copper-plate", 0)
+    t.check("the game agrees on the plates, to within 15 %", abs(plates - expected) < 0.15 * expected, f"figures {expected:.3f}, game {plates:.3f}")
+
+
+def eggs_hatch(game):
+    """Pentapod eggs left standing at a belt end hatch: the figures warn."""
+    x, y = BASE[0], BASE[1] + 62
+    fc.clear(game, x, y, 8, 3)
+    fc.belts(game, x + 1, y + 0.5, 3)
+    fc.supply(game, x + 0.5, y + 0.5, "east", ["pentapod-egg"], ["pentapod-egg"], 0.1, 0.1)
+    result = report(game, x, y, 8, 3)
+    hatching = [s for s in result.get("spoiling") or [] if s.get("hatches")]
+    t.check("the figures: eggs left standing at the belt end hatch there", hatching and hatching[0]["item"] == "pentapod-egg"
+            and hatching[0].get("result") is None, str(result.get("spoiling")))
+    # (taken away again before they hatch in the test world)
+    fc.clear(game, x, y, 8, 3)
+
+
+STEPS = [free_belt, backed_up, biochamber, full_speed, editor, spoils_on_way, bacteria_at_end, eggs_hatch]
 
 
 def main() -> int:

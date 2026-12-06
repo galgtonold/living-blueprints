@@ -102,6 +102,35 @@ return function(check)
     assert(#f.spoils == 1 and f.spoils[1].lane == "b" and f.spoils[1].item == "mash", "it spoils on the second lane")
   end)
 
+  check("freshness: every lane an item spoils on is listed, the warning names the first", function()
+    local g = flow.graph()
+    g:edge("a", 7.5):edge("b", 7.5)
+    g.edges.a.seconds = 60
+    g.edges.b.seconds = 60
+    g:source("sa", { out = "a", items = { mash = 1 }, spoiled = { mash = 0.5 } }):sink("ka", { from = "a" })
+    g:source("sb", { out = "b", items = { mash = 1 }, spoiled = { mash = 0.5 } }):sink("kb", { from = "b" })
+    local f = freshness.compute(g, flow.solve(g), life)
+    assert(#f.crossings == 2, "both lanes")
+    assert(#f.spoils == 1, "one warning for the item")
+  end)
+
+  check("freshness: an item spoiling where it stands gives what it turns into fresh, and is no warning", function()
+    -- (as runtime/flow_graph.lua builds it: a `spoil` pseudo-machine taking the item off the lane and putting its result back)
+    local g = flow.graph()
+    g:edge("a", 7.5):edge("b", 7.5):edge("c", 7.5)
+    g.edges.a.seconds = 1
+    g:source("s", { out = "a", items = { mash = 1 }, spoiled = { mash = 0.9 } })
+    g:machine("sp", { inputs = { mash = 1 }, outputs = { flux = 1 }, time = 1, speed = 1e6 })
+    g.machines.sp.spoil = "mash"
+    g:tap("t", { from = "a", to = "b", machine = "sp", rate = 1e6, only = { mash = true } })
+    g:drop("d", { from = "b", to = "c", machine = "sp", rate = 1e6 }):sink("k", { from = "c" })
+    local solution = flow.solve(g)
+    near(solution.lanes.c.flow.flux, 1, "all of it turns")
+    local f = freshness.compute(g, solution, life)
+    near(f.lanes.c.flux, 0, "fresh")
+    assert(#f.spoils == 0, "no warning")
+  end)
+
   check("freshness: a side-load mixes the two lanes by what each brings", function()
     local g = flow.graph()
     g:edge("m", 7.5):edge("s", 7.5):edge("o", 7.5)

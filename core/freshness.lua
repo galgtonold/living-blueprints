@@ -264,6 +264,15 @@ function freshness.compute(graph, solution, spoil)
       machine_in[id], machine_out[id] = arrived, arrived
       return
     end
+    if machine.spoil then
+      -- (an item spoiling where it stands, see flow_graph.lua: what it turns into is new, fresh; and it is no machine that waits or is warned of)
+      local out = {}
+      for item in pairs(machine.outputs) do
+        if seconds_of(item) then out[item] = 0 end
+      end
+      machine_in[id], machine_out[id] = {}, out
+      return
+    end
     local input_wait, cycle, output_wait = waits(machine, result)
     local at_start = {}
     for item, value in pairs(arrived) do
@@ -352,6 +361,8 @@ function freshness.compute(graph, solution, spoil)
   end
   -- Where each item first spoils on its way: a lane it comes onto still good and leaves spoiled, or a machine whose craft takes it spoiled.
   local spoils, named = {}, {}
+  -- (and every lane an item comes onto good and leaves spoiled, not only the first: the places it turns into what it spoils into)
+  local crossings = {}
   for _, key in ipairs(order) do
     if key:sub(1, 2) == "m:" then
       local id = key:sub(3)
@@ -365,9 +376,12 @@ function freshness.compute(graph, solution, spoil)
       local _, outs = flow.node_edges(graph.nodes[key])
       for _, edge in ipairs(outs) do
         for item, value in pairs(edge and finish[edge] or {}) do
-          if value >= 1 and (start[edge][item] or 0) < 1 and not named[item] then
-            named[item] = true
-            spoils[#spoils + 1] = { lane = edge, item = item }
+          if value >= 1 and (start[edge][item] or 0) < 1 then
+            crossings[#crossings + 1] = { lane = edge, item = item }
+            if not named[item] then
+              named[item] = true
+              spoils[#spoils + 1] = { lane = edge, item = item }
+            end
           end
         end
       end
@@ -379,7 +393,7 @@ function freshness.compute(graph, solution, spoil)
       machines[id] = { inputs = machine_in[id] or {}, outputs = machine_out[id] or {} }
     end
   end
-  return { lanes = finish, machines = machines, spoils = spoils }
+  return { lanes = finish, machines = machines, spoils = spoils, crossings = crossings }
 end
 
 return freshness

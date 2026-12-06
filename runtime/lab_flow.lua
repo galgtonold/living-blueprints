@@ -636,7 +636,21 @@ local function flow_summary(surface, area, result, power, origin)
   for _, group in ipairs(power and power.groups or {}) do
     uses, made = uses + group.uses, made + group.makes
   end
-  return { takes = list(takes), makes = list(makes), uses = uses, power_made = made, tick = game.tick, drains = drains, caps = caps, spoils = result.spoils,
+  -- (eggs that hatch in the design are named with the items that spoil on their way: see gui_banner.lua)
+  local spoils = result.spoils
+  for _, entry in ipairs(result.spoiling or {}) do
+    if entry.hatches then
+      spoils = spoils and { table.unpack(spoils) } or {}
+      local named = false
+      for _, spoil in ipairs(spoils) do
+        named = named or (spoil.item == entry.item and spoil.hatches)
+      end
+      if not named then
+        spoils[#spoils + 1] = { item = entry.item, x = entry.x, y = entry.y, hatches = true }
+      end
+    end
+  end
+  return { takes = list(takes), makes = list(makes), uses = uses, power_made = made, tick = game.tick, drains = drains, caps = caps, spoils = spoils,
     -- (the research the figures were worked out with: see variants.research_count)
     research = storage.lb.research_epoch or 0 }
 end
@@ -847,7 +861,8 @@ end
 
 local function show(player, open, surface, result, provisional)
   -- (kept for the tests, which read the figures instead of the drawn text)
-  open.flow_report = { fluid_ends = result.fluid_ends or {}, machines = result.machines or {}, trapped = result.trapped or {} }
+  open.flow_report = { fluid_ends = result.fluid_ends or {}, machines = result.machines or {}, trapped = result.trapped or {},
+    spoiling = result.spoiling or {} }
   open.flow_ends = {}
   root_cause.resolve(result.machines)
   local labels = {}
@@ -932,6 +947,9 @@ local function show(player, open, surface, result, provisional)
   local parts = {}
   for _, label in ipairs(labels) do
     parts[#parts + 1] = label.x .. "," .. label.y .. "," .. flat(label.arriving) .. "," .. flat(label.up_to)
+  end
+  for _, entry in ipairs(result.spoiling or {}) do
+    parts[#parts + 1] = "s:" .. entry.x .. "," .. entry.y .. "," .. entry.item .. "," .. tostring(entry.result) .. "," .. number(entry.rate)
   end
   for _, label in ipairs(machine_labels) do
     parts[#parts + 1] = "m:" .. label.x .. "," .. label.y .. "," .. flat(words.join(label.lines, "|"))
@@ -1056,6 +1074,29 @@ local function show(player, open, surface, result, provisional)
       use_rich_text = true,
     })
     open.flow_mark_colors[#open.flow_marks] = DEAD_END
+  end
+  -- Items that spoil where they stand or go (see flow_graph.lua, st.spoil_here): what they turn into, under the tile; eggs that hatch, as a warning.
+  -- (one label a tile and item: both lanes of a belt end spoil the same)
+  local spoil_shown = {}
+  for _, entry in ipairs(result.spoiling or {}) do
+    local key = entry.x .. "," .. entry.y .. "," .. entry.item
+    if not spoil_shown[key] then
+      spoil_shown[key] = true
+      local text
+      if entry.hatches then
+        text = { "lb.flow-hatches", item_key.icon(entry.item) }
+      elseif entry.result then
+        text = { "lb.flow-spoils-into", item_key.icon(entry.item), item_key.icon(entry.result) }
+      else
+        text = { "lb.flow-spoils-away", item_key.icon(entry.item) }
+      end
+      local color = entry.hatches and DEAD_END or UP_TO
+      open.flow_marks[#open.flow_marks + 1] = rendering.draw_text({
+        text = text, surface = surface, target = { x = entry.x, y = entry.y + 0.55 }, color = color, scale = 0.65, alignment = "center",
+        forces = { shared.EDITOR_FORCE }, use_rich_text = true,
+      })
+      open.flow_mark_colors[#open.flow_marks] = color
+    end
   end
   for _, label in ipairs(power_labels) do
     for index, line in ipairs(label.lines) do

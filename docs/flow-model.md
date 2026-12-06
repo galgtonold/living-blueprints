@@ -214,8 +214,23 @@ changed); the editor shows it on the supply's Freshness slider, shown only for i
 - Where an item would spoil completely on its way, the editor names it under the production figures ("spoils on its way through the blueprint", or "in a machine before it is used").
 
 Measured with `tools/freshness_test.py`: a free yellow belt and a packed red belt behind a yellow one within 1 %; a biochamber held back by its
-input 14.0 % against 14.4 % in the game, held back by its output 24.8 % against 25.9 %. Spoilage itself as a product, and eggs hatching, are
-not in the figures.
+input 14.0 % against 14.4 % in the game, held back by its output 24.8 % against 25.9 %.
+
+Items that spoil turn into what they spoil into (the game's spoil result, of the same quality), in the flow itself:
+
+- At a belt end, what nothing takes stands and spoils, the front item first: a `spoil` pseudo-machine of the graph takes it off the lane and
+  puts its result back, at most as many a second as the standing lane holds over the item's life (four items a tile and lane, back to where
+  items are put on it). The inserters of the end tile take from the result too: copper bacteria left standing become copper ore for a furnace,
+  and a furnace with no recipe is guessed from that ore. Measured: two tiles of bacteria behind their supply feed a furnace 0.4 ore a second,
+  the game makes it within 15 %; a copper-bacteria blueprint (bacteria, their spoilage to nutrients, their ore to plates) read 0.031
+  plates and nutrients a second, the game 0.030 and 0.032 over ten minutes.
+- On the way: the reading solves the design once quickly, finds where each item first spoils on each lane by the figures above, and reads it
+  again with a `spoil` pseudo-machine there that turns all of it. Mash put on 3 % fresh spoils ten tiles along, and spoilage reaches the
+  drain, as in the game.
+- An egg that hatches leaves nothing and is named as a warning, under the figures and at the place.
+
+The pseudo-machines are no machines of the figures (not shown, not counted for power or names); the editor labels where something spoils.
+A machine whose craft takes an item already spoiled is still only a warning: what the game does with it there is not modelled.
 
 ## Left out on purpose
 

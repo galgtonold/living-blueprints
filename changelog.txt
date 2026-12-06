@@ -8,6 +8,13 @@ Date: ????
       and recipes that make their products fresh (eggs, bacteria) do so in the figures too. Where an item would spoil on its way, the panel
       names it. The figure at a belt's end says it too: "2.3/s (56 % fresh)". A biochamber fed mash at 90 % read 86 % fresh nutrients; the
       game makes 85.6 %.
+    - Spoiling in the figures: items that spoil turn into what they spoil into. Copper bacteria left standing at a belt end become copper ore
+      there, as many a second as the belt holds over their minute, which a furnace's inserter at the end takes (and the furnace's recipe is
+      guessed from it); items that spoil on their way arrive as what they spoil into (spoilage instead of mash). The editor labels the place;
+      pentapod eggs that would hatch are named as a warning. A copper-bacteria blueprint read 0.031 plates and nutrients a second; the game
+      makes 0.030 and 0.032.
+    - Changing the planet a blueprint is built for no longer closes the item picker about a second later, and the picker shows what can be
+      built on the new planet at once.
 ---------------------------------------------------------------------------------------------------
 Version: 0.1.6
 Date: 2026-12-05

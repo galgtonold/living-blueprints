@@ -44,6 +44,20 @@ function flow_graph.spoil_seconds(key)
   return nil
 end
 
+-- What an item (an item key) turns into when it spoils, as an item key of its quality (nil when it turns into nothing), and whether it hatches
+-- (a pentapod egg: its spoiling sets off something, an enemy, instead of leaving an item).
+function flow_graph.spoil_result(key)
+  local name, quality = item_key.split(key)
+  local prototype = type(name) == "string" and prototypes.item[name]
+  if not prototype then
+    return nil, false
+  end
+  local result, trigger
+  pcall(function() result = prototype.spoil_result end)
+  pcall(function() trigger = prototype.spoil_to_trigger_result end)
+  return result and item_key.of(result.name, quality) or nil, trigger ~= nil
+end
+
 -- Seconds an item takes to cross a belt tile (a belt's lane), or to go from an underground entrance to its exit. None on a supply: it puts its
 -- items on where its belt starts (and its lane, as fast as anything is taken, is no belt that backs up).
 local function crossing_seconds(st, segment)
@@ -849,6 +863,7 @@ local function belt_phases(st)
 
     -- Every belt-like piece, by the tile it fills: a segment is one tile of belt, or one half of a splitter.
     st.edge_segment = {} -- the belt tile of a lane named only by a number (between the inserters of one tile)
+    st.edge_lane = {} -- and which of its lanes (see st.spoil_here)
     st.segments, st.by_tile, st.list, st.machine_entities, st.inserters, st.splitters, st.chests = {}, {}, {}, {}, {}, {}, {}
     st.drill_entities, st.boilers, st.labs = {}, {}, {}
     st.loaders = {} -- { entity, segment, container, input }: a belt's end that loads into what is in front of it, or a start that unloads it
@@ -2837,6 +2852,7 @@ local function lane_phases(st)
         local target = index == #steps and to or st.edge(st.new_id("e"), segment.capacity)
         -- (the lane between two inserters of one tile: its belt, for what a machine waiting on it is told, see flow_explain.lua)
         st.edge_segment[target] = st.edge_segment[target] or segment
+        st.edge_lane[target] = st.edge_lane[target] or lane
         if step[1] == "put" then
           -- (an inserter from another belt puts its hand on this lane where there is room)
           st.graph:merge(st.new_id("put"), { main = current, side = step[2].hand, to = target, where = tile_key(segment.x, segment.y) })
@@ -2853,6 +2869,75 @@ local function lane_phases(st)
       if #steps == 0 then
         st.graph:pass(st.new_id("pass"), { from = from, to = to })
       end
+    end
+
+    -- Items that spoil where they are: each item a pseudo-machine (a `spoil` one, which the figures leave out of the machines they show) taking it
+    -- off the lane and putting what it turns into back on (nothing for an egg that hatches). `standing`: the items a belt end holds as they stand
+    -- and wait, which spoil one after the other, as many a second as it holds over the item's life; none: all that comes spoils here (where they
+    -- were found to spoil on the way, see flow_graph.reader). `retap`: the inserters of the tile take from what it turns into too (at a belt end
+    -- the items wait behind them: the copper ore of copper bacteria is taken by the furnace's inserter there).
+    st.spoilers = st.spoilers or {}
+    st.spoil_here = function(segment, lane, from, items, standing, retap)
+      local current = from
+      local any_result = false
+      for _, key in ipairs(items) do
+        local life = flow_graph.spoil_seconds(key)
+        if life then
+          local result, hatches = flow_graph.spoil_result(key)
+          local id = st.new_id("spoil")
+          st.graph:machine(id, { inputs = { [key] = 1 }, outputs = result and { [result] = 1 } or {}, time = 1,
+            speed = standing and standing / life or 1e6 })
+          st.graph.machines[id].spoil = key
+          local taken = st.edge(st.new_id("e"), segment.capacity)
+          st.edge_segment[taken], st.edge_lane[taken] = segment, lane
+          st.graph:tap(st.new_id("spoil_tap"), { from = current, to = taken, machine = id, rate = 1e6, only = { [key] = true } })
+          current = taken
+          if result then
+            local put = st.edge(st.new_id("e"), segment.capacity)
+            st.edge_segment[put], st.edge_lane[put] = segment, lane
+            st.graph:drop(st.new_id("spoil_drop"), { from = current, to = put, machine = id, rate = 1e6 })
+            current = put
+            any_result = true
+          end
+          st.spoilers[#st.spoilers + 1] = { id = id, item = key, result = result, hatches = hatches, x = segment.x, y = segment.y,
+            at_end = standing ~= nil }
+        end
+      end
+      if retap and any_result then
+        for _, tap in ipairs(segment.taps) do
+          local after = st.edge(st.new_id("e"), segment.capacity)
+          st.edge_segment[after], st.edge_lane[after] = segment, lane
+          st.graph:tap(st.new_id("tap"), { from = current, to = after, machine = tap.machine, rate = tap.rate, group = tap.group, only = tap.only,
+            near = tap.near_lane == lane or nil, mix = tap.mix, at = tap.at, inserter = tap.inserter })
+          current = after
+        end
+      end
+      return current
+    end
+    -- How many items stand on a lane up to a belt end, back to where they are put on it (an inserter, a side-load, a supply, a splitter): the
+    -- lane's items a second times the time to cross each tile.
+    st.standing_items = function(segment, lane)
+      local total, seen, current = 0, {}, segment
+      for _ = 1, 400 do
+        if not current or seen[current.id] then
+          break
+        end
+        seen[current.id] = true
+        -- (a supply's tile holds its items as a belt's does, though they are put on there: four a lane)
+        local seconds = crossing_seconds(st, current)
+        total = total + (seconds > 0 and (current.capacity or 0) * seconds or 4)
+        local puts = false
+        for _, drop in ipairs(current.drops) do
+          if drop.lane == lane then
+            puts = true
+          end
+        end
+        if puts or #current.feeders ~= 1 or #current.sides > 0 or supply.is_supply(current.entity.name) then
+          break
+        end
+        current = current.feeders[1]
+      end
+      return total
     end
 
     st.splitter_halves = {}
@@ -2878,6 +2963,7 @@ local function lane_phases(st)
         for lane = 1, 2 do
           local here = st.incoming(segment, lane)
           local out = st.edge(st.out_edge(segment, lane), segment.capacity)
+          st.edge_lane[out] = lane
           -- (how long an item takes along it: how spoiled items are where they go, see core/freshness.lua)
           st.graph.edges[out].seconds = crossing_seconds(st, segment)
           if IS_SUPPLY[entity.name] then
@@ -2910,6 +2996,11 @@ local function lane_phases(st)
               st.graph:source(st.new_id("supply"), { out = out, items = items, spoiled = spoiled })
             end
           else
+            -- (where what comes was found to spoil on its way, it does so as it comes onto this tile: see flow_graph.reader)
+            local spoiling = st.spoil_points and st.spoil_points[segment.id .. ":" .. lane]
+            if spoiling then
+              here = st.spoil_here(segment, lane, here, spoiling, nil, false)
+            end
             st.with_inserters(segment, lane, here, out)
           end
         end
@@ -3040,8 +3131,23 @@ local function lane_phases(st)
         if free and not IS_SUPPLY[segment.entity.name] then
           st.open_ends[#st.open_ends + 1] = { x = segment.x + forward[1], y = segment.y + forward[2], direction = segment.direction }
         end
+        -- What stands at a belt end and spoils turns into what it spoils into there, which the inserters of that tile may take (copper bacteria
+        -- left standing become copper ore for a furnace).
+        local spoiling = {}
+        if not IS_SUPPLY[segment.entity.name] then
+          for item in pairs(st.items_upstream(segment)) do
+            if flow_graph.spoil_seconds(item) then
+              spoiling[#spoiling + 1] = item
+            end
+          end
+          table.sort(spoiling)
+        end
         for lane = 1, 2 do
-          st.graph:sink(st.new_id("end"), { from = st.out_edge(segment, lane), drain = false })
+          local last = st.out_edge(segment, lane)
+          if #spoiling > 0 then
+            last = st.spoil_here(segment, lane, last, spoiling, st.standing_items(segment, lane), true)
+          end
+          st.graph:sink(st.new_id("end"), { from = last, drain = false })
         end
       end
       if spent >= budget then
@@ -3058,12 +3164,12 @@ end
 -- (a budget of entries; the pieces that go through a long list stop and go on in the next step) and says whether the graph is ready, then
 -- `builder.result` is what `flow_graph.build` returns. The pieces are the phases, added by the groups above (belt_phases ... lane_phases); what
 -- they share - the graph being built and what each phase found for the ones after it - is the one table `st`.
-function flow_graph.builder(surface, area, chosen)
+function flow_graph.builder(surface, area, chosen, spoil_points)
   -- What the phases share: the graph being built and what each phase found for the ones after it (see the phases above for what each holds).
   -- (`cursor`: where the phase that goes through a long list is in it; each such phase puts it back to 1 when done)
   -- (`step_number`: which step of the reading this is; what is kept from reading the game, see items_upstream, holds for one step, as the world
   -- may change between them)
-  local st = { surface = surface, area = area, chosen = chosen, phases = {}, result = nil, cursor = 1, step_number = 0 }
+  local st = { surface = surface, area = area, chosen = chosen, spoil_points = spoil_points, phases = {}, result = nil, cursor = 1, step_number = 0 }
   belt_phases(st)
   machine_phases(st)
   fluid_phases(st)
@@ -3074,7 +3180,8 @@ function flow_graph.builder(surface, area, chosen)
   lane_phases(st)
   st.phases[#st.phases + 1] = function(budget)
     st.result = { graph = st.graph, list = st.list, edge_segment = st.edge_segment, by_tile = st.by_tile, ends = st.ends, open_ends = st.open_ends, machines = st.machine_of, notes = st.notes, out_edge = st.out_edge,
-      pending = st.pending, fluid_ends = st.fluid_ends or {}, fluid_sources = st.fluid_sources or {}, heat_networks = st.heat_networks or {} }
+      pending = st.pending, fluid_ends = st.fluid_ends or {}, fluid_sources = st.fluid_sources or {}, heat_networks = st.heat_networks or {},
+      spoilers = st.spoilers or {}, edge_lane = st.edge_lane }
     return true
   end
   local builder = { phase = 1, steps = 0, count = #st.phases }
@@ -3299,6 +3406,20 @@ function flow_graph.guess_from(built, solution)
       present[tile_key(segment.x, segment.y)] = here
     end
   end
+  -- (and what is put on the lanes inside a tile, after its last lane: what spoils standing at a belt end, the copper ore of copper bacteria there)
+  for edge, items in pairs(put) do
+    local segment = built.edge_segment and built.edge_segment[edge]
+    if segment then
+      local key = tile_key(segment.x, segment.y)
+      local here = present[key] or {}
+      for item in pairs(items) do
+        if not here[item] or here[item] <= 0 then
+          here[item] = 0.001
+        end
+      end
+      present[key] = here
+    end
+  end
   local chosen = {}
   for _, entity in ipairs(built.pending) do
     local ok_categories, categories = pcall(function() return entity.prototype.crafting_categories end)
@@ -3370,6 +3491,53 @@ function flow_graph.build_guessing(surface, area, options)
   return flow_graph.build(surface, area, chosen)
 end
 
+-- Whether anything in a graph spoils: a source that puts on an item that does, or a machine that takes or makes one.
+function flow_graph.has_spoiling(graph)
+  for _, machine in pairs(graph.machines) do
+    for item in pairs(machine.outputs) do
+      if flow_graph.spoil_seconds(item) then return true end
+    end
+    for item in pairs(machine.inputs) do
+      if flow_graph.spoil_seconds(item) then return true end
+    end
+  end
+  for _, node in pairs(graph.nodes) do
+    if node.kind == "source" then
+      for item in pairs(node.spec.items or {}) do
+        if flow_graph.spoil_seconds(item) then return true end
+      end
+    end
+  end
+  return false
+end
+
+-- Where items spoil on their way in a solved graph, as the places to read the design again with (see st.spoil_here): "segment id:lane" ->
+-- { item keys }, or nil when nothing does. (A machine whose craft takes an item spoiled is no such place: that stays a warning.)
+function flow_graph.spoil_points(built, solution)
+  local ok, fresh = pcall(freshness.compute, built.graph, solution, flow_graph.spoil_seconds)
+  if not (ok and fresh) then
+    return nil
+  end
+  local points = nil
+  for _, spoil in ipairs(fresh.crossings or fresh.spoils) do
+    if spoil.lane then
+      local segment, lane = built.edge_segment[spoil.lane], built.edge_lane and built.edge_lane[spoil.lane]
+      local id = segment and segment.id
+      if not id then
+        local named, side = spoil.lane:match("^o(.+)_(%d)$")
+        id, lane = named, tonumber(side)
+      end
+      if id and lane then
+        points = points or {}
+        local key = id .. ":" .. lane
+        points[key] = points[key] or {}
+        table.insert(points[key], spoil.item)
+      end
+    end
+  end
+  return points
+end
+
 -- The reading of an area for solving, in steps (`reader.step(budget)` until it says true, then `reader.built`, or `reader.early` when there is
 -- nothing to solve because the design is too large). The same as `prepare`, which is this in one go. A furnace that has not smelted yet is
 -- guessed from a solving of the first graph, which is one stretch of work (it happens only for furnaces without a recipe).
@@ -3397,6 +3565,7 @@ function flow_graph.reader(surface, area, options)
   -- so far; it goes on while a round finds new ones, up to a few.
   local guessing -- (the solving the furnaces' recipes are guessed from, in slices as the main one: in one go it held the game up)
   local known, rounds = {}, 0
+  local spoil_checked, spoil_job = false, nil -- (the round that finds where items spoil on their way: see below)
   -- How far the reading is, 0 to 1 (the phases of the builder; a second pass comes when recipes were guessed).
   -- (within a phase, the steps it has taken so far move it on towards the next a little, ever less: a long phase, the items of a large design,
   -- stood still on the bar for seconds)
@@ -3460,6 +3629,35 @@ function flow_graph.reader(surface, area, options)
         end
       end
       guessed = true
+    end
+    -- Items that spoil on their way (a long belt, one that backs up) turn into what they spoil into where they do: a quick solving says where
+    -- that is, by how spoiled each item is along the lanes, and the design is read again with those places (see st.spoil_here). Once.
+    if not spoil_checked then
+      if spoil_job == nil then
+        spoil_job = false
+        if flow_graph.has_spoiling(built.graph) then
+          local quick = {}
+          for key, value in pairs(options or {}) do
+            quick[key] = value
+          end
+          quick.quick, quick.cache = true, nil
+          local ok, job = pcall(flow.job, built.graph, quick)
+          spoil_job = ok and job or false
+        end
+      end
+      if spoil_job then
+        local ok, done = pcall(spoil_job.run, spoil_job, budget == math.huge and math.huge or (solve_budget or budget))
+        if ok and not done then
+          return false
+        end
+        local points = ok and spoil_job.result and flow_graph.spoil_points(built, spoil_job.result) or nil
+        spoil_job, spoil_checked = nil, true
+        if points then
+          builder = flow_graph.builder(surface, area, known, points)
+          return false
+        end
+      end
+      spoil_checked = true
     end
     local nodes = 0
     for _ in pairs(built.graph.nodes) do
@@ -3791,8 +3989,19 @@ function flow_graph.finish(built, solution, light, diagnosed)
       spoils[#spoils + 1] = { item = entry.item, x = x, y = y, machine = entry.machine and true or nil }
     end
   end
+  -- Where items spoil as they stand or go (see st.spoil_here): what into, how many a second; an egg that hatches is a warning.
+  local spoiling = nil
+  for _, spoiler in ipairs(built.spoilers or {}) do
+    local crafts = solution.machines[spoiler.id] and solution.machines[spoiler.id].crafts or 0
+    if crafts > 1e-6 then
+      spoiling = spoiling or {}
+      spoiling[#spoiling + 1] = { item = spoiler.item, result = spoiler.result, hatches = spoiler.hatches or nil, x = spoiler.x, y = spoiler.y,
+        rate = crafts, at_end = spoiler.at_end or nil }
+    end
+  end
   return { tiles = tiles, ends = ends, machines = machines, fluid_ends = fluid_ends, fluid_supplied = fluid_supplied, notes = built.notes, lost = solution.lost, unsettled = unsettled,
-    approximate = unsettled or #solution.lost > 0, iterations = solution.iterations, open_ends = built.open_ends, trapped = trapped, spoils = spoils }
+    approximate = unsettled or #solution.lost > 0, iterations = solution.iterations, open_ends = built.open_ends, trapped = trapped, spoils = spoils,
+    spoiling = spoiling }
 end
 
 -- The same as flow_graph.finish, in steps (`step()` says whether it is done, then `result` is the answer): the diagnosis of what holds each machine back
