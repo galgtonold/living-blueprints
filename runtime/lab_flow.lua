@@ -41,10 +41,23 @@ local LINE_ITEMS = 3
 
 -- "[item=iron-plate] 2.5/s  [item=copper-plate] 3/s", the most plentiful item first, all lanes together. The qualities of an item are added up,
 -- with a mark that there are several (each is in the window of the supply or drain at that end, see gui.open_object_window), and past three items
--- the rest is "+ 4 more".
-local function line_of(left, right)
+-- the rest is "+ 4 more". Given how spoiled each lane's items are (item key -> 0 fresh .. 1 spoiled, see core/freshness.lua), an item that
+-- spoils also says how fresh it is, on average over what both lanes bring: "[item=nutrients] 2.3/s (56 % fresh)".
+local function line_of(left, right, spoiled_left, spoiled_right)
   local sum = lanes_sum(left, right)
-  local by_name, qualities = {}, {}
+  local by_name, qualities, spoil = {}, {}, {}
+  for lane_index, lane in ipairs({ left, right }) do
+    local spoiled = lane_index == 1 and spoiled_left or spoiled_right
+    for key, rate in pairs(lane) do
+      local s = spoiled and spoiled[key]
+      if s and rate > 0 then
+        local base = item_key.of((item_key.split(key)), nil)
+        local entry = spoil[base] or { rate = 0, sum = 0 }
+        entry.rate, entry.sum = entry.rate + rate, entry.sum + rate * s
+        spoil[base] = entry
+      end
+    end
+  end
   for key, rate in pairs(sum) do
     local name, quality = item_key.split(key)
     local base = item_key.of(name, nil)
@@ -75,7 +88,13 @@ local function line_of(left, right)
     local only = count == 1 and next(qualities[item]) or nil
     local icon = item_key.icon(item_key.of(item, only ~= "normal" and only or nil))
     local text = icon .. " " .. number(by_name[item]) .. "/s"
-    parts[#parts + 1] = count > 1 and { "", text, " ", { "lb.flow-qualities", count } } or text
+    local part = count > 1 and { "", text, " ", { "lb.flow-qualities", count } } or text
+    local fresh = spoil[item]
+    if fresh and fresh.rate > 0 then
+      local percent = math.max(0, math.floor((1 - fresh.sum / fresh.rate) * 100 + 0.5))
+      part = { "", part, " ", { "lb.flow-fresh", percent } }
+    end
+    parts[#parts + 1] = part
   end
   return words.join(parts, "  ")
 end
@@ -166,7 +185,7 @@ local function signature(surface, area)
       for _, item in ipairs(settings[side]) do
         text = text .. item.name
       end
-      text = text .. "/" .. tostring(settings.rate[side])
+      text = text .. "/" .. tostring(settings.rate[side]) .. "/" .. tostring(settings.fresh[side])
     end
     parts[#parts + 1] = text
   end
@@ -498,11 +517,16 @@ local function flow_summary(surface, area, result, power, origin)
   origin = origin or { x = 0, y = 0 }
   local drains = {}
   local takes, makes = {}, {}
-  local function add(into, kind, name, rate)
+  -- (`spoiled`: how spoiled an item that spoils is there, 0 fresh to 1; kept as the average over the rates)
+  local function add(into, kind, name, rate, spoiled)
     if rate and rate > 1e-8 then
       local key = kind .. ":" .. name
       into[key] = into[key] or { type = kind, name = name, rate = 0 }
       into[key].rate = into[key].rate + rate
+      if spoiled then
+        into[key].spoiled_sum = (into[key].spoiled_sum or 0) + spoiled * rate
+        into[key].spoiled_rate = (into[key].spoiled_rate or 0) + rate
+      end
     end
   end
   local box = { area.left_top, area.right_bottom }
@@ -539,7 +563,12 @@ local function flow_summary(surface, area, result, power, origin)
       local lane_result = tile and tile[side]
       for name, rate in pairs(lane_result and lane_result.flow or {}) do
         local kind = prototypes.fluid[name] and "fluid" or "item"
-        add(#(settings[side] or {}) > 0 and takes or makes, kind, name, rate)
+        -- (how spoiled: as the supply puts it on, or as it reaches the drain)
+        local spoiled = lane_result.spoiled and lane_result.spoiled[name]
+        if #(settings[side] or {}) > 0 then
+          spoiled = flow_graph.spoil_seconds(name) and (1 - ((settings.fresh or {})[side] or 1)) or nil
+        end
+        add(#(settings[side] or {}) > 0 and takes or makes, kind, name, rate, spoiled)
         if #(settings[side] or {}) == 0 and rate > 1e-8 then
           drained[name] = drained[name] or { type = kind, name = name, rate = 0 }
           drained[name].rate = drained[name].rate + rate
@@ -589,6 +618,10 @@ local function flow_summary(surface, area, result, power, origin)
     local out = {}
     for _, entry in pairs(map) do
       entry.rate = format_kept(entry.rate) or 0
+      if entry.spoiled_rate and entry.spoiled_rate > 0 then
+        entry.spoiled = math.floor(entry.spoiled_sum / entry.spoiled_rate * 10000 + 0.5) / 10000
+      end
+      entry.spoiled_sum, entry.spoiled_rate = nil, nil
       out[#out + 1] = entry
     end
     table.sort(out, function(a, b)
@@ -603,7 +636,7 @@ local function flow_summary(surface, area, result, power, origin)
   for _, group in ipairs(power and power.groups or {}) do
     uses, made = uses + group.uses, made + group.makes
   end
-  return { takes = list(takes), makes = list(makes), uses = uses, power_made = made, tick = game.tick, drains = drains, caps = caps,
+  return { takes = list(takes), makes = list(makes), uses = uses, power_made = made, tick = game.tick, drains = drains, caps = caps, spoils = result.spoils,
     -- (the research the figures were worked out with: see variants.research_count)
     research = storage.lb.research_epoch or 0 }
 end
@@ -821,10 +854,12 @@ local function show(player, open, surface, result, provisional)
   for _, tip in ipairs(result.ends) do
     local tile = result.tiles[tip.key]
     if tile then
-      local arriving, up_to = line_of(tile.left.flow, tile.right.flow), line_of(tile.left.up_to, tile.right.up_to)
+      local arriving, up_to = line_of(tile.left.flow, tile.right.flow, tile.left.spoiled, tile.right.spoiled), line_of(tile.left.up_to, tile.right.up_to)
+      -- (the same without freshness, to tell whether "up to" says anything more)
+      local plain = line_of(tile.left.flow, tile.right.flow)
       -- (a figure the solver could not make consistent is marked as roughly right)
       if result.approximate and arriving ~= "" then
-        arriving = { "", "~ ", arriving }
+        arriving, plain = { "", "~ ", arriving }, { "", "~ ", plain }
       end
       -- (every item and quality that arrives, for the window of the supply or drain at the end: see gui.open_object_window)
       open.flow_ends = open.flow_ends or {}
@@ -832,7 +867,7 @@ local function show(player, open, surface, result, provisional)
         up_to = lanes_sum(tile.left.up_to, tile.right.up_to) }
       if arriving ~= "" or up_to ~= "" or not tip.drain then
         local forward = ({ [0] = { 0, -1 }, [4] = { 1, 0 }, [8] = { 0, 1 }, [12] = { -1, 0 } })[tip.direction % 16] or { 0, 0 }
-        labels[#labels + 1] = { x = tip.x + forward[1] * 1.6, y = tip.y + forward[2] * 1.6, arriving = arriving, up_to = up_to, drain = tip.drain,
+        labels[#labels + 1] = { x = tip.x + forward[1] * 1.6, y = tip.y + forward[2] * 1.6, arriving = arriving, plain = plain, up_to = up_to, drain = tip.drain,
           forward = forward, flow_sum = lanes_sum(tile.left.flow, tile.right.flow), up_sum = lanes_sum(tile.left.up_to, tile.right.up_to),
           approximate = result.approximate or nil, tip = { x = tip.x, y = tip.y } }
       end
@@ -1034,7 +1069,7 @@ local function show(player, open, surface, result, provisional)
   for _, label in ipairs(grouped_ends(labels)) do
     -- (a drain that nothing reaches is no dead end: it only shows what could arrive)
     local dead = label.arriving == "" and not label.drain
-    local same = flat(label.up_to) == flat(label.arriving)
+    local same = flat(label.up_to) == flat(label.plain or label.arriving)
     -- An end facing east or west: its label beside the belt, starting just past its end, on the belt's own row (the next belt's label is a tile
     -- further, clear of it). One facing north or south: above or below it, in the middle, as before.
     local side = label.tip and label.forward and label.forward[2] == 0 and label.forward[1] ~= 0

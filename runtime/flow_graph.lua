@@ -7,6 +7,7 @@
 -- leaves out, and says so in `notes`:
 -- fluids, power, circuit conditions, trains, mining, a side-load onto an underground belt, an inserter at a splitter.
 local flow = require("core.flow")
+local freshness = require("core.freshness")
 local item_key = require("runtime.item_key")
 local format_kept = require("runtime.format").kept
 local perf = require("runtime.perf")
@@ -15,6 +16,54 @@ local supply = require("runtime.supply")
 local diagnoser = require("runtime.flow_explain").stepper
 
 local flow_graph = {}
+
+-- The products of a recipe that always come out fresh, whatever its ingredients (pentapod eggs, bacteria cultivation: the game's
+-- reset_freshness_on_craft), by item name; nil when there are none.
+function flow_graph.fresh_products(recipe)
+  local fresh = nil
+  for _, product in ipairs(recipe.products or {}) do
+    if product.reset_freshness_on_craft then
+      fresh = fresh or {}
+      fresh[product.name] = true
+    end
+  end
+  return fresh
+end
+
+-- Seconds an item (an item key, of any quality) takes to spoil, or nil when it does not.
+function flow_graph.spoil_seconds(key)
+  local name = item_key.split(key)
+  local prototype = type(name) == "string" and prototypes.item[name]
+  if not prototype then
+    return nil
+  end
+  local ok, ticks = pcall(function() return prototype.get_spoil_ticks() end)
+  if ok and ticks and ticks > 0 then
+    return ticks / 60
+  end
+  return nil
+end
+
+-- Seconds an item takes to cross a belt tile (a belt's lane), or to go from an underground entrance to its exit. None on a supply: it puts its
+-- items on where its belt starts (and its lane, as fast as anything is taken, is no belt that backs up).
+local function crossing_seconds(st, segment)
+  if supply.is_supply(segment.entity.name) then
+    return 0
+  end
+  local ok, speed = pcall(function() return segment.entity.prototype.belt_speed end)
+  if not (ok and speed and speed > 0) then
+    return 0
+  end
+  local tiles = 1
+  local entity = segment.entity
+  if entity.type == "underground-belt" and entity.belt_to_ground_type == "input" then
+    local target = st.target_of(segment)
+    if target then
+      tiles = math.max(1, math.abs(target.x - segment.x) + math.abs(target.y - segment.y))
+    end
+  end
+  return tiles / (speed * 60)
+end
 
 -- (the supplies: the belt tile, and the underground one that stands in for the other half of an underground belt, see supply.lua)
 local IS_SUPPLY = { ["lb-supply"] = true, ["lb-supply-underground"] = true }
@@ -1165,6 +1214,7 @@ local function machine_phases(st)
           speed = math.min(speed or 1, rocket_parts / (1 + silo_bonus) * recipe.energy / SILO_CYCLE_SECONDS)
         end
         st.graph:machine(id, { inputs = inputs, outputs = outputs, time = recipe.energy, speed = speed })
+        st.graph.machines[id].fresh = flow_graph.fresh_products(recipe)
         st.machine_of[entity.unit_number] = { id = id, entity = entity, recipe = recipe.name, quality = quality, burner = burner_of(entity),
           seconds = recipe.energy / math.max(speed or 1, 1e-9), rocket_parts = rocket_parts, parts_per_craft = 1 + (silo_bonus or 0) }
         local takes, gives = {}, {}
@@ -2813,7 +2863,7 @@ local function lane_phases(st)
     st.items_of = function(entity, lane)
       local settings = supply.read(entity)
       local side = lane == 1 and "left" or "right"
-      return settings[side], settings.stack[side], settings.rate[side]
+      return settings[side], settings.stack[side], settings.rate[side], settings.fresh[side]
     end
 
     return true
@@ -2828,8 +2878,10 @@ local function lane_phases(st)
         for lane = 1, 2 do
           local here = st.incoming(segment, lane)
           local out = st.edge(st.out_edge(segment, lane), segment.capacity)
+          -- (how long an item takes along it: how spoiled items are where they go, see core/freshness.lua)
+          st.graph.edges[out].seconds = crossing_seconds(st, segment)
           if IS_SUPPLY[entity.name] then
-            local chosen, _, rate = st.items_of(entity, lane)
+            local chosen, _, rate, fresh = st.items_of(entity, lane)
             if #chosen == 0 then
               segment.shown = segment.shown or {}
               segment.shown[lane] = here -- a drain shows what it takes in
@@ -2846,11 +2898,16 @@ local function lane_phases(st)
             else
               st.graph:sink(st.new_id("blocked"), { from = here, drain = false })
               local each = (rate > 0 and rate or 1e4) / #chosen
-              local items = {}
+              local items, spoiled = {}, nil
               for _, item in ipairs(chosen) do
                 items[item.name] = each
+                -- (put on as spoiled as the supply is set to)
+                if fresh < 1 then
+                  spoiled = spoiled or {}
+                  spoiled[item.name] = 1 - fresh
+                end
               end
-              st.graph:source(st.new_id("supply"), { out = out, items = items })
+              st.graph:source(st.new_id("supply"), { out = out, items = items, spoiled = spoiled })
             end
           else
             st.with_inserters(segment, lane, here, out)
@@ -3456,6 +3513,12 @@ function flow_graph.finish(built, solution, light, diagnosed)
     end
     return list
   end
+  -- How spoiled the items are where they go (nil when nothing in the design spoils; a failure leaves the figures without it).
+  local ok_fresh, fresh = pcall(freshness.compute, built.graph, solution, flow_graph.spoil_seconds)
+  if not ok_fresh then
+    log("living-blueprints: freshness failed: " .. tostring(fresh))
+    fresh = nil
+  end
   local tiles = {}
   for _, segment in ipairs(built.list) do
     if light and not IS_SUPPLY[segment.entity.name] then
@@ -3463,8 +3526,20 @@ function flow_graph.finish(built, solution, light, diagnosed)
     end
     local entry = {}
     for lane, name in ipairs({ "left", "right" }) do
-      local lane_result = solution.lanes[segment.shown and segment.shown[lane] or built.out_edge(segment, lane)]
+      local edge = segment.shown and segment.shown[lane] or built.out_edge(segment, lane)
+      local lane_result = solution.lanes[edge]
       entry[name] = lane_result and { flow = rounded(lane_result.flow), up_to = rounded(lane_result.up_to) } or { flow = {}, up_to = {} }
+      -- (how spoiled each item that spoils is as it leaves the tile: 0 fresh, 1 spoiled)
+      local spoiled = fresh and fresh.lanes[edge]
+      if spoiled and next(spoiled) then
+        local kept = {}
+        for item, value in pairs(spoiled) do
+          if (entry[name].flow[item] or 0) > 0 then
+            kept[item] = math.floor(value * 10000 + 0.5) / 10000
+          end
+        end
+        entry[name].spoiled = next(kept) and kept or nil
+      end
     end
     tiles[tile_key(segment.x, segment.y)] = entry
     ::next_segment::
@@ -3693,8 +3768,31 @@ function flow_graph.finish(built, solution, light, diagnosed)
   for _, entry in ipairs(locked_machines) do
     trapped[#trapped + 1] = entry
   end
+  -- Where an item spoils on its way through the design (see core/freshness.lua): the belt tile it spoils on, or the machine that holds it until it does.
+  local spoils = nil
+  if fresh and #fresh.spoils > 0 then
+    spoils = {}
+    local segment_of = {}
+    for _, segment in ipairs(built.list) do
+      segment_of[built.out_edge(segment, 1)], segment_of[built.out_edge(segment, 2)] = segment, segment
+    end
+    for _, entry in ipairs(fresh.spoils) do
+      local x, y
+      local segment = entry.lane and (segment_of[entry.lane] or (built.edge_segment or {})[entry.lane])
+      if segment then
+        x, y = segment.x, segment.y
+      elseif entry.machine then
+        for _, machine in pairs(built.machines or {}) do
+          if machine.id == entry.machine and machine.entity and machine.entity.valid then
+            x, y = machine.entity.position.x, machine.entity.position.y
+          end
+        end
+      end
+      spoils[#spoils + 1] = { item = entry.item, x = x, y = y, machine = entry.machine and true or nil }
+    end
+  end
   return { tiles = tiles, ends = ends, machines = machines, fluid_ends = fluid_ends, fluid_supplied = fluid_supplied, notes = built.notes, lost = solution.lost, unsettled = unsettled,
-    approximate = unsettled or #solution.lost > 0, iterations = solution.iterations, open_ends = built.open_ends, trapped = trapped }
+    approximate = unsettled or #solution.lost > 0, iterations = solution.iterations, open_ends = built.open_ends, trapped = trapped, spoils = spoils }
 end
 
 -- The same as flow_graph.finish, in steps (`step()` says whether it is done, then `result` is the answer): the diagnosis of what holds each machine back

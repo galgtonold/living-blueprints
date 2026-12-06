@@ -3,6 +3,7 @@
 local shared = require("runtime.gui_shared")
 local gui, open_window, destroy, title_bar = shared.gui, shared.open_window, shared.destroy, shared.title_bar
 local supply = require("runtime.supply")
+local flow_graph = require("runtime.flow_graph")
 local item_key = require("runtime.item_key")
 local format = require("runtime.format")
 
@@ -301,6 +302,23 @@ function gui.open_object_window(player, entity)
     slider_row({ "lb.supply-stack" }, { "lb.supply-stack-tip" }, "lb-supply-LS", supply.MAX_STACK, 1, items.stack.left, tostring(items.stack.left))
     slider_row({ "lb.supply-rate" }, { "lb.supply-rate-tip" }, "lb-supply-LR", SUPPLY_RATE_MAX, 0.5, items.rate.left,
       items.rate.left > 0 and tostring(items.rate.left) or "0")
+    -- How fresh it puts them on, in percent: only when something chosen spoils (Gleba's fruit), so other supplies' windows stay as they were.
+    local any_spoils = false
+    for _, list in ipairs({ left, right }) do
+      for _, name in ipairs(list) do
+        any_spoils = any_spoils or flow_graph.spoil_seconds(name) ~= nil
+      end
+    end
+    if any_spoils then
+      local percent = math.floor(items.fresh.left * 100 + 0.5)
+      slider_row({ "lb.supply-fresh" }, { "lb.supply-fresh-tip" }, "lb-supply-LF", 100, 1, percent, tostring(percent))
+      -- (the slider's lowest value: 0 %, not the 1 a whole-number slider starts at)
+      local fresh_slider = shared.find_named(grid, "lb-supply-LFs")[1]
+      if fresh_slider then
+        fresh_slider.set_slider_minimum_maximum(0, 100)
+        fresh_slider.slider_value = percent
+      end
+    end
     local ends = shared.lab.flow_end_at(player, entity.position)
     if ends then
       belt_end_panel(player, row, ends)
@@ -379,7 +397,7 @@ function gui.object_changed(player, element)
   if not (entity and entity.valid) then
     return
   end
-  if element.name == "lb-supply-LS" or element.name == "lb-supply-LR" then
+  if element.name == "lb-supply-LS" or element.name == "lb-supply-LR" or element.name == "lb-supply-LF" then
     follow_text(player, element)
   end
   if element.name == BELT_END_VIEW then
@@ -452,10 +470,15 @@ function gui.object_changed(player, element)
   local field = shared.find_named(frame, "lb-supply-LR")[1]
   local number = stack_field and tonumber(stack_field.text) or 1
   local per_second = field and tonumber(field.text) or 0
-  supply.configure(entity, left, right, { left = number, right = number }, { left = per_second, right = per_second })
+  -- (freshness in percent in the window, a fraction in the supply; no field: as it was)
+  local fresh_field = shared.find_named(frame, "lb-supply-LF")[1]
+  local fresh_value = fresh_field and tonumber(fresh_field.text)
+  local fresh = fresh_value and { left = fresh_value / 100, right = fresh_value / 100 } or nil
+  supply.configure(entity, left, right, { left = number, right = number }, { left = per_second, right = per_second }, fresh)
   -- A slot or the switch changed: the window is drawn again, with a slot to add another item, or the other lane's row.
   -- (the value fields and sliders keep their place, not to take a slider out of the hand that drags it)
-  if element.name ~= "lb-supply-LS" and element.name ~= "lb-supply-LR" and element.name ~= "lb-supply-LSs" and element.name ~= "lb-supply-LRs" then
+  if element.name ~= "lb-supply-LS" and element.name ~= "lb-supply-LR" and element.name ~= "lb-supply-LSs" and element.name ~= "lb-supply-LRs"
+      and element.name ~= "lb-supply-LF" and element.name ~= "lb-supply-LFs" then
     gui.open_object_window(player, entity)
   end
 end

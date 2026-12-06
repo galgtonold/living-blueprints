@@ -58,6 +58,7 @@ SUITES = [
     "wire_state_test",
     "params_test",
     "flow_test",
+    "freshness_test",
     "fluid_test",
     "fixture_test",
     "belt_limit_test",
@@ -69,7 +70,7 @@ SUITES = [
 
 
 # The suites that mostly wait for the figures of the editing area, run with the game at FIGURE_SPEED (see run_suites).
-FIGURE_SUITES = {"flow_test", "fluid_test", "fixture_test", "belt_limit_test", "silo_test", "quality_test", "wire_lane_test",
+FIGURE_SUITES = {"flow_test", "freshness_test", "fluid_test", "fixture_test", "belt_limit_test", "silo_test", "quality_test", "wire_lane_test",
                  "underground_supply_test"}
 FIGURE_SPEED = 16
 
@@ -85,8 +86,9 @@ AFFECTS = {
     "runtime/gui.lua": ["gui_test", "ux_test", "empty_design_test", "hand_ghost_test", "editor_test"],
     "runtime/rates.lua": ["editor_test", "silo_test", "belt_limit_test"],
     "runtime/item_key.lua": ["quality_test", "flow_test", "silo_test", "belt_limit_test", "gui_test"],
-    "runtime/flow_graph.lua": ["flow_test", "fluid_test", "fixture_test", "belt_limit_test", "silo_test", "quality_test"],
-    "core/flow.lua": ["flow_test"],
+    "runtime/flow_graph.lua": ["flow_test", "freshness_test", "fluid_test", "fixture_test", "belt_limit_test", "silo_test", "quality_test"],
+    "core/flow.lua": ["flow_test", "freshness_test"],
+    "core/freshness.lua": ["freshness_test"],
     "runtime/lab_flow.lua": ["flow_test", "fluid_test", "fixture_test", "belt_limit_test", "silo_test", "quality_test"],
     "core/flow_cause.lua": ["flow_test", "fluid_test", "fixture_test", "belt_limit_test", "silo_test", "quality_test", "params_test"],
     "runtime/flow_explain.lua": ["flow_test", "fluid_test", "fixture_test", "belt_limit_test", "silo_test", "quality_test", "params_test"],

@@ -198,6 +198,25 @@ follows another (a recycler) and makes an item none of its inserters can get awa
 the item at the inserter or machine. A steel chest loop that sent uncommon plates back to an assembler set to normal ran at 0.38 crafts a
 second at first in the game, 0.08 after ten minutes, on its way to standing still; the figures show it standing still.
 
+## Freshness
+
+`core/freshness.lua` takes the solved graph and says how spoiled each item is where it goes: a fraction, 0 fresh and 1 spoiled, carried
+by item along the lanes in the order they feed each other. A supply puts its items on at the freshness set in its window (100 % unless
+changed); the editor shows it on the supply's Freshness slider, shown only for items that spoil.
+
+- A lane adds the time an item takes to cross it over the item's life (`get_spoil_ticks`). An underground counts its length, a supply tile nothing.
+- A lane backed up from where it is taken off (no room left, carrying less than it could and less than its sources bring) moves as much more
+  slowly as it carries less: a lane taking 1 of the 7.5 it could takes 7.5 times as long. A machine that takes all its lane brings leaves it moving freely.
+- A machine's input holds `1 + ceil(1.166 / cycle)` crafts; an item waits about all but half a craft of that when the machine runs at speed
+  or is held back by its output, half a craft otherwise. A product starts at the count-weighted average of its spoiling ingredients (as the game
+  does: 15 mash at 60 % spoiled and 12 jelly fresh make bioflux at 33.5 %), ages through the craft and, when the output holds it back, while it waits.
+  Products the recipe marks `reset_freshness_on_craft` (pentapod eggs, bacteria) come out fresh. Chests pass items on as they came.
+- Where an item would spoil completely on its way, the editor names it under the production figures ("spoils on its way through the blueprint", or "in a machine before it is used").
+
+Measured with `tools/freshness_test.py`: a free yellow belt and a packed red belt behind a yellow one within 1 %; a biochamber held back by its
+input 14.0 % against 14.4 % in the game, held back by its output 24.8 % against 25.9 %. Spoilage itself as a product, and eggs hatching, are
+not in the figures.
+
 ## Left out on purpose
 
 Power (assumed full: a machine without power counts as running), circuit conditions, trains, robot travel time and robot counts, belt stacking,

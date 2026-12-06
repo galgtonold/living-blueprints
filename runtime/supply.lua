@@ -324,13 +324,14 @@ supply.fill_requester = fill_requester
 -- a design's test parts are kept).
 function supply.read(entity)
   local stored = settings()[entity.unit_number] or {}
-  local result = { left = {}, right = {}, stack = { left = 1, right = 1 }, rate = { left = 0, right = 0 } }
+  local result = { left = {}, right = {}, stack = { left = 1, right = 1 }, rate = { left = 0, right = 0 }, fresh = { left = 1, right = 1 } }
   for _, side in ipairs({ "left", "right" }) do
     for _, name in ipairs(stored[side] or {}) do
       result[side][#result[side] + 1] = { name = name, share = 1 }
     end
     result.stack[side] = stored.stack and stored.stack[side] or 1
     result.rate[side] = stored.rate and stored.rate[side] or 0
+    result.fresh[side] = stored.fresh and stored.fresh[side] or 1
   end
   return result
 end
@@ -351,9 +352,20 @@ local function rate_of(value)
   return math.min(number, 100000)
 end
 
--- Sets what a supply puts on each lane: lists of { name } (or of names), up to three items for a lane, the stack on each lane and the
--- items a second on each lane ({ left, right }; 0 or nothing: as fast as the belt takes them).
-function supply.configure(entity, left, right, stack, rate)
+-- How fresh a supply puts its items on, as it is kept: 1 is fresh, 0 spoiled (only items that spoil are put on less than fresh).
+local function fresh_of(value)
+  local number = tonumber(value) or 1
+  if number ~= number then
+    return 1
+  end
+  return math.max(0, math.min(1, number))
+end
+supply.fresh_of = fresh_of
+
+-- Sets what a supply puts on each lane: lists of { name } (or of names), up to three items for a lane, the stack on each lane, the
+-- items a second on each lane ({ left, right }; 0 or nothing: as fast as the belt takes them) and how fresh it puts them on ({ left, right },
+-- 1 fresh; nothing: as before).
+function supply.configure(entity, left, right, stack, rate, fresh)
   local function names(list)
     local out = {}
     for _, item in ipairs(list or {}) do
@@ -368,9 +380,11 @@ function supply.configure(entity, left, right, stack, rate)
   local previous = settings()[entity.unit_number]
   local kept = stack or (previous and previous.stack) or {}
   local kept_rate = rate or (previous and previous.rate) or {}
+  local kept_fresh = fresh or (previous and previous.fresh) or {}
   settings()[entity.unit_number] = { left = names(left), right = names(right),
     stack = { left = stack_of(kept.left), right = stack_of(kept.right) },
-    rate = { left = rate_of(kept_rate.left), right = rate_of(kept_rate.right) } }
+    rate = { left = rate_of(kept_rate.left), right = rate_of(kept_rate.right) },
+    fresh = { left = fresh_of(kept_fresh.left), right = fresh_of(kept_fresh.right) } }
   supply.register(entity)
   return true
 end
@@ -597,7 +611,7 @@ function supply.settings_of(entity)
       for _, item in ipairs(list) do out[#out + 1] = item.name end
       return out
     end
-    return { kind = "belt", left = names(read.left), right = names(read.right), stack = read.stack, rate = read.rate }
+    return { kind = "belt", left = names(read.left), right = names(read.right), stack = read.stack, rate = read.rate, fresh = read.fresh }
   elseif supply.is_pipe(entity.name) then
     return { kind = "pipe", fluid = supply.pipe_fluid(entity), rate = supply.pipe_rate(entity) }
   elseif entity.type == "offshore-pump" and entity.surface.name == LAB_SURFACE then
@@ -617,7 +631,7 @@ function supply.apply_settings(entity, data)
     return false
   end
   if data.kind == "belt" and supply.is_supply(entity.name) then
-    return supply.configure(entity, data.left, data.right, data.stack, data.rate)
+    return supply.configure(entity, data.left, data.right, data.stack, data.rate, data.fresh)
   elseif data.kind == "pipe" and supply.is_pipe(entity.name) then
     supply.set_pipe_fluid(entity, data.fluid, data.rate)
     return true
@@ -738,6 +752,19 @@ function supply.coupled(entity, tick)
   return entry.coupled
 end
 
+-- Whether an item spoils (kept: asked for every item a supply puts on).
+local spoiling = {}
+local function spoils(name)
+  local known = spoiling[name]
+  if known == nil then
+    local prototype = prototypes.item[name]
+    local ok, ticks = pcall(function() return prototype and prototype.get_spoil_ticks() end)
+    known = ok and ticks ~= nil and ticks > 0 or false
+    spoiling[name] = known
+  end
+  return known
+end
+
 local function serve_belt(entry, tick)
   local entity = entry.entity
   local stored = settings()[entity.unit_number] or {}
@@ -781,7 +808,13 @@ local function serve_belt(entry, tick)
       for _, at in ipairs({ 0, 0.25, 0.5, 0.75, 0 }) do
         if (rate <= 0 or entry.tokens[lane] >= count) and line.can_insert_at(at) then
           entry.turn[lane] = entry.turn[lane] % #items + 1
-          line.insert_at(at, { name = items[entry.turn[lane]], count = count }, count)
+          local put = { name = items[entry.turn[lane]], count = count }
+          -- (as spoiled as it is set to, for an item that spoils)
+          local fresh = stored.fresh and stored.fresh[side] or 1
+          if fresh < 1 and spoils(put.name) then
+            put.spoil_percent = 1 - fresh
+          end
+          line.insert_at(at, put, count)
           entry.emitted = entry.emitted or { {}, {} }
           entry.emitted[lane][items[entry.turn[lane]]] = (entry.emitted[lane][items[entry.turn[lane]]] or 0) + count
           if rate > 0 then

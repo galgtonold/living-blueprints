@@ -2346,9 +2346,11 @@ function api.supply_window_probe(slider, value)
   end
   local right = find_named(frame, "lb-supply-R1")[1]
   local rate_slider, rate_text = find_named(frame, "lb-supply-LRs")[1], find_named(frame, "lb-supply-LR")[1]
+  local fresh_slider, fresh_text = find_named(frame, "lb-supply-LFs")[1], find_named(frame, "lb-supply-LF")[1]
   local read = supply.read(entity)
   return json({ right_slot = right ~= nil, right_enabled = right and right.enabled or false, rate = read.rate.left, stack = read.stack.left,
-    rate_slider = rate_slider and rate_slider.slider_value, rate_text = rate_text and rate_text.text })
+    rate_slider = rate_slider and rate_slider.slider_value, rate_text = rate_text and rate_text.text, fresh = read.fresh.left,
+    fresh_slider = fresh_slider and fresh_slider.slider_value or false, fresh_text = fresh_text and fresh_text.text or false })
 end
 
 -- A supply at a spot with items on its lanes at rates, for the flow checks (tools/flow_calibration.py).
@@ -2398,6 +2400,50 @@ function api.flow_report(x1, y1, x2, y2)
   return json(flow_graph.solve(game.surfaces.nauvis, { { x1, y1 }, { x2, y2 } }))
 end
 
+-- (for tests) Sets how fresh the supply at a spot puts its items on (both lanes; 1 fresh): { fresh } as it is now kept.
+function api.supply_fresh_set(x, y, fresh, surface_name)
+  local entity = game.surfaces[surface_name or "nauvis"].find_entities_filtered({ name = supply.NAMES, position = { x = x, y = y }, radius = 0.6 })[1]
+  local read = supply.read(entity)
+  local function names(list)
+    local out = {}
+    for _, item in ipairs(list) do out[#out + 1] = item.name end
+    return out
+  end
+  supply.configure(entity, names(read.left), names(read.right), read.stack, read.rate, { left = fresh, right = fresh })
+  return json({ fresh = supply.read(entity).fresh.left })
+end
+
+-- (for tests) Opens the window of the supply that stands furthest west on a surface (the editing area's, say), as a player does: { x, y }.
+function api.supply_window_open_west(surface_name)
+  local player = game.players[1]
+  local west = nil
+  for _, entity in pairs(game.surfaces[surface_name].find_entities_filtered({ name = supply.NAMES })) do
+    if not west or entity.position.x < west.position.x then
+      west = entity
+    end
+  end
+  gui.open_object_window(player, west)
+  return json({ x = west.position.x, y = west.position.y })
+end
+
+-- (for tests) How spoiled the items on a belt tile's lane are as the game has them now: { count, spoiled } (the average spoil percent of the
+-- items of `item` there, each stack counted by its items; spoiled = -1 when none is there).
+function api.lane_spoiled(x, y, lane, item, surface_name)
+  local belt = game.surfaces[surface_name or "nauvis"].find_entities_filtered({ type = { "transport-belt", "underground-belt", "splitter" },
+    position = { x = x, y = y }, radius = 0.4 })[1]
+  local count, sum = 0, 0
+  if belt then
+    for _, entry in pairs(belt.get_transport_line(lane).get_detailed_contents()) do
+      local stack = entry.stack
+      if stack and stack.valid_for_read and stack.name == item then
+        count = count + stack.count
+        sum = sum + stack.spoil_percent * stack.count
+      end
+    end
+  end
+  return json({ count = count, spoiled = count > 0 and sum / count or -1 })
+end
+
 -- (for tests) the same on another surface, the editing area's for one: { machines, ... }.
 function api.flow_report_on(surface_name, x1, y1, x2, y2)
   return json(flow_graph.solve(game.surfaces[surface_name], { { x1, y1 }, { x2, y2 } }))
@@ -2407,10 +2453,20 @@ end
 function api.flow_marks()
   local open = storage.lb.lab.open[1]
   local texts = {}
+  -- (a localised text is its parts joined by "|", nested ones too: { "lb.flow-fresh", 56 } is "lb.flow-fresh|56")
+  local function flat(text)
+    if type(text) ~= "table" then
+      return tostring(text)
+    end
+    local parts = {}
+    for index, part in ipairs(text) do
+      parts[index] = flat(part)
+    end
+    return table.concat(parts, "|")
+  end
   for _, object in ipairs(open and open.flow_marks or {}) do
     if object.valid and object.type == "text" then
-      local text = object.text
-      texts[#texts + 1] = type(text) == "table" and (text[1] .. "|" .. tostring(text[2])) or text
+      texts[#texts + 1] = flat(object.text)
     end
   end
   return json({ texts = texts })

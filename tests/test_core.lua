@@ -533,6 +533,7 @@ end)
 
 require("tests.test_params")(check, assert_equal, state, build_definitions)
 require("tests.test_flow")(check, assert_equal)
+require("tests.test_freshness")(check, assert_equal)
 require("tests.test_blueprint_book")(check, assert_equal)
 require("tests.test_fingerprint")(check, assert_equal)
 require("tests.test_flip")(check, assert_equal)

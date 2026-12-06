@@ -686,7 +686,7 @@ script.on_event(defines.events.on_gui_value_changed, function(event)
   if player and event.element and event.element.valid then
     if event.element.name:sub(1, 12) == "lb-research-" then
       gui.research_changed(player, event.element)
-    elseif event.element.name == "lb-supply-LSs" or event.element.name == "lb-supply-LRs" then
+    elseif event.element.name == "lb-supply-LSs" or event.element.name == "lb-supply-LRs" or event.element.name == "lb-supply-LFs" then
       gui.supply_slider(player, event.element)
     else
       gui.params_slider(player, event.element)

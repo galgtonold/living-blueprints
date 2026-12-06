@@ -577,7 +577,7 @@ function gui.shown_rates(player, result)
         if rate <= 0 then
           rate, most = most or 0, nil
         end
-        list[#list + 1] = { key = key, type = entry.type, name = entry.name, rate = rate, full = most }
+        list[#list + 1] = { key = key, type = entry.type, name = entry.name, rate = rate, full = most, spoiled = entry.spoiled }
       end
       table.sort(list, function(a, b)
         return a.rate > b.rate or (a.rate == b.rate and a.key < b.key)
@@ -585,8 +585,14 @@ function gui.shown_rates(player, result)
       return list
     end
     result.inputs, result.outputs = merged(simulated.takes, -1), merged(simulated.makes, 1)
+    result.spoils = simulated.spoils
   end
   return result
+end
+
+-- How fresh an item is, in whole percent, from how spoiled it is (0 fresh to 1 spoiled): 0 once it has spoiled.
+function gui.fresh_percent(spoiled)
+  return math.max(0, math.min(100, math.floor((1 - spoiled) * 100 + 0.5)))
 end
 
 function gui.update_rates(player)
@@ -637,9 +643,12 @@ function gui.update_rates(player)
   local parts = { unit, tostring(result.machines), string.format("%.0f", result.power), tostring(percent) }
   for _, list in ipairs({ result.inputs, result.outputs }) do
     for _, entry in ipairs(list) do
-      parts[#parts + 1] = entry.key .. string.format(":%.4f:%.4f", entry.rate, entry.full or -1)
+      parts[#parts + 1] = entry.key .. string.format(":%.4f:%.4f:%.4f", entry.rate, entry.full or -1, entry.spoiled or -1)
     end
     parts[#parts + 1] = "|"
+  end
+  for _, spoil in ipairs(result.spoils or {}) do
+    parts[#parts + 1] = "spoils:" .. spoil.item
   end
   local key = table.concat(parts, ",")
   storage.lb.rates_key = storage.lb.rates_key or {}
@@ -680,7 +689,22 @@ function gui.update_rates(player)
         muted(row.add({ type = "label", caption = { "lb.rates-of", format_rate(entry.full * RATE_UNITS[unit]) },
           tooltip = { "lb.rates-of-tip" } }))
       end
+      -- (an item that spoils: how fresh it comes in or goes out)
+      if entry.spoiled then
+        local fresh = gui.fresh_percent(entry.spoiled)
+        local label = row.add({ type = "label", caption = { "lb.rates-fresh", fresh }, tooltip = { "lb.rates-fresh-tip" } })
+        label.style.font_color = shared.percent_tone(fresh)
+      end
     end
+  end
+  -- Items that spoil on their way through the design, before they come out or are used.
+  for _, spoil in ipairs(result.spoils or {}) do
+    local name = item_key.split(spoil.item)
+    local line = body.add({ type = "label", caption = { spoil.machine and "lb.rates-spoils-machine" or "lb.rates-spoils",
+      "[item=" .. name .. "]", prototypes.item[name] and prototypes.item[name].localised_name or name }, tooltip = { "lb.rates-spoils-tip" } })
+    line.style.font_color = shared.TONE.error
+    line.style.single_line = false
+    line.style.maximal_width = 340
   end
   if result.power > 0 then
     local power = body.add({ type = "label", caption = { "lb.rates-power", format_power(result.power) } })

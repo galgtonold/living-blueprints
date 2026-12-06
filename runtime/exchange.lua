@@ -758,7 +758,7 @@ local function design_from(stack, path, context)
       local settings = entity.tags and plain_copy(entity.tags.lb_supply, 0) or {}
       local data = {}
       if settings.kind == "belt" then
-        data.supply = { left = settings.left, right = settings.right, stack = settings.stack, rate = settings.rate }
+        data.supply = { left = settings.left, right = settings.right, stack = settings.stack, rate = settings.rate, fresh = settings.fresh }
       elseif settings.kind == "pipe" or (entity.infinity_settings and entity.infinity_settings.name) then
         -- (a pipe kept full has no rate: it is set by its filter, as when it was read, see read_test_part)
         local fluid = settings.fluid or entity.infinity_settings.name

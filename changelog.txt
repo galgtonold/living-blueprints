@@ -1,4 +1,14 @@
 ---------------------------------------------------------------------------------------------------
+Version: 0.1.7
+Date: ????
+  Changes:
+    - Freshness in the figures: the production panel shows how fresh each input and output is (for items that spoil), and a supply has a
+      Freshness slider for what it puts on. Items age on the belts (a backed-up belt ages them as much more as it moves slower), in the
+      machines' inputs and while a machine waits to put its product away; a craft takes the average of its ingredients, as the game does,
+      and recipes that make their products fresh (eggs, bacteria) do so in the figures too. Where an item would spoil on its way, the panel
+      names it. The figure at a belt's end says it too: "2.3/s (56 % fresh)". A biochamber fed mash at 90 % read 86 % fresh nutrients; the
+      game makes 85.6 %.
+---------------------------------------------------------------------------------------------------
 Version: 0.1.6
 Date: 2026-12-05
   Changes:
