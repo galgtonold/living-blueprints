@@ -1144,11 +1144,7 @@ script.on_event(defines.events.on_gui_selection_state_changed, function(event)
   elseif player and event.element and event.element.valid and gui.params_selected(player, event.element) then
     -- (a choice about a parameter)
   elseif player and event.element and event.element.valid and event.element.name == "lb-meta-surface" then
-    -- (where the design is built: the editing area takes that place's conditions)
-    local place = lab.locations()[event.element.selected_index]
-    if place then
-      lab.set_location(player, place.name)
-    end
+    gui.meta_surface_selected(player, event.element)
   elseif player and event.element and event.element.valid and event.element.name == "lb-prod-surface" then
     -- (the production of one surface, or of all)
     local index = (event.element.tags.surfaces or {})[event.element.selected_index]
@@ -2063,9 +2059,13 @@ script.on_nth_tick(60, function()
         open.meta_key = key
         open.meta_pending = open.meta_pending or {}
         for _, index in ipairs(lab.participants(open.definition)) do
-          open.meta_pending[index] = true
+          -- (not the one who made the change in their panel: it shows it, and building it again took the item picker away from under them)
+          if index ~= open.meta_by then
+            open.meta_pending[index] = true
+          end
         end
       end
+      open.meta_by = nil
       -- (a panel is built again once its player is not using the game's windows: not under their hands)
       for index in pairs(open.meta_pending or {}) do
         local active = storage.lb.gui_active and storage.lb.gui_active[index]

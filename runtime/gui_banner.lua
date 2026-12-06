@@ -87,6 +87,16 @@ end
 -- Banner for the design open in the lab, with save and cancel. Anchored at the left, just below
 -- the top bar: it must stay clear of the minimap and the top bar's buttons, and a centred
 -- position depends on a resolution Factorio reports differently at each UI scale.
+-- The panel's choice of where the design is built: the editing area takes that place's conditions.
+function gui.meta_surface_selected(player, element)
+  local place = lab.locations()[element.selected_index]
+  if place then
+    lab.set_location(player, place.name)
+    -- (what can be built there is marked in the item picker: it shows the new place's at once, as it would opened afresh)
+    gui.refresh_picker(player)
+  end
+end
+
 function gui.build_banner(player)
   local stage = perf.stages("the panel")
   destroy(player, BANNER)

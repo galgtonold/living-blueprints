@@ -308,6 +308,19 @@ function gui.close_picker(player)
   end
 end
 
+-- What the picker shows changed under it (the place the design is built for, which decides what can be built): filled again now if it is shown,
+-- and when it opens next otherwise.
+function gui.refresh_picker(player)
+  local state = storage.lb.picker and storage.lb.picker[player.index]
+  if state then
+    state.pristine = false
+  end
+  local frame = player.gui.screen[PICKER]
+  if frame and frame.valid and frame.visible and state then
+    fill_picker(player, frame)
+  end
+end
+
 function gui.open_picker(player)
   if not lab.player_in_area(player) then
     return

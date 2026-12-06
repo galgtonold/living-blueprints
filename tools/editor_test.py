@@ -109,6 +109,18 @@ def main() -> int:
         t.check("the picker is built once and shown fresh when it opens again",
                 reused.get("same") and reused.get("hidden") and reused.get("visible") and reused.get("first") and reused.get("text") == "", reused)
         t.check("a hidden picker is no dialog in the way of the map's buttons", reused.get("in_the_way") is False, reused)
+        # (choosing in the panel where the design is built while the picker is open: the picker stays, and is filled for the new place)
+        game.call("rebuild_banner")
+        game.call("picker_open", True)
+        places = int(game.run("local function f(e) if e.name == 'lb-meta-surface' then return e end for _, c in pairs(e.children) do local r = f(c) if r then return r end end end "
+                              "local d = f(game.players[1].gui.screen['lb-banner']) rcon.print(tostring(d and #d.items or 0))").strip())
+        if places > 1:
+            game.call("gui_act", "lb-banner", "lb-meta-surface", "select", places)
+            game.wait_ticks(150)
+            shown = game.run("local p = game.players[1] local f = p.gui.screen['lb-picker'] rcon.print(tostring(f and f.visible) .. ' ' .. tostring(p.opened and p.opened.name))").strip()
+            t.check("changing where the design is built leaves the item picker open", shown == "true lb-picker", shown)
+            game.call("gui_act", "lb-banner", "lb-meta-surface", "select", 1)
+            game.call("picker_open")
         # (the quality row, as the game's chooser has it once a better quality is researched)
         game.run("game.forces.player.unlock_quality('uncommon') rcon.print('ok')")
         picked = game.call("picker_quality_pick", "assembling-machine-2", "uncommon")

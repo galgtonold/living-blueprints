@@ -190,6 +190,8 @@ function lab.set_meta(player, key, value)
   local open = state_root().open[player.index]
   if open and open.meta then
     open.meta[key] = value
+    -- (made in this player's own panel, which shows it already: only the others' panels are built again, see control.lua)
+    open.meta_by = player.index
     -- (a name the player typed is theirs: no longer made from what the design makes)
     if key == "name" then
       open.meta.auto_name = nil

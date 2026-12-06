@@ -1721,7 +1721,11 @@ function api.gui_act(frame_name, element_name, action, value, nth)
     gui.params_elem(player, element)
   elseif action == "select" then
     element.selected_index = value
-    gui.params_selected(player, element)
+    if element.name == "lb-meta-surface" then
+      gui.meta_surface_selected(player, element)
+    else
+      gui.params_selected(player, element)
+    end
   elseif action == "check" then
     element.state = value
     gui.params_checked(player, element)
