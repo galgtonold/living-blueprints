@@ -162,7 +162,8 @@ are taken to be fuelled by hand, unless all they can burn spoils (a biochamber's
 do not run. One that gets its fuel back from what it makes (a loop) runs as if it had been filled once. An inserter that drops onto the ground
 where another picks up hands its items over to it: the two are one move. Items standing at a belt end are taken first come, first served: from
 the inserter nearest the end that takes them back, as many spoil a second as stand there over their life less what is taken (none when they are
-taken faster), and those past it all spoil. Fluids are networks: the pipes the game joins are one network, infinity pipes and offshore pumps supply it (at
+taken faster), and those past it all spoil, as do the few at the front of its own tile that it never reaches: it takes those nearest it, just come
+(three of four with a hand of 1 or 2, two with 3, one with 4 to 6, none with 8 or a bulk inserter's 4; `flow_graph.front_standing`). Fluids are networks: the pipes the game joins are one network, infinity pipes and offshore pumps supply it (at
 their rate, or without limit), machines that make a fluid put it in and machines that take it draw from it, and what nobody takes backs up, so
 producers are held to what is used; something the model does not know in a network (a pumpjack, a boiler) is assumed to supply whatever is asked. A belt that simply ends is a dead end: it takes nothing, the belt fills
 up and what arrives overflows to wherever else there is room. Only a supply tile at the end (a drain, as Wire up places at an output) takes everything.

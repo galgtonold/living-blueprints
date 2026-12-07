@@ -3048,7 +3048,7 @@ local function lane_phases(st)
           local after = st.edge(st.new_id("e"), segment.capacity)
           st.edge_segment[after], st.edge_lane[after] = segment, lane
           st.graph:tap(st.new_id("tap"), { from = current, to = after, machine = tap.machine, rate = tap.rate, group = tap.group, only = tap.only,
-            near = tap.near_lane == lane or nil, mix = tap.mix, at = tap.at, inserter = tap.inserter })
+            near = tap.near_lane == lane or nil, mix = tap.mix, at = tap.at, inserter = tap.inserter, hand = tap.hand })
           current = after
         end
         for _, stretch in ipairs(along or {}) do
@@ -3064,7 +3064,7 @@ local function lane_phases(st)
               local after = st.edge(st.new_id("e"), segment.capacity)
               st.edge_segment[after], st.edge_lane[after] = segment, lane
               st.graph:tap(st.new_id("tap"), { from = current, to = after, machine = tap.machine, rate = tap.rate, group = tap.group, only = only,
-                near = tap.near_lane == lane or nil, mix = tap.mix, at = tap.at, inserter = tap.inserter, spare = true })
+                near = tap.near_lane == lane or nil, mix = tap.mix, at = tap.at, inserter = tap.inserter, hand = tap.hand, spare = true })
               current = after
             end
           end
@@ -3774,6 +3774,27 @@ function flow_graph.has_spoiling(graph)
   return false
 end
 
+-- How many items stand for good at the front of a belt's last lane-tile that an inserter takes from: it takes those nearest it, the ones that
+-- have just come, and leaves those ahead of them. Measured in 2.1 (the near lane, an inserter on the last tile, plates from a supply): a hand of
+-- 1 or 2 left 3 of the tile's 4, 3 left 2, 4 to 6 left 1, 8 none; a bulk inserter with 4 or more none, with 2 three.
+function flow_graph.front_standing(hand, name)
+  -- (a loader has no hand: it takes all that comes)
+  if not hand then
+    return 0
+  end
+  if name and (name:find("bulk", 1, true) or name:find("stack", 1, true)) and hand >= 4 then
+    return 0
+  end
+  if hand <= 2 then
+    return 3
+  elseif hand == 3 then
+    return 2
+  elseif hand <= 6 then
+    return 1
+  end
+  return 0
+end
+
 -- Where items spoil on their way in a solved graph, as the places to read the design again with (see st.spoil_here): "segment id:lane" ->
 -- { item keys }, or nil when nothing does. (A machine whose craft takes an item spoiled is no such place: that stays a warning.)
 function flow_graph.spoil_points(built, solution)
@@ -3827,7 +3848,7 @@ function flow_graph.spoil_points(built, solution)
   end
   for _, spoiler in ipairs(built.spoilers or {}) do
     if spoiler.at_end and spoiler.parts and spoiler.life and spoiler.along then
-      local taken, nearest = 0, nil
+      local taken, nearest, taker = 0, nil, nil
       for index, stretch in ipairs(spoiler.along) do
         for _, node in ipairs(taps_of[stretch.id .. ":" .. spoiler.lane] or {}) do
           local before = solution.lanes[node.spec.from] and solution.lanes[node.spec.from].flow or {}
@@ -3835,7 +3856,9 @@ function flow_graph.spoil_points(built, solution)
           local took = (before[spoiler.item] or 0) - (after[spoiler.item] or 0)
           if took > 1e-9 then
             taken = taken + took
-            nearest = nearest or index
+            if not nearest then
+              nearest, taker = index, node
+            end
           end
         end
       end
@@ -3848,6 +3871,10 @@ function flow_graph.spoil_points(built, solution)
             waiting = waiting + part
           end
         end
+        -- (and the items at the front of its own tile: it takes the ones nearest it, which are those that have just come, so the front ones
+        -- stand for good unless its hand is big enough to clear the tile)
+        local front = math.min(waiting, flow_graph.front_standing(taker.spec.hand, taker.spec.inserter))
+        past, waiting = past + front, waiting - front
         points = points or {}
         points["end:" .. spoiler.segment .. ":" .. spoiler.lane .. ":" .. spoiler.item] = {
           { item = spoiler.item, speed = (past + math.max(0, waiting - taken * spoiler.life)) / spoiler.life } }

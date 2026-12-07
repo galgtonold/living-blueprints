@@ -482,7 +482,8 @@ function lab.machine_efficiency_lines(machine)
       -- (or the ones that take its product out: the arrow says which way)
       local item_icon = icons({ diagnosis.item })
       text = (diagnosis.out and OUT or IN) .. (item_icon ~= "" and item_icon or icon) .. " [entity=" .. (diagnosis.inserter or "inserter") .. "]"
-      why = { diagnosis.out and "lb.flow-why-inserter-out" or "lb.flow-why-inserter-in", named({ diagnosis.item or name }),
+      why = { diagnosis.out and "lb.flow-why-inserter-out" or diagnosis.theirs and "lb.flow-why-inserter-theirs" or "lb.flow-why-inserter-in",
+        named({ diagnosis.item or name }),
         entity_named(diagnosis.inserter or "inserter") }
       root = nil
     elseif diagnosis and diagnosis.kind == "short" then

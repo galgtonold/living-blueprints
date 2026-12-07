@@ -332,7 +332,20 @@ def main() -> int:
         done()
         report = biochambers("biochamber_egg_supply.txt")
         hatching = [p for p in report.get("spoiling") or [] if p.get("hatches")]
-        t.check("eggs of a supply belt taken faster than they hatch never hatch", hatching == [], hatching)
+        rate = sum(p.get("rate") or 0 for p in hatching)
+        print(f"   eggs hatching at the supply belt's end: {rate:.4f}/s")
+        # (an inserter takes the eggs nearest it, those just come: the ones ahead of them on the last tile stand for good, measured three of four
+        # with a small hand, and hatch one after another - but only those, not all the belt holds, which it takes faster than they hatch)
+        t.check("eggs a small-handed inserter never reaches at the front of the belt hatch, the others are taken in time",
+                0.001 < rate < 0.008, hatching)
+        done()
+        report = biochambers("biochamber_nutrient_inserter.txt")
+        kinds = {m.get("recipe"): (m.get("diagnosis") or {}) for m in report.get("machines", [])}
+        maker, eggs = kinds.get("nutrients-from-yumako-mash", {}), kinds.get("pentapod-egg", {})
+        t.check("a nutrients biochamber that feeds its own fuel back is held back by its output inserter, not by nutrients",
+                maker.get("kind") == "inserter" and maker.get("out"), maker)
+        t.check("and the egg biochamber that waits for its nutrients is pointed at that same inserter",
+                eggs.get("kind") == "inserter" and eggs.get("theirs") and eggs.get("at") == maker.get("at"), eggs)
         done()
     finally:
         if snapshot:

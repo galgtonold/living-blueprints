@@ -196,10 +196,12 @@ function explain.stepper(built, solution)
         diagnosis = { kind = "demand" }
       elseif not first then
         diagnosis = nil
-      elseif first.kind == "inserter" and first.machine == id then
+      elseif first.kind == "inserter" and (first.machine == id or is_input) then
+        -- (its own, or that of the machine that makes what it waits for, which takes it out too slowly: `theirs`, the line goes to it)
         local place = root_place(first)
-        diagnosis = { kind = "inserter", item = first.item, out = first.side == "out" or nil, inserter = first.inserter,
-          at = place and { place } or nil }
+        local theirs = first.machine ~= id
+        diagnosis = { kind = "inserter", item = first.item, out = (not theirs and first.side == "out") or nil, inserter = first.inserter,
+          at = place and { place } or nil, theirs = theirs or nil }
         if not diagnosis.inserter then
           local node = graph.nodes[first.key]
           diagnosis.inserter = node and node.spec and node.spec.inserter or nil

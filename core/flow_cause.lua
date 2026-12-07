@@ -687,7 +687,12 @@ function cause.explainer(graph, result)
         local starved, blocked = {}, {}
         local short_roots = {}
         for item in pairs(machine.inputs or {}) do
-          -- (each inserter that could bring it: one that lets some of it go by is not short of it; else it is short of it when the inserter is at
+          -- (what it makes itself and gets back, the nutrients a biochamber burns from its own loop: there is as much as it makes, and back along
+          -- the loop is the machine itself, which looked like nothing to give more - "missing". Unless the solver found it waits for just that.)
+          local own = machine.outputs and machine.outputs[item] and tostring(m.limited_by) ~= "input:" .. item
+          if own then
+            goto next_input
+          end
           -- its rate with more to take (the inserter is the root), or nothing back along its belt could give more (the roots found there))
           local found, short, any = {}, true, false
           -- (an amount that counts: a share of what it takes at full speed; a trace left over by the solving is none)
@@ -719,6 +724,7 @@ function cause.explainer(graph, result)
             starved[item] = taps[id] or {}
             short_roots[item] = found
           end
+          ::next_input::
         end
         for item in pairs(machine.outputs or {}) do
           local mine, stuck = {}, true
@@ -801,8 +807,10 @@ function cause.explainer(graph, result)
           for _, drop in ipairs(list) do
             local spec = graph.nodes[drop].spec
             local lane = queue_lane[drop] or spec.to
-            -- (at its rate with room after it, or handing straight into the next machine: the inserter is what is too slow)
-            if not queue_lane[drop] and group_tight(spec.group or drop) and (not backed(spec.to) or hand(spec.to)) then
+            -- (at its rate with room after it, or handing straight into the next machine: the inserter is what is too slow. A belt that ends
+            -- reads backed up, but when a taker on it is short of this item and takes all it gets, there is room all the same: the nutrients
+            -- of a biochamber's dead-end belt that an egg biochamber waits for)
+            if not queue_lane[drop] and group_tight(spec.group or drop) and (not backed(spec.to) or hand(spec.to) or wanted(spec.to, item, {}, 0)) then
               root(found, { kind = "inserter", key = spec.group or drop, machine = id, side = "out", at = spec.at, item = item })
             else
               local further = why_stuck(lane, item, {}, 0, id)

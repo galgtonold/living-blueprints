@@ -6,8 +6,13 @@ Date: 2026-12-07
       hand as a furnace can be with coal. One that gets its nutrients back from what it makes counts as running, as if filled once.
     - Items one inserter puts down on the ground and another picks up are handed over in the figures: an egg biochamber that gets its eggs
       back that way runs (it read 0 %).
-    - Items waiting at a belt end are taken first come, first served: they spoil there only if they wait longer than they last. The eggs of
-      a supply belt that a biochamber takes faster than they hatch were said to hatch.
+    - Items waiting at a belt end spoil there only if they wait longer than they last, but for the few at the very front of the last belt
+      tile: an inserter takes the items nearest it, those that have just come, so those ahead of them stand for good unless its hand is big
+      enough to clear the tile (measured: three of four with a hand of 1 or 2, one with 4 to 6, none with 8). Eggs of a supply belt hatch
+      there one after another, a few in 15 minutes, not all the belt holds.
+    - A machine that gets its own product back as an ingredient (a nutrients biochamber burning its own nutrients) is no longer told the
+      product is missing when its output inserter holds it back; and a machine waiting for an item whose maker's output inserter is too slow
+      is pointed at that inserter (the egg biochamber at the nutrients biochamber's), not told its maker is held back.
     - With the machine figures on, the mouse over a machine that is held back says in words what the signs under its figure mean: what it
       waits for or can't get rid of, why, and what helps.
 ---------------------------------------------------------------------------------------------------
