@@ -2,6 +2,17 @@
 Version: 0.1.8
 Date: 2026-12-07
   Changes:
+    - A machine whose inserter takes an item from a belt that is full of something else, where nothing could ever bring that item, is
+      told that nothing brings it (a science biochamber whose egg inserter takes from the nutrients' belt was told that belt was too slow).
+    - A belt end that locks with spoilage is named in the reasons: the machines that go without its item say it spoils at the end of its
+      belt, and point there (they said no nutrients came, where in the game the nutrients came, stood, spoiled and the chambers burnt out).
+    - Wiring up gives a machine an item on a belt of its own that carries nothing the blueprint makes, if its inserters there can bring all
+      of it, before a belt that carries what a machine makes (a nutrient biochamber got its mash through the small inserter that puts its
+      nutrients back, not the bulk inserter on its mash belt).
+    - An inserter can't put anything down on a belt a supply keeps packed, even where the belt moves slower because it is held back
+      further on (a splitter shares its way out): there is no gap. Its machine stops once its output is full. Two biochambers that put
+      their spoilage on such a splitter: in the game only one of them kept spoiling jelly, 0.21 a second, and the figures now say so
+      (they said 0.41).
     - A biochamber that nothing brings nutrients to does not run in the figures (it read 100 %): nutrients spoil, so it can't be fuelled by
       hand as a furnace can be with coal. One that gets its nutrients back from what it makes counts as running, as if filled once.
     - Items one inserter puts down on the ground and another picks up are handed over in the figures: an egg biochamber that gets its eggs
@@ -21,8 +32,9 @@ Date: 2026-12-07
     - A full chest of eggs: a chest is filled and emptied at one slot, so the eggs in its other slots stand there until they hatch, and
       are replaced. The figures count them (an iron chest of eggs behind a slow inserter loses about 0.7 a second).
     - Items going round a loop of belts spoil on it, as many as are not taken off in time: what goes round is counted once, and when the
-      loop is full the items on it wait as long as it holds them. Of nutrients that circle past biochambers burning them as fuel, the figures say
-      0.42 a second spoil on a short ring (measured 0.36) and 0.87 on a long one (measured 0.75); a Bioflux blueprint's spoilage reads 0.91 (game 1.08).
+      loop is full the items on it wait as long as it holds them, less the gaps that go round from where items are taken off and spoilage is
+      filtered out. Of nutrients that circle past biochambers burning them as fuel, the figures say 0.36 a second spoil on a short ring
+      (measured 0.35) and 0.69 on a long one (measured 0.74); a Bioflux blueprint's spoilage reads 0.91 (game 1.08).
     - Nutrients burnt as fuel pass no age on to what a biochamber makes: its products are as fresh as its ingredients.
     - Spoilage made on a belt reaches the filter inserters set to take it off, so they are built into the figures and keep the belt going.
     - The reasons of a large blueprint full of loops of belts (a rocket fuel build) are found in under a second; they took hours.

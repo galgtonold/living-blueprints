@@ -3944,7 +3944,7 @@ end
 -- { item keys }, or nil when nothing does. (A machine whose craft takes an item spoiled is no such place: that stays a warning.)
 function flow_graph.spoil_points(built, solution)
   local timed = perf.stages("spoil places") -- (with /lb-profile: how long each part takes)
-  local ok, fresh = pcall(freshness.compute, built.graph, solution, flow_graph.spoil_seconds)
+  local ok, fresh = pcall(freshness.compute, built.graph, solution, flow_graph.spoil_seconds, flow_graph.spoil_result)
   timed("freshness")
   if not (ok and fresh) then
     return nil
@@ -3997,6 +3997,9 @@ function flow_graph.spoil_points(built, solution)
         -- share of what reaches the place, which the earlier places have thinned: with it the last furnace of a row got the most ore; all that
         -- is left as fast as it comes)
         local part = spoil.part
+        if spoil.loop then
+          flow_graph.spoils_on_loop = true
+        end
         local carried = solution.lanes[spoil.lane] and solution.lanes[spoil.lane].flow or {}
         -- (with no part, all of it: as many as the lane carried, not more; a place found on a lane that stands still, eggs on a belt that ends
         -- at a stopped biochamber, took 7.5 a second as a sink of its own and drew the supply's full belt through)
@@ -4361,6 +4364,7 @@ function flow_graph.reader(surface, area, options)
           return false
         end
         timed("spoil solving " .. (spoil_rounds + 1))
+        flow_graph.spoils_on_loop = false
         local points = ok and spoil_job.result and flow_graph.spoil_points(built, spoil_job.result) or nil
         spoil_job, spoil_checked = nil, true
         local count = 0
@@ -4388,7 +4392,10 @@ function flow_graph.reader(surface, area, options)
           end
         end
         spoil_rounds = spoil_rounds + 1
-        if new_lock and spoil_rounds < 4 then
+        -- (and once more after the first when something spoils on a loop of belts: how many it holds hangs on where what it spoils into is taken
+        -- off, by filter inserters that are there only once it is known to be on the loop; a ring of 36 tiles read 0.40 where the game spoils
+        -- 0.35 a second, read again 0.36)
+        if (new_lock or (flow_graph.spoils_on_loop and spoil_rounds == 1)) and spoil_rounds < 4 then
           spoil_checked = false
         end
         if points then
@@ -4458,7 +4465,7 @@ function flow_graph.finish(built, solution, light, diagnosed)
   end
   -- How spoiled the items are where they go (nil when nothing in the design spoils; a failure leaves the figures without it).
   local timed = perf.stages("finishing the figures") -- (with /lb-profile)
-  local ok_fresh, fresh = pcall(freshness.compute, built.graph, solution, flow_graph.spoil_seconds)
+  local ok_fresh, fresh = pcall(freshness.compute, built.graph, solution, flow_graph.spoil_seconds, flow_graph.spoil_result)
   timed("freshness")
   if not ok_fresh then
     log("living-blueprints: freshness failed: " .. tostring(fresh))
@@ -4630,6 +4637,29 @@ function flow_graph.finish(built, solution, light, diagnosed)
       -- (what one craft takes and gives, productivity counted: for what the machines could do at full speed, see gui.shown_rates)
       takes = built.graph.machines[machine.id] and built.graph.machines[machine.id].inputs,
       gives = built.graph.machines[machine.id] and built.graph.machines[machine.id].outputs, group = groups[machine.id] }
+    end
+  end
+  -- A belt end that locks (see flow_graph.spoil_points): the machines that go without its item are told so, where the solving only finds that
+  -- nothing brings it. (A nutrient belt whose end stood, burnt by nothing that ran, told all the biochambers it fed that no nutrients came, where
+  -- in the game the nutrients came, stood and spoiled, and the chambers burnt out.)
+  local locked_ends = {}
+  for _, spoiler in ipairs(built.spoilers or {}) do
+    if spoiler.locks and not locked_ends[spoiler.item] then
+      locked_ends[spoiler.item] = { x = spoiler.x, y = spoiler.y }
+    end
+  end
+  if next(locked_ends) then
+    for _, entry in ipairs(machines) do
+      local found = entry.diagnosis
+      local items = found and found.kind == "missing" and found.items or {}
+      for _, item in ipairs(items) do
+        local place = locked_ends[item]
+        if place then
+          entry.diagnosis = { kind = "locked_end", item = item, at = place.x and { place } or nil,
+            roots = { { kind = "locked_end", item = item, at = place.x and { place } or {}, sources = {} } } }
+          break
+        end
+      end
     end
   end
   -- How much of the heat of each heat network its heat exchangers take, on its reactors: a reactor burns its fuel all the same, so heat not taken

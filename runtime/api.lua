@@ -2738,6 +2738,30 @@ function api.fv_causes(x1, y1, x2, y2)
   return json({ machines = machines, causes = list, approximate = solved.approximate })
 end
 
+-- (for looking into a design's spoiling) what flow_graph.spoil_points gives in each round of the reading of the editing area, and the machines
+-- it ends with.
+function api.lab_spoil_rounds()
+  local surface, area = lab.editing_area(game.players[1])
+  local original, rounds = flow_graph.spoil_points, {}
+  flow_graph.spoil_points = function(built, solution)
+    local points = original(built, solution)
+    local keys = {}
+    for key, value in pairs(points or {}) do
+      keys[#keys + 1] = key .. "=" .. serpent.line(value):sub(1, 160)
+    end
+    table.sort(keys)
+    rounds[#rounds + 1] = keys
+    return points
+  end
+  local ok, solved = pcall(flow_graph.solve, surface, { { area.left_top.x, area.left_top.y }, { area.right_bottom.x, area.right_bottom.y } })
+  flow_graph.spoil_points = original
+  local machines = {}
+  for _, m in ipairs(ok and solved.machines or {}) do
+    machines[#machines + 1] = { recipe = m.recipe, crafts = m.crafts, limited_by = m.limited_by }
+  end
+  return json({ rounds = rounds, machines = machines, error = not ok and tostring(solved) or nil })
+end
+
 -- (for tools/diagnosis_oracle_test.py) the same for the editing area of the first player, with its graph written to script-output (`name`).
 function api.lab_causes(name)
   local surface, area = lab.editing_area(game.players[1])

@@ -163,13 +163,14 @@ local function ordered(graph)
   return order
 end
 
--- `solution` is what flow.solve gave for `graph`. `spoil(item)` is the seconds an item of that kind takes to spoil (nil: it never does).
+-- `solution` is what flow.solve gave for `graph`. `spoil(item)` is the seconds an item of that kind takes to spoil (nil: it never does);
+-- `turns_into(item)`, optional, what it spoils into (else read from the graph's spoil pseudo-machines).
 -- Read from the graph as well: a lane's `seconds` (to cross it at the belt's speed; none: at once), a source's `spoiled` (item -> fraction it is
 -- put on with) and a machine's `fresh` (true, or the set of its products that always come out fresh: the game's reset_freshness_on_craft).
 -- Returns { lanes = { edge -> { item -> fraction, as the items leave the lane } }, machines = { id -> { inputs, outputs } (as a craft takes
 -- them; as they are taken away) }, spoils = { { lane or machine, item }, ... } (where an item first spoils on its way) } or nil when nothing
 -- in the graph spoils.
-function freshness.compute(graph, solution, spoil)
+function freshness.compute(graph, solution, spoil, turns_into)
   local spoils_here = {}
   local any = false
   local function seconds_of(item)
@@ -629,6 +630,7 @@ function freshness.compute(graph, solution, spoil)
         -- place on it, see flow_graph.lua, is neither)
         local came, came_value, came_wait, taken_off, entry, entry_rate = 0, 0, 0, 0, nil, 0
         local feeding, feeders = {}, {} -- (the standing lanes before it and the machines that fill it, held back by room)
+        local takeoffs = {} -- (where it is taken off: the lane read there and how many a second)
         for _, id in ipairs(touching) do
           local node = graph.nodes[id]
           local machine = node.spec.machine and graph.machines[node.spec.machine]
@@ -694,6 +696,12 @@ function freshness.compute(graph, solution, spoil)
                 end
               elseif change < -EPSILON then
                 taken_off = taken_off + (-change)
+                for _, edge in ipairs(ins) do
+                  if edge and inside[edge] and (flow_of(edge)[item] or 0) > EPSILON then
+                    takeoffs[#takeoffs + 1] = { edge = edge, rate = -change }
+                    break
+                  end
+                end
               end
             end
           end
@@ -709,24 +717,110 @@ function freshness.compute(graph, solution, spoil)
             local rate = math.max(taken_off + spoiled, came)
             return math.min(1 - 1e-3, fixed + waiting * came / rate)
           end
+          local living = on_it
           local function spoiling(spoiled)
             local left = 1 - arrived_at(spoiled) -- (of a life, as they come on)
-            local k = taken_off * life * left / math.max(on_it, EPSILON)
+            local k = taken_off * life * left / math.max(living, EPSILON)
             if taken_off <= EPSILON or k < 1e-6 then
-              return on_it / (life * left), left / 2
+              return living / (life * left), left / 2
             end
             local e = math.exp(-k)
             -- (how long those still good have been on it: the chance of leaving each second, cut at the life they have)
-            return taken_off * e / (1 - e), on_it / (taken_off * life) - left * e / (1 - e)
+            return taken_off * e / (1 - e), living / (taken_off * life) - left * e / (1 - e)
           end
-          local low, high = 0, spoiling(0)
-          if waiting > 1e-9 then
-            for _ = 1, 60 do
-              local middle = (low + high) / 2
-              if spoiling(middle) > middle then low = middle else high = middle end
+          local function settle_spoiling()
+            local low, high = 0, spoiling(0)
+            if waiting > 1e-9 then
+              for _ = 1, 60 do
+                local middle = (low + high) / 2
+                if spoiling(middle) > middle then low = middle else high = middle end
+              end
+            else
+              low = high
             end
-          else
-            low = high
+            return low
+          end
+          local low = settle_spoiling()
+          -- (a full loop is not packed: where items are taken off a gap opens, and goes round until what comes on fills it; what spoils takes
+          -- a place until it is taken off, and leaves a gap that goes on to where items come on. So it holds as many fewer as are taken a second
+          -- times the seconds from there to where they come on; what spoils, from anywhere on it, half a lap on average to where its spoilage is
+          -- taken off and on from there. Measured: a ring of 36 tiles held 128 to 139 nutrients, not 144; its spoilage filter just past where they
+          -- come on, so its gaps went nearly all the way round)
+          if full then
+            local distance, lap = { [entry] = 0 }, nil
+            local queue, head = { entry }, 1
+            while head <= #queue do
+              local edge = queue[head]
+              head = head + 1
+              local seconds = distance[edge] + ((graph.edges[edge] and graph.edges[edge].seconds) or 0)
+              for _, after in ipairs(next_of[edge] or {}) do
+                if after == entry then
+                  lap = lap and math.max(lap, seconds) or seconds
+                elseif inside[after] and not distance[after] then
+                  distance[after] = seconds
+                  queue[#queue + 1] = after
+                end
+              end
+            end
+            local function to_entry(edge)
+              if not (lap and distance[edge]) then return 0 end
+              return math.max(0, lap - distance[edge] - ((graph.edges[edge] and graph.edges[edge].seconds) or 0))
+            end
+            local result_off = turns_into and turns_into(item)
+            for _, id in ipairs(touching) do
+              local machine = graph.nodes[id].spec.machine and graph.machines[graph.nodes[id].spec.machine]
+              if machine and machine.spoil and machine.inputs[item] then
+                result_off = next(machine.outputs)
+              end
+            end
+            local spoilage_back = nil
+            if result_off then
+              for _, id in ipairs(touching) do
+                local node = graph.nodes[id]
+                local machine = node.spec.machine and graph.machines[node.spec.machine]
+                if not (machine and machine.spoil) then
+                  local ins, outs = flow.node_edges(node)
+                  local into, out_of, read = 0, 0, nil
+                  for _, edge in ipairs(ins) do
+                    if edge and inside[edge] then
+                      local rate = flow_of(edge)[result_off] or 0
+                      into = into + rate
+                      if rate > EPSILON then read = edge end
+                    end
+                  end
+                  for _, edge in ipairs(outs) do
+                    if edge and inside[edge] then out_of = out_of + (flow_of(edge)[result_off] or 0) end
+                  end
+                  -- (or set to take it off before any has spoiled: a filter of an inserter or a splitter that leads off the loop)
+                  local leaves = false
+                  for _, edge in ipairs(outs) do
+                    if edge and not inside[edge] then leaves = true end
+                  end
+                  local spec = node.spec
+                  local wants = (spec.only and spec.only[result_off]) or (spec.filter and spec.filter.items and spec.filter.items[result_off])
+                  if not read and wants and leaves then
+                    for _, edge in ipairs(ins) do
+                      if edge and inside[edge] then read = edge end
+                    end
+                    into = read and 1 or 0
+                  end
+                  if read and into - out_of > EPSILON then
+                    spoilage_back = math.max(spoilage_back or 0, to_entry(read))
+                  end
+                end
+              end
+            end
+            local burnt_gaps = 0
+            for _, off in ipairs(takeoffs) do
+              burnt_gaps = burnt_gaps + off.rate * to_entry(off.edge)
+            end
+            if lap and lap > 0 then
+              for _ = 1, 4 do
+                local gaps = burnt_gaps + low * (lap / 2 + (spoilage_back or 0))
+                living = math.max(on_it / 2, on_it - gaps)
+                low = settle_spoiling()
+              end
+            end
           end
           local spoiled, average = spoiling(low)
           local value = math.min(1 - 1e-3, arrived_at(low) + math.max(0, average))
@@ -749,7 +843,7 @@ function freshness.compute(graph, solution, spoil)
             looped[edge][item] = value
           end
           if spoiled > 1e-6 then
-            loops[#loops + 1] = { lane = entry, item = item, speed = spoiled, number = number, came = came, taken = taken_off, held = on_it,
+            loops[#loops + 1] = { lane = entry, item = item, speed = spoiled, number = number, came = came, taken = taken_off, held = living,
               arrived = arrived_at(low), waiting = waiting }
           end
         end

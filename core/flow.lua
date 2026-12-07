@@ -1404,6 +1404,10 @@ local function forward(graph, order, crafts, accept, potential, feedback, before
         -- (a machine that puts down what it makes on a belt a supply keeps packed finds no gap: nothing goes down, and all it made had no room)
         add = {}
         placed[spec.machine][NO_ROOM] = total(offer)
+      elseif packed[spec.from] and not potential then
+        -- (so does any inserter: it holds what it has, and the machine stops once its output is full. Measured: a biochamber's spoilage put
+        -- on the half of a filter splitter that a supply keeps backed up was never put down, and the jelly in it spoiled no more)
+        add = {}
       elseif machine and machine.spill and limits_of(spec.to) then
         -- A machine that puts down what it makes wherever there is room (a recycler, see Graph:follow) puts down each item as far as there is room
         -- for that item, not all of them only as far as the tightest: in an upcycling loop the uncommon plates that go back to the recycler have

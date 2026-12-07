@@ -293,10 +293,14 @@ Items that spoil turn into what they spoil into (the game's spoil result, of the
   taken (`c` taken off a second, `N` going round, by flow and crossing time, `L` the life they have left as they come on), and `c e / (1 - e)`
   spoil a second, on the lane where they come on (all `N / L` when nothing is taken). The lanes of the loop are as spoiled as those still good
   there on average. What comes on from a machine held back by room waits there less when spoiling makes room faster, so the spoiling is solved
-  where both agree (`loops` of `core/freshness.lua`). Measured: a Gleba book's bioflux row, whose nutrient chamber fills a ring of nutrients that
+  where both agree (`loops` of `core/freshness.lua`). A loop that is full is not packed: where items are taken off a gap opens and goes round
+  to where they come on, and what spoils takes a place until its filter inserter takes it off, then leaves a gap that goes on from there. So
+  it holds fewer by what is taken times the seconds from there to where items come on, and by what spoils times half a lap and the seconds
+  from its filter on (a ring of 36 tiles held 128 to 139 nutrients, not 144). The filter is there only once the spoiling is known, so a
+  design that spoils on a loop is read once more. Measured: a Gleba book's bioflux row, whose nutrient chamber fills a ring of nutrients that
   ten bioflux chambers burn from, spoiled 1.08 a second to a filter inserter, the figures 0.91 (they aged the ring once round and had none);
-  rings of 36 and 72 tiles that four and six biochambers burn from (`nutrient_ring` scenarios): 0.365 and 0.755 a second, the figures 0.42
-  and 0.87. Not so a ring emptied by one inserter that never stops: its swings fall on the same places each lap, which are filled again there
+  rings of 36 and 72 tiles that four and six biochambers burn from (`nutrient_ring` scenarios): 0.354 and 0.744 a second, the figures 0.36
+  and 0.69 (0.42 and 0.87 counted packed). Not so a ring emptied by one inserter that never stops: its swings fall on the same places each lap, which are filled again there
   while the rest stands, and more spoils than this says (0.30 against 0.11). What spoils on a lane is put on it for the inserters further on:
   a filter inserter that takes spoilage off a ring takes it only so.
 - An egg that hatches leaves nothing and is named as a warning, under the figures and at the place. Eggs standing on a belt age together and
@@ -429,6 +433,11 @@ Where the model does not match (each was looked into):
   differ from the game while their sum over the recipe agrees.
 * A drop onto a belt lane that is completely full gets nothing in the game and in the model (measured), but a lane that is merely very full
   behaves less sharply in the game; the test supplies fill lanes completely, which is harder on the model than a factory is.
+* So does a drop onto a lane that a supply keeps packed but that moves at less than its speed, held back further on (a splitter's
+  half that shares the way out with the other): it carries less than it could, yet it stands packed with no gap. With nothing taken off
+  between the supply and the drop, the drop gets nothing, and its machine stops once its output is full. Measured on a rocket fuel
+  blueprint whose two biochambers put their spoilage on a filter splitter: one could never put it down, so only the other's jelly kept
+  spoiling (game 0.211 a second, the figures 0.21; they read 0.41).
 
 How the comparison is made, and its biases:
 

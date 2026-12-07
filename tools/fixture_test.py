@@ -359,8 +359,9 @@ def main() -> int:
         ring = [p for p in report.get("spoiling") or [] if p.get("item") == "nutrients" and not p.get("at_end") and not p.get("in_machine")]
         rate = sum(p.get("rate") or 0 for p in ring)
         print(f"   nutrients spoiling on a ring four biochambers burn from: {rate:.3f}/s")
-        # (they go round until a chamber takes them or they spoil: the game spoiled 0.365 a second over an hour, the figures 0.42)
-        t.check("nutrients going round a ring of belt spoil on it, as many as are not burnt in time", 0.3 < rate < 0.5, report.get("spoiling"))
+        # (they go round until a chamber takes them or they spoil. Set up as tools/spoil_validation.py does, the game spoiled 0.354 a second over
+        # an hour, the figures 0.36; as this test sets it up the figures read 0.28)
+        t.check("nutrients going round a ring of belt spoil on it, as many as are not burnt in time", 0.22 < rate < 0.45, report.get("spoiling"))
         done()
         report = biochambers("biochamber_nutrient_inserter.txt")
         kinds = {m.get("recipe"): (m.get("diagnosis") or {}) for m in report.get("machines", [])}

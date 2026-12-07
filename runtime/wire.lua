@@ -1044,22 +1044,41 @@ local function allocate_items(requests)
         end
       end
     end
+    -- (a machine whose inserters on another belt can bring it all it needs gets it there, not from the belt it puts its own products on, though
+    -- that one reaches more machines: a nutrient biochamber fed by a bulk inserter from its mash belt got its mash through the small inserter
+    -- that puts its nutrients back, from the nutrients' belt the bioflux chamber takes mash from)
+    local function own_line(want, line)
+      return want.request.unit and line.makers and line.makers[want.request.unit]
+    end
+    local function usable(want, slot)
+      if not own_line(want, slot.line) then
+        return true
+      end
+      for _, other in ipairs(want.request.slots) do
+        if not own_line(want, other.line) and other.left >= want.rate * (1 - 1e-6) then
+          return false
+        end
+      end
+      return true
+    end
     while #open > 0 do
       local candidates, keys = {}, {}
       for _, want in ipairs(open) do
         for _, slot in ipairs(want.request.slots) do
-          local entry = candidates[slot.line]
-          if not entry then
-            entry = { line = slot.line, count = 0, room = 0, capable = 0 }
-            candidates[slot.line] = entry
-            keys[#keys + 1] = entry
+          if usable(want, slot) then
+            local entry = candidates[slot.line]
+            if not entry then
+              entry = { line = slot.line, count = 0, room = 0, capable = 0 }
+              candidates[slot.line] = entry
+              keys[#keys + 1] = entry
+            end
+            entry.count = entry.count + 1
+            -- (a machine whose inserters on this belt can bring it all it needs of the item, after what they bring already)
+            if slot.left >= want.rate * (1 - 1e-6) then
+              entry.capable = entry.capable + 1
+            end
+            entry.room = entry.room + math.max(slot.left, 0)
           end
-          entry.count = entry.count + 1
-          -- (a machine whose inserters on this belt can bring it all it needs of the item, after what they bring already)
-          if slot.left >= want.rate * (1 - 1e-6) then
-            entry.capable = entry.capable + 1
-          end
-          entry.room = entry.room + math.max(slot.left, 0)
         end
       end
       if #keys == 0 then
@@ -1096,7 +1115,7 @@ local function allocate_items(requests)
       for _, want in ipairs(open) do
         local slot
         for _, candidate in ipairs(want.request.slots) do
-          if candidate.line == chosen then
+          if candidate.line == chosen and usable(want, candidate) then
             slot = candidate
           end
         end
@@ -1434,6 +1453,11 @@ local function scan(player, ctx)
       local into = inserter.drop_target
       if drops then
         drops.products = drops.products or {}
+        -- (and the machines that put them there: see allocate_items)
+        drops.makers = drops.makers or {}
+        if inserter.pickup_target.valid and inserter.pickup_target.unit_number then
+          drops.makers[inserter.pickup_target.unit_number] = true
+        end
       elseif into and into.valid and into.unit_number then
         direct[into.unit_number] = direct[into.unit_number] or {}
       end
@@ -1718,7 +1742,7 @@ local function scan(player, ctx)
       end
     end
     -- (which belts are chosen for which items is decided for all the machines together, below)
-    requests[#requests + 1] = { wanted = wanted, slots = left }
+    requests[#requests + 1] = { wanted = wanted, slots = left, unit = target.valid and target.unit_number or nil }
   end
   allocate_items(requests)
   stage("allocating")

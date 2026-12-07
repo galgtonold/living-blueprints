@@ -493,6 +493,11 @@ function lab.machine_efficiency_lines(machine)
       text = IN .. icons({ diagnosis.item }) .. " +" .. tostring(diagnosis.more or 1) .. (diagnosis.maker and (" [entity=" .. diagnosis.maker .. "]") or "")
       why = { "lb.flow-why-short", named({ diagnosis.item }), tostring(diagnosis.more or 1), entity_named(diagnosis.maker, { "lb.flow-why-machines" }) }
       root, own = nil, true
+    elseif diagnosis and diagnosis.kind == "locked_end" then
+      -- (it comes, but stands at the end of its belt and spoils there, and nothing takes the spoilage: the belt stops; the line goes to its end)
+      text = { "lb.flow-locked-end", IN .. icons({ diagnosis.item }) }
+      why = { "lb.flow-why-locked-end", named({ diagnosis.item }) }
+      root, own = nil, true
     elseif diagnosis and diagnosis.kind == "missing" then
       -- (nothing in the design gives it: no supply, no machine)
       text = { "lb.flow-none", IN .. icons(diagnosis.items) }

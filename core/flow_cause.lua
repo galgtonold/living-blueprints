@@ -296,6 +296,12 @@ function cause.explainer(graph, result)
             return set, false
           end
         end
+        if other and ((here.up_to or {})[item] or 0) <= 1e-9 then
+          -- (full of something else, and nothing could bring the item onto it at all: not the belt is too slow, nothing brings it. A science
+          -- biochamber whose egg inserter takes from the nutrients' belt was told its belt for eggs carried all it could)
+          root(set, { kind = "missing", key = item, item = item })
+          return set, false
+        end
         root(set, { kind = "lane", key = lane, item = item })
         return set, false
       end
