@@ -514,6 +514,41 @@ local function burner_of(entity)
   return { power = per_tick * 60, effectivity = burner.effectivity or 1, categories = burner.fuel_categories or {} }
 end
 
+-- The fuel of a burner that can only burn what spoils (a biochamber's nutrients), and its energy: such a machine cannot be fuelled by hand for
+-- long, so with no inserter bringing it fuel it does not run. Nil when anything it burns keeps (coal can be put in by hand once in a while).
+-- (by the categories, joined; the prototypes do not change while the game runs)
+local spoiling_fuels = {}
+local function spoiling_fuel(categories)
+  local names = {}
+  for category in pairs(categories) do
+    names[#names + 1] = category
+  end
+  table.sort(names)
+  local key = table.concat(names, ",")
+  if spoiling_fuels[key] == nil then
+    local best, best_value, keeps = nil, nil, false
+    for name, prototype in pairs(prototypes.item) do
+      local burns = false
+      if (prototype.fuel_value or 0) > 0 then
+        local own = prototype.fuel_categories
+        for _, category in ipairs(type(own) == "table" and own or { prototype.fuel_category }) do
+          burns = burns or categories[category] == true
+        end
+      end
+      if burns then
+        local ok, ticks = pcall(function() return prototype.get_spoil_ticks() end)
+        if not (ok and ticks and ticks > 0) then
+          keeps = true
+        elseif not best_value or prototype.fuel_value > best_value then
+          best, best_value = name, prototype.fuel_value
+        end
+      end
+    end
+    spoiling_fuels[key] = (best and not keeps) and { name = best, value = best_value } or false
+  end
+  return spoiling_fuels[key] or nil
+end
+
 -- Where the heat connections of a heat entity are and where each leads: { from = "x,y" (the tile of the connection), to = "x,y" (the tile it joins) }.
 local HEAT_VECTORS = { [0] = { 0, -1 }, [4] = { 1, 0 }, [8] = { 0, 1 }, [12] = { -1, 0 } }
 local function heat_connections(entity)
@@ -1244,6 +1279,42 @@ local function machine_phases(st)
     end
     for _, loader in ipairs(st.loaders) do
       st.movers[#st.movers + 1] = loader_record(loader)
+    end
+    -- An inserter that drops onto the ground where another picks up hands its items over there, one at a time: the two are one move, from where
+    -- the first picks up to where the second drops (eggs put back into their biochamber that way). (by the speed of the first)
+    local from_ground = {}
+    for index, record in ipairs(st.movers) do
+      if not record.loader and not record.pickup and record.pickup_position then
+        from_ground[tile_key(math.floor(record.pickup_position.x) + 0.5, math.floor(record.pickup_position.y) + 0.5)] = index
+      end
+    end
+    if next(from_ground) then
+      local gone = {}
+      for _ = 1, 4 do -- (a hand-over to one that hands over again, a few times)
+        local joined = false
+        for index, record in ipairs(st.movers) do
+          if not gone[index] and not record.loader and not record.drop and record.drop_position then
+            local next_index = from_ground[tile_key(math.floor(record.drop_position.x) + 0.5, math.floor(record.drop_position.y) + 0.5)]
+            local after = next_index and next_index ~= index and not gone[next_index] and st.movers[next_index]
+            if after and after.pickup == nil then
+              record.drop, record.drop_unit, record.drop_belt, record.drop_position = after.drop, after.drop_unit, after.drop_belt, after.drop_position
+              gone[next_index], joined = true, true
+            end
+          end
+        end
+        if not joined then
+          break
+        end
+      end
+      if next(gone) then
+        local kept = {}
+        for index, record in ipairs(st.movers) do
+          if not gone[index] then
+            kept[#kept + 1] = record
+          end
+        end
+        st.movers = kept
+      end
     end
     for _, record in ipairs(st.movers) do
       if record.drop_unit then
@@ -2937,7 +3008,7 @@ local function lane_phases(st)
     -- were found to spoil on the way, see flow_graph.reader). `retap`: the inserters of the tile take from what it turns into too (at a belt end
     -- the items wait behind them: the copper ore of copper bacteria is taken by the furnace's inserter there).
     st.spoilers = st.spoilers or {}
-    st.spoil_here = function(segment, lane, from, items, standing, retap, along)
+    st.spoil_here = function(segment, lane, from, items, standing, retap, along, parts)
       local current = from
       local any_result = false
       local results = {}
@@ -2950,7 +3021,7 @@ local function lane_phases(st)
           local result, hatches = flow_graph.spoil_result(key)
           local id = st.new_id("spoil")
           st.graph:machine(id, { inputs = { [key] = 1 }, outputs = result and { [result] = 1 } or {}, time = 1,
-            speed = standing and standing / life or share_speed or 1e6 })
+            speed = share_speed or standing and standing / life or 1e6 })
           st.graph.machines[id].spoil = key
           local taken = st.edge(st.new_id("e"), segment.capacity)
           st.edge_segment[taken], st.edge_lane[taken] = segment, lane
@@ -2965,7 +3036,7 @@ local function lane_phases(st)
             results[result] = true
           end
           st.spoilers[#st.spoilers + 1] = { id = id, item = key, result = result, hatches = hatches, x = segment.x, y = segment.y,
-            at_end = standing ~= nil, along = along }
+            at_end = standing ~= nil, along = along, lane = lane, segment = segment.id, parts = parts, life = life }
         end
       end
       if retap and any_result then
@@ -3048,12 +3119,13 @@ local function lane_phases(st)
           break
         end
       end
-      local standing, kept = 0, {}
+      local standing, kept, kept_parts = 0, {}, {}
       for index = first, #along do
         standing = standing + parts[index]
         kept[#kept + 1] = along[index]
+        kept_parts[#kept_parts + 1] = parts[index]
       end
-      return standing, kept
+      return standing, kept, kept_parts
     end
 
     st.splitter_halves = {}
@@ -3309,8 +3381,10 @@ local function lane_phases(st)
           local last = st.out_edge(segment, lane)
           if #spoiling > 0 then
             for _, item in ipairs(spoiling) do
-              local standing, along = st.standing_for(segment, lane, flow_graph.spoil_result(item))
-              last = st.spoil_here(segment, lane, last, { item }, standing, true, along)
+              local standing, along, parts = st.standing_for(segment, lane, flow_graph.spoil_result(item))
+              -- (as many as the solving before found to wait long enough, see flow_graph.spoil_points)
+              local waited = st.spoil_points and st.spoil_points["end:" .. segment.id .. ":" .. lane .. ":" .. item]
+              last = st.spoil_here(segment, lane, last, { waited and { item = item, speed = waited[1].speed } or item }, standing, true, along, parts)
             end
           end
           st.graph:sink(st.new_id("end"), { from = last, drain = false })
@@ -3345,6 +3419,15 @@ function flow_graph.builder(surface, area, chosen, spoil_points)
   robot_phases(st)
   lane_phases(st)
   st.phases[#st.phases + 1] = function(budget)
+    -- A burner that only burns what spoils and that no inserter brings fuel to: the fuel is an ingredient nothing brings, so it does not run.
+    -- (one that gets it from its own products, a loop, runs as if it had been filled once: see the rings of core/flow.lua)
+    for unit, made in pairs(st.machine_of) do
+      local machine = made.burner and not st.fuelled[unit] and st.graph.machines[made.id]
+      local fuel = machine and spoiling_fuel(made.burner.categories)
+      if fuel and made.seconds then
+        machine.inputs[fuel.name] = (machine.inputs[fuel.name] or 0) + made.burner.power * made.seconds / (fuel.value * made.burner.effectivity)
+      end
+    end
     flow_graph.held_hands(st.graph)
     st.result = { graph = st.graph, list = st.list, edge_segment = st.edge_segment, by_tile = st.by_tile, ends = st.ends, open_ends = st.open_ends, machines = st.machine_of, notes = st.notes, out_edge = st.out_edge,
       pending = st.pending, fluid_ends = st.fluid_ends or {}, fluid_sources = st.fluid_sources or {}, heat_networks = st.heat_networks or {},
@@ -3724,6 +3807,50 @@ function flow_graph.spoil_points(built, solution)
         local part = spoil.part
         local carried = solution.lanes[spoil.lane] and solution.lanes[spoil.lane].flow or {}
         table.insert(points[key], { item = spoil.item, speed = part and part * (carried[spoil.item] or 0) or nil })
+      end
+    end
+  end
+  -- Items standing at a belt end are taken first come, first served by the inserters there: they wait as many seconds as stand there over
+  -- what is taken a second, and spoil only if that is longer than they keep. So of those from the inserter nearest the end that takes them back,
+  -- as many spoil a second as stand there over their life less what is taken, none when that is less (the eggs of a supply belt that a
+  -- biochamber takes from faster than they hatch); those past it stand for good and spoil all the same.
+  local taps_of = {} -- segment id .. ":" .. lane -> { tap nodes }
+  for _, node in pairs(built.graph.nodes) do
+    local machine = node.kind == "tap" and built.graph.machines[node.spec.machine]
+    local segment = machine and not machine.spoil and built.edge_segment[node.spec.to]
+    local lane = segment and built.edge_lane and built.edge_lane[node.spec.to]
+    if lane then
+      local key = segment.id .. ":" .. lane
+      taps_of[key] = taps_of[key] or {}
+      table.insert(taps_of[key], node)
+    end
+  end
+  for _, spoiler in ipairs(built.spoilers or {}) do
+    if spoiler.at_end and spoiler.parts and spoiler.life and spoiler.along then
+      local taken, nearest = 0, nil
+      for index, stretch in ipairs(spoiler.along) do
+        for _, node in ipairs(taps_of[stretch.id .. ":" .. spoiler.lane] or {}) do
+          local before = solution.lanes[node.spec.from] and solution.lanes[node.spec.from].flow or {}
+          local after = solution.lanes[node.spec.to] and solution.lanes[node.spec.to].flow or {}
+          local took = (before[spoiler.item] or 0) - (after[spoiler.item] or 0)
+          if took > 1e-9 then
+            taken = taken + took
+            nearest = nearest or index
+          end
+        end
+      end
+      if nearest then
+        local past, waiting = 0, 0
+        for index, part in ipairs(spoiler.parts) do
+          if index < nearest then
+            past = past + part
+          else
+            waiting = waiting + part
+          end
+        end
+        points = points or {}
+        points["end:" .. spoiler.segment .. ":" .. spoiler.lane .. ":" .. spoiler.item] = {
+          { item = spoiler.item, speed = (past + math.max(0, waiting - taken * spoiler.life)) / spoiler.life } }
       end
     end
   end

@@ -127,6 +127,8 @@ def chamber_layout(game, x, y, rate, fresh):
     fc.place_inserter(game, "fast-inserter", x + 5.5, y + 1.5, "biochamber")
     fc.belts(game, x + 5.5, y + 6.5, 6)
     fc.place_inserter(game, "bulk-inserter", x + 5.5, y + 5.5, "transport-belt")
+    # (and an inserter that gives it back some of its nutrients to burn: with none brought, a biochamber does not run in the figures)
+    fc.place_inserter(game, "inserter", x + 6.5, y + 5.5, "biochamber")
     fc.drain(game, x + 11.5, y + 6.5)
     power(game, x + 8.5, y + 3.5)
 

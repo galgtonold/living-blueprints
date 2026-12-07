@@ -180,6 +180,17 @@ function explain.stepper(built, solution)
           end
         end
       end
+      -- (of several items that nothing gives more of, the one the machine itself waits for: a biochamber with no nutrients, whose mash is
+      -- there but goes unused, waits for its nutrients)
+      local waits_for = named
+      if first and waits_for and (first.kind == "missing" or first.kind == "supply") and first.item ~= waits_for then
+        for _, r in ipairs(roots) do
+          if (r.kind == "missing" or r.kind == "supply") and r.item == waits_for then
+            first = r
+            break
+          end
+        end
+      end
       local is_input = first and machine and machine.inputs and machine.inputs[first.item]
       if found.demand then
         diagnosis = { kind = "demand" }

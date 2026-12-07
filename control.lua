@@ -556,6 +556,10 @@ script.on_event(defines.events.on_selected_entity_changed, function(event)
   if pointing and pointing.valid and storage.lb and not game_window_open(pointing) then
     map.hover(pointing)
   end
+  -- (pointing at a machine in the editing area that is held back says why, in words: see lab.flow_hover)
+  if pointing and pointing.valid and storage.lb then
+    lab.flow_hover(pointing)
+  end
   local mining = storage.lb and storage.lb.quick_mining
   if mining and mining[event.player_index] and still_held(event.player_index, event.tick) then
     lab.quick_mine(game.get_player(event.player_index))

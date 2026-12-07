@@ -2470,6 +2470,12 @@ function api.flow_report_on(surface_name, x1, y1, x2, y2)
   return json(flow_graph.solve(game.surfaces[surface_name], { { x1, y1 }, { x2, y2 } }))
 end
 
+-- (for tests) What the first player is shown for the machine the mouse is over, as when it moves onto it (see lab.flow_hover).
+function api.flow_hover()
+  lab.flow_hover(game.players[1])
+  return true
+end
+
 -- The figures drawn at belt ends in the editing area of the first player: { texts }.
 function api.flow_marks()
   local open = storage.lb.lab.open[1]

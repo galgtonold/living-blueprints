@@ -285,6 +285,55 @@ def main() -> int:
         t.check("where the bacteria spoil is labelled once, not at each of its places", len(labels) == 1, (len(points), labels))
         game.call("gui_click", "lb-discard")
         game.call("gui_click", "lb-do-discard")
+
+        # ---- biochambers (Gleba), which burn nutrients: nutrients spoil, so one that nothing brings them to is not fuelled by hand and does
+        # not run (it read 100 %); one that gets them back from what it makes runs, as if filled once; eggs handed over on the ground go round
+        # the egg biochamber's loop; and eggs a supply belt holds that are taken faster than they hatch never hatch (they were said to)
+        def biochambers(fixture):
+            design = game.call("import_text", (FIXTURES / fixture).read_text().strip())["ids"][-1]
+            game.call("lab_open_player", design)
+            t.wait_until(lambda: bl.figured(game), 30)
+            game.call("lab_set_surface", "gleba")
+            # (opened where it is built for Nauvis first, which cannot keep the recipes: set again where they can be, the west one nutrients)
+            game.run("local list = game.surfaces['living-blueprints-lab'].find_entities_filtered{name = 'biochamber'} "
+                     "table.sort(list, function(a, b) return a.position.x < b.position.x end) "
+                     "for i, e in ipairs(list) do e.set_recipe(i == 1 and 'nutrients-from-yumako-mash' or 'pentapod-egg') end")
+            game.call("flow_refresh_now")
+            game.wait_ticks(60)
+            t.wait_until(lambda: game.last_flow_report().get("machines") and not (game.last_flow_report().get("debug") or {}).get("job"), 180)
+            return game.last_flow_report()
+
+        def by_recipe(report, recipe):
+            return [m for m in report.get("machines", []) if m.get("recipe") == recipe]
+
+        def done():
+            game.call("gui_click", "lb-discard")
+            game.call("gui_click", "lb-do-discard")
+
+        report = biochambers("biochamber_no_nutrients.txt")
+        made = by_recipe(report, "nutrients-from-yumako-mash")
+        t.check("a biochamber that nothing brings nutrients to does not run", len(made) == 1 and made[0]["crafts"] == 0, made)
+        why = game.rcon.command("/sc __living-blueprints__ local open = storage.lb.lab.open[1] local out = {} "
+                                "for _, w in pairs(open.flow_why or {}) do out[#out + 1] = serpent.line(w.text) end rcon.print(table.concat(out, ' | '))").strip()
+        t.check("and over it the mouse is told in words that its fuel is missing", "lb.flow-why-no-fuel" in why and "nutrients" in why, why)
+        shown = game.rcon.command("/sc __living-blueprints__ local p = game.players[1] "
+                                  "p.selected = p.surface.find_entities_filtered{name = 'biochamber'}[1] "
+                                  "remote.call('living-blueprints', 'flow_hover') "
+                                  "rcon.print(tostring(p.gui.screen['lb-flow-why'] ~= nil))").strip()
+        t.check("which shows under the machine while the mouse is over it", shown == "true", shown)
+        done()
+        report = biochambers("biochamber_nutrient_loop.txt")
+        made = by_recipe(report, "nutrients-from-yumako-mash")
+        t.check("one that gets its nutrients back from what it makes runs, as if filled once", len(made) == 1 and made[0]["crafts"] > 0, made)
+        done()
+        report = biochambers("biochamber_egg_loop.txt")
+        eggs = by_recipe(report, "pentapod-egg")
+        t.check("eggs put down on the ground and picked up again go round the egg biochamber's loop", len(eggs) == 1 and eggs[0]["crafts"] > 0, eggs)
+        done()
+        report = biochambers("biochamber_egg_supply.txt")
+        hatching = [p for p in report.get("spoiling") or [] if p.get("hatches")]
+        t.check("eggs of a supply belt taken faster than they hatch never hatch", hatching == [], hatching)
+        done()
     finally:
         if snapshot:
             game.call("research_restore", snapshot)

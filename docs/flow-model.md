@@ -158,7 +158,11 @@ what is under them (averaged by tiles) over the mining speed, the products times
 drop point (the lane next to the drill when it drops from the side, the right one from the end) or straight into a machine or chest. Burner
 machines (furnaces, burner drills) burn fuel as an ingredient (power times the time of a craft, over the energy of the fuel and the machine's
 efficiency: 0.072 coal a plate in a stone furnace) when an inserter brings them something that burns; with none on any belt or in any chest they
-are taken to be fuelled by hand. Fluids are networks: the pipes the game joins are one network, infinity pipes and offshore pumps supply it (at
+are taken to be fuelled by hand, unless all they can burn spoils (a biochamber's nutrients): then the fuel is an ingredient nothing brings, and they
+do not run. One that gets its fuel back from what it makes (a loop) runs as if it had been filled once. An inserter that drops onto the ground
+where another picks up hands its items over to it: the two are one move. Items standing at a belt end are taken first come, first served: from
+the inserter nearest the end that takes them back, as many spoil a second as stand there over their life less what is taken (none when they are
+taken faster), and those past it all spoil. Fluids are networks: the pipes the game joins are one network, infinity pipes and offshore pumps supply it (at
 their rate, or without limit), machines that make a fluid put it in and machines that take it draw from it, and what nobody takes backs up, so
 producers are held to what is used; something the model does not know in a network (a pumpjack, a boiler) is assumed to supply whatever is asked. A belt that simply ends is a dead end: it takes nothing, the belt fills
 up and what arrives overflows to wherever else there is room. Only a supply tile at the end (a drain, as Wire up places at an output) takes everything.

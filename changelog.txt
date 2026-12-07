@@ -1,4 +1,16 @@
 ---------------------------------------------------------------------------------------------------
+Version: 0.1.8
+Date: 2026-12-07
+  Changes:
+    - A biochamber that nothing brings nutrients to does not run in the figures (it read 100 %): nutrients spoil, so it can't be fuelled by
+      hand as a furnace can be with coal. One that gets its nutrients back from what it makes counts as running, as if filled once.
+    - Items one inserter puts down on the ground and another picks up are handed over in the figures: an egg biochamber that gets its eggs
+      back that way runs (it read 0 %).
+    - Items waiting at a belt end are taken first come, first served: they spoil there only if they wait longer than they last. The eggs of
+      a supply belt that a biochamber takes faster than they hatch were said to hatch.
+    - With the machine figures on, the mouse over a machine that is held back says in words what the signs under its figure mean: what it
+      waits for or can't get rid of, why, and what helps.
+---------------------------------------------------------------------------------------------------
 Version: 0.1.7
 Date: 2026-12-07
   Changes:

@@ -352,6 +352,49 @@ end
 
 -- What a machine does of what it could, as a short text and its colour: "62%  waits for [item=iron-plate]", "0%  [item=gear] cannot leave". The
 -- reasons come from the solver (`limited_by`: the speed, an ingredient that does not arrive, a product that has nowhere to go).
+-- An item or several by icon and name, for the longer words shown when the mouse is over a machine: "[item=nutrients] Nutrients".
+local function named(list)
+  local text = { "" }
+  for index, key in ipairs(list or {}) do
+    if index > 4 then
+      break
+    end
+    if index > 1 then
+      text[#text + 1] = ", "
+    end
+    text[#text + 1] = { "", item_key.icon(key), " ", item_key.localised(prototypes.fluid[item_key.name(key)] and "fluid" or "item", key) }
+  end
+  return text
+end
+
+-- The name of a kind of building (an inserter, a belt), as the game says it, with its icon.
+local function entity_named(name, fallback)
+  local prototype = name and prototypes.entity[name]
+  if not prototype then
+    return fallback or ""
+  end
+  return { "", "[entity=" .. name .. "] ", prototype.localised_name }
+end
+
+-- Whether a machine burns an item (a biochamber its nutrients): what it is missing is its fuel then.
+local function burns(machine, item)
+  local entity = machine.name and prototypes.entity[machine.name]
+  local burner = entity and entity.burner_prototype
+  local fuel = prototypes.item[item_key.name(item or "")]
+  if not (burner and fuel and (fuel.fuel_value or 0) > 0) then
+    return false
+  end
+  local own = fuel.fuel_categories
+  for _, category in ipairs(type(own) == "table" and own or { fuel.fuel_category }) do
+    if burner.fuel_categories[category] then
+      return true
+    end
+  end
+  return false
+end
+
+-- The figure of a machine (its share of full speed) and, under it, what holds it back in a few signs; then the same in words, for when the
+-- mouse is over the machine (see lab.flow_hover); nil for a machine that runs at full speed.
 function lab.machine_efficiency_lines(machine)
   if not machine.recipe or (machine.max or 0) <= 0 then
     return nil
@@ -402,9 +445,11 @@ function lab.machine_efficiency_lines(machine)
   -- stand on the pad, and that is what holds it back)
   local fine = diagnosis and (diagnosis.kind == "demand" or diagnosis.kind == "surplus")
     and not (machine.cargo and machine.limited_by == "output:rocket-part")
+  local why
   if percent < 100 and fine then
     -- (it does as much as is used of what it makes: nothing to fix)
     lines[2] = { "lb.flow-as-used" }
+    why = { "lb.flow-why-as-used" }
   elseif percent < 100 then
     local text
     local root = diagnosis and diagnosis.root
@@ -417,55 +462,74 @@ function lab.machine_efficiency_lines(machine)
         items[#items + 1] = load.item
       end
       text = { "lb.flow-cargo", IN .. icons(items) }
+      why = { "lb.flow-why-cargo", named(items) }
       root, own = nil, true
     elseif diagnosis and diagnosis.kind == "stuck" then
       text = { "lb.flow-stuck", OUT .. icons(diagnosis.items) }
+      why = { "lb.flow-why-stuck", named(diagnosis.items) }
     elseif diagnosis and diagnosis.kind == "lane_full" then
       -- (the belt it is put on carries all it can: named, so a faster one is seen to be the fix)
       text = { "lb.flow-full", OUT .. icons(diagnosis.root) .. (diagnosis.belt and (" [entity=" .. diagnosis.belt .. "]") or "") }
+      why = { "lb.flow-why-full-out", named(diagnosis.root), entity_named(diagnosis.belt, { "lb.flow-why-a-belt" }) }
       root = nil
     elseif diagnosis and diagnosis.kind == "belt" then
       -- (the belt that brings it carries all it can, and more could be put on it: the belt is too slow; the line goes to where the item runs out)
       text = { "lb.flow-full", IN .. icons({ diagnosis.item }) .. (diagnosis.belt and (" [entity=" .. diagnosis.belt .. "]") or "") }
+      why = { "lb.flow-why-full-in", named({ diagnosis.item }), entity_named(diagnosis.belt, { "lb.flow-why-a-belt" }) }
       root, own = nil, true
     elseif diagnosis and diagnosis.kind == "inserter" then
       -- (the item is there on the belt; the inserters that take it are too slow: the inserter is shown, and the line goes to it)
       -- (or the ones that take its product out: the arrow says which way)
       local item_icon = icons({ diagnosis.item })
       text = (diagnosis.out and OUT or IN) .. (item_icon ~= "" and item_icon or icon) .. " [entity=" .. (diagnosis.inserter or "inserter") .. "]"
+      why = { diagnosis.out and "lb.flow-why-inserter-out" or "lb.flow-why-inserter-in", named({ diagnosis.item or name }),
+        entity_named(diagnosis.inserter or "inserter") }
       root = nil
     elseif diagnosis and diagnosis.kind == "short" then
       -- (its makers all work at full speed: there are too few, and how many more of them it takes is said; the line goes to them)
       -- (the item is the diagnosis's, the scarcest one of the design: the solver's own limit may be another ingredient that the scarce one holds
       -- back further on, the rails of the science packs while the furnaces are too few)
       text = IN .. icons({ diagnosis.item }) .. " +" .. tostring(diagnosis.more or 1) .. (diagnosis.maker and (" [entity=" .. diagnosis.maker .. "]") or "")
+      why = { "lb.flow-why-short", named({ diagnosis.item }), tostring(diagnosis.more or 1), entity_named(diagnosis.maker, { "lb.flow-why-machines" }) }
       root, own = nil, true
     elseif diagnosis and diagnosis.kind == "missing" then
       -- (nothing in the design gives it: no supply, no machine)
       text = { "lb.flow-none", IN .. icons(diagnosis.items) }
+      why = { burns(machine, (diagnosis.items or {})[1]) and "lb.flow-why-no-fuel" or "lb.flow-why-missing", named(diagnosis.items) }
       root, own = nil, true
     elseif diagnosis and diagnosis.kind == "no_output" then
       -- (nothing takes its product out: an inserter is missing)
       text = OUT .. icons(diagnosis.items) .. " [entity=inserter]?"
+      why = { "lb.flow-why-no-output", named(diagnosis.items) }
       root = nil
     elseif diagnosis and diagnosis.kind == "no_taker" then
       text = { "lb.flow-unused", OUT .. icon }
+      why = { "lb.flow-why-unused", named({ name }) }
     elseif diagnosis and (diagnosis.kind == "output_dead_end" or diagnosis.kind == "consumer_blocked") then
       text = OUT .. icon
+      why = { diagnosis.kind == "output_dead_end" and "lb.flow-why-dead-end" or "lb.flow-why-consumer", named({ name }) }
     elseif diagnosis and diagnosis.kind == "supplier_blocked" then
       text = IN .. icon
+      why = { "lb.flow-why-supplier", named({ name }) }
     elseif kind == "input" then
       text = IN .. icon
+      why = { burns(machine, name) and "lb.flow-why-no-fuel" or "lb.flow-why-input", named({ name }) }
     elseif kind == "output" then
       text = OUT .. icon
+      why = { "lb.flow-why-output", named({ name }) }
     end
     -- (the item at the bottom of it, when it is another one: the gears wait, and copper fills their belt)
     local bottom = not own and (machine.cause_item and not machine.cause_direct and machine.cause_item or (root and root[1]))
     -- (a cause named by a recipe, a machine too slow by itself, has no item to show)
     if text and bottom and bottom ~= name and item_key.prototype(bottom) then
       text = { "", text, " · " .. icons({ bottom }) }
+      why = why and { "", why, "\n\n", { "lb.flow-why-bottom", named({ bottom }) } }
     end
     lines[2] = text
+    -- (the dashed line, where one is drawn)
+    if why and #lab.machine_trouble_places(machine) > 0 then
+      why = { "", why, "\n\n", { "lb.flow-why-line" } }
+    end
   end
   -- (a reactor: how much of its heat its heat exchangers take; it burns its fuel all the same)
   if machine.heat_used ~= nil then
@@ -473,7 +537,7 @@ function lab.machine_efficiency_lines(machine)
   end
   local color = percent >= 95 and { r = 0.55, g = 1, b = 0.55 } or fine and { r = 0.6, g = 0.8, b = 1 }
     or percent >= 50 and { r = 1, g = 0.9, b = 0.4 } or { r = 1, g = 0.55, b = 0.45 }
-  return lines, color, percent
+  return lines, color, percent, why and { "", { "lb.flow-why-title", percent }, "\n", why } or nil
 end
 
 -- Where the trouble of a machine is, to draw a line to: the machines at the bottom of it (see root_cause.lua), or the ends of belts its products
@@ -898,9 +962,14 @@ local function show(player, open, surface, result, provisional)
   -- What each machine does of what it could, and what holds it back (shown when the player asks for it).
   open.flow_report.ends = labels
   local machine_labels = {}
+  -- (the words for each machine with a figure, by where it stands, for when the mouse is over it: see lab.flow_hover)
+  open.flow_why = {}
   if storage.lb.efficiency_view and storage.lb.efficiency_view[player.index] then
     for _, machine in ipairs(result.machines or {}) do
-      local lines, color = lab.machine_efficiency_lines(machine)
+      local lines, color, _, why = lab.machine_efficiency_lines(machine)
+      if why and not provisional then
+        open.flow_why[machine.x .. "," .. machine.y] = { text = why, x = machine.x, y = machine.y + (machine.height or 3) / 2, color = color }
+      end
       if lines and provisional then
         lines = { { "", "~ ", lines[1] } }
       end
@@ -1435,6 +1504,32 @@ function lab.flow_reset(player)
   if open then
     open.flow_count, open.flow_key, open.flow_last = nil, nil, 0
   end
+end
+
+-- The mouse over a machine with a figure that holds it back: what the signs under the figure mean, in words, in a tooltip under the machine
+-- (the drawn figures can have no tooltip of their own); gone when the mouse leaves it.
+local WHY = "lb-flow-why"
+function lab.flow_hover(player)
+  local shown = player.gui.screen[WHY]
+  if shown then
+    shown.destroy()
+  end
+  local selected = player.selected
+  local open = selected and selected.valid and open_of(player)
+  local why = open and open.flow_why and open.flow_why[selected.position.x .. "," .. selected.position.y]
+  if not (why and selected.surface == player.surface) then
+    return
+  end
+  local frame = player.gui.screen.add({ type = "frame", name = WHY, direction = "vertical", style = "tooltip_frame" })
+  frame.ignored_by_interaction = true
+  local label = frame.add({ type = "label", caption = why.text })
+  label.style.single_line = false
+  label.style.maximal_width = 380
+  -- (under the machine, where it is on the screen: the view is centred on the player, or on the place looked at from afar)
+  local resolution, zoom, centre = player.display_resolution, player.zoom or 1, player.position
+  local x = resolution.width / 2 + (why.x - centre.x) * 32 * zoom - 190 * player.display_scale
+  local y = resolution.height / 2 + (why.y - centre.y) * 32 * zoom + 8
+  frame.location = { x = math.max(0, math.min(x, resolution.width - 400 * player.display_scale)), y = math.max(0, math.min(y, resolution.height - 220 * player.display_scale)) }
 end
 
 -- What is drawn over the figures changed (the machine status was turned on or off): drawn again from the figures at hand, and worked out again only
