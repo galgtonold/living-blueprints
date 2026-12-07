@@ -2412,7 +2412,8 @@ function api.flow_spoilers(x1, y1, x2, y2)
   local list = {}
   for _, spoiler in ipairs(built and built.spoilers or {}) do
     local machine = built.graph.machines[spoiler.id]
-    list[#list + 1] = { item = spoiler.item, result = spoiler.result, x = spoiler.x, y = spoiler.y, at_end = spoiler.at_end, speed = machine and machine.max }
+    list[#list + 1] = { item = spoiler.item, result = spoiler.result, x = spoiler.x, y = spoiler.y, at_end = spoiler.at_end, speed = machine and machine.max,
+      locks = spoiler.locks, lane = spoiler.lane, parts = spoiler.parts, along = spoiler.along and #spoiler.along }
   end
   local recipes = {}
   for _, machine in pairs(built and built.machines or {}) do
@@ -2808,6 +2809,22 @@ function api.fv_fuel(x1, y1, x2, y2)
   return json({ ok = true })
 end
 
+-- (for tools/spoil_validation.py) The supplies a design brings with it: { x, y, direction, items } each, items empty for a drain.
+function api.fv_supplies(x1, y1, x2, y2)
+  local list = {}
+  for _, entity in pairs(game.surfaces.nauvis.find_entities_filtered({ name = "lb-supply", area = { { x1, y1 }, { x2, y2 } } })) do
+    local settings = supply.read(entity)
+    local items = {}
+    for _, side in ipairs({ settings.left, settings.right }) do
+      for _, item in ipairs(side) do
+        items[#items + 1] = item.name
+      end
+    end
+    list[#list + 1] = { x = entity.position.x, y = entity.position.y, direction = entity.direction, items = items }
+  end
+  return json(list)
+end
+
 function api.fv_machines(x1, y1, x2, y2)
   return json(flow_validation.machines({ { x1, y1 }, { x2, y2 } }))
 end
@@ -3055,6 +3072,12 @@ end
 function api.perf_enable(on)
   storage.lb.perf = on and true or nil
   return json({ perf = storage.lb.perf == true })
+end
+
+-- (for the tools) writes out the graph of each spoil round of a reading, script-output/spoil_round_N.lua, to solve it away from the game.
+function api.dump_spoil_rounds(on)
+  storage.lb.dump_spoil_rounds = on and true or nil
+  return json({ dump = storage.lb.dump_spoil_rounds == true })
 end
 
 -- Test helpers for the opening of an editing area a few steps at a time.

@@ -215,6 +215,8 @@ changed); the editor shows it on the supply's Freshness slider, shown only for i
 - A machine's input holds `1 + ceil(1.166 / cycle)` crafts; an item waits about all but half a craft of that when the machine runs at speed
   or is held back by its output, half a craft otherwise. A product starts at the count-weighted average of its spoiling ingredients (as the game
   does: 15 mash at 60 % spoiled and 12 jelly fresh make bioflux at 33.5 %), ages through the craft and, when the output holds it back, while it waits.
+  Its fuel passes nothing on, however spoiled (a machine's `burns`: nutrients from bioflux are as spoiled as the bioflux, not as the nutrients
+  the chamber burns).
   It also waits for the inserter that takes it out (`product_wait`, by Little's law: what stands in the output over how many are made a
   second): an inserter with a hand of more than one waits for a full hand, so half a hand stands there; held back by room, a product made
   by chance (copper bacteria, one craft in ten) still has a couple standing. Measured: 1.6 bacteria stand behind a hand of three, they leave
@@ -242,7 +244,10 @@ Items that spoil turn into what they spoil into (the game's spoil result, of the
   items are put on it). The inserters all along the standing stretch take from the result too: copper bacteria left standing become copper
   ore for a row of furnaces beside the belt, and a furnace with no recipe is guessed from that ore. What spoils past the inserter nearest the
   end that takes the result has nowhere to go and stands there for good, so only the stretch back from that inserter counts (all of it when
-  none takes the result). Items a filter splitter keeps off a belt (bacteria behind its spoilage side) do not spoil at its end. Measured: two
+  none takes the result). Those that stand for good (past the nearest inserter, or at the front of its tile) are each replaced, when one
+  spoils, by the next that comes, as old as the lane's items where the inserter takes them, so each lasts its life less that age (eggs at the
+  front of a supply belt a biochamber takes 0.026 a second from, half aged on their way up: 0.0086 hatch a second, the game 0.0096; counted
+  as fresh they read half that). Items a filter splitter keeps off a belt (bacteria behind its spoilage side) do not spoil at its end. Measured: two
   tiles of bacteria behind their supply feed a furnace 0.4 ore a second, the game makes it within 15 %, the same with four more tiles past the
   furnace's inserter; a copper-bacteria blueprint (bacteria, their spoilage to nutrients, their ore to plates) read 0.031
   plates and nutrients a second, the game 0.030 and 0.032 over ten minutes.
@@ -255,7 +260,47 @@ Items that spoil turn into what they spoil into (the game's spoil result, of the
   smelted 34, 41 and 25 % of the ore over 25 minutes, the figures say 50, 30 and 20 %. The inserters along a belt end's standing stretch take its spoil result only after
   their own tap on the passing lane (`spare` taps in core/flow.lua), so ore that spoiled before a row of furnaces goes to the first of them. Mash put on 3 % fresh spoils ten tiles along, and spoilage reaches the
   drain, as in the game.
-- An egg that hatches leaves nothing and is named as a warning, under the figures and at the place.
+- A belt end locks: what spoils while it waits stands where the inserters take from, and they take only what their machine uses. Unless
+  something along the standing stretch takes the spoil result (a filter inserter taking spoilage away), each item that spoils there takes one
+  of the places for good, until the lane holds only spoilage and stops (measured: nutrients on a belt that ends at a biochamber whose output
+  stood full waited longer than they keep; their spoilage filled the tile and the chamber never ran again). So when the items there wait
+  longer than they keep (what stands back from the nearest taker over what it takes, against their life from the freshest place of the
+  stretch), the inserters there take nothing more, and the reading is solved again with the lock (a few times while new ones turn up), as what
+  the locked machines took no longer goes. Eggs that hatch leave nothing behind and lock nothing.
+- In a machine's input: its inserters keep it filled to the crafts `freshness.buffered_crafts` says, and the items of one kind there share a
+  slot that ages as a whole and spoils all at once. A machine that stands (no fuel, another ingredient missing, no water) takes as many a
+  second as it holds over the time they keep; one that crafts slowly fewer (the slot grows younger by what it takes: with `c` taken a second,
+  `H` held and `L` their life, `c / -ln(1 - cL/H)`), none once it takes them faster than they spoil, and none of the ingredient that holds it
+  back (its slot is nearly empty). Nothing is put in again until the output is emptied of what they turned into, so a cycle also takes half
+  the time to fill the slot and the time to empty it (30 mash of a bioflux chamber with no jelly: 180 s, 16 and 36, 0.129 a second; the game
+  0.13). Fuel that spoils counts too: a biochamber holds about 5 nutrients (its inserter keeps it at that), so with fresh ones they keep
+  their 5 minutes. Items taken from where they stand at a belt end keep their whole life there, as their wait on the belt is counted at the
+  end already. What they turn into goes into the output, where the inserters that take its products take it
+  too (one that hands it straight to a machine only if that machine takes it); with none that can, it stays, and the inserters bring no more.
+  A `spoil` pseudo-machine beside the machine, fed by its inserters and emptied by those, after the first solving (`leak:` places of
+  `flow_graph.spoil_points`). Measured: two biochambers with no nutrients beside a belt of mash, long-handed inserters taking their
+  spoilage: 8 mash each turned to spoilage together every 3 minutes, 0.089 a second for both, the figures 0.089; egg biochambers with no water
+  gave 0.37 spoilage a second from the 60 nutrients each held, agricultural science with no nutrients hatched the 2 eggs each held.
+  The game counts the crafts a biochamber's own 50 % productivity gives in `products_finished`; the figures count crafts that take ingredients.
+- In a chest: its inserters put into the first slot with room and take from the last that holds something, so one slot is filled and
+  emptied and, once it stands full, the others stand for good (measured: slot 32 of an iron chest held eggs 5 % spoiled, the 31 before it up
+  to 99 %). What goes through is as fresh as it came, as the figures have it. What spoils in the standing slots into something stays there
+  (mash became 9 stacks of spoilage and more, and the mash went on through the last slot); what hatches leaves its slot empty, which is
+  filled again: a full chest of eggs takes as many a second as its other slots hold over their life (`chest_hold` of the reading; 620 eggs
+  over 15 minutes, 0.69 a second). Full: the lane that feeds it stands backed up behind its inserter, or stands at a belt end.
+- On a belt loop (lanes that lead back to themselves through belts, splitters and the places of inserters, not through machines): what goes
+  round is taken by the inserters along it by chance, so of what comes on, `e = exp(-c L / N)` reach the end of their life before they are
+  taken (`c` taken off a second, `N` going round, by flow and crossing time, `L` the life they have left as they come on), and `c e / (1 - e)`
+  spoil a second, on the lane where they come on (all `N / L` when nothing is taken). The lanes of the loop are as spoiled as those still good
+  there on average. What comes on from a machine held back by room waits there less when spoiling makes room faster, so the spoiling is solved
+  where both agree (`loops` of `core/freshness.lua`). Measured: a Gleba book's bioflux row, whose nutrient chamber fills a ring of nutrients that
+  ten bioflux chambers burn from, spoiled 1.08 a second to a filter inserter, the figures 0.91 (they aged the ring once round and had none);
+  rings of 36 and 72 tiles that four and six biochambers burn from (`nutrient_ring` scenarios): 0.365 and 0.755 a second, the figures 0.42
+  and 0.87. Not so a ring emptied by one inserter that never stops: its swings fall on the same places each lap, which are filled again there
+  while the rest stands, and more spoils than this says (0.30 against 0.11). What spoils on a lane is put on it for the inserters further on:
+  a filter inserter that takes spoilage off a ring takes it only so.
+- An egg that hatches leaves nothing and is named as a warning, under the figures and at the place. Eggs standing on a belt age together and
+  hatch together, a batch at a time: over a window shorter than a few of their 15 minutes the game's count is that of one batch or two.
 
 The pseudo-machines are no machines of the figures (not shown, not counted for power or names); the editor labels where something spoils:
 one label a stretch ("[bacteria] → [ore]"), under the outlined tile where most of it spoils, and a dot on each other place of the stretch.

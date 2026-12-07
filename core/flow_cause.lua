@@ -20,6 +20,7 @@ local TIGHT = 0.03   -- within this share of a limit counts as at it
 local HELD = 0.95    -- a machine below this share of its full speed is held back
 cause.HELD = HELD    -- (the one threshold: the report, the figures and the overview use it too)
 local EPS = 1e-6
+local WALK_STEPS = 20000 -- (past this many steps of one explain a walk cut by a loop is kept all the same: see why_less)
 local UNLIMITED = 1000 -- (a supply of this much a second or more gives whatever is asked)
 
 local function total(vector)
@@ -231,7 +232,10 @@ function cause.explainer(graph, result)
     local why_stuck -- (defined below)
     -- (what a walk back found from a lane is kept and used again by the next machine that comes this way - the machines of a long row walk the
     -- same belts - when it did not depend on the machine it was walked for, nor on where the walk had been)
-    local impure, walked = 0, {}
+    -- (a walk cut short by a loop is not kept, as it depends on where it began; but in a design of many loops, belts round and round between
+    -- splitters, then almost nothing was kept and the walks of each machine went down every path again: a rocket fuel blueprint's diagnosis
+    -- ran for hours. Past WALK_STEPS steps a walk is kept all the same, a little less exact there)
+    local impure, walked, walk_steps = 0, {}, 0
     local why_less_walk
     local function why_less(lane, item, seen, depth, target)
       local key = lane and (lane .. "|" .. item)
@@ -239,8 +243,9 @@ function cause.explainer(graph, result)
         return walked[key][1], walked[key][2]
       end
       local before = impure
+      walk_steps = walk_steps + 1
       local set, slack = why_less_walk(lane, item, seen, depth, target)
-      if key and impure == before then
+      if key and (impure == before or walk_steps > WALK_STEPS) then
         walked[key] = { set, slack }
       end
       return set, slack
@@ -597,7 +602,7 @@ function cause.explainer(graph, result)
 
     -- What of an item is left over at the ends of the belts from a lane, after every machine on the way has taken its share: what passes a
     -- machine is no surplus when the machines further on use it up (the solver keeps it for them), only what reaches a drain or an end.
-    local leftover_known, leftover_cuts = {}, 0
+    local leftover_known, leftover_cuts, leftover_steps = {}, 0, 0
     local function left_over(lane, item, seen, depth)
       if not lane or depth > 400 then
         return 0
@@ -606,6 +611,7 @@ function cause.explainer(graph, result)
       if leftover_known[key] then
         return leftover_known[key]
       end
+      leftover_steps = leftover_steps + 1
       if seen[lane] then
         leftover_cuts = leftover_cuts + 1 -- (round a loop: what is found from here depends on where it was entered, and is not kept)
         return 0
@@ -628,7 +634,7 @@ function cause.explainer(graph, result)
           end
         end
       end
-      if leftover_cuts == cuts_before then
+      if leftover_cuts == cuts_before or leftover_steps > WALK_STEPS then
         leftover_known[key] = sum
       end
       return sum

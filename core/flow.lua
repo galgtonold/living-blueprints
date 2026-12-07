@@ -476,6 +476,7 @@ local function entitlements(graph, order, crafts, pot, caps)
     local node = graph.nodes[id]
     if node.kind == "tap" then
       ent[id] = {}
+      records[id] = {} -- (a tap that takes none of its machine's items, one on a lane that has locked, has none)
       local spec = node.spec
       local machine = graph.machines[spec.machine]
       if spec.group then

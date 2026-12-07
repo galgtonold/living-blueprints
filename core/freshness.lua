@@ -221,16 +221,29 @@ function freshness.compute(graph, solution, spoil)
   -- a hand or for room, some none and some twice as long as on average, see product_wait; a merge holds the oldest and the youngest of both)
   local spread = {}
   local machine_spread = {}
+  local held_wait = {} -- machine -> product -> what of its freshness is waiting for room
+  local wait_scale = {} -- machine -> how much shorter it waits for room than the solving says, see the loops below
+  -- (the lanes of a belt loop, by item: how spoiled what goes round in it is on average, see loops below; none until they are found)
+  local looped = {}
   local function set_start(edge, values, spreads)
     if not edge then return end
     spread[edge] = spreads or {}
-    start[edge] = values
     local seconds = crossing_of(edge)
     local out = {}
+    local round = looped[edge]
+    if round then
+      local mixed_in = {}
+      for item, value in pairs(values) do
+        mixed_in[item] = round[item] or value
+      end
+      values = mixed_in
+      spread[edge] = {}
+    end
+    start[edge] = values
     for item, value in pairs(values) do
       local life = seconds_of(item)
       if life then
-        out[item] = value + seconds / life
+        out[item] = (round and round[item]) or (value + seconds / life)
       end
     end
     finish[edge] = out
@@ -334,18 +347,22 @@ function freshness.compute(graph, solution, spoil)
     for item, value in pairs(arrived) do
       at_start[item] = value + input_wait / seconds_of(item)
     end
+    -- (only what a craft is made of: its fuel, burnt, passes no spoiling on: nutrients from bioflux are as spoiled as the bioflux, however old
+    -- the nutrients it burns. A machine's `burns` is what of its inputs is fuel.)
+    local burns = machine.burns or {}
     local sum, count = 0, 0
     for item, amount in pairs(machine.inputs) do
-      if seconds_of(item) then
-        sum = sum + (at_start[item] or 0) * amount
-        count = count + amount
+      local made_with = amount - (burns[item] or 0)
+      if seconds_of(item) and made_with > EPSILON then
+        sum = sum + (at_start[item] or 0) * made_with
+        count = count + made_with
       end
     end
     local base = count > 0 and sum / count or 0
     -- (the ingredients' spread, as far as the oldest and youngest of them lie from what a craft takes on average)
     local base_spread = 0
-    for item in pairs(machine.inputs) do
-      if seconds_of(item) and at_start[item] then
+    for item, amount in pairs(machine.inputs) do
+      if seconds_of(item) and at_start[item] and amount - (burns[item] or 0) > EPSILON then
         base_spread = math.max(base_spread, math.abs(at_start[item] - base) + (arrived_spread[item] or 0))
       end
     end
@@ -354,6 +371,11 @@ function freshness.compute(graph, solution, spoil)
       local life = seconds_of(item)
       if life then
         local wait, fill = product_wait(machine, result, item, output_wait, hand_of[id] and hand_of[id][item])
+        local held_back = result and type(result.limited_by) == "string" and result.limited_by:sub(1, 7) == "output:"
+        -- (a machine that fills a loop waits less for room where the loop's spoiling makes room faster, see the loops below)
+        if held_back and wait_scale[id] then
+          wait = wait * wait_scale[id]
+        end
         -- (what waits in the output for a hand or for room waits from none to about twice as long as on average)
         local waited = wait > output_wait + EPSILON and wait / life or 0
         local made_at = always_fresh(machine, item) and 0 or base + cycle / life
@@ -372,6 +394,9 @@ function freshness.compute(graph, solution, spoil)
           out[item] = base + (cycle + wait) / life
           out_spread[item] = base_spread + waited
         end
+        -- (of that, what waits for room: shorter as what it gives is taken faster, see the loops below)
+        held_wait[id] = held_wait[id] or {}
+        held_wait[id][item] = held_back and out[item] < 1 - 1e-3 and wait / life or 0
       end
     end
     machine_in[id], machine_out[id], machine_spread[id] = at_start, out, out_spread
@@ -416,26 +441,323 @@ function freshness.compute(graph, solution, spoil)
     end
     return false
   end
-  for _ = 1, 200 do
-    local moved = false
-    for _, key in ipairs(order) do
-      if key:sub(1, 2) == "m:" then
-        local id = key:sub(3)
-        local was = machine_out[id]
-        machine_step(id)
-        moved = moved or changed(was, machine_out[id])
-      else
-        local node = graph.nodes[key]
-        local _, outs = flow.node_edges(node)
-        local was = {}
-        for index, edge in ipairs(outs) do was[index] = edge and finish[edge] end
-        node_step(key)
-        for index, edge in ipairs(outs) do
-          if edge and changed(was[index], finish[edge]) then moved = true end
+  local function settle()
+    for _ = 1, 200 do
+      local moved = false
+      for _, key in ipairs(order) do
+        if key:sub(1, 2) == "m:" then
+          local id = key:sub(3)
+          local was = machine_out[id]
+          machine_step(id)
+          moved = moved or changed(was, machine_out[id])
+        else
+          local node = graph.nodes[key]
+          local _, outs = flow.node_edges(node)
+          local was = {}
+          for index, edge in ipairs(outs) do was[index] = edge and finish[edge] end
+          node_step(key)
+          for index, edge in ipairs(outs) do
+            if edge and changed(was[index], finish[edge]) then moved = true end
+          end
+        end
+      end
+      if not moved then break end
+    end
+  end
+  settle()
+  -- Belt loops: items that go round and round on lanes that lead back to themselves (a ring of nutrients that the biochambers beside it burn
+  -- from, its chamber filling every gap) are not aged once round but for as long as they stay. The inserters along it take what passes them
+  -- by chance, so how long an item stays is spread as a chance of leaving each second: of those that come on, as many reach the end of their
+  -- life as are not taken before it, e = exp(-c L / N) of them (c taken off a second, N going round, L the life they have left as they come
+  -- on), and as many spoil a second as come on less what is taken: c e / (1 - e) (all N over L when nothing is taken). What goes round is as
+  -- spoiled as those still good on average, and where it comes on, the spoiling ones turn (see `loops`, for flow_graph.spoil_points).
+  -- (measured, a Gleba book's bioflux row: its nutrient ring spoiled 1.08 a second to a filter inserter where the figures had none, as the
+  -- average of the ring was more than one life everywhere and no lane was found where it crossed)
+  local loops = {}
+  do
+    -- (which lanes lead to which, through belts, splitters and inserters' places, not through machines)
+    local next_of, edge_list = {}, {}
+    for _, id in ipairs(graph.order) do
+      local node = graph.nodes[id]
+      if node.kind ~= "source" and node.kind ~= "sink" then
+        local ins, outs = flow.node_edges(node)
+        for _, a in ipairs(ins) do
+          for _, b in ipairs(outs) do
+            if a and b then
+              if not next_of[a] then
+                next_of[a] = {}
+                edge_list[#edge_list + 1] = a
+              end
+              table.insert(next_of[a], b)
+            end
+          end
         end
       end
     end
-    if not moved then break end
+    -- (strongly connected lanes, Tarjan's, without recursion: a long belt is thousands of lanes deep)
+    local index, low, on_stack, stack, counter, component = {}, {}, {}, {}, 0, {}
+    local components = {}
+    for _, root in ipairs(edge_list) do
+      if not index[root] then
+        local work = { { root, 1 } }
+        counter = counter + 1
+        index[root], low[root] = counter, counter
+        stack[#stack + 1], on_stack[root] = root, true
+        while #work > 0 do
+          local top = work[#work]
+          local v, i = top[1], top[2]
+          local nexts = next_of[v] or {}
+          if i <= #nexts then
+            top[2] = i + 1
+            local w = nexts[i]
+            if not index[w] then
+              counter = counter + 1
+              index[w], low[w] = counter, counter
+              stack[#stack + 1], on_stack[w] = w, true
+              work[#work + 1] = { w, 1 }
+            elseif on_stack[w] then
+              low[v] = math.min(low[v], index[w])
+            end
+          else
+            work[#work] = nil
+            if #work > 0 then
+              local parent = work[#work][1]
+              low[parent] = math.min(low[parent], low[v])
+            end
+            if low[v] == index[v] then
+              local members = {}
+              repeat
+                local w = table.remove(stack)
+                on_stack[w] = nil
+                members[#members + 1] = w
+              until w == v
+              local closed = #members > 1
+              if not closed then
+                for _, w in ipairs(next_of[v] or {}) do
+                  if w == v then closed = true end
+                end
+              end
+              if closed then
+                components[#components + 1] = members
+              end
+            end
+          end
+        end
+      end
+    end
+    local writer_of = {}
+    for _, id in ipairs(graph.order) do
+      local _, outs = flow.node_edges(graph.nodes[id])
+      for _, edge in ipairs(outs) do
+        if edge then writer_of[edge] = graph.nodes[id] end
+      end
+    end
+    -- (the nodes that read or write each lane, in the graph's order: a loop looks only at those of its lanes)
+    local nodes_at, position = {}, {}
+    for number, id in ipairs(graph.order) do
+      position[id] = number
+      local ins, outs = flow.node_edges(graph.nodes[id])
+      for _, list in ipairs({ ins, outs }) do
+        for _, edge in ipairs(list) do
+          if edge then
+            nodes_at[edge] = nodes_at[edge] or {}
+            table.insert(nodes_at[edge], id)
+          end
+        end
+      end
+    end
+    for number, members in ipairs(components) do
+      local inside = {}
+      for _, edge in ipairs(members) do inside[edge] = true end
+      table.sort(members)
+      local touching, seen = {}, {}
+      for _, edge in ipairs(members) do
+        for _, id in ipairs(nodes_at[edge] or {}) do
+          if not seen[id] then
+            seen[id] = true
+            touching[#touching + 1] = id
+          end
+        end
+      end
+      table.sort(touching, function(a, b) return position[a] < position[b] end)
+      -- (is it full: what comes on stands backed up before it, or waits in its machine for room. Then its lanes stand packed, whatever little
+      -- the solving has go round: a ring fed faster than it is emptied holds four items a tile and lane in the game)
+      local full = false
+      for _, id in ipairs(touching) do
+        local node = graph.nodes[id]
+        local ins, outs = flow.node_edges(node)
+        local onto = false
+        for _, edge in ipairs(outs) do
+          if edge and inside[edge] then onto = true end
+        end
+        if onto then
+          for _, edge in ipairs(ins) do
+            local lane = edge and not inside[edge] and solution.lanes[edge]
+            local capacity = lane and (lane.capacity or (graph.edges[edge] and graph.edges[edge].capacity)) or 0
+            if lane and lane.room ~= nil and lane.total > EPSILON and lane.room <= 1e-6 * math.max(1, capacity)
+                and lane.total < (lane.up_to_total or lane.total) * (1 - 1e-3) then
+              full = true
+            end
+          end
+          if node.kind == "drop" and node.spec.machine then
+            local result = solution.machines[node.spec.machine]
+            if result and type(result.limited_by) == "string" and result.limited_by:sub(1, 7) == "output:" then
+              full = true
+            end
+          end
+        end
+      end
+      -- (what goes round, by item, and how many of each are on it: by what the lanes carry and how long they take, or, full, all they hold)
+      local held = {}
+      for _, edge in ipairs(members) do
+        local lane = solution.lanes[edge]
+        local declared = graph.edges[edge]
+        local total = lane and lane.total or 0
+        for item, rate in pairs(flow_of(edge)) do
+          if rate > EPSILON and seconds_of(item) then
+            local on_lane = rate * crossing_of(edge)
+            if full and total > EPSILON then
+              local capacity = (lane and lane.capacity) or (declared and declared.capacity) or 0
+              on_lane = math.max(on_lane, capacity * (declared and declared.seconds or 0) * rate / total)
+            end
+            held[item] = (held[item] or 0) + on_lane
+          end
+        end
+      end
+      for item, on_it in pairs(held) do
+        -- (what comes on and where, how spoiled; what is taken off: by inserters, splitters out of it, belts that leave it. An item's own spoiling
+        -- place on it, see flow_graph.lua, is neither)
+        local came, came_value, came_wait, taken_off, entry, entry_rate = 0, 0, 0, 0, nil, 0
+        local feeding, feeders = {}, {} -- (the standing lanes before it and the machines that fill it, held back by room)
+        for _, id in ipairs(touching) do
+          local node = graph.nodes[id]
+          local machine = node.spec.machine and graph.machines[node.spec.machine]
+          if not (machine and machine.spoil) and node.kind ~= "source" then
+            local ins, outs = flow.node_edges(node)
+            local rate_in, rate_out, touches, outside_value, outside_rate = 0, 0, false, 0, 0
+            for _, edge in ipairs(ins) do
+              local rate = edge and flow_of(edge)[item] or 0
+              if edge and inside[edge] then
+                rate_in, touches = rate_in + rate, true
+              elseif edge and rate > EPSILON and finish[edge] and finish[edge][item] then
+                outside_value, outside_rate = outside_value + finish[edge][item] * rate, outside_rate + rate
+              end
+            end
+            local into = nil
+            for _, edge in ipairs(outs) do
+              if edge and inside[edge] then
+                rate_out, touches, into = rate_out + (flow_of(edge)[item] or 0), true, edge
+              end
+            end
+            if touches then
+              local change = rate_out - rate_in
+              if change > EPSILON and into then
+                local from_machine = node.kind == "drop" and machine_out[node.spec.machine] and machine_out[node.spec.machine][item]
+                local value = from_machine or (outside_rate > EPSILON and outside_value / outside_rate) or 0
+                local waiting = from_machine and held_wait[node.spec.machine] and held_wait[node.spec.machine][item] or 0
+                if from_machine and waiting > 0 then
+                  feeders[#feeders + 1] = node.spec.machine
+                end
+                if not from_machine then
+                  local path = {}
+                  -- (brought by a belt from a machine held back by room: that belt stands too, and moves as fast as the loop takes. All of its
+                  -- age from the machine's waiting on is counted as waiting)
+                  local source = nil
+                  for _, edge in ipairs(ins) do
+                    if edge and not inside[edge] and (flow_of(edge)[item] or 0) > EPSILON then source = edge end
+                  end
+                  for _ = 1, 500 do
+                    local back = source and writer_of[source]
+                    if not back then break end
+                    path[#path + 1] = source
+                    if back.kind == "drop" and back.spec.machine and held_wait[back.spec.machine] and (held_wait[back.spec.machine][item] or 0) > 0
+                      and machine_out[back.spec.machine][item] then
+                      waiting = math.max(0, value - (machine_out[back.spec.machine][item] - held_wait[back.spec.machine][item]))
+                      feeders[#feeders + 1] = back.spec.machine
+                      for _, edge in ipairs(path) do feeding[#feeding + 1] = edge end
+                      break
+                    elseif back.kind == "source" then
+                      break
+                    end
+                    -- (through a belt joining another, up the one that brings most of it)
+                    local before, most = nil, EPSILON
+                    for _, edge in ipairs((flow.node_edges(back))) do
+                      local rate = edge and flow_of(edge)[item] or 0
+                      if rate > most then before, most = edge, rate end
+                    end
+                    source = before
+                  end
+                end
+                came, came_value, came_wait = came + change, came_value + value * change, came_wait + waiting * change
+                if change > entry_rate then
+                  entry, entry_rate = into, change
+                end
+              elseif change < -EPSILON then
+                taken_off = taken_off + (-change)
+              end
+            end
+          end
+        end
+        if came > EPSILON and entry then
+          local life = seconds_of(item)
+          -- (what comes on waited in its machine for room, as long as the loop is full: when some spoil, room comes faster, the machine gives
+          -- more and what it gives waits less. So the spoiling is found where both agree, as many spoiling as that leaves: one more spoiling a
+          -- second leaves fewer, so it is halved towards it)
+          local waiting = came_wait / came
+          local fixed = came_value / came - waiting
+          local function arrived_at(spoiled)
+            local rate = math.max(taken_off + spoiled, came)
+            return math.min(1 - 1e-3, fixed + waiting * came / rate)
+          end
+          local function spoiling(spoiled)
+            local left = 1 - arrived_at(spoiled) -- (of a life, as they come on)
+            local k = taken_off * life * left / math.max(on_it, EPSILON)
+            if taken_off <= EPSILON or k < 1e-6 then
+              return on_it / (life * left), left / 2
+            end
+            local e = math.exp(-k)
+            -- (how long those still good have been on it: the chance of leaving each second, cut at the life they have)
+            return taken_off * e / (1 - e), on_it / (taken_off * life) - left * e / (1 - e)
+          end
+          local low, high = 0, spoiling(0)
+          if waiting > 1e-9 then
+            for _ = 1, 60 do
+              local middle = (low + high) / 2
+              if spoiling(middle) > middle then low = middle else high = middle end
+            end
+          else
+            low = high
+          end
+          local spoiled, average = spoiling(low)
+          local value = math.min(1 - 1e-3, arrived_at(low) + math.max(0, average))
+          -- (and what fills it, as fast as that: the lanes that stand before it move faster, its machine waits less for room)
+          local factor = came / math.max(taken_off + low, came)
+          if factor < 1 - 1e-9 then
+            for _, edge in ipairs(feeding) do
+              local own = graph.edges[edge] and graph.edges[edge].seconds or 0
+              local now = crossing_of(edge)
+              if now > own * (1 + 1e-6) then
+                crossing[edge] = math.max(own, now * factor)
+              end
+            end
+            for _, id in ipairs(feeders) do
+              wait_scale[id] = math.min(wait_scale[id] or 1, factor)
+            end
+          end
+          for _, edge in ipairs(members) do
+            looped[edge] = looped[edge] or {}
+            looped[edge][item] = value
+          end
+          if spoiled > 1e-6 then
+            loops[#loops + 1] = { lane = entry, item = item, speed = spoiled, number = number, came = came, taken = taken_off, held = on_it,
+              arrived = arrived_at(low), waiting = waiting }
+          end
+        end
+      end
+    end
+  end
+  if #loops > 0 or next(looped) then
+    settle()
   end
   -- Where each item first spoils on its way: a lane it comes onto still good and leaves spoiled, or a machine whose craft takes it spoiled.
   local spoils, named = {}, {}
@@ -509,7 +831,14 @@ function freshness.compute(graph, solution, spoil)
       machines[id] = { inputs = machine_in[id] or {}, outputs = machine_out[id] or {} }
     end
   end
-  return { lanes = finish, spread = spread, machines = machines, spoils = spoils, crossings = crossings }
+  -- (a loop's spoiling place: as many a second as `part` of what its lane carries, see flow_graph.spoil_points)
+  for _, loop in ipairs(loops) do
+    local carried = flow_of(loop.lane)[loop.item] or 0
+    if carried > EPSILON then
+      crossings[#crossings + 1] = { lane = loop.lane, item = loop.item, part = math.min(1, loop.speed / carried), loop = true }
+    end
+  end
+  return { lanes = finish, spread = spread, machines = machines, spoils = spoils, crossings = crossings, loops = loops }
 end
 
 return freshness

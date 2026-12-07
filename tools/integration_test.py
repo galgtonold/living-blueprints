@@ -26,7 +26,7 @@ CONFIG = ITEST / f"config{SUFFIX}.ini"
 SAVE = ITEST / f"itest{SUFFIX}.zip"
 PID_FILE = ITEST / f"server{SUFFIX}.pid"
 PORT_OFFSET = {"": 0, "t": 1, "p": 2, "x": 3, "q": 4, "g": 6, "v": 7, "r": 8,
-               "t2": 31, "t3": 32, "t4": 33, "t5": 34, "t6": 35}.get(INSTANCE, 5)  # (q: a Pyanodon game to look at by hand; v: showcase; r: a second test runner; t2.. the parallel runners of run_all, past 27031-27036, which Steam holds)
+               "t2": 31, "t3": 32, "t4": 33, "t5": 34, "t6": 35, "t7": 36, "t8": 37, "t9": 38}.get(INSTANCE, 5)  # (q: a Pyanodon game to look at by hand; v: showcase; r: a second test runner; t2.. the parallel runners of run_all, past 27031-27036, which Steam holds)
 RCON_PORT = 27015 + PORT_OFFSET
 GAME_PORT = 34197 + PORT_OFFSET
 SERVER_SETTINGS = ITEST / f"server-settings{SUFFIX}.json"

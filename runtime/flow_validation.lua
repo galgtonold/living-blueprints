@@ -86,8 +86,29 @@ function validation.build(text, index, x, y)
   for _ = 1, 4 do
     for _, ghost in pairs(surface.find_entities_filtered({ area = area, type = "entity-ghost" })) do
       pcall(function()
-        ghost.revive({ raise_revive = true })
+        -- (a supply of the blueprint keeps its settings: items, rate, freshness)
+        local tags = ghost.tags
+        local _, built = ghost.revive({ raise_revive = true })
+        if built and built.valid and tags and tags.lb_supply then
+          supply.apply_settings(built, tags.lb_supply)
+        end
       end)
+    end
+  end
+  -- (labels a design puts at its inputs and outputs stand where the supplies and drains go: taken away)
+  for _, label in pairs(surface.find_entities_filtered({ area = area, type = { "display-panel", "lamp" } })) do
+    label.destroy()
+  end
+  -- An underground half whose other half is outside the blueprint (a tileable design's belt that comes in or goes out under its edge) is
+  -- an ordinary belt here, so that a supply can feed it or a drain take from it.
+  for _, half in pairs(surface.find_entities_filtered({ area = area, type = "underground-belt" })) do
+    if half.valid and not half.underground_belt_neighbour then
+      local spec = { name = (half.name:gsub("underground%-belt", "transport-belt")), position = half.position, direction = half.direction,
+        force = half.force }
+      if prototypes.entity[spec.name] then
+        half.destroy()
+        surface.create_entity(spec)
+      end
     end
   end
   local leftover = #surface.find_entities_filtered({ area = area, type = "entity-ghost" })
@@ -193,11 +214,34 @@ end
 function validation.power(area)
   local surface = game.surfaces.nauvis
   local done, count = {}, 0
+  local ends = validation.ends(area)
   for _, pole in pairs(surface.find_entities_filtered({ area = area, type = "electric-pole" })) do
     local network = pole.electric_network_id
     if network and not done[network] then
-      for _, radius in ipairs({ 1.5, 2.5, 3.5 }) do
-        local spot = surface.find_non_colliding_position("electric-energy-interface", pole.position, radius, 0.5)
+      -- (not on the tile before a belt's start or after its end: that is where its supply or drain goes)
+      local spots = {}
+      local px, py = math.floor(pole.position.x + 0.5), math.floor(pole.position.y + 0.5)
+      for d = 1, 4 do
+        for dx = -d, d do
+          for dy = -d, d do
+            if math.max(math.abs(dx), math.abs(dy)) == d then
+              local spot = { x = px + dx, y = py + dy }
+              local free = true
+              for _, list in ipairs({ ends.candidates, ends.outputs }) do
+                for _, at in ipairs(list) do
+                  if math.abs(at.x - spot.x) < 2.2 and math.abs(at.y - spot.y) < 2.2 then
+                    free = false
+                  end
+                end
+              end
+              if free and surface.can_place_entity({ name = "electric-energy-interface", position = spot, force = game.forces.player }) then
+                spots[#spots + 1] = spot
+              end
+            end
+          end
+        end
+      end
+      for _, spot in ipairs(spots) do
         if spot then
           local source = surface.create_entity({ name = "electric-energy-interface", position = spot, force = game.forces.player })
           if source then
@@ -283,7 +327,8 @@ function validation.prefill(area, spots)
   return filled
 end
 
--- What the machines of an area have finished so far, by recipe and place.
+-- What the machines of an area have finished so far, by recipe and place. (`finished` counts the crafts productivity gives too: a biochamber's
+-- 50 % made 1.5 for each craft the figures count; `bonus` is that productivity.)
 function validation.machines(area)
   local result = {}
   for _, machine in pairs(game.surfaces.nauvis.find_entities_filtered({ area = area, type = { "assembling-machine", "furnace" } })) do
@@ -299,7 +344,7 @@ function validation.machines(area)
       end
     end
     result[#result + 1] = { x = machine.position.x, y = machine.position.y, name = machine.name, recipe = recipe and recipe.name or nil,
-      finished = machine.products_finished, stock = stock, status = tostring(machine.status) }
+      finished = machine.products_finished, stock = stock, status = tostring(machine.status), bonus = machine.productivity_bonus or 0 }
   end
   return result
 end

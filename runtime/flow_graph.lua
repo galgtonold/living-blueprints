@@ -1360,6 +1360,19 @@ local function machine_phases(st)
         local takes, gives = {}, {}
         for item in pairs(inputs) do takes[#takes + 1] = item end
         for item in pairs(outputs) do gives[#gives + 1] = item end
+        -- (and what its ingredients turn into where they spoil in it, see flow_graph.spoil_points: an inserter that takes only that, the spoilage
+        -- of a biochamber's mash, takes from it)
+        local outputs_too = nil
+        for item in pairs(inputs) do
+          local spoils = st.spoil_points and st.spoil_points["leak:" .. id .. ":" .. item] and flow_graph.spoil_result(item)
+          if spoils and not outputs[spoils] then
+            outputs_too = outputs_too or {}
+            if not outputs_too[spoils] then
+              outputs_too[spoils] = true
+              gives[#gives + 1] = spoils
+            end
+          end
+        end
         st.stores[entity.unit_number] = { { id = id, takes = takes, gives = gives } }
       end
     end
@@ -1864,6 +1877,20 @@ local function item_reach(st)
       end
     end
   end
+  -- What spoils on a lane (see flow_graph.spoil_points) is put on it too: the spoilage of a nutrient ring's spoiling place reaches the filter
+  -- inserter that takes it off the ring, which is no inserter of the ring without it.
+  for key, points in pairs(st.spoil_points or {}) do
+    local segment_id = key:match("^([^:]+):%d+$") or key:match("^([^:]+):%d+:after$")
+    if segment_id and st.segments[segment_id] then
+      for _, point in ipairs(points) do
+        local item = type(point) == "table" and point.item or point
+        local result = item and flow_graph.spoil_result(item)
+        if result then
+          st.put_item(segment_id, result)
+        end
+      end
+    end
+  end
   -- Inserters from a belt to a belt put on the belt they drop on what they can pick up and their filters let through (a quality filter sends the
   -- legendary plates of an upcycling loop out and the rest back). Over and over, as what they pass on can come round to them again.
   local belt_pairs = nil -- (the inserters from a belt to a belt, found once: most designs have none)
@@ -2120,6 +2147,9 @@ local function burner_fuel(st)
       local machine = st.graph.machines[made.id]
       local burnt = made.burner.power * made.seconds / (best_value * made.burner.effectivity)
       machine.inputs[best] = (machine.inputs[best] or 0) + burnt
+      -- (what of that is burnt, not crafted with: a craft is not as spoiled as its fuel, see core/freshness.lua)
+      machine.burns = machine.burns or {}
+      machine.burns[best] = (machine.burns[best] or 0) + burnt
       -- (a fuel that leaves something behind when it burns, such as ash: one for each item burnt, and it has to be taken out like a product)
       local leaves = prototypes.item[item_key.name(best)].burnt_result
       -- (however long it can keep what it leaves, a reactor 50 depleted cells: the figures are of the long run, where it stops when they are not
@@ -2288,6 +2318,21 @@ local function robot_chests(st)
       voids = voids or provides or ((not provider or not st.asked_here[item]) and not st.has_exit[chest.unit_number]
         and (chest.type ~= "logistic-container" or provider))
       st.graph:machine(id, { inputs = (not makes) and { [item] = 1 } or {}, outputs = (not voids) and { [item] = 1 } or {}, time = 1e-3, store = true })
+      -- (what of an item that hatches stands in it when it is full, see flow_graph.spoil_points: all its slots but the one its inserters fill
+      -- and empty)
+      local life = not makes and not voids and flow_graph.spoil_seconds(item)
+      local result, hatches = flow_graph.spoil_result(item)
+      if life and hatches and not result then
+        pcall(function()
+          local inventory = chest.get_inventory(defines.inventory.chest)
+          local slots = math.min(#inventory, inventory.get_bar() - 1)
+          local stack = prototypes.item[item_key.split(item)].stack_size
+          if slots > 1 then
+            st.chest_hold = st.chest_hold or {}
+            st.chest_hold[id] = { items = (slots - 1) * stack, x = chest.position.x, y = chest.position.y }
+          end
+        end)
+      end
       entries[#entries + 1] = { id = id, takes = (not makes) and { item } or {}, gives = (not voids) and { item } or {} }
     end
     st.stores[chest.unit_number] = entries
@@ -3419,19 +3464,111 @@ function flow_graph.builder(surface, area, chosen, spoil_points)
   robot_phases(st)
   lane_phases(st)
   st.phases[#st.phases + 1] = function(budget)
+    st.stage("belt ends")
     -- A burner that only burns what spoils and that no inserter brings fuel to: the fuel is an ingredient nothing brings, so it does not run.
     -- (one that gets it from its own products, a loop, runs as if it had been filled once: see the rings of core/flow.lua)
     for unit, made in pairs(st.machine_of) do
       local machine = made.burner and not st.fuelled[unit] and st.graph.machines[made.id]
       local fuel = machine and spoiling_fuel(made.burner.categories)
       if fuel and made.seconds then
-        machine.inputs[fuel.name] = (machine.inputs[fuel.name] or 0) + made.burner.power * made.seconds / (fuel.value * made.burner.effectivity)
+        local burnt = made.burner.power * made.seconds / (fuel.value * made.burner.effectivity)
+        machine.inputs[fuel.name] = (machine.inputs[fuel.name] or 0) + burnt
+        machine.burns = machine.burns or {}
+        machine.burns[fuel.name] = (machine.burns[fuel.name] or 0) + burnt
       end
     end
+    -- A belt end that locks (see flow_graph.spoil_points): what spoils there stands where it is taken from, and nothing gets past it again.
+    for _, spoiler in ipairs(st.spoilers or {}) do
+      if spoiler.at_end and st.spoil_points and st.spoil_points["lock:" .. spoiler.segment .. ":" .. spoiler.lane] then
+        spoiler.locks = true
+        local stretch = {}
+        for _, segment in ipairs(spoiler.along or {}) do
+          stretch[segment.id] = true
+        end
+        for _, node in pairs(st.graph.nodes) do
+          local segment = node.kind == "tap" and st.edge_segment[node.spec.to]
+          if segment and stretch[segment.id] and st.edge_lane[node.spec.to] == spoiler.lane
+              and not (st.graph.machines[node.spec.machine] or {}).spoil then
+            node.spec.only = {}
+          end
+        end
+      end
+    end
+    -- What spoils in a machine's input (see flow_graph.spoil_points): a `spoil` pseudo-machine beside it, fed by its inserters (each one's own
+    -- hand, after it on its lane) and emptied by those that take its products, of what it turns into (an inserter that hands it straight to a
+    -- machine only if that machine takes it, a chest always).
+    st.stage("locks")
+    local leak_keys = {}
+    for key in pairs(st.spoil_points or {}) do
+      if key:sub(1, 5) == "leak:" then
+        leak_keys[#leak_keys + 1] = key
+      end
+    end
+    table.sort(leak_keys)
+    st.spoilers = st.spoilers or {}
+    if #leak_keys > 0 then
+      local where = {}
+      for _, made in pairs(st.machine_of) do
+        if made.entity and made.entity.valid then
+          where[made.id] = made.entity.position
+        end
+      end
+      local reader_of = {}
+      for _, node in pairs(st.graph.nodes) do
+        if node.spec.from then
+          reader_of[node.spec.from] = node
+        end
+      end
+      local node_ids = {}
+      for id in pairs(st.graph.nodes) do
+        node_ids[#node_ids + 1] = id
+      end
+      table.sort(node_ids)
+      local function after(node, kind, spec)
+        local between = st.edge(st.new_id("e"), (st.graph.edges[node.spec.to] or {}).capacity)
+        st.edge_segment[between], st.edge_lane[between] = st.edge_segment[node.spec.to], st.edge_lane[node.spec.to]
+        spec.from, spec.to = between, node.spec.to
+        node.spec.to = between
+        if kind == "tap" then
+          st.graph:tap(st.new_id("leak_tap"), spec)
+        else
+          st.graph:drop(st.new_id("leak_drop"), spec)
+        end
+      end
+      for _, key in ipairs(leak_keys) do
+        local machine_id, item = key:match("^leak:(.-):(.+)$")
+        local point = st.spoil_points[key][1]
+        if machine_id and st.graph.machines[machine_id] and point and point.speed and point.speed > 1e-9 then
+          local result, hatches = flow_graph.spoil_result(item)
+          local id = st.new_id("spoil")
+          st.graph:machine(id, { inputs = { [item] = 1 }, outputs = result and { [result] = 1 } or {}, time = 1, speed = point.speed })
+          st.graph.machines[id].spoil = item
+          for _, node_id in ipairs(node_ids) do
+            local node = st.graph.nodes[node_id]
+            local only = node.spec.only
+            if node.spec.machine == machine_id and node.kind == "tap" and (not only or only[item]) and not (only and next(only) == nil) then
+              after(node, "tap", { machine = id, rate = node.spec.rate, group = node.spec.group, only = { [item] = true }, at = node.spec.at,
+                inserter = node.spec.inserter, hand = node.spec.hand, near = node.spec.near, mix = node.spec.mix })
+            elseif result and node.spec.machine == machine_id and node.kind == "drop" and (not only or only[result]) then
+              local reader = not st.edge_segment[node.spec.to] and reader_of[node.spec.to]
+              local taker = reader and reader.kind == "tap" and st.graph.machines[reader.spec.machine]
+              if not reader or (taker and (taker.store or taker.inputs[result])) then
+                after(node, "drop", { machine = id, rate = node.spec.rate, group = node.spec.group, only = { [result] = true }, at = node.spec.at })
+              end
+            end
+          end
+          local position = where[machine_id] or (st.chest_hold or {})[machine_id] or {}
+          st.spoilers[#st.spoilers + 1] = { id = id, item = item, result = result, hatches = hatches, x = position.x, y = position.y,
+            in_machine = true, life = flow_graph.spoil_seconds(item) }
+        end
+      end
+    end
+    st.stage("leaks")
     flow_graph.held_hands(st.graph)
+    st.stage("held hands")
     st.result = { graph = st.graph, list = st.list, edge_segment = st.edge_segment, by_tile = st.by_tile, ends = st.ends, open_ends = st.open_ends, machines = st.machine_of, notes = st.notes, out_edge = st.out_edge,
       pending = st.pending, fluid_ends = st.fluid_ends or {}, fluid_sources = st.fluid_sources or {}, heat_networks = st.heat_networks or {},
-      spoilers = st.spoilers or {}, edge_lane = st.edge_lane }
+      spoilers = st.spoilers or {}, edge_lane = st.edge_lane, chest_hold = st.chest_hold or {} }
     return true
   end
   local builder = { phase = 1, steps = 0, count = #st.phases }
@@ -3508,7 +3645,11 @@ end
 
 -- The graph of an area as Lua source (to replay it away from the game, for finding out why an answer is what it is).
 function flow_graph.dump(surface, area)
-  local built = flow_graph.build_guessing(surface, area)
+  return flow_graph.dump_built(flow_graph.build_guessing(surface, area))
+end
+
+-- The same of a graph already built.
+function flow_graph.dump_built(built)
   local function literal(value)
     if type(value) == "table" then
       local parts = {}
@@ -3527,6 +3668,10 @@ function flow_graph.dump(surface, area)
   local lines = { "local flow = require('core.flow')", "local g = flow.graph()" }
   for id, edge in pairs(built.graph.edges) do
     lines[#lines + 1] = string.format("g:edge(%q, %s)", id, literal(edge.capacity))
+    -- (and how long it takes to cross, which the spoiling is worked out from: see core/freshness.lua)
+    if edge.seconds then
+      lines[#lines + 1] = string.format("g.edges[%q].seconds = %s", id, literal(edge.seconds))
+    end
   end
   for id, machine in pairs(built.graph.machines) do
     lines[#lines + 1] = string.format("g.machines[%q] = %s", id, literal(machine))
@@ -3798,7 +3943,9 @@ end
 -- Where items spoil on their way in a solved graph, as the places to read the design again with (see st.spoil_here): "segment id:lane" ->
 -- { item keys }, or nil when nothing does. (A machine whose craft takes an item spoiled is no such place: that stays a warning.)
 function flow_graph.spoil_points(built, solution)
+  local timed = perf.stages("spoil places") -- (with /lb-profile: how long each part takes)
   local ok, fresh = pcall(freshness.compute, built.graph, solution, flow_graph.spoil_seconds)
+  timed("freshness")
   if not (ok and fresh) then
     return nil
   end
@@ -3810,12 +3957,36 @@ function flow_graph.spoil_points(built, solution)
       dropped[node.spec.to] = true
     end
   end
+  -- (a lane standing back from a belt end is the end's: its items spoil there as they stand, see below, not once more where the backed-up lane
+  -- has them spoil on their way)
+  local standing_stretch = {}
+  for _, spoiler in ipairs(built.spoilers or {}) do
+    if spoiler.at_end and spoiler.along then
+      for _, stretch in ipairs(spoiler.along) do
+        standing_stretch[tostring(stretch.id) .. ":" .. tostring(spoiler.lane) .. ":" .. spoiler.item] = true
+      end
+    end
+  end
   for _, spoil in ipairs(fresh.crossings or fresh.spoils) do
+    if spoil.lane then
+      local on, side = built.edge_segment[spoil.lane], built.edge_lane and built.edge_lane[spoil.lane]
+      local id = on and on.id
+      if not id then
+        local named, number = spoil.lane:match("^[iop](.+)_(%d)$")
+        id, side = named, tonumber(number)
+      end
+      -- (only where it stands: bacteria put on a belt to a dead end turn on their way when the end takes what comes as it comes; their
+      -- crossing was dropped, and the furnaces beside the belt got no ore)
+      local lane = solution.lanes[spoil.lane]
+      if id and standing_stretch[tostring(id) .. ":" .. tostring(side) .. ":" .. spoil.item] and lane and (lane.room or 0) < 1e-3 then
+        spoil = {}
+      end
+    end
     if spoil.lane then
       local segment, lane = built.edge_segment[spoil.lane], built.edge_lane and built.edge_lane[spoil.lane]
       local id = segment and segment.id
       if not id then
-        local named, side = spoil.lane:match("^o(.+)_(%d)$")
+        local named, side = spoil.lane:match("^[iop](.+)_(%d)$")
         id, lane = named, tonumber(side)
       end
       if id and lane then
@@ -3827,10 +3998,13 @@ function flow_graph.spoil_points(built, solution)
         -- is left as fast as it comes)
         local part = spoil.part
         local carried = solution.lanes[spoil.lane] and solution.lanes[spoil.lane].flow or {}
-        table.insert(points[key], { item = spoil.item, speed = part and part * (carried[spoil.item] or 0) or nil })
+        -- (with no part, all of it: as many as the lane carried, not more; a place found on a lane that stands still, eggs on a belt that ends
+        -- at a stopped biochamber, took 7.5 a second as a sink of its own and drew the supply's full belt through)
+        table.insert(points[key], { item = spoil.item, speed = (part or 1) * (carried[spoil.item] or 0) })
       end
     end
   end
+  timed("crossings")
   -- Items standing at a belt end are taken first come, first served by the inserters there: they wait as many seconds as stand there over
   -- what is taken a second, and spoil only if that is longer than they keep. So of those from the inserter nearest the end that takes them back,
   -- as many spoil a second as stand there over their life less what is taken, none when that is less (the eggs of a supply belt that a
@@ -3875,9 +4049,186 @@ function flow_graph.spoil_points(built, solution)
         -- stand for good unless its hand is big enough to clear the tile)
         local front = math.min(waiting, flow_graph.front_standing(taker.spec.hand, taker.spec.inserter))
         past, waiting = past + front, waiting - front
+        -- (as fresh as they come onto the lane: a supply may put them on part spoiled already)
+        -- (the freshest place of the stretch: where they come on, or next to it when a supply's own tile has no figure)
+        local arrived = nil
+        local on_stretch = {}
+        for _, stretch in ipairs(spoiler.along) do
+          on_stretch[stretch] = true
+        end
+        for edge, segment in pairs(built.edge_segment) do
+          if on_stretch[segment] and built.edge_lane[edge] == spoiler.lane then
+            local value = fresh.lanes[edge] and fresh.lanes[edge][spoiler.item]
+            if value and (not arrived or value < arrived) then
+              arrived = value
+            end
+          end
+        end
+        arrived = arrived or 0
+        local life_left = spoiler.life * math.max(0, 1 - arrived)
+        -- (those that stand for good are each replaced, when one spoils, by the next that comes: one that has waited its way up the queue
+        -- already, as old as the items where the inserter takes them. Counted as fresh, the eggs at the front of a supply belt that a biochamber
+        -- takes 0.026 a second from hatched half as often as in the game: 3 standing, 13 waiting behind them, half their 900 s gone)
+        local at_front = fresh.lanes[taker.spec.from] and fresh.lanes[taker.spec.from][spoiler.item] or arrived
+        local standing = spoiler.life * math.max(0.1, 1 - math.max(arrived, at_front))
         points = points or {}
         points["end:" .. spoiler.segment .. ":" .. spoiler.lane .. ":" .. spoiler.item] = {
-          { item = spoiler.item, speed = (past + math.max(0, waiting - taken * spoiler.life)) / spoiler.life } }
+          { item = spoiler.item, speed = past / standing + math.max(0, waiting - taken * spoiler.life) / spoiler.life } }
+        -- What spoils while it waits stands where the inserters take from, and they take only what their machine uses: unless something along
+        -- the lane takes what it turns into (a filter inserter taking spoilage away), each item that spoils there takes one of the places they
+        -- reach for good, until none is left and the lane stops (measured: the nutrients a biochamber burns, on a belt that ends at it, waited
+        -- longer than they keep while the chamber stood with its output full; their spoilage filled the tile, and the chamber never ran again).
+        -- Eggs that hatch leave nothing behind.
+        local result_taken = spoiler.result == nil
+        for _, stretch in ipairs(spoiler.along) do
+          for _, node in ipairs(taps_of[stretch.id .. ":" .. spoiler.lane] or {}) do
+            local before = solution.lanes[node.spec.from] and solution.lanes[node.spec.from].flow or {}
+            local after = solution.lanes[node.spec.to] and solution.lanes[node.spec.to].flow or {}
+            if spoiler.result and (before[spoiler.result] or 0) - (after[spoiler.result] or 0) > 1e-9 then
+              result_taken = true
+            end
+          end
+        end
+        if not result_taken and waiting > 1e-9 and taken * life_left < waiting then
+          points["lock:" .. spoiler.segment .. ":" .. spoiler.lane] = true
+        end
+      end
+      -- (a locked lane stands still, all of it spoiled: nothing more comes to spoil there)
+      if spoiler.at_end and (spoiler.locks or (points and points["lock:" .. spoiler.segment .. ":" .. spoiler.lane])) then
+        points = points or {}
+        points["lock:" .. spoiler.segment .. ":" .. spoiler.lane] = true
+        points["end:" .. spoiler.segment .. ":" .. spoiler.lane .. ":" .. spoiler.item] = { { item = spoiler.item, speed = 1e-6 } }
+      end
+    end
+  end
+  timed("belt ends")
+  -- What spoils in a machine's input: its inserters keep it filled to about as many crafts as freshness.buffered_crafts says, and the items of one
+  -- kind there share one slot, which ages as a whole and spoils all at once when it is as old as they keep (the 8 mash of a biochamber that has
+  -- no nutrients turned to spoilage together every 3 minutes, and were put in again). What they turn into goes into the output (measured: not
+  -- the trash slots), where the inserters that take its products take it too; with none that can, it stays, and the inserters bring no more
+  -- (the input stood empty after the first 8). Nothing is put in again until the output is empty, and what comes in while the slot fills keeps
+  -- it younger: a cycle is the time they keep, half the filling and the emptying (30 mash of a bioflux chamber with no jelly: 180 s, 16 and 36,
+  -- 0.129 a second; the game 0.13). A machine that crafts slowly keeps them longer, the slot growing younger by what it takes (with c taken a
+  -- second, H held and L their life: H / c times -ln(1 - cL/H) instead of L), and none spoil once it takes them faster than they spoil. Not
+  -- the ingredient that holds it back: of that the slot is nearly empty. Its fuel too, if an inserter brings it and it spoils: 5 nutrients
+  -- in a biochamber (measured), over their 5 minutes. Items taken from where they stand at a belt end are counted for their whole life: their
+  -- place on the belt is counted there already, and the egg slot of a chamber fed from such a belt added only what it holds over 15 minutes.
+  local FUEL_HELD = 5
+  local made_of = {}
+  for _, made in pairs(built.machines or {}) do
+    made_of[made.id] = made
+  end
+  local carries, empties = {}, {} -- machine id -> the taps that bring it items, and the drops that take its products
+  for _, node in pairs(built.graph.nodes) do
+    if node.kind == "tap" and node.spec.machine and not (node.spec.only and next(node.spec.only) == nil) then
+      carries[node.spec.machine] = carries[node.spec.machine] or {}
+      table.insert(carries[node.spec.machine], node)
+    elseif node.kind == "drop" and node.spec.machine then
+      empties[node.spec.machine] = empties[node.spec.machine] or {}
+      table.insert(empties[node.spec.machine], node)
+    end
+  end
+  local function rate_of(nodes, item)
+    local sum = 0
+    for _, node in ipairs(nodes or {}) do
+      if not node.spec.only or node.spec.only[item] then
+        if not node.spec.rate or node.spec.rate >= 1e5 then
+          return nil
+        end
+        sum = sum + node.spec.rate
+      end
+    end
+    return sum > 1e-9 and sum or nil
+  end
+  for id, machine in pairs(built.graph.machines) do
+    local made = made_of[id]
+    local result = solution.machines[id]
+    if made and made.recipe and not machine.spoil and not machine.store and not machine.spill and carries[id] and result then
+      local count = machine.count or 1
+      local max = result.max or machine.max or 0
+      local each = (result.crafts or 0) / count
+      local crafts_held = freshness.buffered_crafts(max > 1e-9 and count / max or nil)
+      local fuel = made.burner and spoiling_fuel(made.burner.categories)
+      for item, amount in pairs(machine.inputs) do
+        local life = flow_graph.spoil_seconds(item)
+        local brought, arrived, standing = false, nil, false
+        for _, node in ipairs(carries[id]) do
+          if not node.spec.only or node.spec.only[item] then
+            brought = true
+            local value = fresh.lanes[node.spec.from] and fresh.lanes[node.spec.from][item]
+            if value and (not arrived or value < arrived) then
+              arrived = value
+            end
+            local segment, side = built.edge_segment[node.spec.from], built.edge_lane and built.edge_lane[node.spec.from]
+            if segment and standing_stretch[tostring(segment.id) .. ":" .. tostring(side) .. ":" .. item] then
+              standing = true
+            end
+          end
+        end
+        local is_fuel = fuel and fuel.name == item
+        if life and brought and amount > 0 and result.limited_by ~= "input:" .. item then
+          local held = is_fuel and FUEL_HELD or crafts_held * amount
+          local taken = each * amount -- a second, one machine
+          local keeps = life * math.max(0, 1 - ((not standing and arrived) or 0))
+          local share = keeps > 1e-9 and taken * keeps / held or 0
+          local cycle = nil
+          if keeps <= 1e-9 then
+            cycle = nil
+          elseif taken <= 1e-9 then
+            cycle = keeps
+          elseif share < 1 then
+            cycle = held / taken * -math.log(1 - share)
+          end
+          if cycle then
+            local filling = rate_of(carries[id], item)
+            local spoils_into = flow_graph.spoil_result(item)
+            local emptying = spoils_into and rate_of(empties[id], spoils_into)
+            cycle = cycle + (filling and held / filling / 2 or 0) + (emptying and held / emptying or 0)
+            local speed = count * held / cycle
+            if speed > 1e-6 then
+              points = points or {}
+              points["leak:" .. id .. ":" .. item] = { { item = item, speed = speed } }
+            end
+          end
+        end
+      end
+    end
+  end
+  timed("machines")
+  -- A chest is filled and emptied at one slot: its inserters put into the first slot with room and take from the last that holds something.
+  -- Once it stands full, all its other slots stand for good: what spoils there into something stays, and what hatches leaves its slot empty,
+  -- which is filled again (measured: 31 stacks of eggs in an iron chest stood while the 32nd went through; they hatched, about 0.6 a second).
+  -- So a full chest of what hatches takes as many a second as its other slots hold over their life. Full: the lane that feeds it stands
+  -- backed up behind its inserter.
+  for id, hold in pairs(built.chest_hold or {}) do
+    local machine = built.graph.machines[id]
+    local item = machine and next(machine.inputs)
+    local life = item and flow_graph.spoil_seconds(item)
+    if life and carries[id] then
+      local full, arrived, standing = false, nil, false
+      for _, node in ipairs(carries[id]) do
+        local lane = solution.lanes[node.spec.from]
+        local declared = built.graph.edges[node.spec.from]
+        local capacity = (lane and lane.capacity) or (declared and declared.capacity) or 0
+        if lane and lane.room ~= nil and lane.room <= 1e-6 * math.max(1, capacity)
+            and (lane.total or 0) < (lane.up_to_total or lane.total or 0) * (1 - 1e-3) then
+          full = true
+        end
+        local segment, side = built.edge_segment[node.spec.from], built.edge_lane and built.edge_lane[node.spec.from]
+        if segment and standing_stretch[tostring(segment.id) .. ":" .. tostring(side) .. ":" .. item] then
+          full = true
+          standing = true
+        end
+        local value = fresh.lanes[node.spec.from] and fresh.lanes[node.spec.from][item]
+        if value and (not arrived or value < arrived) then
+          arrived = value
+        end
+      end
+      -- (taken from where they stand at a belt end: for their whole life, as for a machine above)
+      local keeps = life * math.max(0, 1 - ((not standing and arrived) or 0))
+      if full and keeps > 1e-9 then
+        points = points or {}
+        points["leak:" .. id .. ":" .. item] = { { item = item, speed = hold.items / keeps } }
       end
     end
   end
@@ -3913,6 +4264,8 @@ function flow_graph.reader(surface, area, options)
   local known, rounds = {}, 0
   local spoil_checked, spoil_job = false, nil -- (the round that finds where items spoil on their way: see below)
   local spoil_found = nil -- (the places it found, kept when the design is read again)
+  local spoil_rounds = 0
+  local timed = perf.stages("reading a design") -- (with /lb-profile: how long each round of the guessing and the spoil solving took)
   -- How far the reading is, 0 to 1 (the phases of the builder; a second pass comes when recipes were guessed).
   -- (within a phase, the steps it has taken so far move it on towards the next a little, ever less: a long phase, the items of a large design,
   -- stood still on the bar for seconds)
@@ -3948,6 +4301,9 @@ function flow_graph.reader(surface, area, options)
             quick[key] = value
           end
           quick.quick, quick.cache = true, nil
+          if storage.lb and storage.lb.dump_spoil_rounds then
+            helpers.write_file("guess_round_" .. (rounds + 1) .. "_" .. spoil_rounds .. ".lua", flow_graph.dump_built(built), false)
+          end
           local ok, job = pcall(flow.job, built.graph, quick)
           guessing = ok and job or false
         end
@@ -3959,6 +4315,7 @@ function flow_graph.reader(surface, area, options)
           local chosen = ok and guessing.result and flow_graph.guess_from(built, guessing.result) or nil
           guessing = nil
           rounds = rounds + 1
+          timed("guessing round " .. rounds)
           local added = false
           for unit, recipe in pairs(chosen or {}) do
             if not known[unit] then
@@ -3990,6 +4347,10 @@ function flow_graph.reader(surface, area, options)
           -- (the full solving: how old items are hangs on how fast the machines take them, which the quick one does not settle; it had the mash
           -- of a dead-end belt fresh, and the copper bacteria made of it never spoiled on their way, as they do)
           quick.cache = nil
+          -- (for the tools: each spoil round's graph written out, to solve it away from the game)
+          if storage.lb and storage.lb.dump_spoil_rounds then
+            helpers.write_file("spoil_round_" .. (spoil_rounds + 1) .. ".lua", flow_graph.dump_built(built), false)
+          end
           local ok, job = pcall(flow.job, built.graph, quick)
           spoil_job = ok and job or false
         end
@@ -3999,8 +4360,37 @@ function flow_graph.reader(surface, area, options)
         if ok and not done then
           return false
         end
+        timed("spoil solving " .. (spoil_rounds + 1))
         local points = ok and spoil_job.result and flow_graph.spoil_points(built, spoil_job.result) or nil
         spoil_job, spoil_checked = nil, true
+        local count = 0
+        for _ in pairs(points or {}) do
+          count = count + 1
+        end
+        timed("spoil round " .. (spoil_rounds + 1) .. ", " .. count .. " places")
+        -- (a lane that locks stops the machines it fed, and what they took no longer goes: the places are found once more on the graph with
+        -- the lock, a few times while new ones turn up. A lock found stays.)
+        -- (so is a machine whose input spoils: what it takes no longer goes on, and what it turns into comes out of it. One found stays, with
+        -- what the latest solving says it takes: the first, before any belt end's standing items were found, had eggs taken from where they
+        -- stand count for what was left of their life, not all of it)
+        local new_lock = false
+        for key in pairs(points or {}) do
+          local kind = key:sub(1, 5)
+          if (kind == "lock:" or kind == "leak:") and not (spoil_found and spoil_found[key]) then
+            new_lock = true
+          end
+        end
+        for key, value in pairs(spoil_found or {}) do
+          local kind = key:sub(1, 5)
+          if kind == "lock:" or (kind == "leak:" and not (points and points[key])) then
+            points = points or {}
+            points[key] = value
+          end
+        end
+        spoil_rounds = spoil_rounds + 1
+        if new_lock and spoil_rounds < 4 then
+          spoil_checked = false
+        end
         if points then
           spoil_found = points
           builder = flow_graph.builder(surface, area, known, points)
@@ -4067,7 +4457,9 @@ function flow_graph.finish(built, solution, light, diagnosed)
     return list
   end
   -- How spoiled the items are where they go (nil when nothing in the design spoils; a failure leaves the figures without it).
+  local timed = perf.stages("finishing the figures") -- (with /lb-profile)
   local ok_fresh, fresh = pcall(freshness.compute, built.graph, solution, flow_graph.spoil_seconds)
+  timed("freshness")
   if not ok_fresh then
     log("living-blueprints: freshness failed: " .. tostring(fresh))
     fresh = nil
@@ -4137,7 +4529,9 @@ function flow_graph.finish(built, solution, light, diagnosed)
     -- (worked out before, in steps: see flow_graph.finisher)
     ok_diagnosis, diagnosis, links_of = true, diagnosed.diagnosis, diagnosed.links_of
   elseif not light then
+    timed("before the diagnosis")
     ok_diagnosis, diagnosis, links_of = pcall(diagnose, built, solution)
+    timed("diagnosis")
   end
   links_of = ok_diagnosis and links_of or {}
   diagnosis = ok_diagnosis and diagnosis or {}
@@ -4351,7 +4745,7 @@ function flow_graph.finish(built, solution, light, diagnosed)
     if crafts > 1e-6 then
       spoiling = spoiling or {}
       spoiling[#spoiling + 1] = { item = spoiler.item, result = spoiler.result, hatches = spoiler.hatches or nil, x = spoiler.x, y = spoiler.y,
-        rate = crafts, at_end = spoiler.at_end or nil }
+        rate = crafts, at_end = spoiler.at_end or nil, in_machine = spoiler.in_machine or nil }
     end
   end
   return { tiles = tiles, ends = ends, machines = machines, fluid_ends = fluid_ends, fluid_supplied = fluid_supplied, notes = built.notes, lost = solution.lost, unsettled = unsettled,
@@ -4401,11 +4795,19 @@ function flow_graph.solve(surface, area, options)
   if prepared.early then
     return prepared.early
   end
+  local timed = perf.stages("solving a design") -- (with /lb-profile)
+  if storage.lb and storage.lb.dump_spoil_rounds then
+    helpers.write_file("final.lua", flow_graph.dump_built(prepared.built), false)
+  end
+  timed("read")
   local ok, solution = pcall(flow.solve, prepared.built.graph, options)
+  timed("solved")
   if not ok then
     return { error = tostring(solution), notes = prepared.built.notes }
   end
-  return flow_graph.finish(prepared.built, solution)
+  local result = flow_graph.finish(prepared.built, solution)
+  timed("finished")
+  return result
 end
 
 

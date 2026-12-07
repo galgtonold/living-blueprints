@@ -289,7 +289,7 @@ def main() -> int:
         # ---- biochambers (Gleba), which burn nutrients: nutrients spoil, so one that nothing brings them to is not fuelled by hand and does
         # not run (it read 100 %); one that gets them back from what it makes runs, as if filled once; eggs handed over on the ground go round
         # the egg biochamber's loop; and eggs a supply belt holds that are taken faster than they hatch never hatch (they were said to)
-        def biochambers(fixture):
+        def biochambers(fixture, others="pentapod-egg"):
             design = game.call("import_text", (FIXTURES / fixture).read_text().strip())["ids"][-1]
             game.call("lab_open_player", design)
             t.wait_until(lambda: bl.figured(game), 30)
@@ -297,7 +297,7 @@ def main() -> int:
             # (opened where it is built for Nauvis first, which cannot keep the recipes: set again where they can be, the west one nutrients)
             game.run("local list = game.surfaces['living-blueprints-lab'].find_entities_filtered{name = 'biochamber'} "
                      "table.sort(list, function(a, b) return a.position.x < b.position.x end) "
-                     "for i, e in ipairs(list) do e.set_recipe(i == 1 and 'nutrients-from-yumako-mash' or 'pentapod-egg') end")
+                     "for i, e in ipairs(list) do e.set_recipe(i == 1 and 'nutrients-from-yumako-mash' or '%s') end" % others)
             game.call("flow_refresh_now")
             game.wait_ticks(60)
             t.wait_until(lambda: game.last_flow_report().get("machines") and not (game.last_flow_report().get("debug") or {}).get("job"), 180)
@@ -322,6 +322,14 @@ def main() -> int:
                                   "rcon.print(tostring(p.gui.screen['lb-flow-why'] ~= nil))").strip()
         t.check("which shows under the machine while the mouse is over it", shown == "true", shown)
         done()
+        report = biochambers("biochamber_mash_spoils_inside.txt")
+        inside = [p for p in report.get("spoiling") or [] if p.get("item") == "yumako-mash" and not p.get("at_end")]
+        rate = sum(p.get("rate") or 0 for p in inside)
+        print(f"   mash spoiling inside the stopped biochamber: {rate:.4f}/s")
+        # (measured: its inserter keeps 8 mash in it, two crafts; they spoil together every 3 minutes, its output inserter takes the spoilage and
+        # 8 more are put in: 0.044 a second, as long as the belt past it brings mash)
+        t.check("the mash a stopped biochamber holds spoils in it and is put in again, 8 every 3 minutes", 0.035 < rate < 0.055, inside)
+        done()
         report = biochambers("biochamber_nutrient_loop.txt")
         made = by_recipe(report, "nutrients-from-yumako-mash")
         t.check("one that gets its nutrients back from what it makes runs, as if filled once", len(made) == 1 and made[0]["crafts"] > 0, made)
@@ -338,6 +346,21 @@ def main() -> int:
         # with a small hand, and hatch one after another - but only those, not all the belt holds, which it takes faster than they hatch)
         t.check("eggs a small-handed inserter never reaches at the front of the belt hatch, the others are taken in time",
                 0.001 < rate < 0.008, hatching)
+        done()
+        report = biochambers("spoil/chest_eggs.txt")
+        inside = [p for p in report.get("spoiling") or [] if p.get("hatches") and not p.get("at_end")]
+        rate = sum(p.get("rate") or 0 for p in inside)
+        print(f"   eggs hatching in a full chest: {rate:.3f}/s")
+        # (a chest is filled and emptied at one slot: the other 31 stacks of 20 stand, hatch and are filled again, 620 over 15 minutes;
+        # measured over whole hours, about 0.6 a second)
+        t.check("the eggs standing in a full chest hatch, all its slots but the one they go through", 0.5 < rate < 0.8, inside)
+        done()
+        report = biochambers("spoil/nutrient_ring.txt", "nutrients-from-yumako-mash")
+        ring = [p for p in report.get("spoiling") or [] if p.get("item") == "nutrients" and not p.get("at_end") and not p.get("in_machine")]
+        rate = sum(p.get("rate") or 0 for p in ring)
+        print(f"   nutrients spoiling on a ring four biochambers burn from: {rate:.3f}/s")
+        # (they go round until a chamber takes them or they spoil: the game spoiled 0.365 a second over an hour, the figures 0.42)
+        t.check("nutrients going round a ring of belt spoil on it, as many as are not burnt in time", 0.3 < rate < 0.5, report.get("spoiling"))
         done()
         report = biochambers("biochamber_nutrient_inserter.txt")
         kinds = {m.get("recipe"): (m.get("diagnosis") or {}) for m in report.get("machines", [])}
