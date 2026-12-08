@@ -1978,7 +1978,7 @@ local function round_engine(graph, order, feedback, options)
           if value > EPSILON and (got[item] or 0) < value - 1e-6 then
             E.R.caps = E.R.caps or {}
             E.R.caps[tap_id] = E.R.caps[tap_id] or {}
-            if E.R.caps[tap_id][item] == nil or got[item] or 0 < E.R.caps[tap_id][item] - 1e-6 then
+            if E.R.caps[tap_id][item] == nil or (got[item] or 0) < E.R.caps[tap_id][item] - 1e-6 then
               E.R.caps[tap_id][item] = got[item] or 0
               again = true
             end
