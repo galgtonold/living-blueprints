@@ -1,6 +1,6 @@
 ---------------------------------------------------------------------------------------------------
 Version: 0.1.8
-Date: 2026-12-07
+Date: 2026-12-08
   Changes:
     - A machine whose inserter takes an item from a belt that is full of something else, where nothing could ever bring that item, is
       told that nothing brings it (a science biochamber whose egg inserter takes from the nutrients' belt was told that belt was too slow).
