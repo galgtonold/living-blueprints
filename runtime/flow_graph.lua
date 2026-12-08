@@ -364,17 +364,17 @@ function flow_graph.lane_mix(inserter, record)
   return out
 end
 
--- (the share of the straight belt's rate that an inserter of `kind` with `hand` takes from the curve `belt`: 1 on a straight belt, on the inner side
--- of a curve (where the belts in and out are; only a long arm reaches over one) and for a belt that is no transport belt)
-function flow_graph.curve_share(kind, inserter, belt, hand)
+-- (where an inserter stands at the curve `belt`: "facing_in" or "facing_out" (see inserter_curve_rates.lua), the measured belt nearest in speed, and
+-- the curve's inner lane; nil on a straight belt, on the inner side of a curve (where the belts in and out are; only a long arm reaches over
+-- one) and for a belt that is no transport belt)
+local function curve_place(inserter, belt)
   local ok, shape = pcall(function() return belt.type == "transport-belt" and belt.belt_shape end)
   if not (ok and shape and shape ~= "straight") then
-    return 1
+    return nil
   end
-  local rows = CURVE[kind] or CURVE.inserter
   local out = belt_way(belt)
-  if not (rows and out) then
-    return 1
+  if not out then
+    return nil
   end
   out = { math.floor(out[1] + 0.5), math.floor(out[2] + 0.5) }
   -- (the way the items come in: a right turn turns them clockwise)
@@ -383,7 +383,7 @@ function flow_graph.curve_share(kind, inserter, belt, hand)
   local side = math.abs(dx) >= math.abs(dy) and { dx > 0 and 1 or -1, 0 } or { 0, dy > 0 and 1 or -1 }
   local name = side[1] == into[1] and side[2] == into[2] and "facing_in" or side[1] == -out[1] and side[2] == -out[2] and "facing_out" or nil
   if not name then
-    return 1
+    return nil
   end
   if not CURVE_BELTS then
     CURVE_BELTS = {}
@@ -401,13 +401,40 @@ function flow_graph.curve_share(kind, inserter, belt, hand)
       nearest, distance = entry[2], math.abs(entry[1] - speed)
     end
   end
-  local points = rows[nearest] and rows[nearest][name]
+  return name, nearest, shape == "left" and 1 or 2
+end
+
+-- (the share of the straight belt's rate that an inserter of `kind` with `hand` takes from the curve `belt`: 1 where it is not at a curve's outer side)
+function flow_graph.curve_share(kind, inserter, belt, hand)
+  local name, nearest = curve_place(inserter, belt)
+  local rows = name and (CURVE.share[kind] or CURVE.share.inserter)
+  local points = rows and rows[nearest] and rows[nearest][name]
   if not points then
     return 1
   end
   local low_hand, low, high_hand, high = points[1], points[2], points[3], points[4]
   local fraction = math.max(0, math.min(1, (hand - low_hand) / (high_hand - low_hand)))
   return low + (high - low) * fraction
+end
+
+-- (the lane of the curve `belt` that the inserter takes nothing from as long as the items on it move: the inner one, for a slow arm (yellow, long)
+-- on a fast belt; nil where it catches them. Measured with items one by one: every one went by, with or without research. A burner inserter, or
+-- a mod's own one slower than the yellow, counts as a yellow one)
+function flow_graph.curve_blind_lane(inserter, belt)
+  if not (inserter and inserter.valid and belt and belt.valid) then
+    return nil
+  end
+  local kind = inserter.name
+  if not CURVE.share[kind] then
+    local speed = inserter_speeds(kind)
+    kind = (kind == "burner-inserter" or not (speed and speed.rotation) or speed.rotation <= BASE_ROTATION.inserter * 1.01) and "inserter" or nil
+  end
+  local blind = kind and CURVE.inner_blind[kind]
+  if not blind then
+    return nil
+  end
+  local name, nearest, inner = curve_place(inserter, belt)
+  return name and blind[nearest] and blind[nearest][name] and inner or nil
 end
 
 -- (`record`: what the reader has read of it already, see inserter_record: whether its ends are belts)
@@ -2569,7 +2596,19 @@ local function inserter_phases(st)
                   near_lane = not inserter.loader and (3 - st.lane_far_from(inserter, segment)) or nil,
                   mix = flow_graph.lane_mix(inserter.entity, inserter),
                   only = only, at = { x = inserter.position.x, y = inserter.position.y }, inserter = inserter.name,
-                  hand = arm_hand(inserter.entity), curve = inserter.curve }
+                  hand = arm_hand(inserter.entity), curve = inserter.curve,
+                  blind = not inserter.loader and flow_graph.curve_blind_lane(inserter.entity, inserter.pickup) or nil }
+                local tap = segment.taps[#segment.taps]
+                if tap.blind then
+                  -- (what it would take from that belt: for the reason, see the report)
+                  tap.blind_items = {}
+                  for _, item in ipairs(entry.takes) do
+                    if arriving_items[item] and (not only or only[item]) then
+                      tap.blind_items[#tap.blind_items + 1] = item
+                    end
+                  end
+                  table.sort(tap.blind_items)
+                end
               end
             end
           else
@@ -3079,7 +3118,10 @@ local function lane_phases(st)
         end
       end
       for _, tap in ipairs(segment.taps) do
-        steps[#steps + 1] = { "tap", tap }
+        -- (a slow arm at a curve takes nothing from its inner lane while the items move: see curve_blind_lane)
+        if tap.blind ~= lane then
+          steps[#steps + 1] = { "tap", tap }
+        end
       end
       for _, pick in ipairs(segment.picks or {}) do
         steps[#steps + 1] = { "pick", pick }
@@ -3154,7 +3196,7 @@ local function lane_phases(st)
           local after = st.edge(st.new_id("e"), segment.capacity)
           st.edge_segment[after], st.edge_lane[after] = segment, lane
           st.graph:tap(st.new_id("tap"), { from = current, to = after, machine = tap.machine, rate = tap.rate, group = tap.group, only = tap.only,
-            near = tap.near_lane == lane or nil, mix = tap.mix, at = tap.at, inserter = tap.inserter, hand = tap.hand, curve = tap.curve })
+            near = tap.near_lane == lane or nil, mix = tap.mix, at = tap.at, inserter = tap.inserter, hand = tap.hand, curve = tap.curve, blind = tap.blind })
           current = after
         end
         for _, stretch in ipairs(along or {}) do
@@ -3170,7 +3212,7 @@ local function lane_phases(st)
               local after = st.edge(st.new_id("e"), segment.capacity)
               st.edge_segment[after], st.edge_lane[after] = segment, lane
               st.graph:tap(st.new_id("tap"), { from = current, to = after, machine = tap.machine, rate = tap.rate, group = tap.group, only = only,
-                near = tap.near_lane == lane or nil, mix = tap.mix, at = tap.at, inserter = tap.inserter, hand = tap.hand, spare = true, curve = tap.curve })
+                near = tap.near_lane == lane or nil, mix = tap.mix, at = tap.at, inserter = tap.inserter, hand = tap.hand, spare = true, curve = tap.curve, blind = tap.blind })
               current = after
             end
           end
@@ -3492,6 +3534,27 @@ local function lane_phases(st)
               local waited = st.spoil_points and st.spoil_points["end:" .. segment.id .. ":" .. lane .. ":" .. item]
               last = st.spoil_here(segment, lane, last, { waited and { item = item, speed = waited[1].speed } or item }, standing, true, along, parts)
             end
+          end
+          -- (a slow arm at a curve that lets the moving items of its inner lane go by, see curve_blind_lane, still takes those that stand: the
+          -- ones the lane backs up with from this dead end, what nothing further on took. Its tap goes here, last: along a plain run of belt
+          -- back from the end, where the lane stays the same)
+          local current, seen = segment, {}
+          while current and not seen[current.id] do
+            seen[current.id] = true
+            for _, tap in ipairs(current.taps) do
+              if tap.blind == lane then
+                local after = st.edge(st.new_id("e"), segment.capacity)
+                st.edge_segment[after], st.edge_lane[after] = segment, lane
+                st.graph:tap(st.new_id("tap"), { from = last, to = after, machine = tap.machine, rate = tap.rate, group = tap.group, only = tap.only,
+                  near = tap.near_lane == lane or nil, mix = tap.mix, at = tap.at, inserter = tap.inserter, hand = tap.hand, curve = tap.curve,
+                  blind = tap.blind, blind_items = tap.blind_items, standing = true })
+                last = after
+              end
+            end
+            if #current.feeders ~= 1 or #current.sides > 0 then
+              break
+            end
+            current = current.feeders[1]
           end
           st.graph:sink(st.new_id("end"), { from = last, drain = false })
         end
@@ -4721,6 +4784,24 @@ function flow_graph.finish(built, solution, light, diagnosed)
           break
         end
       end
+    end
+  end
+  -- A machine whose slow inserter takes from the inner lane of a curve (see curve_blind_lane) gets only what backs up from the belt's end there, and
+  -- below full speed that is what holds it back: told so, whatever else the solving found to follow from it (an egg biochamber whose eggs went by
+  -- to the science chamber at the belt end; with no eggs it stopped, and then its nutrients stood and spoiled).
+  local blind_of = {}
+  for _, node in pairs(built.graph.nodes) do
+    local spec = node.kind == "tap" and node.spec
+    if spec and spec.standing and spec.blind_items and #spec.blind_items > 0 and not blind_of[spec.machine] then
+      blind_of[spec.machine] = spec
+    end
+  end
+  for _, entry in ipairs(machines) do
+    local spec = blind_of[entry.id]
+    if spec and (entry.max or 0) > 0 and (entry.crafts or 0) < 0.99 * entry.max then
+      local place = spec.at and { x = spec.at.x, y = spec.at.y } or nil
+      entry.diagnosis = { kind = "curve_blind", item = spec.blind_items[1], inserter = spec.inserter, at = place and { place } or nil,
+        roots = { { kind = "curve_blind", item = spec.blind_items[1], at = place and { place } or {}, sources = {} } } }
     end
   end
   -- How much of the heat of each heat network its heat exchangers take, on its reactors: a reactor burns its fuel all the same, so heat not taken

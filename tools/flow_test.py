@@ -299,6 +299,36 @@ def curve_pickup(game):
             and not one["out"]["curve"], f"{one}")
 
 
+def curve_blind(game):
+    # A yellow inserter on the outer side of a red curve catches none of the items that pass one by one on the curve's inner lane: they all go on
+    # (tools/inserter_curve.py --sparse; a user's egg loop died of it). A fast inserter in its place catches every one.
+    for row, kind in enumerate(("inserter", "fast-inserter")):
+        x, y = BASE[0] + 20 * row, BASE[1] + 620
+        fc.clear(game, x, y, 12, 10)
+        for k in range(3, 6):
+            fc.place(game, "fast-transport-belt", x + 3.5, y + k + 0.5, "north")
+        for k in range(0, 4):
+            fc.place(game, "fast-transport-belt", x + 3.5 + k, y + 2.5, "east")  # (the first of them the curve, a right turn)
+        fc.supply(game, x + 3.5, y + 6.5, "north", [], ["iron-plate"], 0, 0.5)  # (the right lane: the inner one of a right turn)
+        game.call("supply_make", x + 7.5, y + 2.5, "east", [], [], 0, 0)
+        fc.place(game, "infinity-chest", x + 1.5, y + 2.5, "north",
+                 "e.infinity_container_filters = {{name = 'iron-plate', count = 0, mode = 'exactly', index = 1}}")
+        fc.place(game, kind, x + 2.5, y + 2.5, "east")  # (across from where the belt goes on: facing out)
+        fc.power(game, x + 2.5, y + 0.5)
+        drain = (x + 7.5, y + 2.5)
+        result = game.call("flow_report", x - 1, y - 1, x + 12, y + 10)
+        lane = (tile(result, *drain) or {}).get("right") or {}
+        flow = lane.get("flow") if isinstance(lane, dict) else None
+        passing = flow.get("iron-plate", 0) if isinstance(flow, dict) else 0
+        measured = fc.run_and_read(game, [drain])[0]["right"].get("iron-plate", 0)
+        if kind == "inserter":
+            t.check("a yellow inserter on a red curve lets the plates on the inner lane go by: all 0.5 a second reach the drain, in the model and in the game",
+                    near(passing, 0.5, 0.02) and near(measured, 0.5, 0.08), f"model {passing}, game {measured}")
+        else:
+            t.check("a fast inserter in its place catches them all, in the model and in the game", passing < 0.02 and measured < 0.05,
+                    f"model {passing}, game {measured}")
+
+
 def linked_belt(game):
     # A pair of linked belts, far apart and facing different ways, carries both lanes from the one to the other like an underground belt.
     x, y = BASE[0], BASE[1] + 214
@@ -820,7 +850,7 @@ def async_open(game):
             and steps["n"] > 1, f"{final} after {steps['n']} looks")
 
 
-STEPS = [splitter, priority_and_filter, side_load, machine, stores, loop, underground_curve, sideload_priority, underground_sideload, splitter_pickup, curve_pickup,
+STEPS = [splitter, priority_and_filter, side_load, machine, stores, loop, underground_curve, sideload_priority, underground_sideload, splitter_pickup, curve_pickup, curve_blind,
          linked_belt, *MINING, fuel, drills_and_furnaces, furnace_without_recipe, fluid, pumpjack, boiler, plastic, in_line, display, cached_figures,
          async_open]
 
