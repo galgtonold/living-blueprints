@@ -32,6 +32,8 @@ import time
 os.environ.setdefault("LB_INSTANCE", "t")
 # (its clients load light graphics, see player_test.LEAN_GRAPHICS: several run at once)
 os.environ.setdefault("LB_CLIENT_LEAN", "1")
+# (and the mods of .itest/mods with Remove Animations, which only changes pictures: see run_mods)
+os.environ.setdefault("LB_MODS", "mods-run")
 
 import integration_test as t  # noqa: E402
 import player_test as pt  # noqa: E402
@@ -159,6 +161,36 @@ def changed_suites() -> list:
     return [name for name in SUITES if name in chosen]
 
 
+# The mods of run_all's games: those of .itest/mods (this mod and the test probe, linked) and Remove Animations 2.0.3
+# (mods.factorio.com/mod/remove-animations: data-final-fixes that drop the frames of animations, nothing else). A client joined with it in about
+# 21 s and 5.4 GB at most, against 27 s and 7.2 GB without (.itest/client_cost.py, Dec 2026). Not in the play, showcase or video games, which
+# should move. Its zip is kept in .itest/extra-mods (not in Git); without it the games run without it.
+EXTRA_MODS = {"remove-animations": "remove-animations_2.0.3.zip"}
+
+
+def run_mods() -> None:
+    """Makes the mods folder of run_all's games (t.MODS, .itest/mods-run) when it is missing or out of date."""
+    if t.MODS.name != "mods-run":
+        return
+    base = t.ITEST / "mods"
+    t.MODS.mkdir(exist_ok=True)
+    for name in ("living-blueprints", "lb-screenshot-probe_0.1.0"):
+        link = t.MODS / name
+        if not link.exists():
+            subprocess.run(["cmd", "/c", "mklink", "/J", str(link), str((base / name).resolve())], check=True, capture_output=True)
+    (t.MODS / "mod-settings.dat").write_bytes((base / "mod-settings.dat").read_bytes())
+    listed = json.loads((base / "mod-list.json").read_text(encoding="utf-8"))
+    for name, zip_name in EXTRA_MODS.items():
+        source = t.ITEST / "extra-mods" / zip_name
+        if source.exists() and not (t.MODS / zip_name).exists():
+            (t.MODS / zip_name).write_bytes(source.read_bytes())
+        if (t.MODS / zip_name).exists():
+            listed["mods"] = [m for m in listed["mods"] if m["name"] != name] + [{"name": name, "enabled": True}]
+    text = json.dumps(listed, indent=2)
+    if not (t.MODS / "mod-list.json").exists() or (t.MODS / "mod-list.json").read_text(encoding="utf-8") != text:
+        (t.MODS / "mod-list.json").write_text(text, encoding="utf-8")
+
+
 def fingerprint() -> str:
     """The mod's code and the test probe. A game started from other code is restarted, since the
     running game does not pick up changed mod files. (game.reload_script cannot do it either: measured 2026-12-08, the server
@@ -168,6 +200,10 @@ def fingerprint() -> str:
     paths = [ROOT / name for name in MOD_FILES]
     paths += sorted((ROOT / "runtime").glob("*.lua")) + sorted((ROOT / "core").glob("*.lua"))
     paths.append(t.MODS / "lb-screenshot-probe_0.1.0" / "control.lua")
+    # (and the mods it runs with: a game kept from another folder of mods is started again)
+    digest.update(str(t.MODS).encode())
+    if (t.MODS / "mod-list.json").exists():
+        paths.append(t.MODS / "mod-list.json")
     for path in paths:
         digest.update(path.read_bytes())
     return digest.hexdigest()
@@ -745,6 +781,7 @@ def main() -> int:
     if not suites:
         print("Nothing changed since the last green run: no suite needs to run.")
         return 0
+    run_mods()
     started = time.time()
     worker = "--worker" in argv
     # (the units the queue would hand out: a suite of steps alone still goes to several games, see queue_units)

@@ -19,8 +19,9 @@ ITEST = ROOT / ".itest"
 # own: other config and data folders, other ports, other pid and save files, so a game being played is never touched.
 INSTANCE = os.environ.get("LB_INSTANCE", "")
 SUFFIX = "-" + INSTANCE if INSTANCE else ""
-# (an instance can have a folder of mods of its own, mods-NAME: the Pyanodon instance `p`)
-MODS = ITEST / (f"mods{SUFFIX}" if (ITEST / f"mods{SUFFIX}").exists() else "mods")
+# (an instance can have a folder of mods of its own, mods-NAME: the Pyanodon instance `p`; LB_MODS names one for all instances of a tool:
+# run_all's, see run_all.run_mods)
+MODS = ITEST / (os.environ.get("LB_MODS") or (f"mods{SUFFIX}" if (ITEST / f"mods{SUFFIX}").exists() else "mods"))
 FACTORIO = pathlib.Path(r"C:\Program Files (x86)\Steam\steamapps\common\Factorio\bin\x64\factorio.exe")
 CONFIG = ITEST / f"config{SUFFIX}.ini"
 SAVE = ITEST / f"itest{SUFFIX}.zip"
