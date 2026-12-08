@@ -1154,7 +1154,7 @@ function api.flow_last_report()
     report.failed = state.flow_failed
   end
   if state then
-    report.debug = { job = state.flow_job ~= nil, last = state.flow_last, count = state.flow_count, wait = state.flow_wait, tick = game.tick, stale = state.flow_stale,
+    report.debug = { job = state.flow_job ~= nil, last = state.flow_last, count = state.flow_count, wait = state.flow_wait, tick = game.tick, stale = state.flow_stale, cache_hits = state.flow_cache_hits, cached = #(state.flow_cache or {}),
       parts = state.flow_last_parts, units = state.flow_last_units, provisional = state.flow_provisional_tick, done = state.flow_done and state.flow_done.tick }
   end
   return json(report)
@@ -4456,6 +4456,21 @@ function api.view_state()
     refresh_held = storage.lb.refresh_deferred or false,
     dragged_ticks_ago = storage.lb.dragged and storage.lb.dragged[player.index] and game.tick - storage.lb.dragged[player.index] or nil,
   })
+end
+
+-- (for tests) the items a second the figures give the inserter at a spot, and the share of it a curve of belt it takes from leaves (1: none).
+function api.inserter_rate_at(surface_name, x, y)
+  local inserter = game.surfaces[surface_name].find_entities_filtered({ type = "inserter", position = { x, y }, radius = 0.6 })[1]
+  if not inserter then
+    return json({ found = false })
+  end
+  local record = { pickup = inserter.pickup_target, drop = inserter.drop_target }
+  record.pickup_belt = record.pickup and (record.pickup.type == "transport-belt" or record.pickup.type == "underground-belt" or record.pickup.type == "splitter") or false
+  record.drop_belt = record.drop and (record.drop.type == "transport-belt" or record.drop.type == "underground-belt" or record.drop.type == "splitter") or false
+  local rate = flow_graph.inserter_rate(inserter, record)
+  local hand = math.max(1, 1 + inserter.force.inserter_stack_size_bonus)
+  local share = record.pickup_belt and flow_graph.curve_share(inserter.name, inserter, record.pickup, hand) or 1
+  return json({ found = true, rate = rate, curve = record.curve or false, share = share })
 end
 
 -- (for tests) the items a second the figures give an inserter of a kind with a hand of one, chest to chest, for pickup and drop spots relative to

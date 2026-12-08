@@ -1,4 +1,13 @@
 ---------------------------------------------------------------------------------------------------
+Version: 0.1.9
+Date: 2026-12-08
+  Changes:
+    - The figures of the last six states of a blueprint are kept: undoing a change, or going back to an alternative tried before, shows
+      them at once instead of working them out again.
+    - An inserter takes less from a curve of belt than beside a straight one (measured in the game: a tenth less across from where the
+      belt comes in, up to a quarter less with a big hand on either outer side), and the figures now say so. When such an inserter is too
+      slow, its reason says it takes from a curve.
+---------------------------------------------------------------------------------------------------
 Version: 0.1.8
 Date: 2026-12-08
   Changes:

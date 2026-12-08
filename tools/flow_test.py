@@ -270,6 +270,35 @@ def splitter_pickup(game):
             f"{measured_top} {measured_bottom}")
 
 
+def curve_pickup(game):
+    # An inserter takes less from a curve of belt than beside a straight one (tools/inserter_curve.py): on the outer side across from where the belt
+    # comes in at any hand, on the other outer side only with a bigger hand; beside the straight belt before the curve, nothing changes.
+    x, y = BASE[0], BASE[1] + 600
+    fc.clear(game, x, y, 12, 10)
+    fc.belts(game, x + 3.5, y + 6.5, 4, "north")
+    fc.belts(game, x + 3.5, y + 2.5, 4, "east")
+    fc.place(game, "iron-chest", x + 3.5, y + 0.5)
+    fc.place(game, "inserter", x + 3.5, y + 1.5, "south")  # across from where the belt comes in (facing in)
+    fc.place(game, "iron-chest", x + 1.5, y + 2.5)
+    fc.place(game, "inserter", x + 2.5, y + 2.5, "east")  # across from where it goes on (facing out)
+    fc.place(game, "iron-chest", x + 5.5, y + 5.5)
+    fc.place(game, "inserter", x + 4.5, y + 5.5, "west")  # beside the straight belt
+    fc.power(game, x + 6.5, y + 0.5)
+    spots = {"in": (x + 3.5, y + 1.5), "out": (x + 2.5, y + 2.5), "straight": (x + 4.5, y + 5.5)}
+    try:
+        game.run("game.forces.player.inserter_stack_size_bonus = 3")
+        four = {name: game.call("inserter_rate_at", "nauvis", *spot) for name, spot in spots.items()}
+        game.run("game.forces.player.inserter_stack_size_bonus = 0")
+        one = {name: game.call("inserter_rate_at", "nauvis", *spot) for name, spot in spots.items()}
+    finally:
+        game.run("game.forces.player.inserter_stack_size_bonus = 0")
+    t.check("with a hand of four the inserter on either outer side of a curve takes less (as measured), the one beside a straight belt the same",
+            near(four["in"]["share"], 0.913, 0.005) and near(four["out"]["share"], 0.925, 0.005) and four["straight"]["share"] == 1
+            and four["in"]["curve"] and not four["straight"]["curve"] and four["in"]["rate"] < four["straight"]["rate"], f"{four}")
+    t.check("with a hand of one only the side the items come straight at loses", near(one["in"]["share"], 0.919, 0.005) and one["out"]["share"] == 1
+            and not one["out"]["curve"], f"{one}")
+
+
 def linked_belt(game):
     # A pair of linked belts, far apart and facing different ways, carries both lanes from the one to the other like an underground belt.
     x, y = BASE[0], BASE[1] + 214
@@ -697,6 +726,43 @@ def in_line(game):
     t.check("and the game agrees", sum(measured["right"].values()) > 0.5 and sum(measured["left"].values()) < 0.05, str(measured))
 
 
+def cached_figures(game):
+    # A change undone shows the figures of before at once, from those kept of the last states (lab_flow.cache_put), not worked out again.
+    game.call("wire_state_run", "close")  # (the editing area of the step before may still be open)
+    game.call("ensure_character")
+    ox, oy = BASE[0] + 140, BASE[1] + 100
+    game.call("clear_area", ox - 5, oy - 5, ox + 20, oy + 20)
+    game.call("place", "transport-belt", ox + 4.5, oy + 4.5, 0)
+    design = game.call("create_design", "Cached figures", ox + 4, oy + 4, ox + 8, oy + 8)["id"]
+    t.check("the design for the kept figures opens", game.call("lab_open_player", design).get("ok") is True)
+    origin = game.call("lab_origin", design)
+    x, y = origin["x"] + 10, origin["y"] + 10
+    lab = "living-blueprints-lab"
+    game.run("local s = game.surfaces['%s'] local f = game.players[1].force "
+             "for i = 1, 4 do s.create_entity{name = 'transport-belt', position = {x = %s + i, y = %s}, direction = defines.direction.east, force = f} end"
+             % (lab, x + 0.5, y + 0.5))
+    game.call("supply_make", x + 0.5, y + 0.5, "east", ["iron-plate"], [], 5, 0, lab)
+    game.call("supply_make", x + 5.5, y + 0.5, "east", [], [], 0, 0, lab)
+    arriving = lambda rate: any("[item=iron-plate] %s/s" % rate in s for s in game.call("flow_marks")["texts"])
+    debug = lambda: game.last_flow_report().get("debug") or {}
+
+    def supply(rate):
+        game.run("local s = game.surfaces['%s'] for _, e in pairs(s.find_entities_filtered{name = 'lb-supply', position = {%s, %s}, radius = 0.4}) do "
+                 "e.destroy() end" % (lab, x + 0.5, y + 0.5))
+        game.call("supply_make", x + 0.5, y + 0.5, "east", ["iron-plate"], [], rate, 0, lab)
+    t.check("5 a second arrive", t.wait_until(lambda: arriving(5) and not debug().get("job"), 15), str(game.call("flow_marks")["texts"]))
+    supply(3)
+    t.check("the supply set to 3 a second: 3 arrive", t.wait_until(lambda: arriving(3) and not debug().get("job"), 15), str(game.call("flow_marks")["texts"]))
+    hits = debug().get("cache_hits") or 0
+    supply(5)
+    t.check("set back to 5, the 5 a second show at once, from the figures kept", t.wait_until(lambda: arriving(5), 1), str(game.call("flow_marks")["texts"]))
+    state = debug()
+    t.check("not worked out again: no work under way, one figure taken from those kept", (state.get("cache_hits") or 0) == hits + 1 and not state.get("job")
+            and not state.get("stale"), state)
+    game.call("gui_click", "lb-discard")
+    game.call("gui_click", "lb-do-discard")
+
+
 def async_open(game):
     # A very large design opens a few steps at a time with a bar, not all in one tick, and ends up the same as when it opens at once.
     game.call("wire_state_run", "close")  # (the editing area of the step before is still open)
@@ -754,12 +820,13 @@ def async_open(game):
             and steps["n"] > 1, f"{final} after {steps['n']} looks")
 
 
-STEPS = [splitter, priority_and_filter, side_load, machine, stores, loop, underground_curve, sideload_priority, underground_sideload, splitter_pickup,
-         linked_belt, *MINING, fuel, drills_and_furnaces, furnace_without_recipe, fluid, pumpjack, boiler, plastic, in_line, display, async_open]
+STEPS = [splitter, priority_and_filter, side_load, machine, stores, loop, underground_curve, sideload_priority, underground_sideload, splitter_pickup, curve_pickup,
+         linked_belt, *MINING, fuel, drills_and_furnaces, furnace_without_recipe, fluid, pumpjack, boiler, plastic, in_line, display, cached_figures,
+         async_open]
 
 # The steps that need the joined player (map labels, the editing area): the others build on the map and read figures, and run_all hands them to
 # servers with no client (see run_all.HEADLESS_RUNNERS).
-PLAYER_STEPS = {"display", "async_open"}
+PLAYER_STEPS = {"display", "cached_figures", "async_open"}
 
 
 def main() -> int:

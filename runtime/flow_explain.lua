@@ -206,6 +206,15 @@ function explain.stepper(built, solution)
           local node = graph.nodes[first.key]
           diagnosis.inserter = node and node.spec and node.spec.inserter or nil
         end
+        -- (one that takes from a curve of belt takes less there than beside a straight belt: said, as moving it is a fix)
+        if first.side == "in" then
+          for node_id, node in pairs(graph.nodes) do
+            if node.kind == "tap" and node.spec and node.spec.curve and (node_id == first.key or node.spec.group == first.key) then
+              diagnosis.curve = true
+              break
+            end
+          end
+        end
       elseif first.kind == "machine" then
         local at = machine_at[first.key]
         diagnosis = { kind = "short", item = first.item, maker = at and at.name or nil, more = more_makers(first.item, first.key),

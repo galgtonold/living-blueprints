@@ -132,6 +132,12 @@ local MEASURED = require("runtime.inserter_rates")
 -- three tiles, by the way the belt runs (tools/inserter_geometry_belts.py, runtime/inserter_belt_rates.lua). Where the items come from along the
 -- belt matters a lot: the same spots move three times as much when the belt brings the items to the side the hand swings to.
 local BELT_RIGS = require("runtime.inserter_belt_rates")
+-- And what an inserter takes from a curve of belt, as a share of what it takes beside a straight one (tools/inserter_curve.py,
+-- runtime/inserter_curve_rates.lua): a tenth less on the outer side across from where the belt comes in at any hand, and up to a quarter less on
+-- either outer side with a big hand. (A yellow inserter beside a red curve in a user's design took 16 % less than the table's straight belt said,
+-- and the machine it fed stalled.)
+local CURVE = require("runtime.inserter_curve_rates")
+local CURVE_BELTS = nil -- { { speed, name } } of the measured belts
 
 local function measured(kind, scenario, hand)
   local row = MEASURED[kind] and MEASURED[kind][scenario]
@@ -358,6 +364,52 @@ function flow_graph.lane_mix(inserter, record)
   return out
 end
 
+-- (the share of the straight belt's rate that an inserter of `kind` with `hand` takes from the curve `belt`: 1 on a straight belt, on the inner side
+-- of a curve (where the belts in and out are; only a long arm reaches over one) and for a belt that is no transport belt)
+function flow_graph.curve_share(kind, inserter, belt, hand)
+  local ok, shape = pcall(function() return belt.type == "transport-belt" and belt.belt_shape end)
+  if not (ok and shape and shape ~= "straight") then
+    return 1
+  end
+  local rows = CURVE[kind] or CURVE.inserter
+  local out = belt_way(belt)
+  if not (rows and out) then
+    return 1
+  end
+  out = { math.floor(out[1] + 0.5), math.floor(out[2] + 0.5) }
+  -- (the way the items come in: a right turn turns them clockwise)
+  local into = shape == "right" and { out[2], -out[1] } or { -out[2], out[1] }
+  local dx, dy = inserter.position.x - belt.position.x, inserter.position.y - belt.position.y
+  local side = math.abs(dx) >= math.abs(dy) and { dx > 0 and 1 or -1, 0 } or { 0, dy > 0 and 1 or -1 }
+  local name = side[1] == into[1] and side[2] == into[2] and "facing_in" or side[1] == -out[1] and side[2] == -out[2] and "facing_out" or nil
+  if not name then
+    return 1
+  end
+  if not CURVE_BELTS then
+    CURVE_BELTS = {}
+    for _, belt_name in ipairs({ "transport-belt", "fast-transport-belt", "express-transport-belt" }) do
+      local prototype = prototypes.entity[belt_name]
+      if prototype then
+        CURVE_BELTS[#CURVE_BELTS + 1] = { prototype.belt_speed, belt_name }
+      end
+    end
+  end
+  local speed = belt.prototype.belt_speed
+  local nearest, distance = "transport-belt", math.huge
+  for _, entry in ipairs(CURVE_BELTS) do
+    if math.abs(entry[1] - speed) < distance then
+      nearest, distance = entry[2], math.abs(entry[1] - speed)
+    end
+  end
+  local points = rows[nearest] and rows[nearest][name]
+  if not points then
+    return 1
+  end
+  local low_hand, low, high_hand, high = points[1], points[2], points[3], points[4]
+  local fraction = math.max(0, math.min(1, (hand - low_hand) / (high_hand - low_hand)))
+  return low + (high - low) * fraction
+end
+
 -- (`record`: what the reader has read of it already, see inserter_record: whether its ends are belts)
 function flow_graph.inserter_rate(inserter, record)
   local hand = inserter_hand(inserter)
@@ -413,10 +465,19 @@ function flow_graph.inserter_rate(inserter, record)
     local wait = 60 * hand / rate - 2 * leg_own
     return 60 * hand / math.max(2 * leg_now + wait, 2.5)
   end
-  if scenario == "both" then
-    return math.min(rate_for("to_belt"), rate_for("from_belt"))
+  -- (taking from a curve: less, see CURVE; the record keeps that it does, for the reason shown when the inserter is too slow)
+  local share = 1
+  if takes_belt then
+    local belt = record and record.pickup or inserter.pickup_target
+    share = belt and belt.valid and flow_graph.curve_share(kind, inserter, belt, hand) or 1
+    if record then
+      record.curve = share < 0.995 or nil
+    end
   end
-  return rate_for(scenario)
+  if scenario == "both" then
+    return math.min(rate_for("to_belt"), rate_for("from_belt") * share)
+  end
+  return rate_for(scenario) * (scenario == "from_belt" and share or 1)
 end
 
 -- An arm that takes a machine's products out never holds more than the machine's output holds: a machine stops with its output full, at as many
@@ -2508,7 +2569,7 @@ local function inserter_phases(st)
                   near_lane = not inserter.loader and (3 - st.lane_far_from(inserter, segment)) or nil,
                   mix = flow_graph.lane_mix(inserter.entity, inserter),
                   only = only, at = { x = inserter.position.x, y = inserter.position.y }, inserter = inserter.name,
-                  hand = arm_hand(inserter.entity) }
+                  hand = arm_hand(inserter.entity), curve = inserter.curve }
               end
             end
           else
@@ -3093,7 +3154,7 @@ local function lane_phases(st)
           local after = st.edge(st.new_id("e"), segment.capacity)
           st.edge_segment[after], st.edge_lane[after] = segment, lane
           st.graph:tap(st.new_id("tap"), { from = current, to = after, machine = tap.machine, rate = tap.rate, group = tap.group, only = tap.only,
-            near = tap.near_lane == lane or nil, mix = tap.mix, at = tap.at, inserter = tap.inserter, hand = tap.hand })
+            near = tap.near_lane == lane or nil, mix = tap.mix, at = tap.at, inserter = tap.inserter, hand = tap.hand, curve = tap.curve })
           current = after
         end
         for _, stretch in ipairs(along or {}) do
@@ -3109,7 +3170,7 @@ local function lane_phases(st)
               local after = st.edge(st.new_id("e"), segment.capacity)
               st.edge_segment[after], st.edge_lane[after] = segment, lane
               st.graph:tap(st.new_id("tap"), { from = current, to = after, machine = tap.machine, rate = tap.rate, group = tap.group, only = only,
-                near = tap.near_lane == lane or nil, mix = tap.mix, at = tap.at, inserter = tap.inserter, hand = tap.hand, spare = true })
+                near = tap.near_lane == lane or nil, mix = tap.mix, at = tap.at, inserter = tap.inserter, hand = tap.hand, spare = true, curve = tap.curve })
               current = after
             end
           end
@@ -3548,7 +3609,7 @@ function flow_graph.builder(surface, area, chosen, spoil_points)
             local only = node.spec.only
             if node.spec.machine == machine_id and node.kind == "tap" and (not only or only[item]) and not (only and next(only) == nil) then
               after(node, "tap", { machine = id, rate = node.spec.rate, group = node.spec.group, only = { [item] = true }, at = node.spec.at,
-                inserter = node.spec.inserter, hand = node.spec.hand, near = node.spec.near, mix = node.spec.mix })
+                inserter = node.spec.inserter, hand = node.spec.hand, near = node.spec.near, mix = node.spec.mix, curve = node.spec.curve })
             elseif result and node.spec.machine == machine_id and node.kind == "drop" and (not only or only[result]) then
               local reader = not st.edge_segment[node.spec.to] and reader_of[node.spec.to]
               local taker = reader and reader.kind == "tap" and st.graph.machines[reader.spec.machine]

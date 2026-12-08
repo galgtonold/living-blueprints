@@ -485,6 +485,10 @@ function lab.machine_efficiency_lines(machine)
       why = { diagnosis.out and "lb.flow-why-inserter-out" or diagnosis.theirs and "lb.flow-why-inserter-theirs" or "lb.flow-why-inserter-in",
         named({ diagnosis.item or name }),
         entity_named(diagnosis.inserter or "inserter") }
+      if diagnosis.curve and not diagnosis.out then
+        -- (it takes from a curve of belt, where an inserter picks up less: tools/inserter_curve.py)
+        why = { "", why, " ", { "lb.flow-why-inserter-curve" } }
+      end
       root = nil
     elseif diagnosis and diagnosis.kind == "short" then
       -- (its makers all work at full speed: there are too few, and how many more of them it takes is said; the line goes to them)
@@ -1349,6 +1353,39 @@ local function count_parts(surface, area)
   return surface.count_entities_filtered({ area = area_box(area), type = COUNT_SKIPPED, invert = true })
 end
 
+-- The figures of the last few states of the design, by its count of parts and signature (what decides that it changed): a change undone, or a
+-- switch back to an alternative tried a moment ago, shows its figures at once instead of working them out again. Kept with the edit, in storage
+-- (every machine of a multiplayer game has the same), for as long as it is open, and not for a large design (its figures take room in the save).
+local CACHE_STATES = 6
+local CACHE_PARTS = 2000
+
+local function cache_put(open, count, sign, result)
+  if not (count and sign and result) or count > CACHE_PARTS or result.error then
+    return
+  end
+  local key = count .. "#" .. sign
+  local cache = open.flow_cache or {}
+  for index = #cache, 1, -1 do
+    if cache[index].key == key then
+      table.remove(cache, index)
+    end
+  end
+  table.insert(cache, 1, { key = key, result = result })
+  for index = #cache, CACHE_STATES + 1, -1 do
+    cache[index] = nil
+  end
+  open.flow_cache = cache
+end
+
+local function cache_get(open, count, sign)
+  local key = count .. "#" .. sign
+  for _, entry in ipairs(open.flow_cache or {}) do
+    if entry.key == key then
+      return entry.result
+    end
+  end
+end
+
 local function stop_job(player_index, open)
   running[player_index] = nil
   if open then
@@ -1391,6 +1428,19 @@ function lab.refresh_flow(player)
     sign = signature(surface, area)
   end
   local changed = count ~= open.flow_count or sign ~= open.flow_signature
+  -- (a state seen a moment ago: its figures at once, see cache_put; checked quietly a few seconds later all the same, as after any change, for what
+  -- the signature does not read)
+  local cached = changed and cache_get(open, count, sign)
+  if cached then
+    stop_job(player.index, open)
+    open.flow_count, open.flow_signature, open.flow_last = count, sign, game.tick
+    open.flow_changed_at, open.flow_seen = nil, nil
+    set_stale(open, false)
+    conclude(player, open, surface, true, cached)
+    open.flow_recheck = game.tick + RECHECK_TICKS
+    open.flow_cache_hits = (open.flow_cache_hits or 0) + 1
+    return
+  end
   if changed then
     -- (at once: the figures drawn are out of date from now until the new ones are worked out)
     set_stale(open, true)
@@ -1450,6 +1500,9 @@ function lab.refresh_flow(player)
   if slice <= 0 then
     local ok, result = pcall(flow_graph.solve, surface, area_box(area), solve_options(player))
     conclude(player, open, surface, ok, result)
+    if ok then
+      cache_put(open, count, sign, result)
+    end
     return
   end
   -- The reading of the world and then the solving are done a slice a tick (lab.flow_step), from here on.
@@ -1509,6 +1562,8 @@ function lab.flow_reset(player)
   local open = open_of(player)
   if open then
     open.flow_count, open.flow_key, open.flow_last = nil, nil, 0
+    -- (what the figures were worked out under changed, where the design is built, say: the figures kept are of no use now)
+    open.flow_cache = nil
   end
 end
 
@@ -1719,6 +1774,7 @@ flow_step_all = function()
           local unchanged = surface and area and count_parts(surface, area) == job.count and known_signature(open, surface, area) == job.signature
           if unchanged and entry.finisher and entry.finisher.result then
             perf.measure("lab.conclude", conclude, player, open, surface, true, entry.finisher.result)
+            cache_put(open, job.count, job.signature, entry.finisher.result)
             -- After a change the figures are worked out once more a few seconds later, quietly (the parts that are the same come from the cache):
             -- what the game settles a moment after a build (how pipes join, say) or what no signature reads would otherwise stay on show until
             -- the look of every half minute. (A design grown bit by bit showed a machine at half its speed until then.)
