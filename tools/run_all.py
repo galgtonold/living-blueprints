@@ -477,13 +477,24 @@ def run_here(suites, argv) -> dict:
         else:
             rcon = t.start_server()
             game = t.Game(rcon)
-            with client_start_turn():
-                pt.start_client()
-                pt.wait_for_player(game)
+            # (a client that did not join is started again, twice at most: one left no trace at all, not even its log, and its game took no unit)
+            for attempt in range(3):
+                try:
+                    with client_start_turn():
+                        pt.start_client()
+                        pt.wait_for_player(game)
+                    break
+                except RuntimeError:
+                    if attempt == 2:
+                        raise
+                    print(f"== start: no player joined, starting the client again ({attempt + 2} of 3)", flush=True)
             rcon.close()
             print(f"== start: server and client joined in {time.time() - started:.1f} s", flush=True)
         client_pid = "" if headless else pt.CLIENT_PID.read_text().strip()
         game_up = True
+        # (from here on the client never leaves on purpose: a wait with none joined stops at once, see integration_test.Game.wait_ticks)
+        if not headless:
+            os.environ["LB_CLIENT_EXPECTED"] = "1"
 
         # The suites ask for a server and a client as usual. These return the shared ones, and do not close them,
         # so a suite cannot close the game between suites.

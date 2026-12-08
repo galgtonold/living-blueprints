@@ -215,10 +215,25 @@ class Game:
             before = self.run("rcon.print(tostring(game.speed))").strip()
             self.run("game.speed = math.max(game.speed, %d)" % FAST_SPEED)
         start = int(self.run("rcon.print(game.tick)").strip())
+        # (a client joined when the wait began and gone during it was sent away: said within seconds, not after the wait's whole time - 455 s
+        # for a wait of 9000 ticks, with the server paused. Under run_all, whose client never leaves on purpose (LB_CLIENT_EXPECTED), one gone
+        # before the wait is said at once; elsewhere a wait begun with no one joined, as a test that leaves on purpose, waits as before)
+        watch = INSTANCE != "p" and os.environ.get("LB_HEADLESS") != "1"
+        if watch and self.run("rcon.print(tostring(#game.connected_players))").strip() == "0":
+            if os.environ.get("LB_CLIENT_EXPECTED") == "1":
+                raise ClientLost(f"wait_ticks({ticks}): no client joined; the server has paused (was the test client too slow for the game speed?)")
+            watch = False
+        looked = [time.time()]
         try:
             # (all the ticks, however slow the game: a wait cut short let a "nothing changed" check pass early, and a design settle for a tenth of
             # its time. Only a game that hardly moves, under 2 ticks a second, is an error)
-            done = lambda: int(self.run("rcon.print(game.tick)").strip()) >= start + ticks
+            def done():
+                if watch and time.time() - looked[0] > 3:
+                    looked[0] = time.time()
+                    if self.run("rcon.print(tostring(#game.connected_players))").strip() == "0":
+                        raise ClientLost(f"wait_ticks({ticks}): the client left during the wait; the server has paused (was the test client too slow "
+                                         "for the game speed?)")
+                return int(self.run("rcon.print(game.tick)").strip()) >= start + ticks
             if not wait_until(done, ticks / 20 + 5, 0.1) and INSTANCE != "p" and os.environ.get("LB_HEADLESS") != "1" \
                     and self.run("rcon.print(tostring(#game.connected_players))").strip() == "0":
                 # (the server pauses with no one joined, and then moves a tick for each command: the polling here alone, about 10 ticks a
