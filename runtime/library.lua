@@ -185,7 +185,6 @@ function library.duplicate(definition_id)
   return id
 end
 
--- Blueprint item mirroring a definition's expanded elements; nil when unknown.
 -- The one-slot inventory that holds the blueprint of a design (kept up to date with it): a window can show it in a native inventory slot, whose
 -- tooltip is the game's own blueprint tooltip with the picture. Not to be changed by the window.
 function library.mirror_inventory(definition_id)
@@ -491,12 +490,12 @@ function library.editing_stack(definition_id)
   return library.stack(definition_id)
 end
 
--- The blueprint of a design as it is with these values for its parameters ({ [parameter id] = value }), made now.
 -- Puts the blueprint of a design back in its mirror (after a window's slot let the game move it out).
 function library.restore_mirror(definition_id)
   refresh_mirror(definition_id, false)
 end
 
+-- The blueprint of a design as it is with these values for its parameters ({ [parameter id] = value }), made now.
 function library.stack_with_values(definition_id, overrides)
   refresh_mirror(definition_id, false, overrides or {})
   local inventory = value_mirrors()[definition_id]
@@ -631,7 +630,6 @@ function library.write(definition)
   relayout_loops(definition.id)
 end
 
--- Returns a copy of the stored definition, or nil.
 -- A number that changes whenever a stored design does (to know that what was worked out from the designs still holds).
 function library.epoch()
   return storage.lb.library_epoch or 0
@@ -708,6 +706,7 @@ function library.peek_all()
   return definitions()
 end
 
+-- Returns a copy of the stored definition, or nil.
 function library.read(definition_id)
   local stored = definitions()[definition_id]
   if not stored then

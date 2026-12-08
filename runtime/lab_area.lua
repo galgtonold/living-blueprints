@@ -219,11 +219,6 @@ local function icons_equal(a, b)
   return true
 end
 
--- True when what stands in the editing area differs from the stored design: parts added, removed or
--- changed, or child designs waiting to be linked. Used to skip the "discard changes?" question when
--- there is nothing to lose.
--- (A second value names what differs, for tests.)
-
 -- What a machine holds that comes and goes by itself (fuel an inserter put in, burnt results, items in its crafting slots) is not part of a design's
 -- settings for this comparison: a design that is only open, with its inserters and machines running, would otherwise count as changed. What stays is
 -- what the player sets: modules.
@@ -284,7 +279,6 @@ local function without_runtime_items(element_state)
   return result
 end
 
--- (`ignore_meta`: name, description, folder and icons do not count: asked what a save would do to placements)
 -- The name of the blueprint open for the player as the edit has it now (typed in, or made from what it makes), else its saved one; nil when none
 -- is open.
 function lab.edit_name(player)
@@ -293,6 +287,10 @@ function lab.edit_name(player)
   return open and open.meta and open.meta.name or (definition and definition.name) or nil
 end
 
+-- True when what stands in the editing area differs from the stored design: parts added, removed or
+-- changed, or child designs waiting to be linked. Used to skip the "discard changes?" question when
+-- there is nothing to lose. (A second value names what differs, for tests.)
+-- (`ignore_meta`: name, description, folder and icons do not count: asked what a save would do to placements)
 function lab.has_changes(player, ignore_meta)
   local open = state_root().open[player.index]
   local definition = open and library.read(open.definition)

@@ -307,9 +307,9 @@ def prepare(path: pathlib.Path) -> dict:
                              "out[id] = { inputs = i, outputs = o } end return out end")(str(path))) or {}
     limits = to_py(oracle.limits(str(path)))
     sides = {}
+    # (every machine: a held one's makers have sides too)
     for machine, side in (to_py(oracle.sides(str(path))) or {}).items():
-        if True:  # (every machine: a held one's makers have sides too)
-            sides[machine] = {k: sorted((side.get(k) or {}).keys()) if isinstance(side.get(k), dict) else [] for k in ("lanes", "groups", "ends")}
+        sides[machine] = {k: sorted((side.get(k) or {}).keys()) if isinstance(side.get(k), dict) else [] for k in ("lanes", "groups", "ends")}
     # (a limit used far below what it allows cannot hold anything back: raising it changes nothing, and its run is skipped; likewise a machine below
     # its full speed)
     tried = []

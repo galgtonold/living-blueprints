@@ -116,7 +116,7 @@ end
 
 -- One placed design on the right, as a button clicked anywhere on it (it then shows only what that design makes and uses): its picture, its name
 -- and how often it is placed, its machines and power, and what it gives out.
-local function design_card(parent, entry, chosen, view)
+local function design_card(parent, entry, chosen)
   local card = parent.add({ type = "button", name = "lb-prod-design-" .. entry.key, style = "list_box_item", tags = { key = entry.key },
     toggled = chosen, tooltip = { chosen and "lb.production-show-all" or "lb.production-show-one" } })
   card.style.horizontally_stretchable = true
@@ -234,9 +234,7 @@ local function sort_headers(list, sort, first)
   end
   for _, column in ipairs(COLUMNS) do
     local active = sort.column == column.id
-    local cell = list.add({ type = "flow", direction = "horizontal" })
-    cell.style.vertical_align = "center"
-    cell.style.horizontal_spacing = 4
+    local cell = shared.row(list, 4)
     if column.right then
       cell.style.horizontal_align = "right"
       cell.style.minimal_width = 72
@@ -440,9 +438,7 @@ local function item_page(content, row, totals, view, unit)
   local setting = production.setting(row.key)
   section.add({ type = "checkbox", name = "lb-prod-exclude", state = setting.excluded == true, caption = { "lb.production-exclude" },
     tooltip = { "lb.production-exclude-tooltip" }, tags = { key = row.key } })
-  local extra = section.add({ type = "flow", direction = "horizontal" })
-  extra.style.vertical_align = "center"
-  extra.style.horizontal_spacing = 8
+  local extra = shared.row(section)
   extra.style.top_margin = 4
   extra.add({ type = "label", caption = { "lb.production-extra" }, tooltip = { "lb.production-extra-tooltip" } })
   local field = extra.add({ type = "textfield", name = "lb-prod-extra", text = setting.extra and typed_amount(view, setting.extra) or "",
@@ -636,7 +632,7 @@ local function production_tab(content, player)
   end)
   for _, entry in ipairs(designs) do
     if answers(search, entry.name) or chosen == entry then
-      design_card(box, entry, chosen == entry, view)
+      design_card(box, entry, chosen == entry)
     end
   end
 end

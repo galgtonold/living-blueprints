@@ -23,14 +23,6 @@ local EPS = 1e-6
 local WALK_STEPS = 20000 -- (past this many steps of one explain a walk cut by a loop is kept all the same: see why_less)
 local UNLIMITED = 1000 -- (a supply of this much a second or more gives whatever is asked)
 
-local function total(vector)
-  local sum = 0
-  for _, v in pairs(vector or {}) do
-    sum = sum + v
-  end
-  return sum
-end
-
 -- The lanes a node reads and the lanes it writes (as core/flow.lua's node_edges; a copy of its own, local to the walks below, which call it
 -- for every node they pass: with the shared one the slow design's figures went over their tick budget now and then, see params_test.py).
 local function ends_of(node)
@@ -153,7 +145,7 @@ function cause.explainer(graph, result)
   -- (an inserter's hand, from one machine straight into another, is no belt: its rate is the inserter's, found as the inserter)
   local function full(lane)
     local cap = capacity(lane)
-    return cap < 1e5 and tostring(lane):sub(1, 4) ~= "hand" and flow_of(lane) >= cap * (1 - TIGHT)
+    return cap < 1e5 and not hand(lane) and flow_of(lane) >= cap * (1 - TIGHT)
   end
   -- (a lane that can take on no more: the nodes after it take nothing more away)
   local function backed(lane)
@@ -185,8 +177,6 @@ function cause.explainer(graph, result)
     end
   end
 
-  -- One pass over the machines. `prior` is what the pass before found each machine short of: whether a taker further on wants more of an
-  -- item (see wanted) is read from it, not worked out again inside the walk, which went round and round through rings of machines.
   -- Where an item goes from a lane, along every way on past machines that do not take it: the first dead end it reaches, { id, lane }, or nil.
   -- (the solving lets items flow on into a dead end, counted lost, and holds back a machine whose product can only go there: no lane on the way
   -- shows a jam)
@@ -221,6 +211,32 @@ function cause.explainer(graph, result)
     return nil
   end
 
+  -- The nearest maker of an item back along the belts from a lane, whose belt it is (the line from a machine goes to it), or nil.
+  local function maker_before(lane, item)
+    local near, back, seen_back = nil, { lane }, {}
+    while #back > 0 and not near do
+      local here_lane = table.remove(back, 1)
+      if here_lane and not seen_back[here_lane] then
+        seen_back[here_lane] = true
+        for _, node_id in ipairs(writers[here_lane] or {}) do
+          local node = graph.nodes[node_id]
+          local maker = node.kind == "drop" and graph.machines[node.spec.machine]
+          if maker and maker.outputs and maker.outputs[item] then
+            near = node.spec.machine
+          elseif node.kind ~= "source" then
+            local ins = ends_of(node)
+            for _, input in ipairs(ins) do
+              back[#back + 1] = input
+            end
+          end
+        end
+      end
+    end
+    return near
+  end
+
+  -- One pass over the machines. `prior` is what the pass before found each machine short of: whether a taker further on wants more of an
+  -- item (see wanted) is read from it, not worked out again inside the walk, which went round and round through rings of machines.
   local function pass(prior, prior_out)
     local sides = {} -- (the ingredients each machine is short of and the products it cannot get rid of, as decided for its roots)
     local roots_of -- (a machine's own roots, defined below: the causes of what is held back further on are found through it)
@@ -273,25 +289,7 @@ function cause.explainer(graph, result)
           local dead = dead_end_ahead(lane, other)
           if dead then
             -- (and the maker of the item it waits for that puts it on this belt: the line from the machine goes to it, whose belt is clogged)
-            local near, back, seen_back = nil, { lane }, {}
-            while #back > 0 and not near do
-              local here_lane = table.remove(back, 1)
-              if here_lane and not seen_back[here_lane] then
-                seen_back[here_lane] = true
-                for _, node_id in ipairs(writers[here_lane] or {}) do
-                  local node = graph.nodes[node_id]
-                  local maker = node.kind == "drop" and graph.machines[node.spec.machine]
-                  if maker and maker.outputs and maker.outputs[item] then
-                    near = node.spec.machine
-                  elseif node.kind ~= "source" then
-                    local ins = ends_of(node)
-                    for _, input in ipairs(ins) do
-                      back[#back + 1] = input
-                    end
-                  end
-                end
-              end
-            end
+            local near = maker_before(lane, item)
             root(set, { kind = "dead_end", key = dead.id, item = other, lane = dead.lane, near = near })
             return set, false
           end
@@ -416,26 +414,7 @@ function cause.explainer(graph, result)
                   by, most = what, rate
                 end
               end
-              local near, back, seen_back = nil, { second }, {}
-              while #back > 0 and not near do
-                local here_lane = table.remove(back, 1)
-                if here_lane and not seen_back[here_lane] then
-                  seen_back[here_lane] = true
-                  for _, node_id in ipairs(writers[here_lane] or {}) do
-                    local before = graph.nodes[node_id]
-                    local maker = before.kind == "drop" and graph.machines[before.spec.machine]
-                    if maker and maker.outputs and maker.outputs[item] then
-                      near = before.spec.machine
-                    elseif before.kind ~= "source" then
-                      local ins = ends_of(before)
-                      for _, back_lane in ipairs(ins) do
-                        back[#back + 1] = back_lane
-                      end
-                    end
-                  end
-                end
-              end
-              root(set, { kind = "lane", key = spec.to, item = item, by = by, near = near })
+              root(set, { kind = "lane", key = spec.to, item = item, by = by, near = maker_before(second, item) })
             else
               local more, more_slack = why_less(input, item, seen, depth + 1, target)
               union(set, more)
@@ -705,7 +684,8 @@ function cause.explainer(graph, result)
           if own then
             goto next_input
           end
-          -- its rate with more to take (the inserter is the root), or nothing back along its belt could give more (the roots found there))
+          -- (short of it: every inserter that could bring more of it is at its rate with more to take (the inserter is the root), or nothing back
+          -- along its belt could give more (the roots found there))
           local found, short, any = {}, true, false
           -- (an amount that counts: a share of what it takes at full speed; a trace left over by the solving is none)
           local some = math.max(EPS, TIGHT * (m.max or 0) * (machine.inputs[item] or 1))
@@ -742,7 +722,7 @@ function cause.explainer(graph, result)
           local mine, stuck = {}, true
           for _, drop in ipairs(drops[id] or {}) do
             local spec = graph.nodes[drop].spec
-            local here = queue_lane[drop] or graph.nodes[drop].spec.to
+            local here = queue_lane[drop] or spec.to
             -- (no room: a full lane, or one whose takers take no more - unless a taker further on is short of this very item and takes all it gets)
             -- (one held back in a queue along a backed-up lane waits for its turn: no room for it, whatever the lane shows)
             if not queue_lane[drop] and not group_tight(spec.group or drop) and not full(here) and (not backed(here) or wanted(here, item, {}, 0)) then
@@ -910,31 +890,31 @@ function cause.explainer(graph, result)
         index = index + 1
         went = went + 1
         if held(id) then
-        local set = roots_of(id) or {}
-        local list = {}
-        local demand = false
-        for _, r in pairs(set) do
-          if r.kind == "demand" then
-            demand = true
-          else
-            list[#list + 1] = r
+          local set = roots_of(id) or {}
+          local list = {}
+          local demand = false
+          for _, r in pairs(set) do
+            if r.kind == "demand" then
+              demand = true
+            else
+              list[#list + 1] = r
+            end
           end
-        end
-        table.sort(list, function(a, b)
-          return (a.kind .. tostring(a.key) .. tostring(a.item)) < (b.kind .. tostring(b.key) .. tostring(b.item))
-        end)
-        local side = sides[id] or {}
-        local short, stuck = {}, {}
-        for item in pairs(side.short or {}) do
-          short[#short + 1] = item
-        end
-        for item in pairs(side.stuck or {}) do
-          stuck[#stuck + 1] = item
-        end
-        table.sort(short)
-        table.sort(stuck)
-        out[id] = { roots = list, demand = demand and #list == 0, approximate = approximate, unexplained = #list == 0 and not demand,
-          short = short, stuck = stuck }
+          table.sort(list, function(a, b)
+            return (a.kind .. tostring(a.key) .. tostring(a.item)) < (b.kind .. tostring(b.key) .. tostring(b.item))
+          end)
+          local side = sides[id] or {}
+          local short, stuck = {}, {}
+          for item in pairs(side.short or {}) do
+            short[#short + 1] = item
+          end
+          for item in pairs(side.stuck or {}) do
+            stuck[#stuck + 1] = item
+          end
+          table.sort(short)
+          table.sort(stuck)
+          out[id] = { roots = list, demand = demand and #list == 0, approximate = approximate, unexplained = #list == 0 and not demand,
+            short = short, stuck = stuck }
         end
       end
       return index > #ids

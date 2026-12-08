@@ -227,7 +227,6 @@ def main() -> int:
 
         t.wait_until(engine_on, 20)
         reactor, heater = nuclear() or ({}, {})
-        share = 30 / max(heater.get("max", 1) or 1, 1e-9)
         t.check("the steam engine is built", engine == "steam-engine", engine)
         t.check("the heat exchanger makes only the steam the engine uses (30 a second)", abs(heater.get("crafts", 0) - 30 / 103.09 * heater.get("max", 0)) < 0.02,
                 (reactor, heater))

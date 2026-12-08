@@ -917,7 +917,7 @@ function exchange.keep_ids(incoming, existing)
   -- An import lays a design out from its own corner, so the whole of it lies somewhere else than the design it replaces: it is moved back to
   -- where that one lies. The move that makes most things coincide is the one: parts (by name), designs inside (by design) and tiles (by name),
   -- found from some of them.
-  local function points(definition, limit)
+  local function points(definition)
     local list = {}
     local ids = {}
     for id in pairs(definition.elements or {}) do

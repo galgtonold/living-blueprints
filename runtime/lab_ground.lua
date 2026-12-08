@@ -33,9 +33,6 @@ local function surface()
   return created
 end
 
--- Gives a slot buildable ground so entities can be placed on it. Only the area the
--- definition needs is tiled, and only once per slot: in multiplayer every client has
--- to replay this work, and a full slot on every open made clients fall behind.
 -- The ground of an area is laid in steps (see lab_open.lua): `ground_plan` says what is to be done (nil: nothing, the slot has ground enough), `ground_step`
 -- generates some of the chunks, the last step lays what map generation does not.
 local function ground_plan(origin, needed)
@@ -221,13 +218,10 @@ local function slot_origin(definition_id)
   return root.slots[definition_id]
 end
 
--- The editing area's own floor (see data.lua), and the lab floor it is made from.
-local FLOOR_NAMES = { "lb-floor-1", "lb-floor-2", "lab-dark-1", "lab-dark-2" }
-
 -- Empties a slot. What stands there was made from nothing (editing has unlimited items), so it is
 -- removed without a trace: nothing goes into the player's inventory or onto the ground.
 local function clear_area(lab_surface, origin)
-  -- The whole editing area is cleared, so nothing is left behind. Slots are 256 tiles apart, so no
+  -- The whole editing area is cleared, so nothing is left behind. Slots are SLOT_SPACING tiles apart, so no
   -- other design's area is reached.
   local area = area_at(origin)
   for _, entity in pairs(lab_surface.find_entities(area)) do
@@ -239,7 +233,7 @@ local function clear_area(lab_surface, origin)
   -- (only the tiles that are not the editing area's own floor are asked for: asking for every tile of the area, to keep the few laid there, took
   -- 50 to 70 milliseconds, twice at every switch between designs - the area left and the one opened -, and the game stuttered in every client)
   local floor = {}
-  for _, tile in pairs(lab_surface.find_tiles_filtered({ area = area, name = FLOOR_NAMES, invert = true })) do
+  for _, tile in pairs(lab_surface.find_tiles_filtered({ area = area, name = shared.FLOOR_NAMES, invert = true })) do
     floor[#floor + 1] = { name = (tile.position.x + tile.position.y) % 2 == 0 and "lb-floor-1" or "lb-floor-2",
       position = tile.position }
   end
@@ -258,7 +252,6 @@ shared.lead_at = lead_at
 shared.area_at = area_at
 shared.ground_for = ground_for
 shared.grow_lead = grow_lead
-shared.MAX_LEAD = MAX_LEAD
 shared.grow_area = grow_area
 shared.needed_size = needed_size
 shared.MAX_SIZE = MAX_SIZE

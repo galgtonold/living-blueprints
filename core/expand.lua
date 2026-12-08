@@ -8,6 +8,15 @@ local params = require("core.params")
 
 local expand = {}
 
+-- (a copy of the table's own keys, one level deep)
+local function copy_of(table_in)
+  local copy = {}
+  for key, value in pairs(table_in) do
+    copy[key] = value
+  end
+  return copy
+end
+
 local ROTATION_STEPS = 4 -- quarter turns in Factorio's 16-direction system
 local DIRECTIONS = 16
 
@@ -119,10 +128,7 @@ end
 -- The settings of a part in a flipped placement: what is on its left is on its right (a splitter's priorities), and a part that keeps a mirrored
 -- state of its own has it the other way.
 local function mirror_settings(state)
-  local settings = {}
-  for key, value in pairs(state.settings or {}) do
-    settings[key] = value
-  end
+  local settings = copy_of(state.settings or {})
   local other = { left = "right", right = "left" }
   for _, key in ipairs({ "output_priority", "input_priority" }) do
     if other[settings[key]] then
@@ -143,10 +149,7 @@ local function vector_settings(settings, transform)
       or ((transform.rotation or 0) % 4 == 0 and not transform.mirror) then
     return settings
   end
-  local copy = {}
-  for key, value in pairs(settings) do
-    copy[key] = value
-  end
+  local copy = copy_of(settings)
   for _, key in ipairs(VECTOR_SETTINGS) do
     local value = settings[key]
     if type(value) == "table" then
@@ -197,10 +200,7 @@ local function loop_links(members, count, loop_id)
     end
     if step then
       for index = stored + 1, count do
-        local extra = {}
-        for key, value in pairs(last) do
-          extra[key] = value
-        end
+        local extra = copy_of(last)
         extra.position = { x = last.position.x + (index - stored) * step.x, y = last.position.y + (index - stored) * step.y }
         extra.loop = { id = loop_id, index = index, count = count, direction = last.loop.direction, gap = last.loop.gap, step = step,
           count_param = last.loop.count_param, grid = last.loop.grid }
@@ -298,20 +298,11 @@ local function active_links(definition, values, edit)
     if step and wanted > stored then
       for index = stored + 1, wanted do
         for _, member in ipairs(last) do
-          local extra = {}
-          for key, value in pairs(member.link) do
-            extra[key] = value
-          end
+          local extra = copy_of(member.link)
           extra.position = { x = member.link.position.x + (index - stored) * step.x, y = member.link.position.y + (index - stored) * step.y }
-          local grid = {}
-          for key, value in pairs(member.link.loop.grid) do
-            grid[key] = value
-          end
+          local grid = copy_of(member.link.loop.grid)
           grid.row, grid.rows = index - 1, wanted
-          extra.loop = {}
-          for key, value in pairs(member.link.loop) do
-            extra.loop[key] = value
-          end
+          extra.loop = copy_of(member.link.loop)
           extra.loop.grid = grid
           extra.loop.id = tostring(member.link.loop.id) .. "_r" .. index
           kept[#kept + 1] = { id = "grid_" .. tostring(grid_id) .. "_" .. index .. "_" .. tostring(member.id), link = extra }
@@ -427,9 +418,7 @@ local function expand_into(definitions, definition_id, active, result, prefix, o
   for element_id, state in pairs(definition.elements) do
     local binding = definition.bindings and definition.bindings[element_id]
     local placed
-    if not binding then
-      placed = state
-    elseif edit then
+    if not binding or edit then
       placed = state
     elseif params.all_hold(binding.when, values) then
       placed = params.apply_sets(state, binding.sets, values)
@@ -457,10 +446,7 @@ local function expand_into(definitions, definition_id, active, result, prefix, o
         end
         if type(changed.recipe) == "string" then
           -- (another recipe: the part's settings with that one)
-          local settings = {}
-          for key, value in pairs(transformed.settings or {}) do
-            settings[key] = value
-          end
+          local settings = copy_of(transformed.settings or {})
           settings.recipe = changed.recipe
           transformed.settings = settings
         end
@@ -667,10 +653,7 @@ function expand.local_tests(definitions, definition_id, overrides, anchors)
   local values = params.values(definition, overrides, definitions)
   local shifts = {}
   for index, part in ipairs(definition.tests) do
-    local copy = {}
-    for key, value in pairs(part) do
-      copy[key] = value
-    end
+    local copy = copy_of(part)
     copy.stored_x, copy.stored_y = part.x, part.y
     local link_id = anchors[index]
     if link_id then

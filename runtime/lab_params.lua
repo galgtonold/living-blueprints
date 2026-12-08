@@ -21,18 +21,7 @@ local LEAF_KEYS = {
   number = { count = true, constant = true, first_constant = true, second_constant = true, value = true },
 }
 
-local function copy(value)
-  if type(value) ~= "table" then
-    return value
-  end
-  local result = {}
-  for key, item in pairs(value) do
-    result[key] = copy(item)
-  end
-  return result
-end
-
-lab.copy_value = copy
+local copy = lab.copy_value
 
 local open_of = shared.open_of
 
@@ -54,6 +43,38 @@ function lab.params(player)
   end
   open.meta.params = open.meta.params or {}
   return open.meta.params
+end
+
+-- Whether a bound part follows a parameter: a value of it set by the parameter, or a condition on it.
+local function follows(bound, id)
+  for _, set in ipairs(bound.sets or {}) do
+    if set.param == id then
+      return true
+    end
+  end
+  for _, condition in ipairs(bound.when or {}) do
+    if condition.param == id then
+      return true
+    end
+  end
+  return false
+end
+
+-- A bound part lets go of a parameter (its settings and its conditions). Returns whether it is bound to nothing now.
+local function strip(bound, id)
+  local sets, whens = {}, {}
+  for _, set in ipairs(bound.sets or {}) do
+    if set.param ~= id then
+      sets[#sets + 1] = set
+    end
+  end
+  for _, condition in ipairs(bound.when or {}) do
+    if condition.param ~= id then
+      whens[#whens + 1] = condition
+    end
+  end
+  bound.sets, bound.when = sets, whens
+  return #sets == 0 and #whens == 0
 end
 
 local function find(list, id)
@@ -141,14 +162,7 @@ function lab.param_parts(player, id)
   for _, bound in pairs(open and open.bound or {}) do
     local entity = bound.entity
     if entity.valid then
-      local uses = false
-      for _, set in ipairs(bound.sets or {}) do
-        uses = uses or set.param == id
-      end
-      for _, condition in ipairs(bound.when or {}) do
-        uses = uses or condition.param == id
-      end
-      if uses then
+      if follows(bound, id) then
         local name = entity.type == "entity-ghost" and entity.ghost_name or entity.name
         counts[name] = (counts[name] or 0) + 1
       end
@@ -381,19 +395,7 @@ end
 -- The parts of an edit bound to a parameter let go of it: its settings and its conditions; a part with none left is bound to nothing.
 local function unbind(open, id)
   for key, bound in pairs(open and open.bound or {}) do
-    local sets, whens = {}, {}
-    for _, set in ipairs(bound.sets or {}) do
-      if set.param ~= id then
-        sets[#sets + 1] = set
-      end
-    end
-    for _, condition in ipairs(bound.when or {}) do
-      if condition.param ~= id then
-        whens[#whens + 1] = condition
-      end
-    end
-    bound.sets, bound.when = sets, whens
-    if #sets == 0 and #whens == 0 then
+    if strip(bound, id) then
       open.bound[key] = nil
     end
   end
@@ -545,6 +547,28 @@ function lab.clear_param_links(player, id)
   end
 end
 
+-- What a building in the world is, as a part's state (see world.capture), or nil.
+local function state_of(entity)
+  local box = entity.bounding_box
+  for _, entry in ipairs(world.capture(entity.surface, entity.force, { { box.left_top.x + 0.01, box.left_top.y + 0.01 },
+      { box.right_bottom.x - 0.01, box.right_bottom.y - 0.01 } }, true)) do
+    if entry.world == entity then
+      return entry.state
+    end
+  end
+  return nil
+end
+
+-- The bound parts put in the place of others (`replaced`: { unit = the old one's number, bound, entity = the new one }) are kept by the new
+-- one's number.
+local function rekey(open, replaced)
+  for _, item in ipairs(replaced) do
+    open.bound[item.unit] = nil
+    item.bound.entity = item.entity
+    open.bound[item.entity.unit_number] = item.bound
+  end
+end
+
 -- Puts the building `target` in the place of `old` (same kind and size, so it fits; an underground or loader keeps its way: in or out). Returns
 -- the new building, or nil.
 local function replace_building(player, old, target)
@@ -574,14 +598,7 @@ function lab.requalify_bound(player, param, value)
     end
     local entity = bound.entity
     if #paths > 0 and entity and entity.valid then
-      local box = entity.bounding_box
-      local state
-      for _, entry in ipairs(world.capture(entity.surface, entity.force, { { box.left_top.x + 0.01, box.left_top.y + 0.01 },
-          { box.right_bottom.x - 0.01, box.right_bottom.y - 0.01 } }, true)) do
-        if entry.world == entity then
-          state = entry.state
-        end
-      end
+      local state = state_of(entity)
       local building, settings_changed = false, false
       if state then
         local sets = {}
@@ -614,11 +631,7 @@ function lab.requalify_bound(player, param, value)
       end
     end
   end
-  for _, item in ipairs(moved) do
-    open.bound[item.unit] = nil
-    item.bound.entity = item.entity
-    open.bound[item.entity.unit_number] = item.bound
-  end
+  rekey(open, moved)
   lab.refresh_markers(player)
 end
 
@@ -646,11 +659,7 @@ function lab.swap_bound_buildings(player, param, name)
       end
     end
   end
-  for _, item in ipairs(swapped) do
-    open.bound[item.unit] = nil
-    item.bound.entity = item.entity
-    open.bound[item.entity.unit_number] = item.bound
-  end
+  rekey(open, swapped)
   lab.refresh_markers(player)
 end
 
@@ -696,7 +705,6 @@ local function tier_map(part_name)
   end
   return map
 end
-lab.tier_map = tier_map
 
 -- The belt a part of the family goes with (the one of its tier), for a parameter that gets its first value from it.
 local function belt_of(part_name)
@@ -841,19 +849,7 @@ function lab.bind_area(player, area, release)
       local bound = open.bound and open.bound[entity.unit_number]
       if release then
         if bound then
-          local sets, whens = {}, {}
-          for _, set in ipairs(bound.sets) do
-            if set.param ~= param.id then
-              sets[#sets + 1] = set
-            end
-          end
-          for _, condition in ipairs(bound.when) do
-            if condition.param ~= param.id then
-              whens[#whens + 1] = condition
-            end
-          end
-          bound.sets, bound.when = sets, whens
-          if #sets == 0 and #whens == 0 then
+          if strip(bound, param.id) then
             open.bound[entity.unit_number] = nil
           end
           done = done + 1
@@ -977,11 +973,7 @@ end
 -- A frame around each part bound to a parameter, for as long as the parameter is being looked at.
 function lab.clear_highlights(player)
   local open = open_of(player)
-  for _, object in ipairs(open and open.highlights or {}) do
-    if object.valid then
-      object.destroy()
-    end
-  end
+  lab.destroy_all(open and open.highlights)
   if open then
     open.highlights = {}
   end
@@ -996,14 +988,7 @@ function lab.highlight_param(player, id)
   local count = 0
   for _, bound in pairs(open.bound or {}) do
     local entity = bound.entity
-    local used = false
-    for _, set in ipairs(bound.sets or {}) do
-      used = used or set.param == id
-    end
-    for _, condition in ipairs(bound.when or {}) do
-      used = used or condition.param == id
-    end
-    if used and entity.valid then
+    if follows(bound, id) and entity.valid then
       local box, position = entity.selection_box, entity.position
       open.highlights[#open.highlights + 1] = rendering.draw_rectangle({
         color = { r = 1, g = 0.85, b = 0.1 }, width = 3, filled = false, surface = entity.surface, forces = { shared.EDITOR_FORCE },
@@ -1030,11 +1015,7 @@ function lab.refresh_markers(player)
   if not open then
     return
   end
-  for _, object in ipairs(open.markers or {}) do
-    if object.valid then
-      object.destroy()
-    end
-  end
+  lab.destroy_all(open.markers)
   open.markers = {}
   -- The parts by what they follow, the sets in the order of the parameters.
   local sets, set_order = {}, {}
@@ -1210,17 +1191,6 @@ local function set_fits(open, set, entity, spot, state)
     return entity.type == kind
   end
   return state ~= nil and params.read_path(state, set.path) ~= nil
-end
-
-local function state_of(entity)
-  local box = entity.bounding_box
-  for _, entry in ipairs(world.capture(entity.surface, entity.force, { { box.left_top.x + 0.01, box.left_top.y + 0.01 },
-      { box.right_bottom.x - 0.01, box.right_bottom.y - 0.01 } }, true)) do
-    if entry.world == entity then
-      return entry.state
-    end
-  end
-  return nil
 end
 
 -- A building was built in the editing area where a bound part stood that was replaced by it in the same tick (a fast-replace of an
@@ -1547,9 +1517,7 @@ local function overrides_key(overrides)
   return table.concat(parts, ";")
 end
 
-function lab.child_values_key(overrides)
-  return overrides_key(overrides)
-end
+lab.child_values_key = overrides_key
 
 -- What the parts of each design inside were drawn with, to tell when they must be drawn again.
 function lab.remember_child_values(player)
@@ -1645,15 +1613,13 @@ function lab.apply_link_edits(open, definition)
   end
 end
 
-
 -- After an edit is saved: the choice options it renamed one for one are renamed in what the placements of the design chose and in the values the
 -- designs placing it hand it (renamed only in the design, a placement's choice named an option that was gone, and it went back to the default).
 function lab.apply_option_renames(definition_id, renames)
   if not renames or next(renames) == nil then
     return
   end
-  local instances = instances_module
-  for _, instance in pairs(instances.all()) do
+  for _, instance in pairs(instances_module.all()) do
     if instance.definition == definition_id and instance.params then
       for param_id, map in pairs(renames) do
         local chosen = instance.params[param_id]
@@ -1683,8 +1649,8 @@ function lab.apply_option_renames(definition_id, renames)
       changed = false
     end
     if changed then
-      local copy = library.read(other_id)
-      for _, link in pairs(copy.children or {}) do
+      local stored = library.read(other_id)
+      for _, link in pairs(stored.children or {}) do
         if link.definition == definition_id then
           for param_id, map in pairs(renames) do
             local given = link.params and link.params[param_id]
@@ -1696,8 +1662,8 @@ function lab.apply_option_renames(definition_id, renames)
           end
         end
       end
-      copy.version = (copy.version or 1) + 1
-      library.write(copy)
+      stored.version = (stored.version or 1) + 1
+      library.write(stored)
       -- (its placements hand on the renamed value from now on)
       pcall(shared.sync.definition_changed, other_id)
     end

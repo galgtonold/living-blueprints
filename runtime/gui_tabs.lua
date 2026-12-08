@@ -407,9 +407,7 @@ local function fill_designs(scroll, player)
       do
         if view.mode ~= "grid" then
           local card = list_row(scroll)
-          local line = card.add({ type = "flow", direction = "horizontal" })
-          line.style.vertical_align = "center"
-          line.style.horizontal_spacing = 8
+          local line = shared.row(card)
           folder_slot(line, child, 80)
           local text = line.add({ type = "flow", direction = "vertical" })
           text.style.vertical_spacing = 4
@@ -513,9 +511,7 @@ local function fill_designs(scroll, player)
     end
     for _, item in ipairs(rows) do
       local child = library.peek(item.link.definition)
-      local row = card.add({ type = "flow", direction = "horizontal" })
-      row.style.vertical_align = "center"
-      row.style.horizontal_spacing = 8
+      local row = shared.row(card)
       row.style.left_margin = 16
       design_slot(row, item.link.definition, child, 40)
       local caption = short(child and child.name or item.link.definition)
@@ -652,9 +648,7 @@ end
 local function placement_card(scroll, instance)
   local definition = library.peek(instance.definition)
   local card = list_row(scroll)
-  local top_row = card.add({ type = "flow", direction = "horizontal" })
-  top_row.style.vertical_align = "center"
-  top_row.style.horizontal_spacing = 8
+  local top_row = shared.row(card)
   -- (in columns: the state first, where it is in the same place on every row, then the design; where it is stands right, before the actions)
   local state = top_row.add({ type = "flow", direction = "horizontal" })
   state.style.width = 36
@@ -741,9 +735,7 @@ local function placements_tab(content, player)
         goto next_group
       end
       local card = list_row(scroll)
-      local row = card.add({ type = "flow", direction = "horizontal" })
-      row.style.vertical_align = "center"
-      row.style.horizontal_spacing = 8
+      local row = shared.row(card)
       local state = row.add({ type = "flow", direction = "horizontal" })
       state.style.width = 36
       state.style.vertical_align = "center"

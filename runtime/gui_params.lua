@@ -119,9 +119,7 @@ local function build_design_picker(player, target, path)
   end)
   local current = param and (target.rule and param.rules and param.rules[target.rule] and param.rules[target.rule].value or param.default)
   for _, entry in ipairs(entries) do
-    local row = scroll.add({ type = "flow", direction = "horizontal" })
-    row.style.vertical_align = "center"
-    row.style.horizontal_spacing = 8
+    local row = shared.row(scroll)
     row.style.left_margin = 8
     local icon = row.add({ type = "sprite", sprite = "item/blueprint" })
     icon.style.size = 24
@@ -146,9 +144,7 @@ local function design_button(row, name, tags, id, width)
   return button
 end
 
-local function row_in(parent, spacing)
-  return shared.row(parent, spacing)
-end
+local row_in = shared.row
 
 local function number_field(parent, name, value, width, tags, decimals)
   local field = parent.add({ type = "textfield", name = name, text = value ~= nil and tostring(value) or "", numeric = true,
@@ -162,15 +158,6 @@ end
 -- that one in detail (state.detail = { kind = "param", id } or { kind = "link", loop / link / pending }).
 
 local NAME_KINDS = { recipe = true, item = true, fluid = true, entity = true, quality = true }
-
--- "[item=iron-plate] Iron plate": the icon and the name of a prototype.
-local function elem_caption(kind, name)
-  if not name then
-    return { "lb.pm-nothing" }
-  end
-  local prototype = prototypes[kind] and prototypes[kind][name]
-  return { "", "[" .. kind .. "=" .. name .. "] ", prototype and prototype.localised_name or name }
-end
 
 -- The control that sets what a parameter starts as.
 local function default_controls(row, player, param, compact)
@@ -1443,8 +1430,7 @@ function gui.show_bind_strip(player, param)
   row.style.vertical_align = "center"
   row.add({ type = "label", caption = { "lb.pm-bind-strip", param.name }, style = "caption_label" })
   muted(row.add({ type = "label", name = "lb-pm-bind-count" }))
-  local filler = row.add({ type = "empty-widget" })
-  filler.style.horizontally_stretchable = true
+  shared.filler(row)
   row.add({ type = "button", name = "lb-pm-bind-done", caption = { "lb.pm-bind-done" }, tooltip = { "lb.pm-bind-done-tip" },
     style = "confirm_button" })
   gui.update_bind_strip(player)

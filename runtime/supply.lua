@@ -597,8 +597,6 @@ function supply.wake_drills(surface, area)
   end
 end
 
--- Settings copied from `source` to `destination` (Shift+right click, Shift+left click): the resource under a drill, the
--- fluid of a pump, the items of a supply. Returns whether the pair is one of those parts.
 -- What a supply or infinity part is set to, as plain data to keep on a blueprint (nil for any other building).
 function supply.settings_of(entity)
   if not (entity and entity.valid) then
@@ -672,6 +670,8 @@ function supply.tag_blueprint(stack, mapping)
   end
 end
 
+-- Settings copied from `source` to `destination` (Shift+right click, Shift+left click): the resource under a drill, the
+-- fluid of a pump, the items of a supply. Returns whether the pair is one of those parts.
 function supply.paste(source, destination)
   if not (source and source.valid and destination and destination.valid) then
     return false
@@ -699,6 +699,8 @@ end
 -- has no exit, facing the same way, it takes away what goes down there. Then neither half of the underground has to be part of the design.
 -- Looked for again every second (what stands around changes when the player builds).
 local DIRECTION_VECTOR = { [0] = { 0, -1 }, [4] = { 1, 0 }, [8] = { 0, 1 }, [12] = { -1, 0 } }
+-- (the step one tile ahead for each of the four main directions; map.lua and flow_validation.lua use it too, and none changes it)
+supply.DIRECTION_VECTOR = DIRECTION_VECTOR
 local COUPLE_TICKS = 60
 -- The underground of that kind (output ahead, `sign` 1; input behind, -1) the supply stands in for the other half of: the first underground
 -- facing the same way along the line, if it has no other half and the supply is within its reach, as the other half would be. (What lies

@@ -5,10 +5,10 @@ Usage: python tools/freshness_test.py [step ...]
 """
 import os
 import sys
-import time
 
 os.environ.setdefault("LB_INSTANCE", "t")
 
+import belt_limit_test as bl  # noqa: E402
 import flow_calibration as fc  # noqa: E402
 import integration_test as t  # noqa: E402
 import player_test as pt  # noqa: E402
@@ -168,11 +168,6 @@ def full_speed(game):
             and abs(game_out - out) < 0.03, f"figures {out}, game {game_out}")
 
 
-def settled(game):
-    r = game.last_flow_report()
-    return bool(r.get("machines")) and not (r.get("debug") or {}).get("job")
-
-
 def shown_entry(shown, group, name):
     found = [e for e in shown.get(group, []) if e["name"] == name]
     return found[0] if found else {}
@@ -195,7 +190,7 @@ def editor(game):
     game.call("supply_fresh_set", at["x"], at["y"], 0.9, surface)
     game.call("flow_refresh_now")
     game.wait_ticks(120)
-    t.wait_until(lambda: settled(game) and shown_entry(game.call("lab_rates_shown"), "outputs", "nutrients").get("spoiled") is not None, 300)
+    t.wait_until(lambda: bl.settled(game) and shown_entry(game.call("lab_rates_shown"), "outputs", "nutrients").get("spoiled") is not None, 300)
     shown = game.call("lab_rates_shown")
     mash, nutrients = shown_entry(shown, "inputs", "yumako-mash"), shown_entry(shown, "outputs", "nutrients")
     t.check("the rates panel: mash comes in 90 % fresh", abs(mash.get("spoiled", -1) - 0.1) < 0.001, shown)

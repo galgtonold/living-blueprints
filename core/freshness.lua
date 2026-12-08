@@ -130,7 +130,7 @@ local function ordered(graph)
     keys[#keys + 1] = "m:" .. id
   end
   local left, order, done = {}, {}, {}
-  for index, key in ipairs(keys) do
+  for _, key in ipairs(keys) do
     local n = 0
     for _ in pairs(deps[key] or {}) do n = n + 1 end
     left[key] = n
@@ -168,8 +168,8 @@ end
 -- Read from the graph as well: a lane's `seconds` (to cross it at the belt's speed; none: at once), a source's `spoiled` (item -> fraction it is
 -- put on with) and a machine's `fresh` (true, or the set of its products that always come out fresh: the game's reset_freshness_on_craft).
 -- Returns { lanes = { edge -> { item -> fraction, as the items leave the lane } }, machines = { id -> { inputs, outputs } (as a craft takes
--- them; as they are taken away) }, spoils = { { lane or machine, item }, ... } (where an item first spoils on its way) } or nil when nothing
--- in the graph spoils.
+-- them; as they are taken away) }, spoils = { { lane or machine, item }, ... } (where an item first spoils on its way), crossings (where it
+-- turns, see below), loops (belt loops it spoils on), spread } or nil when nothing in the graph spoils.
 function freshness.compute(graph, solution, spoil, turns_into)
   local spoils_here = {}
   local any = false
@@ -496,7 +496,7 @@ function freshness.compute(graph, solution, spoil, turns_into)
       end
     end
     -- (strongly connected lanes, Tarjan's, without recursion: a long belt is thousands of lanes deep)
-    local index, low, on_stack, stack, counter, component = {}, {}, {}, {}, 0, {}
+    local index, low, on_stack, stack, counter = {}, {}, {}, {}, 0
     local components = {}
     for _, root in ipairs(edge_list) do
       if not index[root] then
@@ -873,7 +873,7 @@ function freshness.compute(graph, solution, spoil, turns_into)
     end
   end
   local GATHER = 0.0625
-  local gathered = {} -- edge -> item -> { share = gathered so far, before = gone where the gathering began }
+  local gathered = {} -- edge -> item -> { share = gathered so far, began = gone where the gathering began, middle = where it turns }
   local crossings = {}
   for _, key in ipairs(order) do
     if key:sub(1, 2) == "m:" then

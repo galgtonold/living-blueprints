@@ -241,17 +241,14 @@ function gui.build_repeat(player, ref, direction)
   grid.style.vertical_spacing = 8
   grid.style.column_alignments[3] = "center"
   local function heading(caption)
-    local label = grid.add({ type = "label", caption = caption, style = "caption_label" })
-    return label
+    return grid.add({ type = "label", caption = caption, style = "caption_label" })
   end
   grid.add({ type = "empty-widget" })
   heading({ "lb.repeat-number" })
   heading({ "lb.repeat-way" })
   heading({ "lb.repeat-gap" })
   local function line(caption, hint, options, chosen, count_name, count_text, switch_name, gap_name, gap_text)
-    local name_cell = grid.add({ type = "flow", direction = "horizontal" })
-    name_cell.style.vertical_align = "center"
-    name_cell.style.horizontal_spacing = 4
+    local name_cell = shared.row(grid, 4)
     name_cell.add({ type = "label", caption = caption })
     shared.info_icon(name_cell, hint)
     local count = grid.add({ type = "textfield", name = count_name, text = count_text, numeric = true })
@@ -317,7 +314,7 @@ function gui.build_repeat(player, ref, direction)
   -- How many, from the start: a fixed number, or a number parameter of this design (a new one can be made here), so that a repeat needs no
   -- fixed number first that is changed to a parameter afterwards.
   local fields = lab.link_fields(player, ref)
-  local function param_row(caption, name, current, wanted_new)
+  local function param_row(caption, name, current)
     local ids, labels = { false }, { { "lb.repeat-param-fixed" } }
     for _, param in ipairs(lab.params(player)) do
       if param.type == "number" then
@@ -327,9 +324,7 @@ function gui.build_repeat(player, ref, direction)
     end
     ids[#ids + 1] = "new"
     labels[#labels + 1] = { "lb.repeat-param-new" }
-    local row = inner.add({ type = "flow", direction = "horizontal" })
-    row.style.vertical_align = "center"
-    row.style.horizontal_spacing = 8
+    local row = shared.row(inner)
     row.style.top_margin = 4
     row.add({ type = "label", caption = caption })
     local index = 1
@@ -416,14 +411,10 @@ function gui.build_folder_edit(player, target)
   local description = inner.add({ type = "text-box", name = "lb-fe-description", text = meta.description or "", style = "edit_blueprint_description_textbox" })
   description.word_wrap = true
   description.style.bottom_margin = 8
-  local icon_title = inner.add({ type = "flow", direction = "horizontal" })
-  icon_title.style.vertical_align = "center"
-  icon_title.style.horizontal_spacing = 4
+  local icon_title = shared.row(inner, 4)
   icon_title.add({ type = "label", caption = { "lb.meta-icons" }, style = "caption_label" })
   shared.info_icon(icon_title, { "lb.folder-icons-hint" })
-  local icon_row = inner.add({ type = "flow", direction = "horizontal" })
-  icon_row.style.vertical_align = "center"
-  icon_row.style.horizontal_spacing = 8
+  local icon_row = shared.row(inner)
   local preview = icon_row.add({ type = "flow", name = "lb-fe-preview", direction = "vertical" })
   preview.style.size = 64
   gui.fill_icon_preview(preview, meta.icons, 64, "item/blueprint-book", 0.7)
@@ -466,7 +457,7 @@ function gui.adopt_answered(player, keep)
   gui.restore_under(player)
   if not keep then
     player.mod_settings["lb-adopt-blueprints"] = { value = false }
-    player.print({ "", { "lb.prefix" }, " ", { "lb.msg-adopt-off" } })
+    shared.print(player, { "lb.msg-adopt-off" })
   end
 end
 

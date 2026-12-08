@@ -79,6 +79,11 @@ local function per_step()
   return storage.lb.parts_per_step or CLEAR_PER_STEP
 end
 
+-- Where a part stands, to the hundredth of a tile, as a key ("x,y"): how a part of a design inside is found again in the editing area.
+local function spot_of(position)
+  return math.floor(position.x * 100 + 0.5) .. "," .. math.floor(position.y * 100 + 0.5)
+end
+
 -- A step that ends the whole commit sets ctx.result: a summary (problems, overlaps, saved), or nil and a reason.
 local function finish(ctx, summary, reason)
   ctx.result = { summary = summary, reason = reason }
@@ -153,7 +158,7 @@ local function stage_prepare(player, ctx)
   for element_id, element_state in pairs(expanded) do
     if string.find(element_id, "/", 1, true) then
       child_states[#child_states + 1] = element_state
-      local spot = math.floor(element_state.position.x * 100 + 0.5) .. "," .. math.floor(element_state.position.y * 100 + 0.5)
+      local spot = spot_of(element_state.position)
       child_ids[element_state.name .. "@" .. spot] = element_id
       -- (and by its spot alone, with what it is: a part made into another, a belt into a faster one, is found there)
       child_at[spot] = { id = element_id, state = element_state }
@@ -165,7 +170,6 @@ local function stage_prepare(player, ctx)
 end
 
 local function stage_capture(player, ctx)
-  local open = state_root().open[player.index]
   ctx.parts = capture_parts(surface(), player.force, ctx.area)
   return true
 end
@@ -194,8 +198,7 @@ local function stage_match(player, ctx)
       or lab.is_child_part(open, entry.world)
     if not from_child and tag_definition == nil then
       -- (on the spot of a part of a design inside, whatever it is now: a belt made faster there is that part, changed)
-      local spot = math.floor(local_state.position.x * 100 + 0.5) .. "," .. math.floor(local_state.position.y * 100 + 0.5)
-      from_child = ctx.child_at ~= nil and ctx.child_at[spot] ~= nil
+      from_child = ctx.child_at ~= nil and ctx.child_at[spot_of(local_state.position)] ~= nil
     end
     if not inside_outline(local_state.position, size_at(open.origin), shared.lead_at(open.origin)) then
       -- Captured because it overlaps the area, but outside the outline: not part of the design,
@@ -204,7 +207,7 @@ local function stage_match(player, ctx)
       ignored_child_entities = ignored_child_entities + 1
       -- What this design changed of the part (turned it, made it another of the same size): kept as a change of the link to the design inside, and
       -- applied when the design is built (see expand.lua). Saved, then opened again, the part was as the design inside has it.
-      local spot = math.floor(local_state.position.x * 100 + 0.5) .. "," .. math.floor(local_state.position.y * 100 + 0.5)
+      local spot = spot_of(local_state.position)
       local base = ctx.child_at and ctx.child_at[spot]
       if base then
         local link_id, rest = base.id:match("^([^/]+)/(.+)$")
@@ -230,8 +233,7 @@ local function stage_match(player, ctx)
         end
       end
       -- (a wire from a part of a design inside to another part is kept, under that part's id in this design)
-      local key = local_state.name .. "@" .. math.floor(local_state.position.x * 100 + 0.5) .. "," .. math.floor(local_state.position.y * 100 + 0.5)
-      child_part_ids[entry] = ctx.child_ids and ctx.child_ids[key] or nil
+      child_part_ids[entry] = ctx.child_ids and ctx.child_ids[local_state.name .. "@" .. spot] or nil
     else
       local element_id = reuse_id(local_state) or next_element_id()
       elements[element_id] = local_state
@@ -504,19 +506,14 @@ function lab.platform_refusal(player_index, entity)
   end
   -- (where it stands or needs floor: no other part wants that open)
   local area = shared.area_at(open.origin)
-  for _, other in ipairs(others_in(area, { type = { "asteroid-collector", "thruster" } })) do
-    local tiles, other_name = tiles_of(other)
-    for spot in pairs(tiles and tiles.empty or {}) do
-      if mine.body[spot] or mine.floor[spot] then
-        return other_name
-      end
-    end
-  end
-  for _, ghost in ipairs(others_in(area, { type = "entity-ghost", ghost_type = { "asteroid-collector", "thruster" } })) do
-    local tiles, other_name = tiles_of(ghost)
-    for spot in pairs(tiles and tiles.empty or {}) do
-      if mine.body[spot] or mine.floor[spot] then
-        return other_name
+  -- (the buildings, then their ghosts)
+  for _, filter in ipairs({ { type = { "asteroid-collector", "thruster" } }, { type = "entity-ghost", ghost_type = { "asteroid-collector", "thruster" } } }) do
+    for _, other in ipairs(others_in(area, filter)) do
+      local tiles, other_name = tiles_of(other)
+      for spot in pairs(tiles and tiles.empty or {}) do
+        if mine.body[spot] or mine.floor[spot] then
+          return other_name
+        end
       end
     end
   end

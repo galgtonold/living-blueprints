@@ -509,26 +509,7 @@ function shared.redo_from_queue(player, id)
     return
   end
   storage.lb.redo_queue[id] = nil
-  local done = false
-  if entry.kind == "instance" then
-    local instance = instances.get(entry.data.id)
-    if instance then
-      sync.cancel_waiting(instance)
-      entry.data = shared.deep_copy(instance)
-      instances.remove(instance.id)
-      done = true
-    end
-  elseif entry.kind == "definition" then
-    local id_of = entry.data.id
-    if library.exists(id_of) and not delete_blocker(id_of) then
-      local design = library.read(id_of)
-      design.lb_owner, design.lb_shared = sharing.owner(id_of), sharing.is_shared(id_of)
-      library.remove(id_of)
-      entry.data = design
-      done = true
-    end
-  end
-  if not done then
+  if not redo_entry(player, entry) then
     shared.warn(player, { "lb.redo-stale" })
     return
   end
@@ -1035,9 +1016,7 @@ function shared.help_button(parent, page)
 end
 
 local function title_bar(frame, caption, search_name, search_text)
-  local header = frame.add({ type = "flow", direction = "horizontal" })
-  header.style.vertical_align = "center"
-  header.style.horizontal_spacing = 8
+  local header = shared.row(frame)
   local title = header.add({ type = "label", caption = caption, style = "frame_title" })
   title.drag_target = frame
   local filler = header.add({ type = "empty-widget", style = "draggable_space_header" })
@@ -1489,9 +1468,7 @@ function shared.folder_window(player, names, title, path)
   -- Always the same size, whatever the folder shows.
   frame.style.width = shared.PICKER_WIDTH
   local steps = folders.split(path)
-  local trail = inner.add({ type = "flow", direction = "horizontal" })
-  trail.style.vertical_align = "center"
-  trail.style.horizontal_spacing = 4
+  local trail = shared.row(inner, 4)
   trail.style.minimal_height = 32
   trail.style.bottom_margin = 8
   local up = trail.add({ type = "sprite-button", name = names.up, sprite = "utility/left_arrow", style = "tool_button",
@@ -1519,9 +1496,7 @@ end
 
 -- A row of such a list for a folder inside: a book icon and a button that goes into it (named `name`, its caption `caption`).
 function shared.folder_row(scroll, name, caption, path)
-  local row = scroll.add({ type = "flow", direction = "horizontal" })
-  row.style.vertical_align = "center"
-  row.style.horizontal_spacing = 8
+  local row = shared.row(scroll)
   row.style.left_margin = 8
   local book = row.add({ type = "sprite", sprite = "item/blueprint-book" })
   book.style.size = 24

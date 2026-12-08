@@ -51,7 +51,7 @@ def main() -> int:
             if not tile:
                 continue
             marks = ""
-            for lane, name in ((("left", "left")), ("right", "right")):
+            for name in ("left", "right"):
                 density = m[name]
                 packed = m["full_" + name] > 0.5
                 flow = density * m["speed"]

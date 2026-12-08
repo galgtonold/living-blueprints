@@ -296,9 +296,7 @@ script.on_configuration_changed(function()
   -- (every design has a uuid, carried by its blueprints: those made before that was so are given theirs here, see library.write)
   library.give_uuids()
   -- (stored figures and settings of items a removed mod had: see production.prune_missing)
-  if production.prune_missing then
-    production.prune_missing()
-  end
+  production.prune_missing()
   -- (the undo bar of older versions: undo is the game's own queue now)
   storage.lb.undo = nil
   for _, player in pairs(game.players) do
@@ -1805,8 +1803,7 @@ script.on_nth_tick(10, function()
   end
 end)
 
--- Periodic sweep picks up local changes made in the world.
--- The periodic sweep queues every placement, then works through a few per step, so a
+-- The periodic sweep picks up changes made in the world: it queues every placement, then works through a few per step, so a
 -- large base never does all its work in one tick.
 local SWEEP_STEP = 6
 local PER_STEP = 2

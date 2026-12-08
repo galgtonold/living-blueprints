@@ -1164,14 +1164,12 @@ function sync.instance(instance_id, definitions, region, with_tiles)
   return plan
 end
 
--- True when the definition is, directly or through nesting, built from `target`.
 -- Whether a design contains another, through its links or through a design parameter that may name it.
 local function depends_on(definitions, definition_id, target)
   return expand.depends_on(definitions, definition_id, target)
 end
 sync.depends_on = depends_on
 
--- Synchronises every instance of the definition and of definitions nested in it.
 -- Cancels the removals still waiting for a placement, before it is stopped: the old parts stay
 -- where they are, instead of being removed and never replaced.
 function sync.cancel_waiting(instance)

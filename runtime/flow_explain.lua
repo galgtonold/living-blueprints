@@ -132,135 +132,134 @@ function explain.stepper(built, solution)
 
   -- (each machine's causes as its status shows them)
   local function convert(id, found)
-      local machine = graph.machines[id]
-      local roots = {}
-      for _, r in ipairs(found.roots or {}) do
-        roots[#roots + 1] = r
+    local machine = graph.machines[id]
+    local roots = {}
+    for _, r in ipairs(found.roots or {}) do
+      roots[#roots + 1] = r
+    end
+    -- (of several ingredients it is short of, the roots of the one the solver found it waits for come first)
+    local named = tostring((solution.machines[id] or {}).limited_by or ""):match("^input:(.+)$")
+    table.sort(roots, function(a, b)
+      -- (its own: an inserter of another machine carries that machine's item)
+      local na = named ~= nil and a.item == named and (a.machine == nil or a.machine == id)
+      local nb = named ~= nil and b.item == named and (b.machine == nil or b.machine == id)
+      na, nb = na and a.kind == "inserter", nb and b.kind == "inserter"
+      if na ~= nb then
+        return na
       end
-      -- (of several ingredients it is short of, the roots of the one the solver found it waits for come first)
-      local named = tostring((solution.machines[id] or {}).limited_by or ""):match("^input:(.+)$")
-      table.sort(roots, function(a, b)
-        -- (its own: an inserter of another machine carries that machine's item)
-        local na = named ~= nil and a.item == named and (a.machine == nil or a.machine == id)
-        local nb = named ~= nil and b.item == named and (b.machine == nil or b.machine == id)
-        na, nb = na and a.kind == "inserter", nb and b.kind == "inserter"
-        if na ~= nb then
-          return na
-        end
-        local pa, pb = rank(a, id), rank(b, id)
-        if pa ~= pb then
-          return pa < pb
-        end
-        return (tostring(a.key) .. tostring(a.item)) < (tostring(b.key) .. tostring(b.item))
-      end)
-      -- (the roots as the report groups them: kind, item, where, which machines are at the bottom, whether it is the machine's own)
-      local listed = {}
+      local pa, pb = rank(a, id), rank(b, id)
+      if pa ~= pb then
+        return pa < pb
+      end
+      return (tostring(a.key) .. tostring(a.item)) < (tostring(b.key) .. tostring(b.item))
+    end)
+    -- (the roots as the report groups them: kind, item, where, which machines are at the bottom, whether it is the machine's own)
+    local listed = {}
+    for _, r in ipairs(roots) do
+      local kind = r.kind == "inserter" and (r.side == "out" and "inserter_out" or "inserter") or KIND[r.kind]
+      local named_item = r.by or r.item
+      local sources = {}
+      if r.machine then
+        sources[1] = r.machine
+      elseif r.kind == "machine" then
+        sources[1] = r.key
+      elseif r.near then
+        sources[1] = r.near
+      end
+      local place = root_place(r)
+      listed[#listed + 1] = { kind = kind, item = named_item, at = place and { place } or {}, sources = sources }
+    end
+    local diagnosis
+    local first = roots[1]
+    -- (of several full belts, one whose belt is known is named: a lane inside a splitter or between joined lanes has none of its own)
+    if first and first.kind == "lane" and not belt_name(first.key) then
       for _, r in ipairs(roots) do
-        local kind = r.kind == "inserter" and (r.side == "out" and "inserter_out" or "inserter") or KIND[r.kind]
-        local named_item = r.by or r.item
-        local sources = {}
-        if r.machine then
-          sources[1] = r.machine
-        elseif r.kind == "machine" then
-          sources[1] = r.key
-        elseif r.near then
-          sources[1] = r.near
+        if r.kind == "lane" and belt_name(r.key) then
+          first = r
+          break
         end
-        local place = root_place(r)
-        listed[#listed + 1] = { kind = kind, item = named_item, at = place and { place } or {}, sources = sources }
       end
-      local diagnosis
-      local first = roots[1]
-      -- (of several full belts, one whose belt is known is named: a lane inside a splitter or between joined lanes has none of its own)
-      if first and first.kind == "lane" and not belt_name(first.key) then
-        for _, r in ipairs(roots) do
-          if r.kind == "lane" and belt_name(r.key) then
-            first = r
+    end
+    -- (of several items that nothing gives more of, the one the machine itself waits for: a biochamber with no nutrients, whose mash is
+    -- there but goes unused, waits for its nutrients)
+    if first and named and (first.kind == "missing" or first.kind == "supply") and first.item ~= named then
+      for _, r in ipairs(roots) do
+        if (r.kind == "missing" or r.kind == "supply") and r.item == named then
+          first = r
+          break
+        end
+      end
+    end
+    local is_input = first and machine and machine.inputs and machine.inputs[first.item]
+    if found.demand then
+      diagnosis = { kind = "demand" }
+    elseif not first then
+      diagnosis = nil
+    elseif first.kind == "inserter" and (first.machine == id or is_input) then
+      -- (its own, or that of the machine that makes what it waits for, which takes it out too slowly: `theirs`, the line goes to it)
+      local place = root_place(first)
+      local theirs = first.machine ~= id
+      diagnosis = { kind = "inserter", item = first.item, out = (not theirs and first.side == "out") or nil, inserter = first.inserter,
+        at = place and { place } or nil, theirs = theirs or nil }
+      if not diagnosis.inserter then
+        local node = graph.nodes[first.key]
+        diagnosis.inserter = node and node.spec and node.spec.inserter or nil
+      end
+      -- (one that takes from a curve of belt takes less there than beside a straight belt: said, as moving it is a fix)
+      if first.side == "in" then
+        for node_id, node in pairs(graph.nodes) do
+          if node.kind == "tap" and node.spec and node.spec.curve and (node_id == first.key or node.spec.group == first.key) then
+            diagnosis.curve = true
             break
           end
         end
       end
-      -- (of several items that nothing gives more of, the one the machine itself waits for: a biochamber with no nutrients, whose mash is
-      -- there but goes unused, waits for its nutrients)
-      local waits_for = named
-      if first and waits_for and (first.kind == "missing" or first.kind == "supply") and first.item ~= waits_for then
-        for _, r in ipairs(roots) do
-          if (r.kind == "missing" or r.kind == "supply") and r.item == waits_for then
-            first = r
-            break
-          end
+    elseif first.kind == "machine" then
+      local at = machine_at[first.key]
+      diagnosis = { kind = "short", item = first.item, maker = at and at.name or nil, more = more_makers(first.item, first.key),
+        at = at and { { x = at.x, y = at.y } } or nil }
+    elseif first.kind == "lane" and first.by and is_input then
+      -- (crowded out of its belt by something else, side-loaded with priority: it waits for it, and what crowds it is at the bottom)
+      diagnosis = { kind = "supplier_blocked", item = first.item, items = { first.item }, root = { first.by } }
+    elseif first.kind == "lane" and is_input then
+      diagnosis = { kind = "belt", item = first.item, belt = belt_name(first.key), at = { lane_place(first.key) } }
+    elseif first.kind == "lane" then
+      diagnosis = { kind = "lane_full", root = { first.item }, belt = belt_name(first.key), at = { lane_place(first.key) } }
+    elseif first.kind == "missing" or first.kind == "supply" then
+      diagnosis = { kind = "missing", items = { first.item } }
+    elseif first.kind == "dead_end" and first.key == id then
+      -- (nothing takes its product out at all: an inserter is missing)
+      diagnosis = { kind = "no_output", items = { first.item }, root = { first.item } }
+    elseif first.kind == "dead_end" and machine and machine.outputs and machine.outputs[first.item] then
+      -- (its own product piles up where the belt ends: it is stuck)
+      local place = root_place(first)
+      diagnosis = { kind = "stuck", items = { first.item }, root = { first.item }, at = place and { place } or nil }
+    elseif first.kind == "dead_end" then
+      local place = root_place(first)
+      diagnosis = { kind = "output_dead_end", items = { first.item }, root = { first.item }, at = place and { place } or nil }
+    elseif #(found.short or {}) > 0 then
+      -- (what holds it back lies further back: it waits for this; the roots say what is at the bottom)
+      diagnosis = { kind = "supplier_blocked", item = found.short[1], items = found.short, root = { first.item } }
+    else
+      diagnosis = { kind = "consumer_blocked", item = (found.stuck or {})[1], items = found.stuck, root = { first.item } }
+    end
+    if diagnosis then
+      diagnosis.roots = listed
+      diagnosis.approximate = found.approximate or nil
+      self.diagnosis[id] = diagnosis
+    end
+    -- (the machines its causes lie at, for what is joined to what)
+    local links, seen = {}, {}
+    for _, r in ipairs(listed) do
+      for _, source in ipairs(r.sources) do
+        if source ~= id and not seen[source] then
+          seen[source] = true
+          links[#links + 1] = source
         end
       end
-      local is_input = first and machine and machine.inputs and machine.inputs[first.item]
-      if found.demand then
-        diagnosis = { kind = "demand" }
-      elseif not first then
-        diagnosis = nil
-      elseif first.kind == "inserter" and (first.machine == id or is_input) then
-        -- (its own, or that of the machine that makes what it waits for, which takes it out too slowly: `theirs`, the line goes to it)
-        local place = root_place(first)
-        local theirs = first.machine ~= id
-        diagnosis = { kind = "inserter", item = first.item, out = (not theirs and first.side == "out") or nil, inserter = first.inserter,
-          at = place and { place } or nil, theirs = theirs or nil }
-        if not diagnosis.inserter then
-          local node = graph.nodes[first.key]
-          diagnosis.inserter = node and node.spec and node.spec.inserter or nil
-        end
-        -- (one that takes from a curve of belt takes less there than beside a straight belt: said, as moving it is a fix)
-        if first.side == "in" then
-          for node_id, node in pairs(graph.nodes) do
-            if node.kind == "tap" and node.spec and node.spec.curve and (node_id == first.key or node.spec.group == first.key) then
-              diagnosis.curve = true
-              break
-            end
-          end
-        end
-      elseif first.kind == "machine" then
-        local at = machine_at[first.key]
-        diagnosis = { kind = "short", item = first.item, maker = at and at.name or nil, more = more_makers(first.item, first.key),
-          at = at and { { x = at.x, y = at.y } } or nil }
-      elseif first.kind == "lane" and first.by and is_input then
-        -- (crowded out of its belt by something else, side-loaded with priority: it waits for it, and what crowds it is at the bottom)
-        diagnosis = { kind = "supplier_blocked", item = first.item, items = { first.item }, root = { first.by } }
-      elseif first.kind == "lane" and is_input then
-        diagnosis = { kind = "belt", item = first.item, belt = belt_name(first.key), at = { lane_place(first.key) } }
-      elseif first.kind == "lane" then
-        diagnosis = { kind = "lane_full", root = { first.item }, belt = belt_name(first.key), at = { lane_place(first.key) } }
-      elseif first.kind == "missing" or first.kind == "supply" then
-        diagnosis = { kind = "missing", items = { first.item } }
-      elseif first.kind == "dead_end" and first.key == id then
-        -- (nothing takes its product out at all: an inserter is missing)
-        diagnosis = { kind = "no_output", items = { first.item }, root = { first.item } }
-      elseif first.kind == "dead_end" and machine and machine.outputs and machine.outputs[first.item] then
-        -- (its own product piles up where the belt ends: it is stuck)
-        local place = root_place(first)
-        diagnosis = { kind = "stuck", items = { first.item }, root = { first.item }, at = place and { place } or nil }
-      elseif first.kind == "dead_end" then
-        local place = root_place(first)
-        diagnosis = { kind = "output_dead_end", items = { first.item }, root = { first.item }, at = place and { place } or nil }
-      elseif #(found.short or {}) > 0 then
-        -- (what holds it back lies further back: it waits for this; the roots say what is at the bottom)
-        diagnosis = { kind = "supplier_blocked", item = found.short[1], items = found.short, root = { first.item } }
-      else
-        diagnosis = { kind = "consumer_blocked", item = (found.stuck or {})[1], items = found.stuck, root = { first.item } }
-      end
-      if diagnosis then
-        diagnosis.roots = listed
-        diagnosis.approximate = found.approximate or nil
-        self.diagnosis[id] = diagnosis
-      end
-      -- (the machines its causes lie at, for what is joined to what)
-      local links, seen = {}, {}
-      for _, r in ipairs(listed) do
-        for _, source in ipairs(r.sources) do
-          if source ~= id and not seen[source] then
-            seen[source] = true
-            links[#links + 1] = source
-          end
-        end
-      end
-      table.sort(links)
-      self.links_of[id] = #links > 0 and links or nil
+    end
+    table.sort(links)
+    self.links_of[id] = #links > 0 and links or nil
   end
 
   -- In steps, so that a large design does not hold a tick up (in one go it took 47 ms): the index of the graph, then the causes a few machines a

@@ -119,8 +119,12 @@ local SIGNATURE_TYPES = {
   -- (and what the power figures over the interfaces count: see lab_power.lua)
   "generator", "boiler", "solar-panel", "burner-generator", "electric-pole", "electric-energy-interface", "beacon", "mining-drill",
 }
+local function area_box(area)
+  return { { area.left_top.x, area.left_top.y }, { area.right_bottom.x, area.right_bottom.y } }
+end
+
 local function signature(surface, area)
-  local box = { { area.left_top.x, area.left_top.y }, { area.right_bottom.x, area.right_bottom.y } }
+  local box = area_box(area)
   local found = surface.find_entities_filtered({ area = box, type = SIGNATURE_TYPES })
   -- (the hand sizes of the editing area's research count too: the inserters move more or less with them)
   local force = shared.editor_force()
@@ -350,8 +354,6 @@ function lab.drop_machine_marks(entity)
   end
 end
 
--- What a machine does of what it could, as a short text and its colour: "62%  waits for [item=iron-plate]", "0%  [item=gear] cannot leave". The
--- reasons come from the solver (`limited_by`: the speed, an ingredient that does not arrive, a product that has nowhere to go).
 -- An item or several by icon and name, for the longer words shown when the mouse is over a machine: "[item=nutrients] Nutrients".
 local function named(list)
   local text = { "" }
@@ -586,7 +588,6 @@ function lab.machine_trouble_places(machine)
   return places
 end
 
--- Draws the answer at the belt ends.
 -- A short account of a design from its figures, kept to be shown on the map (see map.show_info): what it takes in (what the supplies put on, the
 -- fluids the infinity pipes give), what it gives out (what arrives at the drains of items and of fluids), each a second, and what power it uses and
 -- makes.
@@ -760,7 +761,6 @@ end
 -- (also for the figures of a placement's own values, worked out out of sight: see variants.lua)
 lab.flow_summary = flow_summary
 
--- `provisional`: a quick estimate, shown until the real figures are there (machine figures marked "~", no machine status).
 -- The belt ends side by side that face the same way (a row of drains, the belts out of a row of machines) as one label each row: their figures
 -- drawn one per belt, a tile apart, ran into each other. One belt stays as it is; a row says what all of it carries and on how many belts.
 -- (only the drawing: each end is still its own in open.flow_report.ends, for the windows and the tests)
@@ -938,6 +938,8 @@ local function text_width(text)
   return text and text_width(tostring(text)) or 0
 end
 
+-- Draws the answer at the belt ends, the machines and the interfaces of the groups of poles.
+-- `provisional`: a quick estimate, shown until the real figures are there (machine figures marked "~", no machine status).
 local function show(player, open, surface, result, provisional)
   -- (kept for the tests, which read the figures instead of the drawn text)
   open.flow_report = { fluid_ends = result.fluid_ends or {}, machines = result.machines or {}, trapped = result.trapped or {},
@@ -1061,11 +1063,7 @@ local function show(player, open, surface, result, provisional)
   open.flow_mark_colors = {}
   -- (the machine each mark is about, by where it stands: its marks go at once when it is taken away, see lab.drop_machine_marks)
   open.flow_mark_owner = {}
-  for _, object in ipairs(open.flow_marks or {}) do
-    if object.valid then
-      object.destroy()
-    end
-  end
+  lab.destroy_all(open.flow_marks)
   open.flow_marks = {}
   if too_large then
     -- (the figures are off for a design over the limit: said on the area itself, with the way to change it)
@@ -1346,16 +1344,17 @@ local function conclude(player, open, surface, ok, result)
   end
 end
 
-local function area_box(area)
-  return { { area.left_top.x, area.left_top.y }, { area.right_bottom.x, area.right_bottom.y } }
-end
-
 -- How many things stand in the area, for whether the design changed: not what comes and goes by itself (see PASSING; each launch of a rocket set
 -- the figures working again)
 local COUNT_SKIPPED = { "rocket-silo-rocket", "rocket-silo-rocket-shadow", "cargo-pod", "item-entity", "smoke-with-trigger", "particle-source",
   "character-corpse", "corpse" }
 local function count_parts(surface, area)
   return surface.count_entities_filtered({ area = area_box(area), type = COUNT_SKIPPED, invert = true })
+end
+
+-- Whether the design is still as it was when a job began (its count of parts and its signature as last seen): an answer for it still fits.
+local function unchanged_since(job, open, surface, area)
+  return surface and area and count_parts(surface, area) == job.count and known_signature(open, surface, area) == job.signature
 end
 
 -- The figures of the last few states of the design, by its count of parts and signature (what decides that it changed): a change undone, or a
@@ -1669,38 +1668,38 @@ flow_step_all = function()
         if not reader then
           stop_job(index, open) -- (the world changed under the replay)
         else
-        local stepped, finished = true, reader.early ~= nil
-        if not finished then
-          -- (timed by the phase of the reading, when timing is on: see runtime/perf.lua)
-          local label = storage.lb.perf and reader.phase and ("lab.read " .. reader.phase()) or "lab.read"
-          stepped, finished = perf.measure(label, pcall, reader.step, read_units(job), job.slice)
-          job.reads = job.reads + 1
-        end
-        if not stepped then
-          -- (a part removed while the world was being read: the design changed, so the job is dropped and the next look starts again; anything
-          -- else is a failure to report)
-          local changed = count_parts(surface, area) ~= job.count or known_signature(open, surface, area) ~= job.signature
-          stop_job(index, open)
-          if not changed then
-            conclude(player, open, surface, false, finished)
+          local stepped, finished = true, reader.early ~= nil
+          if not finished then
+            -- (timed by the phase of the reading, when timing is on: see runtime/perf.lua)
+            local label = storage.lb.perf and reader.phase and ("lab.read " .. reader.phase()) or "lab.read"
+            stepped, finished = perf.measure(label, pcall, reader.step, read_units(job), job.slice)
+            job.reads = job.reads + 1
           end
-        elseif finished then
-          -- (a design changed while it was read has a graph that does not fit: it is left, and the next look starts a new job)
-          local unchanged = count_parts(surface, area) == job.count and known_signature(open, surface, area) == job.signature
-          open.flow_last_reads = job.reads
-          stop_job(index, open)
-          if unchanged then
-            if reader.early then
-              conclude(player, open, surface, true, reader.early)
-            else
-              open.flow_job = { graph = reader.built.graph, slice = job.slice, yields = 0, reads = job.reads, count = job.count, signature = job.signature,
-                changed = job.changed, shown = job.shown }
-              running[index] = { job = open.flow_job, built = reader.built }
+          if not stepped then
+            -- (a part removed while the world was being read: the design changed, so the job is dropped and the next look starts again; anything
+            -- else is a failure to report)
+            local changed = not unchanged_since(job, open, surface, area)
+            stop_job(index, open)
+            if not changed then
+              conclude(player, open, surface, false, finished)
             end
+          elseif finished then
+            -- (a design changed while it was read has a graph that does not fit: it is left, and the next look starts a new job)
+            local unchanged = unchanged_since(job, open, surface, area)
+            open.flow_last_reads = job.reads
+            stop_job(index, open)
+            if unchanged then
+              if reader.early then
+                conclude(player, open, surface, true, reader.early)
+              else
+                open.flow_job = { graph = reader.built.graph, slice = job.slice, yields = 0, reads = job.reads, count = job.count, signature = job.signature,
+                  changed = job.changed, shown = job.shown }
+                running[index] = { job = open.flow_job, built = reader.built }
+              end
+            end
+          else
+            show_reading(player, job, reader, open)
           end
-        else
-          show_reading(player, job, reader, open)
-        end
         end
       end
     elseif job and player and player.valid then
@@ -1724,7 +1723,7 @@ flow_step_all = function()
         else
           job.quick_done = true
           local surface, area = lab.editing_area(player)
-          local unchanged = surface and area and count_parts(surface, area) == job.count and known_signature(open, surface, area) == job.signature
+          local unchanged = unchanged_since(job, open, surface, area)
           if job.changed and unchanged and entry.built and entry.quick.result then
             -- (the belt figures and machine figures, without the working out of what holds the machines back)
             local ok, estimate = pcall(flow_graph.finish, entry.built, entry.quick.result, false, { diagnosis = {}, links_of = {} })
@@ -1776,7 +1775,7 @@ flow_step_all = function()
           local surface, area = lab.editing_area(player)
           stop_job(index, open)
           -- (a design changed since the job began has an answer that no longer fits: it is left, and the next look starts a new job)
-          local unchanged = surface and area and count_parts(surface, area) == job.count and known_signature(open, surface, area) == job.signature
+          local unchanged = unchanged_since(job, open, surface, area)
           if unchanged and entry.finisher and entry.finisher.result then
             perf.measure("lab.conclude", conclude, player, open, surface, true, entry.finisher.result)
             cache_put(open, job.count, job.signature, entry.finisher.result)

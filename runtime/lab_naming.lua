@@ -6,6 +6,13 @@ local item_key = require("runtime.item_key")
 local library = shared.library
 local words = require("runtime.words")
 
+-- The editing panel's title and the windows that show the design's name are told it changed (see gui_session.lua).
+local function tell_renamed(player)
+  if lab.renamed_listener then
+    pcall(lab.renamed_listener, player)
+  end
+end
+
 -- What a design that makes no item or fluid does, as a name and its icon: power (by what makes it) or research. Nil when it is neither.
 local function purpose_of(open, summary)
   local kinds = {}
@@ -141,9 +148,7 @@ function lab.name_from_figures(player, open, summary)
     local icon = { { type = top.type, name = top.name } }
     if not (meta.icons and meta.icons[1] and meta.icons[1].name == top.name and #meta.icons == 1) then
       meta.icons, meta.auto_icons = icon, true
-      if lab.renamed_listener then
-        pcall(lab.renamed_listener, player)
-      end
+      tell_renamed(player)
     end
   end
   local name = #named > 0 and library.name_from(named, open.definition)
@@ -161,10 +166,7 @@ function lab.name_from_figures(player, open, summary)
   if name and name ~= meta.name then
     -- (the edit's name: saving keeps it, see lab_commit.lua; leaving without saving leaves the design as it was)
     meta.name, meta.auto_name = name, true
-    -- (the editing panel's title and the windows that show it: see gui_session.lua)
-    if lab.renamed_listener then
-      pcall(lab.renamed_listener, player)
-    end
+    tell_renamed(player)
   end
 end
 
@@ -198,8 +200,6 @@ function lab.name_from_parts(player)
     if #(meta.icons or {}) == 0 or meta.auto_icons then
       meta.icons, meta.auto_icons = { { type = outputs[1].type, name = outputs[1].name } }, true
     end
-    if lab.renamed_listener then
-      pcall(lab.renamed_listener, player)
-    end
+    tell_renamed(player)
   end
 end

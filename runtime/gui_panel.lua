@@ -1,6 +1,6 @@
 local shared = require("runtime.gui_shared")
 local sharing = require("runtime.sharing")
-local instances, library, lab, map, expand, world = shared.instances, shared.library, shared.lab, shared.map, shared.expand, shared.world
+local instances, library, lab, map, expand = shared.instances, shared.library, shared.lab, shared.map, shared.expand
 local gui, planet_of, FRAME, BANNER = shared.gui, shared.planet_of, shared.FRAME, shared.BANNER
 local PANEL, say, open_window = shared.PANEL, shared.say, shared.open_window
 local destroy, find_named, title_bar, list_frame = shared.destroy, shared.find_named, shared.title_bar, shared.list_frame
@@ -231,9 +231,7 @@ function gui.build_panel(player, list)
     local definition = library.read(instance.definition)
     local card = list_row(scroll)
     -- The same row as the tab's: icon, name, where it is, and the actions on the right.
-    local top_row = card.add({ type = "flow", direction = "horizontal" })
-    top_row.style.vertical_align = "center"
-    top_row.style.horizontal_spacing = 8
+    local top_row = shared.row(card)
     -- (the same row as the placements tab's: the design's icon and its name, in the style of the names of every list)
     shared.add_design_icon(top_row, definition, 32)
     top_row.add({ type = "label", caption = definition and definition.name or "?", style = "bold_label" })

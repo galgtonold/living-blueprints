@@ -94,7 +94,7 @@ def main() -> int:
                 silo and "[item=rocket-part] 13.4/h" in (silo[0].get("lines") or [""])[0], silo and silo[0].get("lines"))
         bl.close(game)
 
-        for index, (cargo, count, inserter, rate, full) in enumerate((("iron-plate", 4, "bulk-inserter", 1000 / 150, True),
+        for index, (cargo, count, inserter, rate, _full) in enumerate((("iron-plate", 4, "bulk-inserter", 1000 / 150, True),
                                                                       ("steel-chest", 1, "fast-inserter", 50 / 150, True),
                                                                       ("iron-plate", 1, "fast-inserter", None, False))):
             x = X + 100 * (index + 1)

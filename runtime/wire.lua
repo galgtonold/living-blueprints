@@ -265,14 +265,6 @@ local function inserter_throughput(inserter)
   return ok and rate or INSERTER_SPEED[inserter.name] or 0.83
 end
 
--- Items per second one lane of a belt carries: a belt moves `belt_speed` tiles a tick, four items to a tile.
-local function lane_capacity(belt)
-  local ok, speed = pcall(function()
-    return belt.prototype.belt_speed
-  end)
-  return (ok and speed or 0.03125) * 60 * 4
-end
-
 -- Whether what is put on a belt is worth putting there: not when it only reaches belts that machines put items on (a belt that starts with
 -- nothing feeding it to make another a side-load, with nothing taking from where it leads). A belt that leads to an inserter that takes from
 -- it (`picked`: belt unit number -> true), or to nothing at all, is kept. (`dropped`: the belts inserters put items on.)
@@ -548,7 +540,7 @@ local function place_supply(surface, force, line, entries, report, dropped_lanes
 end
 
 -- The drain of a belt line: the same tile beyond its end, with no item chosen, so it takes away what arrives.
-local function place_drain(surface, force, belt, report)
+local function place_drain(surface, force, belt)
   local vector = VECTOR[belt.direction]
   if not vector then
     return false
@@ -667,7 +659,6 @@ local function plan_lanes(line, report)
     end
     return a.item < b.item
   end)
-  local capacity = lane_capacity(line.starts[1])
   local load = { 0, 0 }
   local entries = {}
   -- A lane an inserter already puts its items on is fixed: the supply puts nothing else there, and what the line needs of that item is made by the
@@ -1884,7 +1875,7 @@ local function scan(player, ctx)
     local reached = line.producers and not line.intermediate and reached_ends(line) or {}
     if #reached > 1 then
       for _, belt in ipairs(reached) do
-        local placed, reason = place_drain(surface, force, belt, report)
+        local placed, reason = place_drain(surface, force, belt)
         if placed then
           report.outputs = report.outputs + 1
         elseif reason then
@@ -1892,7 +1883,7 @@ local function scan(player, ctx)
         end
       end
     elseif line.producers and not line.intermediate and #line.ends > 0 then
-      local placed, reason = place_drain(surface, force, reached[1] or line.ends[1], report)
+      local placed, reason = place_drain(surface, force, reached[1] or line.ends[1])
       if placed then
         report.outputs = report.outputs + 1
       elseif reason then
@@ -1900,7 +1891,7 @@ local function scan(player, ctx)
       end
       -- (every other end of the line that is a splitter is an output too)
       for index = 2, #line.ends do
-        if line.ends[index].type == "splitter" and place_drain(surface, force, line.ends[index], report) then
+        if line.ends[index].type == "splitter" and place_drain(surface, force, line.ends[index]) then
           report.outputs = report.outputs + 1
         end
       end

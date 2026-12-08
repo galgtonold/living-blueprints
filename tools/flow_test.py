@@ -6,7 +6,6 @@ Usage: python tools/flow_test.py
 """
 import os
 import sys
-import time
 
 os.environ.setdefault("LB_INSTANCE", "t")
 

@@ -26,10 +26,6 @@ local function network_of(entity)
   return ok and id or nil
 end
 
-local function editor_force_name()
-  return shared.EDITOR_FORCE
-end
-
 -- The groups of poles in an area: { [network id] = { members = n, producers = n, interface = entity or nil, poles = { pole, ... } } }.
 function lab.power_groups(lab_surface, area)
   local groups = {}
@@ -37,7 +33,7 @@ function lab.power_groups(lab_surface, area)
     groups[id] = groups[id] or { members = 0, producers = 0, poles = {}, entities = {} }
     return groups[id]
   end
-  for _, entity in pairs(lab_surface.find_entities_filtered({ area = area, force = editor_force_name() })) do
+  for _, entity in pairs(lab_surface.find_entities_filtered({ area = area, force = shared.EDITOR_FORCE })) do
     if entity.valid and entity.type ~= "entity-ghost" and entity.name:sub(1, 7) ~= "lb-hit-" then
       local id = network_of(entity)
       if id then
@@ -83,7 +79,7 @@ function lab.keep_grids()
     if open.origin and not seen[open] then
       seen[open] = true
       local area = shared.area_at(open.origin)
-      for _, interface in pairs(lab_surface.find_entities_filtered({ area = area, name = INTERFACE, force = editor_force_name() })) do
+      for _, interface in pairs(lab_surface.find_entities_filtered({ area = area, name = INTERFACE, force = shared.EDITOR_FORCE })) do
         -- Every interface in the editing area is the rest of the world to its group: also one that came in a pasted or imported blueprint, or
         -- back with an undo (as the blueprint had it: often empty, and then every machine of the group stood still), is set up as one.
         if not storage.lb.grids[interface.unit_number] then
@@ -170,7 +166,7 @@ function lab.power_figures(lab_surface, area, machines)
   end
   -- The steam the boilers can heat, by the fluid segment it goes into (watts of heat), and the segments that have an infinity pipe of steam.
   local heat, endless = {}, {}
-  for _, boiler in pairs(lab_surface.find_entities_filtered({ area = area, type = "boiler", force = editor_force_name() })) do
+  for _, boiler in pairs(lab_surface.find_entities_filtered({ area = area, type = "boiler", force = shared.EDITOR_FORCE })) do
     for index = 1, boiler.fluids_count do
       local ok, box = pcall(boiler.get_fluid_box_prototype, index)
       box = ok and box and (box.production_type and box or box[1])
@@ -199,7 +195,7 @@ function lab.power_figures(lab_surface, area, machines)
       end
     end
   end
-  for _, pipe in pairs(lab_surface.find_entities_filtered({ area = area, name = shared.supply.PIPES, force = editor_force_name() })) do
+  for _, pipe in pairs(lab_surface.find_entities_filtered({ area = area, name = shared.supply.PIPES, force = shared.EDITOR_FORCE })) do
     local filter = pipe.get_infinity_pipe_filter()
     local segment = filter and filter.name == "steam" and segment_of(pipe, 1)
     if segment then

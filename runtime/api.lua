@@ -20,15 +20,6 @@ local exchange = require("runtime.exchange")
 local sharing = require("runtime.sharing")
 local adopt = require("runtime.adopt")
 local words = require("runtime.words")
-
--- The status lines of a machine as plain strings, a key's name standing for its words (see words.flat).
-local function flat_lines(lines)
-  local out = {}
-  for index, line in ipairs(lines or {}) do
-    out[index] = words.flat(line)
-  end
-  return out
-end
 local world = require("runtime.world")
 local canonical = require("core.canonical")
 local expand_core = require("core.expand")
@@ -47,6 +38,15 @@ local undo = require("runtime.undo")
 
 local api = {}
 
+-- The status lines of a machine as plain strings, a key's name standing for its words (see words.flat).
+local function flat_lines(lines)
+  local out = {}
+  for index, line in ipairs(lines or {}) do
+    out[index] = words.flat(line)
+  end
+  return out
+end
+
 local function json(value)
   return helpers.table_to_json(value)
 end
@@ -57,6 +57,20 @@ local function area_of(x1, y1, x2, y2)
     right_bottom = { x = math.max(x1, x2), y = math.max(y1, y2) },
   }
 end
+
+-- An area as the corner pair { { x1, y1 }, { x2, y2 } } (what flow_graph takes).
+local function box_of(area)
+  return { { area.left_top.x, area.left_top.y }, { area.right_bottom.x, area.right_bottom.y } }
+end
+
+-- The supply (the overground one) within `radius` of a spot.
+local function supply_at(surface, x, y, radius)
+  return surface.find_entities_filtered({ name = "lb-supply", position = { x, y }, radius = radius })[1]
+end
+
+-- The parts whose window gui.open_object_window opens (supplies and infinity pipes; pumps and drills are found by type).
+local WINDOW_PARTS = { "lb-supply", "lb-supply-underground", "infinity-pipe", "lb-infinity-pipe", "lb-infinity-pipe-h", "lb-infinity-pipe-under-north",
+  "lb-infinity-pipe-under-east", "lb-infinity-pipe-under-south", "lb-infinity-pipe-under-west" }
 
 local function element_summary(element_id, element_state)
   return { id = element_id, name = element_state.name, x = element_state.position.x, y = element_state.position.y,
@@ -72,32 +86,6 @@ function api.capture(definition_id, x1, y1, x2, y2)
     count = count + 1
   end
   return json({ id = definition_id, version = definition.version, elements = count })
-end
-
--- (for measuring, tools: what making a design of an area of nauvis costs, the steps of gui.build_capture without the editor, timed in the log)
-function api.bench_capture(x1, y1, x2, y2, register)
-  local surface, force = game.surfaces.nauvis, game.forces.player
-  local area = area_of(x1, y1, x2, y2)
-  local profiler = helpers.create_profiler()
-  local times = {}
-  local function stage(name)
-    profiler.stop()
-    log({ "", "living-blueprints: bench capture, ", name, ": ", profiler })
-    times[#times + 1] = name
-    profiler.reset()
-  end
-  local count = #world.capture(surface, force, area) + lab.tile_count(surface, area)
-  stage("count " .. count)
-  local tracked = gui.capture_tracked(surface, area)
-  stage("tracked check")
-  local id = library.next_id()
-  lab.capture(surface, force, id, "bench " .. id, area)
-  stage("capture")
-  if register or not tracked then
-    instances.register(library.read_all(), id, surface, force.name, { x = math.floor(area.left_top.x), y = math.floor(area.left_top.y) }, 0).seen = true
-  end
-  stage("register")
-  return json({ id = id, count = count, tracked = tracked, stages = times })
 end
 
 function api.definition(definition_id)
@@ -600,7 +588,6 @@ function api.lab_build_beyond(definition_id, name, x, y)
   return json({ placed = #found > 0 })
 end
 
--- Places a design's blueprint inside the open design's editing area, as a player would.
 -- (for tests) the boxes drawn around the designs inside the first player's edit, relative to the edit's corner.
 function api.lab_child_boxes()
   local open = storage.lb.lab and storage.lb.lab.open and storage.lb.lab.open[1]
@@ -649,7 +636,6 @@ function api.lab_pending_now()
   return json({ pending = lab.pending_link_count(game.players[1]), positions = positions })
 end
 
--- Builds one item by hand at a point inside a design's editing area.
 -- Builds a ghost from the hand (an item chosen in the picker), as a player does; the editing area makes it real.
 function api.lab_build_ghost(definition_id, name, x, y)
   local player = game.players[1]
@@ -890,7 +876,7 @@ end
 
 -- The side of the open design's editing area, in tiles.
 function api.lab_area_size()
-  local surface, area = lab.editing_area(game.players[1])
+  local _, area = lab.editing_area(game.players[1])
   return json({ size = area and (area.right_bottom.x - area.left_top.x) or 0 })
 end
 
@@ -1133,9 +1119,6 @@ function api.place_from_cursor(x, y, direction, flip_horizontal, flip_vertical)
   return json({ built = built })
 end
 
--- A blueprint pasted as in the real game: the pre-build event (which builds the drills at once), then the blueprint's ghosts with their build events.
--- The machine and fluid figures of the last flow solving in the open editing area.
-
 -- (for tests) the problems at the bottom of the given machines' shortfalls: { { kind, item, lost, count } }, the biggest first.
 function api.root_causes(machines)
   local causes = root_cause.resolve(machines)
@@ -1255,7 +1238,6 @@ function api.lab_state()
   return json({ open = lab.open_for(game.players[1]) or false })
 end
 
--- For tests and pictures: the folder and the note of a design.
 -- (for tests) how a name with icons is measured and shortened (see richname.lua), and whether the editing panel's name field has the icon button.
 function api.richname_probe(name, limit)
   local field
@@ -1363,8 +1345,8 @@ function api.params_set(instance_id, changes)
   return json({ conflicts = conflicts, error = reason })
 end
 
--- Copies (or, with `cut`, cuts) the parts in an area of the editing area as a blueprint and pastes it again `dx`, `dy` further,
--- the way a player does it (the setup of the blueprint is what the game raises as an event).
+-- Copies (or, with `cut`, cuts) the parts in an area of the editing area into a blueprint in the hand, the way a player does it (the setup of
+-- the blueprint is what the game raises as an event); the test pastes it. (`dx`, `dy` are not used: kept for the callers' argument order.)
 function api.lab_cut_paste(definition_id, x1, y1, x2, y2, dx, dy, cut)
   local player = game.players[1]
   local origin = lab.origin_of(definition_id)
@@ -1382,12 +1364,9 @@ function api.lab_cut_paste(definition_id, x1, y1, x2, y2, dx, dy, cut)
     end
   end
   player.cursor_stack_temporary = true
-  return json({ tagged = tagged, parts = (function() local n = 0 for _ in pairs(mapping) do n = n + 1 end return n end)() })
+  return json({ tagged = tagged, parts = table_size(mapping) })
 end
 
--- Whether the machines in the editing area of a design are getting electricity.
--- (for tests) the power figures of the open edit: each group with an interface (what it uses and makes) and how much each generator runs, with the
--- flow figures' machines when there are some; and what the generators really give now.
 -- The open edit is named `name`: what the editing panel shows for it.
 function api.banner_name(name)
   local player = game.players[1]
@@ -1934,7 +1913,6 @@ function api.lab_components()
   return json(lab.live_components(game.players[1]))
 end
 
--- Opens the item picker as E does, and says whether it holds the game's own item chooser.
 -- What a folder carries: its description and icons.
 function api.folder_meta(path)
   return json(folders.meta(path))
@@ -2084,7 +2062,6 @@ function api.dependencies(definition_id)
     makes = supplies(data.makes) })
 end
 
--- Wires up the design being edited, as the Wire up button does.
 -- Puts items on a belt and in a chest, clears the editing area, and reports what is left on the belt.
 function api.lab_clear_items()
   local player = game.players[1]
@@ -2101,7 +2078,6 @@ function api.lab_clear_items()
   return json({ belt_items = left, before = before })
 end
 
--- Test hooks for the supply: places one with items for the lanes, and lists what the supplies in an area are set to.
 -- Gives a design these test parts (as the lab keeps them), draws the placements again and says what is drawn in Alt mode in the game view: each
 -- sprite and where it is (the connection markers, see map.lua).
 function api.map_connection_marks(definition_id, tests)
@@ -2140,8 +2116,7 @@ end
 function api.object_window_set(surface_name, x, y, first, second)
   local player = game.players[1]
   local surface = game.surfaces[surface_name]
-  local entity = surface.find_entities_filtered({ name = { "lb-supply", "lb-supply-underground", "infinity-pipe", "lb-infinity-pipe", "lb-infinity-pipe-h", "lb-infinity-pipe-under-north",
-    "lb-infinity-pipe-under-east", "lb-infinity-pipe-under-south", "lb-infinity-pipe-under-west" }, position = { x, y }, radius = 0.6 })[1]
+  local entity = surface.find_entities_filtered({ name = WINDOW_PARTS, position = { x, y }, radius = 0.6 })[1]
     or surface.find_entities_filtered({ type = { "offshore-pump", "mining-drill" }, position = { x, y }, radius = 0.6 })[1]
   gui.open_object_window(player, entity)
   local function window()
@@ -2311,13 +2286,11 @@ function api.supply_flow_setup(x, y, item, stack, rate, drain)
   return json({ belt = belt })
 end
 
--- Items on the 20 belts after the flow has settled: per lane, and as the number of items lying together.
 -- Opens the window of a supply, an infinity pipe or a pump at a spot and types a rate in it (the left lane's for a supply), as a player does.
 function api.object_rate_set(surface_name, x, y, rate)
   local player = game.players[1]
   local surface = game.surfaces[surface_name]
-  local entity = surface.find_entities_filtered({ name = { "lb-supply", "lb-supply-underground", "infinity-pipe", "lb-infinity-pipe", "lb-infinity-pipe-h", "lb-infinity-pipe-under-north",
-    "lb-infinity-pipe-under-east", "lb-infinity-pipe-under-south", "lb-infinity-pipe-under-west" }, position = { x, y }, radius = 0.6 })[1]
+  local entity = surface.find_entities_filtered({ name = WINDOW_PARTS, position = { x, y }, radius = 0.6 })[1]
     or surface.find_entities_filtered({ type = "offshore-pump", position = { x, y }, radius = 0.6 })[1]
   gui.open_object_window(player, entity)
   local frame = player.gui.screen["lb-supply-window"] or player.gui.screen["lb-pipe-window"]
@@ -2357,10 +2330,9 @@ function api.supply_window_probe(slider, value)
     fresh_slider = fresh_slider and fresh_slider.slider_value or false, fresh_text = fresh_text and fresh_text.text or false })
 end
 
--- A supply at a spot with items on its lanes at rates, for the flow checks (tools/flow_calibration.py).
 -- Sets what the supply at a spot puts on its lanes (registering it first, for one made by a script).
 function api.supply_configure_at(surface_name, x, y, left, right)
-  local entity = game.surfaces[surface_name].find_entities_filtered({ name = "lb-supply", position = { x = x, y = y }, radius = 0.6 })[1]
+  local entity = supply_at(game.surfaces[surface_name], x, y, 0.6)
   if not entity then
     return json({ configured = false })
   end
@@ -2368,6 +2340,7 @@ function api.supply_configure_at(surface_name, x, y, left, right)
   return json({ configured = supply.configure(entity, left, right) })
 end
 
+-- A supply at a spot with items on its lanes at rates, for the flow checks (tools/flow_calibration.py).
 function api.supply_make(x, y, direction, left, right, rate_left, rate_right, surface_name)
   local entity = game.surfaces[surface_name or "nauvis"].create_entity({ name = "lb-supply", position = { x = x, y = y }, direction = defines.direction[direction],
     force = game.forces.player })
@@ -2382,20 +2355,20 @@ function api.supply_trace(x, y, ticks, surface_name, read)
     storage.lb.supply_trace = nil
     return json(trace and trace.counts or {})
   end
-  local entity = game.surfaces[surface_name or "nauvis"].find_entities_filtered({ name = "lb-supply", position = { x, y }, radius = 0.6 })[1]
+  local entity = supply_at(game.surfaces[surface_name or "nauvis"], x, y, 0.6)
   storage.lb.supply_trace = entity and { unit = entity.unit_number, ticks = ticks, counts = {} } or nil
   return json({ found = entity ~= nil })
 end
 
 -- What the supply at a spot has put on its belt (see supply.emitted).
 function api.supply_emitted(x, y, reset)
-  local entity = game.surfaces.nauvis.find_entities_filtered({ name = "lb-supply", position = { x, y }, radius = 0.5 })[1]
+  local entity = supply_at(game.surfaces.nauvis, x, y, 0.5)
   return json(entity and supply.emitted(entity, reset) or { left = {}, right = {} })
 end
 
 -- What the supply that takes away at a spot has taken (see supply.removed).
 function api.supply_removed(x, y, reset)
-  local entity = game.surfaces.nauvis.find_entities_filtered({ name = "lb-supply", position = { x, y }, radius = 0.5 })[1]
+  local entity = supply_at(game.surfaces.nauvis, x, y, 0.5)
   return json(entity and supply.removed(entity, reset) or { left = {}, right = {} })
 end
 
@@ -2425,13 +2398,8 @@ end
 -- (for tests) Sets how fresh the supply at a spot puts its items on (both lanes; 1 fresh): { fresh } as it is now kept.
 function api.supply_fresh_set(x, y, fresh, surface_name)
   local entity = game.surfaces[surface_name or "nauvis"].find_entities_filtered({ name = supply.NAMES, position = { x = x, y = y }, radius = 0.6 })[1]
-  local read = supply.read(entity)
-  local function names(list)
-    local out = {}
-    for _, item in ipairs(list) do out[#out + 1] = item.name end
-    return out
-  end
-  supply.configure(entity, names(read.left), names(read.right), read.stack, read.rate, { left = fresh, right = fresh })
+  local settings = supply.settings_of(entity)
+  supply.configure(entity, settings.left, settings.right, settings.stack, settings.rate, { left = fresh, right = fresh })
   return json({ fresh = supply.read(entity).fresh.left })
 end
 
@@ -2559,16 +2527,6 @@ function api.fv_ends(x1, y1, x2, y2)
   return json(flow_validation.ends({ { x1, y1 }, { x2, y2 } }))
 end
 
--- What the machines in an area take from outside (no machine there makes it): tools/showcase.py feeds its placements with it.
-function api.fv_externals(x1, y1, x2, y2)
-  return json(flow_validation.externals({ { x1, y1 }, { x2, y2 } }))
-end
-
--- A power source on every network of the poles in an area (as fv_build gives what it builds).
-function api.fv_power(x1, y1, x2, y2)
-  return json({ sources = flow_validation.power({ { x1, y1 }, { x2, y2 } }) })
-end
-
 function api.fv_build(text, index, x, y)
   local built = flow_validation.build(text, index, x, y)
   built.ends = flow_validation.ends(built.area)
@@ -2577,7 +2535,6 @@ function api.fv_build(text, index, x, y)
   return json(built)
 end
 
--- (for tools/flow_offline.py and the like) the graph of the open editing area, as Lua source, to script-output/NAME.
 -- (for tests) where the last save of a platform design found a part wanting open space where something is (see lab.platform_floor).
 function api.platform_clashes()
   local list = {}
@@ -2712,7 +2669,7 @@ end
 
 function api.lab_flow_dump(name)
   local surface, area = lab.editing_area(game.players[1])
-  helpers.write_file(name or "lab_flow_dump.lua", flow_graph.dump(surface, { { area.left_top.x, area.left_top.y }, { area.right_bottom.x, area.right_bottom.y } }), false)
+  helpers.write_file(name or "lab_flow_dump.lua", flow_graph.dump(surface, box_of(area)), false)
   return json({ ok = true })
 end
 
@@ -2738,34 +2695,10 @@ function api.fv_causes(x1, y1, x2, y2)
   return json({ machines = machines, causes = list, approximate = solved.approximate })
 end
 
--- (for looking into a design's spoiling) what flow_graph.spoil_points gives in each round of the reading of the editing area, and the machines
--- it ends with.
-function api.lab_spoil_rounds()
-  local surface, area = lab.editing_area(game.players[1])
-  local original, rounds = flow_graph.spoil_points, {}
-  flow_graph.spoil_points = function(built, solution)
-    local points = original(built, solution)
-    local keys = {}
-    for key, value in pairs(points or {}) do
-      keys[#keys + 1] = key .. "=" .. serpent.line(value):sub(1, 160)
-    end
-    table.sort(keys)
-    rounds[#rounds + 1] = keys
-    return points
-  end
-  local ok, solved = pcall(flow_graph.solve, surface, { { area.left_top.x, area.left_top.y }, { area.right_bottom.x, area.right_bottom.y } })
-  flow_graph.spoil_points = original
-  local machines = {}
-  for _, m in ipairs(ok and solved.machines or {}) do
-    machines[#machines + 1] = { recipe = m.recipe, crafts = m.crafts, limited_by = m.limited_by }
-  end
-  return json({ rounds = rounds, machines = machines, error = not ok and tostring(solved) or nil })
-end
-
 -- (for tools/diagnosis_oracle_test.py) the same for the editing area of the first player, with its graph written to script-output (`name`).
 function api.lab_causes(name)
   local surface, area = lab.editing_area(game.players[1])
-  local box = { { area.left_top.x, area.left_top.y }, { area.right_bottom.x, area.right_bottom.y } }
+  local box = box_of(area)
   helpers.write_file(name or "lab_causes.lua", flow_graph.dump(surface, box), false)
   local solved = flow_graph.solve(surface, box)
   root_cause.resolve(solved.machines or {})
@@ -2817,7 +2750,7 @@ function api.fv_needs(x1, y1, x2, y2, spots)
 end
 
 function api.fv_prefill(spots)
-  return json({ filled = flow_validation.prefill(nil, spots) })
+  return json({ filled = flow_validation.prefill(spots) })
 end
 
 function api.fv_sample_start(x1, y1, x2, y2)
@@ -3254,7 +3187,7 @@ function api.perf_copy()
   local stack = holder[1]
   stack.set_stack({ name = "blueprint" })
   local mapping = stack.create_blueprint({ surface = surface, force = player.force,
-    area = { { area.left_top.x, area.left_top.y }, { area.right_bottom.x, area.right_bottom.y } } })
+    area = box_of(area) })
   local timer = helpers.create_profiler()
   lab.tag_copied_children(player, stack, mapping)
   timer.stop()
@@ -3499,7 +3432,7 @@ function api.exchange_roundtrip(definition_id)
     end
     table.sort(inside)
     result[#result + 1] = { name = definition.name, group = definition.group, inside = inside,
-      tests = #(definition.tests or {}), parts = (function() local n = 0 for _ in pairs(definition.elements) do n = n + 1 end return n end)() }
+      tests = #(definition.tests or {}), parts = table_size(definition.elements) }
   end
   table.sort(result, function(a, b)
     return a.name < b.name
@@ -3734,8 +3667,6 @@ function api.infinity_set(slot, item, sink)
   return json({ filters = player.opened.infinity_container_filters })
 end
 
--- Test stand-in for a click: the element is just its name and tags (no parent).
--- Switches the main window to a tab, as a click on it does.
 -- (for tests) the newest item of the player's undo queue: how many items, and the tag of the window's marker on it.
 function api.undo_queue_state()
   local stack = game.players[1].undo_redo_stack
@@ -3869,7 +3800,6 @@ function api.gui_click(name, tags, right)
   return api.gui_state()
 end
 
--- Test stand-in for a click on the map at a world position; lists the buttons drawn there.
 -- (for tests) a click on the map as the click input brings it: it first closes the window a click on a name opened (see map.close_clicked_info).
 function api.map_click_input(x, y)
   local player = game.players[1]

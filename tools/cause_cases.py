@@ -177,7 +177,7 @@ def main() -> int:
     font = ImageFont.truetype("arial.ttf", 19)
     bold = ImageFont.truetype("arialbd.ttf", 21)
     try:
-        for number, (label, group) in enumerate(sorted(by_design.items()), 1):
+        for label, group in sorted(by_design.items()):
             text, index = find_entry(game, label)
             if text is None:
                 print("not found:", label)

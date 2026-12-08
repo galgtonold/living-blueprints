@@ -44,7 +44,8 @@ local MAX_POLISHES = 2
 -- How often the graph is solved again for the machines that follow others (see Graph:follow): a loop that gives back a quarter of what goes round it
 -- holds still to a millionth in ten.
 local MAX_FOLLOW_ROUNDS = 16
-local NO_ROOM
+-- (the key under which a machine's `placed` keeps what found no room, see forward; no item is called that)
+local NO_ROOM = "\0no room"
 -- (a source that gives at least this a second gives more than any belt lane can carry: it keeps its lanes packed)
 local UNLIMITED_RATE = 1000
 -- (the most units of work a part's solving may take, per unit of `options.work`: see solve_one)
@@ -383,6 +384,19 @@ local function contract_stepper(graph, feedback)
   return self
 end
 
+-- The keys of a table, sorted (`compare` as table.sort takes it; by_text for keys of more than one type).
+local function sorted_keys(map, compare)
+  local keys = {}
+  for key in pairs(map) do
+    keys[#keys + 1] = key
+  end
+  table.sort(keys, compare)
+  return keys
+end
+local function by_text(a, b)
+  return tostring(a) < tostring(b)
+end
+
 -- Vectors: item -> rate.
 -- Whether a splitter's filter sends an item to its side: `item` names the one item, or `items` a set (an item of some qualities).
 local function filter_takes(filter, item)
@@ -545,11 +559,7 @@ local function entitlements(graph, order, crafts, pot, caps)
   end
   -- The taps of one inserter share its rate in the proportions of what they would ask for (what the machine wants of each, not what each lane
   -- happens to have), so a recipe that takes three of one and one of the other gets them three to one.
-  local has_group = false
-  for _, group in pairs(groups) do
-    has_group = true
-  end
-  if has_group then
+  if next(groups) ~= nil then
     for _, entry in pairs(by) do
       for _, tap in ipairs(entry.taps) do
         tap.kept = tap.available
@@ -652,10 +662,9 @@ local function entitlements(graph, order, crafts, pot, caps)
       if near then
         for _, id in ipairs(group.taps) do
           if id ~= near then
-            local asks, total_ask = {}, 0
+            local asks = {}
             for item, record in pairs(records[id]) do
               asks[item] = math.min(record.raw, shortfall[record.key] or 0)
-              total_ask = total_ask + asks[item]
             end
             for item, record in pairs(records[id]) do
               record.kept = asks[item]
@@ -721,21 +730,23 @@ local function entitlements(graph, order, crafts, pot, caps)
             end
           end
           if store_sum > EPSILON and fixed < group.rate then
-            local scale = fixed > group.rate and group.rate / fixed or 1
-            local left = group.rate - fixed * scale
+            -- (the machines keep all they ask, as it fits in the rate; the chests share what is left, the near lane's first)
+            local left = group.rate - fixed
             local near_id = near_of[group]
-            for _, id in ipairs({ near_id, table.unpack((function()
-              local others = {}
-              for _, other in ipairs(group.taps) do if other ~= near_id then others[#others + 1] = other end end
-              return others
-            end)()) }) do
+            local in_order = { near_id }
+            for _, other in ipairs(group.taps) do
+              if other ~= near_id then
+                in_order[#in_order + 1] = other
+              end
+            end
+            for _, id in ipairs(in_order) do
               for _, record in pairs(records[id]) do
                 if graph.machines[graph.nodes[id].spec.machine].store then
                   local give = math.min(record.kept or 0, left)
                   record.kept = give
                   left = left - give
                 else
-                  record.kept = (record.kept or 0) * scale
+                  record.kept = record.kept or 0
                 end
               end
             end
@@ -1013,7 +1024,6 @@ local function split_fractions(vector, limits, capacities, spec, potential)
   return s1, s2
 end
 
--- Forward: what flows on every lane, for these machine rates. `potential` leaves out the limits other branches put on a splitter's output.
 -- What the machines after each lane take of what it carries, as solved: what the taps take, added up going back against the flow (at a splitter
 -- both sides, at a merge or join shared by what each input brings, at a drop less what the machine puts on itself).
 local function used_after(graph, order, lanes, tap_take)
@@ -1054,10 +1064,9 @@ local function used_after(graph, order, lanes, tap_take)
   return used
 end
 
--- `actual` (with `potential` true): { lanes = the lanes as solved, used = what the machines after each lane take of it (see used_after) }. Then
--- what could reach a lane at most is worked out as the flow with all that is not used sent there: at a splitter each side could get what
--- arrives less what the machines on the other side really take (they take what they take, however the rest is sent; what only runs on to an
--- end there could come this way instead), and never less than it gets.
+-- What the ingredients that reached a machine allow it, and what the room for its products allows (each against the crafts it was offered).
+-- (two items that hold it back as much: the first by name, so that the reason is the same whatever order the table is gone through in; it was
+-- one or the other from one run to the next)
 local function input_limit(machine, crafts, taken)
   local rate, chosen = crafts, nil
   for item, count in pairs(machine.inputs) do
@@ -1113,6 +1122,11 @@ local function lane_readers(graph)
   return graph.lane_reader
 end
 
+-- Forward: what flows on every lane, for these machine rates. `potential` leaves out the limits other branches put on a splitter's output.
+-- `actual` (with `potential` true): { lanes = the lanes as solved, used = what the machines after each lane take of it (see used_after) }. Then
+-- what could reach a lane at most is worked out as the flow with all that is not used sent there: at a splitter each side could get what
+-- arrives less what the machines on the other side really take (they take what they take, however the rest is sent; what only runs on to an
+-- end there could come this way instead), and never less than it gets.
 local function forward(graph, order, crafts, accept, potential, feedback, before, ent, totals, produced, actual)
   local lanes = {}
   for edge in pairs(feedback) do
@@ -1142,7 +1156,6 @@ local function forward(graph, order, crafts, accept, potential, feedback, before
     remaining[id], pool[id] = {}, {}
     for item, count in pairs(machine.inputs) do
       remaining[id][item] = crafts[id] * count
-      taken[id] = taken[id] or {}
     end
     for item, count in pairs(machine.outputs) do
       pool[id][item] = (produced or crafts)[id] * count * machine.bonus
@@ -1378,7 +1391,6 @@ local function forward(graph, order, crafts, accept, potential, feedback, before
         end
         if #members > 1 and capacity_of(last_edge) < lane_capacity * 0.98 then
           table.sort(members, function(a, b) return a.want < b.want end)
-          local room = math.max(0, capacity_of(spec.to) - total(arriving))
           local left, wanted = room, 0
           for index, member in ipairs(members) do
             local give = math.min(member.want, left / (#members - index + 1))
@@ -1523,10 +1535,6 @@ local function forward(graph, order, crafts, accept, potential, feedback, before
   return lanes, taken, placed, notes, tap_take
 end
 
--- What the ingredients that reached a machine allow it, and what the room for its products allows (each against the crafts it was offered).
--- (two items that hold it back as much: the first by name, so that the reason is the same whatever order the table is gone through in; it was
--- one or the other from one run to the next)
-
 -- The machines that are part of a ring: one makes what another takes, and so on round to itself (a recycler that gives back plates to the
 -- assembler that made the gears; a loop of quality). By recipe, whether or not the belts join them: a ring counted where there is none only
 -- leaves a machine its full speed to start from. { machine id = true }.
@@ -1538,11 +1546,7 @@ local function machine_rings(graph)
       takers[item][#takers[item] + 1] = id
     end
   end
-  local ids = {}
-  for id in pairs(graph.machines) do
-    ids[#ids + 1] = id
-  end
-  table.sort(ids, function(a, b) return tostring(a) < tostring(b) end)
+  local ids = sorted_keys(graph.machines, by_text)
   local index, low, on_stack, stack, counter, ring = {}, {}, {}, {}, 0, {}
   local function connect(v)
     counter = counter + 1
@@ -1588,9 +1592,6 @@ local function machine_rings(graph)
   return ring
 end
 
--- Which items can reach each lane at all: from the supplies, and from the machines that can still make something (`running`), along every way
--- on (an inserter that takes from a lane lets the rest go on). Whether, not how much: what machines before a machine on a belt take does not
--- count, so it is no bound that sharing can make too low. { lane = { item = true } }.
 -- Who reads each lane: { lane = { node, ... } }. (Made by each pass that walks the lanes and handed on, not kept with the graph: a cache of them
 -- lived on until the garbage collector came, and a long game's ticks went over their budget.)
 local function readers_of(graph)
@@ -1604,6 +1605,9 @@ local function readers_of(graph)
   return readers
 end
 
+-- Which items can reach each lane at all: from the supplies, and from the machines that can still make something (`running`), along every way
+-- on (an inserter that takes from a lane lets the rest go on). Whether, not how much: what machines before a machine on a belt take does not
+-- count, so it is no bound that sharing can make too low. { lane = { item = true } }.
 local function reachable(graph, running, readers)
   local reach, todo = {}, {}
   local function add(lane, item)
@@ -1676,11 +1680,7 @@ local function loop_locks(graph, crafts, why)
     end
     return seen
   end
-  local ids = {}
-  for id in pairs(graph.machines) do
-    ids[#ids + 1] = id
-  end
-  table.sort(ids, function(a, b) return tostring(a) < tostring(b) end)
+  local ids = sorted_keys(graph.machines, by_text)
   local locked
   for _, id in ipairs(ids) do
     local m = graph.machines[id]
@@ -1758,11 +1758,7 @@ local function dead_machines(graph)
     end
     return false
   end
-  local ids = {}
-  for id in pairs(graph.machines) do
-    ids[#ids + 1] = id
-  end
-  table.sort(ids, function(a, b) return tostring(a) < tostring(b) end)
+  local ids = sorted_keys(graph.machines, by_text)
   for _ = 1, #ids + 1 do
     local running = {}
     for _, id in ipairs(ids) do
@@ -1832,8 +1828,6 @@ local DAMP_AFTER, DAMPING = 3, 0.5
 -- (a sweep has settled only when what goes round the loops changes by less than this, items a second, over the sweep)
 local LOOP_STILL = 1e-4
 
--- (the key under which a machine's `placed` keeps what found no room, see forward; no item is called that)
-NO_ROOM = "\0no room"
 local function output_limit(machine, crafts, placed)
   if machine.spill then
     return crafts, nil
@@ -1873,14 +1867,6 @@ local function lanes_change(now, before)
   return change
 end
 
-
--- Solves the graph. Returns { lanes = { id = { flow, total, up_to, up_to_total, capacity } }, machines = { id = { crafts, max, limited_by } },
--- notes = {...}, lost = {...}, iterations = n }.
---
--- A machine's crafts start at the most it can do. Each round it is offered a little more than it does (so it can find out whether more is
--- there), and what it really got and could place sets where it goes next (half way, so that machines competing for the same belt settle). That
--- goes up as well as down, so a machine that was starved only by another's early plans recovers. At the end the lanes are worked out at the
--- crafts themselves, and every machine's balance (what it took and what it put out against its crafts) is checked.
 -- The order of a graph and the graph contracted, as solve_one works on them: in two steps (`prepare(graph, options, prepared)` does the next and
 -- says whether both are done), so that a large part has them on ticks of their own (see flow.job).
 -- (the nodes a step of the preparing goes through: about a millisecond)
@@ -2215,7 +2201,6 @@ local function sweep_order(graph, order, feedback)
       end
     end
   end
-  -- (a budget of work, in nodes handled: a round costs about as much as the graph is big; once it is used up the answer so far is given)
   return position, sequence, node_count, one_sweep, preds_of, taps_of
 end
 
@@ -2320,6 +2305,13 @@ local function result_assembler(a)
   return self
 end
 
+-- Solves the graph. Returns { lanes = { id = { flow, total, up_to, up_to_total, capacity } }, machines = { id = { crafts, max, limited_by } },
+-- notes = {...}, lost = {...}, iterations = n }.
+--
+-- A machine's crafts start at the most it can do. Each round it is offered a little more than it does (so it can find out whether more is
+-- there), and what it really got and could place sets where it goes next (half way, so that machines competing for the same belt settle). That
+-- goes up as well as down, so a machine that was starved only by another's early plans recovers. At the end the lanes are worked out at the
+-- crafts themselves, and every machine's balance (what it took and what it put out against its crafts) is checked.
 local function solve_one(graph, options, prepared)
   for id, node in pairs(graph.nodes) do
     if (node.kind == "tap" or node.kind == "drop") and not graph.machines[node.spec.machine] then
@@ -2348,6 +2340,7 @@ local function solve_one(graph, options, prepared)
   local meter = options and options.meter
   -- (the order of the sweeps and what each machine's turn looks at, see sweep_order)
   local position, sequence, node_count, one_sweep, preds_of, taps_of = sweep_order(graph, order, feedback)
+  -- (a budget of work, in nodes handled: a round costs about as much as the graph is big; once it is used up the answer so far is given)
   local sweeps, budget = 0, (options and options.work and options.work / math.max(node_count, 1)) or 3000
   -- (and a ceiling on the work itself, in units: a round of a graph with loops in it takes many passes, and the polishing gives each machine that
   -- is short a round of its own. A scrap recycler of five qualities, some sixty machines on one looped belt, went on for millions of units, in the
@@ -2356,7 +2349,6 @@ local function solve_one(graph, options, prepared)
   local over, cut_short = false, false
   local moved = 0
 
-  -- Settles the crafts from the given start by going through the machines one after the other until nothing moves.
   local grouped = {} -- machines fed by an inserter that reaches into more than one lane
   for _, node in pairs(graph.nodes) do
     if node.kind == "tap" and node.spec.group then
@@ -2452,7 +2444,7 @@ local function solve_one(graph, options, prepared)
           ready = ready and final[before] == true
         end
         local by_input, input_reason = input_limit(m, o, E.taken[machine_id] or {})
-        local by_room, room_reason = output_limit(m, o, E.placed[machine_id] or {})
+        local by_room = output_limit(m, o, E.placed[machine_id] or {})
         if ready and by_room < o * (1 - 1e-9) then
           -- (short of room: a turn of its own, as the sweep gives it)
           if index == number then hand = index end
@@ -2669,18 +2661,16 @@ local function solve_one(graph, options, prepared)
   end
   phases.machine = function()
     if one_sweep and count == 1 and not turn_pending and budget > 0 then
-      do
-        while number <= #sequence and final[sequence[number]] do
-          number = number + 1
-        end
-        if number > #sequence then
-          phase = "sweep_end"
-          return false
-        end
-        E.iterations = E.iterations + 1
-        budget = budget - 1
-        start_round(copy(crafts), nil, "batch_after")
+      while number <= #sequence and final[sequence[number]] do
+        number = number + 1
       end
+      if number > #sequence then
+        phase = "sweep_end"
+        return false
+      end
+      E.iterations = E.iterations + 1
+      budget = budget - 1
+      start_round(copy(crafts), nil, "batch_after")
       return false
     end
     turn_pending = false
@@ -2890,7 +2880,7 @@ local function solve_one(graph, options, prepared)
       start_round(crafts, nil, "cut_short")
       return false
     end
-    if polishing > (40) or over then
+    if polishing > 40 or over then
       E.change = 0
       phase = "final"
       return false
@@ -3123,11 +3113,7 @@ local function components_stepper(graph)
           cursor = cursor + 1
         end
       else
-        local machine_ids = {}
-        for id in pairs(graph.machines) do
-          machine_ids[#machine_ids + 1] = id
-        end
-        table.sort(machine_ids)
+        local machine_ids = sorted_keys(graph.machines)
         for _, id in ipairs(machine_ids) do
           local key = "m:" .. id
           local part
@@ -3183,30 +3169,15 @@ local function key_of(sub, work)
   for _, id in ipairs(sub.order) do
     put(sub.nodes[id])
   end
-  local machine_ids = {}
-  for id in pairs(sub.machines) do
-    machine_ids[#machine_ids + 1] = id
-  end
-  table.sort(machine_ids)
-  for _, id in ipairs(machine_ids) do
+  for _, id in ipairs(sorted_keys(sub.machines)) do
     put(sub.machines[id])
   end
-  local edge_ids = {}
-  for id in pairs(sub.edges) do
-    edge_ids[#edge_ids + 1] = id
-  end
-  table.sort(edge_ids)
-  for _, id in ipairs(edge_ids) do
+  for _, id in ipairs(sorted_keys(sub.edges)) do
     out[#out + 1] = id .. ":" .. string.format("%.12g", sub.edges[id].capacity) .. ","
   end
   return table.concat(out)
 end
 
--- A solving that can be done a little at a time: `job:run(slice)` goes on for about `slice` units of work (a unit is about one node handled once)
--- and says whether it is done, then `job.result` is the answer. It is the same solving as `flow.solve` however it is cut up, and the cuts fall at
--- the same steps every time, so a job taken to the same number of slices from the same graph is in the same state (the game has no coroutines to
--- keep, and a joining player must be able to catch up). `options.cache` keeps what each part gave, by what it is made of; a part found there
--- counts the units it took when it was worked out, so the cache changes the time it takes and nothing else.
 -- How many nodes the splitting into parts goes through for one unit of work (it is far lighter than solving a node).
 local SPLIT_PER_UNIT = 2
 
@@ -3276,22 +3247,22 @@ function flow.trap(graph)
   local removable
   -- (a lane that carries nothing, as the hand of a jammed inserter, takes nothing off)
   local function work_out_removable()
-  removable = {}
-  for edge in pairs(lanes) do
-    removable[edge] = {}
-  end
-  -- (a work list: a lane is looked at again when one after it changed, until none does)
-  local queue, queued = {}, {}
-  for edge in pairs(lanes) do
-    queue[#queue + 1] = edge
-    queued[edge] = true
-  end
-  table.sort(queue)
-  while #queue > 0 do
-    local edge = table.remove(queue)
-    queued[edge] = nil
-    local set = removable[edge]
-    local grew = false
+    removable = {}
+    for edge in pairs(lanes) do
+      removable[edge] = {}
+    end
+    -- (a work list: a lane is looked at again when one after it changed, until none does)
+    local queue, queued = {}, {}
+    for edge in pairs(lanes) do
+      queue[#queue + 1] = edge
+      queued[edge] = true
+    end
+    table.sort(queue)
+    while #queue > 0 do
+      local edge = table.remove(queue)
+      queued[edge] = nil
+      local set = removable[edge]
+      local grew = false
       local node = graph.nodes[reader[edge]]
       if node and capacity(edge) > 0 then
         local spec = node.spec
@@ -3345,19 +3316,19 @@ function flow.trap(graph)
           grew = merged_into(set, removable[spec.to]) or grew
         end
       end
-    if grew then
-      local before = graph.nodes[writer[edge]]
-      if before then
-        local ins = node_edges(before)
-        for _, input in ipairs(ins) do
-          if not queued[input] then
-            queued[input] = true
-            queue[#queue + 1] = input
+      if grew then
+        local before = graph.nodes[writer[edge]]
+        if before then
+          local ins = node_edges(before)
+          for _, input in ipairs(ins) do
+            if not queued[input] then
+              queued[input] = true
+              queue[#queue + 1] = input
+            end
           end
         end
       end
     end
-  end
   end
   work_out_removable()
   local function can_leave(edge, item)
@@ -3367,21 +3338,21 @@ function flow.trap(graph)
   -- What can reach each lane (sources, what machines put down), worked out the same way forward. (`unlimited`: only what supplies that keep
   -- their lanes packed give)
   local function work_out_arrives(unlimited)
-  local arrives = {}
-  for edge in pairs(lanes) do
-    arrives[edge] = {}
-  end
-  local queue, queued = {}, {}
-  for edge in pairs(lanes) do
-    queue[#queue + 1] = edge
-    queued[edge] = true
-  end
-  table.sort(queue)
-  while #queue > 0 do
-    local edge = table.remove(queue)
-    queued[edge] = nil
-    local set = arrives[edge]
-    local grew = false
+    local arrives = {}
+    for edge in pairs(lanes) do
+      arrives[edge] = {}
+    end
+    local queue, queued = {}, {}
+    for edge in pairs(lanes) do
+      queue[#queue + 1] = edge
+      queued[edge] = true
+    end
+    table.sort(queue)
+    while #queue > 0 do
+      local edge = table.remove(queue)
+      queued[edge] = nil
+      local set = arrives[edge]
+      local grew = false
       local node = graph.nodes[writer[edge]]
       if node then
         local spec = node.spec
@@ -3416,20 +3387,20 @@ function flow.trap(graph)
           end
         end
       end
-    if grew then
-      local after = graph.nodes[reader[edge]]
-      if after then
-        local _, outs = node_edges(after)
-        for _, output in ipairs(outs) do
-          if not queued[output] then
-            queued[output] = true
-            queue[#queue + 1] = output
+      if grew then
+        local after = graph.nodes[reader[edge]]
+        if after then
+          local _, outs = node_edges(after)
+          for _, output in ipairs(outs) do
+            if not queued[output] then
+              queued[output] = true
+              queue[#queue + 1] = output
+            end
           end
         end
       end
     end
-  end
-  return arrives
+    return arrives
   end
   -- Machines that take one item at a time (a recycler's recipes) and get one of their items from a supply that keeps its lane packed take only that
   -- item: the others take nothing, and what only they would take off a lane stays there (see Graph:one_at_a_time).
@@ -3472,11 +3443,7 @@ function flow.trap(graph)
   local trapped = {}
   -- Inserters between belts: the hand of one (an overflowing filter splitter's filtered side, joined, side-loaded) that takes an item that cannot
   -- leave where it is put down jams.
-  local ids = {}
-  for id in pairs(graph.nodes) do
-    ids[#ids + 1] = id
-  end
-  table.sort(ids)
+  local ids = sorted_keys(graph.nodes)
   for _, id in ipairs(ids) do
     local node = graph.nodes[id]
     if node.kind == "splitter" and node.spec.filter and node.spec.filter.overflow then
@@ -3512,12 +3479,7 @@ function flow.trap(graph)
       table.insert(drops_of[node.spec.machine], node)
     end
   end
-  local machine_ids = {}
-  for machine_id in pairs(graph.machines) do
-    machine_ids[#machine_ids + 1] = machine_id
-  end
-  table.sort(machine_ids)
-  for _, machine_id in ipairs(machine_ids) do
+  for _, machine_id in ipairs(sorted_keys(graph.machines)) do
     local machine = graph.machines[machine_id]
     local drops = drops_of[machine_id]
     -- (not one that follows a recipe that never runs: see Graph:one_at_a_time)
@@ -3553,6 +3515,11 @@ function flow.trap(graph)
   return trapped
 end
 
+-- A solving that can be done a little at a time: `job:run(slice)` goes on for about `slice` units of work (a unit is about one node handled once)
+-- and says whether it is done, then `job.result` is the answer. It is the same solving as `flow.solve` however it is cut up, and the cuts fall at
+-- the same steps every time, so a job taken to the same number of slices from the same graph is in the same state (the game has no coroutines to
+-- keep, and a joining player must be able to catch up). `options.cache` keeps what each part gave, by what it is made of; a part found there
+-- counts the units it took when it was worked out, so the cache changes the time it takes and nothing else.
 function flow.job(graph, options)
   options = options or {}
   flow.trap(graph)
@@ -3813,11 +3780,7 @@ function flow.machine_groups(graph)
       if ra < rb then parent[rb] = ra else parent[ra] = rb end
     end
   end
-  local ids = {}
-  for id in pairs(graph.nodes) do
-    ids[#ids + 1] = id
-  end
-  table.sort(ids)
+  local ids = sorted_keys(graph.nodes)
   for _, id in ipairs(ids) do
     local node = graph.nodes[id]
     local ins, outs = node_edges(node)
@@ -3836,12 +3799,7 @@ function flow.machine_groups(graph)
     join("m:" .. follower, "m:" .. leader)
   end
   local groups, numbers, count = {}, {}, 0
-  local machine_ids = {}
-  for id in pairs(graph.machines) do
-    machine_ids[#machine_ids + 1] = id
-  end
-  table.sort(machine_ids)
-  for _, id in ipairs(machine_ids) do
+  for _, id in ipairs(sorted_keys(graph.machines)) do
     local root = find("m:" .. id)
     if not numbers[root] then
       count = count + 1

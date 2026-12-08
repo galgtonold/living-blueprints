@@ -27,6 +27,40 @@ local function state_root()
   return storage.lb.lab
 end
 
+-- The editing area's own floor (see data.lua), and the lab floor it is made from: tiles nothing places.
+local FLOOR_NAMES = { "lb-floor-1", "lb-floor-2", "lab-dark-1", "lab-dark-2" }
+
+-- A deep copy of a value (tables copied all the way down).
+local function copy_value(value)
+  if type(value) ~= "table" then
+    return value
+  end
+  local result = {}
+  for key, item in pairs(value) do
+    result[key] = copy_value(item)
+  end
+  return result
+end
+lab.copy_value = copy_value
+
+-- Destroys what is still valid of a list of entities or drawings (the ghosts of a build that is done again, the drawings of an edit).
+function lab.destroy_all(objects)
+  for _, object in pairs(objects or {}) do
+    if object.valid then
+      object.destroy()
+    end
+  end
+end
+
+-- Destroys the frame and the name drawn for where another player of an edit is looking (see lab.update_views).
+local function destroy_view(view)
+  for _, object in ipairs({ view.rect, view.label }) do
+    if object and object.valid then
+      object.destroy()
+    end
+  end
+end
+
 -- The editing area is not a place to travel to: players do not see it in the remote view's surface list.
 local function hide_from_surface_list(lab_surface)
   pcall(function()
@@ -384,6 +418,8 @@ shared.canonical = canonical
 shared.lab = lab
 shared.supply = require("runtime.supply")
 shared.SURFACE_NAME = SURFACE_NAME
+shared.FLOOR_NAMES = FLOOR_NAMES
+shared.destroy_view = destroy_view
 shared.SLOT_SPACING = SLOT_SPACING
 shared.SLOT_SIZE = SLOT_SIZE
 shared.MARGIN = MARGIN

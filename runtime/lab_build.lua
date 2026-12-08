@@ -146,32 +146,39 @@ function lab.connect_pole(entity)
   end
 end
 
--- The blueprint the player holds, whether an item, the active blueprint of a book, or one taken
--- from the blueprint library (held as a record, with an empty cursor stack). Returns its entities
--- and label, or nil.
+-- The blueprint the player holds, whether an item, the active blueprint of a book, or one taken from the blueprint library (held as a record,
+-- with an empty cursor stack): the stack or the record, or nil. (Not guarded: the callers below call it in a pcall.)
+local function held(player)
+  local stack = player.cursor_stack
+  if stack and stack.valid_for_read then
+    if stack.is_blueprint_book then
+      local inventory = stack.get_inventory(defines.inventory.item_main)
+      local active = inventory and inventory[stack.active_index]
+      stack = active and active.valid_for_read and active.is_blueprint and active or nil
+    end
+    if stack and stack.is_blueprint and stack.is_blueprint_setup() then
+      return stack
+    end
+    return nil
+  end
+  local record = player.cursor_record
+  if record and record.valid then
+    if record.type == "blueprint-book" then
+      record = record.get_selected_record(player)
+    end
+    if record and record.valid and record.type == "blueprint" and record.is_blueprint_setup() then
+      return record
+    end
+  end
+  return nil
+end
+
 -- The blueprint (an item or a library record) the player builds from, without reading its parts: the holder, its part count and its label.
 function lab.held_holder(player)
   local ok, holder, count, label = pcall(function()
-    local stack = player.cursor_stack
-    if stack and stack.valid_for_read then
-      if stack.is_blueprint_book then
-        local inventory = stack.get_inventory(defines.inventory.item_main)
-        local active = inventory and inventory[stack.active_index]
-        stack = active and active.valid_for_read and active.is_blueprint and active or nil
-      end
-      if stack and stack.is_blueprint and stack.is_blueprint_setup() then
-        return stack, stack.get_blueprint_entity_count(), stack.label
-      end
-      return nil
-    end
-    local record = player.cursor_record
-    if record and record.valid then
-      if record.type == "blueprint-book" then
-        record = record.get_selected_record(player)
-      end
-      if record and record.valid and record.type == "blueprint" and record.is_blueprint_setup() then
-        return record, record.get_blueprint_entity_count(), record.label
-      end
+    local holder = held(player)
+    if holder then
+      return holder, holder.get_blueprint_entity_count(), holder.label
     end
     return nil
   end)
@@ -181,28 +188,12 @@ function lab.held_holder(player)
   return nil
 end
 
+-- The parts and the label of the blueprint the player holds (see held), or nil.
 function lab.held_blueprint(player)
   local ok, entities, label = pcall(function()
-    local stack = player.cursor_stack
-    if stack and stack.valid_for_read then
-      if stack.is_blueprint_book then
-        local inventory = stack.get_inventory(defines.inventory.item_main)
-        local active = inventory and inventory[stack.active_index]
-        stack = active and active.valid_for_read and active.is_blueprint and active or nil
-      end
-      if stack and stack.is_blueprint and stack.is_blueprint_setup() then
-        return stack.get_blueprint_entities(), stack.label
-      end
-      return nil
-    end
-    local record = player.cursor_record
-    if record and record.valid then
-      if record.type == "blueprint-book" then
-        record = record.get_selected_record(player)
-      end
-      if record and record.valid and record.type == "blueprint" and record.is_blueprint_setup() then
-        return record.get_blueprint_entities(), record.label
-      end
+    local holder = held(player)
+    if holder then
+      return holder.get_blueprint_entities(), holder.label
     end
     return nil
   end)
@@ -490,8 +481,6 @@ function lab.holds_ground_part(player)
   return place ~= nil and direct_part(place) == true
 end
 
--- Returns the buildings made directly here (those that need ore or water), so a blueprint placed in the
--- editing area is taken whole: they raise no build event of their own.
 -- In the editing area an inserter is built over another (a long-handed one over a fast one, say), which the game does not do by itself: the one
 -- standing there is mined into the hand's inventory first, so the new one takes its place.
 local function replace_inserter(player, event)
@@ -524,6 +513,8 @@ local function replace_inserter(player, event)
   end
 end
 
+-- Returns the buildings made directly here (those that need ore or water), so a blueprint placed in the
+-- editing area is taken whole: they raise no build event of their own.
 function lab.pre_build(event, remember_only)
   local made = {}
   local player = game.get_player(event.player_index)
@@ -531,10 +522,10 @@ function lab.pre_build(event, remember_only)
       and player.surface.name == lab.surface_name()) then
     return made
   end
-  if not lab.held_blueprint(player) then
+  local entities = lab.held_blueprint(player)
+  if not entities then
     replace_inserter(player, event)
   end
-  local entities = lab.held_blueprint(player)
   if entities then
     local left, top, right, bottom = math.huge, math.huge, -math.huge, -math.huge
     for _, entity in pairs(entities) do
@@ -677,15 +668,6 @@ function lab.shift_votes()
   return votes
 end
 
--- Destroys what is still valid of a list of entities (the ghosts of a build that is done again).
-function lab.destroy_all(entities)
-  for _, entity in pairs(entities or {}) do
-    if entity.valid then
-      entity.destroy()
-    end
-  end
-end
-
 -- Builds the blueprint of a design so that its parts stand where `expected(element)` says (see lab.build_shift): built once at
 -- `options.position`, and when the game put it to one side, built again shifted back. `contents` nil: built once, not measured. Returns as
 -- pcall does: ok, and the entities built or the error.
@@ -745,7 +727,7 @@ finish_one = function(paste, tick)
   end
   -- The way the game turned the blueprint: each ghost it placed says where a part of that name could have been, and the shift that most of them
   -- agree on is the one. With no ghosts to go by, the middle of the parts is put at the click.
-  local votes, best, best_votes = {}, nil, 0
+  local votes = lab.shift_votes()
   for index, ghost in ipairs(later.ghosts) do
     if index > 20 then
       break
@@ -753,16 +735,11 @@ finish_one = function(paste, tick)
     for _, other in ipairs(later.others) do
       if other.name == ghost.name then
         local ox, oy = turned(other.x, other.y)
-        local shift = { x = ghost.x - ox, y = ghost.y - oy }
-        local key = string.format("%.2f:%.2f", shift.x, shift.y)
-        votes[key] = votes[key] or { shift = shift, count = 0 }
-        votes[key].count = votes[key].count + 1
-        if votes[key].count > best_votes then
-          best, best_votes = votes[key].shift, votes[key].count
-        end
+        votes.add(ghost.x - ox, ghost.y - oy)
       end
     end
   end
+  local best = votes.best
   if not best then
     local cx, cy = turned(later.centre.x, later.centre.y)
     best = { x = later.position.x - cx, y = later.position.y - cy }

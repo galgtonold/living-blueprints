@@ -27,39 +27,39 @@ local function find_link(open, ref)
   return nil
 end
 
--- The links of one loop (the copies of a repeated child), saved and waiting ones, as references in order.
-local function loop_members(open, loop_id)
+-- The links, saved and waiting ones, whose loop `belongs(loop)` says are of it, as references (not sorted).
+local function members_where(open, belongs)
   local members = {}
   local definition = library.read(open.definition)
   for link_id, link in pairs(definition and definition.children or {}) do
-    if link.loop and link.loop.id == loop_id and not (open.removed and open.removed[link_id]) then
+    if link.loop and belongs(link.loop) and not (open.removed and open.removed[link_id]) then
       members[#members + 1] = { ref = { link = link_id }, link = link }
     end
   end
   for _, link in ipairs(open.links or {}) do
-    if link.loop and link.loop.id == loop_id then
+    if link.loop and belongs(link.loop) then
       members[#members + 1] = { ref = { pending = link.id }, link = link }
     end
   end
+  return members
+end
+
+-- The links of one loop (the copies of a repeated child), saved and waiting ones, as references in order.
+local function loop_members(open, loop_id)
+  local members = members_where(open, function(loop)
+    return loop.id == loop_id
+  end)
   table.sort(members, function(a, b)
     return a.link.loop.index < b.link.loop.index
   end)
   return members
 end
+
 -- The links of a grid of copies (rows of a loop, one under the other): all the rows, in order.
 local function grid_members(open, grid_id)
-  local members = {}
-  local definition = library.read(open.definition)
-  for link_id, link in pairs(definition and definition.children or {}) do
-    if link.loop and link.loop.grid and link.loop.grid.id == grid_id and not (open.removed and open.removed[link_id]) then
-      members[#members + 1] = { ref = { link = link_id }, link = link }
-    end
-  end
-  for _, link in ipairs(open.links or {}) do
-    if link.loop and link.loop.grid and link.loop.grid.id == grid_id then
-      members[#members + 1] = { ref = { pending = link.id }, link = link }
-    end
-  end
+  local members = members_where(open, function(loop)
+    return loop.grid and loop.grid.id == grid_id
+  end)
   table.sort(members, function(a, b)
     if a.link.loop.grid.row ~= b.link.loop.grid.row then
       return a.link.loop.grid.row < b.link.loop.grid.row
@@ -124,16 +124,7 @@ function lab.set_loop(player, ref, direction, count, gap, rows, row_gap, row_dir
   end
   -- A loop laid again keeps what the parameters say about it: its count, its conditions and what its copies take from them
   -- (for a saved loop, what was chosen in this session).
-  local function deep(value)
-    if type(value) ~= "table" then
-      return value
-    end
-    local result = {}
-    for key, item in pairs(value) do
-      result[key] = deep(item)
-    end
-    return result
-  end
+  local deep = lab.copy_value
   local carry
   local carried = lab.link_fields(player, old_members and old_members[1].ref or ref)
   if carried then

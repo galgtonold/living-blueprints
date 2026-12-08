@@ -25,9 +25,7 @@ local function entity_frame(frame, entity)
   inner.style.vertically_stretchable = true
   local body = inner.add({ type = "flow", direction = "vertical" })
   body.style.vertical_spacing = 8
-  local flow = body.add({ type = "flow", direction = "horizontal" })
-  flow.style.vertical_align = "center"
-  flow.style.horizontal_spacing = 8
+  local flow = shared.row(body)
   flow.add({ type = "sprite", sprite = "utility/status_working" })
   flow.add({ type = "label", caption = { "entity-status.working" } })
   local deep = body.add({ type = "frame", style = "deep_frame_in_shallow_frame" })
@@ -61,11 +59,6 @@ local function slot(grid, button)
   local deep = grid.add({ type = "frame", style = "slot_button_deep_frame" })
   button.style = "slot_button"
   return deep.add(button)
-end
-
--- An empty cell, to keep the columns lined up.
-local function gap(grid)
-  grid.add({ type = "empty-widget" })
 end
 
 local DRILL_PANEL = "lb-drill-panel"
@@ -216,8 +209,7 @@ local function belt_end_panel(player, row, ends)
   local header = panel.add({ type = "frame", style = "subheader_frame" })
   header.style.horizontally_stretchable = true
   header.add({ type = "label", style = "subheader_caption_label", caption = { "lb.arriving-heading" } })
-  local filler = header.add({ type = "empty-widget" })
-  filler.style.horizontally_stretchable = true
+  shared.filler(header)
   if up_to_differs(ends) then
     local view = storage.lb.belt_end_view and storage.lb.belt_end_view[player.index]
     header.add({ type = "switch", name = BELT_END_VIEW, switch_state = view == "up_to" and "right" or "left", allow_none_state = false,
@@ -288,9 +280,7 @@ function gui.open_object_window(player, entity)
     -- many a second each lane gets at most (0: as fast as the belt takes them).
     local function slider_row(caption, tooltip, name, maximum, step, value, text)
       row_label(grid, caption, tooltip)
-      local line = grid.add({ type = "flow", direction = "horizontal" })
-      line.style.vertical_align = "center"
-      line.style.horizontal_spacing = 8
+      local line = shared.row(grid)
       local slider = line.add({ type = "slider", name = name .. "s", minimum_value = step < 1 and 0 or 1, maximum_value = maximum,
         value = math.max(step < 1 and 0 or 1, math.min(maximum, value)), value_step = step, discrete_slider = true, tooltip = tooltip })
       slider.style.width = 200
@@ -428,8 +418,7 @@ function gui.object_changed(player, element)
     return
   end
   if element.name == "lb-drill-resource" then
-    local ok, reason = supply.set_drill_resource(entity, element.elem_value)
-    if not ok then
+    if not supply.set_drill_resource(entity, element.elem_value) then
       -- A drill of ore does not work a spring of fluid, nor the other way round.
       shared.warn(player, { "lb.drill-wrong-resource", { "entity-name." .. entity.name } })
       element.elem_value = supply.drill_resource(entity)

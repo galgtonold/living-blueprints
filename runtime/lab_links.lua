@@ -67,6 +67,12 @@ end
 
 lab.moved_link = moved_link
 
+-- A link's key ("p:<waiting link>" or "s:<saved link>", see lab.track_child): its kind ("p" or "s"), its id, and the reference that names it.
+local function ref_of(key)
+  local kind, id = string.match(key, "^(%a):(.+)$")
+  return kind, id, kind == "p" and { pending = tonumber(id) } or { link = id }
+end
+
 -- The newest step of the player's undo queue, when it built in the editor (the paste a blueprint inside came from), is tagged with the
 -- link: undoing it removes the link with its parts.
 function lab.tag_undo(player, link_id)
@@ -353,7 +359,7 @@ function lab.restore_links(player, keys, moved_from)
     if open.detached_parts then
       open.detached_parts[key] = nil
     end
-    local kind, id = string.match(key, "^(%a):(.+)$")
+    local kind, id, ref = ref_of(key)
     local restored = false
     if kind == "p" then
       local present = false
@@ -385,7 +391,6 @@ function lab.restore_links(player, keys, moved_from)
       open.link_moves = open.link_moves or {}
       open.link_moves[id] = before.link_move
     end
-    local ref = kind == "p" and { pending = tonumber(id) } or { link = id }
     local fields = restored and lab.link_fields(player, ref)
     if fields and fields.position then
       -- Whatever of it still stands goes, and the whole design is drawn again where it was, with what it is given now.
@@ -436,8 +441,8 @@ function lab.tag_copied_children(player, stack, mapping)
   -- A design inside that is one of a loop (or grid) of copies: the copy is the loop again when every copy of it was taken whole.
   local loop_of, loops = {}, {}
   for key in pairs(taken) do
-    local kind, id = string.match(key, "^(%a):(.+)$")
-    local fields = lab.link_fields(player, kind == "p" and { pending = tonumber(id) } or { link = id })
+    local _, _, ref = ref_of(key)
+    local fields = lab.link_fields(player, ref)
     local loop = fields and fields.loop
     if loop then
       local group = loop.grid and ("g" .. loop.grid.id) or loop.id
@@ -523,8 +528,7 @@ function lab.adopt_pasted_child(player, entity, tags, tick)
     record = nil
     local original = open.child_units and open.child_units[tags.lb_unit]
     local copy = original ~= nil and original.entity.valid
-    local kind, id = string.match(key, "^(%a):(.+)$")
-    local ref = kind == "p" and { pending = tonumber(id) } or { link = id }
+    local kind, id, ref = ref_of(key)
     if not copy and #lab.child_parts_of(open, key) > 0 then
       return nil -- some of the original is still there: not a whole cut
     end
@@ -691,6 +695,3 @@ function lab.live_children(player)
   table.sort(list, function(a, b) return a.id < b.id end)
   return list
 end
-
--- A player found on the editor force with no edit open (an edit that ended while they were away) goes
--- back to their own force.

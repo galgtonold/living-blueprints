@@ -112,9 +112,7 @@ function gui.build_banner(player)
   banner.location = { x = 0, y = 0 }
   banner.style.width = shared.PANEL_WIDTH
   -- (the title bar of every window, docs/gui-design.md rule 2: the panel cannot be moved, so its drag strip has no drag target)
-  local header = banner.add({ type = "flow", direction = "horizontal" })
-  header.style.vertical_align = "center"
-  header.style.horizontal_spacing = 8
+  local header = shared.row(banner)
   header.add({ type = "label", caption = { "lb.editing-title-plain" }, style = "frame_title" })
   local filler = header.add({ type = "empty-widget", style = "draggable_space_header" })
   filler.style.horizontally_stretchable = true
@@ -230,9 +228,7 @@ function gui.build_banner(player)
 
   -- Icon: a large preview of the first icon, and the four slots in their recessed container.
   local icon_section = section(scroll, { "lb.meta-icons" })
-  local icon_row = icon_section.add({ type = "flow", direction = "horizontal" })
-  icon_row.style.vertical_align = "center"
-  icon_row.style.horizontal_spacing = 8
+  local icon_row = shared.row(icon_section)
   local preview = icon_row.add({ type = "frame", name = "lb-meta-icon-preview", style = "deep_frame_in_shallow_frame" })
   gui.fill_icon_preview(preview, meta.icons)
   local container = icon_row.add({ type = "frame", style = "slot_button_deep_frame" })
@@ -253,9 +249,7 @@ function gui.build_banner(player)
 
   -- Group: designs of one group are listed together.
   local group_section = section(scroll, { "lb.group-label" })
-  local group_row = group_section.add({ type = "flow", direction = "horizontal" })
-  group_row.style.vertical_align = "center"
-  group_row.style.horizontal_spacing = 8
+  local group_row = shared.row(group_section)
   local folder_path = folders.clean(meta.group)
   local folder_label = group_row.add({ type = "label", name = "lb-meta-group-label",
     caption = folder_path ~= "" and folder_path or { "lb.group-none" }, tooltip = { "lb.group-hint" } })
@@ -390,9 +384,7 @@ function gui.build_banner(player)
     local contains = section(scroll, { "lb.meta-contains" })
     for _, definition_id in ipairs(order) do
       local child = library.read(definition_id)
-      local line = contains.add({ type = "flow", direction = "horizontal" })
-      line.style.vertical_align = "center"
-      line.style.horizontal_spacing = 8
+      local line = shared.row(contains)
       -- (a design here is what it is in the list: hovering shows its blueprint, a click gets it, a right click edits it)
       shared.design_slot(line, definition_id, child, 40)
       line.add({ type = "label", caption = short(child and child.name or "?", 24), tooltip = child and child.name })
@@ -682,9 +674,7 @@ function gui.update_rates(player)
     column.style.minimal_width = 160
     column.add({ type = "label", caption = { group[2] }, style = "caption_label" })
     for _, entry in ipairs(group[1]) do
-      local row = column.add({ type = "flow", direction = "horizontal" })
-      row.style.vertical_align = "center"
-      row.style.horizontal_spacing = 4
+      local row = shared.row(column, 4)
       local icon = row.add({ type = "sprite-button", style = "slot_button", sprite = item_key.sprite(entry.type, entry.name),
         elem_tooltip = item_key.elem(entry.type, entry.name) })
       -- (an item of a quality: the quality in the corner, as the game shows it)

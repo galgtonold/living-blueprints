@@ -52,7 +52,7 @@ function validation.list(text)
   return result
 end
 
-local DIRECTION_VECTORS = { [0] = { 0, -1 }, [4] = { 1, 0 }, [8] = { 0, 1 }, [12] = { -1, 0 } }
+local DIRECTION_VECTORS = supply.DIRECTION_VECTOR
 
 -- Builds blueprint `index` of the string with its top left near (x, y) on nauvis. Returns the area it fills, where belts take items in and
 -- put them out, and how many of each part there are.
@@ -166,7 +166,6 @@ function validation.ends(area)
     end
     for _, offset in ipairs({ -0.5, 0.5 }) do
       local base = { x = splitter.position.x + sideways[1] * offset, y = splitter.position.y + sideways[2] * offset }
-      local behind = { x = base.x - vector[1], y = base.y - vector[2] }
       local ahead = { x = base.x + vector[1], y = base.y + vector[2] }
       if not occupied(surface, ahead) then
         outputs[#outputs + 1] = { x = ahead.x, y = ahead.y, direction = splitter.direction }
@@ -307,7 +306,7 @@ end
 
 -- Fills the output slots of the machines at the given spots with their products, as far as they go: the state a machine that cannot get
 -- rid of its products ends up in, which a minute of play would only just start to reach.
-function validation.prefill(area, spots)
+function validation.prefill(spots)
   local surface = game.surfaces.nauvis
   local filled = 0
   for _, spot in ipairs(spots) do

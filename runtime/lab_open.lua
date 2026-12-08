@@ -10,12 +10,14 @@ local sharing = require("runtime.sharing")
 
 -- Opening an editing area is done in steps, so that a very large design does not stop the game for seconds: `lab.open` does all of them at once
 -- (what every caller that needs the area at once, and every test, uses); `lab.open_begin` and `lab.open_step` do a few at a time, with a bar
--- showing how far it is (see runtime/lab_job.lua). What is kept between the steps is in `ctx`, which is in the save: plain values and entities,
+-- showing how far it is (see runtime/jobs.lua). What is kept between the steps is in `ctx`, which is in the save: plain values and entities,
 -- so that every machine of a multiplayer game takes the same steps, and a player who joins in the middle finds the job where it is.
---   1 prepare  the ground, the research, the player's force
---   2 build    the design's blueprint is built (as ghosts)
---   3 real     the ghosts are made real buildings, a few thousand a step
---   4 session  drills and pumps, the outline, the session, the player's view
+--   1 size     how large the area is, and what ground it needs
+--   2 ground   the ground, some of its chunks a step
+--   3 prepare  the area cleared, the research, the player's force
+--   4 build    the design's blueprint is built (as ghosts)
+--   5 real     the ghosts are made real buildings, a few hundred a step
+--   6 session  drills and pumps, the outline, the session, the player's view
 local REAL_PER_STEP = 800
 local GROUND_PER_STEP = 25 -- chunks (a step of sixty took a tenth of a second)
 -- (tests make the steps small, so that an opening lasts long enough to be saved in the middle)
@@ -77,7 +79,7 @@ function lab.open_begin(player, definition_id)
       lab.abandon(index)
     end
   end
-  for index, other in pairs(root.opening) do
+  for _, other in pairs(root.opening) do
     if other.definition_id == definition_id then
       return nil, { "lb.reason-someone-else" }
     end
@@ -177,7 +179,7 @@ local function stage_prepare(player, ctx)
   return true
 end
 
--- Stage 2: the design's blueprint is built, as ghosts.
+-- Stage 4: the design's blueprint is built, as ghosts.
 local function stage_build(player, ctx)
   local timer = helpers.create_profiler()
   local definition_id, origin, size = ctx.definition_id, ctx.origin, ctx.size
@@ -300,7 +302,7 @@ local function stage_build(player, ctx)
   return true
 end
 
--- Stage 3: the design's own parts stand there as real buildings, as they will be in the world. A linked child's parts stay plans: they belong to
+-- Stage 5: the design's own parts stand there as real buildings, as they will be in the world. A linked child's parts stay plans: they belong to
 -- the child design and are only shown here. Returns whether it is done.
 local function stage_real(player, ctx, budget)
   local timer = helpers.create_profiler()
@@ -385,7 +387,15 @@ local function to_god_controller(player)
   return { parked = parked, destructible = destructible }
 end
 
--- Stage 4: drills and pumps, the outline, the session, the player's view.
+-- The zoom that shows a box of tiles_x by tiles_y tiles whole on the player's screen, within the limits the outline sets.
+local function frame_zoom(player, tiles_x, tiles_y)
+  local resolution = player.display_resolution
+  local scale = player.display_scale or 1
+  local fit = math.min(resolution.width / (tiles_x * 32 * scale), resolution.height / (tiles_y * 32 * scale))
+  return math.max(OUTLINE_ZOOM, math.min(fit, MAX_FRAME_ZOOM))
+end
+
+-- Stage 6: drills and pumps, the outline, the session, the player's view.
 local function stage_session(player, ctx)
   local timer = helpers.create_profiler()
   local root = state_root()
@@ -405,7 +415,6 @@ local function stage_session(player, ctx)
   end
 
   -- The editing area is shown with the lab tiles only; the orange box marks the design.
-  local fill
   local outline_edge, outline_key = draw_outline(lab_surface, player, content_box(lab_surface, origin))
   -- Editing gives the player unlimited items and real buildings; the old setting comes back at the end.
   local cheat = false
@@ -435,7 +444,6 @@ local function stage_session(player, ctx)
     -- Saved child links the player removed in this edit; they are removed from the design on Save.
     removed = {},
     original_force = original_force,
-    fill = fill,
     cheat = own("cheat", cheat),
     character = own("character", player.valid and player.character or nil),
     definition = definition_id,
@@ -502,10 +510,7 @@ local function stage_session(player, ctx)
     if not ctx.empty then
       tiles_x, tiles_y = (ctx.right - ctx.left) + 1 + 2 * FRAME_PAD, (ctx.bottom - ctx.top) + 1 + 2 * FRAME_PAD
     end
-    local resolution = player.display_resolution
-    local scale = player.display_scale or 1
-    local fit = math.min(resolution.width / (tiles_x * 32 * scale), resolution.height / (tiles_y * 32 * scale))
-    player.zoom = math.max(OUTLINE_ZOOM, math.min(fit, MAX_FRAME_ZOOM))
+    player.zoom = frame_zoom(player, tiles_x, tiles_y)
   end
   return true
 end
@@ -564,11 +569,7 @@ local function stage_join(player, ctx)
   local box = content_box(lab_surface, origin)
   player.teleport({ x = (box.left + box.right) / 2, y = (box.top + box.bottom) / 2 }, lab_surface)
   if player.valid then
-    local tiles_x, tiles_y = (box.right - box.left) + 1 + 2 * FRAME_PAD, (box.bottom - box.top) + 1 + 2 * FRAME_PAD
-    local resolution = player.display_resolution
-    local scale = player.display_scale or 1
-    local fit = math.min(resolution.width / (tiles_x * 32 * scale), resolution.height / (tiles_y * 32 * scale))
-    player.zoom = math.max(OUTLINE_ZOOM, math.min(fit, MAX_FRAME_ZOOM))
+    player.zoom = frame_zoom(player, (box.right - box.left) + 1 + 2 * FRAME_PAD, (box.bottom - box.top) + 1 + 2 * FRAME_PAD)
     lab.refresh_markers(player)
   end
   return true
@@ -638,22 +639,20 @@ function lab.open(player, definition_id)
   end
 end
 
--- The edit of a design is built again from the design as it is stored, for the players who stay in it (one of them left after saving): their
--- working copy is then the stored design, with nothing of the saved edit left over (links added in it, parts of designs inside, what was bound
--- to parameters). They stand where they were. `old` is the session as it was; `indices` the players who stay. Returns whether it worked; if
--- not, they are all out of the edit.
 function lab.is_opening(player)
   local opening = state_root().opening
   return opening ~= nil and opening[player.index] ~= nil
 end
 
+-- The edit of a design is built again from the design as it is stored, for the players who stay in it (one of them left after saving): their
+-- working copy is then the stored design, with nothing of the saved edit left over (links added in it, parts of designs inside, what was bound
+-- to parameters). They stand where they were. `old` is the session as it was; `indices` the players who stay. Returns whether it worked; if
+-- not, they are all out of the edit.
 function lab.rebuild_session(old, indices)
   local root = state_root()
   local records = {}
   for _, index in ipairs(indices) do
-    records[index] = (old.members and old.members[index])
-      or { original_force = old.original_force, cheat = old.cheat, character = old.character, return_to = old.return_to, view = old.view, zoom = old.zoom,
-        held = old.held, controller = old.controller }
+    records[index] = (old.members and old.members[index]) or shared.way_back(old)
     root.open[index] = nil
   end
   shared.release_drawings(old, indices[1])
@@ -679,9 +678,7 @@ function lab.rebuild_session(old, indices)
       local player = game.get_player(index)
       root.open[index] = nil
       if player and player.valid then
-        shared.return_player(player, { original_force = records[index].original_force, character = records[index].character,
-          return_to = records[index].return_to, view = records[index].view, zoom = records[index].zoom, cheat = records[index].cheat, held = records[index].held,
-          controller = records[index].controller })
+        shared.return_player(player, shared.way_back(records[index]))
       end
     end
     clear_area(surface(), slot_origin(old.definition))
@@ -745,8 +742,7 @@ function lab.switch_in_place(player, definition_id, async)
   -- (the way back of this player: the edit's own one when they opened it, or theirs among its members when they joined it - the one who opened
   -- it may have left it to them; sent back the opener's way, they took that player's character, place and force, and their own hand was lost)
   local mine = (old.members and old.members[player.index]) or old
-  local record = { original_force = mine.original_force, cheat = mine.cheat, character = mine.character, return_to = mine.return_to, view = mine.view,
-    zoom = mine.zoom, held = mine.held, controller = mine.controller }
+  local record = shared.way_back(mine)
   clear_area(surface(), old.origin)
   shared.close_session(root, player.index)
   lab.drop_unsaved_new(old.definition)

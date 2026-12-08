@@ -2071,11 +2071,17 @@ def run_variant_large(game):
     game.call("clear_area", 1500, 0, 1600, 80)
 
 
+def fixture_text(name: str) -> str:
+    """An exported design string from tools/fixtures."""
+    with open(os.path.join(os.path.dirname(__file__), "fixtures", name)) as handle:
+        return handle.read().strip()
+
+
 def run_science_wiring(game):
     """The red and green science design from the playtest, wired up: the belt a gear machine puts its gears on before it joins the red science
     belt from the side gets no supply (copper on it kept every gear off), and every science machine then works all the time."""
     game.call("ensure_character")
-    text = open(os.path.join(os.path.dirname(__file__), "fixtures", "science_red_green.txt")).read().strip()
+    text = fixture_text("science_red_green.txt")
     # (the inserters' hands as with full research: with smaller ones the gear machines get too little iron, whatever the wiring)
     research = game.call("research_snapshot")
     # (set as the research window keeps it: opening the editing area takes the rest from the game)
@@ -2124,7 +2130,7 @@ def run_steel_guess(game):
     there for steel. The furnaces have smelted nothing yet; the steel row is still taken to smelt steel (its plates are known only once the plate
     row has its recipe, so the guess goes in rounds), and every furnace works. The design comes in by an exported string with its supplies set."""
     game.call("ensure_character")
-    text = open(os.path.join(os.path.dirname(__file__), "fixtures", "steel_smelter.txt")).read().strip()
+    text = fixture_text("steel_smelter.txt")
     did = game.call("import_text", text, {"copies": True})["ids"][-1]
     game.call("lab_open_player", did)
     summary = lambda: game.call("lab_flow_summary")
@@ -2150,7 +2156,7 @@ def run_build_stutter(game):
     import re
     import collections
     game.call("ensure_character")
-    text = open(os.path.join(os.path.dirname(__file__), "fixtures", "smelter_array.txt")).read().strip()
+    text = fixture_text("smelter_array.txt")
     ids = game.call("import_text", text, {"copies": True})["ids"]
     names = {i: game.rcon.command("/sc __living-blueprints__ rcon.print(storage.lb.definitions['%s'].name)" % i).strip() for i in ids}
     array = [i for i, n in names.items() if "Smelter Array" in n][0]
@@ -2225,7 +2231,7 @@ def run_science_inserters(game):
     game.call("ensure_character")
     research = game.call("research_snapshot")
     game.call("research_set", dict(research.get("settings") or {}, inserter=0))
-    text = open(os.path.join(os.path.dirname(__file__), "fixtures", "science_red_green.txt")).read().strip()
+    text = fixture_text("science_red_green.txt")
     did = game.call("import_text", text, {"copies": True})["ids"][-1]
     game.call("lab_open_player", did)
     game.call("wire_run")
@@ -2268,7 +2274,7 @@ def run_green_inserter(game):
     game.call("ensure_character")
     research = game.call("research_snapshot")
     game.call("research_set", dict(research.get("settings") or {}, inserter=0))
-    text = open(os.path.join(os.path.dirname(__file__), "fixtures", "science_red_green.txt")).read().strip()
+    text = fixture_text("science_red_green.txt")
     did = game.call("import_text", text, {"copies": True})["ids"][-1]
     game.call("lab_open_player", did)
     game.call("wire_run")
@@ -2296,7 +2302,7 @@ def run_too_few_makers(game):
     """The military science blueprint from the playtest: the last science machine waits for piercing rounds, whose one maker works at full speed.
     It is said that there are too few makers and how many more it takes (one), and the line goes to the maker."""
     game.call("ensure_character")
-    text = open(os.path.join(os.path.dirname(__file__), "fixtures", "military_science.txt")).read().strip()
+    text = fixture_text("military_science.txt")
     did = game.call("import_text", text, {"copies": True})["ids"][-1]
     game.call("lab_open_player", did)
     game.call("wire_run")
@@ -2319,7 +2325,7 @@ def run_blue_engines(game):
     """The blue science blueprint from the playtest: the science machines wait for engines, whose two makers work at full speed. Their inserters
     could carry many times what they use, so it is not the inserters: there are too few engine makers, and how many more it takes is said."""
     game.call("ensure_character")
-    text = open(os.path.join(os.path.dirname(__file__), "fixtures", "blue_science.txt")).read().strip()
+    text = fixture_text("blue_science.txt")
     did = game.call("import_text", text, {"copies": True})["ids"][-1]
     game.call("lab_open_player", did)
     game.call("wire_run")
@@ -2340,7 +2346,7 @@ def run_slow_design(game):
     import re
     import collections
     game.call("ensure_character")
-    text = open(os.path.join(os.path.dirname(__file__), "fixtures", "slowdown.txt")).read().strip()
+    text = fixture_text("slowdown.txt")
     did = game.call("import_text", text, {"copies": True})["ids"][-1]
     log_path = t.ITEST / f"data{t.SUFFIX}" / "factorio-current.log"
     game.call("perf_enable", True)
@@ -2355,7 +2361,7 @@ def run_slow_design(game):
     game.call("gui_click", "lb-efficiency")
     figures_for(game, done, 300)
     origin = game.call("lab_origin", did)
-    for k in range(2):
+    for _ in range(2):
         # (a belt put down beside it, and later taken away: the figures are worked out again each time)
         game.run("local s = game.surfaces['living-blueprints-lab'] local b = s.find_entities_filtered{position={%s, %s}, name='transport-belt'}[1] "
                  "if b then b.destroy() else s.create_entity{name='transport-belt', position={%s, %s}, force='lb-editor'} end"

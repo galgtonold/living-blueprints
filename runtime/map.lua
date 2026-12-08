@@ -125,11 +125,10 @@ local function chart_tiles_per_pixel()
   return 1 / (32 * CHART_ZOOM)
 end
 
--- Draws every placement for one player who has the overlay on.
 -- Where a placement wants to be connected, shown in Alt mode: the supplies of its design (what goes on each lane of the belt there: one item, or
 -- two side by side for a belt with an item on each lane), its drains (an arrow out) and the fluids its infinity pipes bring (not power: the game marks what has none),
 -- each at its spot in the world, turned and flipped as the placement is. Wiring a placement up is then a matter of bringing to each what it shows.
-local CONNECTION_VECTOR = { [0] = { 0, -1 }, [4] = { 1, 0 }, [8] = { 0, 1 }, [12] = { -1, 0 } }
+local CONNECTION_VECTOR = supply.DIRECTION_VECTOR
 local CONNECTION_SCALE = 0.5
 
 local function connection_icon(player, surface, at, sprite)
@@ -670,7 +669,6 @@ function map.button_at(player, position)
   return nil
 end
 
--- The box that a placement covers on the map, as left, top, right, bottom; nil when it has no parts.
 -- The boxes of the placements, kept until the placement or its design changes (by the design's version, which a change of a design inside it raises
 -- too): working each out again expanded the whole design, for every placement of the map, every half second while the player built anywhere, and
 -- held the game up. Not saved; it only saves work.
@@ -721,6 +719,7 @@ local function remember_fields(entry, definitions, instance)
   return entry
 end
 
+-- The box that a placement covers on the map, as left, top, right, bottom; nil when it has no parts.
 function map.box_for(definitions, instance)
   local cached = box_cache[instance.id]
   if still_fits(cached, definitions, instance) then

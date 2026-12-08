@@ -114,7 +114,7 @@ def truth(case: dict) -> dict:
     for m in machines:
         var[("c", m)] = len(var)
     for li, lane in enumerate(case["lanes"]):
-        for si, step in enumerate(lane.get("steps") or []):
+        for si in range(len(lane.get("steps") or [])):
             for item in items:
                 var[("s", li, si, item)] = len(var)
         for item in (lane.get("supply") or {}):

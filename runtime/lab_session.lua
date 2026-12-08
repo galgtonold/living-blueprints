@@ -18,22 +18,10 @@ local function release_drawings(session, index)
   if storage.lb.renaming_meta then
     storage.lb.renaming_meta[index] = nil
   end
-  for _, object in ipairs(session.edge or {}) do
-    if object.valid then
-      object.destroy()
-    end
-  end
-  for _, object in ipairs(session.flow_marks or {}) do
-    if object.valid then
-      object.destroy()
-    end
-  end
+  lab.destroy_all(session.edge)
+  lab.destroy_all(session.flow_marks)
   for _, view in pairs(session.views or {}) do
-    for _, object in ipairs({ view.rect, view.label }) do
-      if object and object.valid then
-        object.destroy()
-      end
-    end
+    shared.destroy_view(view)
   end
   session.views = nil
 end
@@ -68,7 +56,6 @@ local function close_session(root, index)
   return true
 end
 
--- Puts the player back where they were before the lab edit started.
 -- The underground belts of every kind in the inventory of a player in the editing area. Dragging a faster belt over an underground pair upgrades
 -- the pair only when the player carries the matching underground belts, as in the game; with nothing in the inventory the game said "Missing
 -- underground belt" and left the pair. Taken out again when the edit ends (see return_player): they are made out of nothing.
@@ -114,6 +101,14 @@ function lab.unstock_undergrounds(player)
   end
 end
 
+-- What of an edit is one player's own way back (where they came from, their force, hand and view), as a record of its own: the edit's fields for
+-- the one who opened it, a member's for one who joined it (see lab.switch_in_place, lab.rebuild_session).
+local function way_back(record)
+  return { original_force = record.original_force, cheat = record.cheat, character = record.character, return_to = record.return_to,
+    view = record.view, zoom = record.zoom, held = record.held, controller = record.controller }
+end
+
+-- Puts the player back where they were before the lab edit started.
 local function return_player(player, session)
   -- (what is the player's own: theirs if they joined an edit, else the session's, which is the first editor's)
   local open = session.members and session.members[player.index] or session
@@ -134,10 +129,10 @@ local function return_player(player, session)
   -- the underground belts as their own, and the edit neither put the hand away nor stocked the belts; they were taken from them.
   -- (open.controller is god only for a player who was one when the edit began: a session of any save has it)
   local made_god = open.controller ~= defines.controllers.god
-  if made_god and player.valid and player.controller_type == defines.controllers.god and player.cursor_stack then
-    player.cursor_stack.clear()
-  end
   if made_god and player.valid and player.controller_type == defines.controllers.god then
+    if player.cursor_stack then
+      player.cursor_stack.clear()
+    end
     lab.unstock_undergrounds(player)
   end
   local back = open.return_to
@@ -229,17 +224,23 @@ local function capture_parts(lab_surface, force, area)
   return parts
 end
 
+-- (tiles and test parts in a fixed order: by place, then by name)
+local function by_place(a, b)
+  if a.x ~= b.x then return a.x < b.x end
+  if a.y ~= b.y then return a.y < b.y end
+  return a.name < b.name
+end
+
 -- Tiles a player can place (concrete, landfill...) in an area, relative to an origin. Natural ground is not
 -- one of them, so a design is not made of the terrain it happened to stand on.
 -- (the editing area's own floor and the lab floor it is made from, which nothing places: left out of the search itself. Reading every tile of the
 -- area, the floor too, to keep the few laid there took 100 to 200 milliseconds on a large area - at every look whether an edit has changes, so at
 -- every step into a design inside and back, in every player's game.)
-local FLOOR_NAMES = { "lb-floor-1", "lb-floor-2", "lab-dark-1", "lab-dark-2" }
 local function tiles_in(surface_ref, area, origin, without_floor)
   local list = {}
   local filter = { area = area }
   if without_floor then
-    filter.name, filter.invert = FLOOR_NAMES, true
+    filter.name, filter.invert = shared.FLOOR_NAMES, true
   end
   for _, tile in ipairs(surface_ref.find_tiles_filtered(filter)) do
     local place = tile.prototype.items_to_place_this
@@ -247,11 +248,7 @@ local function tiles_in(surface_ref, area, origin, without_floor)
       list[#list + 1] = { name = tile.name, x = tile.position.x - origin.x, y = tile.position.y - origin.y }
     end
   end
-  table.sort(list, function(a, b)
-    if a.x ~= b.x then return a.x < b.x end
-    if a.y ~= b.y then return a.y < b.y end
-    return a.name < b.name
-  end)
+  table.sort(list, by_place)
   return list
 end
 
@@ -280,11 +277,7 @@ local function test_parts_in(lab_surface, origin)
       list[#list + 1] = read_test_part(entity, origin)
     end
   end
-  table.sort(list, function(a, b)
-    if a.x ~= b.x then return a.x < b.x end
-    if a.y ~= b.y then return a.y < b.y end
-    return a.name < b.name
-  end)
+  table.sort(list, by_place)
   return list
 end
 
@@ -360,6 +353,7 @@ function lab.others_present(player)
   return open ~= nil and others_in(root, player.index, open)
 end
 
+-- A player found on the editor force with no edit open (an edit that ended while they were away) goes back to their own force.
 function lab.restore_force(player)
   if player.force.name == EDITOR_FORCE and not state_root().open[player.index] then
     local origin = storage.lb.editor_origin and storage.lb.editor_origin[player.index]
@@ -375,6 +369,7 @@ end
 shared.others_in = others_in
 shared.close_session = close_session
 shared.return_player = return_player
+shared.way_back = way_back
 shared.capture_parts = capture_parts
 shared.tiles_in = tiles_in
 shared.tiles_key = tiles_key

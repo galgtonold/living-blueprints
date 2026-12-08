@@ -213,7 +213,6 @@ function lab.highlight_link(player, ref)
   return 0
 end
 
--- Draws a box and a name around every child design, so what was placed inside this design can be seen.
 local function children_key(boxes)
   local key = {}
   for _, box in ipairs(boxes) do
@@ -222,6 +221,7 @@ local function children_key(boxes)
   return table.concat(key, "|")
 end
 
+-- Draws a box and a name around every child design, so what was placed inside this design can be seen.
 local function draw_children(lab_surface, player, boxes)
   local objects = {}
   for _, box in ipairs(boxes) do
@@ -269,9 +269,10 @@ local function draw_children(lab_surface, player, boxes)
     local width = math.max(3, richname.width(shown) * 0.19 + 1)
     -- (the name, pointed at or clicked, shows what the design takes in and gives out, times its copies)
     storage.lb.lab_buttons = storage.lb.lab_buttons or {}
-    local names = storage.lb.lab_buttons[player.index] or {}
-    storage.lb.lab_buttons[player.index] = names
-    names[#names + 1] = { surface_index = lab_surface.index, left = box.left, top = box.top - 1.6, right = box.left + width, bottom = box.top - 0.4,
+    -- (the buttons on the box, found under a click by map.button_at)
+    local list = storage.lb.lab_buttons[player.index] or {}
+    storage.lb.lab_buttons[player.index] = list
+    list[#list + 1] = { surface_index = lab_surface.index, left = box.left, top = box.top - 1.6, right = box.left + width, bottom = box.top - 0.4,
       action = "lb-child-name", tags = { definition = box.definition, count = #(box.members or {}), x = box.left, y = box.top } }
     shared.add_hit(lab_surface, objects, box.left, box.top - 1.6, box.left + width, box.top - 0.4)
     objects[#objects + 1] = rendering.draw_rectangle({
@@ -297,9 +298,6 @@ local function draw_children(lab_surface, player, boxes)
       sprite = "utility/close", target = { x = bx + size / 2, y = box.top - 1 },
       x_scale = 0.5, y_scale = 0.5, surface = lab_surface, forces = { shared.EDITOR_FORCE },
     })
-    storage.lb.lab_buttons = storage.lb.lab_buttons or {}
-    local list = storage.lb.lab_buttons[player.index] or {}
-    storage.lb.lab_buttons[player.index] = list
     list[#list + 1] = { surface_index = lab_surface.index, left = bx, top = box.top - 1 - size / 2, right = bx + size,
       bottom = box.top - 1 + size / 2, action = "lb-child-detach",
       tags = { link = box.link, pending = box.pending, members = box.looped and box.members or nil } }
@@ -377,16 +375,15 @@ end
 local RAIL_TYPES = { "straight-rail", "curved-rail-a", "curved-rail-b", "half-diagonal-rail", "legacy-straight-rail", "legacy-curved-rail",
   "train-stop", "rail-signal", "rail-chain-signal", "elevated-straight-rail", "elevated-curved-rail-a", "elevated-curved-rail-b", "elevated-half-diagonal-rail", "rail-ramp", "rail-support" }
 
--- The copies around are real ghosts of the design, built from a blueprint of its parts (recipes, directions, wires and all), on a force of their own
--- (lb-preview, a friend of the editor's force so that it sees them): saving and the blueprints made there leave them out,
--- the box and the wiring look past them, and building over them is allowed (a ghost of another force is no obstacle). At most this many parts in all.
 -- The words on the buttons of the snapping grid, in English: how wide each button is drawn (the text itself is the locale's, lb.<key>).
 local SNAP_WORDS = { ["snap-on"] = "Snap to grid", ["snap-fit"] = "Fit", ["snap-click-corner"] = "click the corner…", ["snap-set-corner"] = "Set corner",
   ["snap-make-relative"] = "Make relative", ["snap-make-absolute"] = "Make absolute", ["snap-off"] = "Snap off" }
 
+-- The copies around are real ghosts of the design, built from a blueprint of its parts (recipes, directions, wires and all), on a force of their own
+-- (lb-preview, a friend of the editor's force so that it sees them): saving and the blueprints made there leave them out,
+-- the box and the wiring look past them, and building over them is allowed (a ghost of another force is no obstacle). At most this many parts in all.
 local GHOST_LIMIT = 2400
 local PREVIEW_FORCE = "lb-preview"
-shared.PREVIEW_FORCE = PREVIEW_FORCE
 
 local function preview_force()
   local force = game.forces[PREVIEW_FORCE]
@@ -801,7 +798,6 @@ local function connect_child_poles(session, lab_surface)
   for _, pole in ipairs(poles) do
     flood(pole)
   end
-  local open = session
   -- (networks joined by a wire made here are one from then on: each points on to the one it joined, see root)
   local parent = {}
   local function root(id)
@@ -824,7 +820,7 @@ local function connect_child_poles(session, lab_surface)
     table.insert(cells[key], pole)
   end
   for _, pole in ipairs(poles) do
-    if lab.is_child_part(open, pole) then
+    if lab.is_child_part(session, pole) then
       local own = connector_of(pole)
       local reach = reaches[pole]
       local mine = root(component[key_of(pole)])
@@ -866,11 +862,7 @@ local function clear_children(session, player_index)
   if player_index and storage.lb.lab_buttons then
     storage.lb.lab_buttons[player_index] = nil
   end
-  for _, object in ipairs(session.child_draw or {}) do
-    if object.valid then
-      object.destroy()
-    end
-  end
+  lab.destroy_all(session.child_draw)
   session.child_draw, session.child_key = nil, nil
 end
 
@@ -952,19 +944,14 @@ function lab.update_outlines()
       end
       local key = box and (box.left .. ":" .. box.top .. ":" .. box.right .. ":" .. box.bottom) or session.outline_key
       if box and key ~= session.outline_key then
-        for _, object in ipairs(session.edge or {}) do
-          if object.valid then
-            object.destroy()
-          end
-        end
+        lab.destroy_all(session.edge)
         session.edge, session.outline_key = draw_outline(lab_surface, player, box)
       end
       stage("box")
       -- The grid of snapping and the line under the box follow the box and the snap settings.
       if session.box then
         local snap = snap_of(session)
-        local whole_area = shared.area_at(session.origin)
-        local rails = snap ~= nil and lab_surface.count_entities_filtered({ area = { whole_area.left_top, whole_area.right_bottom }, type = RAIL_TYPES }) > 0
+        local rails = snap ~= nil and lab_surface.count_entities_filtered({ area = { whole.left_top, whole.right_bottom }, type = RAIL_TYPES }) > 0
         local armed = storage.lb.snap_corner and storage.lb.snap_corner[index] or false
         -- (the ghost copies show the parts: drawn again when their number changed)
         local wanted = snap_key(session.box, snap, rails, snap and session.outline_count) .. (armed and "a" or "")
@@ -1055,11 +1042,7 @@ function lab.update_views()
           end
         end
         if not keep then
-          for _, object in ipairs({ view.rect, view.label }) do
-            if object and object.valid then
-              object.destroy()
-            end
-          end
+          shared.destroy_view(view)
           views[index] = nil
         end
       end
@@ -1076,11 +1059,7 @@ function lab.update_views()
             local key = table.concat(others, ",")
             local view = views[index]
             if view and view.key ~= key then
-              for _, object in ipairs({ view.rect, view.label }) do
-                if object and object.valid then
-                  object.destroy()
-                end
-              end
+              shared.destroy_view(view)
               view = nil
             end
             local resolution = player.display_resolution

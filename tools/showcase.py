@@ -910,42 +910,10 @@ def gear_out(game: t.Game) -> tuple:
     return float(x), float(y)
 
 
-def editor_belts(game: t.Game, name: str) -> list:
-    """The positions of the blueprint's parts of `name` in the editor, top to bottom and left to right."""
-    left, top, right, bottom = editor_box(game)
-    text = game.run(f"local r = {{}} for _, e in pairs(game.players[1].surface.find_entities_filtered{{name = '{name}', "
-                    f"area = {{{{{left}, {top}}}, {{{right}, {bottom}}}}}}}) do r[#r + 1] = e.position.x .. ',' .. e.position.y end "
-                    "rcon.print(table.concat(r, ' '))").split()
-    spots = [tuple(float(v) for v in spot.split(",")) for spot in text]
-    return sorted(spots, key=lambda p: (p[0], p[1]))
-
-
-def upgrades_left(game: t.Game, area) -> int:
-    (x1, y1), (x2, y2) = area
-    return int(game.run(f"rcon.print(tostring(game.surfaces.nauvis.count_entities_filtered{{area = {{{{{x1}, {y1}}}, {{{x2}, {y2}}}}}, "
-                        "to_be_upgraded = true}))").strip())
-
-
 def bots_flying(game: t.Game, area) -> int:
     (x1, y1), (x2, y2) = area
     return int(game.run(f"rcon.print(tostring(game.surfaces.nauvis.count_entities_filtered{{area = {{{{{x1}, {y1}}}, {{{x2}, {y2}}}}}, "
                         "type = 'construction-robot'}))").strip())
-
-
-
-
-def keep_others(game: t.Game, hand_mended: int) -> None:
-    """The conflicts the change found on other rows (the last rows of some blocks were built with their belt ends turned another way than
-    the blueprint's) settled as a player settles them: the merge window, Keep all mine, Apply. Only the row mended by hand keeps its conflict."""
-    for instance in placements(game, GEAR):
-        if instance["id"] != hand_mended and instance.get("conflicts"):
-            game.call("gui_click", "lb-merge-open", {"instance": instance["id"]})
-            game.call("gui_click", "lb-merge-all-local", {"choice": "local"})
-            game.call("gui_click", "lb-merge-apply", {"instance": instance["id"]})
-    game.run("local f = game.players[1].gui.screen['lb-merge'] if f then f.destroy() end")
-    game.wait_ticks(60)
-    left = [i["id"] for i in placements(game, GEAR) if i.get("conflicts")]
-    print("rows with conflicts left:", left, flush=True)
 
 
 RAW = ROOT / "screenshots" / "gallery-raw"  # (the pictures as the game took them, and what annotate needs of them: see annotate)
@@ -1397,7 +1365,7 @@ OVERVIEW = [
 
 def overview(meta: dict):
     """The overview (see OVERVIEW): 1200 across, the rows stacked; each row low (a 5:3 picture), so four fit in about the height three took."""
-    from PIL import Image, ImageDraw
+    from PIL import ImageDraw
     W, margin, gap = 1200, 28, 24
     pad, bar = 12, 45
     pic = (560, 336)
@@ -1646,7 +1614,7 @@ def nine_slice(name: str, width: int, height: int, corner: int = 8, k: float = 1
 def gui_window(image, box, title: str = None, size: int = 30, k: float = 1.0) -> int:
     """A Factorio window on `image` (RGBA) at `box`, with its shadow, and the title bar when there is a title: gives where its content starts
     (the y below the title bar, or inside the frame)."""
-    from PIL import Image, ImageDraw
+    from PIL import ImageDraw
     x1, y1, x2, y2 = (int(v) for v in box)
     shadow(image, (x1, y1, x2, y2))
     frame = nine_slice("window_frame", x2 - x1, y2 - y1, k=k)
@@ -1839,7 +1807,6 @@ def end_background(phase: float):
     """The end card's ground: dark blueprint paper with its grid, faint lines for the tiles and stronger ones every fifth, drifting slowly.
     (Nothing drawn on it: the cells drawn on it in chalk were busy behind the pictures.)"""
     from PIL import Image, ImageDraw
-    import math
     image = Image.new("RGB", (1920, 1080), (16, 38, 68))
     draw = ImageDraw.Draw(image, "RGBA")
     for r in range(1000, 0, -40):

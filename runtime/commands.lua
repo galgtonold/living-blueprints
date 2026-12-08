@@ -508,7 +508,6 @@ local handlers = {
   ["lb-link"] = link,
   ["lb-unlink"] = unlink,
   ["lb-sync"] = function(player, parts)
-    local definitions = library.read_all()
     local summary
     if parts[1] then
       summary = sync.definition_changed(parts[1])
