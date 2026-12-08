@@ -298,10 +298,18 @@ def main() -> int:
             game.run("local list = game.surfaces['living-blueprints-lab'].find_entities_filtered{name = 'biochamber'} "
                      "table.sort(list, function(a, b) return a.position.x < b.position.x end) "
                      "for i, e in ipairs(list) do e.set_recipe(i == 1 and 'nutrients-from-yumako-mash' or '%s') end" % others)
+            # (until the figures of the recipes just set are in, not stale: within half a second of the last job a change is only marked, and the
+            # job begins later, so a wait for "no job" alone took the figures of before - under a busy machine the eggs in the chest hatched at 0/s. Not "has machines": the chest of eggs has none, and the wait ran out each time)
             game.call("flow_refresh_now")
-            game.wait_ticks(60)
-            t.wait_until(lambda: game.last_flow_report().get("machines") and not (game.last_flow_report().get("debug") or {}).get("job"), 180)
-            return game.last_flow_report()
+
+            def fresh():
+                report = game.last_flow_report()
+                debug = report.get("debug") or {}
+                return debug.get("done") and not debug.get("job") and not debug.get("stale") and report
+
+            report = t.wait_until(fresh, 300)
+            t.check(f"the figures of {fixture} with its recipes set are worked out", bool(report), game.last_flow_report().get("debug"))
+            return report or game.last_flow_report()
 
         def by_recipe(report, recipe):
             return [m for m in report.get("machines", []) if m.get("recipe") == recipe]
