@@ -95,18 +95,32 @@ def stop_client() -> None:
 # video memory, 32 loading threads) a client took 7 to 8 GB while it loaded and kept 5 GB, and four runners started at once used up the 64 GB
 # of the computer (none of them got to the end of loading). The suites read the interface through the mod, not the pictures, so sprites of
 # normal resolution, loaded when first drawn, do. (In the file given with --config: the game reads its settings from there.)
+# The sprite atlas kept on disk, effects nobody looks at switched off, and no sound (--disable-audio, see start_client): a client joined in
+# 22 s with 3.4 GB at most, against 32 s and 4.8 GB (.itest/client_cost.py, each started alone, Dec 2026); its first start, building the
+# cache, took no longer than one without it.
 LEAN_GRAPHICS = """
 [graphics]
 graphics-quality=medium
 video-memory-usage=low
 texture-streaming=true
 max-threads=8
+cache-sprite-atlas=true
+high-quality-animations=false
+show-smoke=false
+show-clouds=false
+show-decoratives=false
+show-particles=false
+show-item-shadows=false
+show-inserter-shadows=false
+show-animated-water=false
+show-tree-distortion=false
 """
 
 
 def start_client() -> None:
     import os
-    t.instance_config("config-client", "client-data", LEAN_GRAPHICS if os.environ.get("LB_CLIENT_LEAN") == "1" else "")
+    lean = os.environ.get("LB_CLIENT_LEAN") == "1"
+    t.instance_config("config-client", "client-data", LEAN_GRAPHICS if lean else "")
     stop_old_clients()
     import shutil
     # Pictures from earlier runs are not needed again; clearing them keeps the folder from growing.
@@ -118,7 +132,8 @@ def start_client() -> None:
     client = subprocess.Popen([str(t.FACTORIO if use_steam else STANDALONE), "--config", str(CLIENT_CONFIG), "--mp-connect",
                                f"127.0.0.1:{t.GAME_PORT}", "--mod-directory", str(t.MODS)]
                               # (a window of a set size, for pictures that look the same every time: tools/showcase.py)
-                              + (["--window-size", os.environ["LB_WINDOW_SIZE"]] if os.environ.get("LB_WINDOW_SIZE") else []), env=env)
+                              + (["--window-size", os.environ["LB_WINDOW_SIZE"]] if os.environ.get("LB_WINDOW_SIZE") else [])
+                              + (["--disable-audio"] if lean else []), env=env)
     CLIENT_PID.write_text(str(client.pid))
 
 
