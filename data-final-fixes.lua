@@ -73,3 +73,28 @@ do
     data:extend({ stand, item, proxy })
   end
 end
+
+-- What needs water, ground or empty space to be built (an offshore pump, an asteroid collector, a thruster, a rail ramp) can be built on the editing
+-- area's floor: the floor's tiles have a layer of their own, and every rule of what tiles a part needs takes that layer too. The cursor and a
+-- blueprint then show the part green there, as it is built (the editing area made it directly, past the rules, and the hand showed it red).
+-- Nowhere else has that layer, so the rules are unchanged out in the world.
+data:extend({ { type = "collision-layer", name = "lb_floor" } })
+for _, name in ipairs({ "lb-floor-1", "lb-floor-2" }) do
+  local tile = data.raw.tile[name]
+  if tile then
+    tile.collision_mask = tile.collision_mask or { layers = {} }
+    tile.collision_mask.layers = tile.collision_mask.layers or {}
+    tile.collision_mask.layers.lb_floor = true
+  end
+end
+for _, kind in pairs(data.raw) do
+  for _, prototype in pairs(kind) do
+    for _, rule in pairs(type(prototype) == "table" and prototype.tile_buildability_rules or {}) do
+      local required = rule.required_tiles
+      if required then
+        required.layers = required.layers or {}
+        required.layers.lb_floor = true
+      end
+    end
+  end
+end

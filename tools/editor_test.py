@@ -436,6 +436,18 @@ def main() -> int:
         game.call("object_rate_set", "living-blueprints-lab", rx - 9.5, ry + 8.5, 0)
         pipe_none = game.call("object_window_set", "living-blueprints-lab", rx - 9.5, ry + 8.5, None, None)
         t.check("with no fluid chosen it is a drain", pipe_none.get("fluid") is False, pipe_none)
+        # A shoreline pump can be built on the editing area's floor by hand and from a blueprint (the cursor showed it red, and it was built all
+        # the same), and still not on land out in the world (see data-final-fixes.lua, lb_floor)
+        placeable = game.run(
+            "local s, f = game.surfaces['living-blueprints-lab'], game.players[1].force local out = {} "
+            "for _, check in ipairs({'manual', 'blueprint_ghost'}) do out[#out + 1] = tostring(s.can_place_entity{name = 'offshore-pump', "
+            "position = {%s, %s}, force = f, build_check_type = defines.build_check_type[check]}) end "
+            "local n, land = game.surfaces.nauvis, nil for x = -60, 60, 3 do local p = {x = x + 0.5, y = 40.5} "
+            "if not land and n.get_tile(p).collides_with('ground_tile') and n.count_entities_filtered{area = {{p.x - 4, p.y - 4}, {p.x + 4, p.y + 4}}} == 0 "
+            "then land = p end end out[#out + 1] = land and tostring(n.can_place_entity{name = 'offshore-pump', position = land, force = f, "
+            "build_check_type = defines.build_check_type.manual}) or 'no land' rcon.print(table.concat(out, ','))" % (rx - 14.5, ry + 12.5)).strip()
+        t.check("a shoreline pump can be built on the editing area's floor, by hand and from a blueprint, and still not on land in the world",
+                placeable == "true,true,false", placeable)
         # A shoreline pump and a mining drill placed here start with water and with ore, and are set through their window.
         pump = game.call("ground_part_place", "living-blueprints-lab", "offshore-pump", rx - 14.5, ry + 12.5, "offshore-pump")
         t.check("a shoreline pump in the editing area starts with water, and the hand holding it is answered", pump.get("fluid") == "water" and pump.get("held"), pump)
