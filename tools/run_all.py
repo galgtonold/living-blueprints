@@ -155,7 +155,9 @@ def changed_suites() -> list:
 
 def fingerprint() -> str:
     """The mod's code and the test probe. A game started from other code is restarted, since the
-    running game does not pick up changed mod files (game.reload_script does not)."""
+    running game does not pick up changed mod files. (game.reload_script cannot do it either: measured 2026-12-08, the server
+    refuses with "Reload script data is too large: 7606992 > 1048576" - in multiplayer the scripts are sent to the clients,
+    and this mod's are far past that 1 MiB limit.)"""
     digest = hashlib.sha256()
     paths = [ROOT / name for name in MOD_FILES]
     paths += sorted((ROOT / "runtime").glob("*.lua")) + sorted((ROOT / "core").glob("*.lua"))
