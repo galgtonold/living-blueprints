@@ -1,4 +1,10 @@
 ---------------------------------------------------------------------------------------------------
+Version: 0.1.10
+Date: ????
+  Changes:
+    - Offshore pumps, and other parts that need water, ground or empty space beside them, show as buildable in the editing area, held in the
+      hand or in a blueprint. They were always built there, but the cursor showed them red.
+---------------------------------------------------------------------------------------------------
 Version: 0.1.9
 Date: 2026-12-08
   Changes:
