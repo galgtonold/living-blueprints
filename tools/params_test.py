@@ -1583,9 +1583,18 @@ def run_interface_unchanged(game):
 
 def in_game_view(game):
     """The player back in the game view at the usual zoom (a part before may have left them looking at the map)."""
+    game_view = lambda: game.run("rcon.print(tostring(game.players[1].render_mode == defines.render_mode.game))").strip() == "true"
     game.run("local p = game.players[1] p.zoom = 1 if p.controller_type ~= defines.controllers.character and p.character then "
              "p.set_controller{type=defines.controllers.character, character=p.character} end")
-    t.wait_until(lambda: game.run("rcon.print(tostring(game.players[1].render_mode == defines.render_mode.game))").strip() == "true", 5)
+    # (the client reports the view after drawing it: beside busy games that took over 5 s)
+    if not t.wait_until(game_view, 20):
+        # (a client that lagged behind the zoom and the change of controller of the same tick stayed on the map at zoom 1, where setting the zoom
+        # to 1 changes nothing: out to the map's own view and in again, through the view at a distance)
+        pt.back_to_game_view(game)
+    # (and it holds: a client that lags reports the map of an earlier zoom after the game view was set, and the view is the map again)
+    game.wait_ticks(60)
+    if not game_view():
+        pt.back_to_game_view(game)
 
 
 def run_map_zoom(game):
@@ -1593,6 +1602,11 @@ def run_map_zoom(game):
     view's are used."""
     game.call("ensure_character")
     in_game_view(game)
+
+    def view(name, design="mzm1"):
+        # (the client tells the server it is on the map, or back in the game view, after it has drawn it: beside other busy games that took
+        # longer than the 40 ticks waited here before, and the labels were read in the view before)
+        t.wait_until(lambda: (lambda b: isinstance(b, dict) and b.get("view") == name)(game.call("map_button_of", design, "lb-map-name")), 20)
     game.call("clear_area", 1000, 0, 1020, 10)
     game.call("place", "iron-chest", 1002.5, 2.5, 0)
     game.call("place", "transport-belt", 1004.5, 2.5, 0)
@@ -1600,13 +1614,13 @@ def run_map_zoom(game):
     game.call("track", "mzm1", 1000, 0, 0)
     game.run("game.players[1].set_controller{type=defines.controllers.remote, position={x=1003, y=3}}")
     game.run("game.players[1].zoom = 0.1")
-    game.wait_ticks(40)
+    view("chart")
     far = game.call("map_button_of", "mzm1", "lb-map-name")
     t.check("on the map, a small placement with nothing beside it runs its label on out of its box: name and buttons",
             far.get("view") == "chart" and 1002 < far.get("left", 0) < 1003 and far.get("right", 0) > 1005
             and game.call("map_button_of", "mzm1", "lb-detach").get("view") == "chart", far)
     game.run("game.players[1].zoom = 1")
-    game.wait_ticks(40)
+    view("game")
     near = game.call("map_button_of", "mzm1", "lb-map-name")
     near = near if isinstance(near, dict) else {}
     stop = game.call("map_button_of", "mzm1", "lb-detach")
@@ -1622,12 +1636,12 @@ def run_map_zoom(game):
             near.get("view") == "game" and near.get("left") == 1002 and near.get("right", 99) <= 1005.01
             and stop.get("left", 0) > 1008, (near, stop))
     game.run("game.players[1].zoom = 0.1")
-    game.wait_ticks(40)
+    view("chart")
     far = game.call("map_button_of", "mzm1", "lb-map-name")
     t.check("on the map the first shows nothing over its neighbour; the neighbour's label runs on", far.get("left", 0) > 1005, far)
     game.call("drop_instance", second)
     game.run("game.players[1].zoom = 1")
-    game.wait_ticks(40)
+    view("game")
     # A wide design (40 by 6) has its name and buttons inside its box, along the top; a tall one (6 by 40) down its left side.
     game.run("local p = game.players[1] p.set_controller{type=defines.controllers.character, character=p.character}")
     game.call("clear_area", 1000, 0, 1020, 10)
@@ -1645,7 +1659,7 @@ def run_map_zoom(game):
     game.call("track", "mztall", 1100, 20, 0)
     game.run("game.players[1].set_controller{type=defines.controllers.remote, position={x=1120, y=20}}")
     game.run("game.players[1].zoom = 0.25")
-    game.wait_ticks(40)
+    view("chart", "mzwide")
     wide = game.call("map_button_of", "mzwide")
     tall = game.call("map_button_of", "mztall")
     t.check("a wide design's buttons are inside its box, on a row along the top", wide.get("view") == "chart" and 1100 < wide["x"] < 1140 and 0 < wide["y"] < 6, wide)
@@ -1657,7 +1671,10 @@ def run_map_zoom(game):
     game.wait_ticks(40)
     wide_far, tall_far = game.call("map_button_of", "mzwide"), game.call("map_button_of", "mztall")
     t.check("zoomed out further, the buttons stay where they are, inside the boxes", wide_far == wide and tall_far == tall, (wide_far, tall_far))
-    game.run("local p = game.players[1] p.zoom = 1 p.set_controller{type=defines.controllers.character, character=p.character}")
+    # (back in the game view before the controller changes: both in one tick left a client that lagged behind on the map, see in_game_view)
+    game.run("game.players[1].zoom = 1")
+    view("game", "mzwide")
+    game.run("local p = game.players[1] p.set_controller{type=defines.controllers.character, character=p.character}")
 
 
 def run_rich_names(game):

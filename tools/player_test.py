@@ -8,6 +8,7 @@ Only the server and client started here are stopped; the user's own game is not 
 
 Usage: python tools/player_test.py
 """
+import os
 import pathlib
 import contextlib
 import subprocess
@@ -51,6 +52,36 @@ def joined_game():
         rcon.close()
         t.stop_server()
         stop_client()
+
+
+def back_to_game_view(game, seconds=20) -> bool:
+    """Brings the player back to the game view, by way of the remote view at zoom 1 (a client left on the map at zoom 1 stays there when only the
+    zoom is set), then to the character. Whether the game view was reached."""
+    view = lambda: game.run("local p = game.players[1] rcon.print(tostring(p and p.connected and p.render_mode == defines.render_mode.game))").strip()
+    if view() == "true":
+        return True
+    game.run("local p = game.players[1] if p and p.connected then p.set_controller{type = defines.controllers.remote, position = p.position} "
+             "p.zoom = 1 end")
+    reached = t.wait_until(lambda: view() == "true", seconds)
+    game.run("local p = game.players[1] if p and p.connected and p.character then "
+             "p.set_controller{type = defines.controllers.character, character = p.character} p.zoom = 1 end")
+    return reached and t.wait_until(lambda: view() == "true", seconds)
+
+
+def run_steps(game, steps) -> None:
+    """Runs the steps of a suite made of steps (each builds what it needs: they run in any order and any game), timing each. Only those named:
+    on the command line (`flow_test.py loop fuel`), or in LB_STEPS (run_all hands out a suite's steps to its games, see run_all.queue_units)."""
+    names = {step.__name__ for step in steps}
+    wanted = [a for a in sys.argv[1:] if a in names] + [n for n in os.environ.get("LB_STEPS", "").split(",") if n]
+    unknown = [n for n in wanted if n not in names]
+    if unknown:
+        raise RuntimeError(f"no such step: {', '.join(unknown)}")
+    for step in steps:
+        if not wanted or step.__name__ in wanted:
+            began = time.time()
+            step(game)
+            t.STEP_TIMES[step.__name__] = round(time.time() - began, 1)
+            print(f"== step {step.__name__}: {t.STEP_TIMES[step.__name__]:.1f} s", flush=True)
 
 
 def stop_client() -> None:

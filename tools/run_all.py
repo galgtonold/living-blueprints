@@ -11,7 +11,9 @@ Usage: python tools/run_all.py                  every suite (do this once before
                                                   the last fully green run (all of them for a file
                                                   with no entry in AFFECTS)
        python tools/run_all.py --list             the suites and what covers what
-       add --jobs=N to spread the suites over N games at once (default 4, the instances in RUNNERS; --jobs=1 runs them all on `t`);
+       python tools/run_all.py flow_test:loop+fuel  only these steps of a suite of steps (see STEP_SUITES)
+       add --jobs=N to spread the suites over N games at once (default 4, the instances in RUNNERS; --jobs=1 runs them all on `t`): each
+           game takes the next unit from a shared queue when it is free (see Queue);
            each game's output is in .itest/run-INSTANCE.log
        add --profile to print each suite's slowest stretches between checks (always kept in .itest/steps.json)
        add --stop to shut the game down afterwards
@@ -73,6 +75,10 @@ SUITES = [
 FIGURE_SUITES = {"flow_test", "freshness_test", "fluid_test", "fixture_test", "belt_limit_test", "silo_test", "quality_test", "wire_lane_test",
                  "underground_supply_test"}
 FIGURE_SPEED = 16
+# A unit run again after its client was dropped (see run_queue) runs the game no faster than this, its long waits too (integration_test.FAST_SPEED):
+# the client of a busy computer could not keep up with 16 to 32 (flow_test's in_line, beside freshness_test's bacteria_spread, lost its client on
+# two games in a row; alone it passes in 7 s).
+GENTLE_SPEED = 8
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 KEEP = t.ITEST / f"keep{t.SUFFIX}.json"
@@ -199,42 +205,108 @@ def slowest_steps(name, began, before, count=8):
     return sorted(steps, reverse=True)[:count]
 
 
+def run_unit(game, client_pid: str, name, profile=False, gentle=False):
+    """Runs one unit on this runner's game: a suite, or some steps of a suite of steps ("flow_test:loop+fuel", see queue_units). Gives
+    (failed checks, {suite or "suite:step": seconds}, slowest stretches)."""
+    suite, _, steps = name.partition(":")
+    # Some suites delete the client's pid file when they finish; the next one still reads it.
+    pt.CLIENT_PID.write_text(client_pid)
+    game.call("reset_all")
+    # (and the hand: a suite that failed half way left an iron plate in it, and the next suite's blueprints could not be given)
+    game.run("local p = game.players[1] if p and p.connected then p.clear_cursor() p.clear_cursor() end")
+    # (and the view: the units run in any order, and one may have left the player on the map, where the map labels' hit boxes stand in the way
+    # of what the next builds; sync_test found its machine "blocked by world entity" after params_test had failed on the map)
+    if client_pid:
+        pt.back_to_game_view(game)
+    before = len(t.RESULTS)
+    began = time.time()
+    # (the suites that wait for figures: they are worked out a slice a tick, so a faster game has them sooner; these suites click through
+    # the mod's interface, not with the mouse, so nothing waits on the client's own timing)
+    game.run("game.speed = %d" % (min(FIGURE_SPEED, GENTLE_SPEED if gentle else FIGURE_SPEED) if suite in FIGURE_SUITES else 1))
+    fast = t.FAST_SPEED
+    if gentle:
+        t.FAST_SPEED = GENTLE_SPEED
+    os.environ["LB_STEPS"] = steps.replace("+", ",")
+    t.STEP_TIMES.clear()
+    try:
+        importlib.import_module(suite).main()
+    except Exception as error:  # a suite that raises counts as failed; the others still run
+        t.check(f"{name} ran to the end ({error})", False)
+    finally:
+        os.environ.pop("LB_STEPS", None)
+        t.FAST_SPEED = fast
+    results = t.RESULTS[before:]
+    failed = [label for label, ok, _ in results if not ok]
+    game.run("game.speed = 1")
+    seconds = round(time.time() - began, 1)
+    print(f"== {name}: {len(results) - len(failed)} passed, {len(failed)} failed, {seconds:.1f} s", flush=True)
+    stretches = slowest_steps(name, began, before)
+    if profile:
+        for took, label in stretches:
+            print(f"     {took:6.1f} s  up to: {label[:110]}", flush=True)
+    # (the times the next queue is planned by: a suite's, and each step's of a suite of steps)
+    timings = {} if steps else {suite: seconds}
+    timings.update({f"{suite}:{step}": took for step, took in t.STEP_TIMES.items()})
+    return failed, timings, {name: stretches}
+
+
 def run_suites(game, client_pid: str, suites, profile=False):
-    """Runs the suites on this runner's game: (failures, {suite: seconds}, {suite: slowest stretches})."""
+    """Runs the suites one after the other on this runner's game: (failures, {suite: seconds}, {suite: slowest stretches})."""
     failures = 0
     timings, steps = {}, {}
     for name in suites:
-        # (a unit "flow_test#1/2": the first of the two shards of flow_test, see SHARDS)
-        suite, _, shard = name.partition("#")
-        # Some suites delete the client's pid file when they finish; the next one still reads it.
-        pt.CLIENT_PID.write_text(client_pid)
-        game.call("reset_all")
-        # (and the hand: a suite that failed half way left an iron plate in it, and the next suite's blueprints could not be given)
-        game.run("local p = game.players[1] if p and p.connected then p.clear_cursor() p.clear_cursor() end")
-        before = len(t.RESULTS)
-        began = time.time()
-        # (the suites that wait for figures: they are worked out a slice a tick, so a faster game has them sooner; these suites click through
-        # the mod's interface, not with the mouse, so nothing waits on the client's own timing)
-        game.run("game.speed = %d" % (FIGURE_SPEED if suite in FIGURE_SUITES else 1))
-        os.environ["LB_SHARD"] = shard or "1/1"
-        try:
-            importlib.import_module(suite).main()
-        except Exception as error:  # a suite that raises counts as failed; the others still run
-            t.check(f"{name} ran to the end ({error})", False)
-        finally:
-            os.environ.pop("LB_SHARD", None)
-        results = t.RESULTS[before:]
-        failed = [label for label, ok, _ in results if not ok]
+        failed, times, stretches = run_unit(game, client_pid, name, profile)
         failures += len(failed)
-        game.run("game.speed = 1")
-        timings[name] = round(time.time() - began, 1)
-        print(f"== {name}: {len(results) - len(failed)} passed, {len(failed)} failed, {timings[name]:.1f} s",
-              flush=True)
-        steps[name] = slowest_steps(name, began, before)
-        if profile:
-            for seconds, label in steps[name]:
-                print(f"     {seconds:6.1f} s  up to: {label[:110]}", flush=True)
+        timings.update(times)
+        steps.update(stretches)
     return failures, timings, steps
+
+
+def connected(game) -> bool:
+    """Whether the test client is still joined (under load the server drops a client that falls behind: "wasn't fast enough to keep up")."""
+    try:
+        return game.run("rcon.print(tostring(#game.connected_players))").strip() == "1"
+    except Exception:
+        return False
+
+
+def run_queue(game, client_pid: str, queue, label, restart_client, profile=False, headless=False):
+    """Takes units from the shared queue (see Queue) and runs them until it is empty. A unit during which the client was dropped is put back for
+    another game (once: see Queue.TRIES), its checks not counted, and this game's client is started again before it takes the next.
+    Gives (failures, timings, slowest stretches, units put back)."""
+    failures = 0
+    timings, steps, again = {}, {}, []
+    unit = None
+    try:
+        while True:
+            if not headless and not connected(game):
+                print("== the client is not joined: starting it again", flush=True)
+                client_pid = restart_client()
+            unit, tries = queue.take(label, headless)
+            if unit is None:
+                break
+            before, warned = len(t.RESULTS), len(t.WARNINGS)
+            if tries > 1:
+                print(f"== {unit}: run again, the game at speed {GENTLE_SPEED} at most", flush=True)
+            failed, times, stretches = run_unit(game, client_pid, unit, profile, gentle=tries > 1)
+            if failed and not headless and not connected(game) and queue.put_back(unit):
+                print(f"== {unit}: the client was dropped, put back in the queue (its {len(failed)} failed checks not counted)", flush=True)
+                del t.RESULTS[before:], t.CHECK_TIMES[before:], t.WARNINGS[warned:]
+                again.append(unit)
+                unit = None
+                continue
+            queue.done(unit)
+            unit = None
+            failures += len(failed)
+            # (not the times of a gentle run: the next queue would take the unit for longer than it is)
+            if tries == 1:
+                timings.update(times)
+            steps.update(stretches)
+    finally:
+        # (this game ended half way through a unit, its server or client gone: another game takes it)
+        if unit is not None and queue.put_back(unit):
+            print(f"== {unit}: put back in the queue, this game ended", flush=True)
+    return failures, timings, steps, again
 
 
 def save_times(timings, steps) -> None:
@@ -247,12 +319,12 @@ def save_times(timings, steps) -> None:
 
 def selected_suites(argv):
     names = [a for a in argv if not a.startswith("--")]
-    unknown = [n for n in names if n.partition("#")[0] not in SUITES]
+    unknown = [n for n in names if n.partition(":")[0] not in SUITES]
     if unknown:
         raise SystemExit(f"unknown suite(s): {', '.join(unknown)}; choose from {', '.join(SUITES)}")
     if names:
-        # (in the order of SUITES; a unit "flow_test#1/2" where its suite stands, see SHARDS)
-        return sorted(names, key=lambda n: (SUITES.index(n.partition("#")[0]), n))
+        # (in the order of SUITES; some steps of a suite, "flow_test:loop+fuel", where its suite stands: see queue_units)
+        return sorted(names, key=lambda n: (SUITES.index(n.partition(":")[0]), n))
     if "--changed" in argv:
         return changed_suites()
     return list(SUITES)
@@ -334,7 +406,9 @@ def run_here(suites, argv) -> dict:
     started = time.time()
     real_stop_server = t.stop_server
     real_stop_client = pt.stop_client
+    real_start_client, real_wait_for_player = pt.start_client, pt.wait_for_player
     client_pid = None
+    again = []
     failures = 0
     game_up = False
     timings, steps = {}, {}
@@ -343,8 +417,14 @@ def run_here(suites, argv) -> dict:
     loaded = fingerprint()
     try:
         # (--fresh: a new world and client, even when a kept game could be reused: see QUIET_PARTS)
-        kept = None if "--fresh" in argv else running_game()
-        if kept:
+        headless = os.environ.get("LB_HEADLESS") == "1"
+        kept = None if "--fresh" in argv or headless else running_game()
+        if headless:
+            # (a server with no client, for the steps that need no player: see HEADLESS_RUNNERS. Started new each run: it takes seconds)
+            t.start_server().close()
+            pt.CLIENT_PID.unlink(missing_ok=True)
+            print(f"== start: server with no client up in {time.time() - started:.1f} s", flush=True)
+        elif kept:
             kept.close()
             # The last run left its designs and placements on the test ground; clear it so the
             # suites start on the same empty ground as a fresh game.
@@ -366,7 +446,7 @@ def run_here(suites, argv) -> dict:
                 pt.wait_for_player(game)
             rcon.close()
             print(f"== start: server and client joined in {time.time() - started:.1f} s", flush=True)
-        client_pid = pt.CLIENT_PID.read_text().strip()
+        client_pid = "" if headless else pt.CLIENT_PID.read_text().strip()
         game_up = True
 
         # The suites ask for a server and a client as usual. These return the shared ones, and do not close them,
@@ -385,11 +465,27 @@ def run_here(suites, argv) -> dict:
         shared = t.Game(connect())
         # (each failed check says how the player's view stood, see integration_test.check)
         t.ON_FAILURE = lambda: {k: v for k, v in shared.view_state().items() if v not in (None, False, [], {})}
-        failures, timings, steps = run_suites(shared, client_pid, suites, profile="--profile" in argv)
+        queue_file = os.environ.get("LB_QUEUE")
+        if queue_file:
+            def restart_client():
+                nonlocal client_pid
+                pt.CLIENT_PID.write_text(client_pid)
+                real_stop_client()
+                with client_start_turn():
+                    real_start_client()
+                    waiter = t.Game(connect())
+                    real_wait_for_player(waiter)
+                    waiter.rcon.close()
+                client_pid = pt.CLIENT_PID.read_text().strip()
+                return client_pid
+            failures, timings, steps, again = run_queue(shared, client_pid, Queue(pathlib.Path(queue_file)), t.INSTANCE, restart_client,
+                                                        profile="--profile" in argv, headless=headless)
+        else:
+            failures, timings, steps = run_suites(shared, client_pid, suites, profile="--profile" in argv)
     finally:
         # The game stays up for the next run, so a run without mod changes skips the start-up.
         # Pass --stop to shut it down.
-        if "--stop" in argv or not game_up:
+        if "--stop" in argv or not game_up or headless:
             if client_pid:
                 subprocess.run(["taskkill", "/PID", client_pid, "/F"], capture_output=True)
             else:
@@ -406,7 +502,7 @@ def run_here(suites, argv) -> dict:
         t.check("neither the server nor the client reports a desync", not found, found[:3])
         failures += 0 if not found else 1
     return {"failures": failures, "total": len(t.RESULTS), "game_up": game_up, "timings": timings, "steps": steps,
-            "failed": [label for label, ok, _ in t.RESULTS if not ok], "warnings": [name for name, _ in t.WARNINGS]}
+            "failed": [label for label, ok, _ in t.RESULTS if not ok], "warnings": [name for name, _ in t.WARNINGS], "again": again}
 
 
 # The instances the suites are spread over (see run_parallel): each a server and a client of its own (ports, folders, pid files, see
@@ -414,6 +510,9 @@ def run_here(suites, argv) -> dict:
 # the game (the commands, the figures worked out a slice a tick, the client drawing at speed 1), so several games side by side take
 # a part of it each.
 RUNNERS = ["t", "t2", "t3", "t4"]
+# Servers with no client, beside them: they take only the steps that need no player (see headless_unit), run each tick once instead of twice
+# (the client runs every tick too), start in seconds and have no client to lose. They are not kept between runs.
+HEADLESS_RUNNERS = ["h1", "h2", "h3"]
 
 
 def option(argv, name, default):
@@ -423,27 +522,123 @@ def option(argv, name, default):
     return default
 
 
-# Suites long enough to be the whole wait of a parallel run, split into shards that can run on different games (the suite runs a share of
-# its steps, LB_SHARD: see flow_test.shard_steps). flow_test alone took 250 to 320 s while the others were done in about 200.
-SHARDS = {"flow_test": 3}
+# The suites made of steps (a module-level STEPS, run by player_test.run_steps): the queue hands out their steps, a few at a time, to whichever game
+# is free, so a long one is spread over the games (flow_test alone took 250 to 320 s while the others were done in about 200). Each step builds
+# what it needs, in a place of its own.
+STEP_SUITES = {"flow_test", "freshness_test"}
+# Steps shorter than this go to a game together, up to about this long: each unit costs a few seconds of setting up (reset_all and so on).
+BUNDLE_SECONDS = 40
 
 
-def plan(suites, count):
-    """The suites (and the shards of those in SHARDS) in `count` groups of about the same time, by the last run's times (the longest first,
-    each to the group with least so far); in a group in the order of SUITES."""
+def step_kinds(suite):
+    """The step names of a suite of steps, and those of them that need the joined player (its PLAYER_STEPS)."""
+    module = importlib.import_module(suite)
+    return [step.__name__ for step in module.STEPS], set(getattr(module, "PLAYER_STEPS", ()))
+
+
+def headless_unit(unit) -> bool:
+    """Whether a unit runs on a server with no client: some steps of a suite of steps, none of them one that needs the player."""
+    suite, _, steps = unit.partition(":")
+    return bool(steps) and suite in STEP_SUITES and not set(steps.split("+")) & step_kinds(suite)[1]
+
+
+def queue_units(suites):
+    """The units of a parallel run, the longest first (by the last runs' times, .itest/timings.json; a suite or step never timed counts as 30 or
+    10 s): the suites, and the steps of those in STEP_SUITES in bundles of about BUNDLE_SECONDS ("flow_test:loop+fuel"), the steps that need the
+    player bundled apart from the others (see headless_unit). player_test is first: it checks the world as the first suite leaves it."""
     known = json.loads(TIMINGS.read_text()) if TIMINGS.exists() else {}
     units = {}
     for name in suites:
-        n = SHARDS.get(name, 1) if count > 1 else 1
-        for i in range(1, n + 1):
-            unit = f"{name}#{i}/{n}" if n > 1 else name
-            units[unit] = known.get(unit, known.get(name, 30) / n)
-    groups = [[0.0, []] for _ in range(count)]
-    for unit in sorted(units, key=lambda u: -units[u]):
-        group = min(groups, key=lambda g: g[0])
-        group[0] += units[unit]
-        group[1].append(unit)
-    return [sorted(names, key=lambda n: (SUITES.index(n.partition("#")[0]), n)) for _, names in groups if names]
+        suite, _, steps = name.partition(":")
+        if suite in STEP_SUITES and not steps:
+            names, player = step_kinds(suite)
+            for kind in (player, set(names) - player):
+                bundles = []
+                for step in sorted((n for n in names if n in kind), key=lambda n: -known.get(f"{suite}:{n}", 10)):
+                    took = known.get(f"{suite}:{step}", 10)
+                    bundle = next((b for b in bundles if b[0] + took <= BUNDLE_SECONDS), None)
+                    if bundle is None:
+                        bundle = [0.0, []]
+                        bundles.append(bundle)
+                    bundle[0] += took
+                    bundle[1].append(step)
+                for took, steps in bundles:
+                    units[f"{suite}:{'+'.join(sorted(steps, key=names.index))}"] = took
+        elif steps:
+            units[name] = sum(known.get(f"{suite}:{step}", 10) for step in steps.split("+"))
+        else:
+            units[name] = known.get(name, 30)
+    return sorted(units, key=lambda u: (u.partition(":")[0] != "player_test", -units[u]))
+
+
+class Queue:
+    """The units of a parallel run in a file all its games take from (.itest/queue.json, held by a lock while one reads or writes it): each game
+    takes the next when it is done with the last, so a game that started late or took long does less, and the run ends when the last unit does.
+    A unit put back (its client dropped, or its game ended) is taken again by the next game free, up to TRIES times in all."""
+    TRIES = 2
+
+    def __init__(self, path: pathlib.Path):
+        self.path = path
+        self.lock = path.with_suffix(".lock")
+
+    @contextlib.contextmanager
+    def state(self):
+        import msvcrt
+        with open(self.lock, "a+") as handle:
+            while True:
+                try:
+                    msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+                    break
+                except OSError:
+                    time.sleep(0.1)
+            try:
+                state = json.loads(self.path.read_text()) if self.path.exists() else {}
+                yield state
+                self.path.write_text(json.dumps(state, indent=1))
+            finally:
+                handle.seek(0)
+                msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
+
+    def fill(self, units) -> None:
+        with self.state() as state:
+            state.clear()
+            state.update({"waiting": list(units), "headless": [u for u in units if headless_unit(u)], "taken": {}, "done": [], "tries": {}})
+
+    def take(self, label, headless=False):
+        """The next unit for a game: for a server with no client the longest that needs no player; for a game with a client the longest that
+        needs it, or else the shortest of the others (it helps with the short ones, while the long ones wait for the servers with no client, which
+        start later and run them faster; it takes them all if those servers have ended)."""
+        with self.state() as state:
+            fits = [u for u in state["waiting"] if (u in state["headless"]) == headless]
+            if not fits and not headless:
+                fits = state["waiting"][::-1]
+            if not fits:
+                return None, 0
+            unit = fits[0]
+            state["waiting"].remove(unit)
+            state["taken"][unit] = label
+            state["tries"][unit] = state["tries"].get(unit, 0) + 1
+            return unit, state["tries"][unit]
+
+    def put_back(self, unit) -> bool:
+        """Puts the unit back at the front, if it has tries left (False: it was tried TRIES times, its failures stand)."""
+        with self.state() as state:
+            state["taken"].pop(unit, None)
+            if state["tries"].get(unit, 0) >= self.TRIES:
+                state["done"].append(unit)
+                return False
+            state["waiting"].insert(0, unit)
+            return True
+
+    def done(self, unit) -> None:
+        with self.state() as state:
+            state["taken"].pop(unit, None)
+            state["done"].append(unit)
+
+    def left(self) -> list:
+        """The units no game finished: waiting still, or taken by a game that ended without a word."""
+        with self.state() as state:
+            return state["waiting"] + list(state["taken"])
 
 
 # The parts of a suite timed by the clock ("no tick of the work takes more than 10 ms"): beside three other games they failed by a few ticks,
@@ -460,7 +655,7 @@ def start_worker(instance, group, argv, label, env=None):
     import threading
     report = t.ITEST / f"run-report-{instance}.json"
     report.unlink(missing_ok=True)
-    print(f"== [{label}] {', '.join(group)}", flush=True)
+    print(f"== [{label}] {', '.join(group) or 'units from the queue'}", flush=True)
     command = [sys.executable, "-u", __file__, "--worker", f"--report={report}"] + group + [a for a in argv if a in ("--stop", "--profile", "--fresh")]
     process = subprocess.Popen(command, env=dict(os.environ, LB_INSTANCE=instance, PYTHONIOENCODING="utf-8", **(env or {})),
                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace")
@@ -497,6 +692,7 @@ def collect(workers, total, times=True) -> None:
             total["steps"].update(part["steps"])
         total["failed"] += [f"[{label}] {name}" for name in part["failed"]]
         total["warnings"] += [f"[{label}] {name}" for name in part.get("warnings", [])]
+        total["again"] += [f"[{label}] {name}" for name in part.get("again", [])]
 
 
 def run_parallel(suites, count, argv) -> dict:
@@ -514,9 +710,22 @@ def run_parallel(suites, count, argv) -> dict:
                                      # (full graphics: with the lean client, which loads pictures as they are first drawn, the large design's
                                      # check failed 4 of 4 times on a new game, old code too; with full graphics it passed 2 of 2)
                                      "LB_CLIENT_LEAN": "0"})
-    workers = [start_worker(instance, group, argv, instance, skip) for instance, group in zip(RUNNERS, plan(suites, count))]
-    total = {"failures": 0, "total": 0, "game_up": True, "timings": {}, "steps": {}, "failed": [], "warnings": []}
+    queue = Queue(t.ITEST / "queue.json")
+    units = queue_units(suites)
+    queue.fill(units)
+    print(f"== {len(units)} units in the queue: {', '.join(units)}", flush=True)
+    workers = [start_worker(instance, [], argv, instance, dict(skip or {}, LB_QUEUE=str(queue.path))) for instance in RUNNERS[:count]]
+    # (and servers with no client for the steps that need no player, as many as there are such units, up to HEADLESS_RUNNERS)
+    spare = sum(1 for unit in units if headless_unit(unit))
+    workers += [start_worker(instance, [], argv, instance, {"LB_QUEUE": str(queue.path), "LB_HEADLESS": "1"})
+                for instance in HEADLESS_RUNNERS[:spare]]
+    total = {"failures": 0, "total": 0, "game_up": True, "timings": {}, "steps": {}, "failed": [], "warnings": [], "again": []}
     collect(workers, total)
+    # (units no game got to: every game ended, or one ended half way without putting its unit back)
+    for unit in queue.left():
+        total["failures"] += 1
+        total["total"] += 1
+        total["failed"].append(f"{unit} was not run to the end: no game was left to run it")
     go.write_text("go")
     if quiet_worker:
         collect([quiet_worker], total, times=False)
@@ -538,7 +747,8 @@ def main() -> int:
         return 0
     started = time.time()
     worker = "--worker" in argv
-    count = min(int(option(argv, "--jobs", len(RUNNERS))), len(RUNNERS), len(suites))
+    # (the units the queue would hand out: a suite of steps alone still goes to several games, see queue_units)
+    count = min(int(option(argv, "--jobs", len(RUNNERS))), len(RUNNERS), len(suites) if worker else len(queue_units(suites)))
     # The texts: one word for one thing (docs/ui/glossary.md), and the game's own words where we name its things and its interface. Started
     # first and run beside the suites: they need no game, and game_terms_test takes over two minutes.
     checkers = [] if worker else [
@@ -546,7 +756,7 @@ def main() -> int:
                                    stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace"))
         for checker in ("glossary_test.py", "game_terms_test.py")]
     if worker or count <= 1:
-        print(f"== suites: {', '.join(suites)}", flush=True)
+        print(f"== suites: {'from the queue' if os.environ.get('LB_QUEUE') else ', '.join(suites)}", flush=True)
         result = run_here(suites, argv)
     else:
         print(f"== suites on {count} games at once", flush=True)
@@ -570,6 +780,10 @@ def main() -> int:
     if count > 1 and result["failed"]:
         print("\nFailed:")
         for label in result["failed"]:
+            print(f"  {label[:200]}")
+    if result.get("again"):
+        print("\nPut back in the queue after the client was dropped, and run again:")
+        for label in result["again"]:
             print(f"  {label[:200]}")
     if result["warnings"]:
         # (checks timed by the clock, see integration_test.timed_check: not failures, but worth a comparison with the old code)

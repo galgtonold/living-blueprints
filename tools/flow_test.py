@@ -754,41 +754,17 @@ def async_open(game):
             and steps["n"] > 1, f"{final} after {steps['n']} looks")
 
 
-# What each step took (s, at the game speed of run_all, beside three other games), for the shards: STEP_SECONDS are the weights of
-# shard_steps, so the shards take about as long each. A step not listed counts as 10 s. (Measured 2026-12-05, mining_N shared out from the
-# 171 s of the whole mining step; worth measuring again when a step grows: run_all prints "== step NAME: s" for each.)
-STEP_SECONDS = {"loop": 19, "splitter_pickup": 6, "underground_sideload": 8, "linked_belt": 4, "fuel": 18, "pumpjack": 18, "plastic": 18,
-                "display": 5, "mining_0": 20, "mining_1": 20, "mining_2": 20, "mining_3": 20, "mining_4": 90, "drills_and_furnaces": 27,
-                "fluid": 21, "boiler": 21, "in_line": 14, "async_open": 3, "priority_and_filter": 1, "machine": 1, "sideload_priority": 1,
-                "splitter": 1, "side_load": 1, "stores": 1, "underground_curve": 1, "furnace_without_recipe": 1}
+STEPS = [splitter, priority_and_filter, side_load, machine, stores, loop, underground_curve, sideload_priority, underground_sideload, splitter_pickup,
+         linked_belt, *MINING, fuel, drills_and_furnaces, furnace_without_recipe, fluid, pumpjack, boiler, plastic, in_line, display, async_open]
 
-
-def shard_steps(steps, shard, shards):
-    """The steps of shard `shard` of `shards`: the longest first, each to the shard with least so far. The same for every shard, as it
-    depends on the list and STEP_SECONDS alone (each shard runs in a game of its own and works it out for itself)."""
-    loads = [[0.0, set()] for _ in range(shards)]
-    for step in sorted(steps, key=lambda s: (-STEP_SECONDS.get(s.__name__, 10), steps.index(s))):
-        load = min(loads, key=lambda entry: entry[0])
-        load[0] += STEP_SECONDS.get(step.__name__, 10)
-        load[1].add(step)
-    return loads[shard - 1][1]
+# The steps that need the joined player (map labels, the editing area): the others build on the map and read figures, and run_all hands them to
+# servers with no client (see run_all.HEADLESS_RUNNERS).
+PLAYER_STEPS = {"display", "async_open"}
 
 
 def main() -> int:
     with pt.joined_game() as game:
-        STEPS = [splitter, priority_and_filter, side_load, machine, stores, loop, underground_curve, sideload_priority, underground_sideload, splitter_pickup, linked_belt, *MINING, fuel, drills_and_furnaces, furnace_without_recipe, fluid, pumpjack, boiler, plastic, in_line, display, async_open]
-        names = {step.__name__ for step in STEPS}
-        wanted = [a for a in sys.argv[1:] if a in names]
-        # (`LB_SHARD=2/3`: only the second of three shards of the steps, so run_all can spread the suite over games: see run_all.SHARDS)
-        shard, shards = (int(n) for n in os.environ.get("LB_SHARD", "1/1").split("/"))
-        mine = shard_steps(STEPS, shard, shards)
-        for step in STEPS:
-            if step not in mine:
-                continue
-            if not wanted or step.__name__ in wanted:
-                began = time.time()
-                step(game)
-                print(f"== step {step.__name__}: {time.time() - began:.1f} s", flush=True)
+        pt.run_steps(game, STEPS)
     return t.summary()
 
 

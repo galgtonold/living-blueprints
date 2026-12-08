@@ -35,8 +35,17 @@ Prerequisites: `pip install lupa pillow`, the Steam install of Factorio (path in
   A full green run moves the baseline. Per-suite times of the last run are in `.itest/timings.json`, and each suite's slowest
   stretches between checks in `.itest/steps.json` (`--profile` prints them).
 - Several games at once: with more than one suite, `run_all.py` spreads them over four games (instances `t`, `t2`, `t3`, `t4`, each a
-  server and a client, kept running between runs like `t`), balanced by the last run's times; flow_test is split in three shards
-  of about the same time (`SHARDS`, `LB_SHARD=1/3`, the weights in `flow_test.STEP_SECONDS`). Each game's lines are printed marked `[t2]` and kept in `.itest/run-t2.log`. A full run takes about 5 to 7
+  server and a client, kept running between runs like `t`). They take their work from one queue (`.itest/queue.json`, `run_all.Queue`):
+  a game takes the next unit when it is free, the longest first by `.itest/timings.json`, so a game that starts late simply does less.
+  A unit is a suite, or a few steps of a suite made of steps (`STEP_SUITES`: flow_test, freshness_test; module-level `STEPS`, run by
+  `player_test.run_steps`, bundled to about 40 s, e.g. `flow_test:loop+mining_1`; run one by hand the same way, `run_all.py flow_test:loop`).
+  A unit during which the client was dropped ("wasn't fast enough to keep up", under load) is put back for another game, its checks not
+  counted, and that game starts its client again, and the unit runs again at game speed 8 at most (`GENTLE_SPEED`); the summary lists what
+  was run again. The steps that need no player (all but a suite's `PLAYER_STEPS`) go to three servers with no client (`HEADLESS_RUNNERS`
+  h1 to h3, `LB_HEADLESS=1`, started new each run): each tick is run once instead of twice there, so they take about half as long
+  (freshness_test's bacteria_spread 108 s instead of 233 to 302), and there is no client to lose. The games with a client take the
+  longest of those steps last, only once their own are done. A new step of flow_test or freshness_test that opens the editing area,
+  a window or reads the map must go into its suite's `PLAYER_STEPS`. Each game's lines are printed marked `[t2]` and kept in `.itest/run-t2.log`. A full run takes about 5 to 7
   minutes instead of about 18. `--jobs=1` runs everything on `t` as before. The clients load light graphics (`LB_CLIENT_LEAN`, see
   `player_test.LEAN_GRAPHICS`: about 2.7 GB each instead of 5 to 8) and start one at a time with enough memory free
   (`run_all.client_start_turn`): started at once with the default graphics, four clients used up the computer's memory and none

@@ -438,15 +438,13 @@ def eggs_hatch(game):
 
 STEPS = [free_belt, backed_up, biochamber, full_speed, editor, spoils_on_way, bacteria_at_end, bacteria_before_end, spoiled_before_furnaces, bacteria_spread, filtered_branch, eggs_hatch]
 
+# The steps that need the joined player (the editing area and its windows): see flow_test.PLAYER_STEPS.
+PLAYER_STEPS = {"editor"}
+
 
 def main() -> int:
     with pt.joined_game() as game:
-        wanted = [a for a in sys.argv[1:] if a in {s.__name__ for s in STEPS}]
-        for step in STEPS:
-            if not wanted or step.__name__ in wanted:
-                began = time.time()
-                step(game)
-                print(f"== step {step.__name__}: {time.time() - began:.1f} s", flush=True)
+        pt.run_steps(game, STEPS)
     return t.summary()
 
 

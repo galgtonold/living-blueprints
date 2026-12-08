@@ -155,7 +155,8 @@ def scenario_nested(game: t.Game):
     game.call("clear_area", 300, 0, 380, 30)
     game.call("place", "assembling-machine-1", 305.5, 5.5, 0, "iron-gear-wheel")
     game.call("capture", "nmachine", 300, 0, 310, 10)
-    machine_id = game.call("definition", "nmachine")["elements"][0]["id"]
+    # (the machine by its name: a suite before may have left a belt on the edge of the area, and the capture takes it too)
+    machine_id = next(e["id"] for e in game.call("definition", "nmachine")["elements"] if e["name"] == "assembling-machine-1")
 
     game.call("create_definition", "nline")
     game.call("edit_definition", "nline", {"op": "add", "element_id": "belt", "name": "transport-belt",

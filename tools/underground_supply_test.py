@@ -322,6 +322,12 @@ def main() -> int:
                 "item/copper-plate" in made and "item/iron-plate" not in made, made)
         game.call("map_connection_marks", "ug_smelt", None)
         t.check("and the map is drawn with them without an error", True)
+        # (the placements, their ore and power taken off the map again: the suites after this one build there, in any order, see run_all.Queue;
+        # sync_test captured a belt of the miner's placement with its own machine)
+        for area in ((270, -20, 330, 20), (280, 40, 330, 80)):
+            game.call("clear_area", *area)
+            game.run("local s = game.surfaces.nauvis for _, r in pairs(s.find_entities_filtered{area={{%d,%d},{%d,%d}}, type='resource'}) do "
+                     "r.destroy() end" % area)
 
         # ---- research: a recipe productivity technology set in the research window reaches the recipe, and the figures of a machine that makes it
         game.call("create_definition", "ug_research")
