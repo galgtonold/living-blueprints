@@ -30,8 +30,32 @@ function state.from_blueprint_entity(entity)
   }
 end
 
--- Builds a blueprint entity table from an element state and its tags.
-function state.to_blueprint_entity(element_state, entity_number, tags)
+-- The tags of other mods among a blueprint entity's (all but this mod's own, lb_...), as a copy, or nil when there are none. A design keeps them with
+-- its parts, beside their states (definition.element_tags: never compared, so a part built without them is the same part), and gives them back
+-- to what it builds: a mod reads its part's settings from them (Miniloader Redux, its lane filter mode).
+function state.foreign_tags(tags)
+  local result = nil
+  for key, value in pairs(type(tags) == "table" and tags or {}) do
+    if type(key) ~= "string" or string.sub(key, 1, 3) ~= "lb_" then
+      result = result or {}
+      result[key] = value
+    end
+  end
+  return result
+end
+
+-- Builds a blueprint entity table from an element state and its tags (with `foreign`, other mods' tags kept with the part: see foreign_tags).
+function state.to_blueprint_entity(element_state, entity_number, tags, foreign)
+  if foreign and next(foreign) then
+    local merged = {}
+    for key, value in pairs(foreign) do
+      merged[key] = value
+    end
+    for key, value in pairs(tags or {}) do
+      merged[key] = value
+    end
+    tags = merged
+  end
   local entity = {
     entity_number = entity_number,
     name = element_state.name,

@@ -304,7 +304,7 @@ local function refresh_mirror(definition_id, editing, overrides)
       lb_uuid = stored.uuid,
       -- How many parts the whole design had, so a copy of one part is told from an older copy of the whole.
       lb_total = #ids + #(stored.trains or {}),
-    })
+    }, world.element_tags(definition_id, element_id))
     entities[index].position = { x = entities[index].position.x - corner.x, y = entities[index].position.y - corner.y }
   end
   -- The design's trains come along in its blueprint (the placement itself never builds or compares them).
@@ -1234,5 +1234,28 @@ function library.remove(definition_id)
 end
 
 library.extent = extent_of
+
+-- Other mods' tags kept with a part (see state.foreign_tags), for what is built of it: by the design and the part's id, "link/part" (and deeper)
+-- for a part of a design inside, followed along the links to the design it belongs to. Nil when it has none.
+world.element_tags = function(definition_id, element_id)
+  local definition = definitions()[definition_id]
+  if not (definition and type(element_id) == "string") then
+    return nil
+  end
+  local rest = element_id
+  while true do
+    local link_id, deeper = string.match(rest, "^([^/]+)/(.+)$")
+    if not link_id then
+      break
+    end
+    local link = definition.children and definition.children[link_id]
+    definition = link and definitions()[link.definition]
+    if not definition then
+      return nil
+    end
+    rest = deeper
+  end
+  return definition.element_tags and definition.element_tags[rest] or nil
+end
 
 return library

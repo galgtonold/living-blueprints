@@ -271,7 +271,8 @@ What still can't stand anywhere on nauvis (a sea pump at the shore, Maraxsis's t
 
 `python tools/tests/mod_parts_test.py` checks other mods' parts that are made whole by hidden parts their mod adds when it hears they were
 built (Miniloader Redux's loader, AAI Loaders' tank of lubricant): in the editing area they get them too, items pass, and saving leaves the
-blueprint as it was (instance t9 with `.itest/mods-misc`, a client joined, about 2 minutes).
+blueprint as it was; lane-filter loaders in the figures against the game; and a miniloader's lane filter mode kept by a design and given back to the
+editing area and a placement (instance t9 with `.itest/mods-misc`, a client joined, about 3 minutes).
 
 `python tools/tests/bob_inserters_test.py` checks Bob's Adjustable Inserters (an inserter's own pickup and drop spots in the figures, the
 blueprint, turned placements, the editor and Bob's own event), in instance c with `.itest/mods-bobins`, which it makes from the zips the first time.

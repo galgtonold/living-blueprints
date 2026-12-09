@@ -780,6 +780,12 @@ local function design_from(stack, path, context)
     entries[#entries + 1] = entry
     ids[entry] = lab.new_element_id()
     definition.elements[ids[entry]] = element_state
+    -- (other mods' tags of the part, as the blueprint has them: see state.foreign_tags)
+    local foreign = state.foreign_tags(entity.tags)
+    if foreign then
+      definition.element_tags = definition.element_tags or {}
+      definition.element_tags[ids[entry]] = foreign
+    end
     if entity.tags and entity.tags.lb_el then
       renamed[entity.tags.lb_el] = ids[entry]
     end

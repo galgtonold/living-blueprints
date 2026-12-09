@@ -177,7 +177,7 @@ end
 local function stage_match(player, ctx)
   local open = state_root().open[player.index]
   local definition, child_states, parts = ctx.definition, ctx.child_states, ctx.parts
-  local elements = {}
+  local elements, element_tags = {}, {}
   local ignored_child_entities = 0
   local kept_ids = {}
   local child_part_ids = {}
@@ -238,6 +238,8 @@ local function stage_match(player, ctx)
       local element_id = reuse_id(local_state) or next_element_id()
       elements[element_id] = local_state
       kept_ids[entry] = element_id
+      -- (other mods' tags: those read where it stands, or, built without them, those it was saved with, see state.foreign_tags)
+      element_tags[element_id] = entry.foreign or (definition.element_tags and definition.element_tags[element_id]) or nil
     end
   end
   definition.wires = world.wires_between(parts, function(entry)
@@ -259,6 +261,7 @@ local function stage_match(player, ctx)
     end
   end
   definition.elements = elements
+  definition.element_tags = next(element_tags) and element_tags or nil
   -- A part of a design inside that no longer stands in the editing area was taken away in this design: kept as such (it is not built). Not the
   -- parts that the editing area may not build at all (a drill with no ore under it, a pump with no water, a rail), which are missing for that.
   local function always_built(name)
@@ -1002,6 +1005,7 @@ function lab.capture(surface_ref, force, definition_id, name, area, keep)
   local elements = {}
   local stage = perf.stages("making a design of an area")
   local captured, ids = world.capture(surface_ref, force, area), {}
+  local element_tags = {}
   stage("reading the parts")
   for _, entry in ipairs(captured) do
     if keep and not keep(entry) then
@@ -1011,6 +1015,8 @@ function lab.capture(surface_ref, force, definition_id, name, area, keep)
     local_state.position = { x = local_state.position.x - origin.x, y = local_state.position.y - origin.y }
     ids[entry] = next_element_id()
     elements[ids[entry]] = local_state
+    -- (other mods' tags, kept beside the part: see state.foreign_tags)
+    element_tags[ids[entry]] = entry.foreign
     ::skip::
   end
   library.create(definition_id, name)
@@ -1021,6 +1027,7 @@ function lab.capture(surface_ref, force, definition_id, name, area, keep)
   end)
   stage("wires")
   definition.elements = elements
+  definition.element_tags = next(element_tags) and element_tags or nil
   definition.tiles = tiles_in(surface_ref, area, origin)
   stage("tiles")
   definition.trains = world.capture_trains(surface_ref, force, area, origin)

@@ -1,7 +1,8 @@
 """Parts of other mods that a mod completes with hidden parts of its own when it hears they were built (Miniloader Redux: the loader that does
 the work; AAI Loaders: the tank of lubricant), in the editing area: the editing area builds a blueprint by script, and tells the mod a part comes
 from (see lab.make_real), so the hidden parts are there and items get past the loaders (AAI's tank of lubricant is kept full); saving leaves
-the blueprint as it was. And lane-filter loaders (one filter for each lane) in the figures, against what the game moves.
+the blueprint as it was. Lane-filter loaders (one filter for each lane) in the figures, against what the game moves. And a miniloader's mode,
+which Miniloader Redux keeps in its own storage, kept by a design and given back to what the editing area and a placement build.
 
 Runs in instance t9 with `.itest/mods-misc` (AAI Loaders, Miniloader Redux and the rest, this mod and lb-screenshot-probe as junctions), a
 client joined. Not part of run_all (another set of mods).
@@ -137,6 +138,82 @@ def check_lanes(game, x, y):
             near(split["left"], game_split["left"]) and near(split["right"], game_split["right"]) and game_split["left"].get("iron-plate", 0) > 7,
             (split, game_split))
 
+def lane_loaders(game, surface, area):
+    """The hidden loaders of miniloaders in an area: name and filters, as 'name f1=.. f2=..', sorted."""
+    return sorted(game.rcon.command(
+        "/sc local out = {} for _, e in pairs(game.surfaces['%s'].find_entities_filtered{type = 'loader-1x1', area = %s}) do "
+        "out[#out + 1] = e.name .. ' f1=' .. tostring(e.get_filter(1) and e.get_filter(1).name) .. ' f2=' .. tostring(e.get_filter(2) and e.get_filter(2).name) end "
+        "rcon.print(table.concat(out, '|'))" % (surface, area)).strip().split("|"))
+
+
+def check_mode_kept(game, x, y):
+    """Miniloader Redux keeps a miniloader's mode (lane filters, one for each lane) in its own storage and in the tag its own blueprint gives:
+    a design made of the map keeps it with the part (runtime/parts/compat.lua), the editing area builds the part with it, and so does a placement."""
+    import flow_calibration as fc
+    fc.clear(game, x - 2, y - 2, 16, 6)
+    fc.supply(game, x + 0.5, y + 0.5, "east", ["iron-plate"], ["copper-plate"])
+    fc.belts(game, x + 1.5, y + 0.5, 3)
+    fc.belts(game, x + 7.5, y + 0.5, 3)
+    fc.drain(game, x + 10.5, y + 0.5)
+    fc.power(game, x + 5, y + 2)
+    game.run("local s = game.surfaces.nauvis "
+             "s.create_entity{name = 'hps__ml-miniloader', position = {%s, %s}, direction = defines.direction.east, force = 'player', raise_built = true} "
+             "s.create_entity{name = 'iron-chest', position = {%s, %s}, force = 'player', raise_built = true} "
+             "s.create_entity{name = 'hps__ml-miniloader', position = {%s, %s}, direction = defines.direction.east, force = 'player', raise_built = true}"
+             % (x + 4.5, y + 0.5, x + 5.5, y + 0.5, x + 6.5, y + 0.5))
+    # (lane filter mode and the filter as its window sets them, in the mod's own storage: the first takes copper off the right lane, the second puts
+    # it on the left)
+    for slot, mx in ((2, x + 4.5), (1, x + 6.5)):
+        game.rcon.command("/c __miniloader-redux__ local main = game.surfaces.nauvis.find_entities_filtered{name = 'hps__ml-miniloader', position = {%s, %s}, radius = 0.1}[1] "
+                          "local ml = This.MiniLoader:getEntity(main.unit_number) ml.config.turbo_mode = true ml.config.lane_filter = true "
+                          "ml.config.filters = {[%d] = {name = 'copper-plate', quality = 'normal', comparator = '='}} ml.config.filter_mode = 'whitelist' "
+                          "This.MiniLoader:reconfigure(ml)" % (mx, y + 0.5, slot))
+    game.wait_ticks(30)
+    on_map = lane_loaders(game, "nauvis", "{{%s, %s}, {%s, %s}}" % (x, y, x + 12, y + 1))
+    wanted = ["hps__ml-miniloader-turbo-lf-l f1=copper-plate f2=nil", "hps__ml-miniloader-turbo-lf-l f1=nil f2=copper-plate"]
+    t.check("lane filter mode: set on the map", on_map == wanted, on_map)
+    design = game.call("create_design", "Lane swap", x + 1, y, x + 10, y + 1)["id"]
+    game.call("lab_open_player", design)
+    game.wait_ticks(30)
+    in_lab = lane_loaders(game, LAB, "{{-2, 4094}, {12, 4099}}")
+    t.check("lane filter mode: the editing area builds the miniloaders with it and their filters", in_lab == wanted, in_lab)
+    game.call("supply_configure_at", LAB, -0.5, 4096.5, ["iron-plate"], ["copper-plate"])
+    game.call("wire_run")
+    # (what stood on the belts after the loaders while they were being set up is taken off: then only what they move now comes there)
+    after = ("/sc local out = {} for _, e in pairs(game.surfaces['%s'].find_entities_filtered{area = {{6, 4096}, {9, 4097}}, type = 'transport-belt'}) do "
+             "for l = 1, 2 do local c = e.get_transport_line(l) if CLEAR then c.clear() else for _, i in pairs(c.get_contents()) do "
+             "out[#out + 1] = l .. ':' .. i.name end end end end table.sort(out) rcon.print(table.concat(out, ' '))" % LAB)
+    game.wait_ticks(60)
+    game.rcon.command(after.replace("if CLEAR then", "if true then"))
+    game.wait_ticks(300)
+    seen = sorted(set(game.rcon.command(after.replace("if CLEAR then", "if false then")).strip().split()))
+    if seen != ["1:copper-plate"]:
+        q = ("/sc local out = {} for _, e in pairs(game.surfaces['%s'].find_entities_filtered{area = %s, type = 'loader-1x1'}) do "
+             "local f = {} for i = 1, e.filter_slot_count do local x = e.get_filter(i) f[#f+1] = x and x.name or '-' end "
+             "out[#out+1] = e.position.x .. ' ' .. e.loader_type .. ' dir' .. e.direction .. ' mode=' .. tostring(e.loader_filter_mode) .. ' f=' .. table.concat(f, ',') "
+             ".. ' cb=' .. tostring(e.get_control_behavior() and serpent.line({e.get_control_behavior().circuit_set_filters, e.get_control_behavior().circuit_enable_disable})) end rcon.print(table.concat(out, ' | '))")
+        print("MAPLD", game.rcon.command(q % ("nauvis", "{{%s, %s}, {%s, %s}}" % (x, y, x + 12, y + 1))))
+        print("LABLD", game.rcon.command(q % (LAB, "{{-2, 4094}, {12, 4099}}")))
+        print("CHEST", [game.rcon.command("/sc local c = game.surfaces['%s'].find_entities_filtered{name = 'iron-chest'}[1] rcon.print(serpent.line(c.get_inventory(defines.inventory.chest).get_contents()))" % LAB) for _ in range(5)])
+    t.check("lane filter mode: in the editing area copper goes from the right lane onto the left, and nothing else comes after the loaders",
+            seen == ["1:copper-plate"], seen)
+    # A placement on the map: its plans carry the tag; built as a robot builds them (the revive event with the plan's tags), the mode is there.
+    game.call("lab_commit_player")
+    fc.clear(game, x - 4, y + 16, 20, 8)
+    game.run("game.players[1].teleport({x = %s, y = %s}, 'nauvis') game.forces.player.chart('nauvis', {{%s, %s}, {%s, %s}})" % (x + 5, y + 23, x - 32, y - 32, x + 48, y + 64))
+    game.wait_ticks(120)
+    game.call("give", design)
+    game.call("place_from_cursor", x + 5.5, y + 20.5, 0)
+    area = "{{%s, %s}, {%s, %s}}" % (x - 4, y + 16, x + 16, y + 25)
+    tagged = t.wait_until(lambda: (lambda v: v if v.startswith("2 ") else None)(game.rcon.command(
+        "/sc local n, lane = 0, 0 for _, g in pairs(game.surfaces.nauvis.find_entities_filtered{ghost_name = 'hps__ml-miniloader', area = %s}) do n = n + 1 "
+        "local c = g.tags and g.tags.ml_config if c and c.lane_filter then lane = lane + 1 end end rcon.print(n .. ' ' .. lane)" % area).strip()), 15)
+    t.check("lane filter mode: a placement's plans of the miniloaders carry it", tagged == "2 2", tagged)
+    game.run("for _, g in pairs(game.surfaces.nauvis.find_entities_filtered{ghost_name = 'hps__ml-miniloader', area = %s}) do g.revive{raise_revive = true} end" % area)
+    game.wait_ticks(30)
+    placed = lane_loaders(game, "nauvis", area)
+    t.check("lane filter mode: built from them, the miniloaders have it and their filters", placed == wanted, placed)
+
 
 def main() -> int:
     rcon = t.start_server()
@@ -151,6 +228,8 @@ def main() -> int:
         check_loaders(game, "AAI loaders", "aai-loader", ["aai-loader-pipe"], 700, 700, ", type = 'input'", ", type = 'output'")
         game.call("reset_all")
         check_lanes(game, 1200, 1200)
+        game.call("reset_all")
+        check_mode_kept(game, 1300, 1300)
     finally:
         rcon.close()
         t.stop_server()

@@ -3,6 +3,7 @@
 -- because it carries settings and wires that a plain create_entity call would not.
 local state = require("runtime.base.state")
 local save_token = require("runtime.library.save_token")
+local compat = require("runtime.parts.compat")
 
 local world = {}
 
@@ -79,7 +80,7 @@ function world.capture(surface, force, area, skip_ghosts)
     -- An area of ghosts alone does not make a Factorio blueprint, so the ghosts are read directly.
     if not skip_ghosts then
       for _, entry in ipairs(world.scan_ghosts(surface, force, area)) do
-        captured[#captured + 1] = { state = entry.state, tags = entry.tags, world = entry.world }
+        captured[#captured + 1] = { state = entry.state, tags = entry.tags, world = entry.world, foreign = state.foreign_tags(entry.tags) }
       end
     end
     return captured
@@ -94,6 +95,8 @@ function world.capture(surface, force, area, skip_ghosts)
         state = state.from_blueprint_entity(entity),
         tags = entity.tags or {},
         world = world_entity,
+        -- (other mods' tags: a plan's own, or what the mod would give a part standing there in a player's blueprint, see runtime/parts/compat.lua)
+        foreign = state.foreign_tags(entity.tags) or (not is_ghost and compat.tags_of(world_entity)) or nil,
         -- The entity's number in the blueprint and its wires (tuples of numbers and connector ids), from which the
         -- design keeps the circuit wires between its parts (see wires_between).
         number = entity.entity_number,
@@ -435,13 +438,20 @@ function world.occupied(surface, element_state)
   }) > 0
 end
 
+-- Other mods' tags kept with a part of a design (see state.foreign_tags), by the design and the part's id in a placement ("link/part" for a part
+-- of a design inside): filled in by library.lua, which knows the designs.
+function world.element_tags(definition_id, element_id)
+  return nil
+end
+
 -- Applies an element's settings (recipe, filters, circuit conditions...) to the entity already standing
 -- there, the way a blueprint pasted over a machine does: in place, nothing is removed or rebuilt.
 function world.apply_settings(surface, force, definition_id, element_id, element_state)
   local stack = scratch()
   -- (a part the game does not know, from a design made with other mods: the game refuses it with an error, which must not end the game)
   if not pcall(stack.set_blueprint_entities, {
-    state.to_blueprint_entity(element_state, 1, { lb_def = definition_id, lb_el = element_id, lb_save = save_token.get() }),
+    state.to_blueprint_entity(element_state, 1, { lb_def = definition_id, lb_el = element_id, lb_save = save_token.get() },
+      world.element_tags(definition_id, element_id)),
   }) then
     return false
   end
@@ -524,9 +534,10 @@ function world.build_element(surface, force, definition_id, element_id, element_
   ensure_chunk(surface, element_state.position)
   local stack = scratch()
   local tags = { lb_def = definition_id, lb_el = element_id, lb_save = save_token.get() }
+  local foreign = world.element_tags(definition_id, element_id)
   -- A single entity is re-centred by Factorio, which puts it on the build position.
   if not pcall(stack.set_blueprint_entities, {
-    state.to_blueprint_entity(element_state, 1, tags),
+    state.to_blueprint_entity(element_state, 1, tags, foreign),
   }) then
     return false, "could_not_build"
   end
@@ -549,7 +560,8 @@ function world.build_element(surface, force, definition_id, element_id, element_
     local ghost
     pcall(function()
       ghost = surface.create_entity({ name = "entity-ghost", inner_name = element_state.name, position = element_state.position,
-        direction = element_state.direction or defines.direction.north, force = force, tags = tags, raise_built = true })
+        direction = element_state.direction or defines.direction.north, force = force, raise_built = true,
+        tags = state.to_blueprint_entity(element_state, 1, tags, foreign).tags })
     end)
     if ghost then
       return true

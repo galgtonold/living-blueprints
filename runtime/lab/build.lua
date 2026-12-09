@@ -35,14 +35,15 @@ local function from_other_mod(name)
   return known
 end
 
--- Tells the mod a part comes from that it was built (see from_other_mod). A hidden tank it puts under the part (that only it uses) is kept full:
--- the part would stand still without (see supply.keep_filled).
-local function tell_other_mod(entity)
+-- Tells the mod a part comes from that it was built (see from_other_mod), with the tags its plan had (the mod's own among them: Miniloader Redux
+-- reads its lane filter mode from them). A hidden tank it puts under the part (that only it uses) is kept full: the part would stand still
+-- without (see supply.keep_filled).
+local function tell_other_mod(entity, tags)
   if not (entity and entity.valid and from_other_mod(entity.name)) then
     return
   end
   local surface, area, unit = entity.surface, entity.bounding_box, entity.unit_number
-  pcall(script.raise_script_revive, { entity = entity })
+  pcall(script.raise_script_revive, { entity = entity, tags = tags })
   if not entity.valid then
     return
   end
@@ -65,6 +66,10 @@ function lab.make_real(ghost)
   local ok_recipe, recipe = pcall(function()
     return ghost.recipe
   end)
+  local ok_tags, tags = pcall(function()
+    return ghost.tags
+  end)
+  tags = ok_tags and tags or nil
   local _, revived, proxy = ghost.silent_revive({ raise_revive = false, return_item_request_proxy = true })
   if revived and revived.valid then
     if proxy and proxy.valid then
@@ -72,7 +77,7 @@ function lab.make_real(ghost)
     end
     deliver_requests(revived, requests)
     shared.supply.register(revived)
-    tell_other_mod(revived)
+    tell_other_mod(revived, tags)
     return revived
   end
   if not ghost.valid then
@@ -86,7 +91,7 @@ function lab.make_real(ghost)
     ghost.destroy()
     deliver_requests(created, requests)
     shared.supply.register(created)
-    tell_other_mod(created)
+    tell_other_mod(created, tags)
     return created
   end
   return ghost

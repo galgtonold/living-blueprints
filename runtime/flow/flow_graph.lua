@@ -970,14 +970,19 @@ local function loader_filters(loader)
 end
 
 -- A loader whose filters are one for each lane (a prototype with per_lane_filters: Miniloader Redux's lane filter mode): { [1] = filter or false,
--- [2] = ... }, the first slot the left lane's, the second the right's. With none set it is an ordinary loader (nil); with one set, the lane whose slot
--- is empty gets nothing and gives nothing (measured: a loader putting out puts each item only on its lane, one taking in takes only from it).
+-- [2] = ..., blacklist = true or nil }, the first slot the left lane's, the second the right's. In its filter mode "none", or with none set, it is an
+-- ordinary loader (nil). With one set, as a whitelist the lane whose slot is empty gets nothing and gives nothing (measured: a loader putting out
+-- puts each item only on its lane, one taking in takes only from it); as a blacklist each lane takes all but what its slot names.
 local function loader_lane_filters(loader)
   local ok, per_lane = pcall(function() return loader.prototype.per_lane_filters end)
   if not (ok and per_lane) then
     return nil
   end
-  local lanes, any = {}, false
+  local fine_mode, mode = pcall(function() return loader.loader_filter_mode end)
+  if not fine_mode or mode == "none" then
+    return nil
+  end
+  local lanes, any = { blacklist = mode == "blacklist" or nil }, false
   for lane = 1, 2 do
     local fine, filter = pcall(loader.get_filter, lane)
     lanes[lane] = fine and filter or false
@@ -990,11 +995,10 @@ end
 local function lane_allows(lane_filters, lane, candidates)
   local allowed = {}
   local filter = lane_filters[lane]
-  if filter then
-    for _, item in ipairs(candidates) do
-      if filter_matches(filter, item) then
-        allowed[item] = true
-      end
+  for _, item in ipairs(candidates) do
+    local named = filter and filter_matches(filter, item) or false
+    if named ~= (lane_filters.blacklist == true) then
+      allowed[item] = true
     end
   end
   return allowed
