@@ -1314,7 +1314,7 @@ local function scan(player, ctx)
     end
   end
   local belts, inserters, drills, machines, bare, placers, powered, open_loaders = {}, {}, {}, {}, {}, {}, {}, {}
-  for _, entity in pairs(surface.find_entities_filtered({ area = area })) do
+  for _, entity in pairs(surface.find_entities_filtered({ area = area, type = "resource", invert = true })) do
     -- (a loader, the game's hidden one too, which is a test part: between a belt and a machine it is an inserter, see loader_as_inserter)
     if entity.type == "loader" or entity.type == "loader-1x1" then
       local proxy, open = loader_as_inserter(entity)

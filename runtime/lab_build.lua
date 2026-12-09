@@ -86,6 +86,22 @@ function lab.realise(player_index, ghost)
   if not (session and ghost and ghost.valid and ghost.type == "entity-ghost") then
     return ghost
   end
+  -- (a shoreline pump from the hand: the copy without the marks of where it can go, see lab.pump_hand; the real pump is built in its place)
+  if ghost.ghost_name:find("^lb%-nogrid%-") then
+    local real = ghost.ghost_name:sub(11)
+    local position, direction, force, ghost_surface, quality = ghost.position, ghost.direction, ghost.force, ghost.surface, ghost.quality
+    ghost.destroy()
+    if not prototypes.entity[real] then
+      return nil
+    end
+    local ok, pump = pcall(ghost_surface.create_entity, { create_build_effect_smoke = false, name = real, position = position, direction = direction,
+      force = force, quality = quality and quality.name, raise_built = false })
+    if ok and pump and pump.valid then
+      shared.supply.register(pump)
+      return pump
+    end
+    return nil
+  end
   -- (the real hub of a platform, from a blueprint of one: the stand-in for it is built there, as the game builds the real one only on a platform)
   if ghost.ghost_name == "space-platform-hub" then
     local position, force, ghost_surface = ghost.position, ghost.force, ghost.surface
@@ -217,6 +233,11 @@ local function direct_part(prototype)
   if NEEDS_GROUND[prototype.type] then
     return true
   end
+  -- (and the stand-in for a platform's hub, a cargo landing pad, of which the game builds only one on a surface: the editing areas of all
+  -- designs share one, so where any design had a hub no other could be placed - nothing appeared)
+  if prototype.name == "lb-platform-hub" then
+    return true
+  end
   local ok, conditions = pcall(function() return prototype.surface_conditions end)
   return ok and conditions ~= nil and #conditions > 0
 end
@@ -249,7 +270,7 @@ local function direct_build(player, name, position, direction, quality)
   }
   -- (the ghost copies the grid shows are no obstacle)
   local blocked = false
-  for _, found in pairs(player.surface.find_entities_filtered({ area = area })) do
+  for _, found in pairs(player.surface.find_entities_filtered({ area = area, type = "resource", invert = true })) do
     blocked = blocked or not shared.is_preview(found)
   end
   if not blocked then
@@ -260,6 +281,49 @@ local function direct_build(player, name, position, direction, quality)
       force = player.force, raise_built = false, quality = quality })
     shared.supply.register(made)
     return made
+  end
+end
+
+-- A shoreline pump held in the editing area, where it can go anywhere, drew the marks of where it can go on every tile: there the hand holds a
+-- ghost of a copy without them instead (see data-final-fixes.lua), which is built as the real pump (lab.realise). Out of the editing area the
+-- hand gets the real pump back.
+local NOGRID = "lb-nogrid-"
+function lab.pump_hand(player)
+  if not (player and player.valid) then
+    return
+  end
+  local editing = state_root().open[player.index] ~= nil and player.surface.name == lab.surface_name()
+  local stack = player.cursor_stack
+  local held, quality, as_items
+  if stack and stack.valid_for_read then
+    held, quality, as_items = stack.name, stack.quality, true
+  else
+    local ok, ghost = pcall(function() return player.cursor_ghost end)
+    if ok and ghost then
+      held = type(ghost.name) == "string" and ghost.name or ghost.name.name
+      quality = ghost.quality
+    end
+  end
+  if not held then
+    return
+  end
+  quality = quality and (type(quality) == "string" and quality or quality.name) or "normal"
+  if editing then
+    local item = prototypes.item[held]
+    local place = item and item.place_result
+    if place and place.type == "offshore-pump" and prototypes.item[NOGRID .. place.name] then
+      if as_items and not player.clear_cursor() then
+        return
+      end
+      player.cursor_ghost = { name = NOGRID .. place.name, quality = quality }
+    end
+  elseif held:sub(1, #NOGRID) == NOGRID then
+    local real = prototypes.entity[held:sub(#NOGRID + 1)]
+    local items = real and real.items_to_place_this
+    if as_items then
+      player.clear_cursor()
+    end
+    player.cursor_ghost = items and items[1] and { name = items[1].name, quality = quality } or nil
   end
 end
 

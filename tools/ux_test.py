@@ -420,8 +420,13 @@ def main() -> int:
                 any(e["name"] == "electric-mining-drill" and not e["ghost"] for e in game.call("lab_entities", parent)),
                 game.call("lab_entities", parent))
         # (the game builds it itself now, the floor taking the place of water: see data-final-fixes.lua, lb_floor)
-        game.rcon.command('/c local p = game.players[1] p.clear_cursor() p.cursor_stack.set_stack{name="offshore-pump",count=1} '
-                          f'p.build_from_cursor{{position={{x={bx + 20},y={by}}}}}')
+        # (held in the editing area it becomes a ghost of a copy that draws no marks of where it can go, built as the real pump: lab.pump_hand)
+        game.rcon.command('/c local p = game.players[1] p.clear_cursor() p.cursor_stack.set_stack{name="offshore-pump",count=1}')
+        t.wait_until(lambda: game.run('local g = game.players[1].cursor_ghost rcon.print(tostring(g and g.name.name))').strip()
+                     == "lb-nogrid-offshore-pump", 4)
+        t.check("an offshore pump in the hand in the editing area is the copy that draws no marks of where it can go",
+                game.run('local g = game.players[1].cursor_ghost rcon.print(tostring(g and g.name.name))').strip() == "lb-nogrid-offshore-pump")
+        game.rcon.command(f'/c game.players[1].build_from_cursor{{position={{x={bx + 20},y={by}}}}}')
         t.wait_until(lambda: any(e["name"] == "offshore-pump" and not e["ghost"] for e in game.call("lab_entities", parent)), 4)
         t.check("an offshore pump from the hand is built without water",
                 any(e["name"] == "offshore-pump" and not e["ghost"] for e in game.call("lab_entities", parent)),

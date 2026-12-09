@@ -103,7 +103,8 @@ local ASYNC_PARTS = 2500
 local function commit_edit_waiting(player, force_overlaps)
   local surface, area = lab.editing_area(player)
   -- (not while others are in the edit: what they build in the meantime would be lost when the area is emptied)
-  if surface and not lab.others_present(player) and surface.count_entities_filtered({ area = { { area.left_top.x, area.left_top.y }, { area.right_bottom.x, area.right_bottom.y } } }) >= ASYNC_PARTS then
+  if surface and not lab.others_present(player) and surface.count_entities_filtered({ area = { { area.left_top.x, area.left_top.y }, { area.right_bottom.x, area.right_bottom.y } },
+      type = "resource", invert = true }) >= ASYNC_PARTS then
     local started, err = lab.commit_async(player, force_overlaps)
     if not started then
       say(player, "msg-text", err)

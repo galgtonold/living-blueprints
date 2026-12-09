@@ -17,6 +17,9 @@ local LAB_SURFACE = "living-blueprints-lab"
 local FLUID_AMOUNT = 1000
 local RICH = 1000000 -- what a solid resource tile of the editing area holds
 local SPRING = 300000 -- what a fluid spring holds (full yield)
+-- The hidden ground under the editing area's floor that lets a drill be built anywhere there (see data-final-fixes.lua): not an ore of any drill.
+local FLOOR_ORE = "lb-floor-ore"
+supply.FLOOR_ORE = FLOOR_ORE
 
 local NAME = "lb-supply"
 local PIPE = "lb-infinity-pipe"
@@ -139,8 +142,8 @@ function supply.register(entity)
     -- Pumps and drills of the editing area start with water, or with the ground their kind of drill works on.
     local fresh = settings()[entity.unit_number] == nil
     if entity.type == "offshore-pump" then
-      -- (water, or in a game whose mods have none, the first fluid there is: it is chosen in the pump's window)
-      settings()[entity.unit_number] = settings()[entity.unit_number] or { fluid = prototypes.fluid["water"] and "water" or next(prototypes.fluid) }
+      -- (what the seas of the place the design is built for hold, see supply.location_fluid: it is chosen in the pump's window)
+      settings()[entity.unit_number] = settings()[entity.unit_number] or { fluid = supply.location_fluid(storage.lb.lab_location) }
       registry()[entity.unit_number] = { entity = entity, turn = { 0, 0 } }
     elseif fresh then
       settings()[entity.unit_number] = { drill = true }
@@ -149,6 +152,37 @@ function supply.register(entity)
       supply.set_drill_resource(entity, supply.drill_resource(entity) or supply.default_resource(entity))
     end
   end
+end
+
+-- What a shoreline pump pumps where a design is built (`name`, a planet, "space-platform" or nil for Nauvis): the fluid of the tiles of that planet's
+-- map that hold one, the most of them (lava on Vulcanus, heavy oil on Fulgora, ammoniacal solution on Aquilo); otherwise water, or in a game whose
+-- mods have none, the first fluid there is.
+local location_fluids = {}
+function supply.location_fluid(name)
+  name = name or "nauvis"
+  if location_fluids[name] == nil then
+    local counts = {}
+    pcall(function()
+      local location = prototypes.space_location[name]
+      local tiles = location and location.map_gen_settings and location.map_gen_settings.autoplace_settings
+        and location.map_gen_settings.autoplace_settings.tile and location.map_gen_settings.autoplace_settings.tile.settings
+      for tile_name in pairs(tiles or {}) do
+        local tile = prototypes.tile[tile_name]
+        local fluid = tile and tile.fluid
+        if fluid then
+          counts[fluid.name] = (counts[fluid.name] or 0) + 1
+        end
+      end
+    end)
+    local best
+    for fluid, count in pairs(counts) do
+      if not best or count > counts[best] or (count == counts[best] and fluid < best) then
+        best = fluid
+      end
+    end
+    location_fluids[name] = best or (prototypes.fluid["water"] and "water") or next(prototypes.fluid) or false
+  end
+  return location_fluids[name] or nil
 end
 
 -- A requester or buffer chest (one that asks the logistic network for items).
@@ -464,11 +498,14 @@ end
 -- The resource under a mining drill (under the drill itself first, then in the ground it digs), or nil.
 function supply.drill_resource(entity)
   local left, top, right, bottom = footprint(entity)
-  local found = entity.surface.find_entities_filtered({ type = "resource", area = { { left, top }, { right, bottom } } })
-  if not found[1] then
-    found = entity.surface.find_entities_filtered({ type = "resource", area = dig_area(entity) })
+  for _, area in ipairs({ { { left, top }, { right, bottom } }, dig_area(entity) }) do
+    for _, found in pairs(entity.surface.find_entities_filtered({ type = "resource", area = area })) do
+      if found.name ~= FLOOR_ORE then
+        return found.name
+      end
+    end
   end
-  return found[1] and found[1].name or nil
+  return nil
 end
 
 -- What a drill is given at first: iron ore for drills of ore, crude oil for those of fluid.
@@ -481,12 +518,62 @@ function supply.default_resource(entity)
   end
   for category in pairs(categories) do
     for name, resource in pairs(prototypes.get_entity_filtered({ { filter = "type", type = "resource" } })) do
-      if resource.resource_category == category then
+      if resource.resource_category == category and name ~= FLOOR_ORE then
         return name
       end
     end
   end
   return nil
+end
+
+-- Lays the hidden ground under the editing area's floor again in `area` (where a drill went): on the floor's own tiles, where there is no ground
+-- yet and no other drill digs (it would dig it).
+function supply.lay_floor_ore(surface, area, gone)
+  if surface.name ~= LAB_SURFACE or not prototypes.entity[FLOOR_ORE] then
+    return
+  end
+  local diggers = {}
+  local reach = 6
+  for _, drill in pairs(surface.find_entities_filtered({ type = "mining-drill", area = { { area[1][1] - reach, area[1][2] - reach },
+      { area[2][1] + reach, area[2][2] + reach } } })) do
+    if drill ~= gone then
+      diggers[#diggers + 1] = dig_area(drill)
+    end
+  end
+  for x = math.floor(area[1][1] + 0.01), math.ceil(area[2][1] - 0.01) - 1 do
+    for y = math.floor(area[1][2] + 0.01), math.ceil(area[2][2] - 0.01) - 1 do
+      local cx, cy = x + 0.5, y + 0.5
+      local dug = false
+      for _, other in ipairs(diggers) do
+        if cx > other[1][1] and cx < other[2][1] and cy > other[1][2] and cy < other[2][2] then
+          dug = true
+          break
+        end
+      end
+      if not dug and surface.get_tile(x, y).name:find("^lb%-floor%-")
+          and surface.count_entities_filtered({ type = "resource", position = { cx, cy }, radius = 0.4 }) == 0 then
+        surface.create_entity({ name = FLOOR_ORE, position = { cx, cy }, amount = 1, raise_built = false })
+      end
+    end
+  end
+end
+
+-- Takes a part of the editing area away without a trace (a design cleared or discarded); a drill gives the hidden ground of the floor back where
+-- it dug, so a drill can be built there again.
+function supply.destroy_part(entity)
+  if not (entity and entity.valid) then
+    return
+  end
+  if entity.type == "mining-drill" and entity.surface.name == LAB_SURFACE then
+    local surface = entity.surface
+    local left, top, right, bottom = footprint(entity)
+    local area = dig_area(entity)
+    entity.destroy()
+    supply.lay_floor_ore(surface, { { math.min(left, area[1][1]), math.min(top, area[1][2]) },
+      { math.max(right, area[2][1]), math.max(bottom, area[2][2]) } })
+    return
+  end
+  entity.destroy()
 end
 
 -- Whether another mining drill stands over `position`.
@@ -583,6 +670,11 @@ function supply.drill_removed(entity)
         old.destroy()
       end
     end
+    -- (and the hidden ground of the floor comes back, so a drill can be built there again)
+    local left, top, right, bottom = footprint(entity)
+    local area = dig_area(entity)
+    supply.lay_floor_ore(entity.surface, { { math.min(left, area[1][1]), math.min(top, area[1][2]) },
+      { math.max(right, area[2][1]), math.max(bottom, area[2][2]) } }, entity)
   end
   supply.wake_drills(entity.surface, dig_area(entity))
 end

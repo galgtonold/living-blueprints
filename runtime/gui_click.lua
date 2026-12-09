@@ -339,21 +339,22 @@ local WIRE_ASYNC_PARTS = 2500
 
 local function on_wire(player, element, tags, name)
   local surface, area = lab.editing_area(player)
-  if surface and surface.count_entities_filtered({ area = { { area.left_top.x, area.left_top.y }, { area.right_bottom.x, area.right_bottom.y } } }) >= WIRE_ASYNC_PARTS then
+  if surface and surface.count_entities_filtered({ area = { { area.left_top.x, area.left_top.y }, { area.right_bottom.x, area.right_bottom.y } },
+      type = "resource", invert = true }) >= WIRE_ASYNC_PARTS then
     wire.start_async(player)
     return
   end
   -- What the wiring added is taken back by the undo bar and Ctrl+Z (what it set differently on supplies that were there already is not).
   local box = area and { { area.left_top.x, area.left_top.y }, { area.right_bottom.x, area.right_bottom.y } }
   local before = {}
-  for _, entity in ipairs(box and surface.find_entities_filtered({ area = box }) or {}) do
+  for _, entity in ipairs(box and surface.find_entities_filtered({ area = box, type = "resource", invert = true }) or {}) do
     if entity.unit_number then
       before[entity.unit_number] = true
     end
   end
   after_wire(player, wire.run(player))
   local added = {}
-  for _, entity in ipairs(box and surface.find_entities_filtered({ area = box }) or {}) do
+  for _, entity in ipairs(box and surface.find_entities_filtered({ area = box, type = "resource", invert = true }) or {}) do
     if entity.unit_number and not before[entity.unit_number] then
       added[#added + 1] = entity
     end

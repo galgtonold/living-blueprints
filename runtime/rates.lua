@@ -146,7 +146,7 @@ function rates.of_area(surface, area)
       end
     end
   end
-  for _, entity in pairs(surface.find_entities_filtered({ area = area })) do
+  for _, entity in pairs(surface.find_entities_filtered({ area = area, type = "resource", invert = true })) do
     local ok, err = pcall(tally, entity)
     if not ok then
       log("living-blueprints: rates skipped " .. tostring(entity.name) .. ": " .. tostring(err))
@@ -279,7 +279,7 @@ local function default_resource(prototype)
     return prototypes.entity["crude-oil"]
   end
   for _, resource in pairs(prototypes.get_entity_filtered({ { filter = "type", type = "resource" } })) do
-    if categories[resource.resource_category] then
+    if categories[resource.resource_category] and resource.name ~= "lb-floor-ore" then
       return resource
     end
   end

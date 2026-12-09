@@ -639,6 +639,8 @@ script.on_event(defines.events.on_player_changed_surface, function(event)
     infinity.sync_requester(player)
     -- (E in the editing area is the picker's alone: see lab.sync_key_permissions)
     lab.sync_key_permissions(player)
+    -- (a shoreline pump in the hand: the copy without the marks in the editing area, the real one elsewhere, see lab.pump_hand)
+    lab.pump_hand(player)
   end
 end)
 
@@ -845,6 +847,7 @@ script.on_event(defines.events.on_player_cursor_stack_changed, function(event)
   if player then
     gui.check_binding_ended(player)
     lab.release_tool(player)
+    lab.pump_hand(player)
   end
 end)
 

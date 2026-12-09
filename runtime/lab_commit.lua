@@ -412,7 +412,7 @@ function lab.platform_hub_spot(player_index, entity)
   end
   local box = prototypes.entity["lb-platform-hub"].collision_box
   for _, other in pairs(entity.surface.find_entities_filtered({ area = { { spot.x + box.left_top.x, spot.y + box.left_top.y },
-      { spot.x + box.right_bottom.x, spot.y + box.right_bottom.y } } })) do
+      { spot.x + box.right_bottom.x, spot.y + box.right_bottom.y } }, type = "resource", invert = true })) do
     if other ~= entity and other.type ~= "character" and other.name ~= "lb-platform-hub-proxy" and not other.name:find("^lb%-hit") then
       return nil, true
     end
@@ -468,7 +468,9 @@ function lab.platform_refusal(player_index, entity)
     filter = filter or {}
     filter.area = area
     for _, other in pairs(lab_surface.find_entities_filtered(filter)) do
-      if other ~= entity and other.valid and other.type ~= "character" and other.name ~= "lb-platform-hub-proxy" and other.type ~= "tile-ghost" then
+      -- (nor the hidden ore under the floor, see supply.FLOOR_ORE)
+      if other ~= entity and other.valid and other.type ~= "character" and other.name ~= "lb-platform-hub-proxy" and other.type ~= "tile-ghost"
+        and other.type ~= "resource" then
         list[#list + 1] = other
       end
     end
@@ -840,7 +842,8 @@ local function stage_clear(player, ctx, budget)
   local lab_surface = surface()
   if not ctx.doomed then
     ctx.doomed = {}
-    for _, entity in pairs(lab_surface.find_entities(ctx.area)) do
+    -- (not the hidden ground under the floor, see supply.FLOOR_ORE)
+    for _, entity in pairs(lab_surface.find_entities_filtered({ area = ctx.area, name = "lb-floor-ore", invert = true })) do
       ctx.doomed[#ctx.doomed + 1] = entity
     end
     ctx.index = 1
@@ -849,7 +852,7 @@ local function stage_clear(player, ctx, budget)
   for number = ctx.index, last do
     local entity = ctx.doomed[number]
     if entity.valid and entity.type ~= "character" then
-      entity.destroy()
+      shared.supply.destroy_part(entity)
     end
   end
   ctx.index = last + 1

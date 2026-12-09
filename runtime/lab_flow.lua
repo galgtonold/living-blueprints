@@ -1347,7 +1347,7 @@ end
 -- How many things stand in the area, for whether the design changed: not what comes and goes by itself (see PASSING; each launch of a rocket set
 -- the figures working again)
 local COUNT_SKIPPED = { "rocket-silo-rocket", "rocket-silo-rocket-shadow", "cargo-pod", "item-entity", "smoke-with-trigger", "particle-source",
-  "character-corpse", "corpse" }
+  "character-corpse", "corpse", "resource" }
 local function count_parts(surface, area)
   return surface.count_entities_filtered({ area = area_box(area), type = COUNT_SKIPPED, invert = true })
 end

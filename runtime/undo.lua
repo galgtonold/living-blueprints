@@ -15,7 +15,7 @@ local function placement_remains(instance)
   end
   for _, state in pairs(instance.base) do
     if state.name and state.position then
-      for _, found in pairs(surface.find_entities_filtered({ position = state.position, radius = 0.6 })) do
+      for _, found in pairs(surface.find_entities_filtered({ position = state.position, radius = 0.6, type = "resource", invert = true })) do
         if found.name == state.name or (found.type == "entity-ghost" and found.ghost_name == state.name) then
           return true
         end

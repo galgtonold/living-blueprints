@@ -186,7 +186,9 @@ function production.translation(instance, flows)
         { state.position.x + radius, state.position.y + radius } } })
       local names = {}
       for _, ore in pairs(ores) do
-        names[#names + 1] = ore.name
+        if ore.name ~= "lb-floor-ore" then
+          names[#names + 1] = ore.name
+        end
       end
       local ore = most_common(names)
       if ore then

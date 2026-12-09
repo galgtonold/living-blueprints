@@ -4,6 +4,12 @@ Date: ????
   Changes:
     - Offshore pumps, and other parts that need water, ground or empty space beside them, show as buildable in the editing area, held in the
       hand or in a blueprint. They were always built there, but the cursor showed them red.
+    - Mining drills show as buildable anywhere on the editing area's floor, by hand and in blueprints, and get the ore that was set for them.
+    - An offshore pump held in the editing area no longer covers the screen with the green marks of where it can go.
+    - A new offshore pump gives what is usual where the blueprint is built for: water, lava on Vulcanus, heavy oil on Fulgora, ammoniacal
+      solution on Aquilo.
+  Bugfixes:
+    - Placing a space platform's hub in the editing area did nothing once another blueprint had one.
 ---------------------------------------------------------------------------------------------------
 Version: 0.1.9
 Date: 2026-12-08

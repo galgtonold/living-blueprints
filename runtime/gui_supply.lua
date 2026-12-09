@@ -84,7 +84,7 @@ function gui.open_drill_panel(player, entity)
   body.style.padding = 12
   local deep = body.add({ type = "frame", style = "slot_button_deep_frame" })
   deep.add({ type = "choose-elem-button", name = "lb-drill-resource", style = "slot_button", elem_type = "entity",
-    entity = supply.drill_resource(entity), elem_filters = { { filter = "type", type = "resource" } },
+    entity = supply.drill_resource(entity), elem_filters = { { filter = "type", type = "resource" }, { filter = "hidden", invert = true, mode = "and" } },
     tooltip = { "lb.drill-hint" } })
   remember(player, entity)
 end

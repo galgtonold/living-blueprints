@@ -137,7 +137,7 @@ function lab.remove_pending_link(player, link_id, quiet)
   local elements = link_elements(open, link, library.read_all())
   local kept = 0
   for _, element_state in pairs(elements or {}) do
-    for _, found in ipairs(lab_surface.find_entities_filtered({ position = element_state.position, radius = 0.5 })) do
+    for _, found in ipairs(lab_surface.find_entities_filtered({ position = element_state.position, radius = 0.5, type = "resource", invert = true })) do
       if found.type == "entity-ghost" then
         found.destroy()
       elseif found.type ~= "character" then
@@ -169,7 +169,7 @@ function lab.remove_saved_link(player, link_id, quiet)
   local elements = link_elements(open, moved_link(open, link_id, link), library.read_all())
   local lab_surface = surface()
   for _, element_state in pairs(elements or {}) do
-    for _, found in ipairs(lab_surface.find_entities_filtered({ position = element_state.position, radius = 0.5 })) do
+    for _, found in ipairs(lab_surface.find_entities_filtered({ position = element_state.position, radius = 0.5, type = "resource", invert = true })) do
       if found.type == "entity-ghost" then
         found.destroy()
       end
@@ -229,7 +229,7 @@ function lab.prune_links(player)
       return name .. "@" .. math.floor(x * 2 + 0.5) .. "," .. math.floor(y * 2 + 0.5)
     end
     local standing = {}
-    for _, found in ipairs(lab_surface.find_entities_filtered({ area = { { left - 1, top - 1 }, { right + 1, bottom + 1 } } })) do
+    for _, found in ipairs(lab_surface.find_entities_filtered({ area = { { left - 1, top - 1 }, { right + 1, bottom + 1 } }, type = "resource", invert = true })) do
       local name = found.type == "entity-ghost" and found.ghost_name or found.name
       standing[key(name, found.position.x, found.position.y)] = true
     end

@@ -240,7 +240,7 @@ function adopt.resolve(tick)
       -- A ghost built for real in the editing area is another entity by now: found again by its spot.
       for _, part in ipairs(group.parts) do
         if not part.entity.valid and surface then
-          part.entity = surface.find_entities_filtered({ position = part.position, radius = 0.1, limit = 1 })[1] or part.entity
+          part.entity = surface.find_entities_filtered({ position = part.position, radius = 0.1, limit = 1, type = "resource", invert = true })[1] or part.entity
         end
       end
       -- (pasted into the editing area, the blueprint's test parts, a supply or the power interface, stay the open design's test parts where they

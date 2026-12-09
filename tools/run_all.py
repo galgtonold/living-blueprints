@@ -27,6 +27,7 @@ import pathlib
 import subprocess
 import sys
 import time
+import traceback
 
 # The tests run in an instance of their own (other ports, folders and pid files), so a sample game being played goes on.
 os.environ.setdefault("LB_INSTANCE", "t")
@@ -267,7 +268,10 @@ def run_unit(game, client_pid: str, name, profile=False, gentle=False):
     try:
         importlib.import_module(suite).main()
     except Exception as error:  # a suite that raises counts as failed; the others still run
-        t.check(f"{name} ran to the end ({error})", False)
+        # (with the suite's own lines it went through, last first: the message alone does not say which step failed)
+        where = [f"{pathlib.Path(frame.filename).stem}:{frame.lineno}" for frame in traceback.extract_tb(error.__traceback__)
+                 if pathlib.Path(frame.filename).parent == pathlib.Path(__file__).parent and pathlib.Path(frame.filename).stem != "run_all"]
+        t.check(f"{name} ran to the end ({error})", False, " < ".join(reversed(where[-4:])))
     finally:
         os.environ.pop("LB_STEPS", None)
         t.FAST_SPEED = fast

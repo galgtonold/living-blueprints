@@ -98,3 +98,70 @@ for _, kind in pairs(data.raw) do
     end
   end
 end
+
+-- A mining drill can be built anywhere on the editing area's floor: the game builds one only where it finds something to dig, so the floor has a
+-- hidden ground of its own under every tile, which every drill could dig (a category of its own, added to all of them). It is laid by map
+-- generation with the floor, on the editing area's surface only; a drill built there is given its ore at once and the hidden ground where it digs
+-- is taken away (see supply.set_drill_resource), and laid again where a drill goes (supply.drill_removed). Not seen, not on the map, not
+-- selectable, never mined.
+data:extend({
+  { type = "resource-category", name = "lb-floor", hidden = true },
+  {
+    type = "resource",
+    name = "lb-floor-ore",
+    hidden = true,
+    icon = "__core__/graphics/empty.png",
+    icon_size = 1,
+    flags = { "placeable-neutral", "not-on-map" },
+    category = "lb-floor",
+    infinite = true,
+    minimum = 1,
+    normal = 1,
+    minable = { mining_time = 1000, results = {} },
+    collision_box = { { -0.1, -0.1 }, { 0.1, 0.1 } },
+    selection_box = { { -0.5, -0.5 }, { 0.5, 0.5 } },
+    selectable_in_game = false,
+    map_color = { 0, 0, 0, 0 },
+    stage_counts = { 0 },
+    stages = { sheet = { filename = "__core__/graphics/empty.png", size = 1, frame_count = 1, variation_count = 1 } },
+    autoplace = { probability_expression = "lb_lab_floor", richness_expression = "1" },
+  },
+})
+for _, drill in pairs(data.raw["mining-drill"] or {}) do
+  drill.resource_categories = drill.resource_categories or {}
+  table.insert(drill.resource_categories, "lb-floor")
+end
+
+-- A copy of each shoreline pump without the marks of where it can go (placeable_position_visualization): held in the editing area, where it can go
+-- anywhere, the pump drew them on every tile. The hand holds a ghost of the copy there (see lab.pump_hand), and what is built of it is made the
+-- real pump at once (see lab.realise); nothing of the copy stays.
+for name, pump in pairs(data.raw["offshore-pump"] or {}) do
+  if pump.placeable_position_visualization and not name:find("^lb%-") then
+    local item
+    for _, candidate in pairs(data.raw["item"] or {}) do
+      if candidate.place_result == name then
+        item = candidate
+        break
+      end
+    end
+    if item then
+      local copy = table.deepcopy(pump)
+      copy.name = "lb-nogrid-" .. name
+      copy.placeable_position_visualization = nil
+      copy.hidden = true
+      copy.localised_name = pump.localised_name or { "entity-name." .. name }
+      copy.localised_description = pump.localised_description or { "entity-description." .. name }
+      copy.placeable_by = { item = copy.name, count = 1 }
+      copy.minable = { mining_time = 0.1, result = item.name }
+      copy.next_upgrade = nil
+      copy.fast_replaceable_group = nil
+      local copy_item = table.deepcopy(item)
+      copy_item.name = copy.name
+      copy_item.place_result = copy.name
+      copy_item.hidden = true
+      copy_item.localised_name = item.localised_name or { "entity-name." .. name }
+      copy_item.localised_description = item.localised_description or { "item-description." .. item.name }
+      data:extend({ copy, copy_item })
+    end
+  end
+end

@@ -710,9 +710,9 @@ function api.reset_all()
   storage.lb.lab_pending = {}
   local lab_surface = game.surfaces["living-blueprints-lab"]
   if lab_surface then
-    for _, entity in pairs(lab_surface.find_entities()) do
+    for _, entity in pairs(lab_surface.find_entities_filtered({ name = "lb-floor-ore", invert = true })) do
       if entity.valid and entity.type ~= "character" then
-        entity.destroy()
+        supply.destroy_part(entity)
       end
     end
   end
@@ -1212,6 +1212,7 @@ function api.lab_entities(definition_id, whole)
   for _, entity in pairs(game.surfaces["living-blueprints-lab"].find_entities_filtered({
     area = { left_top = { x = origin.x - lead, y = origin.y - lead },
              right_bottom = { x = origin.x + 140, y = origin.y + 140 } },
+    type = "resource", invert = true, -- (nor the hidden ore under the floor, see supply.FLOOR_ORE)
   })) do
     -- (the entities under the buttons are no part of what is built, nor the ghost copies around the design that show its grid)
     if entity.type ~= "character" and entity.name:sub(1, 7) ~= "lb-hit-" and entity.force.name ~= "lb-preview" then
@@ -2221,7 +2222,8 @@ end
 function api.drill_remove(surface_name, x, y)
   local surface = game.surfaces[surface_name]
   local function ore()
-    return #surface.find_entities_filtered({ type = "resource", area = { { x - 5, y - 5 }, { x + 5, y + 5 } } })
+    return surface.count_entities_filtered({ type = "resource", area = { { x - 5, y - 5 }, { x + 5, y + 5 } } })
+      - surface.count_entities_filtered({ name = "lb-floor-ore", area = { { x - 5, y - 5 }, { x + 5, y + 5 } } })
   end
   local drill = surface.find_entities_filtered({ type = "mining-drill", position = { x, y }, radius = 0.6 })[1]
   local before = ore()
@@ -2267,7 +2269,7 @@ function api.supply_flow_setup(x, y, item, stack, rate, drain)
     end
   end
   surface.set_tiles(tiles)
-  for _, entity in pairs(surface.find_entities_filtered({ area = { { x - 2, y - 2 }, { x + 27, y + 3 } } })) do
+  for _, entity in pairs(surface.find_entities_filtered({ area = { { x - 2, y - 2 }, { x + 27, y + 3 } }, type = "resource", invert = true })) do
     entity.destroy()
   end
   local belt = prototypes.entity["turbo-transport-belt"] and "turbo-transport-belt" or "express-transport-belt"
@@ -2724,8 +2726,8 @@ end
 -- (fast replace: its recipe, direction and contents kept). Returns the name it had, or nothing.
 function api.lab_replace(x, y, name)
   local surface = lab.editing_area(game.players[1])
-  local old = surface.find_entities_filtered({ position = { x, y }, radius = 0.3 })[1]
-  for _, e in pairs(surface.find_entities_filtered({ position = { x, y }, radius = 0.3 })) do
+  local old = surface.find_entities_filtered({ position = { x, y }, radius = 0.3, type = "resource", invert = true })[1]
+  for _, e in pairs(surface.find_entities_filtered({ position = { x, y }, radius = 0.3, type = "resource", invert = true })) do
     if e.type ~= "character" and e.name ~= "entity-ghost" then old = e break end
   end
   if not old then
@@ -2791,7 +2793,7 @@ function api.pipe_rate_setup(x, y, fluid, rate, keep)
   local surface = game.surfaces.nauvis
   surface.set_tiles({ { name = "grass-1", position = { x = x, y = y } } })
   -- (the ground around it is cleared, unless `keep`: a pipe put in a layout that is already built)
-  for _, entity in pairs(keep and {} or surface.find_entities_filtered({ area = { { x - 2, y - 2 }, { x + 3, y + 3 } } })) do
+  for _, entity in pairs(keep and {} or surface.find_entities_filtered({ area = { { x - 2, y - 2 }, { x + 3, y + 3 } }, type = "resource", invert = true })) do
     entity.destroy()
   end
   local pipe = surface.create_entity({ name = "lb-infinity-pipe", position = { x = x + 0.5, y = y + 0.5 }, force = game.forces.player })
@@ -3276,7 +3278,7 @@ function api.wire_state_run(what)
   local surface, area = lab.editing_area(player)
   if what == "clear" then
     local kept = 0
-    for _, entity in pairs(surface.find_entities_filtered({ area = area })) do
+    for _, entity in pairs(surface.find_entities_filtered({ area = area, type = "resource", invert = true })) do
       local ok, recipe = pcall(function() return entity.get_recipe() end)
       local keep = entity.type == "transport-belt" or entity.type == "inserter" or (ok and recipe)
       if supply.is_supply(entity.name) then
@@ -3285,7 +3287,7 @@ function api.wire_state_run(what)
           supply.configure(entity, { "copper-plate" }, { "copper-plate" })
         end
       elseif entity.type ~= "character" and not keep then
-        entity.destroy()
+        supply.destroy_part(entity)
       elseif entity.type == "assembling-machine" and not (ok and recipe) then
         entity.destroy()
       else
@@ -3634,7 +3636,7 @@ function api.undo_instance(instance_id)
   local actions = {}
   for _, state in pairs(instance.base) do
     if state.name and state.position then
-      for _, found in pairs(surface.find_entities_filtered({ position = state.position, radius = 0.6 })) do
+      for _, found in pairs(surface.find_entities_filtered({ position = state.position, radius = 0.6, type = "resource", invert = true })) do
         if found.name == state.name or (found.type == "entity-ghost" and found.ghost_name == state.name) then
           actions[#actions + 1] = { type = "built-entity", surface_index = surface.index,
             target = { name = state.name, position = { x = state.position.x, y = state.position.y } } }
@@ -4128,7 +4130,7 @@ function api.mp_lab_state(index)
   end
   local count = 0
   local surface, area = lab.editing_area(player)
-  for _, entity in pairs(surface.find_entities_filtered({ area = area })) do
+  for _, entity in pairs(surface.find_entities_filtered({ area = area, type = "resource", invert = true })) do
     if entity.type ~= "character" and entity.type ~= "entity-ghost" and entity.type ~= "tile-ghost" then
       count = count + 1
     end
@@ -4302,7 +4304,7 @@ function api.quick_mine_at(x, y)
   local player = game.players[1]
   -- (the building there, not the invisible click targets of the boxes of designs inside, which stand over their parts)
   local target
-  for _, entity in pairs(player.surface.find_entities_filtered({ position = { x, y }, radius = 0.4 })) do
+  for _, entity in pairs(player.surface.find_entities_filtered({ position = { x, y }, radius = 0.4, type = "resource", invert = true })) do
     if not entity.name:find("^lb%-hit%-") then
       target = entity
       break

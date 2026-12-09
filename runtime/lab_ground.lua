@@ -2,6 +2,48 @@ local shared = require("runtime.lab_shared")
 local library, expand, SURFACE_NAME, SLOT_SPACING, SLOT_SIZE, MARGIN = shared.library, shared.expand, shared.SURFACE_NAME, shared.SLOT_SPACING, shared.SLOT_SIZE, shared.MARGIN
 local state_root, hide_from_surface_list = shared.state_root, shared.hide_from_surface_list
 
+-- The hidden ground under the floor that lets a drill be built anywhere (see data-final-fixes.lua): laid by map generation with the floor. On a
+-- surface made before there was any, it is laid once over all its chunks, and taken away again where the drills already there dig.
+local FLOOR_ORE = "lb-floor-ore"
+local function floor_ore_settings()
+  return prototypes.entity[FLOOR_ORE] and { [FLOOR_ORE] = {} } or {}
+end
+
+local function lay_floor_ore(existing)
+  local done = storage.lb.floor_ore_state
+  if done == true or not prototypes.entity[FLOOR_ORE] then
+    return
+  end
+  if not done then
+    -- (the map generation told first, laid from the next tick on: laid in the same tick, the chunks made already got none)
+    local settings = existing.map_gen_settings
+    settings.autoplace_settings = settings.autoplace_settings or {}
+    settings.autoplace_settings.entity = { treat_missing_as_default = false, settings = floor_ore_settings() }
+    existing.map_gen_settings = settings
+    storage.lb.floor_ore_state = game.tick
+    return
+  end
+  if game.tick <= done then
+    return
+  end
+  storage.lb.floor_ore_state = true
+  -- (the chunks named: without them, the chunks made already got none. Measured: 331 chunks in 0.6 s, once; the save grew by 70 kB)
+  local chunks = {}
+  for chunk in existing.get_chunks() do
+    if existing.is_chunk_generated(chunk) then
+      chunks[#chunks + 1] = { chunk.x, chunk.y }
+    end
+  end
+  existing.regenerate_entity({ FLOOR_ORE }, chunks)
+  for _, drill in pairs(existing.find_entities_filtered({ type = "mining-drill" })) do
+    local radius = drill.prototype.mining_drill_radius or 0.5
+    local x, y = drill.position.x, drill.position.y
+    for _, ore in pairs(existing.find_entities_filtered({ name = FLOOR_ORE, area = { { x - radius, y - radius }, { x + radius, y + radius } } })) do
+      ore.destroy()
+    end
+  end
+end
+
 local function surface()
   local existing = game.surfaces[SURFACE_NAME]
   if existing then
@@ -10,12 +52,14 @@ local function surface()
       existing.always_day = true
     end
     hide_from_surface_list(existing)
+    lay_floor_ore(existing)
     return existing
   end
+  storage.lb.floor_ore_state = true
   local created = game.create_surface(SURFACE_NAME, {
     default_enable_all_autoplace_controls = false,
     autoplace_settings = {
-      entity = { treat_missing_as_default = false, settings = {} },
+      entity = { treat_missing_as_default = false, settings = floor_ore_settings() },
       -- Only the editing floor is placed by map generation: no grass, water or anything else.
       tile = { treat_missing_as_default = false,
                settings = { ["lb-floor-1"] = {}, ["lb-floor-2"] = {} } },
@@ -224,9 +268,10 @@ local function clear_area(lab_surface, origin)
   -- The whole editing area is cleared, so nothing is left behind. Slots are SLOT_SPACING tiles apart, so no
   -- other design's area is reached.
   local area = area_at(origin)
-  for _, entity in pairs(lab_surface.find_entities(area)) do
+  -- (all but the hidden ground under the floor, see FLOOR_ORE: it stays, and comes back where a drill dug)
+  for _, entity in pairs(lab_surface.find_entities_filtered({ area = area, name = FLOOR_ORE, invert = true })) do
     if entity.valid and entity.type ~= "character" then
-      entity.destroy()
+      shared.supply.destroy_part(entity)
     end
   end
   -- Tiles laid there (concrete, landfill...) go as well, or a discarded edit would leave them for the next one.

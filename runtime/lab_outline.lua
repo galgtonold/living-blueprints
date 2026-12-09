@@ -34,8 +34,8 @@ local function content_box(lab_surface, origin)
   local area_left, area_top = whole.left_top.x, whole.left_top.y
   local area_right, area_bottom = whole.right_bottom.x, whole.right_bottom.y
   local left, top, right, bottom
-  for _, entity in pairs(lab_surface.find_entities({ left_top = { x = area_left, y = area_top },
-    right_bottom = { x = area_right, y = area_bottom } })) do
+  for _, entity in pairs(lab_surface.find_entities_filtered({ area = { left_top = { x = area_left, y = area_top },
+    right_bottom = { x = area_right, y = area_bottom } }, type = "resource", invert = true })) do
     -- Ambient creatures and loose items are not part of the design, so they do not stretch the box.
     if entity.valid and entity.type ~= "character" and entity.type ~= "item-entity" and entity.type ~= "fish"
         and not TEST_SET[entity.name] and entity.name:sub(1, 7) ~= "lb-hit-" and not (entity.type == "entity-ghost" and TEST_SET[entity.ghost_name])
@@ -413,7 +413,7 @@ shared.is_preview = is_preview
 local function snap_parts(lab_surface, origin)
   local whole = shared.area_at(origin)
   local count = 0
-  for _, entity in pairs(lab_surface.find_entities({ whole.left_top, whole.right_bottom })) do
+  for _, entity in pairs(lab_surface.find_entities_filtered({ area = { whole.left_top, whole.right_bottom }, type = "resource", invert = true })) do
     local name = entity.type == "entity-ghost" and entity.ghost_name or entity.name
     local kind = entity.type == "entity-ghost" and entity.ghost_type or entity.type
     if entity.valid and kind ~= "character" and kind ~= "item-entity" and kind ~= "fish" and not TEST_SET[name] and name:sub(1, 7) ~= "lb-hit-"
@@ -473,7 +473,7 @@ local function ghost_copies(lab_surface, box, steps, w, h, objects, conflicts)
         local box = ghost.bounding_box
         local area = { { box.left_top.x + 0.05, box.left_top.y + 0.05 }, { box.right_bottom.x - 0.05, box.right_bottom.y - 0.05 } }
         local blocked, clash = false, false
-        for _, found in pairs(lab_surface.find_entities_filtered({ area = area })) do
+        for _, found in pairs(lab_surface.find_entities_filtered({ area = area, type = "resource", invert = true })) do
           if found.valid and found.force.name ~= PREVIEW_FORCE and found.name:sub(1, 7) ~= "lb-hit-" and found.type ~= "character" then
             blocked = true
             local name = found.type == "entity-ghost" and found.ghost_name or found.name

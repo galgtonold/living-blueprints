@@ -113,7 +113,7 @@ function validation.build(text, index, x, y)
   end
   local leftover = #surface.find_entities_filtered({ area = area, type = "entity-ghost" })
   local counts = {}
-  for _, entity in pairs(surface.find_entities_filtered({ area = area })) do
+  for _, entity in pairs(surface.find_entities_filtered({ area = area, type = "resource", invert = true })) do
     counts[entity.name] = (counts[entity.name] or 0) + 1
   end
   return { area = area, counts = counts, ghosts = leftover }

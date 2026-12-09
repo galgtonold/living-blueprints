@@ -155,6 +155,8 @@ function lab.apply_location(name)
   if not lab_surface then
     return
   end
+  -- (kept: a shoreline pump built now pumps what that place's seas hold, see supply.location_fluid)
+  storage.lb.lab_location = name or "nauvis"
   local properties
   if name == "space-platform" and prototypes.surface and prototypes.surface["space-platform"] then
     properties = prototypes.surface["space-platform"].surface_properties
@@ -441,7 +443,7 @@ function lab.draw_child_plan(player, child_id, anchor, rotation, key, overrides,
     local at = expand.rotate_position(element_state.position, rotation)
     local half_x, half_y = world.half_extents({ name = element_state.name, direction = expand.placed_direction(element_state, rotation) })
     local x, y = anchor.x + at.x, anchor.y + at.y
-    for _, found in pairs(lab_surface.find_entities_filtered({ area = { { x - half_x + 0.05, y - half_y + 0.05 }, { x + half_x - 0.05, y + half_y - 0.05 } } })) do
+    for _, found in pairs(lab_surface.find_entities_filtered({ area = { { x - half_x + 0.05, y - half_y + 0.05 }, { x + half_x - 0.05, y + half_y - 0.05 } }, type = "resource", invert = true })) do
       local name = found.type == "entity-ghost" and found.ghost_name or found.name
       if found.valid and TEST_SET[name] and found.force.name ~= "lb-preview" then
         found.destroy()
@@ -572,7 +574,7 @@ function lab.clear_items(player)
     return 0
   end
   local emptied = 0
-  for _, entity in pairs(surface.find_entities_filtered({ area = area })) do
+  for _, entity in pairs(surface.find_entities_filtered({ area = area, type = "resource", invert = true })) do
     if entity.valid then
       if entity.type == "item-entity" then
         entity.destroy()

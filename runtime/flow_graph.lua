@@ -605,7 +605,7 @@ end
 
 -- (the entities on a spot of a surface, within `radius` of it)
 local function entities_at(surface, x, y, radius)
-  return surface.find_entities_filtered({ area = { { x - radius, y - radius }, { x + radius, y + radius } } })
+  return surface.find_entities_filtered({ area = { { x - radius, y - radius }, { x + radius, y + radius } }, type = "resource", invert = true })
 end
 
 -- (adds the items a requester chest, a buffer chest or a hub asks for to the set `into`; nothing for a chest that asks for nothing)
@@ -1122,7 +1122,8 @@ local function belt_phases(st)
       st.loaders[#st.loaders + 1] = { entity = entity, segment = segment, container = container, input = input }
       return segment
     end
-    st.found = st.surface.find_entities_filtered({ area = st.area })
+    -- (no ground: what a drill digs is read for it, and the editing area's floor has hidden ground under every tile, see supply.FLOOR_ORE)
+    st.found = st.surface.find_entities_filtered({ area = st.area, type = "resource", invert = true })
     return true
   end
   st.phases[#st.phases + 1] = function(budget)
@@ -1654,9 +1655,12 @@ local function machine_phases(st)
       local counts, total, held = {}, 0, {}
       for _, resource in pairs(st.surface.find_entities_filtered({ type = "resource", area = { { drill.position.x - radius, drill.position.y - radius },
           { drill.position.x + radius, drill.position.y + radius } } })) do
-        counts[resource.name] = (counts[resource.name] or 0) + 1
-        held[resource.name] = (held[resource.name] or 0) + resource.amount
-        total = total + 1
+        -- (not the hidden ground under the editing area's floor, see supply.FLOOR_ORE)
+        if resource.name ~= "lb-floor-ore" then
+          counts[resource.name] = (counts[resource.name] or 0) + 1
+          held[resource.name] = (held[resource.name] or 0) + resource.amount
+          total = total + 1
+        end
       end
       local outputs, cycle, fluid, needs = {}, 0, false, {}
       for name, count in pairs(counts) do
