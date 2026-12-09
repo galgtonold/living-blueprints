@@ -463,6 +463,18 @@ def main() -> int:
         t.check("a mining drill in the editing area starts on iron ore, which it already digs", drill.get("resource") == "iron-ore" and drill.get("held") and dug.strip() == "iron-ore", (drill, dug))
         drill_set = game.call("object_window_set", "living-blueprints-lab", rx - 14.5, ry + 16.5, "copper-ore", None)
         t.check("the window of a drill lays another resource under it", drill_set.get("resource") == "copper-ore", drill_set)
+        # A drill with nothing where it puts its ore out says so: a belt, chest or machine is missing there, not an inserter (it needs none).
+        # (the words for each machine are kept while the efficiency view is on)
+        if game.rcon.command("/sc __living-blueprints__ rcon.print(tostring(storage.lb.efficiency_view and storage.lb.efficiency_view[1] or false))").strip() != "true":
+            game.call("gui_click", "lb-efficiency")
+        game.call("flow_refresh_now")
+        why_text = ("/sc __living-blueprints__ local open = storage.lb.lab.open[1] local out = {} "
+                    "for _, w in pairs(open and open.flow_why or {}) do out[#out + 1] = serpent.line(w.text) end rcon.print(table.concat(out, ' | '))")
+        t.check("a drill that drops its ore on nothing is told that nothing stands where it puts it, not that an inserter is missing",
+                t.wait_until(lambda: any("lb.flow-why-no-drop" in w and "copper-ore" in w for w in game.rcon.command(why_text).split(" | ")), 15)
+                and not any("lb.flow-why-no-output" in w and "copper-ore" in w for w in game.rcon.command(why_text).split(" | ")),
+                [game.rcon.command(why_text), [m for m in game.last_flow_report().get("machines", []) if "drill" in str(m.get("name"))],
+                 (game.last_flow_report().get("debug"))])
         # The game lets a drill go only where there is something to dig: while a drill is held in the editing area, its floor holds a hidden one
         # everywhere (supply.FLOOR_ORE), none where a drill digs, so a drill is built on empty floor by hand and from a blueprint, and digs only the
         # ore it was given. With no drill in the hand there is none (every look at the area would go through a hundred thousand of them).
@@ -483,6 +495,21 @@ def main() -> int:
                 drills == "true,true,0", drills)
         game.run("game.players[1].clear_cursor()")
         t.check("and it goes again when the hand is empty", t.wait_until(lambda: game.run(floor_ore).strip() == "0", 10), game.run(floor_ore))
+        # Pollution over the editing area goes slowly by itself: a button takes it away, without stopping anything.
+        polluted = ("/sc __living-blueprints__ local lab = package.loaded['__living-blueprints__/runtime/lab.lua'] local s, a = lab.editing_area(game.players[1]) "
+                    "local total = 0 for x = a.left_top.x + 16, a.right_bottom.x, 32 do for y = a.left_top.y + 16, a.right_bottom.y, 32 do "
+                    "total = total + s.get_pollution({x, y}) end end rcon.print(tostring(math.floor(total)))")
+        game.rcon.command("/sc __living-blueprints__ local lab = package.loaded['__living-blueprints__/runtime/lab.lua'] local s, a = lab.editing_area(game.players[1]) "
+                          "s.pollute({a.left_top.x + 40, a.left_top.y + 40}, 5000)")
+        before = int(game.rcon.command(polluted).strip() or 0)
+        button = game.rcon.command("/sc local function find(e) if e.name == 'lb-clear-pollution' then return true end for _, c in pairs(e.children) do "
+                                   "if find(c) then return true end end return false end local bar = game.players[1].gui.screen['lb-toolbar'] "
+                                   "local names = {} for _, c in pairs(game.players[1].gui.screen.children) do names[#names + 1] = c.name end "
+                                   "rcon.print(bar and tostring(find(bar)) or ('no toolbar; screen: ' .. table.concat(names, ',')))").strip()
+        t.check("the toolbar has a button that clears pollution", button == "true", button)
+        game.call("gui_click", "lb-clear-pollution")
+        after = int(game.rcon.command(polluted).strip() or 0)
+        t.check("and pressed, it takes away the pollution over the editing area", before >= 4000 and after == 0, (before, after))
         # A belt a mining drill puts ore on, with nothing taking it off, ends in a drain (an output), also with no inserter anywhere.
         game.call("ground_part_place", "living-blueprints-lab", "electric-mining-drill", rx - 30.5, ry + 36.5, "electric-mining-drill")
         game.run("local s = game.surfaces['living-blueprints-lab'] for i = 0, 5 do s.create_entity{name = 'transport-belt', "

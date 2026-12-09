@@ -385,6 +385,12 @@ local function entity_named(name, fallback)
 end
 
 -- Whether a machine burns an item (a biochamber its nutrients): what it is missing is its fuel then.
+-- Whether a machine puts what it makes in front of it itself (a mining drill, a recycler), with no inserter taking it out.
+local function drops_itself(machine)
+  local entity = machine.name and prototypes.entity[machine.name]
+  return entity ~= nil and (entity.type == "mining-drill" or entity.vector_to_place_result ~= nil)
+end
+
 local function burns(machine, item)
   local entity = machine.name and prototypes.entity[machine.name]
   local burner = entity and entity.burner_prototype
@@ -520,6 +526,11 @@ function lab.machine_efficiency_lines(machine)
       text = { "lb.flow-none", IN .. icons(diagnosis.items) }
       why = { burns(machine, (diagnosis.items or {})[1]) and "lb.flow-why-no-fuel" or "lb.flow-why-missing", named(diagnosis.items) }
       root, own = nil, true
+    elseif diagnosis and diagnosis.kind == "no_output" and drops_itself(machine) then
+      -- (a drill or a recycler puts what it makes in front of it, with no inserter: nothing stands there to take it)
+      text = OUT .. icons(diagnosis.items) .. " [entity=transport-belt]?"
+      why = { "lb.flow-why-no-drop", named(diagnosis.items) }
+      root = nil
     elseif diagnosis and diagnosis.kind == "no_output" then
       -- (nothing takes its product out: an inserter is missing)
       text = OUT .. icons(diagnosis.items) .. " [entity=inserter]?"

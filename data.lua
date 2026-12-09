@@ -225,6 +225,18 @@ data:extend({
     invert_colors = true,
   },
   {
+    -- (the game's pollution icon, drawn black as the shortcut bar's icons are)
+    type = "sprite",
+    name = "lb-pollution-black",
+    filename = "__core__/graphics/icons/mip/side-map-menu-buttons.png",
+    priority = "high",
+    size = 64,
+    y = 3 * 64,
+    mipmap_count = 2,
+    flags = { "gui-icon" },
+    invert_colors = true,
+  },
+  {
     -- (the game's technology icon, drawn black as the shortcut bar's icons are)
     type = "sprite",
     name = "lb-technology-black",

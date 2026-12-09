@@ -157,7 +157,7 @@ local function name_taken(text, except_id)
   return false
 end
 
-local TOOLBAR_WIDTH = 192 -- (five buttons of 36 and the frame round them)
+local TOOLBAR_WIDTH = 228 -- (six buttons of 36 and the frame round them)
 local PICKER = "lb-picker"
 local MERGE = "lb-merge"
 local TOGGLE = "lb-toggle"

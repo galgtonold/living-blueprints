@@ -568,6 +568,27 @@ end
 -- Takes everything loose out of the editing area: items on belts and in machines and chests, fluids, and items on
 -- the ground, so a design that was changed can be tried again from empty. The test setups are left as they are.
 -- Returns how many things were emptied.
+-- Takes away the pollution over the editing area (it goes slowly by itself, and stays over a design that makes much of it long after), chunk by
+-- chunk; returns how much there was, rounded.
+function lab.clear_pollution(player)
+  local surface, area = lab.editing_area(player)
+  if not surface then
+    return 0
+  end
+  local cleared = 0
+  for cx = math.floor(area.left_top.x / 32), math.ceil(area.right_bottom.x / 32) - 1 do
+    for cy = math.floor(area.left_top.y / 32), math.ceil(area.right_bottom.y / 32) - 1 do
+      local spot = { cx * 32 + 16, cy * 32 + 16 }
+      local amount = surface.get_pollution(spot)
+      if amount > 0 then
+        surface.pollute(spot, -amount)
+        cleared = cleared + amount
+      end
+    end
+  end
+  return math.floor(cleared + 0.5)
+end
+
 function lab.clear_items(player)
   local surface, area = lab.editing_area(player)
   if not surface then
