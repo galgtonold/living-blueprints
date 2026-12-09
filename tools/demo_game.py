@@ -12,6 +12,7 @@ Usage: python tools/demo_game.py              start the sample game, from the sa
        python tools/demo_game.py --rebuild    build the world again
        python tools/demo_game.py --sandbox    also copy the saved world to tools/sandbox/saves/sample.zip
 """
+import _paths  # noqa: F401,E402 (tools/ and its folders on the path: see tools/_paths.py)
 import hashlib
 import inspect
 import pathlib

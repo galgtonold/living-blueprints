@@ -12,8 +12,8 @@
 --                or a taker at its full speed: then the machine does as much as is used (demand), which is no fault.
 -- A machine's cause is the set of its roots; a solve that did not settle marks them as approximate.
 --
--- Pure Lua, no game API: the mod uses it (runtime/flow_graph.lua) and so do the tools that check it against the cause oracle offline
--- (tools/cause_bench.py).
+-- Pure Lua, no game API: the mod uses it (runtime/flow/flow_graph.lua) and so do the tools that check it against the cause oracle offline
+-- (tools/flow/cause_bench.py).
 local cause = {}
 
 local TIGHT = 0.03   -- within this share of a limit counts as at it

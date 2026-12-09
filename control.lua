@@ -1,32 +1,32 @@
 -- Entry point: wires Factorio events and console commands to the mod modules.
-local instances = require("runtime.instances")
-local sync = require("runtime.sync")
-local undo = require("runtime.undo")
-local library = require("runtime.library")
-local words = require("runtime.words")
-local map = require("runtime.map")
+local instances = require("runtime.placements.instances")
+local sync = require("runtime.placements.sync")
+local undo = require("runtime.placements.undo")
+local library = require("runtime.library.library")
+local words = require("runtime.base.words")
+local map = require("runtime.placements.map")
 local console = require("runtime.commands")
 -- (the test functions: only in a test run, with the probe mod; see the remote interface at the end)
 local api = script.active_mods["lb-screenshot-probe"] and require("runtime.api") or nil
 local gui = require("runtime.gui")
-local tool = require("runtime.tool")
+local tool = require("runtime.placements.tool")
 local lab = require("runtime.lab")
-local map_actions = require("runtime.map_actions")
-local alerts = require("runtime.alerts")
-local adopt = require("runtime.adopt")
-local infinity = require("runtime.infinity")
-local supply = require("runtime.supply")
-local nesting = require("runtime.nesting")
+local map_actions = require("runtime.placements.map_actions")
+local alerts = require("runtime.placements.alerts")
+local adopt = require("runtime.placements.adopt")
+local infinity = require("runtime.parts.infinity")
+local supply = require("runtime.parts.supply")
+local nesting = require("runtime.placements.nesting")
 local expand = require("core.expand")
-local perf = require("runtime.perf")
-local wire = require("runtime.wire")
-local sharing = require("runtime.sharing")
-local world = require("runtime.world")
-local variants = require("runtime.variants")
-local lab_shared = require("runtime.lab_shared")
-local production = require("runtime.production")
+local perf = require("runtime.base.perf")
+local wire = require("runtime.parts.wire")
+local sharing = require("runtime.library.sharing")
+local world = require("runtime.placements.world")
+local variants = require("runtime.flow.variants")
+local lab_shared = require("runtime.lab.shared")
+local production = require("runtime.flow.production")
 variants.connect(lab, lab_shared)
--- (every handler registered below is timed when profiling is on, see runtime/perf.lua)
+-- (every handler registered below is timed when profiling is on, see runtime/base/perf.lua)
 local script = perf.timed(script)
 
 -- Parts that cannot turn keep their direction in rotated placements (see core/expand.lua).
@@ -549,7 +549,7 @@ local function still_held(player_index, tick)
 end
 
 script.on_event(defines.events.on_selected_entity_changed, function(event)
-  -- (pointing at the name of a placement shows its full name: see runtime/map.lua)
+  -- (pointing at the name of a placement shows its full name: see runtime/placements/map.lua)
   local pointing = game.get_player(event.player_index)
   if pointing and pointing.valid and storage.lb and not game_window_open(pointing) then
     map.hover(pointing)
@@ -891,7 +891,7 @@ end
 -- A player who leaves mid-edit: their editing session ends, so the design is not left locked.
 -- Before the player leaves, so their character and items are still there to be returned.
 script.on_event(defines.events.on_pre_player_left_game, function(event)
-  -- (tools/mp_test.py keeps the editing area of a player whose game is loaded, which is what a joining player's game is like for the editor)
+  -- (tools/tests/mp_test.py keeps the editing area of a player whose game is loaded, which is what a joining player's game is like for the editor)
   if storage.lb and storage.lb.keep_editor_sessions then
     return
   end
@@ -925,7 +925,7 @@ local CLOSABLE = { ["lb-frame"] = true, ["lb-panel"] = true,
   ["lb-picker"] = true, ["lb-repeat"] = true, ["lb-exchange-window"] = true, ["lb-tree-window"] = true,
   ["lb-folder-edit"] = true, ["lb-params"] = true, ["lb-pp"] = true, ["lb-research"] = true, ["lb-dashboard"] = true,
   ["lb-adopt-explain"] = true, ["lb-help"] = true, ["lb-area-export"] = true, ["lb-folder-window"] = true, ["lb-dpick"] = true }
--- Which game control was pressed this tick (see gui.key_pressed in gui_picker.lua): E in the editing area is the item picker's.
+-- Which game control was pressed this tick (see gui.key_pressed in gui/picker.lua): E in the editing area is the item picker's.
 for key in pairs({ library = true, inventory = true, escape = true }) do
   script.on_event("lb-key-" .. key, function(event)
     gui.key_pressed(key, event)
@@ -990,7 +990,7 @@ script.on_event(defines.events.on_tick, function(event)
         perf.step("lab.sync_key_permissions", lab.sync_key_permissions, player)
       end
     end
-    -- (the figures of placements with values of their own, a little a tick, see runtime/variants.lua)
+    -- (the figures of placements with values of their own, a little a tick, see runtime/flow/variants.lua)
     perf.step("variants.tick", variants.tick, event.tick)
   end
   local mining = storage.lb and storage.lb.quick_mining
@@ -1478,7 +1478,7 @@ for _, name in ipairs({ "on_force_reset", "on_technology_effects_reset" }) do
   end
 end
 
--- Undoing the placing of a design (Ctrl+Z) forgets the placement and its map box (see runtime/undo.lua).
+-- Undoing the placing of a design (Ctrl+Z) forgets the placement and its map box (see runtime/placements/undo.lua).
 script.on_event(defines.events.on_undo_applied, function(event)
   -- A marker of the window's own actions (a placement unlinked, a design deleted): taken away again, and what it stands for taken back.
   local player = game.get_player(event.player_index)
@@ -1775,7 +1775,7 @@ script.on_nth_tick(RESOLVE_INTERVAL, function()
   end
 end)
 
--- Every other tick: the clicks on the map's buttons (see map_actions.lua), windows of parts that are gone, the undo bar's time, and the dragging
+-- Every other tick: the clicks on the map's buttons (see placements/map_actions.lua), windows of parts that are gone, the undo bar's time, and the dragging
 -- of parameters.
 script.on_nth_tick(2, function(event)
   map_actions.flush(event.tick, gui.click)
@@ -1935,14 +1935,14 @@ local function check_placement(id, definitions, what, region, with_tiles)
   return plan
 end
 
--- The live scenes of the help window, while someone looks at one (see runtime/help_scenes.lua).
-local help_scenes = require("runtime.help_scenes")
+-- The live scenes of the help window, while someone looks at one (see runtime/gui/help_scenes.lua).
+local help_scenes = require("runtime.gui.help_scenes")
 script.on_nth_tick(help_scenes.STEP, function()
   help_scenes.tick()
 end)
 
--- (test sampling of belts, see runtime/flow_validation.lua)
-local flow_validation = script.active_mods["lb-screenshot-probe"] and require("runtime.flow_validation") or nil
+-- (test sampling of belts, see runtime/flow/flow_validation.lua)
+local flow_validation = script.active_mods["lb-screenshot-probe"] and require("runtime.flow.flow_validation") or nil
 -- Where the other players of an edit are looking.
 script.on_nth_tick(4, function()
   lab.update_views()
@@ -1959,7 +1959,7 @@ end
 -- (the figures at the belt ends follow a change within a fraction of a second)
 script.on_nth_tick(15, function(event)
   gui.flush_deferred_refresh()
-  -- (the window a click on a placement's name opened goes after a few seconds, see runtime/map.lua)
+  -- (the window a click on a placement's name opened goes after a few seconds, see runtime/placements/map.lua)
   map.expire_info(event.tick)
   for _, player in pairs(game.connected_players) do
     if lab.open_for(player) then
@@ -1982,7 +1982,7 @@ local function still_waiting(surface, spot)
 end
 
 script.on_nth_tick(60, function()
-  -- The interfaces of the editing area give and take power: each second they are brought back to half full (see runtime/lab_power.lua).
+  -- The interfaces of the editing area give and take power: each second they are brought back to half full (see runtime/lab/power.lua).
   if storage.lb and storage.lb.lab and next(storage.lb.lab.open or {}) then
     lab.keep_grids()
     -- (and the labs use their packs, see lab.run_labs)

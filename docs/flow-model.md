@@ -34,7 +34,7 @@ in a graph with loops a machine puts down no more than what it took in the round
 made the rest of nothing, and the loop carried it on: three wood makers that get back 99 saws of 100 kept their loop full with no saw maker);
 a round asked again is made again while what goes round the loops still moves; and a settling ends only when the loops stand still too (or
 come back to where they were two sweeps before: the turns top a full loop up a little and the sweeps after take it off again). A loop fills
-or runs dry one lap a round, so a loop that loses 1 in 100 takes a few thousand rounds to empty. Checked in `tools/settle_cases.py`: a
+or runs dry one lap a round, so a loop that loses 1 in 100 takes a few thousand rounds to empty. Checked in `tools/flow/settle_cases.py`: a
 catalyst that comes back 99 or 90 times in 100 (topped up by a saw maker: as much as the loop loses; none: nothing runs; the saws sent to a
 belt that ends: nothing runs), and ore grades with byproducts going back to the start. The cases use filter inserters; an inserter that puts
 everything a machine makes onto a closed loop fills it with the main product, which jams it, as in the game. A closed loop jams in the game when something tops it up faster than it loses: a
@@ -43,8 +43,8 @@ machines putting the item back need; they keep it in their output and stop, and 
 machine stood still, the loop packed). The long-run balance would have the top-up held to what the loop loses; the model instead finds,
 after settling, a machine that only makes the item and is held back by room on a loop with no drain for it, where other machines put it
 back (`loop_locks`), and settles again with those machines at nothing. A top-up short of something else (a saw maker with too little iron)
-does not jam it, and runs at what the loop loses. Checked in the game by `tools/loop_validation.py`: the designs are built from the recipes of a
-test-only mod (`tools/test_mod/lb-test-recipes`, in instance r: .itest/mods-r), run through `tools/flow_validation.py` for an hour of game time,
+does not jam it, and runs at what the loop loses. Checked in the game by `tools/flow/loop_validation.py`: the designs are built from the recipes of a
+test-only mod (`tools/test_mod/lb-test-recipes`, in instance r: .itest/mods-r), run through `tools/flow/flow_validation.py` for an hour of game time,
 and all five agree with the model (the two topped-up saw loops and the ore grades jam; a saw loop with no saw maker stands still; saws sent
 out of the design keep one plank maker going at what the saw maker makes).
 
@@ -84,7 +84,7 @@ the iron first when everything runs). Settled one at a time they slide down toge
 the shared belt starves them at once. The early-game logistics mall of the corpus falls toward nothing as the budget grows, where in the game
 (and in the long run, its end products going into chests nothing takes from) that chain keeps running. Moving such groups together while
 keeping the belt order needs a different way of settling; tried and taken out again: groups found by what limits each machine (the
-reasons do not show the holding), and a third try lowered from full speed (the shared belt). After three sweeps of a settling a machine moves only half of the way to its new rate: two makers that hold each other down otherwise swing between full speed and nothing, as they do in the game, and the settling never ends (the pairs of `tools/settle_cases.py` now settle at their long-run answer; the case with four items sharing belt sides still falls to nothing, even started from its answer - left as it is, several items on one side of a belt being rare - and the loops now reach theirs, see "A loop of lanes" above). `result.lost` lists where items went in and did not come out, where a dead end
+reasons do not show the holding), and a third try lowered from full speed (the shared belt). After three sweeps of a settling a machine moves only half of the way to its new rate: two makers that hold each other down otherwise swing between full speed and nothing, as they do in the game, and the settling never ends (the pairs of `tools/flow/settle_cases.py` now settle at their long-run answer; the case with four items sharing belt sides still falls to nothing, even started from its answer - left as it is, several items on one side of a belt being rare - and the loops now reach theirs, see "A loop of lanes" above). `result.lost` lists where items went in and did not come out, where a dead end
 received flow, and machines whose balance does not hold; `result.notes` says `unsettled` when the iteration did not settle or its budget
 (`options.work`, in node-rounds, used by the editor) ran out. In both cases the editor shows the figure with a `~`.
 
@@ -95,7 +95,7 @@ received flow, and machines whose balance does not hold; `result.notes` says `un
 
 ## Checked against the game
 
-`python tools/flow_calibration.py` builds each layout in a headless test game with the mod's supplies (an item at a rate on a lane) and drains (which count what they take
+`python tools/flow/flow_calibration.py` builds each layout in a headless test game with the mod's supplies (an item at a rate on a lane) and drains (which count what they take
 away), runs it for 15 seconds after a 15 second warm-up, and reads the drains. All nine rules held as the model assumes:
 
 | Rule | Measured |
@@ -141,7 +141,7 @@ a loop of a splitter and a side-load carrying 4 a second settled at 2 and 2 on t
 
 ## The adapter
 
-`runtime/flow_graph.lua` reads an area of a surface into the graph (`flow_graph.build`) and gives the answer back by tile (`flow_graph.solve`:
+`runtime/flow/flow_graph.lua` reads an area of a surface into the graph (`flow_graph.build`) and gives the answer back by tile (`flow_graph.solve`:
 `tiles["x,y"] = {left, right}` with `flow` and `up_to`, the `ends` of belts that nothing reads, the `open_ends` (ends that take everything), the
 `machines` with crafts and what holds them back, `lost`, `approximate` and `notes` for what was not counted). It understands belts, curves,
 side-loads (both lanes of the side belt land on the near lane, the upstream-side lane first; onto an underground entrance or exit only one lane
@@ -168,7 +168,7 @@ their rate, or without limit), machines that make a fluid put it in and machines
 producers are held to what is used; something the model does not know in a network (a pumpjack, a boiler) is assumed to supply whatever is asked. A belt that simply ends is a dead end: it takes nothing, the belt fills
 up and what arrives overflows to wherever else there is room. Only a supply tile at the end (a drain, as Wire up places at an output) takes everything.
 
-Items of a quality are items of their own (`runtime/item_key.lua`: "iron-plate" for a normal one, "iron-plate@rare" for a rare one, shown with the
+Items of a quality are items of their own (`runtime/base/item_key.lua`: "iron-plate" for a normal one, "iron-plate@rare" for a rare one, shown with the
 quality in its icon): a machine's recipe quality is the quality of its ingredients, and its products are spread over that quality and the better
 ones by its quality chance (the game's `effects.quality`; one tier better at the chance, each tier after that a tenth as often: measured in 2.1,
 four quality modules 3 gave 89% normal, 9.75% uncommon, 0.9% rare, 0.1% epic gears, the same for a recycler), never past the best quality the
@@ -196,7 +196,7 @@ loop and an iron plate loop with their input belt ending in nothing both stood s
 items from one machine to another (a bulk inserter moving chests of every quality to a recycler) shares its hand among them by what the machine
 makes of each; in turn, its first item took all of it, and the machine stood still for the others. Known: where the recycled items come onto the lane near the inserters of a machine that has two, the
 inserters are counted to take about half of them from it (the share of a near lane among inserters is worked out from what reached it in the
-last round); the rest is not counted, so the supply of the plates is shown too high (3.6 a second, not 3.19, in `tools/quality_test.py`) and
+last round); the rest is not counted, so the supply of the plates is shown too high (3.6 a second, not 3.19, in `tools/tests/quality_test.py`) and
 what leaves the loop a quarter too low. Items that are put where nothing ever takes them away (`flow.trap`, before the solving: what can be taken off each lane further
 on, and what can reach it) fill the belt in the game: an inserter between belts that would put such an item down jams, and a machine that
 follows another (a recycler) and makes an item none of its inserters can get away stops, and the one it follows with it. The editor names
@@ -234,7 +234,7 @@ changed); the editor shows it on the supply's Freshness slider, shown only for i
   Products the recipe marks `reset_freshness_on_craft` (pentapod eggs, bacteria) come out fresh. Chests pass items on as they came.
 - Where an item would spoil completely on its way, the editor names it under the production figures ("spoils on its way through the blueprint", or "in a machine before it is used").
 
-Measured with `tools/freshness_test.py`: a free yellow belt and a packed red belt behind a yellow one within 1 %; a biochamber held back by its
+Measured with `tools/tests/freshness_test.py`: a free yellow belt and a packed red belt behind a yellow one within 1 %; a biochamber held back by its
 input 14.0 % against 14.4 % in the game, held back by its output 24.8 % against 25.9 %.
 
 Items that spoil turn into what they spoil into (the game's spoil result, of the same quality), in the flow itself:
@@ -321,17 +321,17 @@ all (a furnace with no recipe, an inserter with no target, loaders and a side-lo
 
 ## Validation on blueprints
 
-`python tools/flow_fetch_blueprints.py` collects blueprint strings from factorioprints.com into `.itest/flow_blueprints` (not committed),
-`python tools/flow_validation.py [--load F] [--only KEY ...] [--match TEXT]` builds each one in a test game, enables the recipes, powers every
+`python tools/flow/flow_fetch_blueprints.py` collects blueprint strings from factorioprints.com into `.itest/flow_blueprints` (not committed),
+`python tools/flow/flow_validation.py [--load F] [--only KEY ...] [--match TEXT]` builds each one in a test game, enables the recipes, powers every
 electric network, fuels burner machines, puts a supply on every belt input (as full as the belt takes, or `--load F` of its lane capacity)
 and a drain on every exit the game's own finder sees (every other belt end is a dead end), brings machines that the model says cannot get rid of their products to that state, runs for a
 minute of game time to settle, measures two consecutive minutes (the difference between them is printed as `drift`) and holds the model's
 figures against them: what arrives at every exit, item by item, and the crafts of every machine (as crafts that went somewhere, so that
-products piling up in a machine do not count). `python tools/flow_trace.py KEY LABEL` counts the items on every lane of every belt tile and
+products piling up in a machine do not count). `python tools/flow/flow_trace.py KEY LABEL` counts the items on every lane of every belt tile and
 prints a map of where the model and the game differ, which is how the larger differences below were tracked down.
 
 Results (worst relative error over any single exit and item; machines as a share of their maximum; crafts of a recipe summed over its machines).
-They come from the report files of `tools/flow_validation.py`; `python tools/flow_offline.py` replays the saved graphs against the saved game
+They come from the report files of `tools/flow/flow_validation.py`; `python tools/flow/flow_offline.py` replays the saved graphs against the saved game
 figures without a game, which is how a solver change is tried in seconds.
 
 **Belt balancers** (factorioprints "Complete Belt Series", full inputs, no machines): every exit within 5% in 35 of 40.
@@ -392,8 +392,8 @@ Reading it plainly (the claim this supports, and no more):
   game version no longer has) the design is not exercised the way it would be in a factory.
 * Inserter stack bonus: a hand of 2 gives 1.9 times the rate and a hand of 3 gives 2.6 times (measured, calibration script). Larger hands are
   extrapolated (0.6 more per extra item) and not measured.
-* Not validated at all: robots, requester/provider/buffer chests, fluids. (Loops that contain machines: five designs of tools/loop_validation.py, see "A loop of lanes".) The base-game set excludes those on
-  purpose (`SKIP_WORDS` in `tools/flow_validation.py`). Chests and machine-to-machine inserters are checked in `tools/flow_test.py` against
+* Not validated at all: robots, requester/provider/buffer chests, fluids. (Loops that contain machines: five designs of tools/flow/loop_validation.py, see "A loop of lanes".) The base-game set excludes those on
+  purpose (`SKIP_WORDS` in `tools/flow/flow_validation.py`). Chests and machine-to-machine inserters are checked in `tools/tests/flow_test.py` against
   hand-computed figures, not against measurements.
 
 Rules found by looking at the game while tracking differences (the calibration script holds the lane preference):
@@ -441,7 +441,7 @@ Where the model does not match (each was looked into):
 
 How the comparison is made, and its biases:
 
-* `tools/flow_validation.py` builds each design in a test game, enables recipes, powers every electric network, fuels burner machines, puts
+* `tools/flow/flow_validation.py` builds each design in a test game, enables recipes, powers every electric network, fuels burner machines, puts
   a supply on each belt input (what its downstream machines take, as full as the belt takes, or `--load F` of its lane capacity) and a drain on
   every exit found by the game's own finder (a belt or splitter output with nothing in the way that no inserter takes from); every other belt end is a dead end, in the game and in the model, settles it, measures two
   consecutive windows (the difference is printed as `drift`, `UNSTEADY` above 5%) and compares exits item by item and machines as crafts that went somewhere.
@@ -449,9 +449,9 @@ How the comparison is made, and its biases:
   them. This pushes the game towards the model's state in designs with more than one steady state; it is a bias.
 * The game side is kept in `.itest/flow_truth` by set-up, so only changed set-ups are measured again (`--remeasure` forces it; `--quick` runs
   a handful of designs). The game is run at its top speed, about 29 times real time.
-* `tools/flow_trace.py` counts the items on every lane of every belt tile and maps where model and game differ; `tools/flow_validation.py` saves every graph next to the
-  game's figures (`.itest/flow_truth/*.lua`), `tools/flow_offline.py` replays them, `tools/flow_render.py` draws the blueprints, `tools/lab_session.py`
-  keeps one test game running between runs, and `tools/flow_fetch_py.py` collects the Pyanodon blueprints (`FLOW_SOURCE=py_blueprints LB_INSTANCE=p`).
+* `tools/flow/flow_trace.py` counts the items on every lane of every belt tile and maps where model and game differ; `tools/flow/flow_validation.py` saves every graph next to the
+  game's figures (`.itest/flow_truth/*.lua`), `tools/flow/flow_offline.py` replays them, `tools/flow/flow_render.py` draws the blueprints, `tools/lab_session.py`
+  keeps one test game running between runs, and `tools/flow/flow_fetch_py.py` collects the Pyanodon blueprints (`FLOW_SOURCE=py_blueprints LB_INSTANCE=p`).
 
 
 The infinity pipe joins front and back only (see `data.lua`), so a boiler's or a plant's connection takes it only from one side; a plain pipe between them joins either way.

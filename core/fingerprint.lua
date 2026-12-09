@@ -1,6 +1,6 @@
 -- What a design holds, as one text that is the same for the same content: two designs with an equal text are the same design, whatever
 -- ids their parts and links have and wherever on the ground they lie. Used to tell, when a design that is already here is imported again,
--- whether the import brings anything new (see runtime/exchange.lua).
+-- whether the import brings anything new (see runtime/library/exchange.lua).
 --
 -- Not in it: the name (a design may be renamed), the folder it is kept in, the version, the icons (a blueprint always has some, taken from its parts when none were chosen,
 -- so an exported design comes back with icons it did not have), the ids of parts and links (made again by every import), and where the design

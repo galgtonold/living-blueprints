@@ -8,6 +8,7 @@ a console command (/c) cannot see the mod's storage.
 
 In a test: game.peek("dragged.1"), game.view_state().
 """
+import _paths  # noqa: F401,E402 (tools/ and its folders on the path: see tools/_paths.py)
 import json
 import os
 import pathlib

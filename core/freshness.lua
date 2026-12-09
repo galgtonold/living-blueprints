@@ -335,7 +335,7 @@ function freshness.compute(graph, solution, spoil, turns_into)
       return
     end
     if machine.spoil then
-      -- (an item spoiling where it stands, see flow_graph.lua: what it turns into is new, fresh; and it is no machine that waits or is warned of)
+      -- (an item spoiling where it stands, see flow/flow_graph.lua: what it turns into is new, fresh; and it is no machine that waits or is warned of)
       local out = {}
       for item in pairs(machine.outputs) do
         if seconds_of(item) then out[item] = 0 end
@@ -627,7 +627,7 @@ function freshness.compute(graph, solution, spoil, turns_into)
       end
       for item, on_it in pairs(held) do
         -- (what comes on and where, how spoiled; what is taken off: by inserters, splitters out of it, belts that leave it. An item's own spoiling
-        -- place on it, see flow_graph.lua, is neither)
+        -- place on it, see flow/flow_graph.lua, is neither)
         local came, came_value, came_wait, taken_off, entry, entry_rate = 0, 0, 0, 0, nil, 0
         local feeding, feeders = {}, {} -- (the standing lanes before it and the machines that fill it, held back by room)
         local takeoffs = {} -- (where it is taken off: the lane read there and how many a second)

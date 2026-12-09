@@ -9,7 +9,7 @@ Usage: python tools/play_game.py            start the server on the save (made o
        python tools/play_game.py --stop     save, then stop the server and the client
        python tools/play_game.py --new      start again from a fresh world (the old save is kept as play-old.zip)
        python tools/play_game.py --megabase play the megabase instead (Klonan's 4k trains Megagrid with 26 blueprints and 715 placements
-                                            set up by tools/megabase.py; base and Elevated Rails, no Space Age). Its own save,
+                                            set up by tools/tests/megabase.py; base and Elevated Rails, no Space Age). Its own save,
                                             .itest/play/megabase.zip (a copy of the set-up save on the first start), kept like the play save.
        python tools/play_game.py --bob      a Space Age game with Bob's Adjustable Inserters (and its library), its research done, to try the
                                             inserters' own pickup and drop spots: its own save, .itest/play/bob.zip, and mods folder,
@@ -18,6 +18,7 @@ Usage: python tools/play_game.py            start the server on the save (made o
 
 After `python tools/build.py`, do `--stop` and start again to play with the new mod.
 """
+import _paths  # noqa: F401,E402 (tools/ and its folders on the path: see tools/_paths.py)
 import json
 import os
 import pathlib

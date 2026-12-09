@@ -70,7 +70,7 @@ end
 --   diagonals N (north-north-west) <-> NE (north-north-east), E <-> SE. The old curved rail of 1.1 pairs up the same way.
 -- - a storage tank that tells two directions apart has its pipes at two opposite corners: mirrored they are at the other two, which is the
 --   tank turned a quarter.
--- (Worked out from the game's data, not yet measured: tools/flip_rails_test.py places such a blueprint flipped both ways.)
+-- (Worked out from the game's data, not yet measured: tools/tests/flip_rails_test.py places such a blueprint flipped both ways.)
 local FLIP_TURN = { ["rail-signal"] = 8, ["rail-chain-signal"] = 8, ["train-stop"] = 8,
   ["curved-rail-a"] = 2, ["curved-rail-b"] = 2, ["elevated-curved-rail-a"] = 2, ["elevated-curved-rail-b"] = 2, ["legacy-curved-rail"] = 2,
   ["half-diagonal-rail"] = 2, ["elevated-half-diagonal-rail"] = 2 }

@@ -7,7 +7,7 @@ tools/sandbox/mods/
 tools/sandbox/saves/
 *.zip
 
-# videos are hosted on Cloudflare R2, not in Git (made by tools/showcase.py)
+# videos are hosted on Cloudflare R2, not in Git (made by tools/media/showcase.py)
 docs/video/*.mp4
 docs/video/clips/
 .wrangler/

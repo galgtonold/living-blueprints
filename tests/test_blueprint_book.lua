@@ -1,5 +1,5 @@
--- Tests of runtime/blueprint_book.lua with stand-ins for the records of a blueprint library: which designs are put in which empty blueprints.
-local blueprint_book = require("runtime.blueprint_book")
+-- Tests of runtime/library/blueprint_book.lua with stand-ins for the records of a blueprint library: which designs are put in which empty blueprints.
+local blueprint_book = require("runtime.library.blueprint_book")
 
 return function(check, assert_equal)
   -- A record of a blueprint, empty or holding a design.

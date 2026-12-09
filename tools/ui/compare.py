@@ -82,7 +82,7 @@ def main() -> int:
     # How often the code sets a look by hand.
     hand = collections.Counter()
     files = collections.Counter()
-    for path in sorted(CODE.glob("gui*.lua")) + [CODE / "infinity.lua"]:
+    for path in sorted(CODE.glob("gui*.lua")) + [CODE / "parts/infinity.lua"]:
         text = path.read_text(encoding="utf-8")
         for match in re.finditer(r"\.style\.([a-z_]+)\s*=", text):
             hand[match.group(1)] += 1

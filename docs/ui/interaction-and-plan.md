@@ -23,8 +23,8 @@ behaves (not checked in code, so worth a second look before relying on it).
 
 ## How the mod behaves today
 
-Read from `runtime/gui_shared.lua` (`open_window`), `gui_session.lua` (`restore_under`), `control.lua` (`on_gui_closed`), `gui_params.lua`, `gui_picker.lua`,
-`gui_click.lua`, `lab_*.lua`.
+Read from `runtime/gui/shared.lua` (`open_window`), `gui/session.lua` (`restore_under`), `control.lua` (`on_gui_closed`), `gui/params.lua`, `gui/picker.lua`,
+`gui/click.lua`, `lab/*.lua`.
 
 - **A window stack of our own.** `open_window` pushes the previous window, sets `player.opened`, and `restore_under` hands Escape back to the one below. This is the
   game's pop-up-over-parent idea, done by hand. It also needs a "switching" flag and a one-tick "pending escape" for the editing panel, because the panel is a `screen`
@@ -32,7 +32,7 @@ Read from `runtime/gui_shared.lua` (`open_window`), `gui_session.lua` (`restore_
 - **The editing panel is the HUD of the simulation world, a window that must never close**, and the game closes windows. Hence the special cases in `on_gui_closed` for the banner and the picker
   (hidden, not destroyed; the banner re-opened on the next tick). That is a lot of code for one concept.
 - **The hand is used by our tools, and we manage it.** On entering the editing area the held item is saved and restored on leaving
-  (`lab_open.lua`, `lab_session.lua`); the picker clears the cursor and puts the chosen item in; the selection tool and the binding tool replace the hand, and
+  (`lab/open.lua`, `lab/session.lua`); the picker clears the cursor and puts the chosen item in; the selection tool and the binding tool replace the hand, and
   `msg-hand-full` is printed if the hand cannot be emptied.
 - **The binding tool closes the parameters window.** Pressing "Bind parts" destroys the editor, arms the tool, and `on_player_cursor_stack_changed` brings the
   window back when the tool is put away (`check_binding_ended`). The player loses the list they were working from while they bind, and gets it back on a trigger they
@@ -47,7 +47,7 @@ Each item names the habit it follows. Order is by value for effort; items 1 to 6
 **Looks and structure** (from comparison.md)
 
 1. **Tokens in one place**: colours by name (`orange_label`, `red_label`, `green_label`, one grey), spacing 4 / 8 / 12, three window widths, `drag_target` on the title text.
-2. **Use the game's flows and row styles** instead of per-element spacing: `frame_header_flow`, `player_input_horizontal_flow`, `padded_vertical_flow`, `two_module_spacing_vertical_flow`; for a labelled row, `blueprint_parameter_frame`. Builders `row()`, `column()`, `filler()`, `section()` in `gui_shared.lua`.
+2. **Use the game's flows and row styles** instead of per-element spacing: `frame_header_flow`, `player_input_horizontal_flow`, `padded_vertical_flow`, `two_module_spacing_vertical_flow`; for a labelled row, `blueprint_parameter_frame`. Builders `row()`, `column()`, `filler()`, `section()` in `gui/shared.lua`.
 3. **A blue info mark with a tooltip** for every explanation that is now a muted line under a field (`pm-bind-hint`, `pm-allowed-*`, the repeat hints). The game puts the *why* behind the mark and keeps the row one line.
 
 **Words and signals** (from ux-patterns.md)
@@ -109,7 +109,7 @@ Done (tests: 527 game checks and 34 core checks pass; pictures in `docs/ui/shots
 | 14 | The game's blueprint window, opened on a design's blueprint, has a panel beside it (name, how often it is placed, parameters, Edit design) |
 | (6, part) | "Add parameter" is one flat full-width button that shows the nine kinds as icons |
 
-Not done yet, in the order I would take them: 13 and 7 (the parameters editor as a pop-up with rows after the game's, which is a rewrite of `gui_params.lua` and its 135 checks),
+Not done yet, in the order I would take them: 13 and 7 (the parameters editor as a pop-up with rows after the game's, which is a rewrite of `gui/params.lua` and its 135 checks),
 11 (undo instead of questions, which needs a kept previous version per action), 10 (the values window after a placement as an option), 12 (a written apply rule per window),
 the first-use tips-and-tricks entry, the glossary check, and the remaining hand-set spacing and the builders of items 1 and 2. The picker and entering the editing area still manage the hand
 their own way (item 9).
@@ -138,7 +138,7 @@ and has a back button and a green button named for the effect. A window never mi
 Done since the first part: the builders `row()`, `column()` and `filler()` (22 hand-written fillers replaced); the values window after placing is a per-design option (default: only for a design with more than one parameter);
 **undo instead of questions** for deleting a design, unlinking a design inside and stopping to track a placement (the game's own undo queue, Ctrl+Z; the question remains available as the old setting);
 **parameter rows with their name and starting value in the line**, and **condition rows** (parameter, comparison, value, "+ Add condition", all must hold) for a design inside; a tips-and-tricks entry for a first design;
-the glossary (`glossary.md`, with `tools/glossary_test.py`) and the apply rules above.
+the glossary (`glossary.md`, with `tools/tests/glossary_test.py`) and the apply rules above.
 
 Still open: the picker and entering the editing area keep the hand by their own code instead of `lab.hold_tool` (they work; they are not the same code); OR between conditions (the model only has AND, so the
 interface does not offer it); the parameters editor is still one window with a detail page for what does not fit on a line (formula, range, allowed buildings, bound parts), which the game's own parametrisation window avoids by having

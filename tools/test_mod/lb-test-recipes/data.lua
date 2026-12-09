@@ -1,4 +1,4 @@
--- Recipes for the flow model's loop tests (tools/loop_validation.py). Our own items, so that no large mod (Pyanodon) has to be loaded:
+-- Recipes for the flow model's loop tests (tools/flow/loop_validation.py). Our own items, so that no large mod (Pyanodon) has to be loaded:
 --   lb-planks: a log and a saw give wood, and the saw back 99 times in 100 (as in Pyanodon's wood processing);
 --   lb-planks-90: the same with the saw back 9 times in 10;
 --   lb-saw: a saw from iron plates, to top the saws up;

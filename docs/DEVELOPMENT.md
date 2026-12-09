@@ -19,11 +19,26 @@ administrators only and bypass the window's rules.
 | Path | Purpose |
 |---|---|
 | `core/` | Pure Lua, no game API: canonical signatures, nesting expansion, three-way diff |
-| `runtime/` | Factorio side: storage, world capture, sync, editor, tracking, nesting, window, map, tool |
+| `runtime/gui.lua`, `runtime/gui/` | The window and everything drawn for the player: tabs, dialogs, the help pages and scenes, the buttons in the world |
+| `runtime/lab.lua`, `runtime/lab/` | The editing area: opening, building, saving, outlines, links to blueprints inside, its figures |
+| `runtime/flow/` | The figures: the flow graph read from the world, rates, causes, what all placements make, the measured inserter tables |
+| `runtime/placements/` | Blueprints placed in the world: tracking, sync, the map overlay, adopting, nesting, parameters, undo, alerts |
+| `runtime/library/` | The blueprints themselves: storage, folders, the book, import and export, sharing |
+| `runtime/parts/` | The mod's own parts in the editing area: supplies, wiring them up, infinity chests |
+| `runtime/base/` | Shared helpers: element states, formatting, words, item keys, sliced jobs, timing |
+| `runtime/api.lua`, `commands.lua`, `simulation.lua` | The remote interface for the tests, console commands, the tips-and-tricks simulations |
 | `control.lua` | Entry point: events, console commands, window and tool events |
 | `data.lua`, `locale/` | The selection tool, its shortcut, and all text |
 | `tests/` | Unit tests for `core/` (run through lupa, outside the game) |
-| `tools/` | Integration tests against a headless server, a windowed-client harness, the packager |
+| `tools/` | The commands used every day: `build.py`, `run_all.py`, `play_game.py`, `demo_game.py`, `mp_play.py`, `sandbox.py`, `lab_session.py`, `peek.py`, `release_smoke.py` |
+| `tools/tests/` | The suites (`*_test.py`) against a game, their harness (`integration_test.py`, `player_test.py`) and the performance measurements |
+| `tools/flow/` | The figures against the game: calibration, offline solving, the diagnosis bench, the inserter measurements and their data |
+| `tools/media/` | Screenshots, the gallery and showcase, scene contact sheets, the logo |
+| `tools/lib/` | Shared helpers: rcon, the Lua bridge (lupa), finding pictures in the sandbox |
+| `tools/fixtures/`, `scenarios/`, `data/`, `sandbox/`, `ui/`, ... | Data the tools read |
+
+Every folder of `tools/` has the same `_paths.py`: imported first, it puts `tools/` and its folders on the path, so a tool imports
+another by its name (`import integration_test as t`) wherever either lies, and `_paths.TOOLS` / `_paths.ROOT` name the folders.
 
 ## Running the tests
 
@@ -33,16 +48,16 @@ The full guide, including driving the game with a real mouse in Windows Sandbox,
 ```bash
 python tests/run_core_tests.py
 python tools/run_all.py
-python tools/screenshots.py
+python tools/media/screenshots.py
 python tools/build.py
 ```
 
 `run_all.py` runs every game test in one session: one headless server and one joined client,
 so the game starts once instead of once per suite. Each suite can also still be run on its own
-(`python tools/ux_test.py`, and so on), which starts its own game.
+(`python tools/tests/ux_test.py`, and so on), which starts its own game.
 
 Prerequisites: `pip install lupa`, and the Steam install of Factorio at the path in
-`tools/integration_test.py`. Tests use their own write-data folder in `.itest/`, so
+`tools/tests/integration_test.py`. Tests use their own write-data folder in `.itest/`, so
 they do not touch a Factorio session you have open. The player tests start a windowed
 client that joins the headless server; every game test needs the test-only probe
 mod in `.itest/mods`, which is not shipped. That harness mod also switches on the test

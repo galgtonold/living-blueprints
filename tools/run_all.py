@@ -3,7 +3,7 @@
 Starting the server and the windowed client costs most of the time in each test, so the
 suites run back to back against the same game instead of restarting it for each one. Each
 test module is unchanged; the runner only stands in for its server, client and shutdown calls.
-The core unit tests run separately (tests/run_core_tests.py), since they need no game.
+The unit tests (tests/run_core_tests.py, no game) run beside them, with the checks of the texts.
 
 Usage: python tools/run_all.py                  every suite (do this once before handing over)
        python tools/run_all.py ux_test gui_test  only these suites, while iterating
@@ -18,6 +18,7 @@ Usage: python tools/run_all.py                  every suite (do this once before
        add --profile to print each suite's slowest stretches between checks (always kept in .itest/steps.json)
        add --stop to shut the game down afterwards
 """
+import _paths  # noqa: F401,E402 (tools/ and its folders on the path: see tools/_paths.py)
 import contextlib
 import hashlib
 import importlib
@@ -93,35 +94,35 @@ STEPS = t.ITEST / "steps.json"
 # "*") can affect anything, so a change to it runs every suite.
 AFFECTS = {
     "runtime/gui.lua": ["gui_test", "ux_test", "empty_design_test", "hand_ghost_test", "editor_test"],
-    "runtime/rates.lua": ["editor_test", "silo_test", "belt_limit_test"],
-    "runtime/item_key.lua": ["quality_test", "flow_test", "silo_test", "belt_limit_test", "gui_test"],
-    "runtime/flow_graph.lua": ["flow_test", "freshness_test", "fluid_test", "fixture_test", "belt_limit_test", "silo_test", "quality_test"],
+    "runtime/flow/rates.lua": ["editor_test", "silo_test", "belt_limit_test"],
+    "runtime/base/item_key.lua": ["quality_test", "flow_test", "silo_test", "belt_limit_test", "gui_test"],
+    "runtime/flow/flow_graph.lua": ["flow_test", "freshness_test", "fluid_test", "fixture_test", "belt_limit_test", "silo_test", "quality_test"],
     "core/flow.lua": ["flow_test", "freshness_test"],
     "core/freshness.lua": ["freshness_test"],
-    "runtime/lab_flow.lua": ["flow_test", "fluid_test", "fixture_test", "belt_limit_test", "silo_test", "quality_test"],
+    "runtime/lab/flow.lua": ["flow_test", "fluid_test", "fixture_test", "belt_limit_test", "silo_test", "quality_test"],
     "core/flow_cause.lua": ["flow_test", "fluid_test", "fixture_test", "belt_limit_test", "silo_test", "quality_test", "params_test"],
-    "runtime/flow_explain.lua": ["flow_test", "fluid_test", "fixture_test", "belt_limit_test", "silo_test", "quality_test", "params_test"],
-    "runtime/root_cause.lua": ["fixture_test", "fluid_test", "flow_test"],
-    "runtime/gui_dashboard.lua": ["fluid_test", "editor_test"],
+    "runtime/flow/flow_explain.lua": ["flow_test", "fluid_test", "fixture_test", "belt_limit_test", "silo_test", "quality_test", "params_test"],
+    "runtime/flow/root_cause.lua": ["fixture_test", "fluid_test", "flow_test"],
+    "runtime/gui/dashboard.lua": ["fluid_test", "editor_test"],
     "locale/en/locale.cfg": ["gui_test", "ux_test"],
-    "runtime/map.lua": ["ux_test", "gui_test", "player_test"],
-    "runtime/map_actions.lua": ["ux_test", "gui_test"],
-    "runtime/alerts.lua": ["gui_test", "ux_test"],
+    "runtime/placements/map.lua": ["ux_test", "gui_test", "player_test"],
+    "runtime/placements/map_actions.lua": ["ux_test", "gui_test"],
+    "runtime/placements/alerts.lua": ["gui_test", "ux_test"],
     "runtime/lab.lua": ["ux_test", "nested_player_test", "hand_ghost_test", "dropped_items_test",
                         "empty_design_test",
     "empty_child_test", "reach_test", "editor_test"],
-    "runtime/world.lua": ["foundation_test", "sync_test", "ux_test", "roundtrip_test"],
-    "runtime/library.lua": ["roundtrip_test", "ux_test", "gui_test", "exchange_test"],
-    "runtime/exchange.lua": ["roundtrip_test", "exchange_test", "sharing_test", "params_test", "editor_test"],
+    "runtime/placements/world.lua": ["foundation_test", "sync_test", "ux_test", "roundtrip_test"],
+    "runtime/library/library.lua": ["roundtrip_test", "ux_test", "gui_test", "exchange_test"],
+    "runtime/library/exchange.lua": ["roundtrip_test", "exchange_test", "sharing_test", "params_test", "editor_test"],
     "core/fingerprint.lua": ["exchange_test"],
-    "runtime/sharing.lua": ["sharing_test", "exchange_test", "ux_test", "gui_test"],
+    "runtime/library/sharing.lua": ["sharing_test", "exchange_test", "ux_test", "gui_test"],
     "core/expand.lua": ["roundtrip_test", "sync_test", "params_test"],
     "core/params.lua": ["params_test"],
-    "runtime/parametrize.lua": ["params_test"],
-    "runtime/adopt.lua": ["ux_test", "nested_player_test", "player_test", "dropped_items_test"],
-    "runtime/supply.lua": ["underground_supply_test", "fixture_test", "flow_test"],
-    "runtime/wire.lua": ["underground_supply_test", "wire_lane_test", "fixture_test"],
-    "runtime/sync.lua": ["sync_test", "ux_test", "resave_test", "nested_player_test", "subpart_test", "foundation_test"],
+    "runtime/placements/parametrize.lua": ["params_test"],
+    "runtime/placements/adopt.lua": ["ux_test", "nested_player_test", "player_test", "dropped_items_test"],
+    "runtime/parts/supply.lua": ["underground_supply_test", "fixture_test", "flow_test"],
+    "runtime/parts/wire.lua": ["underground_supply_test", "wire_lane_test", "fixture_test"],
+    "runtime/placements/sync.lua": ["sync_test", "ux_test", "resave_test", "nested_player_test", "subpart_test", "foundation_test"],
 }
 MOD_FILES = ["control.lua", "data.lua", "data-final-fixes.lua", "settings.lua", "info.json", "locale/en/locale.cfg"]
 
@@ -137,7 +138,7 @@ def file_hashes() -> dict:
 
 
 def affects_key(name: str) -> str:
-    """The AFFECTS entry for a file: the parts of a split module (runtime/gui_tabs.lua) count as the module."""
+    """The AFFECTS entry for a file: the parts of a split module (runtime/gui/tabs.lua) count as the module."""
     for module in ("gui", "lab"):
         if name.startswith(f"runtime/{module}_"):
             return f"runtime/{module}.lua"
@@ -803,10 +804,12 @@ def main() -> int:
     count = min(int(option(argv, "--jobs", len(RUNNERS))), len(RUNNERS), len(suites) if worker else len(queue_units(suites)))
     # The texts: one word for one thing (docs/ui/glossary.md), and the game's own words where we name its things and its interface. Started
     # first and run beside the suites: they need no game, and game_terms_test takes over two minutes.
+    # And the unit tests (tests/run_core_tests.py: under a second), so a failing one is seen with every run.
     checkers = [] if worker else [
-        (checker, subprocess.Popen([sys.executable, str(pathlib.Path(__file__).with_name(checker))], stdout=subprocess.PIPE,
-                                   stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace"))
-        for checker in ("glossary_test.py", "game_terms_test.py")]
+        (path.name, subprocess.Popen([sys.executable, str(path)], stdout=subprocess.PIPE,
+                                     stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace"))
+        for path in (_paths.ROOT / "tests" / "run_core_tests.py", _paths.TOOLS / "tests" / "glossary_test.py",
+                     _paths.TOOLS / "tests" / "game_terms_test.py")]
     if worker or count <= 1:
         print(f"== suites: {'from the queue' if os.environ.get('LB_QUEUE') else ', '.join(suites)}", flush=True)
         result = run_here(suites, argv)
@@ -822,9 +825,9 @@ def main() -> int:
     failures = result["failures"]
     for checker, process in checkers:
         output, _ = process.communicate()
-        t.check(f"the texts pass {checker}", process.returncode == 0, output.strip().splitlines()[-5:])
+        t.check(f"{checker} passes", process.returncode == 0, output.strip().splitlines()[-5:])
         failures += 0 if process.returncode == 0 else 1
-    total = result["total"] + 2
+    total = result["total"] + len(checkers)
     elapsed = time.time() - started
     # Only a run of every suite, with no failures, moves the baseline that --changed compares against.
     if suites == list(SUITES) and result["game_up"] and not failures:

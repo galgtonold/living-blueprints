@@ -151,7 +151,7 @@ local function node_edges(node)
   end
   return { spec.from }, { spec.to }
 end
--- (the lanes a node reads and writes, for the modules that walk the graph too: core/flow_cause.lua, runtime/flow_graph.lua)
+-- (the lanes a node reads and writes, for the modules that walk the graph too: core/flow_cause.lua, runtime/flow/flow_graph.lua)
 flow.node_edges = node_edges
 
 -- The nodes in the order the items meet them. A loop is cut open at one lane per turn (a "feedback" lane): the order is as if that lane were
@@ -532,7 +532,7 @@ local function entitlements(graph, order, crafts, pot, caps)
         taps[j + 1] = tap
       end
       -- (a `spare` tap takes only what the machine's other taps cannot give it, after them: an inserter beside a belt whose end its items stand
-      -- back to, which takes there what passed it before, see runtime/flow_graph.lua st.spoil_here)
+      -- back to, which takes there what passed it before, see runtime/flow/flow_graph.lua st.spoil_here)
       local fair = 0
       for _, tap in ipairs(taps) do
         if not tap.spare then
@@ -1650,7 +1650,7 @@ end
 -- take it), machines on that belt put the item back (a catalyst: a saw that comes back from the plank makers), and what holds the maker back
 -- is the room on that belt. It adds more than the loop loses, so the loop fills; full, the maker takes the gaps the machines that put back
 -- need, they keep the item in their output and stop, and so does everything: in the game a saw maker feeding a saw loop jammed it within an
--- hour (tools/loop_validation.py). `crafts`/`why` are a settled state. Gives { id = "output:item" } of the maker and the machines that put back,
+-- hour (tools/flow/loop_validation.py). `crafts`/`why` are a settled state. Gives { id = "output:item" } of the maker and the machines that put back,
 -- or nil. (A loop topped up by a supply, or one where the maker runs short of something else, is not counted: only room holds the maker.)
 local function loop_locks(graph, crafts, why)
   local readers, drops = readers_of(graph), {}
@@ -1770,7 +1770,7 @@ local function dead_machines(graph)
       local m = graph.machines[id]
       if not dead[id] and not ring[id] then
         for item in pairs(m.inputs or {}) do
-          if not dead[id] and item ~= "lb-time" then -- (a recycler's time, see runtime/flow_graph.lua: no lane brings it)
+          if not dead[id] and item ~= "lb-time" then -- (a recycler's time, see runtime/flow/flow_graph.lua: no lane brings it)
             local can = false
             for _, tap in ipairs(taps[id] or {}) do
               -- (a filtered inserter's tap says what it lets through in `only`, as everywhere else a tap is read)
@@ -2582,7 +2582,7 @@ local function solve_one(graph, options, prepared)
   end
   phases.begin = function()
     if options and options.quick then
-      -- A quick estimate (options.quick, see lab_flow.lua: shown while the real figures are worked out): every machine offered all it can do at
+      -- A quick estimate (options.quick, see lab/flow.lua: shown while the real figures are worked out): every machine offered all it can do at
       -- once, each then set to what that round says it could do, and one round at those crafts. Two rounds instead of hundreds; rough.
       local all = {}
       for machine_id, m in pairs(graph.machines) do
@@ -2610,7 +2610,7 @@ local function solve_one(graph, options, prepared)
     for machine_id in pairs(dead) do
       start[machine_id] = 0
     end
-    -- (for tools: the settling started from given crafts, see tools/settle_cases.py)
+    -- (for tools: the settling started from given crafts, see tools/flow/settle_cases.py)
     for machine_id, v in pairs(options and options.start or {}) do
       if graph.machines[machine_id] then
         start[machine_id] = v

@@ -30,13 +30,13 @@ Counted from `locale/en/locale.cfg` and `runtime/`.
   discarded.", "Stopped tracking that placement."), failures ("This design cannot be saved as it is...", "A design needs a name.", "A
   design named X already exists.", "That is not a blueprint string.") and long notices (the "nothing to wire up" message is about 60
   words) look the same in the same place, with no sound, and they scroll away.
-- **Errors are not at the point of action, and the one flying text goes to successes.** `flash()` in `gui_shared.lua` shows a flying text
+- **Errors are not at the point of action, and the one flying text goes to successes.** `flash()` in `gui/shared.lua` shows a flying text
   over the character, but only for "Design saved" and "Changes discarded" (3 call sites): the reverse of the game, where the flying text
   is for what failed. There are no error sounds and no `invalid_value_textfield` anywhere in `runtime/`. Failures of a button in a window
   go to the chat, away from the button.
 - **Preconditions are mostly answered before the click.** Delete on a design that is placed, open or contained is greyed out with the reason in its tooltip (the chat messages
   `msg-delete-*` are the fallback). Save with a taken or empty name was answered in the chat; it is now greyed with the reason (see interaction-and-plan.md, Status).
-- **Six questions** (`ask(...)` in `gui_click.lua`, `gui_edit.lua`): delete a design, discard changes, save changes, save a child design
+- **Six questions** (`ask(...)` in `gui/click.lua`, `gui/edit.lua`): delete a design, discard changes, save changes, save a child design
   first, stop tracking a placement, save over an overlap. Delete and discard follow the game's rule (nothing can bring the work back). The
   others are choices between two ways forward, not losses, and no undo is offered for them.
 - **What lasts is shown well.** Conflicts are a red ring on the map, a custom alert at the top right, a status line in the placements
@@ -54,7 +54,7 @@ Counted from `locale/en/locale.cfg` and `runtime/`.
 | "Saved", "Discarded", "Unlinked", "Stopped tracking" | Flying text (saved, discarded) or chat | Silence, or a short flying text; undoable where possible | Drop the chat line for what the window already shows changing; for removals offer the game's undo window instead of asking first |
 | Stop tracking, save over an overlap, save a child first | A question | No question for what can be undone | Make them undoable (keep the previous state for a few minutes) and remove the question; keep the red `confirm` for delete and discard |
 | The wire-up result and "nothing to wire up" | 40 to 60 words in chat | A short result, details in a tooltip | One line ("Wired 3 inputs, 2 outputs") and the explanation in the button's tooltip or a window |
-| Long tips in labels (`pm-bind-hint`, `pm-allowed-*`) | Muted label under a field | Tooltip behind the info mark | Move to the `[img=info]` tooltip pattern the mod already has (`info_icon` in `gui_shared.lua`) |
+| Long tips in labels (`pm-bind-hint`, `pm-allowed-*`) | Muted label under a field | Tooltip behind the info mark | Move to the `[img=info]` tooltip pattern the mod already has (`info_icon` in `gui/shared.lua`) |
 
 A short rule to put in the code's style note: *failure at a place: flying text + sound; failure in a window: inline, under the field, with
 the control disabled; state that lasts: marker or alert; success: silence unless it is the only sign; question: only when nothing can bring it

@@ -3,12 +3,12 @@
      Media
        * Clips: short MP4s (H.264, no sound, 5-15 s, a few MB each) hosted on Cloudflare R2 and embedded with image syntax,
          ![](https://<bucket>.r2.dev/<file>.mp4): the portal plays them inline, as on the AI Combinator page. Uploaded to the ai-combinator bucket under living-blueprints/ (wrangler r2 object put ai-combinator/living-blueprints/<file> --remote).
-         Made from docs/video/showcase.mp4 scenes (`python tools/showcase.py video`), cut one per feature. A new version gets a new name
+         Made from docs/video/showcase.mp4 scenes (`python tools/media/showcase.py video`), cut one per feature. A new version gets a new name
          (showcase-3.mp4, ...): the portal's page and browsers keep the old file under the old one.
        * Hero: living-blueprints/overview-4.png on R2 (docs/images/gallery/00-overview.png): what the mod is, four Factorio windows stacked (1200
          across: the portal page is narrow, not short): the figures of a build a calculator gets wrong, the fix made in the editor, every copy following (with what one makes), a line sized by one slider. Not in the gallery: it would show twice on the page.
        * living-blueprints/long-run-3.png on R2 (docs/images/long-run.png): that build with callouts, beside "Know what it really makes".
-       * Gallery (docs/images/gallery, made by `python tools/showcase.py gallery` on a megabase), in this order, with these captions:
+       * Gallery (docs/images/gallery, made by `python tools/media/showcase.py gallery` on a megabase), in this order, with these captions:
            01-placements.png           Every placement stays linked to its blueprint; click its name to see what it makes.
            02-fix-spreads.png          Before, the fix made once in the editor, and every copy after: your robots build it.
            03-belt-ends.png            Add inputs and outputs (test parts, only in the editor, never placed): every belt end tells you what comes out.

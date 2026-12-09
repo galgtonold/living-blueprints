@@ -1,13 +1,13 @@
 -- What the mod's tips-and-tricks simulations ask of it (data.lua loads the mod's scripts into them): make a blueprint of buildings that stand, place
 -- it, and add or take away a part of it, the way the editor's Save changes does. On the mod's remote interface, as "simulation_*": nothing here
 -- a player could not do in the game with the window and the editor.
-local library = require("runtime.library")
+local library = require("runtime.library.library")
 local lab = require("runtime.lab")
-local instances = require("runtime.instances")
-local sync = require("runtime.sync")
-local map = require("runtime.map")
+local instances = require("runtime.placements.instances")
+local sync = require("runtime.placements.sync")
+local map = require("runtime.placements.map")
 local gui = require("runtime.gui")
-local parametrize = require("runtime.parametrize")
+local parametrize = require("runtime.placements.parametrize")
 
 local simulation = {}
 

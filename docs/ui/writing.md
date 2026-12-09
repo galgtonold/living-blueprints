@@ -35,4 +35,4 @@ Chat stays for what the player may want to read again: a chat full of "Saved." p
 
 Where a text names the game's interface ("Mod settings", "Per player", "Blueprint library") or one of its things (an infinity chest, a cargo
 landing pad), it uses the game's words, as its English locale (`data/*/locale/en/*.cfg` in the Factorio install) has them. A button of ours is
-quoted by its caption. `python tools/game_terms_test.py` checks both (and `run_all.py` runs it with `glossary_test.py` after the game suites).
+quoted by its caption. `python tools/tests/game_terms_test.py` checks both (and `run_all.py` runs it with `glossary_test.py` after the game suites).

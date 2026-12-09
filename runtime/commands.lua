@@ -1,14 +1,14 @@
 -- Console commands. The window is the main way to use the mod; these are for power users.
-local library = require("runtime.library")
-local instances = require("runtime.instances")
-local sync = require("runtime.sync")
+local library = require("runtime.library.library")
+local instances = require("runtime.placements.instances")
+local sync = require("runtime.placements.sync")
 local lab = require("runtime.lab")
-local map = require("runtime.map")
+local map = require("runtime.placements.map")
 local expand = require("core.expand")
-local world = require("runtime.world")
-local nesting = require("runtime.nesting")
-local sharing = require("runtime.sharing")
-local words = require("runtime.words")
+local world = require("runtime.placements.world")
+local nesting = require("runtime.placements.nesting")
+local sharing = require("runtime.library.sharing")
+local words = require("runtime.base.words")
 
 local commands = {}
 
@@ -554,7 +554,7 @@ local handlers = {
       end
     end
     storage.lb.lab = nil
-    -- (and the mod rests, so that its regular work does not make them anew, until a player uses its window, shortcut or keys: see runtime/perf.lua)
+    -- (and the mod rests, so that its regular work does not make them anew, until a player uses its window, shortcut or keys: see runtime/base/perf.lua)
     storage.lb.dormant = true
     say(player, { "lb.cmd-removed", #surfaces > 0 and table.concat(surfaces, ", ") or { "lb.cmd-word-none" },
       #forces > 0 and table.concat(forces, ", ") or { "lb.cmd-word-none" } })

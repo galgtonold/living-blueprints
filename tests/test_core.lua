@@ -537,6 +537,8 @@ require("tests.test_freshness")(check, assert_equal)
 require("tests.test_blueprint_book")(check, assert_equal)
 require("tests.test_fingerprint")(check, assert_equal)
 require("tests.test_flip")(check, assert_equal)
+require("tests.test_runtime")(check, assert_equal)
+require("tests.test_flow_world")(check, assert_equal)
 
 print(string.format("core tests: %d passed, %d failed", passed, failed))
 if failed > 0 then

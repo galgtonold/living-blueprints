@@ -16,10 +16,13 @@ Full guide: `tools/TESTING.md`. The short version:
 
 ## Conventions
 - Player-facing texts call the mod's blueprints "blueprints" (the game's unlinked ones "plain blueprints"), never "designs":
-  see `docs/ui/glossary.md`; `tools/glossary_test.py` checks the locale. Code and comments may still say design.
+  see `docs/ui/glossary.md`; `tools/tests/glossary_test.py` checks the locale. Code and comments may still say design.
 - Use `python tools/build.py` after code changes; the mod packages land in `dist/`.
 - GUI element names must be unique within a parent.
-- `runtime/gui.lua` and `runtime/lab.lua` are thin hubs: the code lives in `runtime/gui_*.lua` and `runtime/lab_*.lua`.
-  `*_shared.lua` holds what the others use (a top-level local of one module is imported by the later ones through
+- Code lives in folders by area: `runtime/gui/`, `lab/`, `flow/`, `placements/`, `library/`, `parts/`, `base/`; tools in `tools/tests/`,
+  `flow/`, `media/`, `lib/`, with the everyday commands left in `tools/` (table in `docs/DEVELOPMENT.md`). A new tool starts with
+  `import _paths` (copy `tools/_paths.py` into a new folder).
+- `runtime/gui.lua` and `runtime/lab.lua` are thin hubs: the code lives in `runtime/gui/*.lua` and `runtime/lab/*.lua`.
+  `shared.lua` in each holds what the others use (a top-level local of one module is imported by the later ones through
   `shared`); each module adds its functions to the one `gui` / `lab` table. Add new code to the module for its area.
 - The project is a local Git repository (branch `main`). `.itest/` (test world and the Factorio login), `dist/`, `screenshots/` and copies of the built mod are ignored; never add `.itest/client-data/player-data.json`.

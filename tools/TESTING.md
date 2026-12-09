@@ -4,14 +4,23 @@ There are four layers, from fast to realistic. Use the lightest one that answers
 
 | Layer | Command | What it checks |
 |---|---|---|
-| Core unit tests | `python tests/run_core_tests.py` | Pure Lua in `core/` (diff, expand, canonical), no game |
+| Unit tests | `python tests/run_core_tests.py` (also first in every `run_all.py`) | Under a second, no game: `core/` (diff, expand, flow solver, params), the runtime modules that need no game (`tests/test_runtime.lua`), and what `runtime/flow/flow_graph.lua` reads from a stand-in world (`tests/test_flow_world.lua` on `tests/fake_world.lua`: belts, supplies, splitters, inserters, machines) |
 | Game tests | `python tools/run_all.py` | One headless server and one joined client; the whole mod through its test interface |
 | Play game | `python tools/play_game.py` | A Space Age game for long playtesting in one persistent save (`.itest/play/play.zip`): no enemies, resources at their maximum, instance `g`. `--stop` saves and stops, `--save` saves, `--new` starts a fresh world |
 | Sample game | `python tools/demo_game.py` | A windowed game to play by hand, with two tracked copies of a design. The built world is saved to `.itest/fixtures/` and loaded next time (about 30 s instead of 70 s); `--rebuild` builds it again, `--sandbox` also copies it to `tools/sandbox/saves/sample.zip` |
 | Real input | `python tools/sandbox.py ...` | The game in Windows Sandbox, driven with a real mouse and keyboard |
 
 Prerequisites: `pip install lupa pillow`, the Steam install of Factorio (path in
-`tools/integration_test.py`). Everything the tests write goes to `.itest/` (git-ignored).
+`tools/tests/integration_test.py`). Everything the tests write goes to `.itest/` (git-ignored).
+
+## Unit tests on a stand-in world
+
+A figure that depends only on what stands where (a belt's lanes, a splitter's share, an inserter feeding a machine, why a machine stops) is
+tested fastest on `tests/fake_world.lua`: build the parts with `world:supply`, `belt_run`, `splitter`, `inserter`, `machine`, then
+`world:solve()` runs the real `flow_graph.solve` over them. Add a case to `tests/test_flow_world.lua` before reaching for a game suite.
+The stand-in has only what the reading has needed so far: a field it lacks reads as nil, or for a new kind of entity is added beside the
+others (prototypes in `make_prototypes`). What depends on the game itself (when events fire, what it lets be built, what it does to a
+blueprint) still needs the game tests.
 
 ## Game tests (`run_all.py`)
 
@@ -24,10 +33,10 @@ Prerequisites: `pip install lupa pillow`, the Steam install of Factorio (path in
 - Find the cause before changing code: one run with a probe of the state at the failing step, not a fix per run. The mod's storage from the
   running test game: `python tools/peek.py dragged.1` (keys below `storage.lb`, joined by dots), `python tools/peek.py --view`; in a test
   `game.peek("top.1")` and `game.view_state()`. For anything else, `/c __living-blueprints__ ...` runs in the mod (see the rcon quirks below).
-- Runs every suite in one session; each suite also runs alone (`python tools/ux_test.py`).
+- Runs every suite in one session; each suite also runs alone (`python tools/tests/ux_test.py`).
 - A suite's frame comes from the harness: `with pt.joined_game() as game:` (a server of the instance with the client joined, closed
   afterwards; `run_all.py` keeps its shared ones), checks with `t.check(...)`, and `return t.summary()` at the end. Shared helpers live there
-  too (`game.add_part`, `game.last_flow_report`, `pt.stop_client`); the Lua of the offline flow tools comes from `tools/lua_bridge.py`.
+  too (`game.add_part`, `game.last_flow_report`, `pt.stop_client`); the Lua of the offline flow tools comes from `tools/lib/lua_bridge.py`.
 - While iterating, run only what you touched; run everything once before handing over:
   `python tools/run_all.py ux_test gui_test` (named suites), `python tools/run_all.py --changed`
   (the suites covering the files changed since the last fully green run, via the `AFFECTS` table in
@@ -77,22 +86,22 @@ Prerequisites: `pip install lupa pillow`, the Steam install of Factorio (path in
 
 Builds many kinds of buildings with their settings (modules, filters, wires, train stops, turrets with ammo,
 roboports with robots, requests, fuel...), captures a design, and builds it again from its blueprint and part by
-part, then compares what stands there. Run one case with `python tools/roundtrip_test.py "chests"`. Parts that need
+part, then compares what stands there. Run one case with `python tools/tests/roundtrip_test.py "chests"`. Parts that need
 the ground (mining drills) are left out; the cases set plain grass first so water cannot refuse a part.
 
 ## Pictures from the game
 
 The probe mod in `.itest/mods` saves screenshots only after `/lb-probe on` (at most five minutes,
 into `.itest/client-data/script-output/lb-probe/`) and is cleared at the start of each run, so the
-folder does not grow. `python tools/screenshots.py` runs a tour and writes `screenshots/`.
+folder does not grow. `python tools/media/screenshots.py` runs a tour and writes `screenshots/`.
 The `tools/shot_*.py` scripts each take the pictures of one window or page (the main window, help, research, report, production numbers,
 the import window, fluid figures, a larger interface scale; `tools/ui/` holds the ones for the UI comparison in `docs/ui/`), and
-`python tools/scene_frames.py` puts the help page's moving scenes on contact sheets, one frame a second. `python tools/make_scenarios.py`
+`python tools/media/scene_frames.py` puts the help page's moving scenes on contact sheets, one frame a second. `python tools/flow/make_scenarios.py`
 builds the risky layouts of `tools/scenarios/` for the diagnosis in the game and saves them as blueprint strings.
 
 ## Gallery and video for the mod portal (`showcase.py`)
 
-`python tools/showcase.py gallery` takes the portal's pictures (about 20 minutes) and `python tools/showcase.py video` records the showcase
+`python tools/media/showcase.py gallery` takes the portal's pictures (about 20 minutes) and `python tools/media/showcase.py video` records the showcase
 video (`docs/video/showcase.mp4`, about a minute and three quarters, needs ffmpeg; about 30 minutes), the same way every time. What needs no game
 is a step of its own, to be redone without it: `annotate` makes the gallery (`docs/images/gallery/`, 1920x1080, with at most a callout or two
 each, the fix as before and after, and `00-overview.png`, the three-panel overview that is also the page's hero) from the pictures as the game
@@ -100,7 +109,7 @@ took them (`screenshots/gallery-raw/`, with `meta.json`: the places the callouts
 recorded frames and what the recording noted (`story.json` beside the frames: captions, mouse, frames left out); `clips` cuts the web copy
 (`docs/video/showcase-web.mp4`, 1280 wide) and the portal's clips (`docs/video/clips/*.mp4`: H.264, no sound, 1280 wide, at most 15 s) from the
 video by its timeline (`docs/video/showcase-timeline.json`: which caption starts at which frame; the clips' spans are CLIP_SPANS).
-They are played on a real base: a fresh copy of the megabase save of `tools/megabase.py` (`.itest/data-m/saves/lb-megabase-715-placements.zip`,
+They are played on a real base: a fresh copy of the megabase save of `tools/tests/megabase.py` (`.itest/data-m/saves/lb-megabase-715-placements.zip`,
 made by `megabase.py setup`; base game and Elevated Rails) on instance `v` (own ports, client window 2560x1440, own mods folder
 `.itest/mods-v-mega`). The megabase's author is removed before the client joins, so the joined player is player 1 for the test interface.
 `prepare` sorts the library into folders, takes out the copper cable rows (they lie inside the advanced circuit rows and were counted twice),
@@ -128,7 +137,7 @@ every other tick (game speed 0.3 so the client keeps up; faster with fewer pictu
 zooms, each caption stays for some seconds, and the captions, the mouse and the end card (the title on drifting blueprint paper) are drawn
 with PIL, the windows as Factorio's in the game's own font (Lilittium, from the game's `data/core/fonts`); ffmpeg joins them. The instance
 plays a copy of the mod as of the last commit, taken at start: a game of the repository's own files breaks with a script mismatch when they
-are edited while it starts, or plays half-done work (commit what the pictures should show first). `python tools/showcase.py world` sets the
+are edited while it starts, or plays half-done work (commit what the pictures should show first). `python tools/media/showcase.py world` sets the
 scene up and leaves it running to look at; `stop` ends it.
 
 ## Real input in Windows Sandbox
@@ -218,7 +227,7 @@ Do not delete `.itest/client-data/player-data.json` casually: it holds the Facto
 test client and must never be committed or shared.
 
 ## Wiring up against real blueprints (corpus test)
-`python tools/corpus_test.py [--only=16,22]` imports every blueprint string in `.itest/bp_corpus/*.txt` (plain text
+`python tools/tests/corpus_test.py [--only=16,22]` imports every blueprint string in `.itest/bp_corpus/*.txt` (plain text
 files, not part of the project; for example the strings of a public GitHub collection), opens each one in the editing
 area, waits a few ticks (inserters find their targets a tick after being built), wires it up twice and closes it. It
 writes `.itest/corpus_report.json` and prints a summary: errors, designs that could not open, designs where a second run
@@ -226,24 +235,24 @@ added more, and the most common reasons things were not wired. A design of more 
 stops the server long enough for the client to be dropped). The client is started again when the server drops it.
 
 ## Loops in the game (test-only recipes)
-`python tools/loop_validation.py [--match TEXT] [--remeasure]` checks the flow model on loops with machines in them: a catalyst that comes
+`python tools/flow/loop_validation.py [--match TEXT] [--remeasure]` checks the flow model on loops with machines in them: a catalyst that comes
 back short of whole (a saw back 99 or 90 times in 100) and ore grades whose byproduct goes back. Its recipes come from a test-only mod,
 `tools/test_mod/lb-test-recipes`, loaded only in instance r (`.itest/mods-r`, made when missing), so no large mod is needed. The scenes are
 laid out in the script, saved as blueprints to `.itest/loop_blueprints`, and run through `flow_validation.py` with an hour of game time
-each (about ten minutes for all of them; measurements are cached). Offline, `python tools/settle_cases.py` checks the same kinds of graphs
+each (about ten minutes for all of them; measurements are cached). Offline, `python tools/flow/settle_cases.py` checks the same kinds of graphs
 against a linear-programming answer in seconds.
 
 ## Saves across versions, and errors in play
-`python tools/save_safety_test.py` loads every save in `tools/fixtures/saves` (one made with each release, and one of an older commit before
+`python tools/tests/save_safety_test.py` loads every save in `tools/fixtures/saves` (one made with each release, and one of an older commit before
 the first) with the mod as it is now - designs, placements, a change reaching them, the editing area - and then the game without the mod, after
 `/lb-before-removal`: it loads, and nothing of the mod is left. Each step is a server of its own (no client). **At each release** add its save:
-`python tools/save_safety_test.py --make <mods folder with that release> release-<version>`.
+`python tools/tests/save_safety_test.py --make <mods folder with that release> release-<version>`.
 
 The tests run strict (`api.strict`, set when the harness starts a server): an error in a handler of the mod stops them. In play the guard in
-`runtime/perf.lua` catches it, logs it with its traceback and tells the players once an hour; `guard_test` (in `run_all.py`) checks that.
+`runtime/base/perf.lua` catches it, logs it with its traceback and tells the players once an hour; `guard_test` (in `run_all.py`) checks that.
 
 ## Performance on a megabase
-`python tools/megabase.py download | setup | profile | bench` measures the mod on Klonan's "4k trains Megagrid" (10k SPM, base game and
+`python tools/tests/megabase.py download | setup | profile | bench` measures the mod on Klonan's "4k trains Megagrid" (10k SPM, base game and
 Elevated Rails, 3.5 million entities; 127 MB from factoriobench.com, kept in `.itest/megabase`): `setup` makes 26 designs of its repeating rows
 of machines and tracks all 715 rows as their placements, `profile` lists the mod's handlers by their worst tick, `bench` runs the game's own
 benchmark without the mod, with it and no designs, and with the placements. Instance m, no client. Three mods folders, each a `mod-list.json`
@@ -251,7 +260,7 @@ with base and Elevated Rails on and Space Age, Quality and Recycler off: `.itest
 the test interface for `setup` and `profile`), `.itest/mods-mega-play` (this mod alone) and `.itest/mods-mega-bare` (this mod off).
 
 ## Other mods (compatibility smoke test)
-`python tools/compat_test.py MODS_DIR` puts every buildable entity of the mods in that folder through the mod's main paths (placed, captured,
+`python tools/tests/compat_test.py MODS_DIR` puts every buildable entity of the mods in that folder through the mod's main paths (placed, captured,
 figures, editor, a placement built from ghosts) and lists what fails, by mod. The folder holds the mods (hard links of the zips in the
 game's own mods folder do), this mod and lb-screenshot-probe as junctions, and a `mod-list.json`. `.itest/mods-se`: Space Exploration with its
 dependencies and the quality-of-life mods; `.itest/mods-p`: Pyanodon; `.itest/mods-k2`: Krastorio 2; `.itest/mods-bobangel`: Bob's and
@@ -260,16 +269,16 @@ with Space Age. The zips came from the mod portal (signed in, checked against it
 get landfill, a planet's building gets its planet's surface conditions on nauvis for its turn, and the cell grows with the building.
 What still can't stand anywhere on nauvis (a sea pump at the shore, Maraxsis's trench duct) is listed as a test limit.
 
-`python tools/bob_inserters_test.py` checks Bob's Adjustable Inserters (an inserter's own pickup and drop spots in the figures, the
+`python tools/tests/bob_inserters_test.py` checks Bob's Adjustable Inserters (an inserter's own pickup and drop spots in the figures, the
 blueprint, turned placements, the editor and Bob's own event), in instance c with `.itest/mods-bobins`, which it makes from the zips the first time.
-`python tools/inserter_geometry.py` measures what each inserter moves for every pickup and drop spot within three tiles (chest to chest, a hand
-of one, about 10 minutes) into `tools/inserter_geometry.json`, which the swing model of `runtime/flow_graph.lua` (`swing_ticks`) is checked against.
-`python tools/inserter_geometry_belts.py` does the same with a belt at one end (taking from a full belt, or dropping on one), for hands 1, 2, 3, 5,
-8 and 12 (headless on instance c with Bob's mods, about an hour) into `tools/inserter_geometry_belts.json`; `python tools/gen_inserter_belt_rates.py`
-turns it into `runtime/inserter_belt_rates.lua`, the rates the figures use for a moved inserter at a belt.
-`python tools/inserter_lane_share.py` measures how a basic or long-handed inserter takes from a belt whose near lane brings only some items
-and whose far lane is full (it loses time going between them) into `tools/inserter_lane_share.json` and `runtime/inserter_lane_mix.lua`.
-`python tools/inserter_drop_crowd.py` measures what an inserter puts on a lane that already carries items (`tools/inserter_drop_crowd.json`;
+`python tools/flow/inserter_geometry.py` measures what each inserter moves for every pickup and drop spot within three tiles (chest to chest, a hand
+of one, about 10 minutes) into `tools/flow/inserter_geometry.json`, which the swing model of `runtime/flow/flow_graph.lua` (`swing_ticks`) is checked against.
+`python tools/flow/inserter_geometry_belts.py` does the same with a belt at one end (taking from a full belt, or dropping on one), for hands 1, 2, 3, 5,
+8 and 12 (headless on instance c with Bob's mods, about an hour) into `tools/flow/inserter_geometry_belts.json`; `python tools/flow/gen_inserter_belt_rates.py`
+turns it into `runtime/flow/inserter_belt_rates.lua`, the rates the figures use for a moved inserter at a belt.
+`python tools/flow/inserter_lane_share.py` measures how a basic or long-handed inserter takes from a belt whose near lane brings only some items
+and whose far lane is full (it loses time going between them) into `tools/flow/inserter_lane_share.json` and `runtime/flow/inserter_lane_mix.lua`.
+`python tools/flow/inserter_drop_crowd.py` measures what an inserter puts on a lane that already carries items (`tools/flow/inserter_drop_crowd.json`;
 not used by the figures yet).
 
 ## The test instance is separate from the sample game
@@ -281,12 +290,12 @@ copied once into `client-data-t` (it stays on this machine).
 
 ## How long a value change takes
 
-`python tools/perf_params.py` imports `tools/data/formula_example.txt` (a design with repeated sub designs and formulas), places it and
+`python tools/tests/perf_params.py` imports `tools/data/formula_example.txt` (a design with repeated sub designs and formulas), places it and
 times changes of its parameters in its own test instance. Use it to see whether `sync.instance` (matching, planning) got slower.
 
 ## Pictures of a window without any input
 
-`python tools/shot_params.py` opens the parameters windows through the test interface in the test instance's windowed client and
+`python tools/media/shot_params.py` opens the parameters windows through the test interface in the test instance's windowed client and
 the probe mod saves pictures with the interface shown (`screenshots/params-*.png`). No mouse or keyboard is used, so it cannot
 interfere with what you are doing; prefer it to the sandbox whenever only the look of a window is in question. The sandbox is for
 real input only (see above): its window on your desktop receives your own keys and mouse while it has focus, and the game inside
@@ -294,40 +303,40 @@ reacts to them, so leave it alone while a sandbox run is going.
 
 ## Performance on very large designs, and multiplayer
 
-`LB_INSTANCE=p FLOW_SOURCE=py_blueprints python tools/perf_large.py --parts 25000` tiles a Pyanodon blueprint into a design of about that many
+`LB_INSTANCE=p FLOW_SOURCE=py_blueprints python tools/tests/perf_large.py --parts 25000` tiles a Pyanodon blueprint into a design of about that many
 parts, imports it, opens it in the editing area, wires it up, saves it and places it in the world, with every handler of the mod timed
-(`runtime/perf.lua`; it is off in play). It prints the worst times; a single time of more than a few milliseconds in a tick handler, or seconds
+(`runtime/base/perf.lua`; it is off in play). It prints the worst times; a single time of more than a few milliseconds in a tick handler, or seconds
 for a one-off call, is a finding. (Instance p has no client: the editing player is a stand-in, so the flow figures, which need a player, are not
 exercised there; use the default instance for that.)
 
-`python tools/perf_scale.py` (not part of `run_all.py`, about 12 minutes on instance t with a client) measures how the mod scales in a whole base:
+`python tools/tests/perf_scale.py` (not part of `run_all.py`, about 12 minutes on instance t with a client) measures how the mod scales in a whole base:
 a library of 200 designs in a deep folder tree, a design of 5000 parts, a design nested six levels deep (64 copies of a leaf), a design whose child is
 repeated by a parameter, and about 100 placements (the first put down from the hand, the rest registered and built), all built as a standing base;
 then parameter changes, the main window, opening and saving each kind of design in the editor, an export and import of the whole library, and
 saving and loading the game. Each action is timed in the game; between them the game idles with every handler timed, and the mod's cost per tick
-is added up (`runtime/perf.lua` logs the tick of each handler): the mean is the steady loss of UPS, the worst tick and the count of ticks over 4 ms
+is added up (`runtime/base/perf.lua` logs the tick of each handler): the mean is the steady loss of UPS, the worst tick and the count of ticks over 4 ms
 are the stutters. Results go to `.itest/perf_scale.json`; to compare two versions, run it once against a worktree of the older one (a
 `.itest/mods-t` folder with a junction to it takes the place of `.itest/mods` for instance t) and compare the two files.
 
-`python tools/simulation_test.py` (not part of `run_all.py`: the scene takes over the scenario's tick handler) runs the tips-and-tricks simulation `simulations/linked-copies.lua` in a test game, with its camera, cursor and test player stood in for, and checks the scene: three copies, the chest added to the blueprint planned and built in every copy, taken out again, and the loop. How it looks can only be seen in the game's Tips and tricks window.
+`python tools/tests/simulation_test.py` (not part of `run_all.py`: the scene takes over the scenario's tick handler) runs the tips-and-tricks simulation `simulations/linked-copies.lua` in a test game, with its camera, cursor and test player stood in for, and checks the scene: three copies, the chest added to the blueprint planned and built in every copy, taken out again, and the loop. How it looks can only be seen in the game's Tips and tricks window.
 
-`python tools/exchange_test.py` (part of `run_all.py`) imports designs again: up to date, new, and the three decisions of a conflict, with a
+`python tools/tests/exchange_test.py` (part of `run_all.py`) imports designs again: up to date, new, and the three decisions of a conflict, with a
 placement of the design that is replaced; `tests/test_fingerprint.lua` (in `python tests/run_core_tests.py`) checks the content comparison itself.
 
-`python tools/real_click_test.py` (not part of `run_all.py`) moves the mouse and clicks, with the operating system's input, on the Import button of the
+`python tools/tests/real_click_test.py` (not part of `run_all.py`) moves the mouse and clicks, with the operating system's input, on the Import button of the
 exchange window of the test client (found by its process id, so another Factorio window is never touched) and checks that the click went through the
 game's own click event to the import; it then deletes a design and presses a real Ctrl+Z (keybd_event) to check that the game's undo queue brings it
 back. It is the real-input check that runs on the host itself (it takes the host's mouse for a moment); for longer real-input sessions use
 the sandbox, which runs Factorio here (checked 2026-12-01: it draws through the Microsoft Remote Display Adapter; an early attempt on
 2026-11-08 failed with "Failed to enumerate adapter output").
 
-`python tools/mp_share_test.py` (not part of `run_all.py`: two windowed games) joins two players, with names of their own, to one server and
+`python tools/tests/mp_share_test.py` (not part of `run_all.py`: two windowed games) joins two players, with names of their own, to one server and
 drives both over rcon (the `mp_*` functions of the test interface take the player's index): private and shared designs, sharing with the designs
 inside, placements that are the force's, editing together (joining a working copy, Close by one and by the last, moving freely through sub-designs and the trail, "close all", Save while another player stays, following another player, back and forward through the history, the frames of the other players' views, a question before leaving a design with unsaved changes also when others are in it, a name changed in one panel shown in the other, a player who leaves the game while two edit), a player who leaves while editing alone, a player who comes back, importing from a book in
 the hand, and at the end that nobody was dropped for a desync (the logs of the server and both clients). **The second client needs a game that is
 not the Steam build**: the Steam build takes the player's name from Steam, so a second window is refused ("UserWithThatNameAlreadyInGame").
 A standalone copy (installed from the factorio.com installer into `C:/Users/Philipp/factorio-standalone`, next to the Steam one, which is untouched) is the default second client; `LB_FACTORIO_B` names another `factorio.exe`. It ran green on 2026-11-08 (67 checks, no desync in the logs).
 
-`python tools/mp_test.py` saves the game while the flow figures are being worked out and lets them finish twice from that save: in the game that
+`python tools/tests/mp_test.py` saves the game while the flow figures are being worked out and lets them finish twice from that save: in the game that
 goes on and in a game loaded from it, which has lost what lives only in memory, as the game of a player who joins late has. They must end on the
 same tick, after the same number of slices, with the same figures. It starts its own servers, so it does not run inside `run_all.py`.

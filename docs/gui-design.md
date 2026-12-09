@@ -3,7 +3,7 @@
 How the mod's windows are built so that they look and behave like the game's. The rules come from what Wube itself writes in Lua (the
 scenarios and libraries shipped with the game: `data/base/script/pvp/pvp.lua`, `wave-defense`, `team-production`, `supply`, `sandbox-gui.lua`,
 `data/core/lualib/mod-gui.lua`, `story.lua`, the campaigns) and from the game's style definitions (`data/core/prototypes/style.lua`; a readable
-catalog of it: `python tools/style_catalog.py`, written to `.itest/style-catalog.md`, `--find NAME` to look one up). Wube's own Lua windows are
+catalog of it: `python tools/media/style_catalog.py`, written to `.itest/style-catalog.md`, `--find NAME` to look one up). Wube's own Lua windows are
 simpler than the engine's built-in ones (the entity windows, the blueprint library), so where a rule is missing there the style names of the
 built-in windows decide (`blueprint_record_slot_button`, `subheader_frame`...), and for the few windows that must match a built-in one exactly a
 screenshot with the game's style view (Ctrl+F6) is the reference.
@@ -70,7 +70,7 @@ The second half lists where the mod departs from the rules today.
     slots `count_label`.
 15. **Colours are styles, not numbers**: `grey_label` (secondary), `orange_label`/`bold_orange_label` (warning), `red_label`/`bold_red_label`
     (error), `green_label`/`bold_green_label` (fine), `info_label` (a hint, light blue), `caption_label` (beige headings). These are exactly the
-    game's palette (TONE in gui_shared.lua repeats them: warn = orange_label, error = red_label, ok = green_label, muted = grey_label). Set
+    game's palette (TONE in gui/shared.lua repeats them: warn = orange_label, error = red_label, ok = green_label, muted = grey_label). Set
     `font_color` only for a value that has no style (a team or quality colour), never on buttons.
 16. **Wording**: everything from the locale; sentence case ("Save changes", not "Save Changes"); tooltips are full sentences with a full stop;
     shared game keys where they exist (`gui.close`, `gui.cancel`, `gui.confirm`...). Rich text in captions only for icons of the game's own things

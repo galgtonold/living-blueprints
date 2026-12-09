@@ -115,7 +115,7 @@ return function(check)
   end)
 
   check("freshness: an item spoiling where it stands gives what it turns into fresh, and is no warning", function()
-    -- (as runtime/flow_graph.lua builds it: a `spoil` pseudo-machine taking the item off the lane and putting its result back)
+    -- (as runtime/flow/flow_graph.lua builds it: a `spoil` pseudo-machine taking the item off the lane and putting its result back)
     local g = flow.graph()
     g:edge("a", 7.5):edge("b", 7.5):edge("c", 7.5)
     g.edges.a.seconds = 1

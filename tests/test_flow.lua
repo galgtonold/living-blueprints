@@ -965,7 +965,7 @@ return function(check)
     end
   end)
 
-  -- A filtered inserter's tap carries its filter in `only` (see runtime/flow_graph.lua): what it does not let through cannot reach the machine.
+  -- A filtered inserter's tap carries its filter in `only` (see runtime/flow/flow_graph.lua): what it does not let through cannot reach the machine.
   check("an ingredient only a filtered inserter passes by, filtered against it, cannot reach the machine", function()
     local g = flow.graph()
     g:source("s", { out = "a", items = { iron = 5, copper = 5 } })
@@ -986,7 +986,8 @@ return function(check)
     g:machine("A", { inputs = { iron = 1 }, outputs = { gear = 1 }, time = 1, speed = 1 })
     g:tap("ta", { from = "a", to = "a2", machine = "A", rate = 10 })
     g:sink("ka", { from = "a2" })
-    g:source("s2", { out = "g0", items = { copper = 5 } })
+    -- (as much copper as B takes: more, and the supply would keep the dead-ended belt packed, where no inserter finds room to drop)
+    g:source("s2", { out = "g0", items = { copper = 1 } })
     g:drop("da", { from = "g0", to = "g1", machine = "A", rate = 10 })
     g:machine("B", { inputs = { gear = 1, copper = 1 }, outputs = {}, time = 1, speed = 1 })
     g:tap("tb", { from = "g1", to = "g2", machine = "B", rate = 10, only = { copper = true } })

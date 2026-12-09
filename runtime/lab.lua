@@ -1,18 +1,18 @@
--- The editing area ("lab"), split by area: runtime/lab_shared.lua holds what the rest use; each module below
+-- The editing area ("lab"), split by area: runtime/lab/shared.lua holds what the rest use; each module below
 -- adds its functions to the one `lab` table.
-local shared = require("runtime.lab_shared")
-require("runtime.lab_ground")
-require("runtime.lab_outline")
-require("runtime.lab_session")
-require("runtime.lab_open")
-require("runtime.lab_commit")
-require("runtime.lab_area")
-require("runtime.lab_repeat")
-require("runtime.lab_build")
-require("runtime.lab_links")
-require("runtime.lab_params")
-require("runtime.lab_flow")
-require("runtime.lab_naming")
-require("runtime.lab_power")
+local shared = require("runtime.lab.shared")
+require("runtime.lab.ground")
+require("runtime.lab.outline")
+require("runtime.lab.session")
+require("runtime.lab.open")
+require("runtime.lab.commit")
+require("runtime.lab.area")
+require("runtime.lab.repeat")
+require("runtime.lab.build")
+require("runtime.lab.links")
+require("runtime.lab.params")
+require("runtime.lab.flow")
+require("runtime.lab.naming")
+require("runtime.lab.power")
 
 return shared.lab

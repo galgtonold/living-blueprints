@@ -4,6 +4,7 @@ to create a world, start the server and join a client.
 `open_game()` attaches to the game of instance `t` when it is running with the same mod code as now, otherwise starts it. Nothing here stops it
 afterwards; `python tools/lab_session.py stop` does. Only instance `t` is ever used, never the sample game.
 """
+import _paths  # noqa: F401,E402 (tools/ and its folders on the path: see tools/_paths.py)
 import hashlib
 import json
 import os

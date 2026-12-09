@@ -128,7 +128,7 @@ data:extend({
     action = "lua",
     toggleable = true,
     associated_control_input = "lb-toggle-window",
-    -- (the mod's own icon: one sheet of its logo, drawn by tools/make_thumbnail.py)
+    -- (the mod's own icon: one sheet of its logo, drawn by tools/media/make_thumbnail.py)
     icon = "__living-blueprints__/graphics/icons/living-blueprints.png",
     icon_size = 64,
     small_icon = "__living-blueprints__/graphics/icons/living-blueprints.png",
@@ -245,7 +245,7 @@ data:extend({
     height = 17,
     flags = { "gui" },
   },
-  -- The dark plate under a placement's name and buttons on the map (see map.lua): a sprite, so it lies under the buttons drawn after it (a
+  -- The dark plate under a placement's name and buttons on the map (see placements/map.lua): a sprite, so it lies under the buttons drawn after it (a
   -- rectangle is drawn over every sprite).
   {
     type = "sprite",
@@ -294,7 +294,7 @@ local function tint_supply(node)
   end
 end
 
--- The supply for trying designs out (see runtime/supply.lua): a belt tile that puts the item chosen for each lane on
+-- The supply for trying designs out (see runtime/parts/supply.lua): a belt tile that puts the item chosen for each lane on
 -- the belt and, in a lane with no item chosen, takes away whatever comes in. It is as fast as the fastest belt, so
 -- it never holds a belt back, and tinted blue like an infinity pipe.
 do
@@ -327,7 +327,7 @@ end
 
 -- The underground supply: the same, for where the other half of an underground belt would be in the next copy of a tiled design. Built as
 -- an entrance it feeds the design's underground exit that has no entrance, as if the items came up from below; built as an exit it takes away
--- what goes down the design's entrance that has no exit (see runtime/supply.lua). It looks like the underground it stands in for, tinted as
+-- what goes down the design's entrance that has no exit (see runtime/parts/supply.lua). It looks like the underground it stands in for, tinted as
 -- the supply, and never pairs with the design's own undergrounds (it is of a kind of its own).
 do
   local base = data.raw["underground-belt"]["turbo-underground-belt"] or data.raw["underground-belt"]["express-underground-belt"]
@@ -462,7 +462,7 @@ do
     data:extend({ sideways })
     -- The underground infinity pipe, for trying out a tiled blueprint whose pipes end in an underground pipe (the other half is in the next copy):
     -- it stands where that half would be, joined to the blueprint's pipe below ground, and feeds or drains it as the infinity pipe does. One for
-    -- each way its underground side faces (see runtime/wire.lua); placed by Add inputs and outputs, mined and pipetted as the infinity pipe.
+    -- each way its underground side faces (see runtime/parts/wire.lua); placed by Add inputs and outputs, mined and pipetted as the infinity pipe.
     local reach = 10
     local ground = data.raw["pipe-to-ground"] and data.raw["pipe-to-ground"]["pipe-to-ground"]
     for _, connection in ipairs(ground and ground.fluid_box and ground.fluid_box.pipe_connections or {}) do
@@ -641,7 +641,7 @@ end
 
 -- The marker that puts what was done in the window (a placement unlinked, a design deleted) in the game's undo queue: the game offers no way to add
 -- to the queue, but it does take back what a player mined. A marker is made where the player stands and mined at once; it carries what it takes back
--- as a tag, and when Ctrl+Z builds it again it is taken away (see runtime/gui_shared.lua).
+-- as a tag, and when Ctrl+Z builds it again it is taken away (see runtime/gui/shared.lua).
 data:extend({
   {
     type = "item",
@@ -669,9 +669,9 @@ data:extend({
 
 -- What stands under each button drawn in the editing area: an entity nobody sees, which the game selects (highest selection priority) instead of the
 -- building behind the button, so that hovering and clicking the button never selects or opens that building. Two sizes; a bigger button is covered
--- by several (see runtime/lab_outline.lua, add_hit). Not part of any blueprint, not mined or deconstructed.
+-- by several (see runtime/lab/outline.lua, add_hit). Not part of any blueprint, not mined or deconstructed.
 -- And one a tile high for each width of a name's plate (lb-hit-w3 to lb-hit-w24: 1.5 to 12 tiles, in half tiles), so pointing at a name outlines all
--- of it, not the one tile under the mouse (see runtime/hits.lua, WIDE).
+-- of it, not the one tile under the mouse (see runtime/gui/hits.lua, WIDE).
 local hit_sizes = { { "half", 0.25 }, { "one", 0.5 } }
 for halves = 3, 24 do
   hit_sizes[#hit_sizes + 1] = { "w" .. halves, 0.5, halves / 4 }
@@ -706,10 +706,10 @@ for _, name in ipairs({ "help-white", "help-black" }) do
     flags = { "gui-icon" } } })
 end
 
--- The pictures of the help pages (see runtime/docs.lua: a key "image_<name>" on a page shows the sprite "lb-help-<name>"), cut from
--- screenshots of the mod (tools/shot_readme.py, tools/shot_adopt.py, tools/screenshots.py, tools/shot_production.py).
+-- The pictures of the help pages (see runtime/gui/docs.lua: a key "image_<name>" on a page shows the sprite "lb-help-<name>"), cut from
+-- screenshots of the mod (tools/media/shot_readme.py, tools/media/shot_adopt.py, tools/media/screenshots.py, tools/media/shot_production.py).
 -- (width, height, and the scale it is shown at: the close picture of the numbers is rendered large, so they can be read)
--- (and those of conflicts and parameters, tools/shot_help_pictures.py; "tip-" ones are the same smaller, for the tips-and-tricks texts)
+-- (and those of conflicts and parameters, tools/media/shot_help_pictures.py; "tip-" ones are the same smaller, for the tips-and-tricks texts)
 for name, size in pairs({ editor = { 620, 318 }, adopt = { 472, 260 }, placements = { 390, 240 }, production = { 470, 497 },
   numbers = { 1400, 760, 0.6 }, ["conflict-map"] = { 700, 300, 0.9 }, ["conflict-merge"] = { 940, 554, 0.75 },
   ["params-list"] = { 1108, 616, 0.7 }, ["params-values"] = { 580, 384, 0.8 }, ["params-map"] = { 700, 300, 0.9 } }) do

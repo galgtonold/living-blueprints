@@ -2,6 +2,7 @@
 harness mod), a server and a client that joins (instance z). The mod is driven through its own modules from the console
 (/c __living-blueprints__ ...): a blueprint made from built parts, placed, the editor opened and closed, the window opened, a save made and
 loaded again. Run both: python tools/release_smoke.py base, then python tools/release_smoke.py space-age"""
+import _paths  # noqa: F401,E402 (tools/ and its folders on the path: see tools/_paths.py)
 import json
 import os
 import pathlib
@@ -99,7 +100,7 @@ def run_game(rcon, first):
         rcon.command("/server-save lb-release-smoke")
         wait(rcon, 120)
     else:
-        kept = mod(rcon, "rcon.print(tostring(storage.lb.definitions['smoke'] ~= nil) .. ' ' .. #(package.loaded['__living-blueprints__/runtime/instances.lua'].sorted()))")
+        kept = mod(rcon, "rcon.print(tostring(storage.lb.definitions['smoke'] ~= nil) .. ' ' .. #(package.loaded['__living-blueprints__/runtime/placements/instances.lua'].sorted()))")
         check("after loading the save, the blueprint and its placement are there", kept.startswith("true") and kept.split()[-1] != "0", kept)
         wait(rcon, 300)
 

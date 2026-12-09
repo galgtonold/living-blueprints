@@ -1,40 +1,40 @@
 -- Remote interface "living-blueprints". Used by the integration tests (tools/)
 -- and available to other mods. Functions return JSON strings so they can be
 -- printed over RCON.
-local library = require("runtime.library")
-local hits = require("runtime.hits")
-local folders = require("runtime.folders")
-local instances = require("runtime.instances")
-local sync = require("runtime.sync")
+local library = require("runtime.library.library")
+local hits = require("runtime.gui.hits")
+local folders = require("runtime.library.folders")
+local instances = require("runtime.placements.instances")
+local sync = require("runtime.placements.sync")
 local lab = require("runtime.lab")
-local infinity = require("runtime.infinity")
-local rates = require("runtime.rates")
-local production = require("runtime.production")
-local dependencies = require("runtime.dependencies")
-local wire = require("runtime.wire")
-local root_cause = require("runtime.root_cause")
-local supply = require("runtime.supply")
-local flow_graph = require("runtime.flow_graph")
-local flow_validation = require("runtime.flow_validation")
-local exchange = require("runtime.exchange")
-local sharing = require("runtime.sharing")
-local adopt = require("runtime.adopt")
-local words = require("runtime.words")
-local world = require("runtime.world")
+local infinity = require("runtime.parts.infinity")
+local rates = require("runtime.flow.rates")
+local production = require("runtime.flow.production")
+local dependencies = require("runtime.library.dependencies")
+local wire = require("runtime.parts.wire")
+local root_cause = require("runtime.flow.root_cause")
+local supply = require("runtime.parts.supply")
+local flow_graph = require("runtime.flow.flow_graph")
+local flow_validation = require("runtime.flow.flow_validation")
+local exchange = require("runtime.library.exchange")
+local sharing = require("runtime.library.sharing")
+local adopt = require("runtime.placements.adopt")
+local words = require("runtime.base.words")
+local world = require("runtime.placements.world")
 local canonical = require("core.canonical")
 local expand_core = require("core.expand")
-local map = require("runtime.map")
-local richname = require("runtime.richname")
-local variants = require("runtime.variants")
-local map_actions = require("runtime.map_actions")
+local map = require("runtime.placements.map")
+local richname = require("runtime.library.richname")
+local variants = require("runtime.flow.variants")
+local map_actions = require("runtime.placements.map_actions")
 local console = require("runtime.commands")
 local gui = require("runtime.gui")
-local gui_shared = require("runtime.gui_shared")
+local gui_shared = require("runtime.gui.shared")
 local find_named = gui_shared.find_named
-local nesting = require("runtime.nesting")
-local tool = require("runtime.tool")
-local parametrize = require("runtime.parametrize")
-local undo = require("runtime.undo")
+local nesting = require("runtime.placements.nesting")
+local tool = require("runtime.placements.tool")
+local parametrize = require("runtime.placements.parametrize")
+local undo = require("runtime.placements.undo")
 
 local api = {}
 
@@ -332,7 +332,7 @@ function api.set_instance_values(instance_id, values)
   return json({ ok = true })
 end
 
--- (for tests) the figures of a placement with values of its own (see variants.lua): asks for them, says what the job does.
+-- (for tests) the figures of a placement with values of its own (see flow/variants.lua): asks for them, says what the job does.
 function api.variant_of(instance_id, ask)
   local instance = instances.get(instance_id)
   if ask then
@@ -354,7 +354,7 @@ function api.variants_forget_running()
   return json({ ok = true })
 end
 
--- (for tests) the account kept of a design's figures (see lab_flow.lua), or nothing.
+-- (for tests) the account kept of a design's figures (see lab/flow.lua), or nothing.
 function api.design_summary(definition_id)
   return json(storage.lb.summaries and storage.lb.summaries[definition_id] or {})
 end
@@ -1239,7 +1239,7 @@ function api.lab_state()
   return json({ open = lab.open_for(game.players[1]) or false })
 end
 
--- (for tests) how a name with icons is measured and shortened (see richname.lua), and whether the editing panel's name field has the icon button.
+-- (for tests) how a name with icons is measured and shortened (see library/richname.lua), and whether the editing panel's name field has the icon button.
 function api.richname_probe(name, limit)
   local field
   for _, child in pairs(game.players[1].gui.screen.children) do
@@ -1316,7 +1316,7 @@ function api.unlink(parent_id, link_id)
   return json({ summary = summary })
 end
 
--- Parameters (see runtime/parametrize.lua). `spec` holds params (a list), bindings (by element id) and links (a patch of
+-- Parameters (see runtime/placements/parametrize.lua). `spec` holds params (a list), bindings (by element id) and links (a patch of
 -- fields for each link of the design); what it names replaces what the design had.
 function api.params_define(definition_id, spec)
   local definition = library.read(definition_id)
@@ -1590,7 +1590,7 @@ function api.set_lab_recipe(definition_id, x, y, recipe)
   return json({ ok = false })
 end
 
--- The parameters of the design the joined player is editing (see runtime/lab_params.lua), for tests.
+-- The parameters of the design the joined player is editing (see runtime/lab/params.lua), for tests.
 function api.lab_param_add(kind, name)
   local param = lab.add_param(game.players[1], kind, name)
   return json({ id = param and param.id, name = param and param.name })
@@ -2080,7 +2080,7 @@ function api.lab_clear_items()
 end
 
 -- Gives a design these test parts (as the lab keeps them), draws the placements again and says what is drawn in Alt mode in the game view: each
--- sprite and where it is (the connection markers, see map.lua).
+-- sprite and where it is (the connection markers, see placements/map.lua).
 function api.map_connection_marks(definition_id, tests)
   -- (no test parts given: the design keeps its own)
   if tests ~= nil then
@@ -2342,7 +2342,7 @@ function api.supply_configure_at(surface_name, x, y, left, right)
   return json({ configured = supply.configure(entity, left, right) })
 end
 
--- A supply at a spot with items on its lanes at rates, for the flow checks (tools/flow_calibration.py).
+-- A supply at a spot with items on its lanes at rates, for the flow checks (tools/flow/flow_calibration.py).
 function api.supply_make(x, y, direction, left, right, rate_left, rate_right, surface_name)
   local entity = game.surfaces[surface_name or "nauvis"].create_entity({ name = "lb-supply", position = { x = x, y = y }, direction = defines.direction[direction],
     force = game.forces.player })
@@ -2374,12 +2374,12 @@ function api.supply_removed(x, y, reset)
   return json(entity and supply.removed(entity, reset) or { left = {}, right = {} })
 end
 
--- The item flow of the nauvis area between two corners (see runtime/flow_graph.lua).
+-- The item flow of the nauvis area between two corners (see runtime/flow/flow_graph.lua).
 function api.flow_report(x1, y1, x2, y2)
   return json(flow_graph.solve(game.surfaces.nauvis, { { x1, y1 }, { x2, y2 } }))
 end
 
--- (for tests) Where the reading of a nauvis area has items spoil (see flow_graph.lua, st.spoil_here): { spoilers = { item, result, x, y, at_end,
+-- (for tests) Where the reading of a nauvis area has items spoil (see flow/flow_graph.lua, st.spoil_here): { spoilers = { item, result, x, y, at_end,
 -- speed } }, with the furnaces' recipes it settled on.
 function api.flow_spoilers(x1, y1, x2, y2)
   local prepared = flow_graph.prepare(game.surfaces.nauvis, { { x1, y1 }, { x2, y2 } })
@@ -2519,7 +2519,7 @@ function api.flow_forget()
   return json({ ok = true })
 end
 
--- Helpers of tools/flow_validation.py (see runtime/flow_validation.lua).
+-- Helpers of tools/flow/flow_validation.py (see runtime/flow/flow_validation.lua).
 function api.fv_list(text)
   return json(flow_validation.list(text))
 end
@@ -2680,8 +2680,8 @@ function api.fv_dump(x1, y1, x2, y2)
   return json({ written = true })
 end
 
--- (for tools/flow_validation.py) what the editor would say of each machine: its diagnosis and the cause at the bottom of it (root_cause), next to
--- the graph the oracle labels (tools/cause_oracle.py, tools/cause_compare.py).
+-- (for tools/flow/flow_validation.py) what the editor would say of each machine: its diagnosis and the cause at the bottom of it (root_cause), next to
+-- the graph the oracle labels (tools/flow/cause_oracle.py, tools/flow/cause_compare.py).
 function api.fv_causes(x1, y1, x2, y2)
   local solved = flow_graph.solve(game.surfaces.nauvis, { { x1, y1 }, { x2, y2 } })
   local causes = root_cause.resolve(solved.machines or {})
@@ -2697,7 +2697,7 @@ function api.fv_causes(x1, y1, x2, y2)
   return json({ machines = machines, causes = list, approximate = solved.approximate })
 end
 
--- (for tools/diagnosis_oracle_test.py) the same for the editing area of the first player, with its graph written to script-output (`name`).
+-- (for tools/tests/diagnosis_oracle_test.py) the same for the editing area of the first player, with its graph written to script-output (`name`).
 function api.lab_causes(name)
   local surface, area = lab.editing_area(game.players[1])
   local box = box_of(area)
@@ -2712,7 +2712,7 @@ function api.lab_causes(name)
   return json({ machines = machines, approximate = solved.approximate })
 end
 
--- (for tools/cause_spotcheck.py) every crafting machine of the editing area with how many crafts it has finished, by position.
+-- (for tools/flow/cause_spotcheck.py) every crafting machine of the editing area with how many crafts it has finished, by position.
 function api.lab_crafts()
   local surface, area = lab.editing_area(game.players[1])
   local list = {}
@@ -2722,7 +2722,7 @@ function api.lab_crafts()
   return json(list)
 end
 
--- (for tools/cause_spotcheck.py) the building at a position of the editing area replaced by another of its kind, as a player builds over it
+-- (for tools/flow/cause_spotcheck.py) the building at a position of the editing area replaced by another of its kind, as a player builds over it
 -- (fast replace: its recipe, direction and contents kept). Returns the name it had, or nothing.
 function api.lab_replace(x, y, name)
   local surface = lab.editing_area(game.players[1])
@@ -2768,7 +2768,7 @@ function api.fv_fuel(x1, y1, x2, y2)
   return json({ ok = true })
 end
 
--- (for tools/spoil_validation.py) The supplies a design brings with it: { x, y, direction, items } each, items empty for a drain.
+-- (for tools/flow/spoil_validation.py) The supplies a design brings with it: { x, y, direction, items } each, items empty for a drain.
 function api.fv_supplies(x1, y1, x2, y2)
   local list = {}
   for _, entity in pairs(game.surfaces.nauvis.find_entities_filtered({ name = "lb-supply", area = { { x1, y1 }, { x2, y2 } } })) do
@@ -3018,7 +3018,7 @@ function api.corpus_open(id, parts)
   return json(entry)
 end
 
--- Performance tool (tools/perf_large.py): open, wire up and close a design of any size. The player is the joined one, or on a server with
+-- Performance tool (tools/tests/perf_large.py): open, wire up and close a design of any size. The player is the joined one, or on a server with
 -- nobody a stand-in that is on the editor force the way a real editor is (so the research of everything is done too).
 local function perf_player()
   local real = game.players[1]
@@ -3064,7 +3064,7 @@ function api.lab_committing(definition_id)
     bar = game.players[1] and game.players[1].gui.screen["lb-progress"] ~= nil })
 end
 
--- The supplies of the editing area in a box: how many, and whether any item is on two of them (tools/editor_test.py).
+-- The supplies of the editing area in a box: how many, and whether any item is on two of them (tools/tests/editor_test.py).
 function api.supply_items_near(x1, y1, x2, y2)
   local surface = game.surfaces["living-blueprints-lab"]
   local seen, overlap, count, list = {}, false, 0, {}
@@ -3102,7 +3102,7 @@ function api.wire_async_state()
     bar = game.players[1] and game.players[1].gui.screen["lb-progress"] ~= nil })
 end
 
--- What the blueprint library offers a script (a probe for tools/library_probe.py).
+-- What the blueprint library offers a script (a probe for tools/tests/library_probe.py).
 function api.library_probe()
   local player = game.players[1]
   local out = {}
@@ -3135,7 +3135,7 @@ function api.lab_opening()
     bar = game.players[1] and game.players[1].gui.screen["lb-progress"] ~= nil })
 end
 
--- The book of every design for the blueprint library: what is in it (tools/gui_test.py).
+-- The book of every design for the blueprint library: what is in it (tools/tests/gui_test.py).
 function api.book_check(spares)
   local player = game.players[1]
   local ids = {}
@@ -3181,7 +3181,7 @@ function api.perf_wire()
   return json({ inputs = report.inputs, outputs = report.outputs, lines = report.lines })
 end
 
--- Copies the whole editing area as Ctrl+C does and times what the mod does for it (tools/perf_large.py).
+-- Copies the whole editing area as Ctrl+C does and times what the mod does for it (tools/tests/perf_large.py).
 function api.perf_copy()
   local player = perf_player()
   local surface, area = lab.editing_area(player)
@@ -3723,7 +3723,7 @@ function api.research_restore(snapshot)
   return json({ ok = true })
 end
 
--- Moves a slider of the research window to a value, as the player does (tools/editor_test.py).
+-- Moves a slider of the research window to a value, as the player does (tools/tests/editor_test.py).
 function api.research_slider(key, value)
   local player = game.players[1]
   local frame = player.gui.screen["lb-research"]
@@ -3825,7 +3825,7 @@ function api.merge_part_state()
   local session = storage.lb.merge_part and storage.lb.merge_part[1]
   local buttons = 0
   for _, button in ipairs(storage.lb.map_buttons and storage.lb.map_buttons[1] or {}) do
-    -- (those of the game view: the map has its own of each, see map.lua)
+    -- (those of the game view: the map has its own of each, see placements/map.lua)
     if button.action == "lb-merge-part-open" and button.view ~= "chart" then
       buttons = buttons + 1
     end
@@ -3923,7 +3923,7 @@ end
 -- The first button drawn on the map for the joined player, as its centre.
 function api.map_button(action)
   map.refresh()
-  -- (the one of the view the player looks at: the map has its own, larger when zoomed out, see map.lua)
+  -- (the one of the view the player looks at: the map has its own, larger when zoomed out, see placements/map.lua)
   local view = game.players[1].render_mode == defines.render_mode.chart and "chart" or "game"
   for _, button in ipairs(storage.lb.map_buttons and storage.lb.map_buttons[1] or {}) do
     if button.action == action and (button.view == nil or button.view == view) then
@@ -4293,7 +4293,7 @@ function api.mp_import_kept(index, options)
 end
 
 
--- (for the tests) an error in a handler stops the game again, as it does without the guard of runtime/perf.lua; and the errors the guard caught
+-- (for the tests) an error in a handler stops the game again, as it does without the guard of runtime/base/perf.lua; and the errors the guard caught
 function api.strict(on)
   storage.lb.strict = on ~= false
   return json({ strict = storage.lb.strict, errors = storage.lb.errors or {} })
@@ -4406,7 +4406,7 @@ function api.inserter_rate_at(surface_name, x, y)
 end
 
 -- (for tests) the items a second the figures give an inserter of a kind with a hand of one, chest to chest, for pickup and drop spots relative to
--- it, each a list {x, y}: to set against what was measured (tools/inserter_geometry.json).
+-- it, each a list {x, y}: to set against what was measured (tools/flow/inserter_geometry.json).
 function api.swing_rates(kind, spots)
   local data = prototypes.mod_data["lb-inserter-speeds"].data[kind]
   local rates = {}

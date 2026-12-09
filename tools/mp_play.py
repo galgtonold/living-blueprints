@@ -1,9 +1,10 @@
 """Starts a shared game for playing by hand: the test server (instance t), the Steam client and a second, standalone client (the same two
-windows tools/mp_share_test.py uses), with a few designs to try co-editing on. Nothing is stopped when this script ends; stop with --stop.
+windows tools/tests/mp_share_test.py uses), with a few designs to try co-editing on. Nothing is stopped when this script ends; stop with --stop.
 
 Usage: python tools/mp_play.py          start (replaces a running test game of instance t, never the sample game)
        python tools/mp_play.py --stop   stop the server and both clients
 """
+import _paths  # noqa: F401,E402 (tools/ and its folders on the path: see tools/_paths.py)
 import os
 import sys
 
