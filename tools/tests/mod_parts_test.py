@@ -1,7 +1,7 @@
 """Parts of other mods that a mod completes with hidden parts of its own when it hears they were built (Miniloader Redux: the loader that does
 the work; AAI Loaders: the tank of lubricant), in the editing area: the editing area builds a blueprint by script, and tells the mod a part comes
 from (see lab.make_real), so the hidden parts are there and items get past the loaders (AAI's tank of lubricant is kept full); saving leaves
-the blueprint as it was.
+the blueprint as it was. And lane-filter loaders (one filter for each lane) in the figures, against what the game moves.
 
 Runs in instance t9 with `.itest/mods-misc` (AAI Loaders, Miniloader Redux and the rest, this mod and lb-screenshot-probe as junctions), a
 client joined. Not part of run_all (another set of mods).
@@ -88,6 +88,55 @@ def check_loaders(game, title, loader, hidden, x, y, extra_input="", extra_outpu
     game.call("lab_commit_player")
     t.check(f"{title}: saving leaves the blueprint as it was (the hidden parts are not in it)", parts() == saved, (saved, parts()))
 
+LF = "hps__ml-miniloader-turbo-lf-l"
+
+
+def check_lanes(game, x, y):
+    """Lane-filter loaders (per_lane_filters: Miniloader Redux's lane filter mode) in the figures, against the game: the first slot is the left
+    lane's, the second the right's; an item goes on, and is taken from, its own lane only. The case of the report: one loader takes copper off the
+    right lane into a chest, the other puts it on the left lane."""
+    import flow_calibration as fc
+    fc.clear(game, x - 2, y - 2, 16, 12)
+
+    def lane_loader(lx, ly, kind, slot, item):
+        game.run("local e = game.surfaces.nauvis.create_entity{name = '%s', position = {%s, %s}, direction = defines.direction.east, type = '%s', "
+                 "force = 'player'} e.set_filter(%d, '%s')" % (LF, lx, ly, kind, slot, item))
+    # The swap: iron left and copper right come in; copper goes out on the left lane.
+    fc.supply(game, x + 0.5, y + 0.5, "east", ["iron-plate"], ["copper-plate"])
+    fc.belts(game, x + 1.5, y + 0.5, 3)
+    lane_loader(x + 4.5, y + 0.5, "input", 2, "copper-plate")
+    game.run("game.surfaces.nauvis.create_entity{name = 'iron-chest', position = {%s, %s}, force = 'player'}" % (x + 5.5, y + 0.5))
+    lane_loader(x + 6.5, y + 0.5, "output", 1, "copper-plate")
+    fc.belts(game, x + 7.5, y + 0.5, 3)
+    fc.drain(game, x + 10.5, y + 0.5)
+    fc.power(game, x + 5, y + 1)
+    # From a chest of iron and copper: iron on the left lane, copper on the right.
+    game.run("local e = game.surfaces.nauvis.create_entity{name = 'infinity-chest', position = {%s, %s}, force = 'player'} "
+             "e.infinity_container_filters = {{index = 1, name = 'iron-plate', count = 100, mode = 'exactly'}, {index = 2, name = 'copper-plate', count = 100, mode = 'exactly'}}"
+             % (x + 0.5, y + 5.5))
+    game.run("local e = game.surfaces.nauvis.create_entity{name = '%s', position = {%s, %s}, direction = defines.direction.east, type = 'output', "
+             "force = 'player'} e.set_filter(1, 'iron-plate') e.set_filter(2, 'copper-plate')" % (LF, x + 1.5, y + 5.5))
+    fc.belts(game, x + 2.5, y + 5.5, 3)
+    fc.drain(game, x + 5.5, y + 5.5)
+    fc.power(game, x + 3, y + 6)
+    model = game.call("flow_report", x - 1, y - 1, x + 14, y + 8)
+    measured = fc.run_and_read(game, [(x + 10.5, y + 0.5), (x + 5.5, y + 5.5)])
+
+    def figures(tx, ty):
+        tile = model["tiles"].get(f"{tx},{ty}") or {}
+        return {side: {k: v for k, v in ((tile.get(side) or {}).get("flow") or {}).items()} for side in ("left", "right")}
+
+    def near(a, b):
+        return set(a) == set(b) and all(abs(a[k] - b[k]) < 0.6 for k in a)
+    swap, game_swap = figures(x + 9, y), measured[0]
+    t.check("lane filters: copper taken off the right lane and put on the left, in the figures as in the game",
+            near(swap["left"], game_swap["left"]) and near(swap["right"], game_swap["right"]) and game_swap["left"].get("copper-plate", 0) > 7,
+            (swap, game_swap))
+    split, game_split = figures(x + 4, y + 5), measured[1]
+    t.check("lane filters: iron put on the left lane, copper on the right, in the figures as in the game",
+            near(split["left"], game_split["left"]) and near(split["right"], game_split["right"]) and game_split["left"].get("iron-plate", 0) > 7,
+            (split, game_split))
+
 
 def main() -> int:
     rcon = t.start_server()
@@ -100,6 +149,8 @@ def main() -> int:
         check_loaders(game, "Miniloaders", "hps__ml-miniloader", ["hps__ml-miniloader-l", "hps__ml-miniloader-i"], 900, 900)
         game.call("reset_all")
         check_loaders(game, "AAI loaders", "aai-loader", ["aai-loader-pipe"], 700, 700, ", type = 'input'", ", type = 'output'")
+        game.call("reset_all")
+        check_lanes(game, 1200, 1200)
     finally:
         rcon.close()
         t.stop_server()

@@ -969,6 +969,48 @@ local function loader_filters(loader)
   return { filters = filters, blacklist = fine_mode and mode == "blacklist" or false }
 end
 
+-- A loader whose filters are one for each lane (a prototype with per_lane_filters: Miniloader Redux's lane filter mode): { [1] = filter or false,
+-- [2] = ... }, the first slot the left lane's, the second the right's. With none set it is an ordinary loader (nil); with one set, the lane whose slot
+-- is empty gets nothing and gives nothing (measured: a loader putting out puts each item only on its lane, one taking in takes only from it).
+local function loader_lane_filters(loader)
+  local ok, per_lane = pcall(function() return loader.prototype.per_lane_filters end)
+  if not (ok and per_lane) then
+    return nil
+  end
+  local lanes, any = {}, false
+  for lane = 1, 2 do
+    local fine, filter = pcall(loader.get_filter, lane)
+    lanes[lane] = fine and filter or false
+    any = any or lanes[lane] ~= false
+  end
+  return any and lanes or nil
+end
+
+-- Of `candidates`, the items a lane-filter loader's lane takes (see loader_lane_filters), as a set (empty: none).
+local function lane_allows(lane_filters, lane, candidates)
+  local allowed = {}
+  local filter = lane_filters[lane]
+  if filter then
+    for _, item in ipairs(candidates) do
+      if filter_matches(filter, item) then
+        allowed[item] = true
+      end
+    end
+  end
+  return allowed
+end
+
+-- (both: what a filter lets through, nil for anything, narrowed to a set)
+local function narrowed(only, allowed)
+  local result = {}
+  for item in pairs(allowed) do
+    if only == nil or only[item] then
+      result[item] = true
+    end
+  end
+  return result
+end
+
 -- The items an inserter's filter lets through, out of `candidates` (nil: it moves anything), as a set. `record` (see inserter_record): its filters
 -- are read from the game once and kept there (relay_belts asks again every round, the inserters' phase for every store at its ends).
 local function inserter_filtered(inserter, candidates, record)
@@ -1022,8 +1064,10 @@ local function loader_record(loader)
     return nil
   end
   local spot = { x = segment.x, y = segment.y }
+  local lane_filters = loader_lane_filters(loader.entity)
   local record = { entity = loader.entity, name = loader.entity.name, unit_number = loader.entity.unit_number, position = loader.entity.position,
-    loader = true, rate = 2 * segment.capacity, lane_rate = segment.capacity, filters = loader_filters(loader.entity) or false,
+    loader = true, rate = 2 * segment.capacity, lane_rate = segment.capacity,
+    filters = not lane_filters and loader_filters(loader.entity) or false, lane_filters = lane_filters,
     pickup_position = spot, drop_position = spot }
   if input then
     record.pickup, record.drop = loader.entity, container
@@ -2614,6 +2658,11 @@ local function inserter_phases(st)
                   hand = arm_hand(inserter.entity), curve = inserter.curve,
                   blind = not inserter.loader and flow_graph.curve_blind_lane(inserter.entity, inserter.pickup) or nil }
                 local tap = segment.taps[#segment.taps]
+                -- (a lane-filter loader takes from each lane only what its lane's filter names: see loader_lane_filters)
+                if inserter.lane_filters then
+                  tap.lane_only = { narrowed(only, lane_allows(inserter.lane_filters, 1, entry.takes)),
+                    narrowed(only, lane_allows(inserter.lane_filters, 2, entry.takes)) }
+                end
                 if tap.blind then
                   -- (what it would take from that belt: for the reason, see the report)
                   tap.blind_items = {}
@@ -2637,7 +2686,14 @@ local function inserter_phases(st)
             for _, entry in ipairs(from_store) do
               if #entry.gives > 0 and st.passes(inserter, entry.gives) then
                 for lane = 1, 2 do
-                  segment.drops[#segment.drops + 1] = belt_drop(st, inserter, entry, inserter.lane_rate, lane, group .. "_" .. lane)
+                  local drop = belt_drop(st, inserter, entry, inserter.lane_rate, lane, group .. "_" .. lane)
+                  -- (a lane-filter loader puts on each lane only what its lane's filter names: see loader_lane_filters)
+                  if inserter.lane_filters then
+                    drop.only = narrowed(drop.only, lane_allows(inserter.lane_filters, lane, entry.gives))
+                  end
+                  if not drop.only or next(drop.only) ~= nil then
+                    segment.drops[#segment.drops + 1] = drop
+                  end
                 end
               end
             end
@@ -3039,7 +3095,11 @@ local function splitter_settings(entity)
 end
 
 -- (a tap of an inserter's `tap` (see the inserters' phase) on `lane` from `from` to `to`, of the items `only` (its filter's when nil))
+-- (a lane-filter loader's tap takes on each lane only what that lane's filter names: see loader_lane_filters)
 local function lane_tap(tap, lane, from, to, only)
+  if tap.lane_only then
+    only = narrowed(only or tap.only, tap.lane_only[lane])
+  end
   return { from = from, to = to, machine = tap.machine, rate = tap.rate, group = tap.group, only = only or tap.only,
     near = tap.near_lane == lane or nil, mix = tap.mix, at = tap.at, inserter = tap.inserter, hand = tap.hand, curve = tap.curve, blind = tap.blind }
 end
@@ -3115,8 +3175,19 @@ local function lane_phases(st)
         end
       end
       for _, tap in ipairs(segment.taps) do
-        -- (a slow arm at a curve takes nothing from its inner lane while the items move: see curve_blind_lane)
-        if tap.blind ~= lane then
+        -- (a slow arm at a curve takes nothing from its inner lane while the items move: see curve_blind_lane; a lane-filter loader, only
+        -- what that lane's filter names)
+        local lane_only = tap.lane_only and tap.lane_only[lane]
+        if lane_only then
+          if next(lane_only) ~= nil then
+            local copy = {}
+            for key, value in pairs(tap) do
+              copy[key] = value
+            end
+            copy.only = lane_only
+            steps[#steps + 1] = { "tap", copy }
+          end
+        elseif tap.blind ~= lane then
           steps[#steps + 1] = { "tap", tap }
         end
       end
@@ -3188,9 +3259,11 @@ local function lane_phases(st)
         -- (those of the end tile take what stands there, as they did; those further back only what the items turn into: what did not spoil
         -- was there for them before, and is not taken twice)
         for _, tap in ipairs(segment.taps) do
-          local after = st.lane_edge(segment, lane)
-          st.graph:tap(st.new_id("tap"), lane_tap(tap, lane, current, after))
-          current = after
+          if not (tap.lane_only and next(tap.lane_only[lane]) == nil) then
+            local after = st.lane_edge(segment, lane)
+            st.graph:tap(st.new_id("tap"), lane_tap(tap, lane, current, after))
+            current = after
+          end
         end
         for _, stretch in ipairs(along or {}) do
           for _, tap in ipairs(stretch ~= segment and stretch.taps or {}) do
@@ -3200,6 +3273,9 @@ local function lane_phases(st)
               if (not tap.only or tap.only[result]) and machine and machine.inputs and machine.inputs[result] then
                 only[result] = true
               end
+            end
+            if tap.lane_only then
+              only = narrowed(only, tap.lane_only[lane])
             end
             if next(only) then
               local after = st.lane_edge(segment, lane)
