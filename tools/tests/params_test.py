@@ -919,6 +919,16 @@ def run_restructure(game):
     t.wait_until(lambda: parts(game, "assembling-machine-1") and parts(game, "transport-belt"))
     units = lambda: game.run("local u = {} for _, e in pairs(game.surfaces.nauvis.find_entities_filtered{area={{530,0},{600,25}}}) do "
                              "if e.type ~= 'character' then u[#u + 1] = e.unit_number or 0 end end table.sort(u) rcon.print(table.concat(u, ','))").strip()
+    # (what stands there once the placement has settled: while it is still being built, passing things such as its requests stand there too)
+    settled = {"last": None}
+    def steady():
+        now = units()
+        same = now == settled["last"]
+        settled["last"] = now
+        if not same:
+            game.wait_ticks(60)
+        return same
+    t.wait_until(steady)
     before = units()
     game.call("lab_open_player", "rsouter")
     origin = game.call("lab_origin", "rsouter")

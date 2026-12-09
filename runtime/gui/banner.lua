@@ -416,7 +416,27 @@ function gui.build_banner(player)
     { name = "lb-commit", caption = { "lb.save-changes" } }, true)
   -- Escape leaves the editing area as the Discard button does (asking first when there is something to lose).
   gui.refresh_name_validity(player)
-  open_window(player, banner)
+  -- (drawn again while another window of the editing area is the one open over it, the parameters say: it stays beneath that one, so Escape
+  -- still closes that window and not the edit. Taking the focus here closed the parameters window's place: Escape then left the editing area)
+  local top = storage.lb.top and storage.lb.top[player.index]
+  local over = top and top ~= BANNER and player.gui.screen[top]
+  if over and over.valid and over.visible then
+    local stack = storage.lb.stack and storage.lb.stack[player.index]
+    local beneath = false
+    for _, name in ipairs(stack or {}) do
+      beneath = beneath or name == BANNER
+    end
+    if stack and not beneath then
+      table.insert(stack, 1, BANNER)
+    end
+    if player.opened == nil then
+      storage.lb.switching = player.index
+      player.opened = over
+      storage.lb.switching = nil
+    end
+  else
+    open_window(player, banner)
+  end
   stage("rates")
   gui.build_toolbar(player)
   stage("toolbar")
