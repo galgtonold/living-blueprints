@@ -1,7 +1,15 @@
 ---------------------------------------------------------------------------------------------------
 Version: 0.1.10
-Date: ????
+Date: 2026-12-09
   Changes:
+    - Other mods' parts work in the editing area: Miniloader Redux's miniloaders move items instead of ending in a dead end, and AAI Loaders'
+      loaders get their lubricant, kept full.
+    - Blueprints keep the settings other mods give their parts: a miniloader in lane filter mode keeps its mode and filters in the editing
+      area and wherever the blueprint is placed, also when the blueprint was taken from the map.
+    - Loaders with a filter for each lane (Miniloader Redux's lane filter mode) are figured lane by lane: each lane carries only what its own
+      filter names.
+    - A mining drill with nothing to put its ore into says so, instead of saying an inserter is missing.
+    - A button on the editing area's toolbar clears the pollution over the editing area.
     - Offshore pumps, and other parts that need water, ground or empty space beside them, show as buildable in the editing area, held in the
       hand or in a blueprint. They were always built there, but the cursor showed them red.
     - Mining drills show as buildable anywhere on the editing area's floor, by hand and in blueprints, and get the ore that was set for them.
@@ -10,6 +18,8 @@ Date: ????
       solution on Aquilo.
   Bugfixes:
     - Placing a space platform's hub in the editing area did nothing once another blueprint had one.
+    - Escape in the parameters window could leave the editing area instead of closing the window, when the editing panel had just been
+      drawn again.
 ---------------------------------------------------------------------------------------------------
 Version: 0.1.9
 Date: 2026-12-08

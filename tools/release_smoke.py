@@ -43,7 +43,7 @@ def mod(rcon, code):
 
 
 PRELUDE = ("local function L(n) return package.loaded['__living-blueprints__/runtime/' .. n .. '.lua'] end "
-           "local lab, instances, library, map, gui = L('lab'), L('instances'), L('library'), L('map'), L('gui') ")
+           "local lab, instances, library, map, gui = L('lab'), L('placements/instances'), L('library/library'), L('placements/map'), L('gui') ")
 
 
 def wait(rcon, ticks):
