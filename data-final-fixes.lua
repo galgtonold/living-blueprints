@@ -100,10 +100,10 @@ for _, kind in pairs(data.raw) do
 end
 
 -- A mining drill can be built anywhere on the editing area's floor: the game builds one only where it finds something to dig, so the floor has a
--- hidden ground of its own under every tile, which every drill could dig (a category of its own, added to all of them). It is laid by map
--- generation with the floor, on the editing area's surface only; a drill built there is given its ore at once and the hidden ground where it digs
--- is taken away (see supply.set_drill_resource), and laid again where a drill goes (supply.drill_removed). Not seen, not on the map, not
--- selectable, never mined.
+-- hidden ground of its own, which every drill could dig (a category of its own, added to all of them). It is laid over an editing area by its
+-- map generation rule only while a player there holds a drill (see runtime/lab/ground.lua); a drill built there is given its ore at once and the
+-- hidden ground where it digs is taken away (see supply.set_drill_resource), and laid again where a drill goes (supply.drill_removed). Not
+-- seen, not on the map, not selectable, never mined.
 data:extend({
   { type = "resource-category", name = "lb-floor", hidden = true },
   {

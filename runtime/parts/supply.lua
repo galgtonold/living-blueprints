@@ -526,10 +526,21 @@ function supply.default_resource(entity)
   return nil
 end
 
--- Lays the hidden ground under the editing area's floor again in `area` (where a drill went): on the floor's own tiles, where there is no ground
--- yet and no other drill digs (it would dig it).
+-- Lays the hidden ground under the editing area's floor again in `area` (where a drill went), while it is laid there (see lab/ground.lua): on
+-- the floor's own tiles, where there is no ground yet and no other drill digs (it would dig it).
 function supply.lay_floor_ore(surface, area, gone)
   if surface.name ~= LAB_SURFACE or not prototypes.entity[FLOOR_ORE] then
+    return
+  end
+  local within = false
+  for _, laid in pairs(storage.lb.floor_ore and storage.lb.floor_ore.laid or {}) do
+    local box = laid.area
+    if area[1][1] < box.right_bottom.x and area[2][1] > box.left_top.x and area[1][2] < box.right_bottom.y and area[2][2] > box.left_top.y then
+      within = true
+      break
+    end
+  end
+  if not within then
     return
   end
   local diggers = {}

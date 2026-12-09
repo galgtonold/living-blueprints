@@ -923,7 +923,8 @@ function lab.update_outlines()
       -- The box around what is built only changes when something is built or removed: the entities are counted (cheap) and the box is worked out
       -- again when their number changed, and rarely in any case (finding every entity of a large design takes tens of milliseconds).
       local whole = shared.area_at(session.origin)
-      local count = lab_surface.count_entities_filtered({ area = { whole.left_top, whole.right_bottom } })
+      -- (not the hidden ore under the floor, see supply.FLOOR_ORE)
+      local count = lab_surface.count_entities_filtered({ area = { whole.left_top, whole.right_bottom }, type = "resource", invert = true })
       stage("count")
       local box
       -- (a repeat that changed the places of the copies, with the same number of parts, is looked at again once they are built)

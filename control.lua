@@ -631,6 +631,13 @@ script.on_event(defines.events.on_player_controller_changed, function(event)
     lab.sync_key_permissions(player)
   end
 end)
+-- A chunk made in the editing area's surface: the hidden ground map generation lays there goes again (see runtime/lab/ground.lua).
+script.on_event(defines.events.on_chunk_generated, function(event)
+  if event.surface.name == lab.surface_name() then
+    lab.floor_ore_chunk(event.position)
+  end
+end)
+
 script.on_event(defines.events.on_player_changed_surface, function(event)
   local player = game.get_player(event.player_index)
   if player and player.valid then
@@ -641,6 +648,8 @@ script.on_event(defines.events.on_player_changed_surface, function(event)
     lab.sync_key_permissions(player)
     -- (a shoreline pump in the hand: the copy without the marks in the editing area, the real one elsewhere, see lab.pump_hand)
     lab.pump_hand(player)
+    -- (and the hidden ground a drill needs, laid while one is held there: see runtime/lab/ground.lua)
+    lab.floor_ore_hand(player)
   end
 end)
 
@@ -848,6 +857,7 @@ script.on_event(defines.events.on_player_cursor_stack_changed, function(event)
     gui.check_binding_ended(player)
     lab.release_tool(player)
     lab.pump_hand(player)
+    lab.floor_ore_hand(player)
   end
 end)
 
@@ -1779,6 +1789,8 @@ end)
 -- of parameters.
 script.on_nth_tick(2, function(event)
   map_actions.flush(event.tick, gui.click)
+  -- (the hidden ground of the editing floor taken away where no drill is held any more, a few chunks at a time)
+  lab.floor_ore_step()
   gui.close_stale_object_windows()
   gui.close_stale_params_windows()
   if storage.lb.param_drags and next(storage.lb.param_drags) then
@@ -1965,6 +1977,11 @@ script.on_nth_tick(15, function(event)
     if lab.open_for(player) then
       lab.refresh_flow(player)
     end
+  end
+  -- (the hidden ground follows a player who holds a drill to another area, and goes when they leave: see runtime/lab/ground.lua)
+  local ore = storage.lb.floor_ore
+  if ore and (next(ore.holding) or next(ore.laid)) then
+    lab.floor_ore_sync()
   end
 end)
 

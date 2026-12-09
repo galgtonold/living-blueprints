@@ -1,45 +1,231 @@
 local shared = require("runtime.lab.shared")
 local library, expand, SURFACE_NAME, SLOT_SPACING, SLOT_SIZE, MARGIN = shared.library, shared.expand, shared.SURFACE_NAME, shared.SLOT_SPACING, shared.SLOT_SIZE, shared.MARGIN
 local state_root, hide_from_surface_list = shared.state_root, shared.hide_from_surface_list
+local lab = shared.lab
 
--- The hidden ground under the floor that lets a drill be built anywhere (see data-final-fixes.lua): laid by map generation with the floor. On a
--- surface made before there was any, it is laid once over all its chunks, and taken away again where the drills already there dig.
+-- The hidden ground under the floor that lets a drill be built anywhere (see data-final-fixes.lua). The game wants something to dig only where a
+-- drill is placed by hand or from a blueprint (a drill made by script, or a ghost revived, needs none), so it is laid over an editing area only
+-- while a player there holds a drill, or a blueprint or book with one, and taken away again afterwards. (Under every tile all the time, a
+-- hundred thousand of them in an area, every look at the area went through them: the game ran at a third of its speed with an area open.)
 local FLOOR_ORE = "lb-floor-ore"
+-- (chunks cleared of it a step, every other tick: a chunk takes about a millisecond)
+local CLEAR_CHUNKS = 2
+
+local function ore_state()
+  local state = storage.lb.floor_ore
+  if not state then
+    state = { holding = {}, laid = {}, clear = {}, clearing = {} }
+    storage.lb.floor_ore = state
+  end
+  return state
+end
+
+local function chunks_of(area)
+  local chunks = {}
+  for cx = math.floor(area.left_top.x / 32), math.ceil(area.right_bottom.x / 32) - 1 do
+    for cy = math.floor(area.left_top.y / 32), math.ceil(area.right_bottom.y / 32) - 1 do
+      chunks[#chunks + 1] = { cx, cy }
+    end
+  end
+  return chunks
+end
+
+local function queue_clear(state, chunks)
+  for _, chunk in ipairs(chunks) do
+    local key = chunk[1] .. ":" .. chunk[2]
+    if not state.clearing[key] then
+      state.clearing[key] = true
+      state.clear[#state.clear + 1] = chunk
+    end
+  end
+end
+
+-- Map generation keeps the rule for the ground (regenerate_entity lays nothing that map generation does not), and what it lays in a chunk made
+-- for an area is taken away again (see ground_step). A surface made before the ground was laid only while needed had it under every tile: it is
+-- taken away a few chunks a tick.
 local function floor_ore_settings()
   return prototypes.entity[FLOOR_ORE] and { [FLOOR_ORE] = {} } or {}
 end
-
-local function lay_floor_ore(existing)
-  local done = storage.lb.floor_ore_state
-  if done == true or not prototypes.entity[FLOOR_ORE] then
+local function forget_floor_ore(existing)
+  if storage.lb.floor_ore_state == "when-held" then
     return
   end
-  if not done then
-    -- (the map generation told first, laid from the next tick on: laid in the same tick, the chunks made already got none)
-    local settings = existing.map_gen_settings
-    settings.autoplace_settings = settings.autoplace_settings or {}
-    settings.autoplace_settings.entity = { treat_missing_as_default = false, settings = floor_ore_settings() }
-    existing.map_gen_settings = settings
-    storage.lb.floor_ore_state = game.tick
-    return
-  end
-  if game.tick <= done then
-    return
-  end
-  storage.lb.floor_ore_state = true
-  -- (the chunks named: without them, the chunks made already got none. Measured: 331 chunks in 0.6 s, once; the save grew by 70 kB)
+  storage.lb.floor_ore_state = "when-held"
+  local settings = existing.map_gen_settings
+  settings.autoplace_settings = settings.autoplace_settings or {}
+  settings.autoplace_settings.entity = { treat_missing_as_default = false, settings = floor_ore_settings() }
+  existing.map_gen_settings = settings
   local chunks = {}
   for chunk in existing.get_chunks() do
-    if existing.is_chunk_generated(chunk) then
-      chunks[#chunks + 1] = { chunk.x, chunk.y }
+    chunks[#chunks + 1] = { chunk.x, chunk.y }
+  end
+  queue_clear(ore_state(), chunks)
+end
+
+-- Whether what a player holds builds a mining drill: the item of one, its ghost, or a blueprint or book (a stack or one of the library) with one.
+local function is_drill(name)
+  local prototype = name and prototypes.entity[name]
+  return prototype ~= nil and prototype.type == "mining-drill"
+end
+local function entities_drill(entities)
+  for _, entity in pairs(entities or {}) do
+    if is_drill(entity.name) then
+      return true
     end
   end
-  existing.regenerate_entity({ FLOOR_ORE }, chunks)
-  for _, drill in pairs(existing.find_entities_filtered({ type = "mining-drill" })) do
+  return false
+end
+local function stack_drill(stack, depth)
+  if not (stack and stack.valid_for_read) or depth > 4 then
+    return false
+  end
+  if stack.is_blueprint then
+    return stack.is_blueprint_setup() and entities_drill(stack.get_blueprint_entities())
+  elseif stack.is_blueprint_book then
+    local inventory = stack.get_inventory(defines.inventory.item_main)
+    for index = 1, inventory and #inventory or 0 do
+      if stack_drill(inventory[index], depth + 1) then
+        return true
+      end
+    end
+    return false
+  end
+  local place = stack.prototype.place_result
+  return place ~= nil and place.type == "mining-drill"
+end
+local function record_drill(record, depth)
+  if not (record and record.valid) or depth > 4 then
+    return false
+  end
+  if record.type == "blueprint-book" then
+    for _, inner in pairs(record.contents or {}) do
+      if record_drill(inner, depth + 1) then
+        return true
+      end
+    end
+    return false
+  end
+  return record.type == "blueprint" and entities_drill(record.get_blueprint_entities())
+end
+local function holds_drill(player)
+  if stack_drill(player.cursor_stack, 0) then
+    return true
+  end
+  local ghost = player.cursor_ghost
+  if ghost then
+    local name = type(ghost.name) == "string" and ghost.name or ghost.name.name
+    local item = prototypes.item[name]
+    if item and item.place_result and item.place_result.type == "mining-drill" then
+      return true
+    end
+  end
+  return record_drill(player.cursor_record, 0)
+end
+
+-- Lays the ground over an area (map generation's rule for it, a fraction of a second for a whole area), none where a drill already digs.
+local function lay(state, lab_surface, area)
+  local chunks = chunks_of(area)
+  for _, chunk in ipairs(chunks) do
+    state.clearing[chunk[1] .. ":" .. chunk[2]] = nil
+  end
+  local kept = {}
+  for _, chunk in ipairs(state.clear) do
+    if state.clearing[chunk[1] .. ":" .. chunk[2]] then
+      kept[#kept + 1] = chunk
+    end
+  end
+  state.clear = kept
+  lab_surface.regenerate_entity({ FLOOR_ORE }, chunks)
+  for _, drill in pairs(lab_surface.find_entities_filtered({ type = "mining-drill", area = { area.left_top, area.right_bottom } })) do
     local radius = drill.prototype.mining_drill_radius or 0.5
     local x, y = drill.position.x, drill.position.y
-    for _, ore in pairs(existing.find_entities_filtered({ name = FLOOR_ORE, area = { { x - radius, y - radius }, { x + radius, y + radius } } })) do
+    for _, ore in pairs(lab_surface.find_entities_filtered({ name = FLOOR_ORE, area = { { x - radius, y - radius }, { x + radius, y + radius } } })) do
       ore.destroy()
+    end
+  end
+end
+
+-- Lays the ground over the editing areas of the players who hold a drill, and has it taken away where none does any more.
+function lab.floor_ore_sync()
+  if not prototypes.entity[FLOOR_ORE] then
+    return
+  end
+  local state = ore_state()
+  local wanted = {}
+  for index in pairs(state.holding) do
+    local player = game.get_player(index)
+    local lab_surface, area = nil, nil
+    if player and player.valid and player.connected and player.surface.name == SURFACE_NAME then
+      lab_surface, area = lab.editing_area(player)
+    end
+    if lab_surface and area then
+      wanted[area.left_top.x .. ":" .. area.left_top.y] = { surface = lab_surface, area = area }
+    else
+      state.holding[index] = nil
+    end
+  end
+  for key, entry in pairs(wanted) do
+    if not state.laid[key] then
+      lay(state, entry.surface, entry.area)
+      state.laid[key] = { area = { left_top = { x = entry.area.left_top.x, y = entry.area.left_top.y },
+        right_bottom = { x = entry.area.right_bottom.x, y = entry.area.right_bottom.y } } }
+    end
+  end
+  for key, laid in pairs(state.laid) do
+    if not wanted[key] then
+      state.laid[key] = nil
+      queue_clear(state, chunks_of(laid.area))
+    end
+  end
+end
+
+-- What a player holds changed (or where they are): the ground follows.
+function lab.floor_ore_hand(player)
+  if not (player and player.valid) then
+    return
+  end
+  local state = ore_state()
+  local editing = state_root().open[player.index] ~= nil and player.surface.name == SURFACE_NAME
+  local ok, holds = pcall(holds_drill, player)
+  state.holding[player.index] = (editing and ok and holds) or nil
+  if next(state.holding) or next(state.laid) then
+    lab.floor_ore_sync()
+  end
+end
+
+-- A chunk of the editing area's surface was made, with the hidden ground of map generation: it is taken away again (kept where it is laid).
+function lab.floor_ore_chunk(position)
+  queue_clear(ore_state(), { { position.x, position.y } })
+end
+
+-- Takes the ground away from a few chunks that are to be cleared (none of an area laid again meanwhile).
+function lab.floor_ore_step()
+  local state = storage.lb.floor_ore
+  if not (state and #state.clear > 0) then
+    return
+  end
+  local lab_surface = game.surfaces[SURFACE_NAME]
+  for _ = 1, CLEAR_CHUNKS do
+    local chunk = table.remove(state.clear)
+    if not chunk then
+      break
+    end
+    state.clearing[chunk[1] .. ":" .. chunk[2]] = nil
+    -- (not in an area where it is laid: a chunk made for it while a drill was held)
+    local x, y = chunk[1] * 32 + 16, chunk[2] * 32 + 16
+    local kept = false
+    for _, laid in pairs(state.laid) do
+      local box = laid.area
+      if x > box.left_top.x and x < box.right_bottom.x and y > box.left_top.y and y < box.right_bottom.y then
+        kept = true
+        break
+      end
+    end
+    if lab_surface and not kept then
+      for _, ore in pairs(lab_surface.find_entities_filtered({ name = FLOOR_ORE,
+          area = { { chunk[1] * 32, chunk[2] * 32 }, { chunk[1] * 32 + 32, chunk[2] * 32 + 32 } } })) do
+        ore.destroy()
+      end
     end
   end
 end
@@ -52,13 +238,14 @@ local function surface()
       existing.always_day = true
     end
     hide_from_surface_list(existing)
-    lay_floor_ore(existing)
+    forget_floor_ore(existing)
     return existing
   end
-  storage.lb.floor_ore_state = true
+  storage.lb.floor_ore_state = "when-held"
   local created = game.create_surface(SURFACE_NAME, {
     default_enable_all_autoplace_controls = false,
     autoplace_settings = {
+      -- (the hidden ground under the floor: taken away again from each chunk made, and laid only while it is needed, see FLOOR_ORE)
       entity = { treat_missing_as_default = false, settings = floor_ore_settings() },
       -- Only the editing floor is placed by map generation: no grass, water or anything else.
       tile = { treat_missing_as_default = false,
@@ -268,7 +455,7 @@ local function clear_area(lab_surface, origin)
   -- The whole editing area is cleared, so nothing is left behind. Slots are SLOT_SPACING tiles apart, so no
   -- other design's area is reached.
   local area = area_at(origin)
-  -- (all but the hidden ground under the floor, see FLOOR_ORE: it stays, and comes back where a drill dug)
+  -- (all but the hidden ground under the floor, see FLOOR_ORE: it stays while it is laid, and comes back where a drill dug)
   for _, entity in pairs(lab_surface.find_entities_filtered({ area = area, name = FLOOR_ORE, invert = true })) do
     if entity.valid and entity.type ~= "character" then
       shared.supply.destroy_part(entity)

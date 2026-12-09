@@ -463,8 +463,16 @@ def main() -> int:
         t.check("a mining drill in the editing area starts on iron ore, which it already digs", drill.get("resource") == "iron-ore" and drill.get("held") and dug.strip() == "iron-ore", (drill, dug))
         drill_set = game.call("object_window_set", "living-blueprints-lab", rx - 14.5, ry + 16.5, "copper-ore", None)
         t.check("the window of a drill lays another resource under it", drill_set.get("resource") == "copper-ore", drill_set)
-        # The game lets a drill go only where there is something to dig: the editing area's floor holds a hidden one everywhere (supply.FLOOR_ORE),
-        # none where a drill digs, so a drill is built on empty floor by hand and from a blueprint, and digs only the ore it was given.
+        # The game lets a drill go only where there is something to dig: while a drill is held in the editing area, its floor holds a hidden one
+        # everywhere (supply.FLOOR_ORE), none where a drill digs, so a drill is built on empty floor by hand and from a blueprint, and digs only the
+        # ore it was given. With no drill in the hand there is none (every look at the area would go through a hundred thousand of them).
+        floor_ore = ("rcon.print(tostring(game.surfaces['living-blueprints-lab'].count_entities_filtered{name = 'lb-floor-ore', area = {{%s, %s}, {%s, %s}}}))"
+                     % (rx - 60, ry - 20, rx + 20, ry + 60))
+        game.run("game.players[1].clear_cursor()")
+        t.check("with no drill in the hand, the floor holds none of the hidden ore", t.wait_until(lambda: game.run(floor_ore).strip() == "0", 10),
+                game.run(floor_ore))
+        game.run("game.players[1].cursor_stack.set_stack({name = 'electric-mining-drill', count = 1})")
+        t.check("a drill in the hand lays it", t.wait_until(lambda: int(game.run(floor_ore).strip() or 0) > 1000, 5), game.run(floor_ore))
         drills = game.run(
             "local s, f = game.surfaces['living-blueprints-lab'], game.players[1].force local out = {} "
             "for _, check in ipairs({'manual', 'blueprint_ghost'}) do out[#out + 1] = tostring(s.can_place_entity{name = 'electric-mining-drill', "
@@ -473,6 +481,8 @@ def main() -> int:
             % (rx - 24.5, ry + 16.5, rx - 17, ry + 14, rx - 12, ry + 19)).strip()
         t.check("a mining drill can be built on empty floor by hand and from a blueprint, and none of the hidden ore lies where one digs",
                 drills == "true,true,0", drills)
+        game.run("game.players[1].clear_cursor()")
+        t.check("and it goes again when the hand is empty", t.wait_until(lambda: game.run(floor_ore).strip() == "0", 10), game.run(floor_ore))
         # A belt a mining drill puts ore on, with nothing taking it off, ends in a drain (an output), also with no inserter anywhere.
         game.call("ground_part_place", "living-blueprints-lab", "electric-mining-drill", rx - 30.5, ry + 36.5, "electric-mining-drill")
         game.run("local s = game.surfaces['living-blueprints-lab'] for i = 0, 5 do s.create_entity{name = 'transport-belt', "

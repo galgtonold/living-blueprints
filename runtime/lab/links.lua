@@ -200,8 +200,10 @@ function lab.prune_links(player)
   if area then
     -- (not the invisible entities under the buttons of the boxes, which come and go as the boxes are drawn again: a part removed and a button drawn in
     -- the same moment left the count as it was, and the link of a design inside whose parts were all gone stayed)
-    local count = lab_surface.count_entities_filtered({ area = { { area.left_top.x, area.left_top.y }, { area.right_bottom.x, area.right_bottom.y } },
-      name = hits.NAMES, invert = true })
+    -- (nor the hidden ore under the floor, see supply.FLOOR_ORE)
+    local box = { { area.left_top.x, area.left_top.y }, { area.right_bottom.x, area.right_bottom.y } }
+    local count = lab_surface.count_entities_filtered({ area = box, type = "resource", invert = true })
+      - lab_surface.count_entities_filtered({ area = box, name = hits.NAMES })
     if count == open.prune_count and game.tick < (open.prune_tick or 0) + 3000 then
       return false
     end

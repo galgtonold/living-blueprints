@@ -119,6 +119,11 @@ local SIGNATURE_TYPES = {
   -- (and what the power figures over the interfaces count: see lab/power.lua)
   "generator", "boiler", "solar-panel", "burner-generator", "electric-pole", "electric-energy-interface", "beacon", "mining-drill",
 }
+-- (what the signature reads besides: all but those, and the ground)
+local OTHER_SKIPPED = { "resource" }
+for _, type in ipairs(SIGNATURE_TYPES) do
+  OTHER_SKIPPED[#OTHER_SKIPPED + 1] = type
+end
 local function area_box(area)
   return { { area.left_top.x, area.left_top.y }, { area.right_bottom.x, area.right_bottom.y } }
 end
@@ -195,7 +200,8 @@ local function signature(surface, area)
   end
   -- Everything else that stands there, by what it is and where (pipes, pumps, tanks, chests, the test parts: a pipe turned or swapped changed no
   -- count), with what the editing area keeps for it: how a requester chest or the hub's stand-in is filled, and what it asks for.
-  for _, entity in ipairs(surface.find_entities_filtered({ area = box, type = SIGNATURE_TYPES, invert = true })) do
+  -- (not the hidden ore under the floor, see supply.FLOOR_ORE: a hundred thousand of them in the editing area made each look take 85 ms)
+  for _, entity in ipairs(surface.find_entities_filtered({ area = box, type = OTHER_SKIPPED, invert = true })) do
     -- (the mod's own helpers in the editing area, which move about, are no part of anything; its test parts are)
     local own_helper = entity.name:sub(1, 3) == "lb-" and not OWN_PARTS[entity.name]
     if not PASSING_SET[entity.type] and entity.type ~= "character" and not own_helper then
