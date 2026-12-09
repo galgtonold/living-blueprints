@@ -953,6 +953,20 @@ function supply.removed(entity, reset)
   return result
 end
 
+-- A tank another mod hides under a part of its own, of the editing area, that the part needs filled to work (AAI Loaders' lubricant): kept full
+-- of the one fluid it takes, as the editing area gives power (see lab.make_real, which finds it). Its fluid comes from its prototype's filter.
+function supply.keep_filled(entity)
+  local prototype = entity and entity.valid and entity.surface.name == LAB_SURFACE and entity.prototype
+  local boxes = prototype and prototype.fluidbox_prototypes or {}
+  local filter = boxes[1] and boxes[1].filter
+  if filter then
+    registry()[entity.unit_number] = { entity = entity, turn = { 0, 0 }, keep_full = filter.name }
+    entity.insert_fluid({ name = filter.name, amount = FLUID_AMOUNT })
+    return true
+  end
+  return false
+end
+
 -- Serves one supply or infinity pipe (see supply.tick).
 local function serve_one(unit, entry, tick)
   local entity = entry.entity
@@ -962,6 +976,10 @@ local function serve_one(unit, entry, tick)
     end
     registry()[unit] = nil
     settings()[unit] = nil
+  elseif entry.keep_full then
+    if tick % 60 == unit % 60 then
+      entity.insert_fluid({ name = entry.keep_full, amount = FLUID_AMOUNT })
+    end
   elseif entity.type == "logistic-container" or entity.name == "lb-platform-hub" then
     if tick % 60 == unit % 60 then
       fill_requester(entity)

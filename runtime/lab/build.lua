@@ -19,6 +19,40 @@ local function deliver_requests(entity, requests)
   end
 end
 
+-- Whether a part comes from a mod other than the game's own and this one: such a mod may add hidden parts of its own when it hears it was built
+-- (Miniloader Redux makes the loader that does the work, AAI Loaders the tank of lubricant), so it is told (script_raised_revive, which this mod
+-- does not follow: the editing area's own building stays unseen by it). Kept by name for as long as the game runs (the same answer every time).
+local OWN_MODS = { core = true, base = true, ["space-age"] = true, quality = true, ["elevated-rails"] = true, ["living-blueprints"] = true }
+local foreign_parts = {}
+local function from_other_mod(name)
+  local known = foreign_parts[name]
+  if known == nil then
+    local prototype = prototypes.entity[name]
+    local ok, history = pcall(prototypes.get_history, prototype and prototype.type or "", name)
+    known = ok and history ~= nil and not OWN_MODS[history.created] or false
+    foreign_parts[name] = known
+  end
+  return known
+end
+
+-- Tells the mod a part comes from that it was built (see from_other_mod). A hidden tank it puts under the part (that only it uses) is kept full:
+-- the part would stand still without (see supply.keep_filled).
+local function tell_other_mod(entity)
+  if not (entity and entity.valid and from_other_mod(entity.name)) then
+    return
+  end
+  local surface, area, unit = entity.surface, entity.bounding_box, entity.unit_number
+  pcall(script.raise_script_revive, { entity = entity })
+  if not entity.valid then
+    return
+  end
+  for _, hidden in pairs(surface.find_entities_filtered({ area = area, type = "storage-tank" })) do
+    if hidden.unit_number ~= unit and hidden.prototype.hidden and from_other_mod(hidden.name) then
+      shared.supply.keep_filled(hidden)
+    end
+  end
+end
+
 -- Turns a ghost into the real building. Parts that need ground the lab does not have (a mining
 -- drill without ore, an offshore pump) are created directly, which skips the placement rules.
 function lab.make_real(ghost)
@@ -38,6 +72,7 @@ function lab.make_real(ghost)
     end
     deliver_requests(revived, requests)
     shared.supply.register(revived)
+    tell_other_mod(revived)
     return revived
   end
   if not ghost.valid then
@@ -51,6 +86,7 @@ function lab.make_real(ghost)
     ghost.destroy()
     deliver_requests(created, requests)
     shared.supply.register(created)
+    tell_other_mod(created)
     return created
   end
   return ghost

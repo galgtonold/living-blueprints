@@ -502,6 +502,8 @@ def main() -> int:
         game.rcon.command("/sc __living-blueprints__ local lab = package.loaded['__living-blueprints__/runtime/lab.lua'] local s, a = lab.editing_area(game.players[1]) "
                           "s.pollute({a.left_top.x + 40, a.left_top.y + 40}, 5000)")
         before = int(game.rcon.command(polluted).strip() or 0)
+        # (the test hook opens the editing area without its panel and toolbar, which opening by the buttons draws: drawn here as they do)
+        game.call("rebuild_banner")
         button = game.rcon.command("/sc local function find(e) if e.name == 'lb-clear-pollution' then return true end for _, c in pairs(e.children) do "
                                    "if find(c) then return true end end return false end local bar = game.players[1].gui.screen['lb-toolbar'] "
                                    "local names = {} for _, c in pairs(game.players[1].gui.screen.children) do names[#names + 1] = c.name end "

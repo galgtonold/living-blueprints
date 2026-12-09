@@ -269,6 +269,10 @@ with Space Age. The zips came from the mod portal (signed in, checked against it
 get landfill, a planet's building gets its planet's surface conditions on nauvis for its turn, and the cell grows with the building.
 What still can't stand anywhere on nauvis (a sea pump at the shore, Maraxsis's trench duct) is listed as a test limit.
 
+`python tools/tests/mod_parts_test.py` checks other mods' parts that are made whole by hidden parts their mod adds when it hears they were
+built (Miniloader Redux's loader, AAI Loaders' tank of lubricant): in the editing area they get them too, items pass, and saving leaves the
+blueprint as it was (instance t9 with `.itest/mods-misc`, a client joined, about 2 minutes).
+
 `python tools/tests/bob_inserters_test.py` checks Bob's Adjustable Inserters (an inserter's own pickup and drop spots in the figures, the
 blueprint, turned placements, the editor and Bob's own event), in instance c with `.itest/mods-bobins`, which it makes from the zips the first time.
 `python tools/flow/inserter_geometry.py` measures what each inserter moves for every pickup and drop spot within three tiles (chest to chest, a hand
