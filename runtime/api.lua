@@ -2343,10 +2343,10 @@ function api.supply_configure_at(surface_name, x, y, left, right)
 end
 
 -- A supply at a spot with items on its lanes at rates, for the flow checks (tools/flow/flow_calibration.py).
-function api.supply_make(x, y, direction, left, right, rate_left, rate_right, surface_name)
+function api.supply_make(x, y, direction, left, right, rate_left, rate_right, surface_name, stack)
   local entity = game.surfaces[surface_name or "nauvis"].create_entity({ name = "lb-supply", position = { x = x, y = y }, direction = defines.direction[direction],
     force = game.forces.player })
-  supply.configure(entity, left, right, { left = 1, right = 1 }, { left = rate_left or 0, right = rate_right or 0 })
+  supply.configure(entity, left, right, { left = stack or 1, right = stack or 1 }, { left = rate_left or 0, right = rate_right or 0 })
   return json({ placed = entity ~= nil })
 end
 
@@ -2369,8 +2369,8 @@ function api.supply_emitted(x, y, reset)
 end
 
 -- What the supply that takes away at a spot has taken (see supply.removed).
-function api.supply_removed(x, y, reset)
-  local entity = supply_at(game.surfaces.nauvis, x, y, 0.5)
+function api.supply_removed(x, y, reset, surface_name)
+  local entity = supply_at(game.surfaces[surface_name or "nauvis"], x, y, 0.5)
   return json(entity and supply.removed(entity, reset) or { left = {}, right = {} })
 end
 

@@ -3,6 +3,11 @@ Version: 0.1.12
 Date: ????
   Changes:
     - Clear items also clears the pollution over the editing area; the separate Clear pollution button is gone.
+  Bugfixes:
+    - The figures took inserters at belts to be as fast as beside a yellow belt: a bulk inserter beside a turbo belt of stacks took 14 a
+      second where it takes up to 60 (a machine running at full speed was figured at a third). Inserters at belts are now figured by the
+      belt's speed, the stack of the items on it and the inserter's quality, as measured in the game.
+    - The figures ignored the quality of inserters: an uncommon to legendary one swings up to two and a half times as fast.
 ---------------------------------------------------------------------------------------------------
 Version: 0.1.11
 Date: 2026-12-10

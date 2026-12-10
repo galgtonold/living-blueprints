@@ -157,6 +157,135 @@ local function measured(kind, scenario, hand)
   return row[low] + (row[low + 1] - row[low]) * fraction
 end
 
+-- And what an inserter moves from and to belts of every speed, with items in stacks or not, normal and legendary (tools/flow/inserter_belts.py,
+-- runtime/flow/inserter_belt_speed_rates.lua). The table above was measured on a yellow belt, which brings and takes at most 15 items a second:
+-- a bulk inserter took 14 from it with any big hand, the belt's limit, and so was figured at 14 beside a turbo belt of stacks, where a legendary
+-- one takes 60 (a user's gear machine, 45 a second in the game, was figured at 14).
+local BELT_SPEED_RATES = require("runtime.flow.inserter_belt_speed_rates")
+local belt_speed_list = nil -- { { speed, index } } of the measured belts this game has, by speed
+
+-- (a row of rates by hand: the hand's, between two measured hands the mix, beyond the last on with its slope)
+local function by_hand(row, hand)
+  local last = #row
+  if hand >= last then
+    local slope = last > 2 and (row[last] - row[last - 2]) / 2 or 0
+    return row[last] + math.max(0, slope) * (hand - last)
+  end
+  local low = math.max(1, math.floor(hand))
+  return row[low] + (row[low + 1] - row[low]) * (hand - low)
+end
+
+-- (how far between normal and legendary an inserter's quality swings it: 0 normal, 1 legendary, more for a mod's better quality; nil when the
+-- game does not say)
+local quality_share_cache = {}
+local function quality_share(inserter)
+  local ok, quality = pcall(function() return inserter.quality end)
+  local name = ok and quality and (quality.name or quality) or "normal"
+  if name == "normal" then
+    return 0
+  end
+  local key = inserter.name .. "/" .. name
+  if quality_share_cache[key] == nil then
+    local share = false
+    pcall(function()
+      local prototype = prototypes.entity[inserter.name]
+      local normal, legendary, own = prototype.get_inserter_rotation_speed("normal"), prototype.get_inserter_rotation_speed("legendary"),
+        prototype.get_inserter_rotation_speed(name)
+      if legendary > normal then
+        share = (own - normal) / (legendary - normal)
+      end
+    end)
+    quality_share_cache[key] = share
+  end
+  return quality_share_cache[key] or nil
+end
+
+-- What an inserter of a measured kind moves from (side "from_belt") or onto ("to_belt") `belt` with `hand`, items lying there in stacks of `stack`:
+-- by the belt's speed between the measured belts and by the stack between the measured stacks; at a quality between normal and legendary as far
+-- as it swings between them. Nil for a kind not measured, or a belt whose speed is not known.
+local function belt_speed_rate(kind, inserter, side, hand, belt, stack)
+  local qualities = BELT_SPEED_RATES.rates[kind]
+  if not qualities then
+    return nil
+  end
+  if not belt_speed_list then
+    belt_speed_list = {}
+    for index, name in ipairs(BELT_SPEED_RATES.belts) do
+      local prototype = prototypes.entity[name]
+      if prototype then
+        belt_speed_list[#belt_speed_list + 1] = { prototype.belt_speed, index }
+      end
+    end
+    table.sort(belt_speed_list, function(a, b) return a[1] < b[1] end)
+  end
+  if #belt_speed_list == 0 then
+    return nil
+  end
+  local ok, speed = pcall(function() return belt.prototype.belt_speed end)
+  if not (ok and speed and speed > 0) then
+    return nil
+  end
+  -- (the two measured belts it lies between, and how far: a belt slower than the slowest counts as that one, faster than the fastest as that one)
+  local low, high, part = belt_speed_list[1], belt_speed_list[1], 0
+  if speed >= belt_speed_list[#belt_speed_list][1] then
+    low, high = belt_speed_list[#belt_speed_list], belt_speed_list[#belt_speed_list]
+  else
+    for index = 2, #belt_speed_list do
+      if speed < belt_speed_list[index][1] then
+        low, high = belt_speed_list[index - 1], belt_speed_list[index]
+        part = math.max(0, (speed - low[1]) / (high[1] - low[1]))
+        break
+      end
+    end
+  end
+  local function at(quality)
+    local stacks = qualities[quality] and qualities[quality][side]
+    if not stacks then
+      return nil
+    end
+    local most = #stacks
+    local s = math.max(1, math.min(most, stack or 1))
+    local s_low = math.floor(s)
+    local s_high = math.min(most, s_low + 1)
+    local function one(n)
+      return by_hand(stacks[n][low[2]], hand) * (1 - part) + by_hand(stacks[n][high[2]], hand) * part
+    end
+    return one(s_low) + (one(s_high) - one(s_low)) * (s - s_low)
+  end
+  local normal = at("normal")
+  if not normal then
+    return nil
+  end
+  local share = quality_share(inserter) or 0
+  if share <= 0 then
+    return normal
+  end
+  local legendary = at("legendary") or normal
+  if share <= 1 then
+    return normal + (legendary - normal) * share
+  end
+  -- (a mod's quality past legendary: on as far as it swings faster still)
+  return legendary * (1 + (share - 1) * (legendary - normal) / math.max(legendary, 0.001))
+end
+
+-- (how much faster than a normal one an inserter of its quality swings: 1 normal, 2.5 legendary)
+local function quality_speedup(inserter)
+  local ok, quality = pcall(function() return inserter.quality end)
+  local name = ok and quality and (quality.name or quality) or "normal"
+  if name == "normal" then
+    return 1
+  end
+  local found = 1
+  pcall(function()
+    local prototype = prototypes.entity[inserter.name]
+    local normal = prototype.get_inserter_rotation_speed("normal")
+    if normal > 0 then
+      found = prototype.get_inserter_rotation_speed(name) / normal
+    end
+  end)
+  return found
+end
+
 -- How long one way of an inserter's swing takes, in ticks, from where it picks up to where it drops (spots relative to it): it turns and reaches
 -- out at once, the slower of the two sets the time, in whole ticks. Measured with Bob's Adjustable Inserters for every pickup and drop within three
 -- tiles (tools/flow/inserter_geometry.py, tools/flow/inserter_geometry.json): a hand of one moves 30 / this items a second chest to chest, within 2 % for
@@ -462,6 +591,25 @@ function flow_graph.inserter_rate(inserter, record)
   local own, pickup, drop = moved_spots(inserter, record)
   local function rate_for(side)
     local rate = measured(kind, side, hand) * scale
+    -- (a belt at that end: what was measured beside belts of its speed, its stack and the arm's quality; chest to chest, the arm's quality
+    -- swings it faster as much)
+    if side == "direct" then
+      rate = rate * quality_speedup(inserter)
+    else
+      local belt = side == "from_belt" and (record and record.pickup or inserter.pickup_target) or (record and record.drop or inserter.drop_target)
+      local stack = 1
+      if side == "from_belt" then
+        stack = record and record.pickup_stack or 1
+      else
+        pcall(function() stack = 1 + (inserter.force.belt_stack_size_bonus or 0) end)
+      end
+      local found = belt and belt.valid and belt_speed_rate(kind, inserter, side, hand, belt, stack)
+      if found then
+        rate = found * scale
+      else
+        rate = rate * quality_speedup(inserter)
+      end
+    end
     if not own then
       return rate
     end
@@ -1098,6 +1246,14 @@ local function items_picked_up(st, record)
   return {}
 end
 
+-- (the stack size of the items on the belt an inserter takes from, for its rate: see belt_speed_rate; kept in its record)
+local function note_pickup_stack(st, record)
+  if record.pickup_belt and record.pickup_stack == nil and record.pickup_position then
+    local segment = st.by_tile[tile_key(record.pickup_position.x, record.pickup_position.y)]
+    record.pickup_stack = segment and segment.stack or 1
+  end
+end
+
 -- (the phases of flow_graph.builder) The belts: the parts read, the belt tiles joined into segments (a run of belt with nothing joining it on the way), the segments and their lanes as edges, and stacked belts.
 local function belt_phases(st)
   st.phases[#st.phases + 1] = function(budget)
@@ -1414,6 +1570,7 @@ local function belt_phases(st)
       end
     end
     for _, segment in ipairs(st.list) do
+      segment.stack = stack[segment.id]
       if stack[segment.id] and not IS_SUPPLY[segment.entity.name] then
         segment.capacity = segment.capacity * stack[segment.id]
       end
@@ -2504,6 +2661,7 @@ local function silo_cargo(st)
             end
           end
           if moves then
+            note_pickup_stack(st, record)
             local rate = record.rate or flow_graph.inserter_rate(record.entity, record)
             for item in pairs(arriving) do
               if cargo[item] then
@@ -2641,6 +2799,7 @@ local function inserter_phases(st)
       spent = spent + 1
       local pickup, drop = inserter.pickup, inserter.drop
       if pickup and drop then
+        note_pickup_stack(st, inserter)
         local rate = inserter.rate or flow_graph.inserter_rate(inserter.entity, inserter)
         local group = "i" .. inserter.unit_number
         local from_store, to_store = st.stores[inserter.pickup_unit], st.stores[inserter.drop_unit]

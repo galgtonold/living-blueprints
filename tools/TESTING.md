@@ -280,6 +280,11 @@ with `.itest/mods-fuel`, which it makes the first time from junctions, a client 
 
 `python tools/tests/bob_inserters_test.py` checks Bob's Adjustable Inserters (an inserter's own pickup and drop spots in the figures, the
 blueprint, turned placements, the editor and Bob's own event), in instance c with `.itest/mods-bobins`, which it makes from the zips the first time.
+`python tools/flow/inserter_belts.py` measures what each inserter moves from a full belt into a chest and from a chest onto a belt, on every belt
+speed, with items in stacks of 1 to 4 and normal and legendary (instance t through `lab_session`, about 25 minutes) into `tools/flow/inserter_belts.json`;
+`python tools/flow/gen_inserter_belt_speed_rates.py` turns that into `runtime/flow/inserter_belt_speed_rates.lua`, which `flow_graph.inserter_rate`
+reads for an inserter at a belt (the older `inserter_matrix.py` table, measured beside a yellow belt, is left for chest to chest).
+
 `python tools/flow/inserter_geometry.py` measures what each inserter moves for every pickup and drop spot within three tiles (chest to chest, a hand
 of one, about 10 minutes) into `tools/flow/inserter_geometry.json`, which the swing model of `runtime/flow/flow_graph.lua` (`swing_ticks`) is checked against.
 `python tools/flow/inserter_geometry_belts.py` does the same with a belt at one end (taking from a full belt, or dropping on one), for hands 1, 2, 3, 5,
