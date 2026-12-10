@@ -495,7 +495,8 @@ def main() -> int:
                 drills == "true,true,0", drills)
         game.run("game.players[1].clear_cursor()")
         t.check("and it goes again when the hand is empty", t.wait_until(lambda: game.run(floor_ore).strip() == "0", 10), game.run(floor_ore))
-        # Pollution over the editing area goes slowly by itself: a button takes it away, without stopping anything.
+        # Pollution over the editing area goes slowly by itself: Clear items takes it away with the items (both start a test afresh), and there is
+        # no button of its own for it.
         polluted = ("/sc __living-blueprints__ local lab = package.loaded['__living-blueprints__/runtime/lab.lua'] local s, a = lab.editing_area(game.players[1]) "
                     "local total = 0 for x = a.left_top.x + 16, a.right_bottom.x, 32 do for y = a.left_top.y + 16, a.right_bottom.y, 32 do "
                     "total = total + s.get_pollution({x, y}) end end rcon.print(tostring(math.floor(total)))")
@@ -504,14 +505,13 @@ def main() -> int:
         before = int(game.rcon.command(polluted).strip() or 0)
         # (the test hook opens the editing area without its panel and toolbar, which opening by the buttons draws: drawn here as they do)
         game.call("rebuild_banner")
-        button = game.rcon.command("/sc local function find(e) if e.name == 'lb-clear-pollution' then return true end for _, c in pairs(e.children) do "
-                                   "if find(c) then return true end end return false end local bar = game.players[1].gui.screen['lb-toolbar'] "
-                                   "local names = {} for _, c in pairs(game.players[1].gui.screen.children) do names[#names + 1] = c.name end "
-                                   "rcon.print(bar and tostring(find(bar)) or ('no toolbar; screen: ' .. table.concat(names, ',')))").strip()
-        t.check("the toolbar has a button that clears pollution", button == "true", button)
-        game.call("gui_click", "lb-clear-pollution")
+        buttons = game.rcon.command("/sc local found = {} local function walk(e) if e.name == 'lb-clear-pollution' or e.name == 'lb-clear-items' then "
+                                    "found[#found + 1] = e.name end for _, c in pairs(e.children) do walk(c) end end local bar = game.players[1].gui.screen['lb-toolbar'] "
+                                    "if bar then walk(bar) end table.sort(found) rcon.print(bar and table.concat(found, ',') or 'no toolbar')").strip()
+        t.check("the toolbar has Clear items, and no button of its own for pollution", buttons == "lb-clear-items", buttons)
+        game.call("gui_click", "lb-clear-items")
         after = int(game.rcon.command(polluted).strip() or 0)
-        t.check("and pressed, it takes away the pollution over the editing area", before >= 4000 and after == 0, (before, after))
+        t.check("and Clear items takes away the pollution over the editing area too", before >= 4000 and after == 0, (before, after))
         # A belt a mining drill puts ore on, with nothing taking it off, ends in a drain (an output), also with no inserter anywhere.
         game.call("ground_part_place", "living-blueprints-lab", "electric-mining-drill", rx - 30.5, ry + 36.5, "electric-mining-drill")
         game.run("local s = game.surfaces['living-blueprints-lab'] for i = 0, 5 do s.create_entity{name = 'transport-belt', "

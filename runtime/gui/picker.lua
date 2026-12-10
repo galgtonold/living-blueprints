@@ -32,10 +32,6 @@ function gui.build_toolbar(player)
   icon_button("lb-efficiency", "lb-production-black", { "lb.efficiency-tip" }, efficiency_on).style.padding = 0
   icon_button("lb-dashboard-open", "utility/sort_by_name", { "lb.dash-tip" }).style.padding = 8
   icon_button("lb-clear-items", "utility/trash", { "lb.clear-items-tip" }).style.padding = 8
-  -- (pollution that built up in the editing area, cleared without stopping anything: it is slow to go by itself; only where there is pollution)
-  if game.map_settings.pollution.enabled then
-    icon_button("lb-clear-pollution", "lb-pollution-black", { "lb.clear-pollution-tip" }).style.padding = 4
-  end
   -- (no export here: the panel's export of the blueprint is the one; two export buttons, one of them for the editing area with its test parts,
   -- read as the same thing twice)
   -- (the flow figures' progress, thin: full while they are current, see lab/flow.lua)

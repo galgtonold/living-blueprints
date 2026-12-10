@@ -1,4 +1,9 @@
 ---------------------------------------------------------------------------------------------------
+Version: 0.1.12
+Date: ????
+  Changes:
+    - Clear items also clears the pollution over the editing area; the separate Clear pollution button is gone.
+---------------------------------------------------------------------------------------------------
 Version: 0.1.11
 Date: 2026-12-10
   Changes:

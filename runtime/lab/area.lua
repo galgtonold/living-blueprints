@@ -565,11 +565,8 @@ function lab.tests_key(open)
   return table.concat(keys, "|")
 end
 
--- Takes everything loose out of the editing area: items on belts and in machines and chests, fluids, and items on
--- the ground, so a design that was changed can be tried again from empty. The test setups are left as they are.
--- Returns how many things were emptied.
 -- Takes away the pollution over the editing area (it goes slowly by itself, and stays over a design that makes much of it long after), chunk by
--- chunk; returns how much there was, rounded.
+-- chunk; returns how much there was, rounded. Part of clearing the items (see lab.clear_items): both start a test afresh.
 function lab.clear_pollution(player)
   local surface, area = lab.editing_area(player)
   if not surface then
@@ -589,7 +586,11 @@ function lab.clear_pollution(player)
   return math.floor(cleared + 0.5)
 end
 
+-- Takes everything loose out of the editing area: items on belts and in machines and chests, fluids, and items on
+-- the ground, so a design that was changed can be tried again from empty, and the pollution over it. The test setups are left as they are.
+-- Returns how many things were emptied.
 function lab.clear_items(player)
+  lab.clear_pollution(player)
   local surface, area = lab.editing_area(player)
   if not surface then
     return 0
