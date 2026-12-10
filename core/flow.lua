@@ -3,7 +3,9 @@
 --
 -- The model, in short
 --   * A LANE (called an edge here) carries a mix of items up to a capacity. A belt tile has two lanes; what a lane does is what the
---     graph is made of, so a belt that turns or goes underground is one edge.
+--     graph is made of, so a belt that turns or goes underground is one edge. A lane of stacked items (`stack`, Space Age) has room for
+--     capacity / stack slots a second: what a supply or a stack inserter puts on in stacks takes a slot a stack, anything else a slot an
+--     item, and what is on it is counted in slots as it goes along (see forward).
 --   * What happens on the way are NODES, each with the edges it reads and writes:
 --       source    puts fixed rates in (what a supply or a machine far away gives)
 --       sink      takes everything that arrives (the end of a belt that is drained), or nothing (a dead end)
@@ -67,11 +69,15 @@ function flow.graph(options)
     Graph)
 end
 
--- Declares a lane with a capacity (items a second). Lanes that are only named by a node get the default.
-function Graph:edge(id, capacity)
-  self.edges[id] = { id = id, capacity = capacity or self.default_capacity }
+-- Declares a lane with a capacity (items a second), counted at `stack` items a slot (1 when not given). Lanes that are only named by a node
+-- get the default.
+function Graph:edge(id, capacity, stack)
+  self.edges[id] = { id = id, capacity = capacity or self.default_capacity, stack = stack and stack > 1 and stack or nil }
   return self
 end
+
+-- (the slots a second each pass of `forward` found on its lanes, by its table of lanes: what the result's capacities are read from)
+local SLOTS = setmetatable({}, { __mode = "k" })
 
 local function add_node(graph, kind, id, spec)
   assert(graph.nodes[id] == nil, "node " .. id .. " is there twice")
@@ -314,11 +320,16 @@ local function contract_stepper(graph, feedback)
         if starts[id] then
           local chain = { from = nodes[id].spec.from, edges = {}, first = id }
           local current = id
-          local capacity = INF
+          local capacity, stack = INF, nil
           while true do
             local spec = nodes[current].spec
             chain.edges[#chain.edges + 1] = spec.to
-            capacity = math.min(capacity, graph.edges[spec.to] and graph.edges[spec.to].capacity or graph.default_capacity)
+            local this = graph.edges[spec.to] and graph.edges[spec.to].capacity or graph.default_capacity
+            -- (the narrowest lane of the chain, in slots: its stack goes with it)
+            local this_stack = graph.edges[spec.to] and graph.edges[spec.to].stack or 1
+            if this / this_stack < capacity / (stack or 1) then
+              capacity, stack = this, graph.edges[spec.to] and graph.edges[spec.to].stack
+            end
             if current ~= id then
               absorbed[current] = true
             end
@@ -332,7 +343,7 @@ local function contract_stepper(graph, feedback)
           end
           if #chain.edges > 1 then
             chain.last = current
-            chain.capacity = capacity
+            chain.capacity, chain.stack = capacity, stack
             chains[#chains + 1] = chain
             replacement[id] = chain
           end
@@ -367,7 +378,7 @@ local function contract_stepper(graph, feedback)
         if chain then
           local final = nodes[chain.last].spec
           smaller.nodes[id] = { kind = "pass", id = id, spec = { from = chain.from, to = final.to, where = nodes[id].spec.where } }
-          smaller.edges[final.to] = { id = final.to, capacity = chain.capacity }
+          smaller.edges[final.to] = { id = final.to, capacity = chain.capacity, stack = chain.stack }
         else
           smaller.nodes[id] = nodes[id]
         end
@@ -881,6 +892,28 @@ local function accepts(graph, order, crafts, feedback, before, ent)
   local function previous_lane(edge)
     return before and before.lanes and before.lanes[edge] or {}
   end
+  -- (the slots and the items a slot of a lane as the last round found them: see forward)
+  local previous_slots = before and before.lanes and SLOTS[before.lanes] or {}
+  local function previous_used(edge)
+    local declared = graph.edges[edge]
+    return previous_slots[edge] or total(previous_lane(edge)) / (declared and declared.stack or 1)
+  end
+  local function previous_density(edge)
+    local items, count = total(previous_lane(edge)), previous_used(edge)
+    if items > EPSILON and count > EPSILON then
+      return items / count
+    end
+    local declared = graph.edges[edge]
+    return declared and declared.stack or 1
+  end
+  -- (the most a lane holds of what it carried last round, stacked as it was)
+  local function capacity_carrying(edge)
+    local declared = graph.edges[edge]
+    if not declared.stack then
+      return declared.capacity
+    end
+    return declared.capacity / declared.stack * previous_density(edge)
+  end
   for index = #order, 1, -1 do
     local id = order[index]
     local node = graph.nodes[id]
@@ -962,8 +995,11 @@ local function accepts(graph, order, crafts, feedback, before, ent)
     elseif node.kind == "merge" then
       local out = limits_of(spec.to)
       -- The side lane only gets the room the main lane leaves (as the last round found it).
+      -- (in slots: those the main lane's items took, and the side lane's items fill the rest as they are stacked)
       local main_flow = previous_lane(spec.main)
-      local room = math.max(0, math.min(graph.edges[spec.to].capacity, total_of(spec.to)) - total(main_flow))
+      local declared = graph.edges[spec.to]
+      local room = math.max(0, declared.capacity / (declared.stack or 1) - previous_used(spec.main)) * previous_density(spec.side)
+      room = math.max(0, math.min(room, total_of(spec.to) - total(main_flow)))
       for _, edge in ipairs({ spec.main, spec.side }) do
         local into = limits_of(edge)
         for item in pairs(reach[edge] or none) do
@@ -982,10 +1018,11 @@ local function accepts(graph, order, crafts, feedback, before, ent)
     local ins = node_edges(node)
     for _, edge in ipairs(ins) do
       local limits = limits_of(edge)
+      local capacity = capacity_carrying(edge)
       for item in pairs(limits) do
-        limits[item] = math.max(0, math.min(limits[item], graph.edges[edge].capacity))
+        limits[item] = math.max(0, math.min(limits[item], capacity))
       end
-      totals[edge] = math.max(0, math.min(total_of(edge), graph.edges[edge].capacity))
+      totals[edge] = math.max(0, math.min(total_of(edge), capacity))
     end
   end
   return accept, totals
@@ -1174,6 +1211,41 @@ local function forward(graph, order, crafts, accept, potential, feedback, before
   local function limits_of(edge)
     return not potential and accept[edge] or nil
   end
+  -- Slots: what a lane carries, counted in the slots of the belt a second (see the top). `slots[edge]`: those its items take, as they were
+  -- put on (a stack a slot, or an item a slot) and carried along; a lane not counted takes them at its own stack.
+  local slots = {}
+  local slots_before = before and SLOTS[before]
+  for edge in pairs(feedback) do
+    slots[edge] = slots_before and slots_before[edge] or nil
+  end
+  local function stack_of(edge)
+    local declared = graph.edges[edge]
+    return declared and declared.stack or 1
+  end
+  local function used(edge)
+    local count = slots[edge]
+    if count == nil then
+      count = total(lanes[edge] or {}) / stack_of(edge)
+    end
+    return count
+  end
+  -- (items a slot of what is on a lane)
+  local function density(edge)
+    local items, count = total(lanes[edge] or {}), used(edge)
+    if items > EPSILON and count > EPSILON then
+      return items / count
+    end
+    return stack_of(edge)
+  end
+  -- (the items at `per_slot` a slot that a lane holds, or that the nodes after it can take on, if that is less)
+  local function capacity_at(edge, per_slot)
+    local declared = graph.edges[edge]
+    local capacity = declared.capacity / (declared.stack or 1) * per_slot
+    if not potential and totals and totals[edge] then
+      capacity = math.min(capacity, totals[edge])
+    end
+    return capacity
+  end
   -- Where a machine has several inserters putting what it makes somewhere, they take it in turns, so each gets the same share (one that can take
   -- less leaves the rest to the others) and not all of it to the first in line.
   local fair = {}
@@ -1242,19 +1314,29 @@ local function forward(graph, order, crafts, accept, potential, feedback, before
       for item, rate in pairs(spec.items) do
         vector[item] = rate
       end
-      local fraction = fraction_through(vector, limits_of(spec.out), capacity_of(spec.out))
+      local per_slot = spec.stack or stack_of(spec.out)
+      local fraction = fraction_through(vector, limits_of(spec.out), capacity_at(spec.out, per_slot))
       lanes[spec.out] = scaled(vector, fraction)
+      slots[spec.out] = total(lanes[spec.out]) / per_slot
       local offered = total(vector)
       packed[spec.out] = offered > EPSILON and (offered > total(lanes[spec.out]) + 1e-6 or offered >= graph.edges[spec.out].capacity) or nil
     elseif node.kind == "pass" then
       local arriving = lanes[spec.from] or {}
-      lanes[spec.to] = scaled(arriving, fraction_through(arriving, limits_of(spec.to), capacity_of(spec.to)))
+      local fraction = fraction_through(arriving, limits_of(spec.to), capacity_at(spec.to, density(spec.from)))
+      lanes[spec.to] = scaled(arriving, fraction)
+      slots[spec.to] = used(spec.from) * fraction
       owner[spec.to] = owner[spec.from]
       packed[spec.to] = packed[spec.from]
     elseif node.kind == "join" then
       local a, b = lanes[spec.a] or {}, lanes[spec.b] or {}
-      local capacity = capacity_of(spec.to)
-      local sum_a, sum_b = total(a), total(b)
+      -- (shared in slots: a lane of stacks takes as much of the room as a lane of single items with as many slots)
+      local items_a, items_b = total(a), total(b)
+      local sum_a, sum_b = used(spec.a), used(spec.b)
+      local declared = graph.edges[spec.to]
+      local capacity = declared.capacity / (declared.stack or 1)
+      if not potential and totals and totals[spec.to] and items_a + items_b > EPSILON and sum_a + sum_b > EPSILON then
+        capacity = math.min(capacity, totals[spec.to] / ((items_a + items_b) / (sum_a + sum_b)))
+      end
       local share_a, share_b = math.min(sum_a, capacity / 2), math.min(sum_b, capacity / 2)
       if spec.priority == 1 then
         share_a = math.min(sum_a, capacity)
@@ -1268,7 +1350,11 @@ local function forward(graph, order, crafts, accept, potential, feedback, before
         share_a = math.min(sum_a, capacity - sum_b)
       end
       local out = plus(scaled(a, sum_a > EPSILON and share_a / sum_a or 0), scaled(b, sum_b > EPSILON and share_b / sum_b or 0))
-      lanes[spec.to] = scaled(out, fraction_through(out, limits_of(spec.to), capacity))
+      local out_slots = (sum_a > EPSILON and share_a or 0) + (sum_b > EPSILON and share_b or 0)
+      local per_slot = out_slots > EPSILON and total(out) / out_slots or stack_of(spec.to)
+      local fraction = fraction_through(out, limits_of(spec.to), capacity_at(spec.to, per_slot))
+      lanes[spec.to] = scaled(out, fraction)
+      slots[spec.to] = out_slots * fraction
     elseif node.kind == "tap" then
       local arriving = lanes[spec.from] or {}
       local machine = graph.machines[spec.machine]
@@ -1313,6 +1399,8 @@ local function forward(graph, order, crafts, accept, potential, feedback, before
       else
         lanes[spec.to] = minus(arriving, take)
       end
+      local before_tap = total(arriving)
+      slots[spec.to] = before_tap > EPSILON and used(spec.from) * total(lanes[spec.to]) / before_tap or 0
       tap_take[id] = take
       owner[spec.to] = owner[spec.from]
     elseif node.kind == "drop" then
@@ -1337,7 +1425,13 @@ local function forward(graph, order, crafts, accept, potential, feedback, before
           offer[item] = fair[id] and fair[id][item] and math.min(rate, fair[id][item]) or rate
         end
       end
-      local room = math.max(0, capacity_of(spec.to) - total(arriving))
+      -- (room in slots, filled at the inserter's stack: a stack inserter puts several items in a slot, any other one an item a slot)
+      local per_slot = math.max(1, math.min(spec.stack or 1, spec.hand or INF))
+      local declared_to = graph.edges[spec.to]
+      local room = math.max(0, declared_to.capacity / (declared_to.stack or 1) - used(spec.from)) * per_slot
+      if not potential and totals and totals[spec.to] then
+        room = math.min(room, math.max(0, totals[spec.to] - total(arriving)))
+      end
       -- Drops of one inserter (several items of a chest) share its rate too.
       local group = spec.group and ("d:" .. spec.group)
       if group and budget[group] == nil then
@@ -1446,6 +1540,7 @@ local function forward(graph, order, crafts, accept, potential, feedback, before
         placed[spec.machine][item] = (placed[spec.machine][item] or 0) + rate
       end
       lanes[spec.to] = plus(arriving, add)
+      slots[spec.to] = used(spec.from) + total(add) / per_slot
       if total(arriving) <= EPSILON then
         owner[spec.to] = total(add) > EPSILON and spec.machine or nil
       else
@@ -1460,7 +1555,7 @@ local function forward(graph, order, crafts, accept, potential, feedback, before
           if filter_takes(spec.filter, item) then matching[item] = rate else others[item] = rate end
         end
         local side, other = spec.filter.side, 3 - spec.filter.side
-        outs[side] = scaled(matching, fraction_through(matching, limits_of(spec.to[side]), capacity_of(spec.to[side])))
+        outs[side] = scaled(matching, fraction_through(matching, limits_of(spec.to[side]), capacity_at(spec.to[side], density(spec.from))))
         if spec.filter.overflow then
           -- (an inserter between belts takes what it can of what its filter lets through; the rest goes on along the belt)
           if potential == "entitle" then
@@ -1472,10 +1567,10 @@ local function forward(graph, order, crafts, accept, potential, feedback, before
             others = plus(others, minus(matching, outs[side]))
           end
         end
-        outs[other] = scaled(others, fraction_through(others, limits_of(spec.to[other]), capacity_of(spec.to[other])))
+        outs[other] = scaled(others, fraction_through(others, limits_of(spec.to[other]), capacity_at(spec.to[other], density(spec.from))))
       else
         local s1, s2 = split_fractions(arriving, { limits_of(spec.to[1]), limits_of(spec.to[2]) },
-          { capacity_of(spec.to[1]), capacity_of(spec.to[2]) }, spec, potential)
+          { capacity_at(spec.to[1], density(spec.from)), capacity_at(spec.to[2], density(spec.from)) }, spec, potential)
         outs = { scaled(arriving, s1), scaled(arriving, s2) }
       end
       if potential == true and actual then
@@ -1494,16 +1589,29 @@ local function forward(graph, order, crafts, accept, potential, feedback, before
         end
       end
       lanes[spec.to[1]], lanes[spec.to[2]] = outs[1], outs[2]
+      local before_split = total(arriving)
+      for side = 1, 2 do
+        slots[spec.to[side]] = before_split > EPSILON and used(spec.from) * total(outs[side]) / before_split or 0
+      end
       if not potential and total(arriving) - total(outs[1]) - total(outs[2]) > 1e-6 then
         notes[#notes + 1] = { node = id, kind = "blocked", lost = total(arriving) - total(outs[1]) - total(outs[2]) }
       end
     elseif node.kind == "merge" then
       local main, side = lanes[spec.main] or {}, lanes[spec.side] or {}
-      local capacity = capacity_of(spec.to)
-      local main_through = scaled(main, fraction_through(main, limits_of(spec.to), capacity))
-      local room = math.max(0, capacity - total(main_through))
+      -- (the side lane gets the slots the main lane leaves, filled as its items are stacked: single items side-loaded onto a lane of stacks
+      -- find as many gaps as there are slots free, not as many as the stacks would leave room for)
+      local main_fraction = fraction_through(main, limits_of(spec.to), capacity_at(spec.to, density(spec.main)))
+      local main_through = scaled(main, main_fraction)
+      local main_slots = used(spec.main) * main_fraction
+      local declared = graph.edges[spec.to]
+      local side_per_slot = density(spec.side)
+      local room = math.max(0, declared.capacity / (declared.stack or 1) - main_slots) * side_per_slot
+      if not potential and totals and totals[spec.to] then
+        room = math.min(room, math.max(0, totals[spec.to] - total(main_through)))
+      end
       local side_through = scaled(side, fraction_through(side, limits_of(spec.to), room))
       lanes[spec.to] = plus(main_through, side_through)
+      slots[spec.to] = main_slots + total(side_through) / side_per_slot
     elseif node.kind == "sink" then
       -- (what arrives is already in the lane)
     end
@@ -1532,6 +1640,7 @@ local function forward(graph, order, crafts, accept, potential, feedback, before
       end
     end
   end
+  SLOTS[lanes] = slots
   return lanes, taken, placed, notes, tap_take
 end
 
@@ -2214,6 +2323,14 @@ local function result_assembler(a)
   end
   local result = { lanes = {}, machines = {}, notes = E.notes, iterations = E.iterations, lost = {} }
   local stage, key, index = "lanes", nil, 1
+  -- (a lane's capacity in items as what it carries is stacked: its slots at the items a slot it carries; the declared one when it is empty)
+  local counted = SLOTS[E.lanes] or {}
+  local function capacity_carrying(edge, items, count)
+    if edge.stack and items > EPSILON and count and count > EPSILON then
+      return edge.capacity / edge.stack * (items / count)
+    end
+    return edge.capacity
+  end
   local self = { result = result }
   function self.step(count)
     local went = 0
@@ -2229,7 +2346,8 @@ local function result_assembler(a)
           -- (and how much more the nodes after it could take away, as the last round found it: none left is a lane backed up, the ledger the
           -- causes are read from, see core/flow_cause.lua)
           local most = E.last and E.last.totals and E.last.totals[id]
-          result.lanes[id] = { flow = arriving, total = total(arriving), up_to = possible, up_to_total = total(possible), capacity = edge.capacity,
+          result.lanes[id] = { flow = arriving, total = total(arriving), up_to = possible, up_to_total = total(possible),
+            capacity = capacity_carrying(edge, total(arriving), counted[id]), slots = counted[id],
             room = most and math.max(0, most - total(arriving)) or nil }
           went = went + 1
         end
@@ -2245,11 +2363,13 @@ local function result_assembler(a)
           for position = 1, #chain.edges - 1 do
             local edge = original.edges[chain.edges[position]] or { capacity = original.default_capacity }
             possible = scaled(possible, fraction_through(possible, nil, edge.capacity))
+            local capacity = capacity_carrying(edge, last.total, last.slots)
             result.lanes[chain.edges[position]] = { flow = last.flow, total = last.total, up_to = possible, up_to_total = total(possible),
-              capacity = edge.capacity, room = last.room and math.min(last.room, math.max(0, edge.capacity - last.total)) or nil }
+              capacity = capacity, slots = last.slots, room = last.room and math.min(last.room, math.max(0, capacity - last.total)) or nil }
           end
           -- (and the last lane's capacity is its own)
-          last.capacity = original.edges[chain.edges[#chain.edges]] and original.edges[chain.edges[#chain.edges]].capacity or last.capacity
+          local own = original.edges[chain.edges[#chain.edges]]
+          last.capacity = own and capacity_carrying(own, last.total, last.slots) or last.capacity
           went = went + #chain.edges
         end
       elseif stage == "nodes" then
@@ -3173,7 +3293,7 @@ local function key_of(sub, work)
     put(sub.machines[id])
   end
   for _, id in ipairs(sorted_keys(sub.edges)) do
-    out[#out + 1] = id .. ":" .. string.format("%.12g", sub.edges[id].capacity) .. ","
+    out[#out + 1] = id .. ":" .. string.format("%.12g", sub.edges[id].capacity) .. (sub.edges[id].stack and ("x" .. sub.edges[id].stack) or "") .. ","
   end
   return table.concat(out)
 end

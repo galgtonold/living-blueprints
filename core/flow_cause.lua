@@ -152,7 +152,12 @@ function cause.explainer(graph, result)
       taken_anywhere[item] = true
     end
   end
+  -- (as the solution found it: a lane of stacks holds less of single items put among them, see core/flow.lua)
   local function capacity(lane)
+    local solved = lanes[lane]
+    if solved and solved.capacity then
+      return solved.capacity
+    end
     local edge = graph.edges[lane]
     return edge and edge.capacity or graph.default_capacity or math.huge
   end

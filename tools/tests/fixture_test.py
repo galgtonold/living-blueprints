@@ -5,6 +5,7 @@ directly cannot get rid of their cables. The cause is the full lane of circuits,
 circuit_splitter_output: the same with a splitter; what could arrive at the end of the output belt is never more than all the machines make.
 stack_inserter_gears: stack inserters stack the belt they put onto, and the belts after it, also from the side.
 gear_side_load: a lane filled where another belt side-loads onto it is named there, not at the end of the belt.
+gear_side_load_singles: single items side-loaded onto a lane of stacks take a slot each.
 
 Usage: python tools/tests/fixture_test.py
 """
@@ -97,6 +98,19 @@ def main() -> int:
         t.check("and points where its belt joins the first's, not at the end of the belt",
                 first and held and places and places[0] and places[0][0]["x"] == first[0]["x"] - 3 and places[0][0]["y"] == held[0]["y"] - 11,
                 (machines, places))
+        game.call("gui_click", "lb-discard")
+        game.call("gui_click", "lb-do-discard")
+
+        # The same with the second machine's gears put on one at a time (normal bulk inserters): side-loaded onto the lane of stacks, a gear takes
+        # a slot of its own, and the slots the stacks leave hold 16 a second: 8 crafts, as in the game (counted in items, it was taken to make 30).
+        load(game, "gear_side_load_singles.txt")
+        machines = game.call("lab_flow_summary").get("machines", [])
+        held = [m for m in machines if m["crafts"] < m["max"] * 0.7]
+        places = game.call("lab_machine_places", [m["x"] for m in held], [m["y"] for m in held]) if held else []
+        t.check("single gears side-loaded onto a lane of stacks get only the slots the stacks leave: about 8 crafts a second",
+                len(held) == 1 and 7.5 < held[0]["crafts"] < 8.8 and (held[0].get("diagnosis") or {}).get("kind") == "lane_full", machines)
+        t.check("and that machine points where its belt joins, too",
+                held and places and places[0] and places[0][0]["y"] == held[0]["y"] - 11, (machines, places))
         game.call("gui_click", "lb-discard")
         game.call("gui_click", "lb-do-discard")
 

@@ -1265,8 +1265,9 @@ local function belt_phases(st)
       st.counter = st.counter + 1
       return kind .. st.counter
     end
-    st.edge = function(id, capacity)
-      st.graph:edge(id, capacity)
+    -- (`stack`: items a slot that the capacity counts on, see the stacked belts: the lane has capacity / stack slots a second)
+    st.edge = function(id, capacity, stack)
+      st.graph:edge(id, capacity, stack)
       return id
     end
 
@@ -1591,10 +1592,13 @@ local function belt_phases(st)
         end
       end
     end
+    st.allowed_stack = allowed
     for _, segment in ipairs(st.list) do
       segment.stack = stack[segment.id]
       if stack[segment.id] and not IS_SUPPLY[segment.entity.name] then
         segment.capacity = segment.capacity * stack[segment.id]
+        -- (what its lanes carry is counted in slots by the solver: single items put on by other inserters take a slot each, see core/flow.lua)
+        segment.slot_stack = stack[segment.id]
       end
     end
     return true
@@ -2752,9 +2756,22 @@ local function item_phases(st)
 end
 
 -- (what an inserter, as read once (see inserter_record), puts on a lane of a belt from the machine or chest `entry`)
+-- (how many items a slot an inserter puts on a belt: a stack inserter as many as its prototype and the research allow, any other one)
+local function belt_stack_of(entity)
+  local stack = 1
+  pcall(function()
+    local most = entity.prototype.inserter_max_belt_stack_size or 1
+    if most > 1 then
+      stack = math.min(most, 1 + (entity.force.belt_stack_size_bonus or 0))
+    end
+  end)
+  return stack > 1 and stack or nil
+end
+
 local function belt_drop(st, inserter, entry, rate, lane, group)
   return { machine = entry.id, rate = rate, lane = lane, group = group, only = st.filtered(inserter, entry.gives),
-    at = { x = inserter.position.x, y = inserter.position.y }, inserter = inserter.name, hand = arm_hand(inserter.entity) }
+    at = { x = inserter.position.x, y = inserter.position.y }, inserter = inserter.name, hand = arm_hand(inserter.entity),
+    stack = inserter.entity and inserter.entity.valid and inserter.entity.type == "inserter" and belt_stack_of(inserter.entity) or nil }
 end
 
 -- (a hand of its own from one machine or chest to another: an empty lane with room for `rate` that `drop` (a drop's spec, without its lanes)
@@ -3314,22 +3331,22 @@ local function lane_phases(st)
   st.phases[#st.phases + 1] = function(budget)
     -- (a new lane between two nodes on a segment's lane: its belt and lane kept, see st.edge_segment)
     st.lane_edge = function(segment, lane)
-      local edge = st.edge(st.new_id("e"), segment.capacity)
+      local edge = st.edge(st.new_id("e"), segment.capacity, segment.slot_stack)
       st.edge_segment[edge], st.edge_lane[edge] = segment, lane
       return edge
     end
     -- What a segment's lane gets from behind it: the lane of the belt straight behind, the side-loads on top of that.
     st.incoming = function(segment, lane)
-      local result = st.edge("i" .. segment.id .. "_" .. lane, segment.capacity)
+      local result = st.edge("i" .. segment.id .. "_" .. lane, segment.capacity, segment.slot_stack)
       local main
       if segment.feeders[1] then
-        main = st.edge("p" .. segment.id .. "_" .. lane, segment.capacity)
+        main = st.edge("p" .. segment.id .. "_" .. lane, segment.capacity, segment.slot_stack)
         st.graph:pass(st.new_id("pass"), { from = st.out_edge(segment.feeders[1], lane), to = main, where = tile_key(segment.x, segment.y) })
       end
       local sides = {}
       for _, side in ipairs(segment.sides) do
         if side.lane == lane then
-          local joined = st.edge("j" .. side.segment.id .. "_to_" .. segment.id, segment.capacity)
+          local joined = st.edge("j" .. side.segment.id .. "_to_" .. segment.id, segment.capacity, segment.slot_stack)
           -- Of the two lanes of a side-loading belt, the one on the upstream side of the belt it loads onto goes first (measured), the other gets
           -- what is left.
           local across = vector(side.segment.direction)
@@ -3400,7 +3417,7 @@ local function lane_phases(st)
         steps[#steps + 1] = { "pick", pick }
       end
       for index, step in ipairs(steps) do
-        local target = index == #steps and to or st.edge(st.new_id("e"), segment.capacity)
+        local target = index == #steps and to or st.edge(st.new_id("e"), segment.capacity, segment.slot_stack)
         -- (the lane between two inserters of one tile: its belt, for what a machine waiting on it is told, see flow/flow_explain.lua)
         st.edge_segment[target] = st.edge_segment[target] or segment
         st.edge_lane[target] = st.edge_lane[target] or lane
@@ -3414,7 +3431,7 @@ local function lane_phases(st)
           st.graph[step[1]](st.graph, st.new_id(step[1]),
             { from = current, to = target, machine = step[2].machine, rate = step[2].rate, group = step[2].group, only = step[2].only,
               near = step[1] == "tap" and step[2].near_lane == lane or nil, mix = step[1] == "tap" and step[2].mix or nil, at = step[2].at, inserter = step[2].inserter,
-              hand = step[2].hand, curve = step[1] == "tap" and step[2].curve or nil })
+              hand = step[2].hand, curve = step[1] == "tap" and step[2].curve or nil, stack = step[1] == "drop" and step[2].stack or nil })
         end
         current = target
       end
@@ -3602,12 +3619,12 @@ local function lane_phases(st)
         local entity = segment.entity
         for lane = 1, 2 do
           local here = st.incoming(segment, lane)
-          local out = st.edge(st.out_edge(segment, lane), segment.capacity)
+          local out = st.edge(st.out_edge(segment, lane), segment.capacity, segment.slot_stack)
           st.edge_lane[out] = lane
           -- (how long an item takes along it: how spoiled items are where they go, see core/freshness.lua)
           st.graph.edges[out].seconds = crossing_seconds(st, segment)
           if IS_SUPPLY[entity.name] then
-            local chosen, _, rate, fresh = st.items_of(entity, lane)
+            local chosen, put_stack, rate, fresh = st.items_of(entity, lane)
             if #chosen == 0 then
               segment.shown = segment.shown or {}
               segment.shown[lane] = here -- a drain shows what it takes in
@@ -3633,7 +3650,9 @@ local function lane_phases(st)
                   spoiled[item.name] = 1 - fresh
                 end
               end
-              st.graph:source(st.new_id("supply"), { out = out, items = items, spoiled = spoiled })
+              -- (put on in stacks as it is set to, as far as the research allows: each a slot of the belt, see core/flow.lua)
+              local in_stacks = math.min(put_stack or 1, st.allowed_stack or 1)
+              st.graph:source(st.new_id("supply"), { out = out, items = items, spoiled = spoiled, stack = in_stacks > 1 and in_stacks or nil })
             end
           else
             -- (where what comes was found to spoil on its way, it does so as it comes onto this tile: see flow_graph.reader)
@@ -3693,23 +3712,23 @@ local function lane_phases(st)
           if #drops > 0 then
             local source = half == pair.first and a or b
             for _, drop in ipairs(drops) do
-              local landed = st.edge(st.new_id("e"), half.capacity)
+              local landed = st.edge(st.new_id("e"), half.capacity, half.slot_stack)
               st.edge_segment[landed] = half
               st.graph:drop(st.new_id("drop"), { from = source, to = landed, machine = drop.machine, rate = drop.rate, group = drop.group, only = drop.only,
-                hand = drop.hand })
+                hand = drop.hand, stack = drop.stack })
               source = landed
             end
             if half == pair.first then a = source else b = source end
           end
         end
-        local both = st.edge("b" .. pair.first.id .. "_" .. lane, pair.first.capacity * 2)
+        local both = st.edge("b" .. pair.first.id .. "_" .. lane, pair.first.capacity * 2, pair.first.slot_stack)
         st.graph:join(st.new_id("join"), { a = a, b = b, to = both, priority = input_side, where = tile_key(pair.entity.position.x, pair.entity.position.y) })
         -- (what inserters take from a half of the splitter comes off its output lane, after the split)
         local outs = {}
         for number, half in ipairs({ pair.first, pair.second }) do
-          local final = st.edge(st.out_edge(half, lane), pair.first.capacity)
+          local final = st.edge(st.out_edge(half, lane), pair.first.capacity, pair.first.slot_stack)
           if #half.taps > 0 then
-            local before = st.edge(st.new_id("s"), pair.first.capacity)
+            local before = st.edge(st.new_id("s"), pair.first.capacity, pair.first.slot_stack)
             st.with_inserters(half, lane, before, final, true)
             outs[number] = before
           else
@@ -3908,7 +3927,7 @@ function flow_graph.builder(surface, area, chosen, spoil_points)
       end
       table.sort(node_ids)
       local function after(node, kind, spec)
-        local between = st.edge(st.new_id("e"), (st.graph.edges[node.spec.to] or {}).capacity)
+        local between = st.edge(st.new_id("e"), (st.graph.edges[node.spec.to] or {}).capacity, (st.graph.edges[node.spec.to] or {}).stack)
         st.edge_segment[between], st.edge_lane[between] = st.edge_segment[node.spec.to], st.edge_lane[node.spec.to]
         spec.from, spec.to = between, node.spec.to
         node.spec.to = between
@@ -4071,7 +4090,8 @@ function flow_graph.dump_built(built)
   end
   local lines = { "local flow = require('core.flow')", "local g = flow.graph()" }
   for id, edge in pairs(built.graph.edges) do
-    lines[#lines + 1] = string.format("g:edge(%q, %s)", id, literal(edge.capacity))
+    lines[#lines + 1] = edge.stack and string.format("g:edge(%q, %s, %s)", id, literal(edge.capacity), literal(edge.stack))
+      or string.format("g:edge(%q, %s)", id, literal(edge.capacity))
     -- (and how long it takes to cross, which the spoiling is worked out from: see core/freshness.lua)
     if edge.seconds then
       lines[#lines + 1] = string.format("g.edges[%q].seconds = %s", id, literal(edge.seconds))

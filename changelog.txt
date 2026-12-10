@@ -12,6 +12,9 @@ Date: ????
       the belts after it, also where it joins another from the side (a gear machine running at full speed was figured at half).
     - A machine held back by a lane that fills up where another belt is side-loaded onto it pointed at the end of the belt: it now points where
       the lane fills up.
+    - The figures counted a lane of stacked items in items: single items side-loaded or put among the stacks were taken to fit as if they
+      stacked too. Lanes are now counted in slots, a stack or a single item each (a gear machine side-loading onto a belt of stacks was
+      figured at 54 % where the game makes 15 %).
 ---------------------------------------------------------------------------------------------------
 Version: 0.1.11
 Date: 2026-12-10
