@@ -165,6 +165,33 @@ def main() -> int:
         t.wait_until(lambda: report().get("debug", {}).get("last", 0) > before, 6)
         t.check("swapping an inserter for a faster one starts new figures at once", report().get("debug", {}).get("last", 0) > before, report().get("debug"))
 
+        # A machine that empties barrels makes water as well as empty barrels. An inserter takes the barrels, never the water (it carried both,
+        # and the water filled its hand); with no pipe for the water the machine stops, and is told so, not that the inserter is too slow.
+        def barrels():
+            found = [m for m in report().get("machines", []) if m.get("recipe") == "empty-water-barrel"]
+            return found[0] if found else None
+
+        put("assembling-machine-2", 130.5, 30.5, recipe="empty-water-barrel")
+        put("inserter", 129.5, 28.5, direction=0)
+        put("inserter", 129.5, 32.5, direction=0)
+        for bx in (129.5, 130.5, 131.5):
+            put("transport-belt", bx, 27.5, direction=4)
+            put("transport-belt", bx, 33.5, direction=4)
+        game.call("supply_make", ox + 128.5, oy + 27.5, "east", ["water-barrel"], [], 0, 0, "living-blueprints-lab")
+        game.call("supply_make", ox + 132.5, oy + 33.5, "east", [], [], 0, 0, "living-blueprints-lab")
+        t.wait_until(lambda: barrels() and barrels().get("diagnosis"), 20)
+        machine = barrels() or {}
+        t.check("with no pipe for its water the barrel machine stops, and is told nothing takes the water from its pipes",
+                machine.get("crafts") == 0 and machine.get("limited_by") == "output:water"
+                and (machine.get("diagnosis") or {}).get("kind") == "no_pipe", machine)
+        put("lb-infinity-pipe", 130.5, 32.5)
+        t.wait_until(lambda: barrels() and barrels().get("crafts", 0) > 0, 20)
+        machine = barrels() or {}
+        t.check("with a drain for the water it empties barrels, as fast as the inserter takes them out", machine.get("crafts", 0) > 0.5, machine)
+        # (the ends of belts, not the drain of the water: that says what arrives at it, as it should)
+        ends = [e for e in (report().get("ends") or []) if "forward" in e and "[fluid=water]" in json.dumps(e)]
+        t.check("and no water comes onto the belt", not ends, ends)
+
         # A pump between pipes takes what the machines before it leave over: heavy oil comes at 20 a second, the lubricant plant before the pump
         # takes its 10 first, and the cracking plant after the pump, which could take 20, gets the other 10 (as a pump switched on by the level of
         # the pipes before it, the usual way of giving lubricant the first share).

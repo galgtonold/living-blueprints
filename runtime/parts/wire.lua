@@ -846,6 +846,62 @@ local function machine_fluid(machine, fluid, kind)
   return false
 end
 
+-- A part that burns a fluid (its energy source is of type "fluid": other mods' fluid-fuelled inserters, machines, drills): which of its boxes
+-- that is, and the fluid to feed it, by prototype name; false for a part with none. The box's own filter, else a fluid that burns (the one with
+-- the most energy, the same every time). A part that takes a fluid's heat instead of burning it gets one only by its filter.
+local fuel_boxes = {}
+local fuel_fluid
+local function fuel_box(entity)
+  local known = fuel_boxes[entity.name]
+  if known ~= nil then
+    return known
+  end
+  local found = false
+  pcall(function()
+    local source = entity.prototype.fluid_energy_source_prototype
+    if source and source.fluid_box then
+      local filter = source.fluid_box.filter
+      found = { index = source.fluid_box.index, filter = filter and (filter.name or filter) or nil, burns = source.burns_fluid }
+    end
+  end)
+  fuel_boxes[entity.name] = found
+  return found
+end
+local function default_fuel()
+  if fuel_fluid == nil then
+    fuel_fluid = false
+    local best
+    for name, fluid in pairs(prototypes.fluid) do
+      if (fluid.fuel_value or 0) > 0 and not fluid.hidden
+          and (not best or fluid.fuel_value > best.fuel_value or (fluid.fuel_value == best.fuel_value and name < best.name)) then
+        best = fluid
+      end
+    end
+    fuel_fluid = best and best.name or false
+  end
+  return fuel_fluid or nil
+end
+-- The fuel to feed a part's box `index`, or nil when it is not its fuel box: its filter, what is in it now, or a fluid that burns.
+local function fuel_of(machine, index)
+  local fuel = fuel_box(machine)
+  if not fuel then
+    return nil
+  end
+  local ok, box = pcall(machine.get_fluid_box_prototype, index)
+  box = ok and box and (box.production_type and box or box[1]) or nil
+  if not (box and box.index == fuel.index) then
+    return nil
+  end
+  if fuel.filter then
+    return fuel.filter
+  end
+  local ok_now, now = pcall(machine.get_fluid, index)
+  if ok_now and now and now.name then
+    return now.name
+  end
+  return fuel.burns and default_fuel() or nil
+end
+
 -- An infinity pipe for each fluid a machine takes in or puts out: on its open connection, or, where pipes already
 -- lead away from it, at an open end of those pipes (normal or underground), so a line of pipes is fed or drained at
 -- its far end.
@@ -861,6 +917,11 @@ local function wire_fluids(surface, force, machines, report, ctx, budget)
       local prototype = machine.get_fluid_box_prototype(index)
       prototype = prototype and (prototype.production_type and prototype or prototype[1])
       local kind = prototype and prototype.production_type
+      -- (the box a part burns its fuel from: it takes that fuel in, whatever kind of box it is)
+      local fuel = fuel_of(machine, index)
+      if fuel then
+        fluid, kind = fuel, "input"
+      end
       -- (boilers side by side pass their water on to each other: one infinity pipe for the row of them, not one each)
       local segment
       if machine.type == "boiler" and kind == "input" then
@@ -889,7 +950,7 @@ local function wire_fluids(surface, force, machines, report, ctx, budget)
         for _, connection in ipairs(open) do
           ordered[#ordered + 1] = connection
         end
-        for _, connection in ipairs(ordered) do
+        for number_of, connection in ipairs(ordered) do
           local fits = (kind == "input" and connection.flow_direction ~= "output")
             or (kind == "output" and connection.flow_direction ~= "input")
           local target = connection.target
@@ -898,7 +959,10 @@ local function wire_fluids(surface, force, machines, report, ctx, budget)
             if place_infinity_pipe(surface, force, end_of(connection), fluid, kind, report) then
               break
             end
-            report.skipped[#report.skipped + 1] = { "lb.wire-no-room-fluid", "[fluid=" .. fluid .. "]", "[entity=" .. machine.name .. "]" }
+            -- (said once, when no open connection had room: an inserter's fuel box is open on all four sides, most of them taken)
+            if number_of == #ordered then
+              report.skipped[#report.skipped + 1] = { "lb.wire-no-room-fluid", "[fluid=" .. fluid .. "]", "[entity=" .. machine.name .. "]" }
+            end
           elseif fits and PIPE_TYPES[target.type] then
             local ends, supplied, seen, joined = pipe_network(target, surface, force)
             for unit in pairs(seen) do
@@ -1356,8 +1420,11 @@ local function scan(player, ctx)
           bare[#bare + 1] = entity
         end
       end
-      -- A boiler (and a heat exchanger) has no recipe, but water in and steam out: it gets its infinity pipes like a machine.
+      -- A boiler (and a heat exchanger) has no recipe, but water in and steam out: it gets its infinity pipes like a machine. So does a part that
+      -- burns a fluid, for its fuel (once: a crafting machine with a recipe is in the list already).
       if entity.type == "boiler" then
+        machines[#machines + 1] = entity
+      elseif fuel_box(entity) and machines[#machines] ~= entity then
         machines[#machines + 1] = entity
       end
     end

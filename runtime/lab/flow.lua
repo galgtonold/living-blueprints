@@ -531,6 +531,11 @@ function lab.machine_efficiency_lines(machine)
       text = OUT .. icons(diagnosis.items) .. " [entity=transport-belt]?"
       why = { "lb.flow-why-no-drop", named(diagnosis.items) }
       root = nil
+    elseif diagnosis and diagnosis.kind == "no_pipe" then
+      -- (a fluid it makes that nothing takes from its pipes)
+      text = OUT .. icons(diagnosis.items) .. " [entity=pipe]?"
+      why = { "lb.flow-why-no-pipe", named(diagnosis.items) }
+      root = nil
     elseif diagnosis and diagnosis.kind == "no_output" then
       -- (nothing takes its product out: an inserter is missing)
       text = OUT .. icons(diagnosis.items) .. " [entity=inserter]?"
@@ -796,7 +801,7 @@ local function grouped_ends(labels)
   for _, label in ipairs(labels) do
     if label.forward and label.flow_sum and label.forward[2] ~= 0 then
       local along_x = true -- (facing north or south: the row runs east to west)
-      local dead = label.arriving == "" and not label.drain
+      local dead = label.arriving == "" and not label.drain and not label.emptied
       local key = "x:" .. label.forward[1] .. ":" .. label.forward[2] .. ":" .. tostring(label.drain or false) .. ":" .. tostring(dead) .. ":"
         .. items_of(label) .. ":" .. label.y
       rows[key] = rows[key] or { along_x = along_x, list = {} }
@@ -832,7 +837,7 @@ local function grouped_ends(labels)
         if most ~= "" then
           most = { "lb.flow-on-belts", most, #run }
         end
-        out[#out + 1] = { x = x / #run, y = y / #run, arriving = arriving, up_to = most, drain = run[1].drain }
+        out[#out + 1] = { x = x / #run, y = y / #run, arriving = arriving, up_to = most, drain = run[1].drain, emptied = run[1].emptied }
       end
       run = {}
     end
@@ -978,9 +983,11 @@ local function show(player, open, surface, result, provisional)
       open.flow_ends = open.flow_ends or {}
       open.flow_ends[#open.flow_ends + 1] = { x = tip.x, y = tip.y, flow = lanes_sum(tile.left.flow, tile.right.flow),
         up_to = lanes_sum(tile.left.up_to, tile.right.up_to) }
-      if arriving ~= "" or up_to ~= "" or not tip.drain then
+      -- (nothing on it at all at the end of a belt that inserters empty: nothing to say, it is where that belt stops)
+      if arriving ~= "" or up_to ~= "" or not (tip.drain or tip.emptied) then
         local forward = ({ [0] = { 0, -1 }, [4] = { 1, 0 }, [8] = { 0, 1 }, [12] = { -1, 0 } })[tip.direction % 16] or { 0, 0 }
         labels[#labels + 1] = { x = tip.x + forward[1] * 1.6, y = tip.y + forward[2] * 1.6, arriving = arriving, plain = plain, up_to = up_to, drain = tip.drain,
+          emptied = tip.emptied,
           forward = forward, flow_sum = lanes_sum(tile.left.flow, tile.right.flow), up_sum = lanes_sum(tile.left.up_to, tile.right.up_to),
           approximate = result.approximate or nil, tip = { x = tip.x, y = tip.y } }
       end
@@ -1245,8 +1252,8 @@ local function show(player, open, surface, result, provisional)
     end
   end
   for _, label in ipairs(grouped_ends(labels)) do
-    -- (a drain that nothing reaches is no dead end: it only shows what could arrive)
-    local dead = label.arriving == "" and not label.drain
+    -- (a drain that nothing reaches is no dead end: it only shows what could arrive; nor is a belt that inserters empty, see flow_graph's ends)
+    local dead = label.arriving == "" and not label.drain and not label.emptied
     local same = flat(label.up_to) == flat(label.plain or label.arriving)
     -- An end facing east or west: its label beside the belt, starting just past its end, on the belt's own row (the next belt's label is a tile
     -- further, clear of it). One facing north or south: above or below it, in the middle, as before.

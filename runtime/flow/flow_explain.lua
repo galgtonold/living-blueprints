@@ -8,6 +8,12 @@ local cause = require("core.flow_cause")
 
 local explain = {}
 
+-- Whether a name is a fluid's (false where the game's prototypes are not there, as in the tools that run this outside the game).
+local function is_fluid(name)
+  local ok, found = pcall(function() return prototypes.fluid[name] ~= nil end)
+  return ok and found or false
+end
+
 -- (the order a machine's roots are named in when it has several: its own inserters first, then too few makers, then inserters of other
 -- machines - in a chain at its limit a faster one of those alone does not help, another maker does - a belt, a dead end, a supply)
 local PRIORITY = { inserter = 1, machine = 2, other_inserter = 3, lane = 4, dead_end = 5, supply = 6, missing = 7 }
@@ -227,6 +233,9 @@ function explain.stepper(built, solution)
       diagnosis = { kind = "lane_full", root = { first.item }, belt = belt_name(first.key), at = { lane_place(first.key) } }
     elseif first.kind == "missing" or first.kind == "supply" then
       diagnosis = { kind = "missing", items = { first.item } }
+    elseif first.kind == "dead_end" and is_fluid(first.item) then
+      -- (a fluid it makes that nothing takes from its pipes: no inserter could, it is a pipe that is missing or leads nowhere)
+      diagnosis = { kind = "no_pipe", items = { first.item }, root = { first.item } }
     elseif first.kind == "dead_end" and first.key == id then
       -- (nothing takes its product out at all: an inserter is missing)
       diagnosis = { kind = "no_output", items = { first.item }, root = { first.item } }

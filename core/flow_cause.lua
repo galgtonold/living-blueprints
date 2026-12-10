@@ -73,6 +73,23 @@ function cause.explainer(graph, result)
 
   -- Who writes and reads each lane, the taps and drops of each machine, and how much each inserter hand group moves.
   local writers, readers, taps, drops, groups = {}, {}, {}, {}, {}
+  -- The drops of machine `id` that can carry `item`: a drop for some things only (a fluid's way out of a machine into its pipes, a filtered
+  -- one) is no way out for the rest, and an inserter carries no fluid.
+  local function drops_for(id, item)
+    local fluid = (graph.fluids and graph.fluids[item]) or false
+    for _, drop in ipairs(drops[id] or {}) do
+      local spec = graph.nodes[drop].spec
+      fluid = fluid or (spec.fluid and spec.only and spec.only[item]) or false
+    end
+    local list = {}
+    for _, drop in ipairs(drops[id] or {}) do
+      local spec = graph.nodes[drop].spec
+      if (spec.only == nil and not fluid) or (spec.only and spec.only[item] and (spec.fluid or not fluid)) then
+        list[#list + 1] = drop
+      end
+    end
+    return list
+  end
   local order = graph.order or {}
   if #order == 0 then
     for id in pairs(graph.nodes) do
@@ -720,7 +737,7 @@ function cause.explainer(graph, result)
         end
         for item in pairs(machine.outputs or {}) do
           local mine, stuck = {}, true
-          for _, drop in ipairs(drops[id] or {}) do
+          for _, drop in ipairs(drops_for(id, item)) do
             local spec = graph.nodes[drop].spec
             local here = queue_lane[drop] or spec.to
             -- (no room: a full lane, or one whose takers take no more - unless a taker further on is short of this very item and takes all it gets)
@@ -846,9 +863,9 @@ function cause.explainer(graph, result)
           sides[id].short[named] = taps[id] or {}
         elseif side == "output" and machine.outputs and machine.outputs[named] then
           sides[id] = sides[id] or { short = {}, stuck = {} }
-          sides[id].stuck[named] = drops[id] or {}
+          sides[id].stuck[named] = drops_for(id, named)
           -- (the solver found it cannot get rid of it, though a lane of it still shows a little room: on along each way out)
-          for _, drop in ipairs(drops[id] or {}) do
+          for _, drop in ipairs(drops_for(id, named)) do
             local spec = graph.nodes[drop].spec
             if group_tight(spec.group or drop) and (not backed(spec.to) or hand(spec.to)) then
               root(set, { kind = "inserter", key = spec.group or drop, machine = id, side = "out", at = spec.at, item = named })
@@ -858,7 +875,7 @@ function cause.explainer(graph, result)
           end
           if not next(set) then
             -- (nothing on the way jammed: the solver holds it back because what it makes can only go to a dead end)
-            for _, drop in ipairs(drops[id] or {}) do
+            for _, drop in ipairs(drops_for(id, named)) do
               local dead = dead_end_ahead(graph.nodes[drop].spec.to, named)
               if dead then
                 root(set, { kind = "dead_end", key = dead.id, item = named, lane = dead.lane })

@@ -1,4 +1,18 @@
 ---------------------------------------------------------------------------------------------------
+Version: 0.1.11
+Date: ????
+  Changes:
+    - The end of a belt that only brings things to inserters, which take all of it, no longer says "dead end" (a splitter's half an inserter
+      empties, say).
+    - Add inputs and outputs (Ctrl+Shift+W) gives parts that burn a fluid (other mods' diesel inserters and machines, for example) an infinity
+      pipe of a fuel, as it does for a machine's ingredients.
+    - A machine that makes a fluid with nowhere to go (an empty barrel's water with no pipe) says a pipe is missing, not that its inserter is
+      too slow.
+  Bugfixes:
+    - The figures had inserters carry a machine's fluid products along with its items (the water of emptied barrels onto the belt), which
+      also slowed them down.
+    - Boilers and heat exchangers of other mods that heat another fluid, or to another temperature, were figured as water to steam.
+---------------------------------------------------------------------------------------------------
 Version: 0.1.10
 Date: 2026-12-09
   Changes:

@@ -274,6 +274,10 @@ built (Miniloader Redux's loader, AAI Loaders' tank of lubricant): in the editin
 blueprint as it was; lane-filter loaders in the figures against the game; and a miniloader's lane filter mode kept by a design and given back to the
 editing area and a placement (instance t9 with `.itest/mods-misc`, a client joined, about 3 minutes).
 
+`python tools/tests/fluid_fuel_test.py` checks parts that burn a fluid (an energy source of type "fluid", as Diesel Machines' are), made by a
+small test mod of our own, `tools/fixtures/mods/lb-fluid-fuel-test`: Wire up feeds their fuel box, the fuel reaches them and they run (instance f
+with `.itest/mods-fuel`, which it makes the first time from junctions, a client joined, about 2 minutes).
+
 `python tools/tests/bob_inserters_test.py` checks Bob's Adjustable Inserters (an inserter's own pickup and drop spots in the figures, the
 blueprint, turned placements, the editor and Bob's own event), in instance c with `.itest/mods-bobins`, which it makes from the zips the first time.
 `python tools/flow/inserter_geometry.py` measures what each inserter moves for every pickup and drop spot within three tiles (chest to chest, a hand

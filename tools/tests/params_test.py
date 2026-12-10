@@ -2269,9 +2269,10 @@ def run_science_inserters(game):
     maker_diagnosis = maker[0].get("diagnosis") if maker and isinstance(maker[0].get("diagnosis"), dict) else {}
     t.check("the inserter machine is held up by its iron inserter, and only that one is pointed at", maker_diagnosis.get("kind") == "inserter"
             and maker_diagnosis.get("item") == "iron-plate" and len(maker_diagnosis.get("at") or []) == 1, maker)
-    # The belt the green science takes from ends with nothing arriving and nothing that could: still a dead end, said so.
+    # The belt the green science takes from ends with nothing arriving and nothing that could: its inserters empty it, so it is no dead end and
+    # has nothing to say (a belt that simply ends is still a dead end: see flow_test).
     ends = summary().get("ends", [])
-    t.check("the end of the green science belt is a dead end, though nothing could arrive there", any(not e["drain"] and e["arriving"] == ""
+    t.check("the end of the green science belt, which its inserters empty, shows no dead end", not any(not e["drain"] and e["arriving"] == ""
             and e["up_to"] == "" for e in ends), ends)
     game.call("research_restore", research)
     game.call("gui_click", "lb-discard")

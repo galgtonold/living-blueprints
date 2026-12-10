@@ -269,7 +269,7 @@ function api.lab_flow_summary()
   local ends = {}
   for _, label in ipairs(open and open.flow_report and open.flow_report.ends or {}) do
     ends[#ends + 1] = { x = label.x - open.origin.x, y = label.y - open.origin.y, arriving = words.flat(label.arriving), up_to = words.flat(label.up_to),
-      drain = label.drain or false }
+      drain = label.drain or false, emptied = label.emptied or false }
   end
   -- (what is put where nothing takes it away, and machines that lock up: see flow.trap and flow.job)
   local trapped = {}

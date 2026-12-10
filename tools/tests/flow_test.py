@@ -692,6 +692,23 @@ def display(game):
     t.wait_until(lambda: any("[item=iron-plate] 5/s" in s for s in game.call("flow_marks")["texts"]), 10)
     texts = game.call("flow_marks")["texts"]
     t.check("with a drain at the end, 5 a second arrive", any("[item=iron-plate] 5/s" in s for s in texts), str(texts))
+    # A belt that only brings plates to an inserter, which takes them all into a chest, and ends after it: no dead end there (the design's own
+    # lone belt stays one).
+    dead_ends = lambda: sum("flow-dead-end" in s for s in game.call("flow_marks")["texts"])
+    game.run("local s = game.surfaces['living-blueprints-lab'] local f = game.players[1].force "
+             "for i = 1, 3 do s.create_entity{name = 'transport-belt', position = {x = %s + i, y = %s}, direction = defines.direction.east, force = f} end "
+             "local ins = s.create_entity{name = 'fast-inserter', position = {x = %s, y = %s}, direction = defines.direction.north, force = f} "
+             "if ins.pickup_position.y > ins.position.y then ins.direction = defines.direction.south end "
+             "s.create_entity{name = 'wooden-chest', position = ins.drop_position, force = f}"
+             % (x + 0.5, y + 14.5, x + 2.5, y + 15.5))
+    game.call("supply_make", x + 0.5, y + 14.5, "east", ["iron-plate"], [], 1, 0, "living-blueprints-lab")
+    game.wait_ticks(300)
+    texts = game.call("flow_marks")["texts"]
+    t.check("a belt an inserter empties, ending after it, is no dead end", dead_ends() == 1, texts)
+    # (and without the inserter it is one again)
+    game.run("for _, e in pairs(game.surfaces['living-blueprints-lab'].find_entities_filtered{name = {'fast-inserter', 'wooden-chest'}}) do e.destroy() end")
+    t.wait_until(lambda: dead_ends() == 2, 10)
+    t.check("without the inserter that belt is a dead end again", dead_ends() == 2, game.call("flow_marks")["texts"])
 
     # A splitter's priority changed with nothing built or removed shows within a few seconds, not after half a minute.
     game.run("local s = game.surfaces['living-blueprints-lab'] local f = game.players[1].force "

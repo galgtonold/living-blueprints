@@ -1,0 +1,9 @@
+{
+  "name": "lb-fluid-fuel-test",
+  "version": "0.1.0",
+  "title": "Living Blueprints test: parts that burn a fluid",
+  "author": "living-blueprints tests",
+  "factorio_version": "2.1",
+  "dependencies": ["base"],
+  "description": "Only for Living Blueprints' tests (tools/tests/fluid_fuel_test.py): an inserter and an assembling machine that burn a fuel fluid through one box that is both input and output, as Diesel Machines' parts do."
+}

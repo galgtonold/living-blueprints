@@ -1427,8 +1427,9 @@ end
 local function boiler_fluids(boiler, per_tick, rate)
   local takes, gives = "water", "steam"
   pcall(function()
-    local input, output = boiler.fluidbox.get_filter(1), boiler.fluidbox.get_filter(2)
-    takes, gives = input and input.name or takes, output and output.name or gives
+    -- (by the entity's own reading of its filters: LuaEntity has no fluidbox in 2.1, and reading it failed here, the energy below with it)
+    local input, output = boiler.get_fluid_filter(1), boiler.get_fluid_filter(2)
+    takes, gives = input and (input.name or input) or takes, output and (output.name or output) or gives
     local fluid = prototypes.fluid[gives]
     local rise = boiler.prototype.target_temperature - (prototypes.fluid[takes] and prototypes.fluid[takes].default_temperature or 15)
     local per_second = (per_tick or boiler.prototype.get_max_energy_usage(boiler.quality)) * 60 / (fluid.heat_capacity * rise)
@@ -1613,8 +1614,8 @@ local function machine_phases(st)
         local id = "g" .. entity.unit_number
         local fluid = "steam"
         pcall(function()
-          local filter = entity.fluidbox.get_filter(1)
-          fluid = filter and filter.name or fluid
+          local filter = entity.get_fluid_filter(1)
+          fluid = filter and (filter.name or filter) or fluid
         end)
         st.graph:machine(id, { inputs = { [fluid] = per_tick * 60 }, outputs = {}, time = 1, speed = 1 })
         st.machine_of[entity.unit_number] = { id = id, entity = entity, recipe = "generator", seconds = 1 }
@@ -2643,6 +2644,14 @@ local function inserter_phases(st)
         local rate = inserter.rate or flow_graph.inserter_rate(inserter.entity, inserter)
         local group = "i" .. inserter.unit_number
         local from_store, to_store = st.stores[inserter.pickup_unit], st.stores[inserter.drop_unit]
+        if inserter.pickup_belt then
+          -- (any inserter taking from a belt, into whatever: see emptied_by_inserters)
+          local spot = inserter.pickup_position
+          local picked = st.by_tile[tile_key(spot.x, spot.y)]
+          if picked then
+            picked.picked_from = true
+          end
+        end
         if inserter.pickup_belt and to_store then
           local spot = inserter.pickup_position
           local segment = st.by_tile[tile_key(spot.x, spot.y)]
@@ -2933,6 +2942,17 @@ local function drill_phases(st)
         end
       end
     end
+    -- (the names of the machines' ingredients and products that are fluids: no inserter carries them, see core/flow_cause.lua)
+    st.graph.fluids = {}
+    for _, machine in pairs(st.graph.machines) do
+      for _, side in ipairs({ machine.inputs or {}, machine.outputs or {} }) do
+        for name in pairs(side) do
+          if prototypes.fluid[name] then
+            st.graph.fluids[name] = true
+          end
+        end
+      end
+    end
     for segment_id, fluids in pairs(st.networks) do
       local assumed = fluids["*unknown"] ~= nil -- (a drill or something else not modelled is in the network: whatever is asked for is given)
       for fluid, info in pairs(fluids) do
@@ -2950,7 +2970,7 @@ local function drill_phases(st)
           end
           for _, id in ipairs(info.producers) do
             local after = st.edge(st.new_id("f"), 1e9)
-            st.graph:drop(st.new_id("fdrop"), { from = current, to = after, machine = id, only = { [fluid] = true } })
+            st.graph:drop(st.new_id("fdrop"), { from = current, to = after, machine = id, only = { [fluid] = true }, fluid = true })
             current = after
           end
           for _, id in ipairs(info.consumers) do
@@ -3746,6 +3766,27 @@ function flow_graph.builder(surface, area, chosen, spoil_points)
       end
     end
     st.stage("leaks")
+    -- (no inserter carries a fluid: one that takes from a machine that makes a fluid as well, an empty barrel with its water, takes the rest)
+    local fluids = st.graph.fluids or {}
+    if next(fluids) then
+      for _, node in pairs(st.graph.nodes) do
+        local spec = node.spec
+        local machine = node.kind == "drop" and spec.only == nil and not spec.fluid and spec.machine and st.graph.machines[spec.machine]
+        if machine then
+          local solid, has_fluid = {}, false
+          for name in pairs(machine.outputs or {}) do
+            if fluids[name] then
+              has_fluid = true
+            else
+              solid[name] = true
+            end
+          end
+          if has_fluid then
+            spec.only = solid
+          end
+        end
+      end
+    end
     flow_graph.held_hands(st.graph)
     st.stage("held hands")
     st.result = { graph = st.graph, list = st.list, edge_segment = st.edge_segment, by_tile = st.by_tile, ends = st.ends, open_ends = st.open_ends, machines = st.machine_of, notes = st.notes, out_edge = st.out_edge,
@@ -4699,11 +4740,28 @@ function flow_graph.finish(built, solution, light, diagnosed)
       end
     end
   end
+  -- Whether inserters take from the belt that leads to an end, back along it to where belts join (a splitter's half included): a belt that only
+  -- brings things to inserters, and ends after them, is no dead end when nothing is left at its end.
+  local function emptied_by_inserters(segment)
+    local seen = {}
+    while segment and not seen[segment] do
+      seen[segment] = true
+      if segment.picked_from or (segment.taps and #segment.taps > 0) then
+        return true
+      end
+      if #segment.feeders ~= 1 or (segment.entity.valid and segment.entity.type == "splitter") then
+        return false
+      end
+      segment = segment.feeders[1]
+    end
+    return false
+  end
   local ends = {}
   for _, segment in ipairs(built.ends) do
-    -- (whether it ends in a drain, a supply with nothing chosen: the end of any other belt is a dead end, said so even when nothing could arrive)
+    -- (whether it ends in a drain, a supply with nothing chosen: the end of any other belt is a dead end, said so even when nothing could arrive,
+    -- but for one that inserters empty)
     ends[#ends + 1] = { key = tile_key(segment.x, segment.y), x = segment.x, y = segment.y, direction = segment.direction,
-      drain = segment.entity.valid and IS_SUPPLY[segment.entity.name] or nil }
+      drain = segment.entity.valid and IS_SUPPLY[segment.entity.name] or nil, emptied = emptied_by_inserters(segment) or nil }
   end
   local machines = {}
   local ok_diagnosis, diagnosis, links_of = false, nil, nil
