@@ -1,6 +1,6 @@
 ---------------------------------------------------------------------------------------------------
 Version: 0.1.12
-Date: ????
+Date: 2026-12-10
   Changes:
     - Clear items also clears the pollution over the editing area; the separate Clear pollution button is gone.
     - A test robot network for logistic chests (top bar, beside the power source): the robots of the rest of the world, so the chests no longer
