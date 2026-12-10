@@ -10,6 +10,8 @@ Date: ????
     - The figures ignored the quality of inserters: an uncommon to legendary one swings up to two and a half times as fast.
     - The figures counted a belt that stack inserters put items onto at one item a slot: their stacks of four now count, on that belt and
       the belts after it, also where it joins another from the side (a gear machine running at full speed was figured at half).
+    - A machine held back by a lane that fills up where another belt is side-loaded onto it pointed at the end of the belt: it now points where
+      the lane fills up.
 ---------------------------------------------------------------------------------------------------
 Version: 0.1.11
 Date: 2026-12-10

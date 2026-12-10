@@ -445,12 +445,14 @@ function cause.explainer(graph, result)
 
     local DEMAND = { kind = "demand", key = "demand" }
     -- Why a lane can take on no more of an item: on along the belts to what is tight in itself.
-    why_stuck = function(lane, item, seen, depth, from, passed)
+    -- (`run`: the first of the full lanes the walk has come along without a break, up to this one)
+    why_stuck = function(lane, item, seen, depth, from, passed, run)
       local set = {}
       if not lane or seen[lane] or depth > 400 then
         return set
       end
       seen[lane] = true
+      run = full(lane) and (run or lane) or nil
       -- (a lane full of other things than the machine's products: it cannot put them on, whatever takes them further on)
       if full(lane) then
         local own, other = 0, 0
@@ -519,21 +521,23 @@ function cause.explainer(graph, result)
           end
           if backed(spec.to) then
             after_backed = true
-            union(set, why_stuck(spec.to, item, seen, depth + 1, from, passed or (taker and taker.inputs and taker.inputs[item] and true)))
+            union(set, why_stuck(spec.to, item, seen, depth + 1, from, passed or (taker and taker.inputs and taker.inputs[item] and true), run))
           end
         else
           local _, outs = ends_of(node)
           for _, out in ipairs(outs) do
             if backed(out) then
               after_backed = true
-              union(set, why_stuck(out, item, seen, depth + 1, from, passed))
+              union(set, why_stuck(out, item, seen, depth + 1, from, passed, run))
             end
           end
         end
       end
-      -- (a full lane with nothing found further on that holds it - room after it, or only belts to the end - is the narrow place itself)
+      -- (a full lane with nothing found further on that holds it - room after it, or only belts to the end - is the narrow place itself: the
+      -- first of the full lanes before it, where it fills up. A side-load that fills a lane was named at the end of the belt, where it had
+      -- been full for a long way)
       if full(lane) and not next(set) then
-        root(set, { kind = "lane", key = lane, item = item })
+        root(set, { kind = "lane", key = run or lane, item = item })
       end
       return set
     end

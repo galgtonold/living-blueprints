@@ -4,6 +4,7 @@ circuit_belt_loop: the circuit machines at the end of the line cannot put their 
 directly cannot get rid of their cables. The cause is the full lane of circuits, for every machine that is held back, not "waits for copper cables".
 circuit_splitter_output: the same with a splitter; what could arrive at the end of the output belt is never more than all the machines make.
 stack_inserter_gears: stack inserters stack the belt they put onto, and the belts after it, also from the side.
+gear_side_load: a lane filled where another belt side-loads onto it is named there, not at the end of the belt.
 
 Usage: python tools/tests/fixture_test.py
 """
@@ -81,6 +82,21 @@ def main() -> int:
                 gears and gears[0]["max"] > 50 and gears[0]["crafts"] >= gears[0]["max"] * 0.99, gears)
         gear_ends = [e for e in summary.get("ends", []) if "iron-gear-wheel" in (e.get("arriving") or "")]
         t.check("and its belt brings the 110 gears a second to the end", gear_ends and "110.2/s" in gear_ends[0]["arriving"], gear_ends)
+        game.call("gui_click", "lb-discard")
+        game.call("gui_click", "lb-do-discard")
+
+        # Two gear machines whose belts of stacked gears meet, the second's put onto the side of the first's: the lane they share fills up there,
+        # and the second machine points at that place, where the belts meet (it pointed at the end of the belt, full all the way from there).
+        load(game, "gear_side_load.txt")
+        machines = game.call("lab_flow_summary").get("machines", [])
+        first = [m for m in machines if m["crafts"] >= m["max"] * 0.99]
+        held = [m for m in machines if m["crafts"] < m["max"] * 0.7]
+        places = game.call("lab_machine_places", [m["x"] for m in held], [m["y"] for m in held]) if held else []
+        t.check("of two gear machines that side-load stacked gears, the second is held back to about 59 %",
+                len(first) == 1 and len(held) == 1 and 0.55 < held[0]["crafts"] / held[0]["max"] < 0.63, machines)
+        t.check("and points where its belt joins the first's, not at the end of the belt",
+                first and held and places and places[0] and places[0][0]["x"] == first[0]["x"] - 3 and places[0][0]["y"] == held[0]["y"] - 11,
+                (machines, places))
         game.call("gui_click", "lb-discard")
         game.call("gui_click", "lb-do-discard")
 
