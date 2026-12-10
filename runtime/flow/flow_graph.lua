@@ -1549,10 +1549,32 @@ local function belt_phases(st)
         after[feeder.id] = after[feeder.id] or {}
         table.insert(after[feeder.id], segment)
       end
+      -- (and onto a belt from the side: a stack stays a stack where it is put onto the side of another belt)
+      for _, side in ipairs(segment.sides) do
+        after[side.segment.id] = after[side.segment.id] or {}
+        table.insert(after[side.segment.id], segment)
+      end
       if IS_SUPPLY[segment.entity.name] then
         local ok, settings = pcall(supply.read, segment.entity)
         local most = ok and settings and math.max(settings.stack.left or 1, settings.stack.right or 1) or 1
         if most > 1 then
+          stack[segment.id] = math.min(most, allowed)
+          queue[#queue + 1] = segment
+        end
+      end
+    end
+    -- An inserter that puts stacks onto a belt (Space Age's stack inserter: four at most, by its prototype) stacks the belt it puts onto, and
+    -- the belts after it. (Counted at one item a slot, two legendary stack inserters filling a turbo belt with gears were held to 60 a second
+    -- where the game took 110.)
+    for _, inserter in ipairs(st.inserters) do
+      local most = 1
+      pcall(function()
+        most = inserter.prototype.inserter_max_belt_stack_size or 1
+      end)
+      if most > 1 then
+        local spot = inserter.drop_position
+        local segment = spot and st.by_tile[tile_key(spot.x, spot.y)]
+        if segment and not IS_SUPPLY[segment.entity.name] and (stack[segment.id] or 1) < math.min(most, allowed) then
           stack[segment.id] = math.min(most, allowed)
           queue[#queue + 1] = segment
         end

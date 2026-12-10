@@ -8,6 +8,8 @@ Date: ????
       second where it takes up to 60 (a machine running at full speed was figured at a third). Inserters at belts are now figured by the
       belt's speed, the stack of the items on it and the inserter's quality, as measured in the game.
     - The figures ignored the quality of inserters: an uncommon to legendary one swings up to two and a half times as fast.
+    - The figures counted a belt that stack inserters put items onto at one item a slot: their stacks of four now count, on that belt and
+      the belts after it, also where it joins another from the side (a gear machine running at full speed was figured at half).
 ---------------------------------------------------------------------------------------------------
 Version: 0.1.11
 Date: 2026-12-10

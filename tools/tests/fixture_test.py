@@ -3,6 +3,7 @@
 circuit_belt_loop: the circuit machines at the end of the line cannot put their circuits on a lane that is full, so the cable machines that feed them
 directly cannot get rid of their cables. The cause is the full lane of circuits, for every machine that is held back, not "waits for copper cables".
 circuit_splitter_output: the same with a splitter; what could arrive at the end of the output belt is never more than all the machines make.
+stack_inserter_gears: stack inserters stack the belt they put onto, and the belts after it, also from the side.
 
 Usage: python tools/tests/fixture_test.py
 """
@@ -68,6 +69,18 @@ def main() -> int:
         circuit_ends = [e for e in ends if "electronic-circuit" in e.get("arriving", "") or "electronic-circuit" in e.get("up_to", "")]
         t.check("the end of the output belt shows what is made, and no more than the machines make at most",
                 circuit_ends and "10/s" in circuit_ends[0]["up_to"] and "10/s" in circuit_ends[0]["arriving"], circuit_ends)
+        game.call("gui_click", "lb-discard")
+        game.call("gui_click", "lb-do-discard")
+
+        # Legendary stack inserters that put the gears of a fast machine onto a turbo belt in stacks of four, some onto its side: the belt carries
+        # the 110 a second the game makes (counted at one gear a slot, the machine was held to 54 % by a full lane).
+        load(game, "stack_inserter_gears.txt")
+        summary = game.call("lab_flow_summary")
+        gears = [m for m in summary.get("machines", []) if m["recipe"] == "iron-gear-wheel"]
+        t.check("a gear machine whose stack inserters stack the output belt runs at full speed",
+                gears and gears[0]["max"] > 50 and gears[0]["crafts"] >= gears[0]["max"] * 0.99, gears)
+        gear_ends = [e for e in summary.get("ends", []) if "iron-gear-wheel" in (e.get("arriving") or "")]
+        t.check("and its belt brings the 110 gears a second to the end", gear_ends and "110.2/s" in gear_ends[0]["arriving"], gear_ends)
         game.call("gui_click", "lb-discard")
         game.call("gui_click", "lb-do-discard")
 
