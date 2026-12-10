@@ -76,7 +76,8 @@ def main() -> int:
         game.call("gui_click", "lb-do-discard")
 
         # Requester chests that feed machines: wiring up has them ask for what the machines need and keeps them filled in the editing area, but not
-        # with what the design puts into a provider chest itself (copper cable made beside, for the circuits).
+        # with what the design puts into a provider chest itself (copper cable made beside, for the circuits): that the test robot network it puts
+        # in brings from the provider, as the figures take robots to.
         game.call("create_definition", "requesters")
         game.call("lab_open_player", "requesters")
         game.wait_ticks(60)  # (the editing area and the client settle)
@@ -103,12 +104,26 @@ def main() -> int:
                 "table.sort(o) rcon.print(table.concat(o, ' '))")
         chests = game.run(READ).strip().split(" ")
         print("requesters", wired.get("requests"), chests)
-        t.check("wiring up has each requester ask for what the machine it feeds needs", wired.get("requests") == 2
-                and chests[0].startswith("30.5:iron-plate:") and chests[1].startswith("46.5:iron-plate:"), (wired, chests))
+        t.check("wiring up has each requester ask for what the machine it feeds needs, the cable a provider holds too", wired.get("requests") == 3
+                and chests[0].startswith("30.5:iron-plate:") and chests[1].startswith("46.5:copper-cable,iron-plate:"), (wired, chests))
         t.check("and keeps it filled with that in the editing area", chests[0].split(":")[2].split("/")[0] not in ("", "0")
                 and chests[1].split(":")[2].split("/")[0] not in ("", "0"), chests)
-        t.check("but not with what the design puts into a provider chest (the copper cable)", chests[1].split(":")[2].split("/")[1] == "0"
-                and "copper-cable" not in chests[1].split(":")[1], chests)
+        PORTS = ("local s = game.surfaces['living-blueprints-lab'] local o = {} for _, c in pairs(s.find_entities_filtered{type='logistic-container', "
+                 f"area={{{{{ox + 20},{oy + 40}}},{{{ox + 60},{oy + 60}}}}}}}) do o[#o + 1] = tostring(c.logistic_network ~= nil) end "
+                 "rcon.print(s.count_entities_filtered{name='lb-robot-network'} .. ' ' .. table.concat(o, ','))")
+        ports = game.run(PORTS).strip()
+        t.check("the chests, in no network, get the test robot network, and are in its network", wired.get("robots") == 1
+                and ports.split(" ")[0] == "1" and "false" not in ports.split(" ")[1], (wired, ports))
+        # (the cable is not filled from outside: it comes from the provider, as the cable machine makes it, of copper put in by hand here)
+        game.run("local m = game.surfaces['living-blueprints-lab'].find_entities_filtered{name='assembling-machine-1', "
+                 f"position={{{ox + 40.5},{oy + 50.5}}}}}[1] m.insert{{name='copper-plate', count=200}}")
+        cable = lambda: int(game.run("local c = game.surfaces['living-blueprints-lab'].find_entities_filtered{name='assembling-machine-1', "
+                                     f"position={{{ox + 49.5},{oy + 50.5}}}}}[1] rcon.print(c and c.products_finished or -1)").strip())
+        t.wait_until(lambda: cable() > 0, 60)
+        provider = game.run("local c = game.surfaces['living-blueprints-lab'].find_entities_filtered{name='passive-provider-chest', "
+                            f"position={{{ox + 43.5},{oy + 50.5}}}}}[1] rcon.print(c.get_item_count('copper-cable'))").strip()
+        t.check("the robots bring the cable from the provider, and the circuit machine makes circuits with it", cable() > 0 and int(provider) < 20,
+                (cable(), provider))
         game.call("gui_click", "lb-discard")
         game.call("gui_click", "lb-do-discard")
 

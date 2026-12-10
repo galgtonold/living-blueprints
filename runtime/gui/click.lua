@@ -313,7 +313,7 @@ local function after_wire(player, report)
       and not report.reconfigured then
     if (report.power or 0) > 0 then
       say(player, "msg-wired-power", report.power)
-    else
+    elseif (report.robots or 0) == 0 then
       say(player, (report.existing or 0) > 0 and "msg-wired-already" or "msg-wired-nothing", (report.existing or 0) > 0 and report.existing or (report.lines or 0), report.feeds or 0)
     end
   else
@@ -322,6 +322,9 @@ local function after_wire(player, report)
   end
   if report.reconfigured then
     say(player, "msg-wired-reconfigured", report.reconfigured)
+  end
+  if (report.robots or 0) > 0 then
+    say(player, "msg-wired-robots")
   end
   -- (what could not be done: in the colour of a warning)
   for _, reason in ipairs(report.skipped) do

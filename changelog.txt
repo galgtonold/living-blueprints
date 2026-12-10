@@ -3,6 +3,10 @@ Version: 0.1.12
 Date: ????
   Changes:
     - Clear items also clears the pollution over the editing area; the separate Clear pollution button is gone.
+    - A test robot network for logistic chests (top bar, beside the power source): the robots of the rest of the world, so the chests no longer
+      warn that they are in no logistic network. Providers hand requesters what they ask for at once, and what nobody asks for is taken away,
+      as the figures count robots. Add inputs and outputs places it where logistic chests are in no network and the blueprint has no roboport
+      of its own (with one, you see where its network does not reach).
   Bugfixes:
     - The figures took inserters at belts to be as fast as beside a yellow belt: a bulk inserter beside a turbo belt of stacks took 14 a
       second where it takes up to 60 (a machine running at full speed was figured at a third). Inserters at belts are now figured by the
@@ -12,6 +16,8 @@ Date: ????
       the belts after it, also where it joins another from the side (a gear machine running at full speed was figured at half).
     - A machine held back by a lane that fills up where another belt is side-loaded onto it pointed at the end of the belt: it now points where
       the lane fills up.
+    - Add inputs and outputs had requester chests not ask for what a provider chest of the blueprint holds, so nothing ever brought it: they
+      now ask for it, and the test robot network brings it.
     - The figures counted a lane of stacked items in items: single items side-loaded or put among the stacks were taken to fit as if they
       stacked too. Lanes are now counted in slots, a stack or a single item each (a gear machine side-loading onto a belt of stacks was
       figured at 54 % where the game makes 15 %).

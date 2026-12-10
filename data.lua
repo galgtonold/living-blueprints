@@ -382,6 +382,45 @@ do
   data:extend({ pole, item })
 end
 
+-- A test part like the source, tinted as the supply: the robots of the rest of the world. A roboport whose logistic area covers the whole
+-- editing area, with no robots of its own and no use of power, so the logistic chests of a design are in a network (no alert that they are
+-- not); the chests in its network are served as the figures take robots to work, instantly (see runtime/parts/supply.lua: serve_robots).
+do
+  local base = data.raw.roboport and data.raw.roboport["roboport"]
+  if base then
+    local port = table.deepcopy(base)
+    port.name = "lb-robot-network"
+    port.minable = { mining_time = 0.1, result = "lb-robot-network" }
+    port.placeable_by = { item = "lb-robot-network", count = 1 }
+    port.localised_name = { "entity-name.lb-robot-network" }
+    port.localised_description = { "entity-description.lb-robot-network" }
+    port.energy_source = { type = "void" }
+    port.robot_slots_count = 0
+    port.material_slots_count = 0
+    port.logistics_radius = 1000
+    port.logistics_connection_distance = 1000
+    port.construction_radius = 0
+    port.draw_logistic_radius_visualization = false
+    port.draw_construction_radius_visualization = false
+    port.fast_replaceable_group = nil
+    port.next_upgrade = nil
+    port.autoplace = nil
+    tint_supply(port.base)
+    tint_supply(port.base_patch)
+    tint_supply(port.base_animation)
+    local item = table.deepcopy(data.raw.item["roboport"])
+    item.name = "lb-robot-network"
+    item.place_result = "lb-robot-network"
+    item.hidden = true
+    item.hidden_in_factoriopedia = true
+    item.localised_name = { "entity-name.lb-robot-network" }
+    item.localised_description = { "entity-description.lb-robot-network" }
+    item.icons = { { icon = item.icon, icon_size = item.icon_size, tint = SUPPLY_BLUE } }
+    item.icon = nil
+    data:extend({ port, item })
+  end
+end
+
 -- The key that opens the window of an object (F, or what the player set): in the editing area it opens the window of
 -- a supply or an infinity pipe, which have none of their own.
 data:extend({

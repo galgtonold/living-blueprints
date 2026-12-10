@@ -1591,11 +1591,11 @@ local function scan(player, ctx)
       asked_by[chest.unit_number] = wants
       for _, ingredient in pairs(recipe.ingredients) do
         if ingredient.type == "item" then
+          -- (asked for either way; what a provider of the design holds is not filled from outside: robots bring it, see lab.ensure_robots)
           if provided[ingredient.name] then
             wants.skip[ingredient.name] = true
-          else
-            wants.items[ingredient.name] = math.max(wants.items[ingredient.name] or 0, ingredient.amount)
           end
+          wants.items[ingredient.name] = math.max(wants.items[ingredient.name] or 0, ingredient.amount)
         end
       end
     end
@@ -2050,6 +2050,8 @@ local function scan(player, ctx)
     report.skipped[#report.skipped + 1] = { "lb.wire-no-room-power", group.x, group.y, group.members }
   end
   stage("powering poles")
+  -- (and logistic chests in no network get the robots of the rest of the world, see lab.ensure_robots)
+  report.robots = lab.ensure_robots(player) and 1 or 0
   ctx.machines = machines
   return report
 end

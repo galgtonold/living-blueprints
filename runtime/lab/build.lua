@@ -1013,6 +1013,43 @@ function lab.run_labs()
   end
 end
 
+-- The logistic chests of the editing area that are in no logistic network get the robots of the rest of the world (the test part "test robot
+-- network", see data.lua), by them: no alert that they are in none, and providers and requesters are served as the figures take robots to work.
+-- Not where the design has roboports of its own: its network is being planned, and one over the whole area would hide where it does not reach.
+-- Returns whether one was put in.
+function lab.ensure_robots(player)
+  local open = state_root().open[player.index]
+  if not (open and open.origin and prototypes.entity["lb-robot-network"]) then
+    return false
+  end
+  local lab_surface = surface()
+  local area = shared.area_at(open.origin)
+  if lab_surface.count_entities_filtered({ area = area, type = "roboport" }) > 0 then
+    return false
+  end
+  local alone = {}
+  for _, chest in ipairs(lab_surface.find_entities_filtered({ area = area, type = "logistic-container" })) do
+    if chest.valid and chest.name ~= "lb-platform-hub" and not chest.logistic_network then
+      alone[#alone + 1] = chest
+    end
+  end
+  if #alone == 0 then
+    return false
+  end
+  local centre = { x = 0, y = 0 }
+  for _, chest in ipairs(alone) do
+    centre.x, centre.y = centre.x + chest.position.x / #alone, centre.y + chest.position.y / #alone
+  end
+  local spot = lab_surface.find_non_colliding_position("lb-robot-network", centre, 64, 1, true)
+  local port = spot and lab_surface.create_entity({ create_build_effect_smoke = false, name = "lb-robot-network", position = spot, force = player.force,
+    raise_built = false })
+  if not (port and port.valid) then
+    return false
+  end
+  shared.supply.register(port)
+  return true
+end
+
 -- Every group of poles in the editing area that has nothing making electricity gets a power source (the test part
 -- "electric energy interface") by one of its poles, so what the design runs on works when it is tried. Returns how many
 -- were put in.

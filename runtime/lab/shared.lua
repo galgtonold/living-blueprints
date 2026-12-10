@@ -199,7 +199,7 @@ end
 local LOADERS = { "loader", "fast-loader", "express-loader", "turbo-loader" }
 local TEST_SET = {}
 for _, name in ipairs({ "infinity-chest", "lb-platform-hub", "infinity-pipe", "lb-infinity-pipe", "lb-infinity-pipe-h", "electric-energy-interface", "heat-interface", "lb-supply",
-  "lb-supply-underground", "lb-power-pole", "lb-infinity-pipe-under-north", "lb-infinity-pipe-under-east", "lb-infinity-pipe-under-south",
+  "lb-supply-underground", "lb-power-pole", "lb-robot-network", "lb-infinity-pipe-under-north", "lb-infinity-pipe-under-east", "lb-infinity-pipe-under-south",
   "lb-infinity-pipe-under-west" }) do
   TEST_SET[name] = true
 end
@@ -257,6 +257,10 @@ function lab.test_part_rows()
   -- (and, with Space Age, the stand-in for a platform's hub: see data-final-fixes.lua)
   if prototypes.entity["lb-platform-hub"] then
     rows[#rows + 1] = { "lb-platform-hub" }
+  end
+  -- (and the robots of the rest of the world, for logistic chests: see data.lua)
+  if prototypes.entity["lb-robot-network"] then
+    table.insert(rows[2], "lb-robot-network")
   end
   return rows
 end
@@ -350,6 +354,8 @@ local function make_test_part(lab_surface, force, origin, part)
     elseif part.name == "electric-energy-interface" then
       -- (one saved by an earlier version, as a source of power, is set up as the interface it is now)
       shared.lab.grid_setup(entity)
+    elseif part.name == "lb-robot-network" then
+      shared.supply.register(entity)
     elseif part.name == "heat-interface" and data.heat then
       entity.set_heat_setting(data.heat)
     elseif entity.type == "loader" then

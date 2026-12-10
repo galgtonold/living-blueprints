@@ -122,6 +122,9 @@ function supply.register(entity)
     -- An asteroid collector of the editing area (no asteroids fly by there) is given chunks: it is kept stocked, as a source of them.
     settings()[entity.unit_number] = settings()[entity.unit_number] or { collector = true }
     registry()[entity.unit_number] = { entity = entity, turn = { 0, 0 } }
+  elseif entity.name == "lb-robot-network" then
+    -- The robots of the rest of the world (see data.lua): the chests of its network are served, see serve_robots.
+    registry()[entity.unit_number] = { entity = entity, turn = { 0, 0 } }
   elseif entity.surface.name == LAB_SURFACE and supply.is_requester(entity) then
     -- (the stand-in for a platform's hub takes what inserters put in through an unseen proxy over it: see data-final-fixes.lua)
     local proxy = nil
@@ -321,6 +324,59 @@ end
 supply.stock_collector = stock_collector
 
 -- Every second: the requester chests of the editing area that are kept filled get what they ask for (what the design brings itself excepted).
+-- The robots of the rest of the world (the test robot network, see data.lua), as the figures take robots to work: at once, and as many as it
+-- takes. A provider chest of its network hands the requester chests what they ask for and lack; what no requester of the network asks for is
+-- taken away, and a storage chest is emptied, as robots would take it to storage elsewhere. (What no provider holds, requesters get from
+-- outside: see fill_requester.)
+local function serve_robots(port)
+  local network = port.logistic_network
+  if not network then
+    return
+  end
+  local wanted = {}
+  for _, chest in ipairs(network.requesters or {}) do
+    if chest.valid and chest.type == "logistic-container" then
+      local inventory = chest.get_inventory(defines.inventory.chest)
+      for _, filter in pairs(chest.get_requester_point().filters or {}) do
+        if filter.name and (filter.count or 0) > 0 and prototypes.item[filter.name] then
+          local quality = filter.quality or "normal"
+          local key = filter.name .. "/" .. quality
+          wanted[key] = wanted[key] or {}
+          local missing = filter.count - inventory.get_item_count({ name = filter.name, quality = quality })
+          table.insert(wanted[key], { inventory = inventory, missing = math.max(0, missing) })
+        end
+      end
+    end
+  end
+  for _, chest in ipairs(network.providers or {}) do
+    local ok, mode = pcall(function()
+      return chest.valid and chest.type == "logistic-container" and chest.prototype.logistic_mode
+    end)
+    if ok and (mode == "passive-provider" or mode == "active-provider" or mode == "storage") then
+      local inventory = chest.get_inventory(defines.inventory.chest)
+      for _, stack in ipairs(inventory.get_contents()) do
+        local quality = stack.quality or "normal"
+        local takers = mode ~= "storage" and wanted[stack.name .. "/" .. quality]
+        if takers then
+          local left = stack.count
+          for _, taker in ipairs(takers) do
+            local give = math.min(left, taker.missing)
+            if give > 0 then
+              local put = taker.inventory.insert({ name = stack.name, quality = quality, count = give })
+              if put > 0 then
+                inventory.remove({ name = stack.name, quality = quality, count = put })
+                taker.missing, left = taker.missing - put, left - put
+              end
+            end
+          end
+        else
+          inventory.remove({ name = stack.name, quality = quality, count = stack.count })
+        end
+      end
+    end
+  end
+end
+
 local function fill_requester(entity)
   local fill, skip = supply.requester_fill(entity)
   if not fill then
@@ -979,6 +1035,10 @@ local function serve_one(unit, entry, tick)
   elseif entry.keep_full then
     if tick % 60 == unit % 60 then
       entity.insert_fluid({ name = entry.keep_full, amount = FLUID_AMOUNT })
+    end
+  elseif entity.name == "lb-robot-network" then
+    if tick % 60 == unit % 60 then
+      serve_robots(entity)
     end
   elseif entity.type == "logistic-container" or entity.name == "lb-platform-hub" then
     if tick % 60 == unit % 60 then
