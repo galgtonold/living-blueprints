@@ -1248,8 +1248,12 @@ function lab.part_settings(player, entity)
         end
       end
     end
-    -- (four at least, and one empty slot after the last one used, to add one)
-    local highest = math.max(4, last >= 4 and last + 1 or 0)
+    for path in pairs(bound_to) do
+      local slot = tostring(path):match("^settings%.request_filters%.sections%.#1%.filters%.#(%d+)%.")
+      last = math.max(last, tonumber(slot) or 0)
+    end
+    -- (four at least, and always one more after the last one used or bound, to add one)
+    local highest = math.max(4, last + 1)
     for slot = 1, highest do
       local base = "settings.request_filters.sections.#1.filters.#" .. slot
       add(base .. ".name", "item")
@@ -1360,6 +1364,12 @@ function lab.param_settings(player, id)
       or lab.setting_label(entry.path)
   end
   return found
+end
+
+-- What a part holds, as text (to see whether it changed while its window is open, see gui.watch_part).
+function lab.part_state_text(entity)
+  local state = state_of(entity)
+  return state and helpers.table_to_json(state.settings or {}) or ""
 end
 
 -- What the edit's parameters are now (see lab.current_values), for the player editing.

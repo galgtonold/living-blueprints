@@ -3033,8 +3033,23 @@ def run_dependent(game):
     game.call("lab_open_part", "pdep", 18.5, 5.5)
     game.call("gui_act", "lb-part-params1", "lb-ps-fill", "click")
     t.check("another chest asks through the same parameters", len(game.call("lab_params_state")["params"]) == count_before)
+    def opened():
+        return game.rcon.command("/sc local p = game.players[1] rcon.print(p.opened and p.opened.object_name == 'LuaEntity' and (p.opened.name .. '@' .. p.opened.position.x) or 'none')").strip()
+    t.check("its window stays open when its slots are filled", opened().startswith("requester-chest@"), opened())
+    game.call("gui_act", "lb-part-params1", "lb-ps-param", "select", 1, 3)
+    t.check("and when a slot is let go in the panel", opened().startswith("requester-chest@"), opened())
+    rows = game.call("gui_count", "lb-part-params1", "lb-ps-param").get("count")
+    t.check("with four slots bound, the panel offers a fifth", rows == 10, rows)
     # The machine's panel: its recipe, set by the recipe parameter; picked off and on again.
     game.call("lab_open_part", "pdep", 10.5, 10.5)
+    game.wait_ticks(120)
+    t.check("a machine with a recipe parameter stays open", opened().startswith("assembling-machine-2@"), opened())
+    # Its recipe changed while its window is open (as in the window itself): the parameter follows at once, the window stays.
+    game.run("local e = game.players[1].opened e.set_recipe('iron-chest')")
+    def recipe_default():
+        return [p for p in game.call("lab_params_state")["params"] if p["id"] == recipe["id"]][0].get("default")
+    t.check("a recipe changed in the open window sets the parameter at once", bool(t.wait_until(lambda: recipe_default() == "iron-chest")), recipe_default())
+    t.check("and the window stays open", opened().startswith("assembling-machine-2@"), opened())
     game.call("gui_act", "lb-part-params1", "lb-ps-param", "select", 1)
     released = game.rcon.command("/sc __living-blueprints__ local o = storage.lb.lab.open[1] local n = 0 for _, b in pairs(o.bound) do if b.entity.valid and b.entity.name == 'assembling-machine-2' then n = #b.sets end end rcon.print(n)").strip()
     t.check("unbound, the machine has no setting bound", released == "0", released)
@@ -3044,6 +3059,24 @@ def run_dependent(game):
     t.check("picked again, its recipe is the parameter's", bound_again == "1", bound_again)
     game.run("game.players[1].opened = nil")
     game.call("lab_param_update", recipe["id"], "default", "steel-chest")
+    # A constant combinator: its signal's amount bound in its panel to a number parameter follows it.
+    game.call("lab_place", "pdep", "constant-combinator", 22.5, 5.5, 0)
+    game.run("__living-blueprints__ local slot = storage.lb.lab.slots['pdep'] local c = game.surfaces['living-blueprints-lab'].find_entities_filtered({ name = 'constant-combinator', position = { slot.x + 22.5, slot.y + 5.5 } })[1] "
+             "c.get_or_create_control_behavior().get_section(1).set_slot(1, { value = { type = 'item', name = 'iron-plate', quality = 'normal' }, min = 7 })")
+    amount = game.call("lab_param_add", "number", "amount")
+    game.call("lab_param_update", amount["id"], "default", 30)
+    game.call("lab_open_part", "pdep", 22.5, 5.5)
+    count_row = game.rcon.command("/sc local found = {} local function walk(e) if e.name == 'lb-ps-param' then found[#found + 1] = e.tags.path end for _, c in pairs(e.children) do walk(c) end end "
+                                  "walk(game.players[1].gui.relative['lb-part-params1']) local at = 0 for i, p in ipairs(found) do if p:sub(-6) == '.count' then at = i end end rcon.print(at)").strip()
+    numbers = [p["id"] for p in game.call("lab_params_state")["params"] if p["type"] == "number"]
+    t.check("the combinator's panel lists its signal's amount", count_row not in ("0", ""), count_row)
+    game.call("gui_act", "lb-part-params1", "lb-ps-param", "select", numbers.index(amount["id"]) + 2, int(count_row or 1))
+    combinator = ("/sc __living-blueprints__ local slot = storage.lb.lab.slots['pdep'] local c = game.surfaces['living-blueprints-lab'].find_entities_filtered({ name = 'constant-combinator', position = { slot.x + 22.5, slot.y + 5.5 } })[1] "
+                  "local f = c.get_control_behavior().get_section(1).filters[1] rcon.print(f and tostring(f.min) or 'none')")
+    t.check("bound in the panel, the amount is the parameter's", game.rcon.command(combinator).strip() == "30", game.rcon.command(combinator))
+    game.call("lab_param_update", amount["id"], "default", 12)
+    t.check("and follows it", game.rcon.command(combinator).strip() == "12", game.rcon.command(combinator))
+    game.run("game.players[1].opened = nil")
     # The window says what a worked-out parameter comes to.
     t.check("the parameters window opens", game.call("params_editor_open")["window"] is True)
     game.call("gui_act", "lb-params", "lb-pm-edit", "click", None, 2)
@@ -3057,7 +3090,7 @@ def run_dependent(game):
     game.run("local p = game.players[1] p.clear_cursor() p.get_main_inventory().clear()")
     # (on ground: the spot may be water in the test world, and its chunks not made yet, which would bring the water back)
     game.rcon.command("/sc local s = game.surfaces[1] s.request_to_generate_chunks({ 650, 8 }, 2) s.force_generate_chunk_requests() local tiles = {} for x = 630, 670 do for y = -10, 30 do tiles[#tiles + 1] = { name = 'grass-1', position = { x, y } } "
-             "end end s.set_tiles(tiles) for _, e in pairs(s.find_entities_filtered({ area = { { 630, -10 }, { 670, 30 } }, type = 'fish' })) do e.destroy() end")
+             "end end s.set_tiles(tiles) for _, e in pairs(s.find_entities_filtered({ area = { { 630, -10 }, { 670, 30 } } })) do if e.valid and e.type ~= 'character' then e.destroy() end end")
     game.run("game.players[1].teleport({ x = 650, y = 8 }, 'nauvis')")
     game.call("give", "pdep")
     built = game.call("place_from_cursor", 650.0, 4.0, 0)

@@ -1996,6 +1996,7 @@ script.on_nth_tick(15, function(event)
   for _, player in pairs(game.connected_players) do
     if lab.open_for(player) then
       lab.refresh_flow(player)
+      gui.watch_part(player)
     end
   end
   -- (the hidden ground follows a player who holds a drill to another area, and goes when they leave: see runtime/lab/ground.lua)

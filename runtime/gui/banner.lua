@@ -434,6 +434,11 @@ function gui.build_banner(player)
       player.opened = over
       storage.lb.switching = nil
     end
+  elseif player.opened_gui_type == defines.gui_type.entity and player.opened then
+    -- (a part's own window is open in the editing area, its parameters beside it: it stays open. Taking the focus here closed it a moment after
+    -- it opened, whenever a change drew the panel again. The banner takes Escape back when it is closed, see on_gui_closed)
+    storage.lb.top = storage.lb.top or {}
+    storage.lb.top[player.index] = BANNER
   else
     open_window(player, banner)
   end

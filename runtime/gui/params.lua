@@ -1532,6 +1532,10 @@ lab.values_listener = function(player)
   if frame then
     show_results(frame, lab.params(player))
   end
+  -- (and the panel of the part whose window is open: what its settings hold now)
+  if player.gui.relative["lb-part-params1"] and player.opened_gui_type == defines.gui_type.entity and player.opened then
+    gui.open_part_params(player, player.opened)
+  end
 end
 
 -- The designs inside the edit changed (one placed, taken away, repeated): an open parameters window lists them anew.
@@ -2758,6 +2762,29 @@ local function part_of(player, tags)
     return entity
   end
   return nil
+end
+
+-- A part's window is open in the editing area (looked at a few times a second): what is changed in it while it is open (a combinator's constant,
+-- a request, a recipe) is taken at once, as when the window is closed (see lab.part_changed): a bound setting sets its parameter, a worked-out
+-- one is put back. The panel beside it shows it.
+function gui.watch_part(player)
+  local entity = player.opened_gui_type == defines.gui_type.entity and player.opened or nil
+  storage.lb.watched_part = storage.lb.watched_part or {}
+  local watched = storage.lb.watched_part
+  if not (entity and entity.valid and entity.unit_number and lab.open_for(player) and entity.surface.name == lab.surface_name()) then
+    watched[player.index] = nil
+    return
+  end
+  local text = lab.part_state_text(entity)
+  local last = watched[player.index]
+  if last and last.unit == entity.unit_number and last.text ~= text then
+    lab.part_changed(entity)
+    if entity.valid then
+      gui.open_part_params(player, entity)
+      text = lab.part_state_text(entity)
+    end
+  end
+  watched[player.index] = { unit = entity.unit_number, text = text }
 end
 
 function gui.part_param_selected(player, element)
