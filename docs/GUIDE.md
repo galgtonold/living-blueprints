@@ -114,6 +114,11 @@ parts are replaced, added or ordered removed, and what you changed by hand where
 - Add a parameter of a type and give it a short name. Numbers have limits, whole numbers, and an optional **formula**
   worked out from the other parameters by name (`count * 2`, `if(fast, 4, 2)`; + - * / % ^, comparisons, and, or,
   not, min, max, floor, ceil, round, abs, sqrt).
+- Items, fluids and recipes can be worked out by a formula too. **Depends on** offers what the game's own blueprint
+  parameters do: item or fluid **ingredient of** / **product of** another parameter, the nth one
+  (`item_ingredient(recipe, 2)`); a recipe can be named, or an item by the recipe that makes it. Formulas also know
+  `ingredient(r, n)`, `product(r, n)`, `ingredient_amount(r, n)`, `product_amount(r, n)`, `crafting_time(r)`,
+  `stack_size(item)` and `rocket_capacity(item)`, and nest: `stack_size(item_ingredient(recipe, 1))`.
 - **Bind parts:** the button gives you the binding tool. Draw a box over parts: a recipe parameter binds the machines
   in it, an item or fluid parameter the filters and requests that name its value, a belt tier the belts, a yes/no or
   choice parameter makes the parts exist only when it says so. Hold Shift while dragging to unbind parts. Bound

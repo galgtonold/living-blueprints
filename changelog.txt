@@ -1,4 +1,12 @@
 ---------------------------------------------------------------------------------------------------
+Version: 0.1.14
+Date: ????
+  Features:
+    - Dependent parameters, as the game's own blueprint parameters have them: an item, fluid or recipe parameter can be worked out by a
+      formula, and "Depends on" picks an item or fluid ingredient or product of another parameter, the nth one. Formulas know recipes and
+      items: ingredient, product, their amounts, crafting time, stack size and rocket capacity, and they nest (the stack size of the first
+      ingredient of the chosen recipe).
+---------------------------------------------------------------------------------------------------
 Version: 0.1.13
 Date: 2026-12-11
   Changes:

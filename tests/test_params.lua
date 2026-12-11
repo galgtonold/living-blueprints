@@ -315,6 +315,64 @@ return function(check, assert_equal, state, build_definitions)
     assert_equal(params.values(definition, { t = "fast" }).a, "express-transport-belt", "rules chained")
   end)
 
+  check("formulas: ingredient of, product of and item facts, like the game's own parameters", function()
+    local saved = params.facts
+    params.facts = {
+      recipe = function(name)
+        local recipes = {
+          ["steel-plate"] = { ingredients = { { type = "item", name = "iron-plate", amount = 5 } },
+            products = { { type = "item", name = "steel-plate", amount = 1 } }, time = 16 },
+          ["advanced-oil-processing"] = {
+            ingredients = { { type = "fluid", name = "water", amount = 50 }, { type = "fluid", name = "crude-oil", amount = 100 } },
+            products = { { type = "fluid", name = "heavy-oil", amount = 25 }, { type = "fluid", name = "light-oil", amount = 45 },
+              { type = "fluid", name = "petroleum-gas", amount = 55 } }, time = 5 },
+          ["electronic-circuit"] = { ingredients = { { type = "item", name = "iron-plate", amount = 1 },
+            { type = "item", name = "copper-cable", amount = 3 } }, products = { { type = "item", name = "electronic-circuit", amount = 1 } }, time = 0.5 },
+        }
+        return recipes[name]
+      end,
+      item = function(name)
+        return ({ ["iron-plate"] = { stack_size = 100, rocket_capacity = 1000 } })[name]
+      end,
+      recipe_of = function(name)
+        return name
+      end,
+    }
+    local ok, failure = pcall(function()
+      assert_equal(params.evaluate("ingredient(r, 1)", { r = "steel-plate" }), "iron-plate")
+      assert_equal(params.evaluate("item_ingredient(r, 2)", { r = "electronic-circuit" }), "copper-cable")
+      assert_equal(params.evaluate("fluid_product(r, 3)", { r = "advanced-oil-processing" }), "petroleum-gas")
+      assert_equal(params.evaluate("ingredient_amount(r, 2) * 2", { r = "electronic-circuit" }), 6)
+      assert_equal(params.evaluate("crafting_time(r)", { r = "steel-plate" }), 16)
+      assert_equal(params.evaluate("stack_size(ingredient(r, 1))", { r = "steel-plate" }), 100, "functions nest")
+      assert_equal(params.evaluate("rocket_capacity(\"iron-plate\")", {}), 1000)
+      assert_equal(params.evaluate('if(fast, item_ingredient(r, 1), "copper-plate")', { fast = false, r = "steel-plate" }), "copper-plate")
+      local value, reason = params.evaluate("item_ingredient(r, 2)", { r = "steel-plate" })
+      assert_equal(value, nil)
+      assert_equal(reason, "no-ingredient|2")
+      value, reason = params.evaluate("ingredient(r, 1)", { r = "nothing" })
+      assert_equal(reason, "no-recipe|nothing")
+      value, reason = params.evaluate("ingredient(3, 1)", {})
+      assert_equal(reason, "not-text")
+      -- a parameter worked out from one listed after it, and one from that (any order, as for numbers)
+      local definition = { params = {
+        { id = "i", name = "input", type = "item", formula = "item_ingredient(recipe, 1)", default = "copper-plate" },
+        { id = "s", name = "stack", type = "number", formula = "stack_size(input)" },
+        { id = "r", name = "recipe", type = "recipe", default = "steel-plate" },
+      } }
+      local values = params.values(definition, {})
+      assert_equal(values.i, "iron-plate", "an item ingredient of a recipe parameter")
+      assert_equal(values.s, 100, "a number from the item worked out")
+      assert_equal(params.values(definition, { r = "electronic-circuit" }).i, "iron-plate")
+      assert_equal(params.values(definition, { r = "nothing" }).i, "copper-plate", "no such recipe: the default")
+      assert_equal(params.clean_name("ingredient"), "ingredient_", "the functions' names are taken")
+    end)
+    params.facts = saved
+    assert(ok, failure)
+    local _, reason = params.evaluate("ingredient(r, 1)", { r = "steel-plate" })
+    assert_equal(reason, "no-facts", "outside the game")
+  end)
+
   check("a definition without parameters expands as before", function()
     local elements = expand.local_elements(build_definitions(), "line", { whatever = 1 })
     assert_equal(count_of(elements), 5)

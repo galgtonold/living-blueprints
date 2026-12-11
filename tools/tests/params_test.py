@@ -3,6 +3,7 @@ count is a parameter and a child that takes the recipe, placed by hand and then 
 
 Usage: python tools/tests/params_test.py
 """
+import re
 import _paths  # noqa: F401,E402 (tools/ and its folders on the path: see tools/_paths.py)
 import math
 import os
@@ -322,6 +323,27 @@ def run_editor(game):
     state = game.call("lab_params_state")
     t.check("name, limits and a formula are taken from the fields",
             [p for p in state["params"] if p["id"] == added["id"]][0]["name"] == "total", state["params"])
+    # An item worked out from another parameter, as the game's own "Item ingredient of" #n: a formula the drop-downs write.
+    game.call("gui_act", "lb-params", "lb-pm-type", "select", 2, 1)
+    game.call("gui_act", "lb-params", "lb-pm-mode", "check", True, 2)
+    t.check("an item parameter can be worked out by a formula, with the game's dependencies to pick from",
+            game.call("gui_count", "lb-params", "lb-pm-formula")["count"] == 1
+            and game.call("gui_count", "lb-params", "lb-pm-dep-kind")["count"] == 1)
+    game.call("gui_act", "lb-params", "lb-pm-dep-kind", "select", 2, 1)
+    def formula_of():
+        return [p for p in game.call("lab_params_state")["params"] if p["id"] == added["id"]][0].get("formula") or ""
+    written = formula_of()
+    t.check("Item ingredient of writes the formula, on the first parameter it can be of, ingredient 1",
+            re.match(r"^item_ingredient\(\w+, 1\)$", written) is not None, written)
+    game.call("gui_act", "lb-params", "lb-pm-dep-index", "text", "2", 1)
+    t.check("the number beside it changes which ingredient", formula_of().endswith(", 2)"), formula_of())
+    worked = game.rcon.command("/sc __living-blueprints__ local p = package.loaded['__living-blueprints__/core/params.lua'] "
+                               "local a = p.evaluate('item_ingredient(r, 2)', { r = 'electronic-circuit' }) "
+                               "local b = p.evaluate('stack_size(ingredient(r, 1)) + crafting_time(\"steel-plate\")', { r = 'electronic-circuit' }) "
+                               "local c = p.evaluate('fluid_product(\"advanced-oil-processing\", 3)', {}) "
+                               "rcon.print(tostring(a) .. ' ' .. tostring(b) .. ' ' .. tostring(c))").strip()
+    t.check("in the game the formulas know the recipes and items (ingredient, stack size, crafting time, fluid product)",
+            worked == "copper-cable 116 petroleum-gas", worked)
     game.call("gui_act", "lb-params", "lb-pm-type", "select", 7, 1)
     state = game.call("lab_params_state")
     t.check("changing the type of a parameter starts it again", state["params"][-1]["type"] == "boolean" and state["params"][-1]["default"] is False, state)

@@ -22,6 +22,42 @@ local folders = require("runtime.library.folders")
 
 local library = {}
 
+-- What a formula knows of recipes and items (see params.facts): read from the game's prototypes.
+local function amount_of(entry)
+  local amount = entry.amount or ((entry.amount_min or 0) + (entry.amount_max or 0)) / 2
+  return amount * (entry.probability or 1)
+end
+params.facts = {
+  recipe = function(name)
+    local recipe = prototypes.recipe[name]
+    if not recipe then
+      return nil
+    end
+    local function list(entries)
+      local result = {}
+      for _, entry in ipairs(entries or {}) do
+        result[#result + 1] = { type = entry.type, name = entry.name, amount = amount_of(entry) }
+      end
+      return result
+    end
+    return { ingredients = list(recipe.ingredients), products = list(recipe.products), time = recipe.energy }
+  end,
+  item = function(name)
+    local item = prototypes.item[name]
+    if not item then
+      return nil
+    end
+    -- (as the game's tooltip counts it: how many of the item a rocket lifts, by its weight)
+    local lift = prototypes.utility_constants and prototypes.utility_constants.rocket_lift_weight
+    local capacity = (lift and item.weight and item.weight > 0) and math.floor(lift / item.weight + 1e-9) or 0
+    return { stack_size = item.stack_size, rocket_capacity = capacity }
+  end,
+  -- (an item or fluid named where a recipe is wanted: the recipe of the same name, as the game's own parameters take the item's recipe)
+  recipe_of = function(name)
+    return prototypes.recipe[name] and name or nil
+  end,
+}
+
 -- What the game knows: a parameter of a kind of prototype takes only values that exist (and, for a part swapped for
 -- another, are of the same kind of part).
 params.known = function(kind, name, param)

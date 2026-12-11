@@ -232,7 +232,10 @@ end
 
 -- Why a formula has no value, in words (see params.reason_parts; a reason without a code of its own, an error of the calculation, as it is).
 local FORMULA_CODES = { ["open-text"] = true, unexpected = true, ["not-number"] = true, empty = true, ["end"] = true, paren = true,
-  ["unknown-function"] = true, unknown = true, zero = true }
+  ["unknown-function"] = true, unknown = true, zero = true, ["not-text"] = true, ["no-facts"] = true, ["no-recipe"] = true, ["no-item"] = true,
+  ["no-ingredient"] = true, ["no-product"] = true }
+-- The kinds of parameter a formula can work out: a number, or a name (an item, fluid or recipe: "ingredient of", "product of", ...).
+local FORMULA_TYPES = { number = true, item = true, fluid = true, recipe = true }
 local function formula_reason(reason)
   local code, detail = params.reason_parts(reason)
   if FORMULA_CODES[code] then
@@ -1045,8 +1048,88 @@ local function value_mode(player, param)
   -- (kept with this edit: ids of parameters repeat from one design to another)
   local modes = lab.session_ui(player).mode
   local mode = modes and modes[param.id] or "chosen"
-  -- (a formula is only for numbers: a parameter that changed kind since is chosen again)
-  return (mode == "formula" and param.type ~= "number") and "chosen" or mode
+  -- (a formula is for numbers, items, fluids and recipes: a parameter that changed kind since is chosen again)
+  return (mode == "formula" and not FORMULA_TYPES[param.type]) and "chosen" or mode
+end
+
+-- "Ingredient of" and "Product of" another parameter, as the game's own blueprint parameters offer them: a formula of one function, which the
+-- window shows as two drop-downs and a number. { kind of the parameter = { the functions offered, in order } }.
+local DEPENDENCY_FUNCTIONS = { item = { "item_ingredient", "item_product" }, fluid = { "fluid_ingredient", "fluid_product" } }
+
+-- The function, parameter and number of a formula that is one such call; nil for any other formula.
+local function dependency_of(param)
+  local formula = param.formula or ""
+  local fn, source, index = formula:match("^%s*([%a_]+)%s*%(%s*([%w_]+)%s*,%s*(%d+)%s*%)%s*$")
+  for _, offered in ipairs(DEPENDENCY_FUNCTIONS[param.type] or {}) do
+    if fn == offered then
+      return fn, source, tonumber(index)
+    end
+  end
+  return nil
+end
+
+-- The parameters a dependency can be on: the recipes, items and fluids other than this one.
+local function dependency_sources(param, list)
+  local sources = {}
+  for _, other in ipairs(list) do
+    if other ~= param and (other.type == "recipe" or other.type == "item" or other.type == "fluid") then
+      sources[#sources + 1] = other
+    end
+  end
+  return sources
+end
+
+local function dependency_row(grid, param, list)
+  local functions = DEPENDENCY_FUNCTIONS[param.type]
+  if not functions then
+    return
+  end
+  local tags = { param = param.id }
+  local fn, source, index = dependency_of(param)
+  local row = row_in(field(grid, { "lb.pm-f-dependency" }, { "lb.pm-dependency-tip" }), 6)
+  local kinds = { { "lb.pm-dependency-custom" } }
+  for _, offered in ipairs(functions) do
+    kinds[#kinds + 1] = { "lb.pm-dependency-" .. offered }
+  end
+  local chosen_kind = 1
+  for number, offered in ipairs(functions) do
+    if offered == fn then
+      chosen_kind = number + 1
+    end
+  end
+  local kind = row.add({ type = "drop-down", name = "lb-pm-dep-kind", items = kinds, selected_index = chosen_kind, tags = tags })
+  kind.style.width = 170
+  local sources = dependency_sources(param, list)
+  if chosen_kind > 1 then
+    local names, chosen_source = {}, 0
+    for number, other in ipairs(sources) do
+      names[number] = other.name
+      if other.name == source then
+        chosen_source = number
+      end
+    end
+    local pick = row.add({ type = "drop-down", name = "lb-pm-dep-source", items = names, selected_index = chosen_source, tags = tags })
+    pick.style.width = 130
+    row.add({ type = "label", caption = "#" })
+    number_field(row, "lb-pm-dep-index", index or 1, 40, tags)
+  end
+end
+
+-- Writes the formula a dependency row stands for (the function and number kept from the formula there was, where there is one).
+function gui.set_param_dependency(player, param, fn, source, index)
+  local list = lab.params(player)
+  local old_fn, old_source, old_index = dependency_of(param)
+  fn, index = fn or old_fn, index or old_index or 1
+  source = source or old_source
+  if not source then
+    local first = dependency_sources(param, list)[1]
+    source = first and first.name
+  end
+  if not (fn and source) then
+    return
+  end
+  lab.update_param(player, param.id, "formula", fn .. "(" .. source .. ", " .. math.max(1, math.floor(index)) .. ")")
+  gui.refresh_params_editor(player)
 end
 
 local QUALITY_TARGETS = { "all", "building", "recipe", "filter" }
@@ -1076,7 +1159,7 @@ local function param_detail(parent, player, param, list)
   section(body, { "lb.pm-sec-value" }, true)
   local mode = value_mode(player, param)
   local modes = { "chosen" }
-  if param.type == "number" then
+  if FORMULA_TYPES[param.type] then
     modes[#modes + 1] = "formula"
   end
   if #rule_candidates(param, list) > 0 or mode == "rules" then
@@ -1092,6 +1175,7 @@ local function param_detail(parent, player, param, list)
   end
   local grid = field_grid(body)
   if mode == "formula" then
+    dependency_row(grid, param, list)
     local cell = field(grid, { "lb.pm-formula" }, { "lb.pm-formula-tip" })
     local formula = cell.add({ type = "textfield", name = "lb-pm-formula", text = param.formula or "", tags = tags, tooltip = { "lb.pm-formula-tip" } })
     formula.style.width = 330
@@ -1099,7 +1183,7 @@ local function param_detail(parent, player, param, list)
     state.style.font_color = shared.TONE.error
     state.style.single_line = false
     state.style.maximal_width = 330
-    local hint = muted(cell.add({ type = "label", caption = { "lb.pm-formula-hint" } }))
+    local hint = muted(cell.add({ type = "label", caption = param.type == "number" and { "lb.pm-formula-hint" } or { "lb.pm-formula-hint-name" } }))
     hint.style.single_line = false
     hint.style.maximal_width = 330
   elseif mode == "chosen" then
@@ -1829,6 +1913,19 @@ function gui.params_text(player, element)
     if frame then
       show_formula_state(frame, list, param)
     end
+  elseif name == "lb-pm-dep-index" then
+    local number = tonumber(element.text)
+    local fn, source = dependency_of(param)
+    if number and number >= 1 and fn then
+      -- (not drawn again while typing: the field keeps the focus)
+      lab.update_param(player, param.id, "formula", fn .. "(" .. source .. ", " .. math.floor(number) .. ")")
+      local frame = player.gui.screen[EDITOR]
+      local field_element = frame and find_named(frame, "lb-pm-formula")[1]
+      if field_element then
+        field_element.text = param.formula
+        show_formula_state(frame, list, param)
+      end
+    end
   elseif name == "lb-pm-options" then
     lab.update_param(player, param.id, "options", element.text)
   else
@@ -2059,6 +2156,23 @@ function gui.params_selected(player, element)
     local param = param_of(player, element)
     if param then
       lab.update_param(player, param.id, "default", (param.options or {})[index])
+    end
+    return true
+  elseif name == "lb-pm-dep-kind" then
+    local param = param_of(player, element)
+    local fn = param and (DEPENDENCY_FUNCTIONS[param.type] or {})[index - 1]
+    if param and fn then
+      gui.set_param_dependency(player, param, fn, nil, nil)
+    elseif param then
+      -- ("Formula": what was there is kept, to be typed further)
+      gui.refresh_params_editor(player)
+    end
+    return true
+  elseif name == "lb-pm-dep-source" then
+    local param, list = param_of(player, element)
+    local source = param and dependency_sources(param, list)[index]
+    if source then
+      gui.set_param_dependency(player, param, nil, source.name, nil)
     end
     return true
   elseif name == "lb-pm-quality-of" then

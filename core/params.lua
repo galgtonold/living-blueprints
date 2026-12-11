@@ -75,6 +75,82 @@ local FUNCTIONS = {
   round = function(x) return math.floor(x + 0.5) end,
 }
 
+-- What a formula knows of the game's recipes and items, plugged in by the runtime (see runtime/library/library.lua), as the game's own blueprint
+-- parameters do ("ingredient of", "product of", the stack size, rocket capacity and crafting time of a parameter):
+--   recipe(name)     -> { ingredients = {{ type, name, amount }}, products = {{ type, name, amount }}, time = seconds } or nil
+--   item(name)       -> { stack_size, rocket_capacity } or nil
+--   recipe_of(name)  -> the recipe an item or fluid is made by when it is named instead of a recipe (the game's: the one of the same name)
+-- Without them (outside the game) the functions that need them say so ("no-facts").
+params.facts = nil
+
+local function facts()
+  if not params.facts then
+    error("no-facts")
+  end
+  return params.facts
+end
+
+-- The recipe a value names: a recipe, or an item or fluid by the recipe that makes it.
+local function recipe_of(value)
+  if type(value) ~= "string" or value == "" then
+    error("not-text")
+  end
+  local known = facts()
+  local recipe = known.recipe(value)
+  if not recipe and known.recipe_of then
+    local name = known.recipe_of(value)
+    recipe = name and known.recipe(name)
+  end
+  if not recipe then
+    error("no-recipe|" .. value)
+  end
+  return recipe
+end
+
+-- The nth of a recipe's ingredients or products (of one kind, "item" or "fluid", when given), counted from 1.
+local function nth(value, index, list_name, kind)
+  local recipe = recipe_of(value)
+  local wanted = tonumber(index) or 1
+  local count = 0
+  for _, entry in ipairs(recipe[list_name] or {}) do
+    if kind == nil or entry.type == kind then
+      count = count + 1
+      if count == wanted then
+        return entry
+      end
+    end
+  end
+  error((list_name == "ingredients" and "no-ingredient|" or "no-product|") .. tostring(math.floor(wanted)))
+end
+
+-- Functions of names (they take text and give text, or a number about what the text names).
+local NAME_FUNCTIONS = {
+  ingredient = function(r, n) return nth(r, n, "ingredients").name end,
+  item_ingredient = function(r, n) return nth(r, n, "ingredients", "item").name end,
+  fluid_ingredient = function(r, n) return nth(r, n, "ingredients", "fluid").name end,
+  product = function(r, n) return nth(r, n, "products").name end,
+  item_product = function(r, n) return nth(r, n, "products", "item").name end,
+  fluid_product = function(r, n) return nth(r, n, "products", "fluid").name end,
+  ingredient_amount = function(r, n) return nth(r, n, "ingredients").amount end,
+  product_amount = function(r, n) return nth(r, n, "products").amount end,
+  crafting_time = function(r) return recipe_of(r).time end,
+  stack_size = function(i)
+    local item = type(i) == "string" and facts().item(i)
+    if not item then
+      error("no-item|" .. tostring(i))
+    end
+    return item.stack_size
+  end,
+  rocket_capacity = function(i)
+    local item = type(i) == "string" and facts().item(i)
+    if not item then
+      error("no-item|" .. tostring(i))
+    end
+    return item.rocket_capacity
+  end,
+}
+params.NAME_FUNCTIONS = NAME_FUNCTIONS
+
 local function number_of(value)
   if type(value) == "number" then
     return value
@@ -88,7 +164,8 @@ end
 
 -- Why a formula has no value, as a code and what it names: "unknown|count" -> "unknown", "count". The codes: open-text (a " that is not closed),
 -- unexpected (a character or word where it does not belong), not-number, empty, end (the formula stops too soon), paren (a missing ")"),
--- unknown-function, unknown (a name no parameter has), zero (a division by zero). The locale has a text for each (lb.formula-<code>).
+-- unknown-function, unknown (a name no parameter has), zero (a division by zero), not-text (a name was wanted), no-facts, no-recipe, no-item,
+-- no-ingredient, no-product (a recipe with fewer than that). The locale has a text for each (lb.formula-<code>).
 function params.reason_parts(reason)
   local code, detail = tostring(reason or ""):match("^([%w%-]+)|(.*)$")
   return code or tostring(reason or ""), detail or ""
@@ -175,6 +252,9 @@ function params.evaluate(text, vars)
             error(failures[branch], 0)
           end
           return args[branch]
+        end
+        if NAME_FUNCTIONS[token.value] then
+          return NAME_FUNCTIONS[token.value](unpack(args))
         end
         local fn = FUNCTIONS[token.value]
         if not fn then
@@ -310,6 +390,9 @@ end
 -- A name usable in formulas: letters, digits and underscores, not starting with a digit.
 local RESERVED = { ["and"] = true, ["or"] = true, ["not"] = true, ["if"] = true, ["true"] = true, ["false"] = true,
   min = true, max = true, floor = true, ceil = true, round = true, abs = true, sqrt = true }
+for name in pairs(NAME_FUNCTIONS) do
+  RESERVED[name] = true
+end
 
 function params.clean_name(text)
   local cleaned = tostring(text or ""):gsub("[^%w_]", "_"):gsub("^(%d)", "_%1")
