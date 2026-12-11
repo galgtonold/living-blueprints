@@ -122,9 +122,14 @@ parts are replaced, added or ordered removed, and what you changed by hand where
   The editor shows what the blueprint builds: parts set by a parameter hold its value now, worked-out ones included, and
   the window says what each formula comes to. Changing a bound part by hand (a machine's recipe in its window, say) sets
   its parameter, and the parts that depend on it follow; a part set by a formula is put back.
+- **A part's parameters:** open a part in the editor and a panel beside its window lists its settings (recipe, each
+  request slot's item and amount, filters, numbers), what each holds now and the parameter that sets it; pick one to
+  bind it, also for an empty request slot. On a requester or buffer chest, "Ask for the ingredients of" a recipe
+  parameter gives each slot an item `item_ingredient(recipe, n)` and an amount `ingredient_amount(recipe, item) * 5`,
+  both in the list to change; a slot whose ingredient the recipe lacks stays empty. A parameter's "Used by" names the
+  settings it sets.
 - **Bind parts:** the button gives you the binding tool. Draw a box over parts: a recipe parameter binds the machines
-  in it, and requester or buffer chests, which then ask for the recipe's ingredients (how many: Requests in the
-  parameter, `amount * 5` at first); an item or fluid parameter the filters and requests that name its value, a belt tier the belts, a yes/no or
+  in it; an item or fluid parameter the filters and requests that name its value, a belt tier the belts, a yes/no or
   choice parameter makes the parts exist only when it says so. Hold Shift while dragging to unbind parts. Bound
   parts carry a small label. The default of a parameter is what the bound parts hold; the blueprint always opens showing
   everything in it, whatever the options say.

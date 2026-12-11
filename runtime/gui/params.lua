@@ -232,8 +232,7 @@ end
 
 -- Why a formula has no value, in words (see params.reason_parts; a reason without a code of its own, an error of the calculation, as it is).
 local FORMULA_CODES = { ["open-text"] = true, unexpected = true, ["not-number"] = true, empty = true, ["end"] = true, paren = true,
-  ["unknown-function"] = true, unknown = true, zero = true, ["not-text"] = true, ["no-facts"] = true, ["no-recipe"] = true, ["no-item"] = true,
-  ["no-ingredient"] = true, ["no-product"] = true }
+  ["unknown-function"] = true, unknown = true, zero = true, ["not-text"] = true, ["no-facts"] = true, ["no-recipe"] = true, ["no-item"] = true }
 -- The kinds of parameter a formula can work out: a number, or a name (an item, fluid or recipe: "ingredient of", "product of", ...).
 local FORMULA_TYPES = { number = true, item = true, fluid = true, recipe = true }
 local function formula_reason(reason)
@@ -242,18 +241,6 @@ local function formula_reason(reason)
     return { "lb.formula-" .. code, detail }
   end
   return { "lb.pm-formula-bad", tostring(reason) }
-end
-
--- Why the amounts of a filled request list cannot be worked out (tried with an ingredient of 1 a craft and a stack of 100).
-local function show_fill_state(root, list, param)
-  local label = find_named(root, "lb-pm-fill-state")[1]
-  local field_element = find_named(root, "lb-pm-fill-count")[1]
-  if not (label and field_element) then
-    return
-  end
-  local scope = setmetatable({ amount = 1, stack = 100 }, { __index = try_values(list) })
-  local _, reason = params.evaluate(field_element.text ~= "" and field_element.text or params.FILL_COUNT, scope)
-  label.caption = reason and formula_reason(reason) or ""
 end
 
 -- (defined with the list below: the lines saying what worked-out parameters come to)
@@ -994,6 +981,14 @@ local function used_section(body, player, param, list)
     warning.style.single_line = false
     warning.style.maximal_width = DETAIL_WIDTH - 40
   end
+  -- (which setting of which part: "Requester chest × 2: request slot 2, item"; a part's own window says it the other way round)
+  for _, use in ipairs(param.type ~= "boolean" and param.type ~= "choice" and lab.param_settings(player, param.id) or {}) do
+    local prototype = prototypes.entity[use.name]
+    local line = body.add({ type = "label", caption = { "lb.pm-used-setting", "[entity=" .. use.name .. "] ",
+      prototype and prototype.localised_name or use.name, use.count, use.label } })
+    line.style.single_line = false
+    line.style.maximal_width = DETAIL_WIDTH - 40
+  end
   uses_lines(body, player, param, list)
   -- A switch or a choice binds parts by being there: they exist only while it has the value picked here.
   if param.type == "boolean" or param.type == "choice" then
@@ -1265,16 +1260,6 @@ local function param_detail(parent, player, param, list)
     tool_button(options_row, "lb-pm-options-ok", "utility/check_mark", { "lb.pm-options-ok" }, tags)
   elseif param.type == "entity" then
     allowed_cell(field(grid, { "lb.pm-f-allowed" }, { "lb.pm-allowed-tip" }), param)
-  elseif param.type == "recipe" and lab.fill_uses(player, param.id) > 0 then
-    -- (the request lists it fills: how many of each ingredient they ask for)
-    local cell = field(grid, { "lb.pm-f-fill" }, { "lb.pm-fill-tip" })
-    local count = cell.add({ type = "textfield", name = "lb-pm-fill-count", text = lab.fill_count(player, param.id), tags = tags,
-      tooltip = { "lb.pm-fill-tip" } })
-    count.style.width = 330
-    local state = cell.add({ type = "label", name = "lb-pm-fill-state", caption = "" })
-    state.style.font_color = shared.TONE.error
-    state.style.single_line = false
-    state.style.maximal_width = 330
   elseif param.type == "quality" then
     -- (what the quality is of: the building, its recipe, or what its filters let through; it decides what binding picks up)
     local targets = row_in(field(grid, { "lb.pm-f-quality-of" }, { "lb.pm-quality-of-tip" })).add({ type = "drop-down", name = "lb-pm-quality-of",
@@ -1293,7 +1278,6 @@ local function param_detail(parent, player, param, list)
   end
   used_section(body, player, param, list)
   show_formula_state(body, list, param)
-  show_fill_state(body, list, param)
 end
 
 -- What a design inside takes from this design's parameters (all of them, one line each).
@@ -2006,12 +1990,6 @@ function gui.params_text(player, element)
         show_formula_state(frame, list, param)
       end
     end
-  elseif name == "lb-pm-fill-count" then
-    lab.update_param(player, param.id, "fill_count", element.text)
-    local frame = player.gui.screen[EDITOR]
-    if frame then
-      show_fill_state(frame, list, param)
-    end
   elseif name == "lb-pm-options" then
     lab.update_param(player, param.id, "options", element.text)
   else
@@ -2199,7 +2177,12 @@ end
 -- A choice of a drop-down in one of the two windows.
 function gui.params_selected(player, element)
   local name, tags, index = element.name, element.tags or {}, element.selected_index
-  if name == "lb-pp-choice" then
+  if name == "lb-ps-param" then
+    gui.part_param_selected(player, element)
+    return true
+  elseif name == "lb-ps-fill-recipe" then
+    return true
+  elseif name == "lb-pp-choice" then
     local instance = instances.get(instance_of_values_window(player))
     local param = instance and params.find(library.read(instance.definition), tags.param)
     if param and param.options then
@@ -2645,6 +2628,161 @@ function gui.params_click(player, element)
     gui.open_instance_params(player, tags.instance)
   elseif name == "lb-params-open" then
     gui.open_params_editor(player)
+  end
+end
+
+-- Request slots of requester chests asking for what a recipe parameter needs, through parameters of their own (see lab.add_ingredient_params).
+function gui.add_ingredient_params(player, id, units)
+  local before = lab.snapshot_params(player)
+  local slots = lab.add_ingredient_params(player, id, units)
+  if slots > 0 then
+    shared.offer_undo(player, { "lb.undo-param-bound" }, "params", before)
+    gui.notify(player, { "lb.ingredient-params-added", #units, slots })
+  end
+  gui.refresh_params_editor(player)
+  gui.update_bind_strip(player)
+end
+
+-- ---------------------------------------------------------------------------------------------------------------------
+-- The panel beside a part's own window in the editor: each setting the part has, what it holds, and the parameter that sets it
+
+local PART_PANEL = "lb-part-params"
+-- (the game's windows a part can have: the panel is anchored to each that the part's kind may use, and shows beside the one that opens)
+local function part_guis(entity)
+  local names = { (entity.type:gsub("%-", "_")) .. "_gui" }
+  if entity.type == "logistic-container" then
+    names[#names + 1] = "container_gui"
+    names[#names + 1] = "logistic_gui"
+  end
+  local found = {}
+  for _, name in ipairs(names) do
+    if defines.relative_gui_type[name] then
+      found[#found + 1] = defines.relative_gui_type[name]
+    end
+  end
+  return found
+end
+
+local function close_part_panels(player)
+  local old = {}
+  for _, child in pairs(player.gui.relative.children) do
+    if child.name:sub(1, #PART_PANEL) == PART_PANEL then
+      old[#old + 1] = child
+    end
+  end
+  for _, child in ipairs(old) do
+    child.destroy()
+  end
+end
+
+local function part_panel(frame, player, entity)
+  local list = lab.params(player) or {}
+  local now = lab.values_now(player)
+  local inner = frame.add({ type = "frame", style = "inside_shallow_frame", direction = "vertical" })
+  local header = inner.add({ type = "frame", style = "subheader_frame" })
+  header.style.horizontally_stretchable = true
+  header.add({ type = "label", style = "subheader_caption_label", caption = { "lb.ps-heading" } })
+  local body = inner.add({ type = "flow", direction = "vertical" })
+  body.style.padding = 12
+  body.style.vertical_spacing = 8
+  local grid = body.add({ type = "table", name = "lb-ps-grid", column_count = 3 })
+  grid.style.horizontal_spacing = 12
+  grid.style.vertical_spacing = 4
+  for _, row in ipairs(lab.part_settings(player, entity)) do
+    grid.add({ type = "label", caption = row.label })
+    local value = row.value
+    if row.param and now[row.param] ~= nil then
+      value = now[row.param]
+    end
+    local shown = grid.add({ type = "label", caption = (value == nil or value == "") and { "lb.pm-nothing" } or value_text(row.kind, value) })
+    shown.style.minimal_width = 120
+    if value == nil or value == "" then
+      muted(shown)
+    end
+    local items, ids, selected = { { "lb.ps-none" } }, {}, 1
+    for _, param in ipairs(list) do
+      if param.type == row.kind then
+        items[#items + 1] = param.name
+        ids[#ids + 1] = param.id
+        if param.id == row.param then
+          selected = #items
+        end
+      end
+    end
+    -- (each in a flow of its own: names are unique within a parent)
+    local dropdown = grid.add({ type = "flow" }).add({ type = "drop-down", name = "lb-ps-param", items = items, selected_index = selected,
+      tags = { unit = entity.unit_number, path = row.path, ids = ids }, tooltip = { "lb.ps-param-tip" } })
+    dropdown.style.width = 170
+  end
+  -- A requester chest of a mall: its slots ask for what a recipe parameter's recipe needs, through parameters of their own.
+  if lab.is_requester(entity) then
+    local recipes, names = {}, {}
+    for _, param in ipairs(list) do
+      if param.type == "recipe" then
+        recipes[#recipes + 1] = param.id
+        names[#names + 1] = param.name
+      end
+    end
+    if #recipes > 0 then
+      local row = body.add({ type = "flow", direction = "horizontal" })
+      row.style.vertical_align = "center"
+      row.add({ type = "label", caption = { "lb.ps-fill-of" } })
+      local which = row.add({ type = "drop-down", name = "lb-ps-fill-recipe", items = names, selected_index = 1, tags = { ids = recipes } })
+      which.style.width = 150
+      row.add({ type = "button", name = "lb-ps-fill", caption = { "lb.ps-fill" }, tooltip = { "lb.ps-fill-tip" },
+        tags = { unit = entity.unit_number } })
+    end
+  end
+  local hint = muted(body.add({ type = "label", caption = { "lb.ps-hint" } }))
+  hint.style.single_line = false
+  hint.style.maximal_width = 380
+end
+
+-- Opens the panel beside a part's window, in the editing area of a blueprint (anywhere else it is closed).
+function gui.open_part_params(player, entity)
+  close_part_panels(player)
+  if not (entity and entity.valid and entity.unit_number and lab.open_for(player) and entity.surface.name == lab.surface_name()) then
+    return
+  end
+  for index, gui_type in ipairs(part_guis(entity)) do
+    local frame = player.gui.relative.add({ type = "frame", name = PART_PANEL .. index, direction = "vertical", caption = { "lb.ps-title" },
+      anchor = { gui = gui_type, position = defines.relative_gui_position.right, names = { entity.name } } })
+    part_panel(frame, player, entity)
+  end
+end
+
+-- The part whose window is open, if it is the one a panel's element is about.
+local function part_of(player, tags)
+  local entity = player.opened
+  if player.opened_gui_type == defines.gui_type.entity and entity and entity.valid and entity.unit_number == tags.unit then
+    return entity
+  end
+  return nil
+end
+
+function gui.part_param_selected(player, element)
+  local tags = element.tags or {}
+  local entity = part_of(player, tags)
+  if not entity then
+    return
+  end
+  local before = lab.snapshot_params(player)
+  local id = (tags.ids or {})[element.selected_index - 1]
+  if lab.set_part_binding(player, entity, tags.path, id) then
+    shared.offer_undo(player, { id and "lb.undo-param-bound" or "lb.undo-param-released" }, "params", before)
+  end
+  gui.open_part_params(player, entity)
+  gui.refresh_params_editor(player)
+end
+
+function gui.part_fill_clicked(player, element)
+  local tags = element.tags or {}
+  local entity = part_of(player, tags)
+  local which = element.parent and element.parent["lb-ps-fill-recipe"]
+  local id = which and (which.tags.ids or {})[which.selected_index]
+  if entity and id then
+    gui.add_ingredient_params(player, id, { entity.unit_number })
+    gui.open_part_params(player, entity)
   end
 end
 

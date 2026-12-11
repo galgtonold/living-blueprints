@@ -1241,6 +1241,10 @@ script.on_event(defines.events.on_gui_opened, function(event)
   if player and event.gui_type == defines.gui_type.item and event.item then
     gui.open_design_panel(player, event.item)
   end
+  -- A part's own window in the editing area gets a panel beside it: its settings and the parameters that set them (any other closes it).
+  if player and event.gui_type == defines.gui_type.entity then
+    gui.open_part_params(player, event.entity)
+  end
   -- A mining drill's own window gets a panel beside it for the resource under the drill.
   if player and event.entity and event.entity.valid and event.entity.type == "mining-drill" and lab.open_for(player)
       and event.entity.surface.name == lab.surface_name() then

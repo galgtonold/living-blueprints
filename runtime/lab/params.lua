@@ -339,18 +339,6 @@ function lab.update_param(player, id, key, value, keep_formulas)
     param.integer = value and true or nil
   elseif key == "formula" then
     param.formula = (value and value ~= "") and value or nil
-  elseif key == "fill_count" then
-    -- (the amounts of every request list the recipe parameter fills)
-    for _, bound in pairs(open.bound or {}) do
-      for _, set in ipairs(bound.sets or {}) do
-        if set.param == id and set.fill then
-          set.count = (value and value ~= "") and value or params.FILL_COUNT
-        end
-      end
-    end
-    open.dirty = true
-    lab.show_values(player, true)
-    return true
   else
     param[key] = value
   end
@@ -574,40 +562,13 @@ local function state_of(entity)
   return nil
 end
 
--- Whether a part's request list differs from the one its recipe parameter fills in (see params.fill_filters).
-function lab.fill_differs(state, set, values)
-  local wanted = params.apply_sets(state, { set }, values)
-  local function text(value)
-    return value == nil and "" or helpers.table_to_json(value)
+-- Whether a part holds what a binding puts in (`have`: what is at its path now). A slot named by its index ("#n") that is empty holds nothing:
+-- right for an ingredient the recipe does not have, and for its amount.
+local function holds(set, have, wanted)
+  if have == nil then
+    return not params.slot_path(set.path) or wanted == "" or type(wanted) ~= "string"
   end
-  return text(params.read_path(state, set.path)) ~= text(params.read_path(wanted, set.path))
-end
-
--- How many of each item the request lists filled from a recipe parameter ask for: the formula of its first (they all have the same).
-function lab.fill_count(player, id)
-  local open = open_of(player)
-  for _, bound in pairs(open and open.bound or {}) do
-    for _, set in ipairs(bound.sets or {}) do
-      if set.param == id and set.fill and set.count then
-        return set.count
-      end
-    end
-  end
-  return params.FILL_COUNT
-end
-
--- How many request lists a recipe parameter fills.
-function lab.fill_uses(player, id)
-  local open = open_of(player)
-  local count = 0
-  for _, bound in pairs(open and open.bound or {}) do
-    for _, set in ipairs(bound.sets or {}) do
-      if set.param == id and set.fill then
-        count = count + 1
-      end
-    end
-  end
-  return count
+  return have == wanted
 end
 
 -- What the edit's parameters are now: the chosen ones' values (their defaults) and what the worked-out ones come to. { [id] = value }.
@@ -639,9 +600,7 @@ function lab.show_values(player, all, only)
     if entity and entity.valid and (only == nil or only == unit) then
       local sets = {}
       for _, set in ipairs(bound.sets or {}) do
-        -- (a filled request list also follows the other parameters, which its amounts may name)
-        if set.path ~= "name" and set.path ~= "quality" and values[set.param] ~= nil
-            and (moved[set.param] or only ~= nil or (set.fill and next(moved) ~= nil)) then
+        if set.path ~= "name" and set.path ~= "quality" and values[set.param] ~= nil and (moved[set.param] or only ~= nil) then
           sets[#sets + 1] = set
         end
       end
@@ -649,12 +608,7 @@ function lab.show_values(player, all, only)
       if state then
         local differs = false
         for _, set in ipairs(sets) do
-          if set.fill then
-            differs = differs or lab.fill_differs(state, set, values)
-          else
-            local have = params.read_path(state, set.path)
-            differs = differs or (have ~= nil and have ~= values[set.param])
-          end
+          differs = differs or not holds(set, params.read_path(state, set.path), values[set.param])
         end
         if differs then
           state = params.apply_sets(state, sets, values)
@@ -687,16 +641,13 @@ function lab.part_changed(entity)
       local kept = false
       for _, set in ipairs(state and bound.sets or {}) do
         local param = find(list, set.param)
-        if param and set.fill then
-          -- (a request list filled from the recipe is put back: change the recipe instead)
-          kept = kept or lab.fill_differs(state, set, lab.current_values(open))
-        elseif param and set.path ~= "name" and set.path ~= "quality" then
+        if param and set.path ~= "name" and set.path ~= "quality" then
           local have = params.read_path(state, set.path)
           local now = lab.current_values(open)[param.id]
-          if have ~= nil and have ~= now then
+          if not holds(set, have, now) then
             if params.derived(param) then
               kept = true
-            elseif params.coerce(param, have) == have then
+            elseif have ~= nil and params.coerce(param, have) == have then
               lab.update_param(player, param.id, "default", have)
             end
           end
@@ -889,11 +840,6 @@ local function matching_paths(element_state, param)
   end
   if kind == "recipe" then
     local prototype = prototypes.entity[element_state.name]
-    -- A requester or buffer chest asks for what the recipe needs (its first request section is filled: see params.fill_filters).
-    if prototype and prototype.type == "logistic-container" and (prototype.logistic_mode == "requester" or prototype.logistic_mode == "buffer") then
-      found[1] = params.FILL_PATH
-      return found
-    end
     -- Any machine that can make the recipe the parameter starts as takes it (it is put in the machine when bound); with
     -- no recipe yet, the machine's own gives it.
     local categories = prototype and prototype.crafting_categories
@@ -1000,9 +946,9 @@ function lab.bind_area(player, area, release)
   local armed = lab.armed_binding(player)
   local param = open and armed and find(lab.params(player), armed.param)
   if not param then
-    return 0, 0
+    return 0, 0, {}
   end
-  local done, skipped = 0, 0
+  local done, skipped, chests = 0, 0, {}
   for _, entry in ipairs(world.capture(surface(), player.force, area, true)) do
     local entity = entry.world
     if entity and entity.valid and entity.type ~= "entity-ghost" and not lab.is_child_part(open, entity)
@@ -1040,17 +986,13 @@ function lab.bind_area(player, area, release)
         if param.default == nil and #paths > 0 then
           -- (a part of normal quality has none written down: the parameter starts as normal, not as nothing)
           param.default = params.read_path(entry.state, paths[1]) or (param.type == "quality" and "normal" or nil)
-          -- (a request list filled from a recipe is no value of the recipe)
-          if type(param.default) == "table" then
-            param.default = nil
-          end
           -- A building parameter swaps buildings of this kind and size only.
           if param.type == "entity" and prototypes.entity[param.default] then
             param.entity_type = prototypes.entity[param.default].type
           end
         end
         -- A machine with another recipe than the parameter's gets the parameter's, so what is shown is what is made.
-        if #paths > 0 and param.type == "recipe" and param.default and paths[1] ~= params.FILL_PATH then
+        if #paths > 0 and param.type == "recipe" and param.default then
           pcall(entity.set_recipe, param.default)
           local now = entity.get_recipe and entity.get_recipe()
           if not (now and now.name == param.default) then
@@ -1077,7 +1019,11 @@ function lab.bind_area(player, area, release)
             end
           end
         end
-        if #paths == 0 then
+        if #paths == 0 and param.type == "recipe" and lab.is_requester(entity) then
+          -- (a requester chest makes no recipe: it can ask for its ingredients, through parameters of their own, which the player is offered; see
+          -- lab.add_ingredient_params)
+          chests[#chests + 1] = entity.unit_number
+        elseif #paths == 0 then
           skipped = skipped + 1
         else
           local entry_bound = bound_entry(open, entity)
@@ -1088,10 +1034,6 @@ function lab.bind_area(player, area, release)
             end
             if not present then
               local set = { path = path, param = param.id }
-              -- (a request list asks for the recipe's ingredients, as many as the parameter's other request lists do)
-              if path == params.FILL_PATH and param.type == "recipe" then
-                set.fill, set.count = "ingredients", lab.fill_count(player, param.id)
-              end
               -- (an underground, splitter or loader bound to a belt parameter: which of its kind goes with each belt)
               if path == "name" and family and BELT_FAMILY[family.type] and belt_param(param) then
                 set.map = tier_map(entry.state.name)
@@ -1115,7 +1057,314 @@ function lab.bind_area(player, area, release)
     lab.show_values(player, true)
   end
   lab.highlight_param(player, param.id)
-  return done, skipped
+  return done, skipped, chests
+end
+
+-- A requester or buffer chest: what a recipe parameter offers ingredient parameters for (see lab.add_ingredient_params).
+function lab.is_requester(entity)
+  return entity ~= nil and entity.valid and entity.type == "logistic-container"
+    and (entity.prototype.logistic_mode == "requester" or entity.prototype.logistic_mode == "buffer")
+end
+
+-- How many request slots a requester chest of a mall gets for a recipe parameter: enough for most recipes; one with more ingredients gets more.
+local INGREDIENT_SLOTS = 4
+
+-- The request slots of requester chests (`units`) asking for what a recipe parameter's recipe needs, as the game's own parameters do it: for
+-- each slot an item parameter "item ingredient n of the recipe" and a number parameter for how many (ingredient_amount(recipe, item) * 5), both
+-- in the list where the player sees and changes them. Parameters made before for the same recipe parameter are used again (a second chest asks
+-- for the same). A slot whose ingredient the recipe does not have stays empty. Returns how many slots each chest got.
+function lab.add_ingredient_params(player, id, units)
+  local open = open_of(player)
+  local list = lab.params(player)
+  local recipe_param = open and find(list, id)
+  if not (recipe_param and recipe_param.type == "recipe") then
+    return 0
+  end
+  local slots = INGREDIENT_SLOTS
+  local recipe = type(recipe_param.default) == "string" and prototypes.recipe[recipe_param.default]
+  if recipe then
+    local items = 0
+    for _, ingredient in ipairs(recipe.ingredients) do
+      items = items + (ingredient.type == "item" and 1 or 0)
+    end
+    slots = math.max(slots, items)
+  end
+  local base = recipe_param.name or recipe_param.id
+  local pairs_made = {}
+  for number = 1, slots do
+    local item_formula = "item_ingredient(" .. base .. ", " .. number .. ")"
+    local item
+    -- (one made before, by what it is or by its name: its formula may have been changed since)
+    for _, param in ipairs(list) do
+      if param.type == "item" and param.formula == item_formula then
+        item = item or param
+      end
+    end
+    for _, param in ipairs(item and {} or list) do
+      if param.type == "item" and param.name == base .. "_item" .. number then
+        item = item or param
+      end
+    end
+    if not item then
+      item = lab.add_param(player, "item", base .. "_item" .. number)
+      item.formula = item_formula
+    end
+    local amount_call = "ingredient_amount(" .. base .. ", " .. item.name .. ")"
+    local count
+    for _, param in ipairs(list) do
+      if param.type == "number" and type(param.formula) == "string" and param.formula:find(amount_call, 1, true) then
+        count = count or param
+      end
+    end
+    for _, param in ipairs(count and {} or list) do
+      if param.type == "number" and param.name == base .. "_count" .. number then
+        count = count or param
+      end
+    end
+    if not count then
+      count = lab.add_param(player, "number", base .. "_count" .. number)
+      count.formula, count.min = amount_call .. " * 5", 0
+    end
+    pairs_made[number] = { item = item, count = count }
+  end
+  -- (the chests by their numbers: those of the editing area)
+  local wanted_units = {}
+  for _, unit in ipairs(units or {}) do
+    wanted_units[unit] = true
+  end
+  local chests = {}
+  for _, entity in ipairs(surface().find_entities_filtered({ type = "logistic-container" })) do
+    if wanted_units[entity.unit_number] then
+      chests[#chests + 1] = entity
+    end
+  end
+  for _, entity in ipairs(chests) do
+    if lab.is_requester(entity) then
+      local entry_bound = bound_entry(open, entity)
+      -- (bindings of the first section's slots by where they stood in the list give way: the slots are the ingredients' now)
+      local kept = {}
+      for _, set in ipairs(entry_bound.sets) do
+        if not tostring(set.path):find("^settings%.request_filters%.sections%.1%.filters%.") then
+          kept[#kept + 1] = set
+        end
+      end
+      entry_bound.sets = kept
+      for number, made in ipairs(pairs_made) do
+        local slot = "settings.request_filters.sections.#1.filters.#" .. number
+        for _, wanted in ipairs({ { path = slot .. ".name", param = made.item.id }, { path = slot .. ".count", param = made.count.id } }) do
+          local present = false
+          for index, set in ipairs(entry_bound.sets) do
+            if set.path == wanted.path then
+              -- (the slot was bound to something else: it is the ingredient's now)
+              entry_bound.sets[index] = wanted
+              present = true
+            end
+          end
+          if not present then
+            entry_bound.sets[#entry_bound.sets + 1] = wanted
+          end
+        end
+      end
+    end
+  end
+  open.dirty = true
+  lab.refresh_categories(player)
+  lab.refresh_markers(player)
+  lab.show_values(player, true)
+  return slots
+end
+
+-- ---------------------------------------------------------------------------------------------------------------------
+-- The settings of one part and what each is bound to (the panel beside a part's own window in the editor, see gui.open_part_params)
+
+-- What a setting is, in words: "Recipe", "Request slot 2: item", "Filter 1: amount" (a path of an element state, see params.read_path).
+function lab.setting_label(path)
+  path = tostring(path)
+  if path == "settings.recipe" then
+    return { "lb.ps-recipe" }
+  end
+  local section, slot, leaf = path:match("^settings%.request_filters%.sections%.#?(%d+)%.filters%.#?(%d+)%.(%w+)$")
+  local what = leaf == "name" and { "lb.ps-item" } or { "lb.ps-amount" }
+  if slot then
+    if section == "1" then
+      return { "lb.ps-request-slot", slot, what }
+    end
+    return { "lb.ps-section-slot", section, slot, what }
+  end
+  local index, key = path:match("^settings%.filters%.#?(%d+)%.(%w+)$")
+  if index then
+    return { "lb.ps-filter", index, key == "name" and { "lb.ps-item" } or { "lb.ps-amount" } }
+  end
+  -- (anything else by its last words: "constant", "first_constant")
+  local tail = path:gsub("^settings%.", ""):gsub("[%._]", " ")
+  return { "", tail }
+end
+
+-- The kind of parameter a setting takes: "recipe", "item", "fluid" or "number".
+local function setting_kind(path, holder)
+  if path == "settings.recipe" then
+    return "recipe"
+  end
+  local last = tostring(path):match("([^%.]+)$")
+  if last == "name" then
+    return (holder and holder.type == "fluid") and "fluid" or "item"
+  end
+  return "number"
+end
+
+-- The settings of a part that a parameter can set, in order: its recipe, its request slots (as many as it has, four at least, an empty one too:
+-- see params.slot_path), its filters and numbers, and whatever is bound already. Each { path, kind, label, value (what it holds now), param (the
+-- id of the parameter it is bound to, or nil) }.
+function lab.part_settings(player, entity)
+  local open = open_of(player)
+  if not (open and entity and entity.valid and entity.unit_number) then
+    return {}
+  end
+  local state = state_of(entity) or { settings = {} }
+  local bound = open.bound and open.bound[entity.unit_number]
+  local bound_to = {}
+  for _, set in ipairs(bound and bound.sets or {}) do
+    bound_to[set.path] = set.param
+  end
+  local rows, seen = {}, {}
+  local function add(path, kind)
+    if seen[path] then
+      return
+    end
+    seen[path] = true
+    rows[#rows + 1] = { path = path, kind = kind, label = lab.setting_label(path), value = params.read_path(state, path), param = bound_to[path] }
+  end
+  if entity.type == "assembling-machine" then
+    add("settings.recipe", "recipe")
+  end
+  if lab.is_requester(entity) then
+    -- (the first section's slots by their index: what a mall chest asks for)
+    local last = 0
+    local sections = state.settings and state.settings.request_filters and state.settings.request_filters.sections or {}
+    for _, section in ipairs(sections) do
+      if (section.index or 1) == 1 then
+        for _, filter in ipairs(section.filters or {}) do
+          last = math.max(last, filter.index or 0)
+        end
+      end
+    end
+    -- (four at least, and one empty slot after the last one used, to add one)
+    local highest = math.max(4, last >= 4 and last + 1 or 0)
+    for slot = 1, highest do
+      local base = "settings.request_filters.sections.#1.filters.#" .. slot
+      add(base .. ".name", "item")
+      add(base .. ".count", "number")
+    end
+  end
+  -- (the other settings that hold an item, a fluid or a number: filters, a combinator's constants)
+  local function walk(value, path)
+    if type(value) ~= "table" then
+      return
+    end
+    local keys = {}
+    for key in pairs(value) do
+      keys[#keys + 1] = key
+    end
+    table.sort(keys, function(a, b) return tostring(a) < tostring(b) end)
+    for _, key in ipairs(keys) do
+      local item = value[key]
+      local sub = path .. "." .. tostring(key)
+      if type(item) == "table" then
+        if not (lab.is_requester(entity) and sub == "settings.request_filters") then
+          walk(item, sub)
+        end
+      elseif (key == "name" and type(item) == "string" and (prototypes.item[item] or prototypes.fluid[item]))
+          or (LEAF_KEYS.number[key] and type(item) == "number") then
+        add(sub, setting_kind(sub, value))
+      end
+    end
+  end
+  walk(state.settings or {}, "settings")
+  for _, set in ipairs(bound and bound.sets or {}) do
+    if set.path ~= "name" and set.path ~= "quality" then
+      add(set.path, setting_kind(set.path))
+    end
+  end
+  return rows
+end
+
+-- Binds one setting of a part to a parameter, or lets it go (`id` nil). A parameter with no value yet takes the one the part holds. The part
+-- then holds the parameter's value (a worked-out one's result). Returns true when it changed.
+function lab.set_part_binding(player, entity, path, id)
+  local open = open_of(player)
+  if not (open and entity and entity.valid and entity.unit_number) then
+    return false
+  end
+  local param = id and find(lab.params(player), id)
+  if id and not param then
+    return false
+  end
+  local entry = bound_entry(open, entity)
+  local kept = {}
+  for _, set in ipairs(entry.sets) do
+    if set.path ~= path then
+      kept[#kept + 1] = set
+    end
+  end
+  entry.sets = kept
+  if param then
+    entry.sets[#entry.sets + 1] = { path = path, param = param.id }
+    if param.default == nil and not params.derived(param) then
+      local state = state_of(entity)
+      local have = state and params.read_path(state, path)
+      if have ~= nil and have ~= "" then
+        param.default = have
+      end
+    end
+  end
+  if #entry.sets == 0 and #(entry.when or {}) == 0 then
+    open.bound[entity.unit_number] = nil
+  end
+  open.dirty = true
+  lab.refresh_categories(player)
+  lab.refresh_markers(player)
+  if param then
+    lab.show_values(player, false, entity.unit_number)
+  end
+  return true
+end
+
+-- Which settings of which parts a parameter sets, for its "Used by": { { name = the part's name, label = the setting, count } }, the same
+-- setting of the same kind of part counted together.
+function lab.param_settings(player, id)
+  local open = open_of(player)
+  local found, by_key = {}, {}
+  for _, bound in pairs(open and open.bound or {}) do
+    local entity = bound.entity
+    if entity and entity.valid then
+      local name = entity.type == "entity-ghost" and entity.ghost_name or entity.name
+      for _, set in ipairs(bound.sets or {}) do
+        if set.param == id then
+          local key = name .. "|" .. set.path
+          if by_key[key] then
+            by_key[key].count = by_key[key].count + 1
+          else
+            by_key[key] = { name = name, path = set.path, count = 1 }
+            found[#found + 1] = by_key[key]
+          end
+        end
+      end
+    end
+  end
+  table.sort(found, function(a, b)
+    if a.name ~= b.name then return a.name < b.name end
+    return a.path < b.path
+  end)
+  for _, entry in ipairs(found) do
+    entry.label = (entry.path == "name") and { "lb.ps-building" } or (entry.path == "quality") and { "lb.ps-quality" }
+      or lab.setting_label(entry.path)
+  end
+  return found
+end
+
+-- What the edit's parameters are now (see lab.current_values), for the player editing.
+function lab.values_now(player)
+  return lab.current_values(open_of(player))
 end
 
 -- ---------------------------------------------------------------------------------------------------------------------
@@ -1363,7 +1612,8 @@ local function set_fits(open, set, entity, spot, state)
     local kind = (not set.map) and param and param.entity_type or spot.type
     return entity.type == kind
   end
-  return state ~= nil and params.read_path(state, set.path) ~= nil
+  -- (a request slot by its index goes with any requester chest: an empty one is made when it gets something)
+  return state ~= nil and (params.read_path(state, set.path) ~= nil or (params.slot_path(set.path) and lab.is_requester(entity)))
 end
 
 -- A building was built in the editing area where a bound part stood that was replaced by it in the same tick (a fast-replace of an
@@ -1595,7 +1845,7 @@ function lab.collect_bindings(open, entries, ids, definition_params)
           if set.map and wanted ~= nil then
             wanted = set.map[wanted]
           end
-          if set.fill or wanted == nil or have == wanted or (type(have) == "number" and tonumber(wanted) == have) then
+          if wanted == nil or holds(set, have, wanted) or (type(have) == "number" and tonumber(wanted) == have) then
             sets[#sets + 1] = copy(set)
           else
             released = released + 1

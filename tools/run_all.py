@@ -132,7 +132,8 @@ MOD_FILES = ["control.lua", "data.lua", "data-final-fixes.lua", "settings.lua", 
 
 def source_files():
     paths = [ROOT / name for name in MOD_FILES]
-    paths += sorted((ROOT / "runtime").glob("*.lua")) + sorted((ROOT / "core").glob("*.lua"))
+    # (the folders inside too: runtime/lab, runtime/gui, ... A change there left a kept game running the code from before)
+    paths += sorted((ROOT / "runtime").rglob("*.lua")) + sorted((ROOT / "core").rglob("*.lua"))
     return paths
 
 
@@ -203,7 +204,7 @@ def fingerprint() -> str:
     and this mod's are far past that 1 MiB limit.)"""
     digest = hashlib.sha256()
     paths = [ROOT / name for name in MOD_FILES]
-    paths += sorted((ROOT / "runtime").glob("*.lua")) + sorted((ROOT / "core").glob("*.lua"))
+    paths += sorted((ROOT / "runtime").rglob("*.lua")) + sorted((ROOT / "core").rglob("*.lua"))
     paths.append(t.MODS / "lb-screenshot-probe_0.1.0" / "control.lua")
     # (and the mods it runs with: a game kept from another folder of mods is started again)
     digest.update(str(t.MODS).encode())

@@ -107,10 +107,23 @@ local function recipe_of(value)
   return recipe
 end
 
--- The nth of a recipe's ingredients or products (of one kind, "item" or "fluid", when given), counted from 1.
+-- The nth of a recipe's ingredients or products (of one kind, "item" or "fluid", when given), counted from 1. A recipe with fewer has nothing
+-- there: the name is "" and the amount 0, as the game's own parameters leave the slot of a missing ingredient empty (a mall chest asks for
+-- the four ingredients a recipe may have; one with two leaves the other two slots empty).
+local NOTHING = { name = "", amount = 0 }
 local function nth(value, index, list_name, kind)
   local recipe = recipe_of(value)
-  local wanted = tonumber(index) or 1
+  local wanted = tonumber(index)
+  if wanted == nil and type(index) == "string" then
+    -- (an ingredient by its name: how many of it, the amount of the slot an "ingredient of" parameter fills)
+    for _, entry in ipairs(index ~= "" and recipe[list_name] or {}) do
+      if entry.name == index and (kind == nil or entry.type == kind) then
+        return entry
+      end
+    end
+    return NOTHING
+  end
+  wanted = wanted or 1
   local count = 0
   for _, entry in ipairs(recipe[list_name] or {}) do
     if kind == nil or entry.type == kind then
@@ -120,7 +133,7 @@ local function nth(value, index, list_name, kind)
       end
     end
   end
-  error((list_name == "ingredients" and "no-ingredient|" or "no-product|") .. tostring(math.floor(wanted)))
+  return NOTHING
 end
 
 -- Functions of names (they take text and give text, or a number about what the text names).
@@ -135,6 +148,9 @@ local NAME_FUNCTIONS = {
   product_amount = function(r, n) return nth(r, n, "products").amount end,
   crafting_time = function(r) return recipe_of(r).time end,
   stack_size = function(i)
+    if i == "" then
+      return 0
+    end
     local item = type(i) == "string" and facts().item(i)
     if not item then
       error("no-item|" .. tostring(i))
@@ -142,6 +158,9 @@ local NAME_FUNCTIONS = {
     return item.stack_size
   end,
   rocket_capacity = function(i)
+    if i == "" then
+      return 0
+    end
     local item = type(i) == "string" and facts().item(i)
     if not item then
       error("no-item|" .. tostring(i))
@@ -164,8 +183,8 @@ end
 
 -- Why a formula has no value, as a code and what it names: "unknown|count" -> "unknown", "count". The codes: open-text (a " that is not closed),
 -- unexpected (a character or word where it does not belong), not-number, empty, end (the formula stops too soon), paren (a missing ")"),
--- unknown-function, unknown (a name no parameter has), zero (a division by zero), not-text (a name was wanted), no-facts, no-recipe, no-item,
--- no-ingredient, no-product (a recipe with fewer than that). The locale has a text for each (lb.formula-<code>).
+-- unknown-function, unknown (a name no parameter has), zero (a division by zero), not-text (a name was wanted), no-facts, no-recipe, no-item.
+-- The locale has a text for each (lb.formula-<code>).
 function params.reason_parts(reason)
   local code, detail = tostring(reason or ""):match("^([%w%-]+)|(.*)$")
   return code or tostring(reason or ""), detail or ""
@@ -481,9 +500,6 @@ function params.derived(param)
   return param ~= nil and ((param.formula ~= nil and param.formula ~= "") or (param.rules ~= nil and #param.rules > 0))
 end
 
--- The values by name that go with a table of values made by params.values (for the amounts of a filled request list, see params.fill_filters).
-local NAMES = setmetatable({}, { __mode = "k" })
-
 -- The values of a definition's parameters: the defaults, `overrides` (by parameter id) where they differ, and the
 -- derived ones worked out after them. A derived parameter is worked out from the others; its rules (conditions on other parameters,
 -- the first rule that holds gives the value, else the default) or its formula. Derived parameters may use one another in any order.
@@ -527,7 +543,12 @@ function params.values(definition, overrides, definitions)
         end
       else
         local result = params.evaluate(param.formula, by_name)
-        value = params.coerce(param, result ~= nil and result or param.default, definitions)
+        if result == "" and (param.type == "item" or param.type == "fluid") then
+          -- (nothing: an ingredient a recipe does not have. The slot it is bound to is left empty, see params.apply_sets)
+          value = ""
+        else
+          value = params.coerce(param, result ~= nil and result or param.default, definitions)
+        end
       end
       if value ~= values[param.id] then
         changed = true
@@ -539,7 +560,6 @@ function params.values(definition, overrides, definitions)
       break
     end
   end
-  NAMES[values] = by_name
   return values, by_name
 end
 
@@ -633,71 +653,41 @@ local function segments_of(path)
   return list
 end
 
--- The value at a path of an element state ("name", "quality", "settings.recipe", "settings.filters.1.name"), or nil.
+-- The entry of a list whose `index` is n, for a segment "#n" (a slot of a request section: the game writes only the slots that hold something,
+-- each with its index, so the third slot need not be the third entry). Returns the entry and where it is in the list.
+local function slot_of(list, segment)
+  local wanted = tonumber(segment:sub(2))
+  for position, entry in ipairs(list) do
+    if type(entry) == "table" and entry.index == wanted then
+      return entry, position
+    end
+  end
+  return nil
+end
+
+local function step(current, segment)
+  if type(segment) == "string" and segment:sub(1, 1) == "#" then
+    return (slot_of(current, segment))
+  end
+  return current[segment]
+end
+
+-- The value at a path of an element state ("name", "quality", "settings.recipe", "settings.filters.1.name",
+-- "settings.request_filters.sections.#1.filters.#3.name" for the third slot of the first section), or nil.
 function params.read_path(state, path)
   local current = state
   for _, segment in ipairs(segments_of(path)) do
     if type(current) ~= "table" then
       return nil
     end
-    current = current[segment]
+    current = step(current, segment)
   end
   return current
 end
 
--- A request list filled from a recipe parameter (a requester chest of a mall that asks for what the chosen recipe needs): the binding's path is
--- FILL_PATH, its `fill` says from what ("ingredients" or "products"; only items can be requested) and its `count` how many of each, a formula of
--- `amount` (how many one craft takes or gives), `stack` (the item's stack size) and the other parameters by name.
-params.FILL_PATH = "settings.request_filters"
-params.FILL_COUNT = "amount * 5"
-
--- The filters of a request list for a recipe, or nil when the recipe is not known (outside the game, or no such recipe). `template` is a filter
--- of the list as it was: its quality, comparison and planet are kept.
-function params.fill_filters(recipe_name, kind, count_formula, names, template)
-  local known = params.facts
-  local recipe = known and type(recipe_name) == "string" and known.recipe(recipe_name)
-  if not recipe then
-    return nil
-  end
-  template = template or {}
-  local filters, seen = {}, {}
-  for _, entry in ipairs(recipe[kind == "products" and "products" or "ingredients"] or {}) do
-    if entry.type == "item" and not seen[entry.name] then
-      seen[entry.name] = true
-      local item = known.item(entry.name)
-      local scope = setmetatable({ amount = entry.amount, stack = item and item.stack_size or 1 }, { __index = names or {} })
-      local count = tonumber((params.evaluate(count_formula or params.FILL_COUNT, scope)))
-      if count == nil or count ~= count or count == math.huge then
-        count = entry.amount
-      end
-      filters[#filters + 1] = { index = #filters + 1, name = entry.name, quality = template.quality or "normal",
-        comparator = template.comparator or "=", count = math.max(1, math.ceil(count - 1e-9)), import_from = template.import_from }
-    end
-  end
-  return filters
-end
-
--- Puts a filled request list into a copy of the settings (`settings` is changed): its first section holds the recipe's items, the others stay.
-local function fill_requests(settings, binding, value, names)
-  local requests = type(settings.request_filters) == "table" and settings.request_filters or {}
-  local sections = type(requests.sections) == "table" and requests.sections or {}
-  local section
-  for number, existing in ipairs(sections) do
-    if (existing.index or number) == 1 then
-      section = existing
-    end
-  end
-  local filters = params.fill_filters(value, binding.fill, binding.count, names, section and section.filters and section.filters[1])
-  if not filters then
-    return
-  end
-  if not section then
-    section = { index = 1 }
-    table.insert(sections, 1, section)
-  end
-  section.filters = #filters > 0 and filters or nil
-  requests.sections = sections
-  settings.request_filters = requests
+-- Whether a path names a slot by its index ("#n"): a slot that is empty now is made when it gets something.
+function params.slot_path(path)
+  return type(path) == "string" and path:find("#", 1, true) ~= nil
 end
 
 -- A copy of the state with the bound values put in. A path that does not lead to something in the state is skipped.
@@ -710,6 +700,8 @@ function params.apply_sets(state, sets, values)
     position = state.position, settings = state.settings,
   }
   local copied = false
+  -- (slots made or emptied: one with no name left is taken out of its list at the end)
+  local touched = {}
   for _, binding in ipairs(sets) do
     local value = values[binding.param]
     -- (a part that takes the one of its kind that goes with the value: an underground or a splitter bound to a belt parameter. With none for that
@@ -717,26 +709,58 @@ function params.apply_sets(state, sets, values)
     if value ~= nil and type(binding.map) == "table" then
       value = binding.map[value]
     end
-    if value ~= nil and binding.fill then
-      if not copied then
+    if value ~= nil then
+      local segments = segments_of(binding.path)
+      if segments[1] == "settings" and not copied then
         result.settings = copy(state.settings) or {}
         copied = true
       end
-      fill_requests(result.settings, binding, value, NAMES[values])
-    elseif value ~= nil then
-      local segments = segments_of(binding.path)
-      if segments[1] == "settings" and not copied then
-        result.settings = copy(state.settings)
-        copied = true
-      end
-      local holder = result
+      local making = params.slot_path(binding.path)
+      local holder, list = result, nil
       for index = 1, #segments - 1 do
-        holder = type(holder) == "table" and holder[segments[index]] or nil
+        local segment = segments[index]
+        local next_holder = type(holder) == "table" and step(holder, segment) or nil
+        if next_holder == nil and making and type(holder) == "table" then
+          -- (a slot that is empty now, or the list it is in: made, as the game writes it)
+          if type(segment) == "string" and segment:sub(1, 1) == "#" then
+            next_holder = { index = tonumber(segment:sub(2)) }
+            if segments[index - 1] == "filters" then
+              next_holder.quality, next_holder.comparator = "normal", "="
+            end
+            holder[#holder + 1] = next_holder
+          else
+            next_holder = {}
+            holder[segment] = next_holder
+          end
+        end
+        if type(segment) == "string" and segment:sub(1, 1) == "#" then
+          list = holder
+        end
+        holder = next_holder
       end
       local last = segments[#segments]
+      if type(holder) == "table" and value == "" and last == "name" then
+        -- (nothing: an ingredient the recipe does not have. The slot is left empty)
+        holder.name = nil
+        if list then
+          touched[#touched + 1] = { list = list, entry = holder }
+        end
       -- (a quality that is not written down is normal, and is put in: a building or recipe of normal quality has none)
-      if type(holder) == "table" and (holder[last] ~= nil or last == "quality" or last == "recipe_quality") then
+      elseif type(holder) == "table" and (holder[last] ~= nil or last == "quality" or last == "recipe_quality" or making) then
         holder[last] = value
+        if making and list then
+          touched[#touched + 1] = { list = list, entry = holder }
+        end
+      end
+    end
+  end
+  for _, slot in ipairs(touched) do
+    if slot.entry.name == nil then
+      for position, entry in ipairs(slot.list) do
+        if entry == slot.entry then
+          table.remove(slot.list, position)
+          break
+        end
       end
     end
   end

@@ -1604,15 +1604,28 @@ function api.lab_param_remove(id)
   return json({ ok = lab.remove_param(game.players[1], id) })
 end
 
+-- (for tests) opens the window of the part of a design at a place (in the coordinates of the design's own slot), as a click on it does: the
+-- panel of its parameters comes beside it.
+function api.lab_open_part(definition_id, x, y)
+  local player = game.players[1]
+  local slot = storage.lb.lab.slots[definition_id]
+  local entity = player.surface.find_entities_filtered({ position = { slot.x + x, slot.y + y }, radius = 0.4 })[1]
+  if not entity then
+    return json({ ok = false })
+  end
+  player.opened = entity
+  return json({ ok = player.opened == entity, panel = player.gui.relative["lb-part-params1"] ~= nil })
+end
+
 -- Binds the parts in a box (in the coordinates of the design's own slot) to a parameter, as the binding tool does.
 function api.lab_bind(definition_id, id, x1, y1, x2, y2, condition, release)
   local player = game.players[1]
   local slot = storage.lb.lab.slots[definition_id]
   lab.arm_binding(player, id, condition)
-  local done, skipped = lab.bind_area(player, { left_top = { x = slot.x + x1, y = slot.y + y1 },
+  local done, skipped, chests = lab.bind_area(player, { left_top = { x = slot.x + x1, y = slot.y + y1 },
     right_bottom = { x = slot.x + x2, y = slot.y + y2 } }, release)
   player.clear_cursor()
-  return json({ done = done, skipped = skipped })
+  return json({ done = done, skipped = skipped, chests = chests and #chests or 0 })
 end
 
 -- (for tests) a part that is bound to parameters: its name and place.
@@ -1680,7 +1693,8 @@ end
 -- or slide; `nth` picks among elements of the same name (the cards of a list). Returns how many there are.
 function api.gui_act(frame_name, element_name, action, value, nth)
   local player = game.players[1]
-  local frame = player.gui.screen[frame_name]
+  -- (a panel beside one of the game's windows, too)
+  local frame = player.gui.screen[frame_name] or player.gui.relative[frame_name]
   if not frame then
     return json({ error = "no window " .. frame_name })
   end
@@ -1816,7 +1830,7 @@ end
 
 -- How many elements of a name a window has.
 function api.gui_count(frame_name, element_name)
-  local frame = game.players[1].gui.screen[frame_name] or game.players[1].gui.top[frame_name]
+  local frame = game.players[1].gui.screen[frame_name] or game.players[1].gui.top[frame_name] or game.players[1].gui.relative[frame_name]
   return json({ window = frame ~= nil, count = frame and #find_named(frame, element_name) or 0 })
 end
 

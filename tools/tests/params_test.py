@@ -2992,7 +2992,8 @@ def run_dependent(game):
     state = game.call("lab_params_state")
     t.check("and the parameter keeps its formula", [p for p in state["params"] if p["id"] == item["id"]][0].get("formula") == "item_ingredient(recipe, 1)",
             state["params"])
-    # A mall: a second requester chest, with no request yet, bound to the recipe parameter asks for the recipe's ingredients.
+    # A mall: a second requester chest, with no request yet. The recipe parameter's tool drawn over it asks whether it should request the
+    # recipe's ingredients, and yes adds a parameter for each slot (an item ingredient of the recipe, and how many), visible in the list.
     game.call("lab_place", "pdep", "requester-chest", 15.5, 5.5, 0)
     mall = ("/sc __living-blueprints__ local slot = storage.lb.lab.slots['pdep'] local c = game.surfaces['living-blueprints-lab'].find_entities_filtered("
             "{ name = 'requester-chest', position = { slot.x + 15.5, slot.y + 5.5 } })[1] local out = {} "
@@ -3001,12 +3002,47 @@ def run_dependent(game):
     def mall_asks():
         return game.rcon.command(mall).strip()
     taken = game.call("lab_bind", "pdep", recipe["id"], 14, 4, 17, 7)
-    t.check("an empty requester chest is bound to the recipe parameter", taken["done"] == 1, taken)
-    t.check("and asks for the recipe's ingredients, five crafts' worth (steel chest: 8 steel plates)", mall_asks() == "steel-plate=40", mall_asks())
+    t.check("a requester chest in the recipe parameter's box is not bound: it makes no recipe", taken.get("chests") == 1 and taken["done"] == 0
+            and mall_asks() == "", [taken, mall_asks()])
+    # Its own window has the panel of its settings: each request slot, and a button for the recipe's ingredients.
+    opened = game.call("lab_open_part", "pdep", 15.5, 5.5)
+    t.check("the chest's window has the panel of its parameters beside it", opened.get("panel") is True, opened)
+    rows = game.call("gui_count", "lb-part-params1", "lb-ps-param").get("count")
+    t.check("listing four request slots, item and amount each", rows == 8, rows)
+    game.call("gui_act", "lb-part-params1", "lb-ps-fill", "click")
+    state = game.call("lab_params_state")
+    names = {p["name"]: p for p in state["params"]}
+    # (the first ingredient's is the item parameter made above, whose formula is item_ingredient(recipe, 1): it is used again)
+    t.check("yes adds an ingredient and an amount parameter for each of four slots, using one that is the first ingredient already",
+            all(("recipe_item%d" % n) in names for n in range(2, 5)) and all(("recipe_count%d" % n) in names for n in range(1, 5))
+            and "recipe_item1" not in names and names["recipe_count1"].get("formula") == "ingredient_amount(recipe, input) * 5", sorted(names))
+    t.check("as the game's own parameters: item ingredient n of the recipe, five crafts' worth of it",
+            names.get("recipe_item2", {}).get("formula") == "item_ingredient(recipe, 2)"
+            and names.get("recipe_count2", {}).get("formula") == "ingredient_amount(recipe, recipe_item2) * 5", [names.get("recipe_item2"), names.get("recipe_count2")])
+    t.check("the chest asks for the recipe's ingredients (steel chest: 8 steel plates, five crafts' worth); the slots of missing ones stay empty",
+            mall_asks() == "steel-plate=40", mall_asks())
     game.call("lab_param_update", recipe["id"], "default", "electronic-circuit")
     t.check("another recipe: the chest asks for its ingredients instead", mall_asks() == "iron-plate=5 copper-cable=15", mall_asks())
-    game.call("lab_param_update", recipe["id"], "fill_count", "stack")
-    t.check("the amount is a formula of the ingredient (here a stack of each)", mall_asks() == "iron-plate=100 copper-cable=200", mall_asks())
+    game.call("lab_param_update", names["recipe_count2"]["id"], "formula", "stack_size(recipe_item2)")
+    t.check("an amount is the player's to change (here a stack of the second)", mall_asks() == "iron-plate=5 copper-cable=200", mall_asks())
+    game.call("lab_param_update", recipe["id"], "default", "steel-chest")
+    t.check("a recipe with fewer ingredients empties the other slots", mall_asks() == "steel-plate=40", mall_asks())
+    # A third chest gets the same parameters, none added.
+    game.call("lab_place", "pdep", "requester-chest", 18.5, 5.5, 0)
+    count_before = len(state["params"])
+    game.call("lab_open_part", "pdep", 18.5, 5.5)
+    game.call("gui_act", "lb-part-params1", "lb-ps-fill", "click")
+    t.check("another chest asks through the same parameters", len(game.call("lab_params_state")["params"]) == count_before)
+    # The machine's panel: its recipe, set by the recipe parameter; picked off and on again.
+    game.call("lab_open_part", "pdep", 10.5, 10.5)
+    game.call("gui_act", "lb-part-params1", "lb-ps-param", "select", 1)
+    released = game.rcon.command("/sc __living-blueprints__ local o = storage.lb.lab.open[1] local n = 0 for _, b in pairs(o.bound) do if b.entity.valid and b.entity.name == 'assembling-machine-2' then n = #b.sets end end rcon.print(n)").strip()
+    t.check("unbound, the machine has no setting bound", released == "0", released)
+    game.call("lab_open_part", "pdep", 10.5, 10.5)
+    game.call("gui_act", "lb-part-params1", "lb-ps-param", "select", 2)
+    bound_again = game.rcon.command("/sc __living-blueprints__ local o = storage.lb.lab.open[1] local n = 0 for _, b in pairs(o.bound) do if b.entity.valid and b.entity.name == 'assembling-machine-2' then n = #b.sets end end rcon.print(n)").strip()
+    t.check("picked again, its recipe is the parameter's", bound_again == "1", bound_again)
+    game.run("game.players[1].opened = nil")
     game.call("lab_param_update", recipe["id"], "default", "steel-chest")
     # The window says what a worked-out parameter comes to.
     t.check("the parameters window opens", game.call("params_editor_open")["window"] is True)
@@ -3016,8 +3052,6 @@ def run_dependent(game):
                                 "local f = find(c) if f then return f end end end local l = find(game.players[1].gui.screen['lb-params']) "
                                 "rcon.print(l and serpent.line(l.caption) or 'none')").strip()
     t.check("naming the item it comes to", "steel-plate" in caption, caption)
-    game.call("gui_act", "lb-params", "lb-pm-edit", "click", None, 1)
-    t.check("the recipe parameter shows the amount its request lists ask for", game.call("gui_count", "lb-params", "lb-pm-fill-count")["count"] == 1)
     game.call("lab_commit_player")
     # Placed in the world, the mall chest asks for what the placement's recipe needs.
     game.run("local p = game.players[1] p.clear_cursor() p.get_main_inventory().clear()")
@@ -3039,7 +3073,8 @@ def run_dependent(game):
              "for _, f in pairs(c.get_logistic_sections().get_section(1).filters) do "
              "if f.value then out[#out + 1] = f.value.name .. '=' .. tostring(f.min) end end end table.sort(out) rcon.print(table.concat(out, ' '))")
     t.check("a placement with another recipe: its chests ask for that recipe's ingredients",
-            bool(t.wait_until(lambda: "copper-cable=200" in game.rcon.command(world))),
+            bool(t.wait_until(lambda: "copper-cable=200" in game.rcon.command(world) and "iron-plate=5" in game.rcon.command(world)
+                              and "steel-plate" not in game.rcon.command(world))),
             [game.rcon.command(world), game.call("entities", 630, -10, 670, 30), game.call("instance", placed)])
 
 

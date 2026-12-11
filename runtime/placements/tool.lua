@@ -20,12 +20,16 @@ function tool.bind(player, area, release)
     return
   end
   local before = lab.snapshot_params(player)
-  local done, skipped = lab.bind_area(player, area, release)
+  local done, skipped, chests = lab.bind_area(player, area, release)
   -- (in the game's undo queue only: a bar for every box drawn would be in the way)
   if before and done > 0 then
     gui.offer_undo(player, { release and "lb.undo-param-released" or "lb.undo-param-bound" }, "params", before)
   end
-  if done == 0 and skipped == 0 then
+  if chests and #chests > 0 and done == 0 then
+    -- (requester chests in the box of a recipe parameter: they make no recipe; their own window says what each slot asks for, and offers
+    -- parameters for the recipe's ingredients)
+    gui.print_message(player, { "lb.bind-requester-hint" }, "warn")
+  elseif done == 0 and skipped == 0 then
     gui.print_message(player, { "lb.bind-nothing" }, "warn")
   elseif release then
     gui.notify(player, { "lb.bind-released", done })

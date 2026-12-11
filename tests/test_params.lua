@@ -347,10 +347,12 @@ return function(check, assert_equal, state, build_definitions)
       assert_equal(params.evaluate("stack_size(ingredient(r, 1))", { r = "steel-plate" }), 100, "functions nest")
       assert_equal(params.evaluate("rocket_capacity(\"iron-plate\")", {}), 1000)
       assert_equal(params.evaluate('if(fast, item_ingredient(r, 1), "copper-plate")', { fast = false, r = "steel-plate" }), "copper-plate")
-      local value, reason = params.evaluate("item_ingredient(r, 2)", { r = "steel-plate" })
-      assert_equal(value, nil)
-      assert_equal(reason, "no-ingredient|2")
-      value, reason = params.evaluate("ingredient(r, 1)", { r = "nothing" })
+      assert_equal(params.evaluate("item_ingredient(r, 2)", { r = "steel-plate" }), "", "no second ingredient: nothing, the slot stays empty")
+      assert_equal(params.evaluate("ingredient_amount(r, 2)", { r = "steel-plate" }), 0)
+      assert_equal(params.evaluate("ingredient_amount(r, i)", { r = "electronic-circuit", i = "copper-cable" }), 3, "the amount of a named ingredient")
+      assert_equal(params.evaluate("ingredient_amount(r, i)", { r = "electronic-circuit", i = "" }), 0)
+      assert_equal(params.evaluate("stack_size(i)", { i = "" }), 0)
+      local value, reason = params.evaluate("ingredient(r, 1)", { r = "nothing" })
       assert_equal(reason, "no-recipe|nothing")
       value, reason = params.evaluate("ingredient(3, 1)", {})
       assert_equal(reason, "not-text")
@@ -373,15 +375,15 @@ return function(check, assert_equal, state, build_definitions)
     assert_equal(reason, "no-facts", "outside the game")
   end)
 
-  check("a request list filled from a recipe parameter asks for its ingredients", function()
+  check("request slots bound to ingredient parameters follow the recipe; a missing ingredient leaves its slot empty", function()
     local saved = params.facts
     params.facts = {
       recipe = function(name)
         return ({
           ["electronic-circuit"] = { ingredients = { { type = "item", name = "iron-plate", amount = 1 }, { type = "item", name = "copper-cable", amount = 3 } },
             products = { { type = "item", name = "electronic-circuit", amount = 1 } }, time = 0.5 },
-          ["sulfur"] = { ingredients = { { type = "fluid", name = "water", amount = 30 }, { type = "fluid", name = "petroleum-gas", amount = 30 } },
-            products = { { type = "item", name = "sulfur", amount = 2 } }, time = 1 },
+          ["steel-plate"] = { ingredients = { { type = "item", name = "iron-plate", amount = 5 } },
+            products = { { type = "item", name = "steel-plate", amount = 1 } }, time = 16 },
         })[name]
       end,
       item = function(name)
@@ -390,30 +392,40 @@ return function(check, assert_equal, state, build_definitions)
     }
     local ok, failure = pcall(function()
       local definition = { params = {
-        { id = "r", name = "recipe", type = "recipe", default = "electronic-circuit" },
-        { id = "k", name = "crafts", type = "number", default = 10 },
+        { id = "r", name = "recipe", type = "recipe", default = "steel-plate" },
+        { id = "i1", name = "recipe_item1", type = "item", formula = "item_ingredient(recipe, 1)" },
+        { id = "n1", name = "recipe_count1", type = "number", formula = "ingredient_amount(recipe, recipe_item1) * 5" },
+        { id = "i2", name = "recipe_item2", type = "item", formula = "item_ingredient(recipe, 2)" },
+        { id = "n2", name = "recipe_count2", type = "number", formula = "ingredient_amount(recipe, recipe_item2) * 5" },
       } }
-      local set = { path = params.FILL_PATH, param = "r", fill = "ingredients", count = "amount * crafts" }
+      local slot = "settings.request_filters.sections.#1.filters.#"
+      local sets = { { path = slot .. "1.name", param = "i1" }, { path = slot .. "1.count", param = "n1" },
+        { path = slot .. "2.name", param = "i2" }, { path = slot .. "2.count", param = "n2" } }
+      local values = params.values(definition, {})
+      assert_equal(values.i2, "", "steel has one ingredient: the second is nothing")
       local chest = { name = "requester-chest", settings = { request_filters = { sections = {
-        { index = 1, filters = { { index = 1, name = "wooden-chest", quality = "normal", comparator = "=", count = 50 } } },
+        { index = 1, filters = { { index = 1, name = "steel-plate", quality = "normal", comparator = "=", count = 40 } } },
         { index = 2, filters = { { index = 1, name = "coal", count = 5 } } } } } } }
-      local filled = params.apply_sets(chest, { set }, params.values(definition, {}))
-      local filters = filled.settings.request_filters.sections[1].filters
-      assert_equal(#filters, 2)
+      local placed = params.apply_sets(chest, sets, values)
+      local filters = placed.settings.request_filters.sections[1].filters
+      assert_equal(#filters, 1, "the empty slot is not made")
       assert_equal(filters[1].name, "iron-plate")
-      assert_equal(filters[1].count, 10, "amount * crafts, with crafts a parameter")
-      assert_equal(filters[2].name, "copper-cable")
-      assert_equal(filters[2].count, 30)
-      assert_equal(filled.settings.request_filters.sections[2].filters[1].name, "coal", "the other sections stay")
-      assert_equal(chest.settings.request_filters.sections[1].filters[1].name, "wooden-chest", "the state given is not changed")
-      set.count = "stack"
-      filters = params.apply_sets(chest, { set }, params.values(definition, {})).settings.request_filters.sections[1].filters
-      assert_equal(filters[2].count, 200, "a stack of each")
-      -- an empty chest gets a list; fluids cannot be requested
-      local empty = params.apply_sets({ name = "requester-chest", settings = {} }, { set }, params.values(definition, { r = "electronic-circuit" }))
-      assert_equal(#empty.settings.request_filters.sections[1].filters, 2)
-      local fluids = params.apply_sets(chest, { set }, params.values(definition, { r = "sulfur" }))
-      assert_equal(fluids.settings.request_filters.sections[1].filters, nil, "a recipe of fluids only: nothing to request")
+      assert_equal(filters[1].count, 25)
+      assert_equal(placed.settings.request_filters.sections[2].filters[1].name, "coal", "the other sections stay")
+      assert_equal(chest.settings.request_filters.sections[1].filters[1].name, "steel-plate", "the state given is not changed")
+      -- the second slot is made when the recipe has a second ingredient, and emptied again
+      local circuit = params.apply_sets(placed, sets, params.values(definition, { r = "electronic-circuit" }))
+      filters = circuit.settings.request_filters.sections[1].filters
+      assert_equal(#filters, 2)
+      assert_equal(params.read_path(circuit, slot .. "2.name"), "copper-cable")
+      assert_equal(params.read_path(circuit, slot .. "2.count"), 15)
+      assert_equal(params.read_path(circuit, slot .. "1.count"), 5)
+      local back = params.apply_sets(circuit, sets, values)
+      assert_equal(#back.settings.request_filters.sections[1].filters, 1, "and emptied again")
+      -- a chest with no requests at all gets the list
+      local empty = params.apply_sets({ name = "requester-chest", settings = {} }, sets, params.values(definition, { r = "electronic-circuit" }))
+      assert_equal(params.read_path(empty, slot .. "2.name"), "copper-cable")
+      assert_equal(empty.settings.request_filters.sections[1].index, 1)
     end)
     params.facts = saved
     assert(ok, failure)
