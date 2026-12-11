@@ -6,6 +6,11 @@ Date: ????
       formula, and "Depends on" picks an item or fluid ingredient or product of another parameter, the nth one. Formulas know recipes and
       items: ingredient, product, their amounts, crafting time, stack size and rocket capacity, and they nest (the stack size of the first
       ingredient of the chosen recipe).
+    - The editor shows what a blueprint with parameters builds: parts set by a formula or rules hold what it comes to now, and the parameters
+      window says it next to the formula. A machine's recipe (or another bound setting) changed by hand sets its parameter, and what depends on
+      it follows; a part set by a formula and changed by hand is put back.
+    - A requester or buffer chest can be bound to a recipe parameter: it asks for the recipe's ingredients, as many of each as a formula says
+      (amount * 5 at first; amount per craft, stack size and the other parameters can be used). A mall assembler and its chest follow one choice.
 ---------------------------------------------------------------------------------------------------
 Version: 0.1.13
 Date: 2026-12-11

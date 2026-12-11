@@ -373,6 +373,52 @@ return function(check, assert_equal, state, build_definitions)
     assert_equal(reason, "no-facts", "outside the game")
   end)
 
+  check("a request list filled from a recipe parameter asks for its ingredients", function()
+    local saved = params.facts
+    params.facts = {
+      recipe = function(name)
+        return ({
+          ["electronic-circuit"] = { ingredients = { { type = "item", name = "iron-plate", amount = 1 }, { type = "item", name = "copper-cable", amount = 3 } },
+            products = { { type = "item", name = "electronic-circuit", amount = 1 } }, time = 0.5 },
+          ["sulfur"] = { ingredients = { { type = "fluid", name = "water", amount = 30 }, { type = "fluid", name = "petroleum-gas", amount = 30 } },
+            products = { { type = "item", name = "sulfur", amount = 2 } }, time = 1 },
+        })[name]
+      end,
+      item = function(name)
+        return ({ ["iron-plate"] = { stack_size = 100 }, ["copper-cable"] = { stack_size = 200 } })[name]
+      end,
+    }
+    local ok, failure = pcall(function()
+      local definition = { params = {
+        { id = "r", name = "recipe", type = "recipe", default = "electronic-circuit" },
+        { id = "k", name = "crafts", type = "number", default = 10 },
+      } }
+      local set = { path = params.FILL_PATH, param = "r", fill = "ingredients", count = "amount * crafts" }
+      local chest = { name = "requester-chest", settings = { request_filters = { sections = {
+        { index = 1, filters = { { index = 1, name = "wooden-chest", quality = "normal", comparator = "=", count = 50 } } },
+        { index = 2, filters = { { index = 1, name = "coal", count = 5 } } } } } } }
+      local filled = params.apply_sets(chest, { set }, params.values(definition, {}))
+      local filters = filled.settings.request_filters.sections[1].filters
+      assert_equal(#filters, 2)
+      assert_equal(filters[1].name, "iron-plate")
+      assert_equal(filters[1].count, 10, "amount * crafts, with crafts a parameter")
+      assert_equal(filters[2].name, "copper-cable")
+      assert_equal(filters[2].count, 30)
+      assert_equal(filled.settings.request_filters.sections[2].filters[1].name, "coal", "the other sections stay")
+      assert_equal(chest.settings.request_filters.sections[1].filters[1].name, "wooden-chest", "the state given is not changed")
+      set.count = "stack"
+      filters = params.apply_sets(chest, { set }, params.values(definition, {})).settings.request_filters.sections[1].filters
+      assert_equal(filters[2].count, 200, "a stack of each")
+      -- an empty chest gets a list; fluids cannot be requested
+      local empty = params.apply_sets({ name = "requester-chest", settings = {} }, { set }, params.values(definition, { r = "electronic-circuit" }))
+      assert_equal(#empty.settings.request_filters.sections[1].filters, 2)
+      local fluids = params.apply_sets(chest, { set }, params.values(definition, { r = "sulfur" }))
+      assert_equal(fluids.settings.request_filters.sections[1].filters, nil, "a recipe of fluids only: nothing to request")
+    end)
+    params.facts = saved
+    assert(ok, failure)
+  end)
+
   check("a definition without parameters expands as before", function()
     local elements = expand.local_elements(build_definitions(), "line", { whatever = 1 })
     assert_equal(count_of(elements), 5)

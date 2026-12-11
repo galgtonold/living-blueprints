@@ -105,6 +105,17 @@ local NEVER_PARTS = { tree = true, ["simple-entity"] = true, corpse = true, ["ch
   ["entity-ghost"] = false, ["item-entity"] = true, ["deconstructible-tile-proxy"] = true, explosion = true, smoke = true, projectile = true,
   ["unit-spawner"] = true, unit = true, turret = false, ["spider-unit"] = true, segment = true, ["segmented-unit"] = true, ["asteroid"] = true }
 
+-- A part in an editing area changed by hand (its window closed, settings pasted on it): where it is bound to a parameter, it sets the
+-- parameter, and the parts that follow it are set to match.
+local function lab_part_changed(entity)
+  if entity and entity.valid and entity.surface.name == lab.surface_name() then
+    local editor = lab.part_changed(entity)
+    if editor then
+      gui.refresh_params_editor(editor)
+    end
+  end
+end
+
 local function mark_changed(entity)
   if not (entity and entity.valid) or entity.surface.name == lab.surface_name() then
     return
@@ -1063,6 +1074,7 @@ script.on_event(defines.events.on_gui_closed, function(event)
   -- (a building's window closed: its recipe, filters or conditions may have changed there; its placement is checked soon, as after a build)
   if event.entity and event.entity.valid and event.gui_type == defines.gui_type.entity then
     mark_changed(event.entity)
+    lab_part_changed(event.entity)
   end
   if event.gui_type == defines.gui_type.item then
     local closing = game.get_player(event.player_index)
@@ -1561,6 +1573,7 @@ end)
 script.on_event(defines.events.on_entity_settings_pasted, function(event)
   supply.paste(event.source, event.destination)
   mark_changed(event.destination)
+  lab_part_changed(event.destination)
 end)
 
 for _, event_name in ipairs({ "on_player_rotated_entity", "on_player_flipped_entity" }) do

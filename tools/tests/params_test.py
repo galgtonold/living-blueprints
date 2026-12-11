@@ -2928,7 +2928,7 @@ def run_types(game):
     game.call("params_define", "pholder", {"params": [{"id": "d", "name": "which", "type": "design", "default": "ponly"}]})
     t.check("a design that only a parameter names has a message of its own",
             game.call("delete_blocker", "ponly")["key"] == "msg-delete-named", game.call("delete_blocker", "ponly"))
-    # The editing area shows what is stored, not what the parameters make of it.
+    # The editing area shows what the parameters make of a part: a formula's result, not what was stored.
     game.call("create_definition", "pform")
     game.call("edit_definition", "pform", {"op": "add", "element_id": "ins", "name": "inserter", "x": 0.5, "y": 0.5, "direction": 0,
                                            "settings": {"override_stack_size": 3}})
@@ -2937,7 +2937,8 @@ def run_types(game):
     game.call("lab_open_player", "pform")
     game.run("local s = game.surfaces['living-blueprints-lab'] local o = storage and 0 rcon.print(tostring(#s.find_entities_filtered{name='inserter', area={{-100000,-100000},{100000,100000}}}))")
     stack = game.run("local s = game.surfaces['living-blueprints-lab'] for _, e in pairs(s.find_entities_filtered{name='inserter'}) do rcon.print(tostring(e.inserter_stack_size_override)) end")
-    t.check("the editing area shows the stored value, not the derived one", stack.strip().splitlines()[-1] == "3", stack)
+    t.check("the editing area shows what the formula comes to (as a placement builds it), not the value stored before",
+            stack.strip().splitlines()[-1] == "2", stack)
     game.call("gui_click", "lb-discard")
     game.call("gui_click", "lb-do-discard")
     # A design that is empty at its defaults can still be shared.
@@ -2951,6 +2952,97 @@ def run_types(game):
     game.call("gui_act", "lb-pp", "lb-close-window", "click")
 
 
+def run_dependent(game):
+    """A parameter worked out from another (the chest requests the recipe's first ingredient): the editing area shows what it comes to, from
+    the window and when the machine's recipe is changed by hand; a worked-out part changed by hand is put back."""
+    game.call("ensure_character")
+    game.call("create_definition", "pdep")
+    t.check("the design for dependent parameters opens", game.call("lab_open_player", "pdep").get("ok") is True)
+    game.call("lab_place", "pdep", "assembling-machine-2", 10.5, 10.5, 0, "iron-gear-wheel")
+    game.call("lab_place", "pdep", "requester-chest", 5.5, 5.5, 0)
+    bound = "local o = storage.lb.lab.open[1] local function chest() for _, b in pairs(o.bound or {}) do if b.entity.valid and b.entity.name == 'requester-chest' then return b.entity end end end "
+    request = ("/sc __living-blueprints__ " + bound + "local c = chest() local f = c and c.get_logistic_point(defines.logistic_member_index.logistic_container).get_section(1).filters[1] "
+               "rcon.print(f and f.value and f.value.name or 'none')")
+    game.run("__living-blueprints__ local s = game.surfaces['living-blueprints-lab'] local slot = storage.lb.lab.slots['pdep'] "
+             "local c = s.find_entities_filtered({ name = 'requester-chest', position = { slot.x + 5.5, slot.y + 5.5 } })[1] "
+             "c.get_logistic_point(defines.logistic_member_index.logistic_container).get_section(1).set_slot(1, { value = 'wooden-chest', min = 50 })")
+    recipe = game.call("lab_param_add", "recipe", "recipe")
+    item = game.call("lab_param_add", "item", "input")
+    game.call("lab_bind", "pdep", recipe["id"], 8, 8, 13, 13)
+    taken = game.call("lab_bind", "pdep", item["id"], 4, 4, 7, 7)
+    t.check("the chest's request is bound to the item parameter", taken["done"] == 1, taken)
+    def asks():
+        return game.rcon.command(request).strip()
+    t.check("bound, the chest still asks for what it did", asks() == "wooden-chest", asks())
+    game.call("lab_param_update", item["id"], "formula", "item_ingredient(recipe, 1)")
+    t.check("given a formula, the chest asks at once for what it comes to: the first ingredient of the recipe", asks() == "iron-plate", asks())
+    game.call("lab_param_update", recipe["id"], "default", "copper-cable")
+    t.check("another recipe chosen for the parameter: the chest follows", asks() == "copper-plate", asks())
+    # The machine's recipe changed by hand, as in its own window (closing it tells the mod).
+    lab_module = "package.loaded['__living-blueprints__/runtime/lab.lua']"
+    game.run("__living-blueprints__ " + bound + "for _, b in pairs(o.bound) do if b.entity.valid and b.entity.name == 'assembling-machine-2' then b.entity.set_recipe('steel-chest') "
+             + lab_module + ".part_changed(b.entity) end end")
+    state = game.call("lab_params_state")
+    t.check("a recipe set on the machine by hand is the recipe parameter's value",
+            [p for p in state["params"] if p["id"] == recipe["id"]][0].get("default") == "steel-chest", state["params"])
+    t.check("and the chest follows it", asks() == "steel-plate", asks())
+    game.run("__living-blueprints__ " + bound + "local c = chest() c.get_logistic_point(defines.logistic_member_index.logistic_container).get_section(1).set_slot(1, { value = 'stone', min = 50 }) "
+             + lab_module + ".part_changed(c)")
+    t.check("a worked-out request changed by hand is put back", asks() == "steel-plate", asks())
+    state = game.call("lab_params_state")
+    t.check("and the parameter keeps its formula", [p for p in state["params"] if p["id"] == item["id"]][0].get("formula") == "item_ingredient(recipe, 1)",
+            state["params"])
+    # A mall: a second requester chest, with no request yet, bound to the recipe parameter asks for the recipe's ingredients.
+    game.call("lab_place", "pdep", "requester-chest", 15.5, 5.5, 0)
+    mall = ("/sc __living-blueprints__ local slot = storage.lb.lab.slots['pdep'] local c = game.surfaces['living-blueprints-lab'].find_entities_filtered("
+            "{ name = 'requester-chest', position = { slot.x + 15.5, slot.y + 5.5 } })[1] local out = {} "
+            "for _, f in pairs(c.get_logistic_point(defines.logistic_member_index.logistic_container).get_section(1).filters) do "
+            "if f.value then out[#out + 1] = f.value.name .. '=' .. tostring(f.min) end end rcon.print(table.concat(out, ' '))")
+    def mall_asks():
+        return game.rcon.command(mall).strip()
+    taken = game.call("lab_bind", "pdep", recipe["id"], 14, 4, 17, 7)
+    t.check("an empty requester chest is bound to the recipe parameter", taken["done"] == 1, taken)
+    t.check("and asks for the recipe's ingredients, five crafts' worth (steel chest: 8 steel plates)", mall_asks() == "steel-plate=40", mall_asks())
+    game.call("lab_param_update", recipe["id"], "default", "electronic-circuit")
+    t.check("another recipe: the chest asks for its ingredients instead", mall_asks() == "iron-plate=5 copper-cable=15", mall_asks())
+    game.call("lab_param_update", recipe["id"], "fill_count", "stack")
+    t.check("the amount is a formula of the ingredient (here a stack of each)", mall_asks() == "iron-plate=100 copper-cable=200", mall_asks())
+    game.call("lab_param_update", recipe["id"], "default", "steel-chest")
+    # The window says what a worked-out parameter comes to.
+    t.check("the parameters window opens", game.call("params_editor_open")["window"] is True)
+    game.call("gui_act", "lb-params", "lb-pm-edit", "click", None, 2)
+    t.check("under the formula, a line says what it comes to now", game.call("gui_count", "lb-params", "lb-pm-result")["count"] == 1)
+    caption = game.rcon.command("/sc local function find(e) if e.name == 'lb-pm-result' then return e end for _, c in pairs(e.children) do "
+                                "local f = find(c) if f then return f end end end local l = find(game.players[1].gui.screen['lb-params']) "
+                                "rcon.print(l and serpent.line(l.caption) or 'none')").strip()
+    t.check("naming the item it comes to", "steel-plate" in caption, caption)
+    game.call("gui_act", "lb-params", "lb-pm-edit", "click", None, 1)
+    t.check("the recipe parameter shows the amount its request lists ask for", game.call("gui_count", "lb-params", "lb-pm-fill-count")["count"] == 1)
+    game.call("lab_commit_player")
+    # Placed in the world, the mall chest asks for what the placement's recipe needs.
+    game.run("local p = game.players[1] p.clear_cursor() p.get_main_inventory().clear()")
+    # (on ground: the spot may be water in the test world, and its chunks not made yet, which would bring the water back)
+    game.rcon.command("/sc local s = game.surfaces[1] s.request_to_generate_chunks({ 650, 8 }, 2) s.force_generate_chunk_requests() local tiles = {} for x = 630, 670 do for y = -10, 30 do tiles[#tiles + 1] = { name = 'grass-1', position = { x, y } } "
+             "end end s.set_tiles(tiles) for _, e in pairs(s.find_entities_filtered({ area = { { 630, -10 }, { 670, 30 } }, type = 'fish' })) do e.destroy() end")
+    game.run("game.players[1].teleport({ x = 650, y = 8 }, 'nauvis')")
+    game.call("give", "pdep")
+    built = game.call("place_from_cursor", 650.0, 4.0, 0)
+    listed = t.wait_until(lambda: [i for i in game.call("instances") if i["definition"] == "pdep"])
+    t.check("the mall blueprint is placed", bool(listed), [built, game.call("entities", 630, -10, 670, 30)])
+    if not listed:
+        return
+    placed = listed[-1]["id"]
+    game.call("params_set", placed, {recipe["id"]: "electronic-circuit"})
+    # (built as ghosts: the test player has no chests; a ghost keeps its requests)
+    world = ("/sc local out = {} local s = game.surfaces[1] local area = { { 630, -10 }, { 670, 30 } } local chests = s.find_entities_filtered({ name = 'requester-chest', area = area }) "
+             "for _, g in pairs(s.find_entities_filtered({ ghost_name = 'requester-chest', area = area })) do chests[#chests + 1] = g end for _, c in pairs(chests) do "
+             "for _, f in pairs(c.get_logistic_sections().get_section(1).filters) do "
+             "if f.value then out[#out + 1] = f.value.name .. '=' .. tostring(f.min) end end end table.sort(out) rcon.print(table.concat(out, ' '))")
+    t.check("a placement with another recipe: its chests ask for that recipe's ingredients",
+            bool(t.wait_until(lambda: "copper-cable=200" in game.rcon.command(world))),
+            [game.rcon.command(world), game.call("entities", 630, -10, 670, 30), game.call("instance", placed)])
+
+
 def main() -> int:
     with pt.joined_game() as game:
         # (`LB_ONLY=run_snap,run_rules` runs only those parts: each makes its own designs, so what was just changed is tested alone and not the rest)
@@ -2958,7 +3050,7 @@ def main() -> int:
         # (`LB_SKIP=...` leaves those parts out: run_all runs the parts timed by the clock on their own afterwards, see run_all.QUIET_PARTS)
         skip = [name for name in os.environ.get("LB_SKIP", "").split(",") if name]
         for part in (run, run_editor, run_links, run_mismatch, run_cut_paste, run_repeat_features, run_rules, run_switch, run_restructure, run_snap,
-                     run_snap_layout, run_snap_more, run_emptied, run_emptied_ghosts, run_snap_grid0, run_belt_family, run_bind_upgrade, run_param_markers, run_give_temporary, run_supply_steady, run_wire_boiler, run_wire_drains, run_power_no_room, run_flipped, run_child_over_tests, run_interface_unchanged, run_map_zoom, run_rich_names, run_name_tip, run_design_summary, run_variant_figures, run_spike_probe, run_variant_large, run_science_wiring, run_steel_guess, run_build_stutter, run_science_inserters, run_green_inserter, run_too_few_makers, run_blue_engines, run_slow_design, run_output_inserter, run_research_follows_game, run_furnace_guess, run_part_overrides, run_snap_oracle, run_relayout, run_wire_between, run_child_poles, run_stale_blueprint, run_power, run_design_panel, run_types, run_loop_machine_swap):
+                     run_snap_layout, run_snap_more, run_emptied, run_emptied_ghosts, run_snap_grid0, run_belt_family, run_bind_upgrade, run_param_markers, run_give_temporary, run_supply_steady, run_wire_boiler, run_wire_drains, run_power_no_room, run_flipped, run_child_over_tests, run_interface_unchanged, run_map_zoom, run_rich_names, run_name_tip, run_design_summary, run_variant_figures, run_spike_probe, run_variant_large, run_science_wiring, run_steel_guess, run_build_stutter, run_science_inserters, run_green_inserter, run_too_few_makers, run_blue_engines, run_slow_design, run_output_inserter, run_research_follows_game, run_furnace_guess, run_part_overrides, run_snap_oracle, run_relayout, run_wire_between, run_child_poles, run_stale_blueprint, run_power, run_design_panel, run_types, run_loop_machine_swap, run_dependent):
             if (not only or part.__name__ in only) and part.__name__ not in skip:
                 part(game)
     return t.summary()

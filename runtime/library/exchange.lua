@@ -386,6 +386,10 @@ local function clean_sets(list)
         end
       end
     end
+    -- (a request list filled from a recipe: from what, and a formula for how many)
+    if (set.fill ~= nil and set.fill ~= "ingredients" and set.fill ~= "products") or (set.count ~= nil and type(set.count) ~= "string") then
+      return false
+    end
     clean[#clean + 1] = set
   end
   return clean

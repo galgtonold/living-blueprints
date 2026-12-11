@@ -481,6 +481,9 @@ function params.derived(param)
   return param ~= nil and ((param.formula ~= nil and param.formula ~= "") or (param.rules ~= nil and #param.rules > 0))
 end
 
+-- The values by name that go with a table of values made by params.values (for the amounts of a filled request list, see params.fill_filters).
+local NAMES = setmetatable({}, { __mode = "k" })
+
 -- The values of a definition's parameters: the defaults, `overrides` (by parameter id) where they differ, and the
 -- derived ones worked out after them. A derived parameter is worked out from the others; its rules (conditions on other parameters,
 -- the first rule that holds gives the value, else the default) or its formula. Derived parameters may use one another in any order.
@@ -536,6 +539,7 @@ function params.values(definition, overrides, definitions)
       break
     end
   end
+  NAMES[values] = by_name
   return values, by_name
 end
 
@@ -641,6 +645,61 @@ function params.read_path(state, path)
   return current
 end
 
+-- A request list filled from a recipe parameter (a requester chest of a mall that asks for what the chosen recipe needs): the binding's path is
+-- FILL_PATH, its `fill` says from what ("ingredients" or "products"; only items can be requested) and its `count` how many of each, a formula of
+-- `amount` (how many one craft takes or gives), `stack` (the item's stack size) and the other parameters by name.
+params.FILL_PATH = "settings.request_filters"
+params.FILL_COUNT = "amount * 5"
+
+-- The filters of a request list for a recipe, or nil when the recipe is not known (outside the game, or no such recipe). `template` is a filter
+-- of the list as it was: its quality, comparison and planet are kept.
+function params.fill_filters(recipe_name, kind, count_formula, names, template)
+  local known = params.facts
+  local recipe = known and type(recipe_name) == "string" and known.recipe(recipe_name)
+  if not recipe then
+    return nil
+  end
+  template = template or {}
+  local filters, seen = {}, {}
+  for _, entry in ipairs(recipe[kind == "products" and "products" or "ingredients"] or {}) do
+    if entry.type == "item" and not seen[entry.name] then
+      seen[entry.name] = true
+      local item = known.item(entry.name)
+      local scope = setmetatable({ amount = entry.amount, stack = item and item.stack_size or 1 }, { __index = names or {} })
+      local count = tonumber((params.evaluate(count_formula or params.FILL_COUNT, scope)))
+      if count == nil or count ~= count or count == math.huge then
+        count = entry.amount
+      end
+      filters[#filters + 1] = { index = #filters + 1, name = entry.name, quality = template.quality or "normal",
+        comparator = template.comparator or "=", count = math.max(1, math.ceil(count - 1e-9)), import_from = template.import_from }
+    end
+  end
+  return filters
+end
+
+-- Puts a filled request list into a copy of the settings (`settings` is changed): its first section holds the recipe's items, the others stay.
+local function fill_requests(settings, binding, value, names)
+  local requests = type(settings.request_filters) == "table" and settings.request_filters or {}
+  local sections = type(requests.sections) == "table" and requests.sections or {}
+  local section
+  for number, existing in ipairs(sections) do
+    if (existing.index or number) == 1 then
+      section = existing
+    end
+  end
+  local filters = params.fill_filters(value, binding.fill, binding.count, names, section and section.filters and section.filters[1])
+  if not filters then
+    return
+  end
+  if not section then
+    section = { index = 1 }
+    table.insert(sections, 1, section)
+  end
+  section.filters = #filters > 0 and filters or nil
+  requests.sections = sections
+  settings.request_filters = requests
+end
+
 -- A copy of the state with the bound values put in. A path that does not lead to something in the state is skipped.
 function params.apply_sets(state, sets, values)
   if not sets or #sets == 0 then
@@ -658,7 +717,13 @@ function params.apply_sets(state, sets, values)
     if value ~= nil and type(binding.map) == "table" then
       value = binding.map[value]
     end
-    if value ~= nil then
+    if value ~= nil and binding.fill then
+      if not copied then
+        result.settings = copy(state.settings) or {}
+        copied = true
+      end
+      fill_requests(result.settings, binding, value, NAMES[values])
+    elseif value ~= nil then
       local segments = segments_of(binding.path)
       if segments[1] == "settings" and not copied then
         result.settings = copy(state.settings)

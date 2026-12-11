@@ -480,6 +480,8 @@ local function stage_session(player, ctx)
   lab.restore_bindings(session, restored, definition)
   if player.valid then
     lab.refresh_markers(player)
+    -- (parts set by a formula show what it works out to now: a blueprint saved before they followed it opens as it builds)
+    lab.show_values(player, true)
   end
   session.params_key = lab.params_key(session)
   lab.remember_child_values(player)

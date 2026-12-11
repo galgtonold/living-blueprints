@@ -244,7 +244,23 @@ local function formula_reason(reason)
   return { "lb.pm-formula-bad", tostring(reason) }
 end
 
+-- Why the amounts of a filled request list cannot be worked out (tried with an ingredient of 1 a craft and a stack of 100).
+local function show_fill_state(root, list, param)
+  local label = find_named(root, "lb-pm-fill-state")[1]
+  local field_element = find_named(root, "lb-pm-fill-count")[1]
+  if not (label and field_element) then
+    return
+  end
+  local scope = setmetatable({ amount = 1, stack = 100 }, { __index = try_values(list) })
+  local _, reason = params.evaluate(field_element.text ~= "" and field_element.text or params.FILL_COUNT, scope)
+  label.caption = reason and formula_reason(reason) or ""
+end
+
+-- (defined with the list below: the lines saying what worked-out parameters come to)
+local show_results
+
 local function show_formula_state(root, list, param)
+  show_results(root, list)
   local label = find_named(root, "lb-pm-formula-state")[1]
   if not label then
     return
@@ -469,27 +485,31 @@ local KIND_SPRITES = {
 }
 -- (the kinds whose value has a picture of the same size as the others: a quality's is a badge for the corner of a slot, drawn small and low)
 local PICTURED = { recipe = true, item = true, fluid = true, entity = true }
-local function param_sprite(param)
+-- (`now`: what the parameter is now, for one worked out by a formula or rules; else its default)
+local function param_sprite(param, now)
   local kind = param.type
-  if PICTURED[kind] and param.default and helpers.is_valid_sprite_path(kind .. "/" .. param.default) then
-    return kind .. "/" .. param.default
+  local value = now
+  if value == nil then
+    value = param.default
   end
-  if kind == "boolean" and not param.default then
+  if PICTURED[kind] and type(value) == "string" and helpers.is_valid_sprite_path(kind .. "/" .. value) then
+    return kind .. "/" .. value
+  end
+  if kind == "boolean" and not value then
     return "virtual-signal/signal-deny"
   end
   local sprite = KIND_SPRITES[kind]
   return sprite and helpers.is_valid_sprite_path(sprite) and sprite or "virtual-signal/signal-dot"
 end
 
--- What a parameter is now, in a word or two, for its line in the list.
-local function short_value(param)
-  if param.formula and param.formula ~= "" then
-    return "= " .. param.formula
+-- A value of a kind of parameter, in a word or two (a name with its picture).
+local function value_text(kind, default)
+  if NAME_KINDS[kind] and kind ~= "entity" and kind ~= "quality" and type(default) == "string" and prototypes[kind] and prototypes[kind][default] then
+    return { "", "[" .. kind .. "=" .. default .. "] ", prototypes[kind][default].localised_name }
   end
-  if param.rules and #param.rules > 0 then
-    return { "lb.pm-by-rules", #param.rules }
+  if kind == "number" and type(default) == "number" then
+    return string.format("%.6g", default)
   end
-  local kind, default = param.type, param.default
   if NAME_KINDS[kind] then
     local prototype = default and prototypes[kind] and prototypes[kind][default]
     return prototype and prototype.localised_name or { "lb.pm-nothing" }
@@ -500,6 +520,39 @@ local function short_value(param)
     return definition and definition.name or { "lb.pm-nothing" }
   end
   return tostring(default or "")
+end
+
+-- What a parameter is now, in a word or two, for its line in the list: a worked-out one with how and what it comes to (`now`).
+local function short_value(param, now)
+  local value = now
+  if value == nil then
+    value = param.default
+  end
+  local text = value_text(param.type, value)
+  if param.formula and param.formula ~= "" then
+    return { "", "= ", param.formula, "  →  ", text }
+  end
+  if param.rules and #param.rules > 0 then
+    return { "", { "lb.pm-by-rules", #param.rules }, "  →  ", text }
+  end
+  return text
+end
+
+-- What each parameter of the list is now (the worked-out ones' results): { [id] = value }.
+local function values_now(list)
+  return params.values({ params = list }, {})
+end
+
+-- The line under a formula or the rules that says what the parameter comes to now, written again whenever it may have changed.
+show_results = function(root, list)
+  local now
+  for _, label in ipairs(find_named(root, "lb-pm-result")) do
+    local param = params.find({ params = list }, label.tags and label.tags.param)
+    if param then
+      now = now or values_now(list)
+      label.caption = { "lb.pm-result", value_text(param.type, now[param.id]) }
+    end
+  end
 end
 
 -- Whether a formula names a parameter.
@@ -663,11 +716,13 @@ local function list_pane(parent, player, list, detail)
   local scroll = headed_list(deep, "lb-pm-list", { "lb.pm-parameters" }, #list, false, scrolls)
   scroll.style.height = fits * ITEM_HEIGHT + LIST_INSET
   local inner = LIST_WIDTH - LIST_LEFT - LIST_RIGHT - (scrolls and LIST_SCROLLBAR or 0)
+  local now = values_now(list)
   for _, param in ipairs(list) do
     local parts, inside, others = uses_of(player, param, list)
     local unused = parts + inside + others == 0
-    list_item(scroll, "lb-pm-edit", { param = param.id }, detail ~= nil and detail.kind == "param" and detail.id == param.id, param_sprite(param),
-      param.name, short_value(param), unused, { "", { "lb.ptype-" .. param.type }, "\n", unused and { "lb.pm-unused-short" } or uses_text(parts, inside, others) },
+    local worked_out = params.derived(param) and now[param.id] or nil
+    list_item(scroll, "lb-pm-edit", { param = param.id }, detail ~= nil and detail.kind == "param" and detail.id == param.id,
+      param_sprite(param, worked_out), param.name, short_value(param, worked_out), unused, { "", { "lb.ptype-" .. param.type }, "\n", unused and { "lb.pm-unused-short" } or uses_text(parts, inside, others) },
       inner)
   end
   if #entries > 0 then
@@ -1137,7 +1192,8 @@ local function param_detail(parent, player, param, list)
   local tags = { param = param.id }
   local bar, body = detail_pane(parent)
   -- The bar: what it is (a picture of its value or kind), its name and kind to change, and the way to remove it.
-  local icon = bar.add({ type = "sprite", sprite = param_sprite(param) })
+  local worked_out = params.derived(param) and values_now(list)[param.id] or nil
+  local icon = bar.add({ type = "sprite", sprite = param_sprite(param, worked_out) })
   icon.style.size = 28
   icon.style.stretch_image_to_widget_size = true
   local name = bar.add({ type = "textfield", name = "lb-pm-name", text = param.name, tags = tags, tooltip = { "lb.pm-f-name" } })
@@ -1179,6 +1235,8 @@ local function param_detail(parent, player, param, list)
     local cell = field(grid, { "lb.pm-formula" }, { "lb.pm-formula-tip" })
     local formula = cell.add({ type = "textfield", name = "lb-pm-formula", text = param.formula or "", tags = tags, tooltip = { "lb.pm-formula-tip" } })
     formula.style.width = 330
+    -- (what it comes to now, with the values the other parameters have: the editing area shows the same)
+    cell.add({ type = "label", name = "lb-pm-result", caption = "", tags = tags })
     local state = cell.add({ type = "label", name = "lb-pm-formula-state" })
     state.style.font_color = shared.TONE.error
     state.style.single_line = false
@@ -1207,6 +1265,16 @@ local function param_detail(parent, player, param, list)
     tool_button(options_row, "lb-pm-options-ok", "utility/check_mark", { "lb.pm-options-ok" }, tags)
   elseif param.type == "entity" then
     allowed_cell(field(grid, { "lb.pm-f-allowed" }, { "lb.pm-allowed-tip" }), param)
+  elseif param.type == "recipe" and lab.fill_uses(player, param.id) > 0 then
+    -- (the request lists it fills: how many of each ingredient they ask for)
+    local cell = field(grid, { "lb.pm-f-fill" }, { "lb.pm-fill-tip" })
+    local count = cell.add({ type = "textfield", name = "lb-pm-fill-count", text = lab.fill_count(player, param.id), tags = tags,
+      tooltip = { "lb.pm-fill-tip" } })
+    count.style.width = 330
+    local state = cell.add({ type = "label", name = "lb-pm-fill-state", caption = "" })
+    state.style.font_color = shared.TONE.error
+    state.style.single_line = false
+    state.style.maximal_width = 330
   elseif param.type == "quality" then
     -- (what the quality is of: the building, its recipe, or what its filters let through; it decides what binding picks up)
     local targets = row_in(field(grid, { "lb.pm-f-quality-of" }, { "lb.pm-quality-of-tip" })).add({ type = "drop-down", name = "lb-pm-quality-of",
@@ -1219,11 +1287,13 @@ local function param_detail(parent, player, param, list)
     rules.style.vertical_spacing = 8
     rules.style.horizontally_stretchable = true
     rules_cell(rules, player, param, list)
+    rules.add({ type = "label", name = "lb-pm-result", caption = "", tags = tags })
     -- (the value for when no rule holds)
     default_controls(row_in(field(field_grid(body), { "lb.pm-otherwise" }, { "lb.pm-rule-otherwise" })), player, param)
   end
   used_section(body, player, param, list)
   show_formula_state(body, list, param)
+  show_fill_state(body, list, param)
 end
 
 -- What a design inside takes from this design's parameters (all of them, one line each).
@@ -1464,10 +1534,20 @@ end
 
 function gui.refresh_params_editor(player)
   lab.refresh_children(player)
+  lab.show_values(player)
   if player.gui.screen[EDITOR] then
     gui.fill_params_editor(player)
   end
   gui.build_banner_params(player)
+end
+
+-- The parts of the edit were given the parameters' values (one was changed, by hand or in the window): the lines saying what a worked-out
+-- parameter comes to are written again (not the whole window: a formula may be being typed).
+lab.values_listener = function(player)
+  local frame = player.gui.screen[EDITOR]
+  if frame then
+    show_results(frame, lab.params(player))
+  end
 end
 
 -- The designs inside the edit changed (one placed, taken away, repeated): an open parameters window lists them anew.
@@ -1925,6 +2005,12 @@ function gui.params_text(player, element)
         field_element.text = param.formula
         show_formula_state(frame, list, param)
       end
+    end
+  elseif name == "lb-pm-fill-count" then
+    lab.update_param(player, param.id, "fill_count", element.text)
+    local frame = player.gui.screen[EDITOR]
+    if frame then
+      show_fill_state(frame, list, param)
     end
   elseif name == "lb-pm-options" then
     lab.update_param(player, param.id, "options", element.text)
