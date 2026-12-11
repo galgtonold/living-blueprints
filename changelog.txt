@@ -1,6 +1,11 @@
 ---------------------------------------------------------------------------------------------------
 Version: 0.1.13
 Date: ????
+  Changes:
+    - The icon view of the blueprints list works as the game's blueprint library: blueprints and folders each keep a slot of their own, with
+      empty slots between, and a row more once the last slot of a row is taken. Click one to take it up (its slot shows a hand), then click an
+      empty slot to put it there, another one to swap them, its own slot to put it back, or a folder to move it in (also after going into
+      another folder). A folder whose last blueprint is taken out stays.
   Bugfixes:
     - Recyclers behind filter splitters were thought to wait for items the splitters send the other way. Working that out again and again
       used up the time for the figures, so a chain of machines that hold each other up (a supercapacitor line on Fulgora fed from scrap) was

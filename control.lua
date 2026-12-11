@@ -431,10 +431,12 @@ script.on_event(defines.events.on_gui_inventory_action, function(event)
   end
   gui.click_button = right and defines.mouse_button_type.right or defines.mouse_button_type.left
   gui.click_alt = event.alt
+  -- (the game swapped what the hand held with the slot: the icon view goes by what was taken up before, see grid_order.hand)
+  gui.grid_swapped = true
   -- (as a click on a button: a failure is told and logged, and the button state is cleared whatever happened, so the next click is not read as a
   -- right click or with Alt)
   local ok, err = pcall(gui.click, player, event.element)
-  gui.click_button, gui.click_alt = nil, nil
+  gui.click_button, gui.click_alt, gui.grid_swapped = nil, nil, nil
   if not ok then
     log("living-blueprints: click failed: " .. tostring(err))
     gui.print_message(player, { "lb.msg-click-failed" }, "error")
@@ -855,6 +857,7 @@ script.on_event(defines.events.on_player_cursor_stack_changed, function(event)
   local player = game.get_player(event.player_index)
   if player then
     gui.check_binding_ended(player)
+    gui.grid_hand_changed(player)
     lab.release_tool(player)
     lab.pump_hand(player)
     lab.floor_ore_hand(player)

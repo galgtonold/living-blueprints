@@ -54,6 +54,7 @@ SUITES = [
     "reach_test",
     "hand_ghost_test",
     "empty_design_test",
+    "grid_test",
     "empty_child_test",
     "subpart_test",
     "foundation_test",
@@ -122,6 +123,8 @@ AFFECTS = {
     "runtime/placements/adopt.lua": ["ux_test", "nested_player_test", "player_test", "dropped_items_test"],
     "runtime/parts/supply.lua": ["underground_supply_test", "fixture_test", "flow_test"],
     "runtime/parts/wire.lua": ["underground_supply_test", "wire_lane_test", "fixture_test"],
+    "runtime/library/grid_order.lua": ["grid_test"],
+    "runtime/gui/tabs.lua": ["grid_test", "gui_test", "ux_test"],
     "runtime/placements/sync.lua": ["sync_test", "ux_test", "resave_test", "nested_player_test", "subpart_test", "foundation_test"],
 }
 MOD_FILES = ["control.lua", "data.lua", "data-final-fixes.lua", "settings.lua", "info.json", "locale/en/locale.cfg"]

@@ -12,6 +12,7 @@ local go_to_crumb, leave_all, navigate_history, switch_to = shared.go_to_crumb, 
 local start_following, stop_following, complete_follow, followers = shared.start_following, shared.stop_following, shared.complete_follow, shared.followers
 local open_for_editing, next_design_name = shared.open_for_editing, shared.next_design_name
 local folders, FOLDER = require("runtime.library.folders"), shared.FOLDER
+local grid_order = require("runtime.library.grid_order")
 
 -- Closes one of the stacked windows. When it was the one Escape would close, Escape goes back to the window
 -- beneath it; a merge window also ends its session.
@@ -587,6 +588,10 @@ local function on_folder_row(player, element, tags, name)
   if gui.click_button == defines.mouse_button_type.right then
     return on_folder_go(player, element, tags, name)
   end
+  -- (the icon view: a folder is taken up, or what is in the hand is put in it, as a book in the game's library)
+  if gui.grid_folder_click(player, tags) then
+    return
+  end
   HANDLERS["lb-folder-book"](player, element, tags, name)
 end
 PREFIX_HANDLERS[#PREFIX_HANDLERS + 1] = { "lb-folder-go-", on_folder_row }
@@ -620,6 +625,25 @@ HANDLERS["lb-folder-rename"] = on_folder_rename
 
 local folder_icons = shared.folder_icons
 
+-- A folder renamed or moved: the designs in it and below it go with it, and so does what is remembered of it (its description, icons, the
+-- slots in the icon view).
+function gui.move_folder(player, from, path)
+  local view = design_view(player)
+  for id, definition in pairs(library.read_all()) do
+    local moved = sharing.visible(definition, player) and folders.moved(folders.of(definition), from, path)
+    if moved then
+      library.set_meta(id, { group = moved })
+    end
+  end
+  folders.rename_remembered(from, path)
+  folders.rename_meta(from, path)
+  grid_order.folder_moved(from, path)
+  -- (a folder moved out of the one being looked at: the view goes with the part of the path that is left)
+  if view.folder and folders.moved(view.folder, from, path) then
+    view.folder = folders.moved(view.folder, from, path)
+  end
+end
+
 local function on_fe_apply(player, element, tags)
   local frame = player.gui.screen[FOLDER_EDIT]
   if not frame then
@@ -641,18 +665,7 @@ local function on_fe_apply(player, element, tags)
     if (path .. "/"):sub(1, #from + 1) == from .. "/" and path ~= from then
       return say(player, "msg-folder-into-itself")
     elseif path ~= from then
-      for id, definition in pairs(library.read_all()) do
-        local moved = sharing.visible(definition, player) and folders.moved(folders.of(definition), from, path)
-        if moved then
-          library.set_meta(id, { group = moved })
-        end
-      end
-      folders.rename_remembered(from, path)
-      folders.rename_meta(from, path)
-      -- (a folder moved out of the one being looked at: the view goes with the part of the path that is left)
-      if view.folder and folders.moved(view.folder, from, path) then
-        view.folder = folders.moved(view.folder, from, path)
-      end
+      gui.move_folder(player, from, path)
     end
   end
   folders.set_meta(path, description, icons)
@@ -918,15 +931,166 @@ local function is_right_click()
   return gui.click_button == defines.mouse_button_type.right
 end
 
+-- The icon view, as the game's blueprint library: a blueprint or folder taken up leaves a hand in its slot; a click puts it down in an empty
+-- slot, on another one (which is taken up in its place), back in its own slot, or in a folder. See runtime/library/grid_order.lua.
+local function grid_view_folder(player)
+  local view = design_view(player)
+  if view.mode == "grid" and (view.text or "") == "" then
+    return folders.clean(view.folder)
+  end
+end
+
+local function refresh_grids()
+  for _, other in pairs(game.connected_players) do
+    if other.gui.screen[FRAME] then
+      gui.refresh_design_list(other)
+    end
+  end
+end
+
+local function last_name(path)
+  local steps = folders.split(path)
+  return steps[#steps] or ""
+end
+
+-- What is in the hand put in another folder: a blueprint gets that folder (also in the editing area where it is open, which saves its folder
+-- with its parts); a folder is moved inside it. The folder it leaves is kept, empty or not. False when it cannot go there (a folder into itself).
+local function move_held(player, hand, path)
+  path = folders.clean(path)
+  if hand.folder == path then
+    return true
+  end
+  if hand.path then
+    local to = folders.clean(path .. "/" .. last_name(hand.path))
+    if (path .. "/"):sub(1, #hand.path + 1) == hand.path .. "/" or path == hand.path then
+      say(player, "msg-folder-into-itself")
+      return false
+    end
+    folders.add(hand.path)
+    gui.move_folder(player, hand.path, to)
+    hand.path, hand.key = to, grid_order.folder_key(last_name(to))
+  else
+    grid_order.forget(hand.folder, hand.id)
+    library.set_meta(hand.id, { group = path })
+    for _, open in pairs(storage.lb.lab and storage.lb.lab.open or {}) do
+      if open.definition == hand.id and open.meta then
+        open.meta.group = path
+      end
+    end
+  end
+  if hand.folder ~= "" then
+    folders.add(hand.folder)
+  end
+  hand.folder = path
+  return true
+end
+
+local function put_down(player)
+  grid_order.set_hand(player, nil)
+  player.clear_cursor()
+end
+
+-- Takes a blueprint or folder of the icon view into the hand.
+local function take_up(player, folder, key, id, path)
+  if id then
+    commands.dispatch("lb-give", player, id)
+  else
+    local ids = designs_in(path, player)
+    if #ids == 0 or exchange.give_book(player, ids, true) == 0 then
+      -- (an empty folder: an empty book, named after it, that shows in the hand what is held)
+      player.clear_cursor()
+      if player.cursor_stack and not player.cursor_stack.valid_for_read then
+        player.cursor_stack.set_stack({ name = "blueprint-book", count = 1 })
+      end
+    end
+    if player.cursor_stack and player.cursor_stack.valid_for_read then
+      player.cursor_stack.label = last_name(path)
+      -- (held only in the hand, as a blueprint of the list is: put away, it is gone, not a book more in the inventory)
+      pcall(function() player.cursor_stack_temporary = true end)
+    end
+  end
+  local cursor = player.cursor_stack
+  grid_order.set_hand(player, cursor and cursor.valid_for_read and { key = key, folder = folder, id = id, path = path } or nil)
+end
+
+-- A click on a slot of the icon view that holds something (`key`: a design's id, or a folder's key with its `path`).
+local function grid_slot_click(player, folder, key, id, path)
+  local hand = grid_order.hand(player, gui.grid_swapped)
+  if hand and hand.key == key and hand.folder == folder then
+    -- (its own slot: put back)
+    put_down(player)
+  elseif hand and path then
+    -- (on a folder: put in it)
+    if move_held(player, hand, path) then
+      put_down(player)
+    end
+  elseif hand then
+    -- (on a blueprint: the one in the hand takes its slot, and it is taken up, its slot the one the other left)
+    local slot = grid_order.slot_of(folder, key)
+    if not move_held(player, hand, folder) then
+      return refresh_grids()
+    end
+    if slot then
+      grid_order.place(folder, hand.key, slot)
+    end
+    take_up(player, folder, key, id, path)
+  else
+    take_up(player, folder, key, id, path)
+  end
+  refresh_grids()
+end
+
 local function on_row(player, element, tags, name)
   if is_right_click() then
-    on_open_def(player, element, tags, name)
-  else
-    commands.dispatch("lb-give", player, tags.definition)
+    return on_open_def(player, element, tags, name)
   end
+  local folder = grid_view_folder(player)
+  if folder then
+    return grid_slot_click(player, folder, tags.definition, tags.definition, nil)
+  end
+  grid_order.set_hand(player, nil)
+  commands.dispatch("lb-give", player, tags.definition)
 end
 PREFIX_HANDLERS[#PREFIX_HANDLERS + 1] = { "lb-slot-", on_row }
 PREFIX_HANDLERS[#PREFIX_HANDLERS + 1] = { "lb-peek-", on_row }
+
+-- A folder clicked: in the icon view it is taken up, or what is in the hand is put in it. False elsewhere (it then gives its book).
+function gui.grid_folder_click(player, tags)
+  local folder = grid_view_folder(player)
+  if not folder then
+    return false
+  end
+  local path = folders.clean(tags.path)
+  grid_slot_click(player, folder, grid_order.folder_key(last_name(path)), nil, path)
+  return true
+end
+
+-- An empty slot of the icon view: what is in the hand is put there (from another folder too).
+PREFIX_HANDLERS[#PREFIX_HANDLERS + 1] = { "lb-grid-empty-", function(player, element, tags)
+  local folder = grid_view_folder(player)
+  local hand = folder and grid_order.hand(player)
+  if not hand then
+    return
+  end
+  if move_held(player, hand, folder) then
+    grid_order.place(folder, hand.key, tags.slot)
+    put_down(player)
+  end
+  refresh_grids()
+end }
+
+-- The slot with the hand: what is held goes back where it was.
+HANDLERS["lb-grid-hand"] = function(player)
+  put_down(player)
+  refresh_grids()
+end
+
+-- The hand changed: a blueprint or folder of the icon view put away (Q, or another item taken) shows in its slot again.
+function gui.grid_hand_changed(player)
+  if grid_order.hand_put_away(player) and player.gui.screen[FRAME] then
+    gui.refresh_design_list(player)
+  end
+end
 
 local function on_give(player, element, tags, name)
   commands.dispatch("lb-give", player, tags.definition)

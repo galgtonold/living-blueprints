@@ -7,6 +7,7 @@ local FRAME, PANEL, entity_caption, tool_button, decision_row = shared.FRAME, sh
 local sorted_definitions, placed_count, placed_inside, conflict_count = shared.sorted_definitions, shared.placed_count, shared.placed_inside, shared.conflict_count
 local folders = require("runtime.library.folders")
 local sharing = require("runtime.library.sharing")
+local grid_order = require("runtime.library.grid_order")
 local design_sprite, list_frame, list_row, short, muted = shared.design_sprite, shared.list_frame, shared.list_row, shared.short, shared.muted
 local search_of, answers = shared.search_of, shared.answers
 
@@ -419,17 +420,70 @@ local function fill_designs(scroll, player)
   end
   if view.mode == "grid" then
     -- The icons only, as in the game's blueprint library: folders first, then the designs, in rows that fill the width.
-    local grid = scroll.add({ type = "table", column_count = 8 })
-    grid.style.horizontal_spacing = 4
-    grid.style.vertical_spacing = 4
-    if not searching then
-      for _, child in ipairs(folders.children(folder, definitions)) do
-        icon_cell(grid, function(cell) folder_slot(cell, child, 80) end, short(child.name, 40))
+    local function new_grid()
+      local grid = scroll.add({ type = "table", column_count = grid_order.COLUMNS })
+      grid.style.horizontal_spacing = 4
+      grid.style.vertical_spacing = 4
+      return grid
+    end
+    if searching then
+      local grid = new_grid()
+      for _, entry in ipairs(list) do
+        icon_cell(grid, function(cell) design_icon_button(cell, entry.id, entry.definition) end, short(entry.definition.name, 40))
+      end
+      return
+    end
+    -- Folders and designs each in a slot of their own, where a player put them, with the empty slots between; whole rows, and always the slot
+    -- after the last one taken (somewhere to put one more). What is in the player's hand leaves a hand in its slot, as the game's library does.
+    -- (Taking the slots the first time: the folders first, then the designs, each by name.)
+    local entries, here = {}, {}
+    for _, child in ipairs(folders.children(folder, definitions)) do
+      local key = grid_order.folder_key(child.name)
+      entries[#entries + 1] = { id = key, folder = child }
+    end
+    local designs = {}
+    for _, entry in ipairs(list) do
+      if folders.of(entry.definition) == folder then
+        designs[#designs + 1] = { id = entry.id, definition = entry.definition }
       end
     end
-    for _, entry in ipairs(list) do
-      if searching or folders.of(entry.definition) == folder then
-        icon_cell(grid, function(cell) design_icon_button(cell, entry.id, entry.definition) end, short(entry.definition.name, 40))
+    table.sort(designs, function(a, b)
+      local an, bn = tostring(a.definition.name):lower(), tostring(b.definition.name):lower()
+      return an ~= bn and an < bn or (an == bn and a.id < b.id)
+    end)
+    for _, entry in ipairs(designs) do
+      entries[#entries + 1] = entry
+    end
+    for _, entry in ipairs(entries) do
+      here[entry.id] = entry
+    end
+    local all = library.read_all()
+    local by_slot, last, taken = grid_order.layout(folder, entries, function(id)
+      return all[id] ~= nil and folders.of(all[id]) == folder
+    end)
+    local hand = grid_order.hand(player)
+    local grid = new_grid()
+    for slot = 1, grid_order.slot_count(last) do
+      local key = by_slot[slot]
+      local entry = key and here[key]
+      local title = entry and short(entry.folder and entry.folder.name or entry.definition.name, 40) or ""
+      if entry and hand and hand.key == key and hand.folder == folder then
+        icon_cell(grid, function(cell)
+          local button = cell.add({ type = "sprite-button", name = "lb-grid-hand", sprite = "utility/hand", style = "lb_grid_slot",
+            tooltip = { "lb.grid-hand-tip" }, tags = { slot = slot } })
+          button.style.width, button.style.height = 80, 80
+        end, title)
+      elseif entry and entry.folder then
+        icon_cell(grid, function(cell) folder_slot(cell, entry.folder, 80) end, title)
+      elseif entry then
+        icon_cell(grid, function(cell) design_icon_button(cell, entry.id, entry.definition) end, title)
+      else
+        -- (an empty slot, or the slot of another player's blueprint that this player does not see: nothing to show, and nothing put there)
+        icon_cell(grid, function(cell)
+          local button = cell.add({ type = "sprite-button", name = "lb-grid-empty-" .. slot, style = "lb_grid_slot", tags = { slot = slot } })
+          button.style.width, button.style.height = 80, 80
+          button.enabled = taken[slot] == nil
+        end, "")
       end
     end
     return
@@ -538,8 +592,11 @@ local function designs_tab(content, player)
     muted(count)
     shared.filler(bar)
     -- Find a design by name or group, and the order of the list.
-    bar.add({ type = "drop-down", name = "lb-design-sort", selected_index = view.sort == "placed" and 2 or view.sort == "size" and 3 or 1,
-      items = { { "lb.sort-name" }, { "lb.sort-placed" }, { "lb.sort-size" } }, style = "dropdown" }).style.width = 120
+    -- (not in the icon view: there the designs lie where the players put them, as in the game's library)
+    if view.mode ~= "grid" then
+      bar.add({ type = "drop-down", name = "lb-design-sort", selected_index = view.sort == "placed" and 2 or view.sort == "size" and 3 or 1,
+        items = { { "lb.sort-name" }, { "lb.sort-placed" }, { "lb.sort-size" } }, style = "dropdown" }).style.width = 120
+    end
     -- The two looks of the list, as in the game's blueprint library: the icons alone, or a list with names and details.
     for _, mode in ipairs({ "grid", "list" }) do
       local chosen = (view.mode or "list") == mode

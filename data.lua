@@ -667,6 +667,8 @@ if styles then
     type = "button_style", parent = "blueprint_record_slot_button",
     selected_graphical_set = yellow, selected_hovered_graphical_set = yellow, selected_clicked_graphical_set = yellow,
   }
+  -- An empty slot of the icon view, and the slot the blueprint in the hand came from: the game's blueprint-library slot, with no picture.
+  styles["lb_grid_slot"] = { type = "button_style", parent = "blueprint_record_slot_button" }
 end
 
 -- Hotkeys of the editing area's top bar, one for each button (the player can set their own in the controls menu). Ctrl+Shift with a letter: none of
