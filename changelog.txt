@@ -1,4 +1,11 @@
 ---------------------------------------------------------------------------------------------------
+Version: 0.1.13
+Date: ????
+  Bugfixes:
+    - Recyclers behind filter splitters were thought to wait for items the splitters send the other way. Working that out again and again
+      used up the time for the figures, so a chain of machines that hold each other up (a supercapacitor line on Fulgora fed from scrap) was
+      shown at 0 %. Such recyclers now count as idle at once, and the chain gets figured.
+---------------------------------------------------------------------------------------------------
 Version: 0.1.12
 Date: 2026-12-10
   Changes:

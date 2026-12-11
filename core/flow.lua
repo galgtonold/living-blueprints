@@ -1746,9 +1746,16 @@ local function reachable(graph, running, readers)
   while #todo > 0 do
     local lane, item = table.unpack(table.remove(todo))
     for _, node in ipairs(readers[lane] or {}) do
-      local _, outs = node_edges(node)
-      for _, out in ipairs(outs or {}) do
-        add(out, item)
+      local filter = node.kind == "splitter" and node.spec.filter
+      if filter and not filter.overflow then
+        -- (a filter splitter sends the item it filters to its side only, and every other item to the other side only)
+        local side = filter_takes(filter, item) and filter.side or 3 - filter.side
+        add(node.spec.to[side], item)
+      else
+        local _, outs = node_edges(node)
+        for _, out in ipairs(outs or {}) do
+          add(out, item)
+        end
       end
     end
   end
