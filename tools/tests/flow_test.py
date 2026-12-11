@@ -744,6 +744,9 @@ def display(game):
     # joins late): the job is made again from what the save holds and ends on the same tick.
     game.call("flow_set_units", 1)
     game.run("local s = game.surfaces['living-blueprints-lab'] for _, e in pairs(s.find_entities_filtered{name = 'splitter'}) do e.splitter_output_priority = 'right' end")
+    # (the quick estimate comes first, a unit a tick too: about 400 ticks for this layout, more than 10 s where the machine is busy with other
+    # games. Its slices are counted apart, in quick_yields: so the real solving is waited for by the ticks the game ran, not the seconds)
+    t.wait_until(lambda: "quick = true" in job_state() or not game.call("flow_job")["active"], 40)
     t.check("a changed design starts a job that is done in slices", t.wait_until(lambda: game.call("flow_job")["active"] and game.call("flow_job")["yields"] > 3, 10),
             [game.call("flow_job"), job_state()])
     before = game.call("flow_job")["yields"]
