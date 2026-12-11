@@ -1,6 +1,6 @@
 ---------------------------------------------------------------------------------------------------
 Version: 0.1.13
-Date: ????
+Date: 2026-12-11
   Changes:
     - The icon view of the blueprints list works as the game's blueprint library: blueprints and folders each keep a slot of their own, with
       empty slots between, and a row more once the last slot of a row is taken. Click one to take it up (its slot shows a hand), then click an
