@@ -3184,6 +3184,25 @@ def run_dependent(game):
     game.call("lab_param_update", number["id"], "default", 9)
     t.check("from 0 to another amount", game.rcon.command(constant).strip() == "item/iron-plate 9", game.rcon.command(constant))
     game.run("game.players[1].opened = nil")
+    # In the parameters window: a signal parameter's value picked with the game's signal button; a parameter made a signal one.
+    t.check("the parameters window opens on the list", game.call("params_editor_open")["window"] is True)
+    order = [p["name"] for p in game.call("lab_params_state")["params"]]
+    game.call("gui_act", "lb-params", "lb-pm-edit", "click", None, order.index("sig") + 1)
+    t.check("a signal parameter shows a signal button", game.call("gui_count", "lb-params", "lb-pm-default").get("count") == 1)
+    game.call("gui_act", "lb-params", "lb-pm-default", "elem", {"type": "virtual", "name": "signal-C"})
+    sig_default = [p for p in game.call("lab_params_state")["params"] if p["id"] == sig["id"]][0].get("default")
+    t.check("a signal picked in the window is the parameter's", sig_default == "virtual/signal-C", sig_default)
+    t.check("and the combinator follows it", game.rcon.command(constant).strip() == "virtual/signal-C 9", game.rcon.command(constant))
+    other = game.call("lab_param_add", "number", "other")
+    game.call("params_editor_open")
+    order = [p["name"] for p in game.call("lab_params_state")["params"]]
+    game.call("gui_act", "lb-params", "lb-pm-edit", "click", None, order.index("other") + 1)
+    game.call("gui_act", "lb-params", "lb-pm-type", "select", 4, 1)
+    kind = [p for p in game.call("lab_params_state")["params"] if p["id"] == other["id"]][0].get("type")
+    t.check("a parameter made a signal one in the window", kind == "signal" and game.call("gui_count", "lb-params", "lb-pm-default").get("count") == 1,
+            [(p["name"], p["type"]) for p in game.call("lab_params_state")["params"]])
+    game.call("lab_param_remove", other["id"])
+    game.call("gui_act", "lb-params", "lb-pm-edit", "click", None, 1)
     shortened = game.rcon.command("/sc __living-blueprints__ local L = package.loaded['__living-blueprints__/runtime/lab.lua'] rcon.print(L.short_names({ 'ingredient1', "
                                   "'recipe_count1', 'recipe_item2', 'recipe_count2', 'recipe_item3', 'recipe_count3', 'recipe_item4', 'recipe_count4' }))").strip()
     t.check("a part's label shortens a run of numbered parameters", shortened == "ingredient1, recipe_count1-4, recipe_item2-4", shortened)

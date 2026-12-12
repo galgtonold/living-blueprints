@@ -157,6 +157,28 @@ end
 -- The parameters editor: a list with one line for each parameter and each design inside; the Edit button of a line shows
 -- that one in detail (state.detail = { kind = "param", id } or { kind = "link", loop / link / pending }).
 
+-- A signal parameter's value ("virtual/signal-A") as the game's signal { type, name }, and back; and its picture.
+local function signal_of(value)
+  local kind, name = params.signal_parts(value)
+  return name and { type = kind, name = name } or nil
+end
+local function signal_value(signal)
+  return signal and signal.name and ((signal.type or "item") .. "/" .. signal.name) or nil
+end
+local SIGNAL_SPRITE_KIND = { virtual = "virtual-signal" }
+local function signal_sprite(value)
+  local kind, name = params.signal_parts(value)
+  local sprite = name and ((SIGNAL_SPRITE_KIND[kind] or kind) .. "/" .. name)
+  return sprite and helpers.is_valid_sprite_path(sprite) and sprite or nil
+end
+gui.signal_sprite = signal_sprite
+-- (a signal in a few words: its picture and its name)
+local function signal_text(value)
+  local sprite = signal_sprite(value)
+  local _, name = params.signal_parts(value)
+  return sprite and { "", "[img=" .. sprite .. "] ", name } or { "lb.pm-nothing" }
+end
+
 local NAME_KINDS = { recipe = true, item = true, fluid = true, entity = true, quality = true }
 
 -- The control that sets what a parameter starts as.
@@ -169,7 +191,7 @@ local function default_controls(row, player, param, compact)
     local button = row.add({ type = "choose-elem-button", name = "lb-pm-default", elem_type = "signal", tags = tags })
     button.elem_value = signal_of(param.default)
     if not compact then
-      row.add({ type = "label", caption = value_text("signal", param.default) })
+      row.add({ type = "label", caption = signal_text(param.default) })
     end
   elseif kind == "recipe" or kind == "item" or kind == "fluid" or kind == "quality" then
     local button = row.add({ type = "choose-elem-button", name = "lb-pm-default", elem_type = kind, tags = tags,
@@ -484,21 +506,6 @@ local KIND_SPRITES = {
   boolean = "virtual-signal/signal-check", choice = "virtual-signal/signal-shuffle", design = "item/blueprint",
 }
 -- (the kinds whose value has a picture of the same size as the others: a quality's is a badge for the corner of a slot, drawn small and low)
--- A signal parameter's value ("virtual/signal-A") as the game's signal { type, name }, and back; and its picture.
-local function signal_of(value)
-  local kind, name = params.signal_parts(value)
-  return name and { type = kind, name = name } or nil
-end
-local function signal_value(signal)
-  return signal and signal.name and ((signal.type or "item") .. "/" .. signal.name) or nil
-end
-local SIGNAL_SPRITE_KIND = { virtual = "virtual-signal" }
-local function signal_sprite(value)
-  local kind, name = params.signal_parts(value)
-  local sprite = name and ((SIGNAL_SPRITE_KIND[kind] or kind) .. "/" .. name)
-  return sprite and helpers.is_valid_sprite_path(sprite) and sprite or nil
-end
-gui.signal_sprite = signal_sprite
 
 local PICTURED = { recipe = true, item = true, fluid = true, entity = true }
 -- (`now`: what the parameter is now, for one worked out by a formula or rules; else its default)
@@ -525,9 +532,7 @@ end
 -- A value of a kind of parameter, in a word or two (a name with its picture).
 local function value_text(kind, default)
   if kind == "signal" then
-    local sprite = signal_sprite(default)
-    local signal_kind, name = params.signal_parts(default)
-    return sprite and { "", "[img=" .. sprite .. "] ", name } or { "lb.pm-nothing" }
+    return signal_text(default)
   end
   if NAME_KINDS[kind] and kind ~= "entity" and kind ~= "quality" and type(default) == "string" and prototypes[kind] and prototypes[kind][default] then
     return { "", "[" .. kind .. "=" .. default .. "] ", prototypes[kind][default].localised_name }
@@ -1685,7 +1690,7 @@ local function value_control(row, param, value, tags, owner_id)
   if kind == "signal" then
     local button = row.add({ type = "choose-elem-button", name = name, elem_type = "signal", tags = tags })
     button.elem_value = signal_of(value)
-    row.add({ type = "label", caption = value_text("signal", value) })
+    row.add({ type = "label", caption = signal_text(value) })
   elseif kind == "recipe" or kind == "item" or kind == "fluid" or kind == "quality" then
     local button = row.add({ type = "choose-elem-button", name = name, elem_type = kind, tags = tags,
       elem_filters = kind == "recipe" and recipe_filters(param) or nil })
