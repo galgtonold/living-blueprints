@@ -344,7 +344,7 @@ def run_editor(game):
                                "rcon.print(tostring(a) .. ' ' .. tostring(b) .. ' ' .. tostring(c))").strip()
     t.check("in the game the formulas know the recipes and items (ingredient, stack size, crafting time, fluid product)",
             worked == "copper-cable 116 petroleum-gas", worked)
-    game.call("gui_act", "lb-params", "lb-pm-type", "select", 7, 1)
+    game.call("gui_act", "lb-params", "lb-pm-type", "select", 8, 1)
     state = game.call("lab_params_state")
     t.check("changing the type of a parameter starts it again", state["params"][-1]["type"] == "boolean" and state["params"][-1]["default"] is False, state)
     game.call("gui_act", "lb-params", "lb-pm-remove", "click", None, 1)
@@ -451,6 +451,21 @@ def run_links(game):
             game.call("gui_count", "lb-params", "lb-pm-cond-param")["count"] == 1
             and game.call("gui_count", "lb-params", "lb-pm-cond-op")["count"] == 1
             and game.call("gui_count", "lb-params", "lb-pm-cond-del")["count"] == 1)
+    # The count bound to a parameter: the row follows its value, and a formula it is worked out by.
+    def machines():
+        return len([e for e in game.call("lab_entities", "plparent") if e["name"] == "assembling-machine-1" and not e["ghost"]])
+    game.call("lab_param_update", count["id"], "default", 4)
+    t.check("the count's parameter changed: the row has as many copies at once", bool(t.wait_until(lambda: machines() == 4)), machines())
+    base = game.call("lab_param_add", "number", "base")
+    game.call("lab_param_update", base["id"], "default", 1)
+    game.call("lab_param_update", count["id"], "formula", "base + 1")
+    t.check("worked out by a formula, the row has what it comes to", bool(t.wait_until(lambda: machines() == 2)), machines())
+    game.call("lab_param_update", base["id"], "default", 4)
+    t.check("and follows the parameter the formula uses", bool(t.wait_until(lambda: machines() == 5)), machines())
+    game.call("lab_param_update", count["id"], "formula", "")
+    game.call("lab_param_remove", base["id"])
+    game.call("lab_param_update", count["id"], "default", 3)
+    t.check("back at three", bool(t.wait_until(lambda: machines() == 3)), machines())
     # Laying the loop again (a different count) keeps what was chosen for it.
     t.check("the row is laid again", game.call("lab_loop", "east", 3)["added"] == 3)
     saved = game.call("lab_commit_player")
@@ -489,7 +504,7 @@ def run_links(game):
             and forwarded["params"][-1]["default"] == "iron-gear-wheel", forwarded)
     # A parameter that changes type lets go of what used it.
     game.call("gui_act", "lb-params", "lb-pm-edit", "click", None, 3)
-    game.call("gui_act", "lb-params", "lb-pm-type", "select", 7, 1)
+    game.call("gui_act", "lb-params", "lb-pm-type", "select", 8, 1)
     game.call("gui_act", "lb-params", "lb-pm-link-edit", "click")
     t.check("a number parameter turned into a yes/no one no longer sets a loop count",
             game.call("gui_act", "lb-params", "lb-pm-link-count", "none", None, 1).get("value") == 1, None)
@@ -2966,6 +2981,9 @@ def run_dependent(game):
     game.run("__living-blueprints__ local s = game.surfaces['living-blueprints-lab'] local slot = storage.lb.lab.slots['pdep'] "
              "local c = s.find_entities_filtered({ name = 'requester-chest', position = { slot.x + 5.5, slot.y + 5.5 } })[1] "
              "c.get_logistic_point(defines.logistic_member_index.logistic_container).get_section(1).set_slot(1, { value = 'wooden-chest', min = 50 })")
+    game.call("lab_open_part", "pdep", 5.5, 5.5)
+    t.check("with no parameters yet, a part's window has no parameters panel", game.call("gui_count", "lb-part-params1", "lb-ps-param").get("window") is not True)
+    game.run("game.players[1].opened = nil")
     recipe = game.call("lab_param_add", "recipe", "recipe")
     item = game.call("lab_param_add", "item", "input")
     game.call("lab_bind", "pdep", recipe["id"], 8, 8, 13, 13)
@@ -3120,6 +3138,52 @@ def run_dependent(game):
     game.run("game.players[1].opened = nil")
     game.call("lab_param_update", signal["id"], "default", "iron-gear-wheel")
     t.check("cleared in its window, the signal is written again when the parameter changes", game.rcon.command(inserter).strip() == "iron-gear-wheel", game.rcon.command(inserter))
+    # A chest asking in its third slot only: a number box-bound to it is that slot's amount, listed once.
+    game.call("lab_place", "pdep", "requester-chest", 29.5, 5.5, 0)
+    find_chest = ("local slot = storage.lb.lab.slots['pdep'] local c = game.surfaces['living-blueprints-lab'].find_entities_filtered({ name = 'requester-chest', "
+                  "position = { slot.x + 29.5, slot.y + 5.5 }, radius = 0.6 })[1] ")
+    game.run("__living-blueprints__ " + find_chest + "c.get_logistic_point(defines.logistic_member_index.logistic_container).get_section(1).set_slot(3, { value = 'iron-ore', min = 123 })")
+    number = game.call("lab_param_add", "number", "number")
+    game.call("lab_param_update", number["id"], "min", None)
+    game.call("lab_param_update", number["id"], "default", 123)
+    game.call("lab_bind", "pdep", number["id"], 29, 5, 30, 6)
+    paths = game.rcon.command("/sc __living-blueprints__ " + find_chest + "local b = storage.lb.lab.open[1].bound[c.unit_number] local out = {} "
+                              "for _, s in pairs(b and b.sets or {}) do out[#out + 1] = s.path end rcon.print(table.concat(out, ' '))").strip()
+    t.check("a number box-bound to a chest's third slot is bound to that slot by its number", paths == "settings.request_filters.sections.#1.filters.#3.count", paths)
+    game.call("lab_open_part", "pdep", 29.5, 5.5)
+    rows = game.rcon.command("/sc local out = {} local function walk(e) if e.name == 'lb-ps-param' then out[#out + 1] = e.tags.path end for _, c in pairs(e.children) do walk(c) end end "
+                             "local r = game.players[1].gui.relative['lb-part-params1'] if r then walk(r) end rcon.print(table.concat(out, ' '))").strip().split()
+    t.check("the panel lists that slot once", rows.count("settings.request_filters.sections.#1.filters.#3.count") == 1 and len(rows) == len(set(rows)), rows)
+    game.run("game.players[1].opened = nil")
+    # A constant combinator's signal of amount 0 (not written down) can be bound; a signal parameter sets a virtual signal.
+    game.call("lab_place", "pdep", "constant-combinator", 31.5, 5.5, 0)
+    find_constant = ("local slot = storage.lb.lab.slots['pdep'] local c = game.surfaces['living-blueprints-lab'].find_entities_filtered({ name = 'constant-combinator', "
+                     "position = { slot.x + 31.5, slot.y + 5.5 }, radius = 0.6 })[1] ")
+    game.run("__living-blueprints__ " + find_constant + "c.get_or_create_control_behavior().get_section(1).set_slot(1, { value = { type = 'virtual', name = 'signal-A', quality = 'normal' }, min = 0 })")
+    sig = game.call("lab_param_add", "signal", "sig")
+    game.call("lab_param_update", sig["id"], "default", "virtual/signal-B")
+    game.call("lab_open_part", "pdep", 31.5, 5.5)
+    rows = game.rcon.command("/sc local out = {} local function walk(e) if e.name == 'lb-ps-param' then out[#out + 1] = e.tags.path end for _, c in pairs(e.children) do walk(c) end end "
+                             "local r = game.players[1].gui.relative['lb-part-params1'] if r then walk(r) end rcon.print(table.concat(out, ' '))").strip().split()
+    name_row = next((i + 1 for i, path in enumerate(rows) if path.endswith(".name")), 0)
+    count_row = next((i + 1 for i, path in enumerate(rows) if path.endswith(".count")), 0)
+    t.check("a virtual signal of amount 0 lists its signal and its amount", name_row > 0 and count_row > 0, rows)
+    state = game.call("lab_params_state")["params"]
+    signals = [p["id"] for p in state if p["type"] == "signal"]
+    numbers = [p["id"] for p in state if p["type"] == "number"]
+    if name_row:
+        game.call("gui_act", "lb-part-params1", "lb-ps-param", "select", signals.index(sig["id"]) + 2, name_row)
+    if count_row:
+        game.call("gui_act", "lb-part-params1", "lb-ps-param", "select", numbers.index(number["id"]) + 2, count_row)
+    constant = ("/sc __living-blueprints__ " + find_constant + "local f = c.get_control_behavior().get_section(1).filters[1] "
+                "rcon.print(f and f.value and (f.value.type .. '/' .. f.value.name .. ' ' .. tostring(f.min)) or 'none')")
+    t.check("bound, the signal and its amount are the parameters'", game.rcon.command(constant).strip() == "virtual/signal-B 123", game.rcon.command(constant))
+    game.call("lab_param_update", sig["id"], "default", "item/iron-plate")
+    game.call("lab_param_update", number["id"], "default", 0)
+    t.check("and follow them: another kind of signal, and back to 0", game.rcon.command(constant).strip() == "item/iron-plate 0", game.rcon.command(constant))
+    game.call("lab_param_update", number["id"], "default", 9)
+    t.check("from 0 to another amount", game.rcon.command(constant).strip() == "item/iron-plate 9", game.rcon.command(constant))
+    game.run("game.players[1].opened = nil")
     shortened = game.rcon.command("/sc __living-blueprints__ local L = package.loaded['__living-blueprints__/runtime/lab.lua'] rcon.print(L.short_names({ 'ingredient1', "
                                   "'recipe_count1', 'recipe_item2', 'recipe_count2', 'recipe_item3', 'recipe_count3', 'recipe_item4', 'recipe_count4' }))").strip()
     t.check("a part's label shortens a run of numbered parameters", shortened == "ingredient1, recipe_count1-4, recipe_item2-4", shortened)

@@ -17,6 +17,7 @@ lab.BIND_TOOL = BIND_TOOL
 local LEAF_KEYS = {
   item = { name = true },
   fluid = { name = true },
+  signal = { name = true },
   quality = { quality = true },
   number = { count = true, constant = true, first_constant = true, second_constant = true, value = true },
 }
@@ -610,7 +611,7 @@ function lab.show_values(player, all, only)
       if state then
         local differs = false
         for _, set in ipairs(sets) do
-          differs = differs or not holds(set, params.read_path(state, set.path), values[set.param])
+          differs = differs or not holds(set, params.read_set(state, set), values[set.param])
         end
         if differs then
           state = params.apply_sets(state, sets, values)
@@ -619,6 +620,13 @@ function lab.show_values(player, all, only)
           changed = changed + 1
         end
       end
+    end
+  end
+  -- (and the repeats counted by a parameter: as many copies as it comes to now)
+  if lab.follow_loop_counts and lab.follow_loop_counts(player, values) > 0 then
+    lab.refresh_children(player)
+    if lab.children_listener then
+      lab.children_listener(player)
     end
   end
   if lab.values_listener then
@@ -644,7 +652,7 @@ function lab.part_changed(entity)
       for _, set in ipairs(state and bound.sets or {}) do
         local param = find(list, set.param)
         if param and set.path ~= "name" and set.path ~= "quality" then
-          local have = params.read_path(state, set.path)
+          local have = params.read_set(state, set)
           local now = lab.current_values(open)[param.id]
           if not holds(set, have, now) then
             if params.derived(param) then
@@ -885,7 +893,9 @@ local function matching_paths(element_state, param)
     return found
   end
   local function fits(value, holder)
-    if kind == "item" then
+    if kind == "signal" then
+      return true
+    elseif kind == "item" then
       return prototypes.item[value] ~= nil and (holder.type == nil or holder.type == "item")
     elseif kind == "fluid" then
       return prototypes.fluid[value] ~= nil and (holder.type == nil or holder.type == "fluid")
@@ -900,13 +910,23 @@ local function matching_paths(element_state, param)
       local sub = path .. "." .. tostring(key)
       if type(item) == "table" then
         walk(item, sub)
-      elseif keys[key] and (param.default == nil or item == param.default) and (type(item) == (kind == "number" and "number" or "string"))
-          and fits(item, value) then
+      elseif kind == "signal" and key == "name" and type(item) == "string" and sub:find("control_behavior", 1, true) then
+        -- (a signal parameter takes a signal of any kind: the one it starts as, or any)
+        local signal = (value.type or "item") .. "/" .. item
+        if param.default == nil or signal == param.default then
+          found[#found + 1] = sub
+        end
+      elseif kind ~= "signal" and keys[key] and (param.default == nil or item == param.default)
+          and (type(item) == (kind == "number" and "number" or "string")) and fits(item, value) then
         found[#found + 1] = sub
       end
     end
   end
   walk(element_state.settings or {}, "settings")
+  -- (a slot by its own number, not by where it is in the list: see params.stable_path)
+  for index, path in ipairs(found) do
+    found[index] = params.stable_path(element_state, path)
+  end
   table.sort(found)
   return found
 end
@@ -987,7 +1007,7 @@ function lab.bind_area(player, area, release)
         end
         if param.default == nil and #paths > 0 then
           -- (a part of normal quality has none written down: the parameter starts as normal, not as nothing)
-          param.default = params.read_path(entry.state, paths[1]) or (param.type == "quality" and "normal" or nil)
+          param.default = params.read_set(entry.state, { path = paths[1], kind = param.type }) or (param.type == "quality" and "normal" or nil)
           -- A building parameter swaps buildings of this kind and size only.
           if param.type == "entity" and prototypes.entity[param.default] then
             param.entity_type = prototypes.entity[param.default].type
@@ -1035,7 +1055,7 @@ function lab.bind_area(player, area, release)
               present = present or (set.path == path and set.param == param.id)
             end
             if not present then
-              local set = { path = path, param = param.id }
+              local set = { path = path, param = param.id, kind = param.type }
               -- (an underground, splitter or loader bound to a belt parameter: which of its kind goes with each belt)
               if path == "name" and family and BELT_FAMILY[family.type] and belt_param(param) then
                 set.map = tier_map(entry.state.name)
@@ -1257,15 +1277,21 @@ function lab.part_settings(player, entity)
   local bound = open.bound and open.bound[entity.unit_number]
   local bound_to = {}
   for _, set in ipairs(bound and bound.sets or {}) do
-    bound_to[set.path] = set.param
+    -- (a slot bound by where it was in the list is bound by its own number from now on: see params.stable_path)
+    set.path = params.stable_path(state, set.path)
+    bound_to[set.path] = set
   end
   local rows, seen = {}, {}
-  local function add(path, kind)
+  -- (`signal`: a signal of a circuit setting, which a signal parameter can set too, of any kind)
+  local function add(path, kind, signal)
     if seen[path] then
       return
     end
     seen[path] = true
-    rows[#rows + 1] = { path = path, kind = kind, label = lab.setting_label(path), value = params.read_path(state, path), param = bound_to[path] }
+    local set = bound_to[path]
+    local read_kind = set and set.kind or kind
+    rows[#rows + 1] = { path = path, kind = kind, signal = signal, label = lab.setting_label(path), param = set and set.param,
+      value = params.read_set(state, { path = path, kind = read_kind }), read_kind = read_kind }
   end
   if entity.type == "assembling-machine" then
     add("settings.recipe", "recipe")
@@ -1305,28 +1331,52 @@ function lab.part_settings(player, entity)
     table.sort(keys, function(a, b) return tostring(a) < tostring(b) end)
     for _, key in ipairs(keys) do
       local item = value[key]
-      local sub = path .. "." .. tostring(key)
+      local sub = params.stable_path(state, path .. "." .. tostring(key))
       if type(item) == "table" then
         if not (lab.is_requester(entity) and sub == "settings.request_filters") then
           walk(item, sub)
         end
       elseif key == "name" and type(item) == "string" then
-        -- (a signal or filter by its type: an item (none written), a fluid, or a recipe; a virtual signal has no parameter of its kind)
+        -- (a signal or filter by its type: an item (none written), a fluid, a recipe; any of them, and a virtual signal, by a signal parameter)
+        local circuit = sub:find("control_behavior", 1, true) ~= nil
         local kind = (value.type == nil or value.type == "item") and prototypes.item[item] and "item"
           or (value.type == nil or value.type == "fluid") and prototypes.fluid[item] and "fluid"
-          or value.type == "recipe" and prototypes.recipe[item] and "recipe" or nil
+          or value.type == "recipe" and prototypes.recipe[item] and "recipe" or (circuit and "signal") or nil
         if kind then
-          add(sub, kind)
+          add(sub, kind, circuit)
         end
       elseif LEAF_KEYS.number[key] and type(item) == "number" then
         add(sub, "number")
+      end
+    end
+    -- What is not written down because it is empty or 0: a condition's signals and constant, a signal's amount. (A parameter can set them.)
+    if path:find("control_behavior", 1, true) then
+      if value.comparator ~= nil then
+        if value.first_signal == nil then
+          add(path .. ".first_signal.name", "item", true)
+        end
+        if value.second_signal == nil and value.constant == nil then
+          add(path .. ".constant", "number")
+        end
+      end
+      if value.operation ~= nil then
+        if value.first_signal == nil and value.first_constant == nil then
+          add(path .. ".first_constant", "number")
+        end
+        if value.second_signal == nil and value.second_constant == nil then
+          add(path .. ".second_constant", "number")
+        end
+      end
+      if value.name ~= nil and value.count == nil and (value.comparator ~= nil or value.quality ~= nil) and path:find("filters", 1, true) then
+        add(path .. ".count", "number")
       end
     end
   end
   walk(state.settings or {}, "settings")
   for _, set in ipairs(bound and bound.sets or {}) do
     if set.path ~= "name" and set.path ~= "quality" then
-      add(set.path, setting_kind(set.path))
+      local kind = set.kind == "signal" and "signal" or setting_kind(set.path)
+      add(set.path, kind, set.path:match("signal%.name$") ~= nil or set.kind == "signal")
     end
   end
   return rows
@@ -1356,7 +1406,7 @@ function lab.set_part_binding(player, entity, path, id)
     entry.sets[#entry.sets + 1] = { path = path, param = param.id, kind = param.type }
     if param.default == nil and not params.derived(param) then
       local state = state_of(entity)
-      local have = state and params.read_path(state, path)
+      local have = state and params.read_set(state, { path = path, kind = param.type })
       if have ~= nil and have ~= "" then
         param.default = have
       end
@@ -1698,7 +1748,7 @@ local function set_fits(open, set, entity, spot, state)
     return entity.type == kind
   end
   -- (a request slot by its index goes with any requester chest: an empty one is made when it gets something)
-  return state ~= nil and (params.read_path(state, set.path) ~= nil or (params.slot_path(set.path) and lab.is_requester(entity)))
+  return state ~= nil and (params.read_set(state, set) ~= nil or (params.slot_path(set.path) and lab.is_requester(entity)))
 end
 
 -- A building was built in the editing area where a bound part stood that was replaced by it in the same tick (a fast-replace of an
@@ -1921,7 +1971,7 @@ function lab.collect_bindings(open, entries, ids, definition_params)
       for _, set in ipairs(bound.sets or {}) do
         local param = known[set.param]
         if param then
-          local have = params.read_path(entry.state, set.path)
+          local have = params.read_set(entry.state, set)
           -- (an underground or splitter of a belt parameter holds the one of its kind that goes with the value)
           local wanted = now[param.id]
           if wanted == nil then

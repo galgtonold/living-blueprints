@@ -18,9 +18,9 @@ local params = {}
 
 local unpack = table.unpack or unpack
 
-params.TYPES = { "recipe", "item", "fluid", "entity", "quality", "number", "boolean", "choice", "design" }
+params.TYPES = { "recipe", "item", "fluid", "signal", "entity", "quality", "number", "boolean", "choice", "design" }
 
-local NAME_TYPES = { recipe = true, item = true, fluid = true, entity = true, quality = true }
+local NAME_TYPES = { recipe = true, item = true, fluid = true, signal = true, entity = true, quality = true }
 params.NAME_TYPES = NAME_TYPES
 
 -- The runtime replaces this with a check against the game's prototypes: known(type, name, param, definitions) says
@@ -686,6 +686,68 @@ function params.read_path(state, path)
 end
 
 -- Whether a path names a slot by its index ("#n"): a slot that is empty now is made when it gets something.
+-- A signal parameter's value is its kind and name, as "item/iron-plate", "virtual/signal-A", "fluid/water" (the kinds of the game's signals:
+-- item, fluid, virtual, recipe, entity, quality, space-location, asteroid-chunk). Returns the kind and the name, or nil.
+function params.signal_parts(value)
+  if type(value) ~= "string" then
+    return nil
+  end
+  local kind, name = value:match("^([%w%-]+)/(.+)$")
+  return kind, name
+end
+
+-- The numbers a signal's amount or a condition's constant are held in: one that is 0 is not written down (the game leaves it out).
+local ZERO_LEAVES = { count = true, constant = true, first_constant = true, second_constant = true }
+params.ZERO_LEAVES = ZERO_LEAVES
+
+-- What a bound setting holds: the value at its path; for a signal parameter, the signal's kind and name ("virtual/signal-A"); an amount or
+-- constant not written down is 0 (when what holds it is there).
+function params.read_set(state, set)
+  local path = set.path
+  local value = params.read_path(state, path)
+  if set.kind == "signal" and type(value) == "string" then
+    local kind = params.read_path(state, (path:gsub("name$", "type")))
+    return (kind or "item") .. "/" .. value
+  end
+  local last = path:match("([^%.]+)$")
+  if value == nil and ZERO_LEAVES[last] then
+    local parent = path:match("^(.*)%.[^%.]+$")
+    local holder = parent and params.read_path(state, parent)
+    if type(holder) == "table" and (last == "count" and holder.name or last ~= "count") then
+      return 0
+    end
+  end
+  return value
+end
+
+-- A path into a list of slots by where each is in the list ("sections.1.filters.1"), written by the slots' own numbers instead
+-- ("sections.#1.filters.#3"): the game lists only the slots that are set, so the first in the list may be slot 3. A list entry with no number
+-- of its own keeps its place.
+function params.stable_path(state, path)
+  if type(path) ~= "string" then
+    return path
+  end
+  local current, out = state, {}
+  for segment in path:gmatch("[^%.]+") do
+    local position = tonumber(segment)
+    local entry
+    if type(current) == "table" then
+      if segment:sub(1, 1) == "#" then
+        entry = step(current, segment)
+      else
+        entry = current[position or segment]
+      end
+    end
+    if position and type(entry) == "table" and type(entry.index) == "number" and current[1] ~= nil then
+      out[#out + 1] = "#" .. entry.index
+    else
+      out[#out + 1] = segment
+    end
+    current = entry
+  end
+  return table.concat(out, ".")
+end
+
 function params.slot_path(path)
   return type(path) == "string" and path:find("#", 1, true) ~= nil
 end
@@ -700,6 +762,9 @@ function params.apply_sets(state, sets, values)
     position = state.position, settings = state.settings,
   }
   local copied = false
+  local function last_of(path)
+    return path:match("([^%.]+)$")
+  end
   -- (slots made or emptied: one with no name left is taken out of its list at the end)
   local touched = {}
   for _, binding in ipairs(sets) do
@@ -709,6 +774,7 @@ function params.apply_sets(state, sets, values)
     if value ~= nil and type(binding.map) == "table" then
       value = binding.map[value]
     end
+    local signal_kind
     if value ~= nil then
       local segments = segments_of(binding.path)
       if segments[1] == "settings" and not copied then
@@ -717,6 +783,12 @@ function params.apply_sets(state, sets, values)
       end
       -- (a request slot, or a signal that is not set yet, as in a condition left empty: made when the parameter writes it)
       local signal = binding.path:match("signal%.name$") ~= nil
+      if binding.kind == "signal" and last_of(binding.path) == "name" then
+        -- (a signal parameter: its name here, its kind beside it)
+        local kind, name = params.signal_parts(value)
+        value = name or ""
+        signal_kind = kind
+      end
       local making = params.slot_path(binding.path) or signal
       local holder, list = result, nil
       for index = 1, #segments - 1 do
@@ -748,10 +820,13 @@ function params.apply_sets(state, sets, values)
           touched[#touched + 1] = { list = list, entry = holder }
         end
       -- (a quality that is not written down is normal, and is put in: a building or recipe of normal quality has none)
-      elseif type(holder) == "table" and (holder[last] ~= nil or last == "quality" or last == "recipe_quality" or making) then
+      -- (an amount or constant of 0 is not written down: it is put in, where what holds it is there)
+      elseif type(holder) == "table" and (holder[last] ~= nil or last == "quality" or last == "recipe_quality" or making or ZERO_LEAVES[last]) then
         holder[last] = value
         -- (a signal's kind goes with the parameter's: an item is written without one, as the game does)
-        if signal and last == "name" and binding.kind then
+        if last == "name" and binding.kind == "signal" then
+          holder.type = signal_kind ~= "item" and signal_kind or nil
+        elseif signal and last == "name" and binding.kind then
           holder.type = (binding.kind == "fluid" or binding.kind == "recipe") and binding.kind or nil
         end
         if making and list then

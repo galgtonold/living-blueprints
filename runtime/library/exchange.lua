@@ -376,6 +376,9 @@ local function clean_sets(list)
       return false
     end
     -- (the map of a part of the belt family: names to names, or none)
+    if set.kind ~= nil and type(set.kind) ~= "string" then
+      return false
+    end
     if set.map ~= nil then
       if type(set.map) ~= "table" then
         return false
@@ -451,8 +454,8 @@ local function plain_data(value, depth)
   return true
 end
 
-local PARAM_KINDS = { recipe = true, item = true, fluid = true, entity = true, quality = true, number = true, boolean = true, choice = true, design = true }
-local NAME_KINDS = { recipe = true, item = true, fluid = true, entity = true, quality = true }
+local PARAM_KINDS = { recipe = true, item = true, fluid = true, signal = true, entity = true, quality = true, number = true, boolean = true, choice = true, design = true }
+local NAME_KINDS = { recipe = true, item = true, fluid = true, signal = true, entity = true, quality = true }
 
 local function scalar_list(value, strings_only)
   if type(value) ~= "table" then

@@ -83,6 +83,13 @@ params.known = function(kind, name, param)
     return prototypes.item[name] ~= nil
   elseif kind == "fluid" then
     return prototypes.fluid[name] ~= nil
+  elseif kind == "signal" then
+    -- (a signal: its kind and name, "virtual/signal-A")
+    local signal_kind, signal_name = params.signal_parts(name)
+    local by_kind = { item = "item", fluid = "fluid", virtual = "virtual_signal", recipe = "recipe", entity = "entity", quality = "quality",
+      ["space-location"] = "space_location", ["asteroid-chunk"] = "asteroid_chunk" }
+    local list = signal_kind and by_kind[signal_kind] and prototypes[by_kind[signal_kind]]
+    return list ~= nil and list[signal_name] ~= nil
   elseif kind == "quality" then
     return prototypes.quality[name] ~= nil
   elseif kind == "entity" then

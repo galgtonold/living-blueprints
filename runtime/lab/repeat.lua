@@ -264,6 +264,51 @@ function lab.set_loop(player, ref, direction, count, gap, rows, row_gap, row_dir
   return added
 end
 
+-- The repeats whose count (or rows) is a number parameter's are laid again when what it comes to changes: its value changed, or a formula it is
+-- worked out by gives another (`values`: what the parameters are now, see lab.current_values). Returns how many were laid again.
+local following = false
+function lab.follow_loop_counts(player, values)
+  local open = state_root().open[player.index]
+  if following or not open then
+    return 0
+  end
+  following = true
+  local laid = 0
+  local ok, failure = pcall(function()
+    local seen = {}
+    open.loop_followed = open.loop_followed or {}
+    for _, member in ipairs(members_where(open, function() return true end)) do
+      local loop = member.link.loop
+      local key = loop.grid and ("grid:" .. tostring(loop.grid.id)) or ("loop:" .. tostring(loop.id))
+      if not seen[key] and loop.index == 0 and (not loop.grid or loop.grid.row == 0) then
+        seen[key] = true
+        local fields = lab.link_fields(player, member.ref)
+        local data = fields and fields.data or {}
+        local count_param = member.ref.pending and loop.count_param or data.count_param
+        local rows_param = loop.grid and (member.ref.pending and loop.grid.rows_param or data.rows_param)
+        local count = count_param and tonumber(values[count_param])
+        local rows = rows_param and tonumber(values[rows_param])
+        local have_rows = loop.grid and loop.grid.rows or 1
+        count = count and math.max(1, math.floor(count + 0.5))
+        rows = rows and math.max(1, math.floor(rows + 0.5))
+        local wanted = (count or loop.count) .. "x" .. (rows or have_rows)
+        -- (a row the area could not hold all of has fewer: it is not laid again and again for the same value)
+        if ((count and count ~= loop.count) or (rows and rows ~= have_rows)) and open.loop_followed[key] ~= wanted then
+          open.loop_followed[key] = wanted
+          lab.set_loop(player, member.ref, loop.direction, count or loop.count, loop.gap, rows or have_rows, loop.grid and loop.grid.gap or 0,
+            loop.grid and loop.grid.direction, nil, nil)
+          laid = laid + 1
+        end
+      end
+    end
+  end)
+  following = false
+  if not ok then
+    error(failure)
+  end
+  return laid
+end
+
 -- Records a design placed in the lab as a child of the open design. Applied on Save only.
 function lab.add_pending_link(player, child_id, x, y, rotation)
   local open = state_root().open[player.index]

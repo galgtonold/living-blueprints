@@ -164,7 +164,14 @@ local function default_controls(row, player, param, compact)
   local tags = { param = param.id }
   local kind = param.type
   local sets = lab.param_uses(player, param.id)
-  if kind == "recipe" or kind == "item" or kind == "fluid" or kind == "quality" then
+  if kind == "signal" then
+    -- (any signal: an item, a fluid, a virtual one, ...; the parts follow it, see params.apply_sets)
+    local button = row.add({ type = "choose-elem-button", name = "lb-pm-default", elem_type = "signal", tags = tags })
+    button.elem_value = signal_of(param.default)
+    if not compact then
+      row.add({ type = "label", caption = value_text("signal", param.default) })
+    end
+  elseif kind == "recipe" or kind == "item" or kind == "fluid" or kind == "quality" then
     local button = row.add({ type = "choose-elem-button", name = "lb-pm-default", elem_type = kind, tags = tags,
       elem_filters = kind == "recipe" and recipe_filters(param) or nil })
     button.elem_value = param.default
@@ -477,6 +484,22 @@ local KIND_SPRITES = {
   boolean = "virtual-signal/signal-check", choice = "virtual-signal/signal-shuffle", design = "item/blueprint",
 }
 -- (the kinds whose value has a picture of the same size as the others: a quality's is a badge for the corner of a slot, drawn small and low)
+-- A signal parameter's value ("virtual/signal-A") as the game's signal { type, name }, and back; and its picture.
+local function signal_of(value)
+  local kind, name = params.signal_parts(value)
+  return name and { type = kind, name = name } or nil
+end
+local function signal_value(signal)
+  return signal and signal.name and ((signal.type or "item") .. "/" .. signal.name) or nil
+end
+local SIGNAL_SPRITE_KIND = { virtual = "virtual-signal" }
+local function signal_sprite(value)
+  local kind, name = params.signal_parts(value)
+  local sprite = name and ((SIGNAL_SPRITE_KIND[kind] or kind) .. "/" .. name)
+  return sprite and helpers.is_valid_sprite_path(sprite) and sprite or nil
+end
+gui.signal_sprite = signal_sprite
+
 local PICTURED = { recipe = true, item = true, fluid = true, entity = true }
 -- (`now`: what the parameter is now, for one worked out by a formula or rules; else its default)
 local function param_sprite(param, now)
@@ -488,6 +511,9 @@ local function param_sprite(param, now)
   if PICTURED[kind] and type(value) == "string" and helpers.is_valid_sprite_path(kind .. "/" .. value) then
     return kind .. "/" .. value
   end
+  if kind == "signal" then
+    return signal_sprite(value) or "virtual-signal/signal-anything"
+  end
   if kind == "boolean" and not value then
     return "virtual-signal/signal-deny"
   end
@@ -495,8 +521,14 @@ local function param_sprite(param, now)
   return sprite and helpers.is_valid_sprite_path(sprite) and sprite or "virtual-signal/signal-dot"
 end
 
+
 -- A value of a kind of parameter, in a word or two (a name with its picture).
 local function value_text(kind, default)
+  if kind == "signal" then
+    local sprite = signal_sprite(default)
+    local signal_kind, name = params.signal_parts(default)
+    return sprite and { "", "[img=" .. sprite .. "] ", name } or { "lb.pm-nothing" }
+  end
   if NAME_KINDS[kind] and kind ~= "entity" and kind ~= "quality" and type(default) == "string" and prototypes[kind] and prototypes[kind][default] then
     return { "", "[" .. kind .. "=" .. default .. "] ", prototypes[kind][default].localised_name }
   end
@@ -1024,7 +1056,10 @@ end
 local function rule_value_control(row, player, param, rule, number)
   local tags = { param = param.id, rule = number }
   local kind = param.type
-  if kind == "recipe" or kind == "item" or kind == "fluid" or kind == "quality" then
+  if kind == "signal" then
+    local button = row.add({ type = "choose-elem-button", name = "lb-pm-rule-value", elem_type = "signal", tags = tags })
+    button.elem_value = signal_of(rule.value)
+  elseif kind == "recipe" or kind == "item" or kind == "fluid" or kind == "quality" then
     local button = row.add({ type = "choose-elem-button", name = "lb-pm-rule-value", elem_type = kind, tags = tags,
       elem_filters = kind == "recipe" and recipe_filters(param) or nil })
     button.elem_value = rule.value
@@ -1647,7 +1682,11 @@ end
 local function value_control(row, param, value, tags, owner_id)
   local kind = param.type
   local name = "lb-pp-value"
-  if kind == "recipe" or kind == "item" or kind == "fluid" or kind == "quality" then
+  if kind == "signal" then
+    local button = row.add({ type = "choose-elem-button", name = name, elem_type = "signal", tags = tags })
+    button.elem_value = signal_of(value)
+    row.add({ type = "label", caption = value_text("signal", value) })
+  elseif kind == "recipe" or kind == "item" or kind == "fluid" or kind == "quality" then
     local button = row.add({ type = "choose-elem-button", name = name, elem_type = kind, tags = tags,
       elem_filters = kind == "recipe" and recipe_filters(param) or nil })
     button.elem_value = value
@@ -2055,8 +2094,13 @@ end
 
 function gui.params_elem(player, element)
   local name = element.name
+  -- (a signal is kept as its kind and name in one: "virtual/signal-A")
+  local chosen = element.elem_value
+  if element.elem_type == "signal" then
+    chosen = signal_value(chosen)
+  end
   if name == "lb-pp-value" then
-    apply_value(player, element.tags.param, element.elem_value)
+    apply_value(player, element.tags.param, chosen)
     return true
   end
   if name == "lb-pm-allowed" then
@@ -2092,14 +2136,14 @@ function gui.params_elem(player, element)
     local param = param_of(player, element)
     local rule = param and param.rules and param.rules[element.tags.rule]
     if rule then
-      rule.value = element.elem_value
+      rule.value = chosen
     end
     return true
   end
   if name == "lb-pm-default" then
     local param = param_of(player, element)
     if param then
-      lab.update_param(player, param.id, "default", element.elem_value)
+      lab.update_param(player, param.id, "default", chosen)
       gui.refresh_params_editor(player)
     end
     return true
@@ -2715,6 +2759,12 @@ local function part_panel(frame, player, entity)
       if value == nil then
         muted(shown)
       end
+    elseif row.read_kind == "signal" then
+      local sprite = signal_sprite(value)
+      local signal = signal_of(value)
+      cell.add({ type = "sprite-button", style = "slot_button", sprite = sprite,
+        elem_tooltip = sprite and signal and { type = "signal", signal_type = signal.type, name = signal.name } or nil,
+        tooltip = (not sprite) and { "lb.pm-nothing" } or nil }).style.size = 32
     else
       local sprite = (value ~= nil and value ~= "") and (row.kind .. "/" .. tostring(value)) or nil
       local valid = sprite and helpers.is_valid_sprite_path(sprite)
@@ -2724,7 +2774,8 @@ local function part_panel(frame, player, entity)
     end
     local items, ids, selected = { { "lb.ps-none" } }, {}, 1
     for _, param in ipairs(list) do
-      if param.type == row.kind then
+      -- (a circuit signal: a parameter of its kind, or a signal parameter)
+      if param.type == row.kind or (row.signal and param.type == "signal") then
         items[#items + 1] = param.name
         ids[#ids + 1] = param.id
         if param.id == row.param then
@@ -2767,6 +2818,10 @@ end
 function gui.open_part_params(player, entity)
   close_part_panels(player)
   if not (entity and entity.valid and entity.unit_number and lab.open_for(player) and entity.surface.name == lab.surface_name()) then
+    return
+  end
+  -- (only once the blueprint has parameters: before, there is nothing to pick)
+  if #(lab.params(player) or {}) == 0 then
     return
   end
   for index, gui_type in ipairs(part_guis(entity)) do
