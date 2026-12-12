@@ -715,7 +715,9 @@ function params.apply_sets(state, sets, values)
         result.settings = copy(state.settings) or {}
         copied = true
       end
-      local making = params.slot_path(binding.path)
+      -- (a request slot, or a signal that is not set yet, as in a condition left empty: made when the parameter writes it)
+      local signal = binding.path:match("signal%.name$") ~= nil
+      local making = params.slot_path(binding.path) or signal
       local holder, list = result, nil
       for index = 1, #segments - 1 do
         local segment = segments[index]
@@ -748,6 +750,10 @@ function params.apply_sets(state, sets, values)
       -- (a quality that is not written down is normal, and is put in: a building or recipe of normal quality has none)
       elseif type(holder) == "table" and (holder[last] ~= nil or last == "quality" or last == "recipe_quality" or making) then
         holder[last] = value
+        -- (a signal's kind goes with the parameter's: an item is written without one, as the game does)
+        if signal and last == "name" and binding.kind then
+          holder.type = (binding.kind == "fluid" or binding.kind == "recipe") and binding.kind or nil
+        end
         if making and list then
           touched[#touched + 1] = { list = list, entry = holder }
         end

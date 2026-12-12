@@ -566,7 +566,9 @@ end
 -- right for an ingredient the recipe does not have, and for its amount.
 local function holds(set, have, wanted)
   if have == nil then
-    return not params.slot_path(set.path) or wanted == "" or type(wanted) ~= "string"
+    -- (a setting the part does not have takes no value, but a request slot or a signal not set yet is made: see params.apply_sets)
+    local made = params.slot_path(set.path) or tostring(set.path):match("signal%.name$") ~= nil
+    return not made or wanted == "" or type(wanted) ~= "string"
   end
   return have == wanted
 end
@@ -1350,7 +1352,8 @@ function lab.set_part_binding(player, entity, path, id)
   end
   entry.sets = kept
   if param then
-    entry.sets[#entry.sets + 1] = { path = path, param = param.id }
+    -- (with its kind: a signal not set yet is made of it, see params.apply_sets)
+    entry.sets[#entry.sets + 1] = { path = path, param = param.id, kind = param.type }
     if param.default == nil and not params.derived(param) then
       local state = state_of(entity)
       local have = state and params.read_path(state, path)

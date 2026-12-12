@@ -3098,6 +3098,28 @@ def run_dependent(game):
     t.check("bound to the recipe parameter, the signal is its recipe", game.rcon.command(decider).strip() == "pipe", game.rcon.command(decider))
     game.run("game.players[1].opened = nil")
     game.call("lab_param_update", recipe["id"], "default", "steel-chest")
+    # An inserter's condition: its signal bound in the panel, then cleared in its window, is written again by the parameter.
+    game.call("lab_place", "pdep", "inserter", 27.5, 5.5, 0)
+    find_inserter = ("local slot = storage.lb.lab.slots['pdep'] local c = game.surfaces['living-blueprints-lab'].find_entities_filtered({ name = 'inserter', "
+                     "position = { slot.x + 27.5, slot.y + 5.5 }, radius = 0.6 })[1] ")
+    game.run("__living-blueprints__ " + find_inserter + "local b = c.get_or_create_control_behavior() b.circuit_enable_disable = true "
+             "b.circuit_condition = { first_signal = { type = 'item', name = 'copper-plate' }, comparator = '<', constant = 5 }")
+    signal = game.call("lab_param_add", "item", "signal")
+    game.call("lab_param_update", signal["id"], "default", "iron-plate")
+    game.call("lab_open_part", "pdep", 27.5, 5.5)
+    rows = game.rcon.command("/sc local out = {} local function walk(e) if e.name == 'lb-ps-param' then out[#out + 1] = e.tags.path end for _, c in pairs(e.children) do walk(c) end end "
+                             "local r = game.players[1].gui.relative['lb-part-params1'] if r then walk(r) end rcon.print(table.concat(out, ' '))").strip().split()
+    signal_row = next((i + 1 for i, path in enumerate(rows) if path.endswith("first_signal.name")), 0)
+    items = [p["id"] for p in game.call("lab_params_state")["params"] if p["type"] == "item"]
+    if signal_row:
+        game.call("gui_act", "lb-part-params1", "lb-ps-param", "select", items.index(signal["id"]) + 2, signal_row)
+    inserter = "/sc __living-blueprints__ " + find_inserter + "local s = c.get_control_behavior().circuit_condition.first_signal rcon.print(s and s.name or 'none')"
+    t.check("an inserter's condition signal bound in the panel is the parameter's", game.rcon.command(inserter).strip() == "iron-plate", (rows, game.rcon.command(inserter)))
+    game.run("__living-blueprints__ " + find_inserter + "c.get_control_behavior().circuit_condition = { comparator = '<', constant = 5 }")
+    game.wait_ticks(60)
+    game.run("game.players[1].opened = nil")
+    game.call("lab_param_update", signal["id"], "default", "iron-gear-wheel")
+    t.check("cleared in its window, the signal is written again when the parameter changes", game.rcon.command(inserter).strip() == "iron-gear-wheel", game.rcon.command(inserter))
     shortened = game.rcon.command("/sc __living-blueprints__ local L = package.loaded['__living-blueprints__/runtime/lab.lua'] rcon.print(L.short_names({ 'ingredient1', "
                                   "'recipe_count1', 'recipe_item2', 'recipe_count2', 'recipe_item3', 'recipe_count3', 'recipe_item4', 'recipe_count4' }))").strip()
     t.check("a part's label shortens a run of numbered parameters", shortened == "ingredient1, recipe_count1-4, recipe_item2-4", shortened)

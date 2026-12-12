@@ -375,6 +375,17 @@ return function(check, assert_equal, state, build_definitions)
     assert_equal(reason, "no-facts", "outside the game")
   end)
 
+  check("a signal bound before it was set (an empty condition) is made when the parameter writes it, of the parameter's kind", function()
+    local state = { name = "inserter", position = { x = 0, y = 0 }, settings = { control_behavior = { circuit_condition = { comparator = "<" } } } }
+    local sets = { { path = "settings.control_behavior.circuit_condition.first_signal.name", param = "i", kind = "item" },
+      { path = "settings.control_behavior.circuit_condition.second_signal.name", param = "r", kind = "recipe" } }
+    local result = params.apply_sets(state, sets, { i = "iron-plate", r = "iron-gear-wheel" })
+    local condition = result.settings.control_behavior.circuit_condition
+    assert(condition.first_signal and condition.first_signal.name == "iron-plate" and condition.first_signal.type == nil, "first signal made, an item")
+    assert(condition.second_signal and condition.second_signal.name == "iron-gear-wheel" and condition.second_signal.type == "recipe", "second signal a recipe")
+    assert(state.settings.control_behavior.circuit_condition.first_signal == nil, "the state given is left as it is")
+  end)
+
   check("request slots bound to ingredient parameters follow the recipe; a missing ingredient leaves its slot empty", function()
     local saved = params.facts
     params.facts = {

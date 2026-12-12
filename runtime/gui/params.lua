@@ -2691,7 +2691,6 @@ end
 
 local function part_panel(frame, player, entity)
   local list = lab.params(player) or {}
-  local now = lab.values_now(player)
   local inner = frame.add({ type = "frame", style = "inside_shallow_frame", direction = "vertical" })
   local header = inner.add({ type = "frame", style = "subheader_frame" })
   header.style.horizontally_stretchable = true
@@ -2705,15 +2704,23 @@ local function part_panel(frame, player, entity)
   grid.style.column_alignments[1] = "left"
   for _, row in ipairs(lab.part_settings(player, entity)) do
     grid.add({ type = "label", caption = row.label })
+    -- (what the part holds now, not what its parameter says: a setting that does not take it shows so. An item, fluid or recipe as the game
+    -- shows one, in a slot, named when hovered; a number as it is)
     local value = row.value
-    if row.param and now[row.param] ~= nil then
-      value = now[row.param]
-    end
-    local shown = grid.add({ type = "label", caption = (value == nil or value == "") and { "lb.pm-nothing" } or value_text(row.kind, value) })
-    shown.style.minimal_width = 90
-    shown.style.maximal_width = 160
-    if value == nil or value == "" then
-      muted(shown)
+    local cell = grid.add({ type = "flow", direction = "horizontal" })
+    cell.style.width = 56
+    cell.style.horizontal_align = "center"
+    if row.kind == "number" then
+      local shown = cell.add({ type = "label", caption = value == nil and "–" or tostring(value) })
+      if value == nil then
+        muted(shown)
+      end
+    else
+      local sprite = (value ~= nil and value ~= "") and (row.kind .. "/" .. tostring(value)) or nil
+      local valid = sprite and helpers.is_valid_sprite_path(sprite)
+      cell.add({ type = "sprite-button", style = "slot_button", sprite = valid and sprite or nil,
+        elem_tooltip = valid and { type = row.kind, name = value } or nil,
+        tooltip = (not valid) and { "lb.pm-nothing" } or nil }).style.size = 32
     end
     local items, ids, selected = { { "lb.ps-none" } }, {}, 1
     for _, param in ipairs(list) do
@@ -2740,8 +2747,10 @@ local function part_panel(frame, player, entity)
       end
     end
     if #recipes > 0 then
+      body.add({ type = "line" }).style.top_margin = 4
       local row = body.add({ type = "flow", direction = "horizontal" })
       row.style.vertical_align = "center"
+      row.style.horizontal_spacing = 8
       row.add({ type = "label", caption = { "lb.ps-fill-of" } })
       local which = row.add({ type = "drop-down", name = "lb-ps-fill-recipe", items = names, selected_index = 1, tags = { ids = recipes } })
       which.style.width = 150
