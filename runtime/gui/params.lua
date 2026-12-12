@@ -223,9 +223,15 @@ end
 
 -- What each parameter is now, by name, for a formula to be tried against.
 local function try_values(list)
+  -- (what each parameter comes to now: one worked out by a formula has no default, and was taken for no parameter at all)
+  local _, by_name = params.values({ params = list }, {})
   local values = {}
   for _, param in ipairs(list) do
-    values[param.name] = param.default
+    local value = by_name[param.name or param.id]
+    if value == nil then
+      value = (param.type == "number" and 0) or (param.type == "boolean" and false) or ""
+    end
+    values[param.name] = value
   end
   return values
 end
@@ -1228,8 +1234,12 @@ local function param_detail(parent, player, param, list)
   if mode == "formula" then
     dependency_row(grid, param, list)
     local cell = field(grid, { "lb.pm-formula" }, { "lb.pm-formula-tip" })
-    local formula = cell.add({ type = "textfield", name = "lb-pm-formula", text = param.formula or "", tags = tags, tooltip = { "lb.pm-formula-tip" } })
+    -- (with a "?" beside it: the help's page on formulas, every function there is)
+    local formula_row = row_in(cell, 4)
+    local formula = formula_row.add({ type = "textfield", name = "lb-pm-formula", text = param.formula or "", tags = tags, tooltip = { "lb.pm-formula-tip" } })
     formula.style.width = 330
+    formula_row.add({ type = "sprite-button", name = "lb-help-open", sprite = "lb-help-black", style = "tool_button", tooltip = { "lb.pm-formula-help" },
+      tags = { page = "formulas" } })
     -- (what it comes to now, with the values the other parameters have: the editing area shows the same)
     cell.add({ type = "label", name = "lb-pm-result", caption = "", tags = tags })
     local state = cell.add({ type = "label", name = "lb-pm-formula-state" })
@@ -2687,11 +2697,12 @@ local function part_panel(frame, player, entity)
   header.style.horizontally_stretchable = true
   header.add({ type = "label", style = "subheader_caption_label", caption = { "lb.ps-heading" } })
   local body = inner.add({ type = "flow", direction = "vertical" })
-  body.style.padding = 12
-  body.style.vertical_spacing = 8
+  body.style.padding = 8
+  body.style.vertical_spacing = 6
   local grid = body.add({ type = "table", name = "lb-ps-grid", column_count = 3 })
-  grid.style.horizontal_spacing = 12
-  grid.style.vertical_spacing = 4
+  grid.style.horizontal_spacing = 8
+  grid.style.vertical_spacing = 2
+  grid.style.column_alignments[1] = "left"
   for _, row in ipairs(lab.part_settings(player, entity)) do
     grid.add({ type = "label", caption = row.label })
     local value = row.value
@@ -2699,7 +2710,8 @@ local function part_panel(frame, player, entity)
       value = now[row.param]
     end
     local shown = grid.add({ type = "label", caption = (value == nil or value == "") and { "lb.pm-nothing" } or value_text(row.kind, value) })
-    shown.style.minimal_width = 120
+    shown.style.minimal_width = 90
+    shown.style.maximal_width = 160
     if value == nil or value == "" then
       muted(shown)
     end
@@ -2716,7 +2728,7 @@ local function part_panel(frame, player, entity)
     -- (each in a flow of its own: names are unique within a parent)
     local dropdown = grid.add({ type = "flow" }).add({ type = "drop-down", name = "lb-ps-param", items = items, selected_index = selected,
       tags = { unit = entity.unit_number, path = row.path, ids = ids }, tooltip = { "lb.ps-param-tip" } })
-    dropdown.style.width = 170
+    dropdown.style.width = 150
   end
   -- A requester chest of a mall: its slots ask for what a recipe parameter's recipe needs, through parameters of their own.
   if lab.is_requester(entity) then
@@ -2739,7 +2751,7 @@ local function part_panel(frame, player, entity)
   end
   local hint = muted(body.add({ type = "label", caption = { "lb.ps-hint" } }))
   hint.style.single_line = false
-  hint.style.maximal_width = 380
+  hint.style.maximal_width = 340
 end
 
 -- Opens the panel beside a part's window, in the editing area of a blueprint (anywhere else it is closed).

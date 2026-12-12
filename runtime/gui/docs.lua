@@ -50,6 +50,12 @@ local PAGES = {
       "heading_bind", "text_bind", "text_unbind", "text_editor",
       "heading_use", "text_use", "text_apply", "heading_inside", "text_inside",
     },
+    formulas = {
+      "lead", "text_where", "heading_basics", "text_basics", "text_names", "text_functions",
+      "heading_recipes", "text_recipes", "text_amounts", "text_nothing", "text_depends",
+      "heading_examples", "text_example_1", "text_example_2", "text_example_3", "text_example_4",
+      "heading_errors", "text_errors",
+    },
     production = {
       "lead", "image_production", "text_tab", "text_planned",
       "heading_deps", "text_deps", "text_orange",
@@ -62,7 +68,8 @@ local PAGES = {
 -- The pages in the order of the help window's menu (see runtime/gui/help.lua): { page, indent }.
 docs.ORDER = {
   { page = "living-blueprints" }, { page = "designs" }, { page = "library" }, { page = "editor" }, { page = "testparts", indent = true },
-  { page = "rates", indent = true }, { page = "placements" }, { page = "parameters" }, { page = "production" }, { page = "settings" },
+  { page = "rates", indent = true }, { page = "placements" }, { page = "parameters" },
+  { page = "formulas", indent = true }, { page = "production" }, { page = "settings" },
 }
 
 function docs.has_page(page_name)

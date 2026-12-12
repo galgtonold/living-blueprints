@@ -1177,12 +1177,15 @@ end
 -- ---------------------------------------------------------------------------------------------------------------------
 -- The settings of one part and what each is bound to (the panel beside a part's own window in the editor, see gui.open_part_params)
 
--- What a setting is, in words: "Recipe", "Request slot 2: item", "Filter 1: amount" (a path of an element state, see params.read_path).
+-- What a setting is, in a few words: "Recipe", "Request slot 2: item", "Condition 1: left signal", "Signal 3: amount" (from a path of an element
+-- state, see params.read_path).
+local LABEL_WORDS = { first_signal = "lb.ps-w-left", second_signal = "lb.ps-w-right", constant = "lb.ps-w-number",
+  first_constant = "lb.ps-w-left-number", second_constant = "lb.ps-w-right-number", output_signal = "lb.ps-w-output-signal",
+  signal = "lb.ps-w-signal", count = "lb.ps-w-amount", circuit_condition = "lb.ps-w-circuit", logistic_condition = "lb.ps-w-logistic",
+  stack_control_input_signal = "lb.ps-w-stack-signal", recipe = "lb.ps-recipe" }
+local LABEL_LISTS = { conditions = "lb.ps-w-condition", outputs = "lb.ps-w-output", else_outputs = "lb.ps-w-else-output", sections = "lb.ps-w-section" }
 function lab.setting_label(path)
   path = tostring(path)
-  if path == "settings.recipe" then
-    return { "lb.ps-recipe" }
-  end
   local section, slot, leaf = path:match("^settings%.request_filters%.sections%.#?(%d+)%.filters%.#?(%d+)%.(%w+)$")
   local what = leaf == "name" and { "lb.ps-item" } or { "lb.ps-amount" }
   if slot then
@@ -1191,18 +1194,46 @@ function lab.setting_label(path)
     end
     return { "lb.ps-section-slot", section, slot, what }
   end
-  local index, key = path:match("^settings%.filters%.#?(%d+)%.(%w+)$")
-  if index then
-    return { "lb.ps-filter", index, key == "name" and { "lb.ps-item" } or { "lb.ps-amount" } }
+  local segments = {}
+  for segment in path:gmatch("[^%.]+") do
+    segments[#segments + 1] = segment
   end
-  -- (anything else by its last words: "constant", "first_constant")
-  local tail = path:gsub("^settings%.", ""):gsub("[%._]", " ")
-  return { "", tail }
+  local circuit = path:find("control_behavior", 1, true) ~= nil
+  local words = {}
+  local index = 1
+  while index <= #segments do
+    local segment = segments[index]
+    local number = segments[index + 1] and tonumber((segments[index + 1]:gsub("^#", "")))
+    if segment == "filters" and number then
+      words[#words + 1] = { circuit and "lb.ps-w-slot" or "lb.ps-w-filter", number }
+      index = index + 2
+    elseif LABEL_LISTS[segment] and number then
+      -- (the first section of a combinator is the only one, mostly: not named)
+      if not (segment == "sections" and number == 1) then
+        words[#words + 1] = { LABEL_LISTS[segment], number }
+      end
+      index = index + 2
+    else
+      if LABEL_WORDS[segment] then
+        words[#words + 1] = { LABEL_WORDS[segment] }
+      end
+      index = index + 1
+    end
+  end
+  if #words == 0 then
+    return { "", (path:gsub("^settings%.", ""):gsub("[%._]", " ")) }
+  end
+  local label = { "", words[1] }
+  for position = 2, #words do
+    label[#label + 1] = position == 2 and ": " or " "
+    label[#label + 1] = words[position]
+  end
+  return label
 end
 
 -- The kind of parameter a setting takes: "recipe", "item", "fluid" or "number".
 local function setting_kind(path, holder)
-  if path == "settings.recipe" then
+  if path == "settings.recipe" or (holder and holder.type == "recipe") then
     return "recipe"
   end
   local last = tostring(path):match("([^%.]+)$")
@@ -1277,9 +1308,16 @@ function lab.part_settings(player, entity)
         if not (lab.is_requester(entity) and sub == "settings.request_filters") then
           walk(item, sub)
         end
-      elseif (key == "name" and type(item) == "string" and (prototypes.item[item] or prototypes.fluid[item]))
-          or (LEAF_KEYS.number[key] and type(item) == "number") then
-        add(sub, setting_kind(sub, value))
+      elseif key == "name" and type(item) == "string" then
+        -- (a signal or filter by its type: an item (none written), a fluid, or a recipe; a virtual signal has no parameter of its kind)
+        local kind = (value.type == nil or value.type == "item") and prototypes.item[item] and "item"
+          or (value.type == nil or value.type == "fluid") and prototypes.fluid[item] and "fluid"
+          or value.type == "recipe" and prototypes.recipe[item] and "recipe" or nil
+        if kind then
+          add(sub, kind)
+        end
+      elseif LEAF_KEYS.number[key] and type(item) == "number" then
+        add(sub, "number")
       end
     end
   end
@@ -1380,6 +1418,40 @@ end
 -- ---------------------------------------------------------------------------------------------------------------------
 -- Markers on the bound parts
 
+-- The names of a part's parameters in a few words, for its label: a run of numbered ones as one (recipe_item1-4), and past three the rest
+-- counted ("+5"). (Eight parameters of a mall chest made a label across the whole editing area.)
+function lab.short_names(names)
+  local groups, order = {}, {}
+  for _, name in ipairs(names) do
+    local stem, number = tostring(name):match("^(.-)(%d+)$")
+    number = tonumber(number)
+    local key = (stem and stem ~= "" and number) and ("#" .. stem) or ("=" .. name)
+    if not groups[key] then
+      groups[key] = { stem = stem, name = name, numbers = {} }
+      order[#order + 1] = groups[key]
+    end
+    if number then
+      table.insert(groups[key].numbers, number)
+    end
+  end
+  local parts = {}
+  for _, group in ipairs(order) do
+    local numbers = group.numbers
+    table.sort(numbers)
+    if #numbers > 1 and numbers[#numbers] - numbers[1] == #numbers - 1 then
+      parts[#parts + 1] = group.stem .. numbers[1] .. "-" .. numbers[#numbers]
+    elseif #numbers > 1 then
+      parts[#parts + 1] = group.stem .. table.concat(numbers, ",")
+    else
+      parts[#parts + 1] = group.name
+    end
+  end
+  if #parts > 3 then
+    parts = { parts[1], parts[2], "+" .. (#parts - 2) }
+  end
+  return table.concat(parts, ", ")
+end
+
 local function names_of(open, bound)
   local list = {}
   local names = {}
@@ -1462,7 +1534,7 @@ function lab.refresh_markers(player)
     else
       local names = names_of(open, bound)
       if #names > 0 then
-        local text = table.concat(names, ", ")
+        local text = lab.short_names(names)
         if not sets[text] then
           local first = order_of[(names[1]:gsub("^%?", ""))] or 999
           sets[text] = { text = text, first = first }

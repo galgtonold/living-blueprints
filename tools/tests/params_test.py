@@ -3077,10 +3077,45 @@ def run_dependent(game):
     game.call("lab_param_update", amount["id"], "default", 12)
     t.check("and follows it", game.rcon.command(combinator).strip() == "12", game.rcon.command(combinator))
     game.run("game.players[1].opened = nil")
+    # A decider combinator whose condition names a recipe signal: the panel lists it shortly, and a recipe parameter sets it.
+    game.call("lab_place", "pdep", "decider-combinator", 25.5, 5, 0)
+    find_decider = ("local slot = storage.lb.lab.slots['pdep'] local c = game.surfaces['living-blueprints-lab'].find_entities_filtered({ name = 'decider-combinator', "
+                    "position = { slot.x + 25.5, slot.y + 5 }, radius = 1.5 })[1] ")
+    game.run("__living-blueprints__ " + find_decider +
+             "c.get_or_create_control_behavior().parameters = { conditions = { { first_signal = { type = 'recipe', name = 'iron-gear-wheel' }, constant = 5, comparator = '<' } }, outputs = { { copy_count_from_input = true } } }")
+    game.call("lab_open_part", "pdep", 25.5, 5)
+    rows = game.rcon.command("/sc local out = {} local function walk(e) if e.name == 'lb-ps-param' then out[#out + 1] = e.tags.path end for _, c in pairs(e.children) do walk(c) end end "
+                             "local r = game.players[1].gui.relative['lb-part-params1'] if r then walk(r) end rcon.print(table.concat(out, ' '))").strip().split()
+    signal_row = next((i + 1 for i, path in enumerate(rows) if path.endswith("first_signal.name")), 0)
+    t.check("the decider's panel lists the recipe signal of its condition", signal_row > 0, rows)
+    labels = game.rcon.command("/sc local out = {} local function walk(e) if e.name == 'lb-ps-grid' then for i, c in pairs(e.children) do if i % 3 == 1 then out[#out + 1] = serpent.line(c.caption) end end end "
+                               "for _, c in pairs(e.children) do walk(c) end end local r = game.players[1].gui.relative['lb-part-params1'] if r then walk(r) end rcon.print(table.concat(out, ' | '))").strip()
+    t.check("named shortly: condition 1, left signal", "ps-w-condition" in labels and "ps-w-left" in labels and "control" not in labels, labels)
+    if signal_row:
+        game.call("gui_act", "lb-part-params1", "lb-ps-param", "select", 2, signal_row)
+    decider = "/sc __living-blueprints__ " + find_decider + "rcon.print(c.get_control_behavior().parameters.conditions[1].first_signal.name)"
+    game.call("lab_param_update", recipe["id"], "default", "pipe")
+    t.check("bound to the recipe parameter, the signal is its recipe", game.rcon.command(decider).strip() == "pipe", game.rcon.command(decider))
+    game.run("game.players[1].opened = nil")
+    game.call("lab_param_update", recipe["id"], "default", "steel-chest")
+    shortened = game.rcon.command("/sc __living-blueprints__ local L = package.loaded['__living-blueprints__/runtime/lab.lua'] rcon.print(L.short_names({ 'ingredient1', "
+                                  "'recipe_count1', 'recipe_item2', 'recipe_count2', 'recipe_item3', 'recipe_count3', 'recipe_item4', 'recipe_count4' }))").strip()
+    t.check("a part's label shortens a run of numbered parameters", shortened == "ingredient1, recipe_count1-4, recipe_item2-4", shortened)
     # The window says what a worked-out parameter comes to.
     t.check("the parameters window opens", game.call("params_editor_open")["window"] is True)
     game.call("gui_act", "lb-params", "lb-pm-edit", "click", None, 2)
     t.check("under the formula, a line says what it comes to now", game.call("gui_count", "lb-params", "lb-pm-result")["count"] == 1)
+    order = [p["name"] for p in game.call("lab_params_state")["params"]]
+    if "recipe_count2" in order:
+        game.call("gui_act", "lb-params", "lb-pm-edit", "click", None, order.index("recipe_count2") + 1)
+        error = game.rcon.command("/sc local function find(e) if e.name == 'lb-pm-formula-state' then return e end for _, c in pairs(e.children) do local f = find(c) if f then return f end end end "
+                                  "local l = find(game.players[1].gui.screen['lb-params']) rcon.print(l and serpent.line(l.caption) or 'none')").strip()
+        t.check("a formula naming an item worked out by another formula is not taken for a mistake", "unknown" not in error and error != "none", error)
+    game.call("gui_act", "lb-params", "lb-help-open", "click", None, 2)
+    help_page = game.rcon.command("/sc local h = game.players[1].gui.screen['lb-help'] rcon.print(h and tostring(h.tags.page) or 'none')").strip()
+    t.check("the ? beside a formula opens the help on formulas", help_page == "formulas", help_page)
+    game.run("local h = game.players[1].gui.screen['lb-help'] if h then h.destroy() end")
+    game.call("gui_act", "lb-params", "lb-pm-edit", "click", None, 2)
     caption = game.rcon.command("/sc local function find(e) if e.name == 'lb-pm-result' then return e end for _, c in pairs(e.children) do "
                                 "local f = find(c) if f then return f end end end local l = find(game.players[1].gui.screen['lb-params']) "
                                 "rcon.print(l and serpent.line(l.caption) or 'none')").strip()
