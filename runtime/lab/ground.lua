@@ -43,8 +43,29 @@ end
 -- Map generation keeps the rule for the ground (regenerate_entity lays nothing that map generation does not), and what it lays in a chunk made
 -- for an area is taken away again (see ground_step). A surface made before the ground was laid only while needed had it under every tile: it is
 -- taken away a few chunks a tick.
+-- (without a rule of map generation, with Space Exploration, the ground is laid by script: see data-final-fixes.lua)
+local function by_map_gen()
+  local ore = prototypes.entity[FLOOR_ORE]
+  return ore ~= nil and ore.autoplace_specification ~= nil
+end
 local function floor_ore_settings()
-  return prototypes.entity[FLOOR_ORE] and { [FLOOR_ORE] = {} } or {}
+  return by_map_gen() and { [FLOOR_ORE] = {} } or {}
+end
+
+-- Lays the ground by script on the floor's tiles of an area where there is none yet.
+local function lay_by_script(lab_surface, area)
+  local box = { area.left_top, area.right_bottom }
+  local there = {}
+  for _, ore in pairs(lab_surface.find_entities_filtered({ name = FLOOR_ORE, area = box })) do
+    there[math.floor(ore.position.x) .. ":" .. math.floor(ore.position.y)] = true
+  end
+  local create = lab_surface.create_entity
+  for _, tile in pairs(lab_surface.find_tiles_filtered({ area = box, name = { "lb-floor-1", "lb-floor-2" } })) do
+    local x, y = tile.position.x, tile.position.y
+    if not there[x .. ":" .. y] then
+      create({ name = FLOOR_ORE, position = { x + 0.5, y + 0.5 }, amount = 1, raise_built = false })
+    end
+  end
 end
 local function forget_floor_ore(existing)
   if storage.lb.floor_ore_state == "when-held" then
@@ -135,7 +156,11 @@ local function lay(state, lab_surface, area)
     end
   end
   state.clear = kept
-  lab_surface.regenerate_entity({ FLOOR_ORE }, chunks)
+  if by_map_gen() then
+    lab_surface.regenerate_entity({ FLOOR_ORE }, chunks)
+  else
+    lay_by_script(lab_surface, area)
+  end
   for _, drill in pairs(lab_surface.find_entities_filtered({ type = "mining-drill", area = { area.left_top, area.right_bottom } })) do
     local radius = drill.prototype.mining_drill_radius or 0.5
     local x, y = drill.position.x, drill.position.y

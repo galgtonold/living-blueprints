@@ -124,9 +124,14 @@ data:extend({
     map_color = { 0, 0, 0, 0 },
     stage_counts = { 0 },
     stages = { sheet = { filename = "__core__/graphics/empty.png", size = 1, frame_count = 1, variation_count = 1 } },
-    autoplace = { probability_expression = "lb_lab_floor", richness_expression = "1" },
   },
 })
+-- Laid by map generation's rule, except with Space Exploration: its universe gives every resource with such a rule to its planets and stops the
+-- game at its start for one without a control of its own (one would put the hidden ground on its planets). There the editing area lays it by
+-- script (see runtime/lab/ground.lua).
+if not mods["space-exploration"] then
+  data.raw.resource["lb-floor-ore"].autoplace = { probability_expression = "lb_lab_floor", richness_expression = "1" }
+end
 for _, drill in pairs(data.raw["mining-drill"] or {}) do
   drill.resource_categories = drill.resource_categories or {}
   table.insert(drill.resource_categories, "lb-floor")

@@ -1,4 +1,11 @@
 ---------------------------------------------------------------------------------------------------
+Version: 0.1.15
+Date: 2026-12-14
+  Bugfixes:
+    - Space Exploration: a new game, or a save Living Blueprints was added to, stopped with an error of Space Exploration ("autoplace_control
+      not found for lb-floor-ore"). The hidden ground the editing area lays under a held mining drill no longer has a rule of map generation
+      there; it is laid by script instead.
+---------------------------------------------------------------------------------------------------
 Version: 0.1.14
 Date: 2026-12-12
   Features:
