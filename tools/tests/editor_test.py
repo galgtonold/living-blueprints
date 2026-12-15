@@ -70,6 +70,16 @@ def main() -> int:
 
         t.check("the design's most electric power counts the modules' extra consumption (150 kW, +100%)",
                 abs(figures["power"] - 300000) < 30000, figures["power"])
+        # ---- a machine's own productivity adds to the rest: an electromagnetic plant (speed 2, +50 %) makes 4 circuits a second, 6 with it
+        plant = "{x=%s, y=%s}" % (origin["x"] + 38, origin["y"] + 30)
+        game.run("local s = game.surfaces['living-blueprints-lab'] local m = s.create_entity{name='electromagnetic-plant', position=%s, "
+                 "force=game.players[1].force} m.set_recipe('electronic-circuit')" % plant)
+        t.wait_until(lambda: game.call("lab_rates")["machines"] == 2, 4)
+        circuits = [e for e in game.call("lab_rates")["outputs"] if e["name"] == "electronic-circuit"]
+        t.check("an electromagnetic plant's own 50 % productivity counts in the figures",
+                bool(circuits) and abs(circuits[0]["rate"] - 6) < 0.01, circuits)
+        game.run("for _, m in pairs(game.surfaces['living-blueprints-lab'].find_entities_filtered{name='electromagnetic-plant'}) do m.destroy() end")
+        t.wait_until(lambda: game.call("lab_rates")["machines"] == 1, 4)
         game.call("gui_click", "lb-rate-unit-hour", {"unit": "hour"})
         pressed = game.run("local function find(e, n) if e.name == n then return e end for _, c in pairs(e.children) do local r = find(c, n) if r then return r end end end "
                            "local b = find(game.players[1].gui.screen['lb-banner'], 'lb-rate-unit-hour') rcon.print(b and tostring(b.toggled) or 'none')").strip()

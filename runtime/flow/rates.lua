@@ -127,7 +127,20 @@ function rates.of_area(surface, area)
             return entity.item_requests
           end)
           local bonus_speed, bonus_productivity = module_effects(ok and requests or {})
-          speed, productivity = base * (1 + bonus_speed), bonus_productivity
+          -- (what the machine does by itself, added to the modules: an electromagnetic plant, a foundry and a biochamber are 50 % more productive;
+          -- and the force's research for the recipe, all of it no more than the recipe allows, as for a built machine)
+          local ok_base, base_effect = pcall(function()
+            local receiver = entity.ghost_prototype.effect_receiver
+            return receiver and receiver.base_effect
+          end)
+          if ok_base and type(base_effect) == "table" then
+            bonus_speed = bonus_speed + (base_effect.speed or 0)
+            bonus_productivity = bonus_productivity + (base_effect.productivity or 0)
+          end
+          local ok_research, research = pcall(function() return entity.force.recipes[recipe.name].productivity_bonus end)
+          local ok_cap, cap = pcall(function() return recipe.maximum_productivity end)
+          bonus_productivity = math.min(bonus_productivity + (ok_research and research or 0), (ok_cap and cap) or 3)
+          speed, productivity = base * math.max(0.2, 1 + bonus_speed), bonus_productivity
         else
           -- (its own productivity and the force's research for the recipe, as the flow figures count it)
           speed, productivity = entity.crafting_speed, flow_graph.productivity_of(entity, recipe)

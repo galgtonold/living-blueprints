@@ -62,8 +62,15 @@ local function flows_of(machine)
   if not recipe then
     return made, used
   end
+  -- (what one craft gives as the solver counted it, productivity included: an electromagnetic plant's own 50 % with its modules and the research
+  -- for the recipe; by item, all qualities together)
+  local given = {}
+  for key, amount in pairs(machine.gives or {}) do
+    local name = item_key.name(key)
+    given[name] = (given[name] or 0) + amount
+  end
   for _, product in ipairs(recipe.products or {}) do
-    local per = flow_graph.product_amount(product)
+    local per = given[product.name] or flow_graph.product_amount(product)
     made[product.name] = { actual = per * (machine.crafts or 0), max = per * (machine.max or 0) }
   end
   for _, ingredient in ipairs(recipe.ingredients or {}) do
