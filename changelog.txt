@@ -1,4 +1,15 @@
 ---------------------------------------------------------------------------------------------------
+Version: 0.1.17
+Date: 2026-12-15
+  Bugfixes:
+    - The figures of a blueprint could all read 0 where a machine puts what it makes both onto a belt that a machine further up already
+      fills and, by another inserter, into a machine (gears onto the gear belt and into a motor assembler of an engine blueprint). The belt's
+      share now leaves out what already comes along its lane.
+    - Saving a blueprint wrote every blueprint of every player's library and inventory again; in multiplayer the other players' games stood
+      still a moment at each save. Only the blueprints of the saved blueprint, and of those it is part of, are brought up to date now.
+    - Icons given from what a blueprint makes now follow it as its name does: a blueprint that first made gears and then chemical science
+      kept the gear wheel icon. Icons a player chose stay.
+---------------------------------------------------------------------------------------------------
 Version: 0.1.16
 Date: 2026-12-15
   Bugfixes:
