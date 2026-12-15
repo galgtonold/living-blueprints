@@ -1,4 +1,11 @@
 ---------------------------------------------------------------------------------------------------
+Version: 0.1.16
+Date: 2026-12-15
+  Bugfixes:
+    - The performance report counted what a machine makes without its productivity: an electromagnetic plant, foundry or biochamber
+      showed two thirds of its output, and modules and research for the recipe were left out. It now adds the machine's own bonus, its
+      modules and the research together, as the game does.
+---------------------------------------------------------------------------------------------------
 Version: 0.1.15
 Date: 2026-12-14
   Bugfixes:
