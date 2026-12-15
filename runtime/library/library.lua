@@ -149,6 +149,27 @@ local function definitions()
   return storage.lb.definitions
 end
 
+-- The blueprints players hold of a design are to be brought up to date (see library.update_blueprints): of this design only, unless all of them
+-- already are to be (`blueprints_dirty` is true for all, or a set of design ids).
+function library.mark_changed(definition_id)
+  local dirty = storage.lb.blueprints_dirty
+  if dirty == true then
+    return
+  end
+  dirty = type(dirty) == "table" and dirty or {}
+  dirty[definition_id] = true
+  storage.lb.blueprints_dirty = dirty
+end
+
+-- Whether a design's icons follow what it makes: made so and not chosen since (a design saved before that was kept, with a name made so and
+-- one icon, counts as following: the chemical science design of the playtest still showed the gear wheel it made first).
+function library.icons_follow(stored)
+  if stored.auto_icons ~= nil then
+    return stored.auto_icons and true or false
+  end
+  return (stored.auto_name and #(stored.icons or {}) <= 1) and true or false
+end
+
 local function mirrors()
   storage.lb.mirrors = storage.lb.mirrors or {}
   return storage.lb.mirrors
@@ -300,7 +321,7 @@ local function refresh_mirror(definition_id, editing, overrides)
   stack.clear_blueprint()
   -- (what the design makes, for the name and icons of a design that has none of its own: only for the mirror players get)
   local outputs = nil
-  if holder == mirrors() and library.outputs_hook and (library.default_name(stored) or #(stored.icons or {}) == 0) then
+  if holder == mirrors() and library.outputs_hook and (library.default_name(stored) or #(stored.icons or {}) == 0 or library.icons_follow(stored)) then
     local ok, list = pcall(library.outputs_hook, definition_id, overrides == nil and not editing and elements or nil)
     outputs = ok and list or nil
   end
@@ -308,6 +329,16 @@ local function refresh_mirror(definition_id, editing, overrides)
     local name = library.name_from(outputs, definition_id)
     if name and name ~= stored.name then
       stored.name, stored.auto_name = name, true
+    end
+  end
+  -- (icons made from what it makes follow it as the name does: a chemical science design kept the gear wheel it was shown with when it made
+  -- only gears, see lab/commit.lua)
+  if outputs and library.icons_follow(stored) then
+    for _, output in ipairs(outputs) do
+      if output.type == "fluid" and prototypes.fluid[output.name] or prototypes.item[output.name] then
+        stored.icons = { { type = output.type, name = output.name } }
+        break
+      end
     end
   end
   stack.label = stored.name
@@ -484,6 +515,7 @@ local function refresh_mirrors_holding(definition_id)
   for other in pairs(definitions()) do
     if mirror_holds(other, definition_id, {}) then
       refresh_mirror(other)
+      library.mark_changed(other)
     end
   end
 end
@@ -669,7 +701,7 @@ function library.write(definition)
   storage.lb.write_epochs[definition.id] = storage.lb.library_epoch
   refresh_mirrors_holding(definition.id)
   -- Blueprints players already hold are brought up to date soon after (see library.update_blueprints).
-  storage.lb.blueprints_dirty = true
+  library.mark_changed(definition.id)
   relayout_loops(definition.id)
 end
 
@@ -805,11 +837,18 @@ end
 -- Brings one blueprint (an item or a library record) of a whole design up to date with the design.
 -- Only a blueprint made up entirely of one design's own parts, and with all of them, is replaced: a copy
 -- of a few parts, or a blueprint mixed with other buildings, is left as the player made it.
+-- (the designs whose blueprints are brought up to date this time, or nil for all of them: see library.update_blueprints)
+local updating_only = nil
 local function update_blueprint(holder)
   -- (first the tag of its first part alone: a player's library can hold thousands of blueprints, and reading all the parts of each, at every save of
   -- a design, was a cost that grew with it; one that is no design's is left at once)
   local tagged, design_tag = pcall(holder.get_blueprint_entity_tag, 1, "lb_def")
   if tagged and design_tag == nil then
+    return
+  end
+  -- (and one of a design that did not change: every blueprint of every design in every player's library was written again at each save, and in a
+  -- game of two a player's library is that player's own, sent to their game: the other player's game stood still a moment at each save)
+  if tagged and updating_only and not updating_only[design_tag] then
     return
   end
   local entities = holder.get_blueprint_entities()
@@ -900,10 +939,13 @@ end
 -- After a design changed, the blueprints players hold of it change with it: those in their inventories and
 -- cursors, in blueprint books, and in the blueprint library. Runs on a timer, not at each write.
 function library.update_blueprints()
-  if not storage.lb.blueprints_dirty then
+  local dirty = storage.lb.blueprints_dirty
+  if not dirty then
     return
   end
   storage.lb.blueprints_dirty = nil
+  -- (true: all of them, as after a mod update; a set of design ids: those that were saved, see library.mark_changed)
+  updating_only = type(dirty) == "table" and dirty or nil
   for _, player in pairs(game.players) do
     if player.valid then
       local inventory = player.get_main_inventory()
@@ -919,6 +961,7 @@ function library.update_blueprints()
   for _, record in ipairs(game.blueprints) do
     pcall(update_record, record)
   end
+  updating_only = nil
   -- Designs made since a book of every design was put in the library go in its empty blueprints.
   local function stack_of(id)
     return library.stack(id)
@@ -1153,13 +1196,13 @@ end
 -- The name and icons of a design made again from what it makes (after the editor's figures of it were kept: see lab_commit).
 function library.refresh_auto(definition_id)
   local stored = definitions()[definition_id]
-  if stored and (library.default_name(stored) or #(stored.icons or {}) == 0) then
+  if stored and (library.default_name(stored) or #(stored.icons or {}) == 0 or library.icons_follow(stored)) then
     local before = stored.name
     pcall(refresh_mirror, definition_id)
     if stored.name ~= before then
       storage.lb.library_epoch = (storage.lb.library_epoch or 0) + 1
     end
-    storage.lb.blueprints_dirty = true
+    library.mark_changed(definition_id)
   end
 end
 

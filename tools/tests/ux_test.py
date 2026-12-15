@@ -742,7 +742,16 @@ def main() -> int:
         game.call("place", "transport-belt", 545.5, 4.5, 0)
         game.call("capture", "older", 540, 0, 560, 10)
         game.call("clear_area", 540, 0, 600, 30)
+        # (and a blueprint of another design, renamed by the player: it is not written again when "older" changes. Every blueprint of every
+        # design in every library was, at each save, and in a game of two the other player's game stood still a moment)
+        game.call("place", "inserter", 545.5, 4.5, 0)
+        game.call("capture", "untouched", 540, 0, 560, 10)
+        game.call("clear_area", 540, 0, 600, 30)
         game.run("local p = game.players[1] p.clear_cursor() p.get_main_inventory().clear()")
+        # (once its own blueprints are brought up to date after the capture, which would rightly write the label again)
+        t.wait_until(lambda: game.run("__living-blueprints__ rcon.print(tostring(storage.lb.blueprints_dirty == nil))").strip() == "true", 6)
+        game.call("give", "untouched")
+        game.run("local p = game.players[1] p.cursor_stack.label = 'mine' p.get_main_inventory().insert(p.cursor_stack) p.clear_cursor()")
         game.call("give", "older")
         game.call("edit_definition", "older", {"op": "add", "element_id": "extra", "name": "transport-belt",
                                                "x": 3.5, "y": 0.5, "direction": 0, "settings": {}})
@@ -752,6 +761,9 @@ def main() -> int:
         held_parts = game.run("local c = game.players[1].cursor_stack "
                               "rcon.print(c.valid_for_read and c.is_blueprint_setup() and #c.get_blueprint_entities() or -1)").strip()
         t.check("a blueprint already in the hand is updated when its design changes", held_parts == "2", held_parts)
+        other_label = game.run("local inv = game.players[1].get_main_inventory() local found = '-' for i = 1, #inv do local s = inv[i] "
+                               "if s.valid_for_read and s.is_blueprint then found = tostring(s.label) end end rcon.print(found)").strip()
+        t.check("a blueprint of another design is not written again", other_label == "mine", other_label)
         game.run("game.surfaces.nauvis.request_to_generate_chunks({x=450, y=30}, 2) "
                  "game.surfaces.nauvis.force_generate_chunk_requests() game.players[1].teleport({x=448, y=34})")
         game.call("clear_area", 430, 15, 480, 50)

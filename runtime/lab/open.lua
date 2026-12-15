@@ -440,7 +440,9 @@ local function stage_session(player, ctx)
       params = library.read(definition_id).params or {}, param_counter = library.read(definition_id).param_counter,
       ask_params = library.read(definition_id).ask_params, surface = definition.surface,
       -- (a name made from what it makes, which goes on following that until a player types one: see lab.set_meta)
-      auto_name = definition.auto_name or nil },
+      auto_name = definition.auto_name or nil,
+      -- (and icons made so, until a player chooses some; a design saved before this was kept, with a name made so, counts as following too)
+      auto_icons = library.icons_follow(library.read(definition_id)) },
     -- Saved child links the player removed in this edit; they are removed from the design on Save.
     removed = {},
     original_force = original_force,

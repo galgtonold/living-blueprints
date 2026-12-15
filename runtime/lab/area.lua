@@ -198,7 +198,8 @@ function lab.set_meta(player, key, value)
     if key == "name" then
       open.meta.auto_name = nil
     elseif key == "icons" then
-      open.meta.auto_icons = nil
+      -- (false, not nil: kept with the design, see lab/open.lua, where a design saved before this was kept counts as following)
+      open.meta.auto_icons = false
     end
   end
 end

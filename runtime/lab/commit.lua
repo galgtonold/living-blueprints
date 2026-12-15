@@ -313,6 +313,9 @@ local function stage_match(player, ctx)
     definition.description = open.meta.description or ""
     definition.group = open.meta.group ~= "" and open.meta.group or nil
     definition.icons = open.meta.icons or {}
+    -- (icons made from what it makes go on following that, as the name does: saved as if chosen, a chemical science design kept the gear wheel
+    -- it was shown with when it made only gears)
+    definition.auto_icons = open.meta.auto_icons
     definition.snap = open.meta.snap
     definition.surface = open.meta.surface
   end

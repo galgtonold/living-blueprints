@@ -527,6 +527,17 @@ def main() -> int:
         t.check("a new design is named after what its machines make while it is edited", meta.get("name") == "Iron gear wheel", meta)
         t.check("and gets that item as its icon", meta.get("icons") == [{"type": "item", "name": "iron-gear-wheel"}], meta)
         game.call("lab_commit_player")
+        # Opened again and made to make something else, its icon follows as its name does (a chemical science design kept the gear wheel icon
+        # it was saved with when it made only gears).
+        game.call("lab_open_player", "namecell")
+        game.run("local s = game.surfaces['living-blueprints-lab'] local m = s.find_entities_filtered{name='assembling-machine-1'}[1] "
+                 "local at = m.position m.destroy{raise_destroy=true} "
+                 "s.create_entity{name='assembling-machine-1', position=at, recipe='pipe', force=game.players[1].force, raise_built=true} rcon.print('ok')")
+        # (saved: the library names it again from what its machines make, see library.refresh_auto)
+        game.call("lab_commit_player")
+        kept = game.run("__living-blueprints__ local d = storage.lb.definitions['namecell'] "
+                        "rcon.print(d.name .. '|' .. tostring(d.auto_icons) .. '|' .. (d.icons[1] and d.icons[1].name or '-'))").strip()
+        t.check("opened again, changed and saved, a design named after what it makes gets its new icon as well as its new name", kept == "Pipe|true|pipe", kept)
         # A name typed for it later is kept: saved, the blueprint no longer follows what it makes (the playtest's "Gear cell" went back).
         game.call("lab_open_player", "namecell")
         game.call("lab_meta", "Gear cell", None, None)

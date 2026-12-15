@@ -1266,7 +1266,17 @@ local function forward(graph, order, crafts, accept, potential, feedback, before
             local spec = graph.nodes[id].spec
             if amount > EPSILON and (not spec.only or spec.only[item]) then
               local limit = limits_of(spec.to) and limits_of(spec.to)[item]
-              list[#list + 1] = { id = id, cap = math.min(spec.rate or INF, limit == nil and INF or limit, capacity_of(spec.to)) }
+              -- (less what came along its lane from further up the round before: what is taken of the item further on, and the room, are
+              -- partly theirs. An inserter whose belt another machine fills waits with its hand full, and the machine's other inserters take
+              -- the rest. A gear assembler with one inserter onto a belt that the assembler before it filled and one into a motor assembler
+              -- gave the motors half its gears, the belt took none of the other half, and it was held to what it put down: half of that the
+              -- next round, and so on to nothing, where in the game the motors got them all)
+              local before_it = graph.drop_upstream and graph.drop_upstream[id] or {}
+              if limit ~= nil then
+                limit = math.max(0, limit - (before_it[item] or 0))
+              end
+              list[#list + 1] = { id = id, cap = math.min(spec.rate or INF, limit == nil and INF or limit,
+                math.max(0, capacity_of(spec.to) - total(before_it))) }
             end
           end
           table.sort(list, function(x, y) return x.cap < y.cap end)
@@ -1528,6 +1538,10 @@ local function forward(graph, order, crafts, accept, potential, feedback, before
         placed[spec.machine][NO_ROOM] = math.max(0, total(capped) - total(add))
       else
         add = scaled(offer, fraction_through(offer, limits_of(spec.to), math.min(room, limit_rate)))
+      end
+      if not potential and graph.drop_upstream then
+        -- (what came along the lane before this drop, for its share of the machine's products next round: see `fair`)
+        graph.drop_upstream[id] = arriving
       end
       if group then
         budget[group] = budget[group] - total(add)
@@ -2455,6 +2469,8 @@ local function solve_one(graph, options, prepared)
   graph = prepared.graph
   -- (the rounds: what the lanes carry for what the machines are offered, see round_engine; `E.lanes`, `E.taken` ... are the last one's answer)
   local E = round_engine(graph, order, feedback, options)
+  -- (what reached each drop along its lane in the last round, see `fair` in the rounds)
+  graph.drop_upstream = {}
   local crafts, why = {}, {}
   for id, machine in pairs(graph.machines) do
     crafts[id] = machine.max
