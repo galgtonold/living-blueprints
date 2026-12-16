@@ -481,7 +481,8 @@ end
 
 script.on_event("lb-map-click", function(event)
   local player = game.get_player(event.player_index)
-  if player and player.valid and not game_window_open(player) then
+  -- (nor through any window under the mouse: the technology screen is no window the game says is open, and its clicks pressed the buttons behind it)
+  if player and player.valid and not game_window_open(player) and not event.in_gui then
     -- (any click closes the window a click on a placement's name opened; a click on that same name again leaves it closed, see map.show_info)
     map.close_clicked_info(player, event.tick)
     -- A click on a button is the button's: the building under it is let go of, so that the game does not open its window with the same click.

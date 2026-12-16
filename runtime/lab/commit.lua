@@ -724,8 +724,10 @@ local function stage_extras(player, ctx)
   local open = state_root().open[player.index]
   local lab_surface = surface()
   local definition = ctx.definition
+  local stage = perf.stages("saving, extras")
   -- The test parts are kept with the design, apart from its parts.
   definition.tests = test_parts_in(lab_surface, open.origin)
+  stage("tests")
   -- (and how its requester chests are filled in the editing area, where that is not the usual: see supply.requester_fill)
   local fills = {}
   for _, chest in ipairs(lab_surface.find_entities_filtered({ area = shared.area_at(open.origin), type = "logistic-container" })) do
@@ -743,6 +745,7 @@ local function stage_extras(player, ctx)
     return a.y < b.y
   end)
   definition.requester_fills = #fills > 0 and fills or nil
+  stage("requester chests")
   -- (only the tiles inside the outline, by the test the parts are kept by (see stage_match): the search covers the whole band, and concrete laid
   -- outside the outline was saved with the design when the parts there were not)
   definition.tiles = {}
@@ -753,7 +756,9 @@ local function stage_extras(player, ctx)
   end
   -- (and the trains standing in it: placed, moved or taken away in the editing area, they were never saved - the design kept the trains it was
   -- made with, and the editing area even asked about them as an unsaved change)
+  stage("tiles")
   definition.trains = world.capture_trains(lab_surface, player.force, ctx.area, open.origin)
+  stage("trains")
   if #definition.trains == 0 then
     definition.trains = nil
   end
@@ -883,8 +888,10 @@ local function stage_close(player, ctx)
     end
   end
   table.sort(stay)
+  local stage = perf.stages("saving, closing")
   close_session(root, player.index)
   return_player(player, open)
+  stage("session")
   if storage.lb.fresh_designs then
     storage.lb.fresh_designs[ctx.definition.id] = nil -- (saved: it is kept from now on)
   end
@@ -894,8 +901,10 @@ local function stage_close(player, ctx)
     storage.lb.summaries[ctx.definition.id] = open.flow_summary
     library.refresh_auto(ctx.definition.id)
   end
+  stage("name")
   -- (the placements of a design placed many times follow over the next ticks, see sync.definition_changed)
   local summary = sync.definition_changed(ctx.definition.id, SYNC_BUDGET)
+  stage("placements")
   summary.ignored_child_entities = ctx.ignored_child_entities
   summary.released_bindings = ctx.released
   if #stay > 0 then
@@ -905,6 +914,7 @@ local function stage_close(player, ctx)
   end
   -- The edits of designs that contain this one show its parts as they were: they are drawn again.
   lab.refresh_containers(ctx.definition.id)
+  stage("containers")
   return finish(ctx, summary)
 end
 

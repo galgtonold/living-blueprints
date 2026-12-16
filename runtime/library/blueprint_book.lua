@@ -31,8 +31,16 @@ local function survey(record, present, free)
         survey(child, present, free)
       elseif child.type == "blueprint" then
         if child.is_blueprint_setup() then
-          local entities = child.get_blueprint_entities()
-          local tags = entities and entities[1] and entities[1].tags
+          -- (the tags of its first part alone: every part of every blueprint of the book was read at each save of a design)
+          local tags
+          local ok, design = pcall(child.get_blueprint_entity_tag, 1, "lb_def")
+          if ok then
+            local _, token = pcall(child.get_blueprint_entity_tag, 1, "lb_save")
+            tags = design and { lb_def = design, lb_save = token } or nil
+          else
+            local entities = child.get_blueprint_entities()
+            tags = entities and entities[1] and entities[1].tags
+          end
           if tags and tags.lb_def and not save_token.foreign(tags) then
             present[tags.lb_def] = true
           end

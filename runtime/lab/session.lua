@@ -236,17 +236,45 @@ end
 -- (the editing area's own floor and the lab floor it is made from, which nothing places: left out of the search itself. Reading every tile of the
 -- area, the floor too, to keep the few laid there took 100 to 200 milliseconds on a large area - at every look whether an edit has changes, so at
 -- every step into a design inside and back, in every player's game.)
+-- (the names of the tiles a player can place, the same in every game of a save: worked out once)
+local placeable_tiles = nil
+local function placeable_tile_names(without_floor)
+  if not placeable_tiles then
+    placeable_tiles = {}
+    for name, prototype in pairs(prototypes.tile) do
+      local place = prototype.items_to_place_this
+      if place and #place > 0 then
+        placeable_tiles[#placeable_tiles + 1] = name
+      end
+    end
+    table.sort(placeable_tiles)
+  end
+  if not without_floor then
+    return placeable_tiles
+  end
+  local floor = {}
+  for _, name in ipairs(shared.FLOOR_NAMES) do
+    floor[name] = true
+  end
+  local names = {}
+  for _, name in ipairs(placeable_tiles) do
+    if not floor[name] then
+      names[#names + 1] = name
+    end
+  end
+  return names
+end
+
 local function tiles_in(surface_ref, area, origin, without_floor)
   local list = {}
-  local filter = { area = area }
-  if without_floor then
-    filter.name, filter.invert = shared.FLOOR_NAMES, true
+  -- (only the tiles that can be placed, found by the game: every tile of the area was read and its prototype asked, a quarter of a second at each
+  -- save of a design)
+  local names = placeable_tile_names(without_floor)
+  if #names == 0 then
+    return list
   end
-  for _, tile in ipairs(surface_ref.find_tiles_filtered(filter)) do
-    local place = tile.prototype.items_to_place_this
-    if place and #place > 0 then
-      list[#list + 1] = { name = tile.name, x = tile.position.x - origin.x, y = tile.position.y - origin.y }
-    end
+  for _, tile in ipairs(surface_ref.find_tiles_filtered({ area = area, name = names })) do
+    list[#list + 1] = { name = tile.name, x = tile.position.x - origin.x, y = tile.position.y - origin.y }
   end
   table.sort(list, by_place)
   return list

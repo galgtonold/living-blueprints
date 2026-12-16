@@ -230,7 +230,7 @@ def main() -> int:
             blueprints down from the hand far from the start was not reliable in the test world.)"""
             mod = '__living-blueprints__/runtime/'
             text = game.rcon.command(
-                "/sc __living-blueprints__ local L = package.loaded local instances, library, sync = L['%sinstances.lua'], L['%slibrary.lua'], L['%ssync.lua'] "
+                "/sc __living-blueprints__ local L = package.loaded local instances, library, sync = L['%splacements/instances.lua'], L['%slibrary/library.lua'], L['%splacements/sync.lua'] "
                 "local p = helpers.create_profiler() local inst = instances.register(library.read_lazily(), '%s', game.surfaces.nauvis, 'player', {x = %d, y = %d}, 0) "
                 "inst.base = {} sync.instance(inst.id, library.read_lazily()) p.stop() rcon.print({'', 'TIMED ', p}) rcon.print(tostring(inst.id))"
                 % (mod, mod, mod, design_id, x, y)).strip()

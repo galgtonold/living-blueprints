@@ -320,8 +320,12 @@ def main() -> int:
                 [(m["name"], m.get("recipe")) for m in machines])
         t.check("and smelt what the bacteria machine makes", abs(sum(m["crafts"] for m in furnaces)
                 - sum(m["crafts"] for m in machines if m.get("recipe") == "copper-bacteria") * 0.1) < 0.01, machines)
-        more = [(m.get("diagnosis") or {}).get("more") for m in furnaces]
-        t.check("and they would take a handful more bacteria machines, not millions", all(isinstance(n, int) and 1 <= n <= 50 for n in more), more)
+        # (the bacteria machine runs at a quarter of its speed, held back by its own mash inserter: the furnaces wait for bacteria that its inserter
+        # holds back, not for more bacteria machines; where more makers are named, a handful - it read 8000115 once)
+        said = [m.get("diagnosis") or {} for m in furnaces]
+        t.check("and they wait for bacteria, held back by the mash inserter of the bacteria machine, or for a handful more bacteria machines",
+                all((d.get("kind") == "supplier_blocked" and d.get("item") == "copper-bacteria" and d.get("root") == ["yumako-mash"])
+                    or (d.get("kind") == "short" and isinstance(d.get("more"), int) and 1 <= d["more"] <= 50) for d in said), said)
         # (the bacteria spoil over a stretch, in many places: the editor labels it once, the other places a dot)
         points = [p for p in report.get("spoiling") or [] if p.get("item") == "copper-bacteria"]
         labels = [m for m in game.call("flow_marks")["texts"] if "lb.flow-spoils-into" in m and "copper-bacteria" in m]

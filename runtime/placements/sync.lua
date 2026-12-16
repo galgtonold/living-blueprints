@@ -1214,12 +1214,24 @@ end
 -- design placed many times synced all of them in the tick of the save, which held it up for a fraction of a second).
 function sync.definition_changed(definition_id, budget)
   local definitions = library.read_all()
-  local summary = { instances = 0, conflicts = 0 }
+  -- (`ids`: every placement it concerns, for the map to draw again those alone, see gui/edit.lua; those queued are drawn again by the sweep)
+  local summary = { instances = 0, conflicts = 0, ids = {} }
   local spent, later = 0, {}
+  -- (which placements it concerns, from the stored designs as they are: through `definitions`, a copy of each design was made to look at its links,
+  -- for every placement in the world, at each save)
+  local stored = library.peek_all()
+  local concerns = {}
+  local function concerned(instance)
+    local id = instance.definition
+    if concerns[id] == nil then
+      concerns[id] = id == definition_id or depends_on(stored, id, definition_id)
+    end
+    return concerns[id] or sync.names_design(stored, instance, definition_id)
+  end
   for _, instance in ipairs(instances.sorted()) do
-    if instance.definition == definition_id or depends_on(definitions, instance.definition, definition_id)
-        or sync.names_design(definitions, instance, definition_id) then
+    if concerned(instance) then
       summary.instances = summary.instances + 1
+      summary.ids[#summary.ids + 1] = instance.id
       local size = table_size(instance.base or {})
       if budget and spent > 0 and spent + size > budget then
         later[#later + 1] = instance.id

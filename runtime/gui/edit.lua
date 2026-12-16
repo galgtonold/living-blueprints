@@ -63,7 +63,9 @@ local function after_commit(player, summary, err)
     return false
   end
   local stage = perf.stages("after saving")
-  map.refresh()
+  -- (only the placements of the design and of those it is part of: every placement drawn again, at each save, held the game up a moment, more
+  -- the more placements there were)
+  map.refresh(summary.ids)
   stage("map")
   say(player, "msg-saved")
   -- The main window is not opened by a save: it opens only from its own button. Open windows

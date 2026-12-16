@@ -197,10 +197,27 @@ function explain.stepper(built, solution)
       end
     end
     local is_input = first and machine and machine.inputs and machine.inputs[first.item]
+    local held_by
     if found.demand then
       diagnosis = { kind = "demand" }
     elseif not first then
       diagnosis = nil
+    elseif first.kind == "inserter" and first.machine ~= id and first.side ~= "out" then
+      -- (the inserter that brings another machine its ingredient: that machine, which makes what this one waits for, is held back itself, and the
+      -- roots say by what. Red circuits waited for green circuits, whose cable inserters were too slow; as cables are an ingredient of red circuits
+      -- too, they were said to get too few cables, from an inserter that took them out of the machine that makes them)
+      local maker = graph.machines[first.machine]
+      local item = named
+      if not (maker and maker.outputs and item and maker.outputs[item]) then
+        item = nil
+        for product in pairs(maker and maker.outputs or {}) do
+          if machine and machine.inputs and machine.inputs[product] and (item == nil or product < item) then
+            item = product
+          end
+        end
+      end
+      item = item or (found.short or {})[1] or first.item
+      diagnosis = { kind = "supplier_blocked", item = item, items = { item }, root = { first.item } }
     elseif first.kind == "inserter" and (first.machine == id or is_input) then
       -- (its own, or that of the machine that makes what it waits for, which takes it out too slowly: `theirs`, the line goes to it)
       local place = root_place(first)
@@ -220,6 +237,22 @@ function explain.stepper(built, solution)
           end
         end
       end
+    elseif first.kind == "machine" and (function()
+      -- (too few makers only where they run at full speed, or where nothing else is known of them: green circuit machines at a fifth of it, held
+      -- back by their own cable inserters, which were among the roots, were said to be too few)
+      local done = solution.machines[first.key]
+      if not (done and (done.max or 0) > 0 and (done.crafts or 0) < done.max * 0.98) then
+        return false
+      end
+      for _, r in ipairs(roots) do
+        if r ~= first and r.machine == first.key then
+          held_by = r.item
+          return true
+        end
+      end
+      return false
+    end)() then
+      diagnosis = { kind = "supplier_blocked", item = first.item, items = { first.item }, root = { held_by } }
     elseif first.kind == "machine" then
       local at = machine_at[first.key]
       diagnosis = { kind = "short", item = first.item, maker = at and at.name or nil, more = more_makers(first.item, first.key),
