@@ -1,4 +1,14 @@
 ---------------------------------------------------------------------------------------------------
+Version: 0.1.18
+Date: 2026-12-16
+  Bugfixes:
+    - A machine waiting for an ingredient whose makers are held back by their own inserters is now told that ingredient is held back further
+      up: red circuits whose green circuit machines got too few cables were said to get too few cables themselves, and those green circuit
+      machines, running at a fifth of their speed, were said to be too few.
+    - Clicks on the technology screen no longer press the buttons on the map behind it.
+    - Saving a blueprint holds the game up much less: only its own placements are drawn again on the map, and the floor of the editing area,
+      the placements it concerns and the book of every blueprint are looked up without reading all of them.
+---------------------------------------------------------------------------------------------------
 Version: 0.1.17
 Date: 2026-12-15
   Bugfixes:
