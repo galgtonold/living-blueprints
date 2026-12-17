@@ -10,6 +10,7 @@ Usage: python tools/tests/copies_test.py
 import _paths  # noqa: F401,E402 (tools/ and its folders on the path: see tools/_paths.py)
 import json
 import os
+import re
 import sys
 
 import integration_test as t
@@ -87,6 +88,40 @@ def scale(game, design):
         "s.create_entity{name = 'inserter', position = {x + 0.5, y + 2.5}, force = 'player'} end rcon.print(tostring(n))"
         % (SOURCE + (x1 + 10, y1 + 10, x1, y1)))
     machines = game.run("rcon.print(tostring(game.surfaces.nauvis.count_entities_filtered{name = 'assembling-machine-2', force = 'player'}))").strip()
+    # (the search as the button runs it, a little a tick, timed tick by tick from the log: see runtime/base/perf.lua)
+    log = t.ITEST / ("data%s" % t.SUFFIX) / "factorio-current.log"
+    offset = log.stat().st_size
+    game.rcon.command("/c __living-blueprints__ storage.lb.perf = true")
+    game.call("copies_start", design)
+    t.wait_until(lambda: game.call("copies_listed").get("open"), 120)
+    game.rcon.command("/c __living-blueprints__ storage.lb.perf = nil")
+    with open(log, encoding="utf-8", errors="replace") as handle:
+        handle.seek(offset)
+        by_tick = {int(m.group(2)): float(m.group(1)) for m in
+                   re.finditer(r"living-blueprints: perf gui\.copies_tick Duration: ([0-9.]+)ms(?: mem [-0-9.]+)? tick (\d+)", handle.read())}
+    times = sorted(by_tick.values())
+    listed = game.call("copies_listed")
+    # (what the search reckoned each tick cost, set against what it took: by stage, the ms per reckoned unit and the worst ticks)
+    stages = {}
+    for entry in listed.get("costs") or []:
+        took = by_tick.get(int(entry["tick"]))
+        if took is not None:
+            stages.setdefault(entry["stage"], []).append((took, entry["cost"]))
+    with open(log, encoding="utf-8", errors="replace") as handle:
+        handle.seek(offset)
+        parts = {int(m.group(1)): m.group(2) for m in re.finditer(r"living-blueprints: copies parts tick (\d+) (.*)", handle.read())}
+    slow = sorted(((by_tick.get(int(e["tick"]), 0), e) for e in listed.get("costs") or []), key=lambda p: -p[0])[:12]
+    for took, entry in slow:
+        print("  slow tick %.1f ms: %s\n      %s" % (took, entry, parts.get(int(entry["tick"]), "")))
+    for stage, pairs in stages.items():
+        units = sum(c for _, c in pairs)
+        print("  stage %-9s %4d ticks, %8.1f ms, %9.0f units, %.4f ms a unit, worst %s" % (stage, len(pairs), sum(t for t, _ in pairs), units,
+              sum(t for t, _ in pairs) / max(units, 1), sorted(pairs, reverse=True)[:3]))
+    print("  ticked search: %d ticks, %.1f ms in all, longest %.2f ms, 99th %.2f ms, median %.2f ms, %d copies"
+          % (len(times), sum(times), times[-1] if times else 0, times[int(len(times) * 0.99)] if times else 0,
+             times[len(times) // 2] if times else 0, len(listed.get("matches", []))))
+    t.timed_check("no tick of the search takes more than 6 ms", times and times[-1] < 6, times[-5:])
+    game.call("gui_act", "lb-copies", "lb-copies-close", "click")
     started = time.perf_counter()
     found = game.call("copies_search", design)
     took = time.perf_counter() - started
@@ -95,6 +130,31 @@ def scale(game, design):
     print("  scale: %s pastes, %s gear machines in the world, %d places, %d looks, %.2f s in all, %.1f us a look, %d copies found there"
           % (out.strip(), machines, found["places"], looks, took, 1e6 * took / looks, len(in_scale)))
     t.check("in a large base every pasted copy is found", len(in_scale) == 150, len(in_scale))
+    if len(in_scale) != 150:
+        # (which pastes were missed: by their turn, and why for one of them)
+        missed = []
+        for gx in range(15):
+            for gy in range(10):
+                cx, cy = x1 + 10 + gx * 20, y1 + 10 + gy * 18
+                if not any(abs(m["x"] - cx) <= 9 and abs(m["y"] - cy) <= 9 for m in in_scale):
+                    missed.append((gx, gy, (gx % 4) * 4))
+        print("  missed (gx, gy, direction):", missed[:30])
+        if missed:
+            gx, gy, _ = missed[0]
+            cx, cy = x1 + 10 + gx * 20, y1 + 10 + gy * 18
+            print("  why:", json.dumps(game.call("copies_explain", design, cx - 9, cy - 9, cx + 9, cy + 9)[:2], indent=1)[:3000])
+    # (what each kind of map query costs here, for the search's budget)
+    base = None
+    decoys = (x1 + 320, y1, x1 + 620, y1 + 320)
+    for kind, n, where in (("none", 20000, SCALE_AREA), ("find_entity", 20000, SCALE_AREA), ("find_entity_miss", 20000, SCALE_AREA),
+                           ("belt_miss", 20000, decoys), ("ghost_miss", 20000, decoys), ("fast_belt_miss", 20000, decoys),
+                           ("point_position_miss", 20000, decoys), ("recipe", 20000, SCALE_AREA), ("area_find", 2000, SCALE_AREA)):
+        started = time.perf_counter()
+        game.call("copies_bench", kind, n, *where)
+        took = time.perf_counter() - started
+        if kind == "none":
+            base = took
+        print("  bench %-16s %8.2f us each" % (kind, 1e6 * (took - base) / n))
     game.call("clear_area", *SCALE_AREA)
 
 
@@ -124,6 +184,7 @@ def main() -> int:
         found = game.call("copies_search", design)
         matches = found["matches"]
         print("  search: %d places looked at, %d ticks, %d copies" % (found["places"], found["ticks"], len(matches)))
+        print("  anchors %s, kinds %s, rings %s" % (found.get("anchors"), found.get("kinds"), found.get("rings")))
         if os.environ.get("LB_COPIES_PROBE"):
             # (why a copy is missed: every place its parts suggest, scored whole, see copies.explain)
             for label in PASTES:
@@ -162,17 +223,29 @@ def main() -> int:
         t.check("it lists the six unlinked copies, not the placement", len(rows) == 6 and not any(near(m, PASTES["tracked"][0]) for m in rows),
                 rows)
         t.check("the best copies come first", rows == sorted(rows, key=lambda m: -m["score"]), [m["score"] for m in rows])
-        t.check("the first copy is shown, framed on the map", listed["selected"] == 1 and listed["highlighted"], listed)
+        t.check("all are ticked to start with, the first shown, each framed on the map",
+                all(m["ticked"] for m in rows) and listed["shown"] == 1 and listed["frames"] == len(rows), listed)
         t.check("with a camera", game.call("gui_count", "lb-copies", "lb-copies-view")["count"] == 1)
+        source = [m for m in rows if near(m, 706)]
+        frame = source[0]["frame"] if source else {}
+        t.check("a copy's frame hugs its buildings as the map frames a placement (the source's stand on 701-711, 101-106)",
+                700.5 <= frame.get("left", 0) <= 701.5 and 710.5 <= frame.get("right", 0) <= 711.5 and 100.5 <= frame.get("top", 0) <= 101.5
+                and 105.5 <= frame.get("bottom", 0) <= 106.5, source)
 
-        # ---- linking the damaged copy: a placement, and nothing is built or removed there
+        # ---- select all off, then only the damaged copy ticked, linked: a placement, and nothing is built or removed there
+        game.call("gui_act", "lb-copies", "lb-copies-all", "check", False)
+        rows = game.call("copies_listed")["matches"]
+        t.check("clearing select all clears every copy", not any(m["ticked"] for m in rows), rows)
+        t.check("and nothing can be linked", game.call("gui_act", "lb-copies", "lb-copies-link-ticked", "none").get("enabled") is False)
         index = next(i for i, m in enumerate(rows, 1) if near(m, dx))
         game.call("gui_act", "lb-copies", "lb-copies-pick-%d" % index, "click")
-        t.check("clicking a row shows that copy", game.call("copies_listed")["selected"] == index)
+        t.check("clicking a row shows that copy", game.call("copies_listed")["shown"] == index)
+        game.call("gui_act", "lb-copies", "lb-copies-tick-%d" % index, "check", True)
+        t.check("ticking one copy", [m["ticked"] for m in game.call("copies_listed")["matches"]].count(True) == 1)
         standing, planned = count_in(game, dx - 14, 95, dx + 14, 115), count_in(game, dx - 14, 95, dx + 14, 115, ghosts=True)
-        game.call("gui_act", "lb-copies", "lb-copies-link", "click")
+        game.call("gui_act", "lb-copies", "lb-copies-link-ticked", "click")
         after = game.call("instances")
-        t.check("linking makes it a placement", len(after) == before + 1, after)
+        t.check("linking the selection makes it a placement", len(after) == before + 1, after)
         new = [i for i in after if i["definition"] == design and abs(i["anchor"]["x"] - dx) <= 14]
         t.check("of the blueprint, where the copy stands", len(new) == 1, after)
         if new:
@@ -181,22 +254,22 @@ def main() -> int:
             t.check("its check builds and removes nothing", standing > 10 and not synced.get("actions") and count_in(game, dx - 14, 95, dx + 14, 115) == standing
                     and count_in(game, dx - 14, 95, dx + 14, 115, ghosts=True) == planned, (synced, standing, planned))
         rows = game.call("copies_listed")["matches"]
-        t.check("the linked copy leaves the list", len(rows) == 5 and not any(near(m, dx) for m in rows), rows)
+        t.check("the linked copy leaves the list, the others stay", len(rows) == 5 and not any(near(m, dx) for m in rows), rows)
 
-        # ---- not a copy: off the list, nothing changes
-        game.call("gui_act", "lb-copies", "lb-copies-skip", "click")
-        t.check("a copy put aside leaves the list", len(game.call("copies_listed")["matches"]) == 4)
-        t.check("and is not linked", len(game.call("instances")) == before + 1)
+        # ---- select all, link: every copy left becomes a placement and the window closes
+        game.call("gui_act", "lb-copies", "lb-copies-all", "check", True)
+        game.call("gui_act", "lb-copies", "lb-copies-link-ticked", "click")
+        t.check("linking all the rest makes five more placements", len(game.call("instances")) == before + 6, game.call("instances"))
+        t.check("and closes the window, with its frames", not game.call("copies_listed").get("open")
+                and game.call("gui_count", "lb-copies", "lb-copies-view")["window"] is False)
 
-        # ---- closing: the window and the frame on the map go
+        # ---- a second search finds nothing left: the window says so
+        game.call("copies_start", design)
+        t.check("a later search finds every copy linked now", t.wait_until(lambda: game.call("copies_listed").get("open"), 30)
+                and game.call("copies_listed")["matches"] == [], game.call("copies_listed"))
         game.call("gui_act", "lb-copies", "lb-copies-close", "click")
         t.check("closing takes the window and its state away", not game.call("copies_listed").get("open")
                 and game.call("gui_count", "lb-copies", "lb-copies-view")["window"] is False)
-
-        # ---- a second search leaves out what is linked now
-        again = game.call("copies_search", design)["matches"]
-        t.check("a later search no longer offers the linked copies", len(again) == 5 and not any(near(m, dx) for m in again),
-                [(m["x"], m["score"]) for m in again])
 
         if os.environ.get("LB_COPIES_SCALE"):
             scale(game, design)

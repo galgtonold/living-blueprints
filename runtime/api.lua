@@ -1723,7 +1723,9 @@ function api.gui_act(frame_name, element_name, action, value, nth)
     end
   elseif action == "check" then
     element.state = value
-    gui.params_checked(player, element)
+    if not gui.copies_checked(player, element) then
+      gui.params_checked(player, element)
+    end
   elseif action == "slide" or action == "drag" then
     element.slider_value = value
     gui.params_slider(player, element)
@@ -4433,18 +4435,76 @@ end
 
 -- Copies of a design in the world (runtime/placements/copies.lua): the whole search at once, for the first player, without the window.
 function api.copies_search(definition_id)
-  local started = game.tick
   local result = copies.run_now(game.players[1], definition_id, lab.surface_name(), lab.home_force(game.players[1]))
   local list = {}
   for _, match in ipairs(result and result.matches or {}) do
     list[#list + 1] = { score = match.score, x = match.anchor.x, y = match.anchor.y, rotation = match.rotation, mirror = match.mirror or false,
-      missing = match.missing, different = match.different, parts = match.parts }
+      missing = match.missing, different = match.different, parts = match.parts, frame = match.frame }
   end
-  return json({ matches = list, places = result and result.places or 0, looks = result and result.looks or 0, ticks = game.tick - started })
+  return json({ matches = list, places = result and result.places or 0, looks = result and result.looks or 0, ticks = result and result.ticks or 0,
+    anchors = result and result.anchors, kinds = result and result.kinds, rings = result and result.rings })
 end
 
 function api.copies_explain(definition_id, x1, y1, x2, y2)
   return json(copies.explain(definition_id, game.surfaces.nauvis, game.forces.player, { { x1, y1 }, { x2, y2 } }))
+end
+
+-- Does one kind of map query n times over an area (the caller times the call): what the search for copies is made of.
+function api.copies_bench(kind, n, x1, y1, x2, y2)
+  local surface, force = game.surfaces.nauvis, game.forces.player
+  local hits = 0
+  local width, height = x2 - x1, y2 - y1
+  for i = 1, n do
+    local x = x1 + (i * 7919) % width + 0.5
+    local y = y1 + (i * 104729) % height + 0.5
+    if kind == "point_area" then
+      hits = hits + #surface.find_entities_filtered({ area = { { x - 0.05, y - 0.05 }, { x + 0.05, y + 0.05 } }, force = force })
+    elseif kind == "point_position" then
+      hits = hits + #surface.find_entities_filtered({ position = { x, y }, force = force })
+    elseif kind == "find_entity" then
+      hits = hits + (surface.find_entity("assembling-machine-2", { x, y }) and 1 or 0)
+    elseif kind == "find_entity_miss" then
+      hits = hits + (surface.find_entity("assembling-machine-3", { x, y }) and 1 or 0)
+    elseif kind == "area_count" then
+      local ax, ay = x1 + (i * 64) % width, y1 + (i * 128) % height
+      hits = hits + surface.count_entities_filtered({ area = { { ax, ay }, { ax + 128, ay + 128 } }, name = "assembling-machine-2", force = force })
+    elseif kind == "area_find" then
+      local ax, ay = x1 + (i * 64) % width, y1 + (i * 128) % height
+      hits = hits + #surface.find_entities_filtered({ area = { { ax, ay }, { ax + 128, ay + 128 } }, name = { "assembling-machine-2", "inserter" },
+        force = force })
+    elseif kind == "surface_find" then
+      hits = hits + #surface.find_entities_filtered({ name = "assembling-machine-2", force = force })
+    elseif kind == "surface_count" then
+      hits = hits + surface.count_entities_filtered({ name = "assembling-machine-2", force = force })
+    elseif kind == "chunks" then
+      for _ in surface.get_chunks() do
+        hits = hits + 1
+      end
+    elseif kind == "belt_miss" then
+      hits = hits + (surface.find_entity("transport-belt", { x, y }) and 1 or 0)
+    elseif kind == "ghost_miss" then
+      hits = hits + (surface.find_entity("entity-ghost", { x, y }) and 1 or 0)
+    elseif kind == "fast_belt_miss" then
+      hits = hits + (surface.find_entity("fast-transport-belt", { x, y }) and 1 or 0)
+    elseif kind == "point_position_miss" then
+      hits = hits + #surface.find_entities_filtered({ position = { x, y }, force = force })
+    elseif kind == "recipe" then
+      local machine = surface.find_entity("assembling-machine-2", { x1 + 320.5 + (i % 50) * 6, y1 + 0.5 + (i % 20) * 8 })
+      if machine then
+        local ok, recipe = pcall(machine.get_recipe)
+        hits = hits + ((ok and recipe) and 1 or 0)
+      end
+    elseif kind == "none" then
+      hits = hits + 1
+    end
+  end
+  return json({ hits = hits })
+end
+
+-- Starts the search for copies as the editor's button does, for the first player.
+function api.copies_start(definition_id)
+  gui.find_copies(game.players[1], definition_id)
+  return json({ searching = storage.lb.copy_search ~= nil and storage.lb.copy_search[1] ~= nil })
 end
 
 -- What the copies window lists now, for the first player.
@@ -4457,11 +4517,17 @@ function api.copies_listed()
   local list = {}
   for _, match in ipairs(found.matches) do
     list[#list + 1] = { score = match.score, x = match.anchor.x, y = match.anchor.y, rotation = match.rotation, mirror = match.mirror or false,
-      missing = match.missing, different = match.different, parts = match.parts }
+      missing = match.missing, different = match.different, parts = match.parts, ticked = match.ticked == true, frame = match.frame }
   end
-  local highlight = found.highlight and rendering.get_object_by_id(found.highlight)
-  return json({ open = game.players[1].gui.screen["lb-copies"] ~= nil, searching = searching, matches = list, selected = found.selected,
-    highlighted = highlight ~= nil and highlight.valid })
+  local frames = 0
+  for _, id in pairs(found.frames or {}) do
+    local drawn = rendering.get_object_by_id(id)
+    if drawn and drawn.valid then
+      frames = frames + 1
+    end
+  end
+  return json({ open = game.players[1].gui.screen["lb-copies"] ~= nil, searching = searching, matches = list, shown = found.shown,
+    frames = frames, costs = found.costs })
 end
 
 return api

@@ -1223,6 +1223,8 @@ script.on_event(defines.events.on_gui_checked_state_changed, function(event)
     -- (a requester chest kept filled in the editing area, or not)
   elseif gui.production_checked(game.get_player(event.player_index), element) then
     -- (the production tab's)
+  elseif gui.copies_checked(game.get_player(event.player_index), element) then
+    -- (the list of copies of a blueprint found in the world)
   elseif gui.params_checked(game.get_player(event.player_index), element) then
     -- (a parameter's value or setting)
   elseif element.name:sub(1, 8) == "lb-meta-" then

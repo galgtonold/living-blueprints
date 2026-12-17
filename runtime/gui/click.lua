@@ -109,14 +109,8 @@ end
 PREFIX_HANDLERS[#PREFIX_HANDLERS + 1] = { "lb-copies-pick-", function(player, element, tags)
   gui.copies_pick(player, tags.index)
 end }
-HANDLERS["lb-copies-link"] = function(player)
-  gui.copies_link(player)
-end
-HANDLERS["lb-copies-link-all"] = function(player)
-  gui.copies_link_all(player)
-end
-HANDLERS["lb-copies-skip"] = function(player)
-  gui.copies_skip(player)
+HANDLERS["lb-copies-link-ticked"] = function(player)
+  gui.copies_link_ticked(player)
 end
 HANDLERS["lb-copies-close"] = function(player)
   close_window(player, shared.COPIES)
