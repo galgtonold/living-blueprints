@@ -21,6 +21,9 @@ local function close_window(player, window)
   if window == shared.MERGE_PART then
     gui.merge_part_close(player)
   end
+  if window == shared.COPIES then
+    gui.copies_close(player)
+  end
   destroy(player, window)
   if window == MERGE and storage.lb.merge then
     storage.lb.merge[player.index] = nil
@@ -99,6 +102,26 @@ PREFIX_HANDLERS[#PREFIX_HANDLERS + 1] = { "lb-help-page-", function(player, elem
 end }
 
 -- The window that explains the first linking of a plain blueprint (see gui.explain_adopted).
+-- Copies of the open blueprint in the world (gui/copies.lua).
+HANDLERS["lb-find-copies"] = function(player, element, tags)
+  gui.find_copies(player, tags.definition)
+end
+PREFIX_HANDLERS[#PREFIX_HANDLERS + 1] = { "lb-copies-pick-", function(player, element, tags)
+  gui.copies_pick(player, tags.index)
+end }
+HANDLERS["lb-copies-link"] = function(player)
+  gui.copies_link(player)
+end
+HANDLERS["lb-copies-link-all"] = function(player)
+  gui.copies_link_all(player)
+end
+HANDLERS["lb-copies-skip"] = function(player)
+  gui.copies_skip(player)
+end
+HANDLERS["lb-copies-close"] = function(player)
+  close_window(player, shared.COPIES)
+end
+
 HANDLERS["lb-adopt-ok"] = function(player)
   gui.adopt_answered(player, true)
 end

@@ -949,7 +949,8 @@ local CLOSABLE = { ["lb-frame"] = true, ["lb-panel"] = true,
   ["lb-confirm"] = true, ["lb-merge"] = true, ["lb-merge-part"] = true, ["lb-supply-window"] = true, ["lb-pipe-window"] = true, ["lb-belt-end-window"] = true,
   ["lb-picker"] = true, ["lb-repeat"] = true, ["lb-exchange-window"] = true, ["lb-tree-window"] = true,
   ["lb-folder-edit"] = true, ["lb-params"] = true, ["lb-pp"] = true, ["lb-research"] = true, ["lb-dashboard"] = true,
-  ["lb-adopt-explain"] = true, ["lb-help"] = true, ["lb-area-export"] = true, ["lb-folder-window"] = true, ["lb-dpick"] = true }
+  ["lb-adopt-explain"] = true, ["lb-help"] = true, ["lb-area-export"] = true, ["lb-folder-window"] = true, ["lb-dpick"] = true,
+  ["lb-copies"] = true }
 -- Which game control was pressed this tick (see gui.key_pressed in gui/picker.lua): E in the editing area is the item picker's.
 for key in pairs({ library = true, inventory = true, escape = true }) do
   script.on_event("lb-key-" .. key, function(event)
@@ -1006,6 +1007,10 @@ script.on_event(defines.events.on_tick, function(event)
       perf.step("gui.wired", gui.wired, result.player, result.report)
     end
     perf.step("lab.background_research", lab.background_research)
+    -- (the searches for copies of a blueprint in the world, see gui/copies.lua)
+    if storage.lb.copy_search and next(storage.lb.copy_search) then
+      perf.step("gui.copies_tick", gui.copies_tick)
+    end
     if storage.lb.lab_removals then
       perf.step("lab removals", lab_removals)
     end
@@ -1129,6 +1134,9 @@ script.on_event(defines.events.on_gui_closed, function(event)
     end
     if element.name == "lb-merge-part" then
       gui.merge_part_close(game.get_player(event.player_index))
+    end
+    if element.name == "lb-copies" then
+      gui.copies_close(game.get_player(event.player_index))
     end
     if element.name == "lb-params" and lab_player then
       gui.params_window_closed(lab_player)

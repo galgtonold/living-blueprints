@@ -27,6 +27,7 @@ local map = require("runtime.placements.map")
 local richname = require("runtime.library.richname")
 local variants = require("runtime.flow.variants")
 local map_actions = require("runtime.placements.map_actions")
+local copies = require("runtime.placements.copies")
 local console = require("runtime.commands")
 local gui = require("runtime.gui")
 local gui_shared = require("runtime.gui.shared")
@@ -4428,6 +4429,39 @@ function api.swing_rates(kind, spots)
     rates[index] = 30 / flow_graph.swing_ticks(spot[1], spot[2], data.rotation, data.extension)
   end
   return json(rates)
+end
+
+-- Copies of a design in the world (runtime/placements/copies.lua): the whole search at once, for the first player, without the window.
+function api.copies_search(definition_id)
+  local started = game.tick
+  local result = copies.run_now(game.players[1], definition_id, lab.surface_name(), lab.home_force(game.players[1]))
+  local list = {}
+  for _, match in ipairs(result and result.matches or {}) do
+    list[#list + 1] = { score = match.score, x = match.anchor.x, y = match.anchor.y, rotation = match.rotation, mirror = match.mirror or false,
+      missing = match.missing, different = match.different, parts = match.parts }
+  end
+  return json({ matches = list, places = result and result.places or 0, looks = result and result.looks or 0, ticks = game.tick - started })
+end
+
+function api.copies_explain(definition_id, x1, y1, x2, y2)
+  return json(copies.explain(definition_id, game.surfaces.nauvis, game.forces.player, { { x1, y1 }, { x2, y2 } }))
+end
+
+-- What the copies window lists now, for the first player.
+function api.copies_listed()
+  local found = storage.lb.copies_found and storage.lb.copies_found[1]
+  local searching = storage.lb.copy_search and storage.lb.copy_search[1] ~= nil
+  if not found then
+    return json({ open = false, searching = searching })
+  end
+  local list = {}
+  for _, match in ipairs(found.matches) do
+    list[#list + 1] = { score = match.score, x = match.anchor.x, y = match.anchor.y, rotation = match.rotation, mirror = match.mirror or false,
+      missing = match.missing, different = match.different, parts = match.parts }
+  end
+  local highlight = found.highlight and rendering.get_object_by_id(found.highlight)
+  return json({ open = game.players[1].gui.screen["lb-copies"] ~= nil, searching = searching, matches = list, selected = found.selected,
+    highlighted = highlight ~= nil and highlight.valid })
 end
 
 return api

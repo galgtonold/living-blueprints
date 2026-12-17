@@ -389,6 +389,15 @@ function lab.restore_force(player)
   end
 end
 
+-- The force a player belongs to outside the editor (in it they are on the editor's own force).
+function lab.home_force(player)
+  if player.force.name == EDITOR_FORCE then
+    local origin = storage.lb.editor_origin and storage.lb.editor_origin[player.index]
+    return game.forces[origin or "player"] or game.forces.player
+  end
+  return player.force
+end
+
 function lab.open_for(player)
   local open = state_root().open[player.index]
   return open and open.definition or nil
