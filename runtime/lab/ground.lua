@@ -30,12 +30,15 @@ local function chunks_of(area)
   return chunks
 end
 
-local function queue_clear(state, chunks)
+-- (first: chunks a player just stopped needing it in, ahead of chunks made in the background, which keep coming while an editing area is laid ahead)
+local function queue_clear(state, chunks, first)
+  state.clear_first = state.clear_first or {}
+  local list = first and state.clear_first or state.clear
   for _, chunk in ipairs(chunks) do
     local key = chunk[1] .. ":" .. chunk[2]
     if not state.clearing[key] then
       state.clearing[key] = true
-      state.clear[#state.clear + 1] = chunk
+      list[#list + 1] = chunk
     end
   end
 end
@@ -199,7 +202,7 @@ function lab.floor_ore_sync()
   for key, laid in pairs(state.laid) do
     if not wanted[key] then
       state.laid[key] = nil
-      queue_clear(state, chunks_of(laid.area))
+      queue_clear(state, chunks_of(laid.area), true)
     end
   end
 end
@@ -226,12 +229,12 @@ end
 -- Takes the ground away from a few chunks that are to be cleared (none of an area laid again meanwhile).
 function lab.floor_ore_step()
   local state = storage.lb.floor_ore
-  if not (state and #state.clear > 0) then
+  if not (state and (#state.clear > 0 or (state.clear_first and #state.clear_first > 0))) then
     return
   end
   local lab_surface = game.surfaces[SURFACE_NAME]
   for _ = 1, CLEAR_CHUNKS do
-    local chunk = table.remove(state.clear)
+    local chunk = state.clear_first and table.remove(state.clear_first) or table.remove(state.clear)
     if not chunk then
       break
     end
@@ -497,6 +500,58 @@ local function clear_area(lab_surface, origin)
   if #floor > 0 then
     lab_surface.set_tiles(floor)
   end
+end
+
+-- The ground of the slot the next new design will take is laid ahead: generating it when a design was made of an area took about a second, all
+-- in the tick of the click (7 to 8 ms a chunk when the game is made to generate it at once). Its chunks are only asked for here, and the game
+-- generates them in its own time, beside the game; once they are all there, the step that remains costs little. (A slot freed by a deleted
+-- design, which a new design takes first, has its ground already.) Called every few ticks; does nothing once that slot is ready, and nothing
+-- before the editing area exists.
+function lab.prepare_next_slot()
+  local root = state_root()
+  local index = root.next_slot or 0
+  if root.ground_ready_slot == index then
+    return
+  end
+  local lab_surface = game.surfaces[SURFACE_NAME]
+  if not lab_surface or (root.opening and next(root.opening)) then
+    return
+  end
+  local plan = root.next_ground
+  if not plan or plan.slot ~= index then
+    local origin = { x = (index % SLOTS_PER_ROW) * SLOT_SPACING, y = (1 + math.floor(index / SLOTS_PER_ROW)) * SLOT_SPACING }
+    plan = ground_plan(ground_for(origin))
+    if not plan then
+      root.next_ground, root.ground_ready_slot = nil, index
+      return
+    end
+    plan.slot = index
+    root.next_ground = plan
+    -- (all asked at once: the game makes asked chunks a few at a time by itself, and asking a few at a time only waited longer - 2 at a time
+    -- took 60 s for an area, 8 at a time 15 s)
+    for _, chunk in ipairs(plan.chunks) do
+      lab_surface.request_to_generate_chunks({ x = chunk[1] * 32 + 16, y = chunk[2] * 32 + 16 }, 0)
+    end
+    return
+  end
+  for _, chunk in ipairs(plan.chunks) do
+    if not lab_surface.is_chunk_generated(chunk) then
+      return
+    end
+  end
+  ground_step(lab_surface, plan, math.huge)
+  root.next_ground, root.ground_ready_slot = nil, index
+end
+
+-- Whether the slot a new design takes has its ground (see lab.prepare_next_slot): a freed slot, or the next one laid ahead.
+function lab.next_slot_ready()
+  local root = state_root()
+  for other_id in pairs(root.slots) do
+    if not library.exists(other_id) and not lab.is_open(other_id) then
+      return true
+    end
+  end
+  return root.ground_ready_slot == (root.next_slot or 0)
 end
 
 shared.surface = surface

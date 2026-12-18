@@ -1989,6 +1989,7 @@ local flow_validation = script.active_mods["lb-screenshot-probe"] and require("r
 -- Where the other players of an edit are looking.
 script.on_nth_tick(4, function()
   lab.update_views()
+  lab.prepare_next_slot()
 end)
 
 if flow_validation then

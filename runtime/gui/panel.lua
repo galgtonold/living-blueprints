@@ -1,5 +1,6 @@
 local shared = require("runtime.gui.shared")
 local sharing = require("runtime.library.sharing")
+local perf = require("runtime.base.perf")
 local instances, library, lab, map, expand = shared.instances, shared.library, shared.lab, shared.map, shared.expand
 local gui, planet_of, FRAME, BANNER = shared.gui, shared.planet_of, shared.FRAME, shared.BANNER
 local PANEL, say, open_window = shared.PANEL, shared.say, shared.open_window
@@ -166,10 +167,16 @@ end
 
 -- The tool's area becomes a new design and opens in the editor.
 -- Whether a part of a placement on `surface` stands in `area`.
+-- (only placements whose box on the map reaches into the area are worked out part by part: working out every placement of a base, as this
+-- did, took some 400 ms with a hundred of them)
 function gui.capture_tracked(surface, area)
-  local definitions = library.read_all()
+  local definitions = library.peek_all()
   for _, instance in ipairs(instances.sorted()) do
+    local left, top, right, bottom
     if definitions[instance.definition] and instance.surface_index == surface.index then
+      left, top, right, bottom = map.box_for(definitions, instance)
+    end
+    if left and right >= area.left_top.x and left <= area.right_bottom.x and bottom >= area.left_top.y and top <= area.right_bottom.y then
       local placed = expand.instance_elements(definitions, instance.definition, instances.transform(instance))
       for _, state_value in pairs(placed) do
         if state_value.position.x >= area.left_top.x and state_value.position.x <= area.right_bottom.x
@@ -190,6 +197,7 @@ function gui.build_capture(player, area)
     return say(player, "capture-too-big", limit)
   end
   -- (only whether there is anything: counting it by a capture of its own read a city block of the megabase twice, a tenth of a second)
+  local stage = perf.stages("capture")
   local box = { area.left_top, area.right_bottom }
   -- (a character standing there is no part)
   local count = player.surface.count_entities_filtered({ area = box, force = player.force })
@@ -204,18 +212,34 @@ function gui.build_capture(player, area)
   -- An area that is already a placement is still made a design (of its parts), but is not made a second placement of it: the same entities
   -- would be tracked twice.
   local tracked = gui.capture_tracked(player.surface, area)
+  stage("count and tracked")
 
-  -- The area becomes a design named "Design N" and opens in the editor, where it is renamed like any other.
+  -- The area becomes a design named "Design N" and opens in the editor, where it is renamed like any other. (When the ground of its editing
+  -- area is not laid ahead yet, it opens in steps with the bar, the game generating the ground meanwhile: at once that took about a second.)
+  local ground_ready = lab.next_slot_ready()
   local id = library.next_id()
   lab.capture(player.surface, player.force, id, next_design_name(), area)
+  stage("lab.capture")
   sharing.claim(id, player)
   -- The area the design was made from is its first placement, so later changes reach it.
   local origin = { x = math.floor(area.left_top.x), y = math.floor(area.left_top.y) }
+  -- (only the new placement is drawn on the map: drawing every placement again took up to half a second in a base with a hundred)
   if not tracked then
-    instances.register(library.read_all(), id, player.surface, player.force.name, origin, 0).seen = true
+    local placed = instances.register(library.read_all(), id, player.surface, player.force.name, origin, 0)
+    placed.seen = true
+    stage("register")
+    map.refresh({ placed.id })
   end
-  map.refresh()
-  open_for_editing(player, id, true)
+  stage("map refresh")
+  if ground_ready then
+    open_for_editing(player, id, true)
+  else
+    local started, err = lab.open_async(player, id)
+    if not started then
+      say(player, "msg-text", err)
+    end
+  end
+  stage("open")
 end
 
 -- Panel for placements inside a selected area: status, decisions, and actions.

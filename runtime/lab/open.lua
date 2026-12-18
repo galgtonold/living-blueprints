@@ -7,6 +7,7 @@ local grow_area, needed_size = shared.grow_area, shared.needed_size
 local progress = require("runtime.gui.progress")
 local jobs = require("runtime.base.jobs")
 local sharing = require("runtime.library.sharing")
+local perf = require("runtime.base.perf")
 
 -- Opening an editing area is done in steps, so that a very large design does not stop the game for seconds: `lab.open` does all of them at once
 -- (what every caller that needs the area at once, and every test, uses); `lab.open_begin` and `lab.open_step` do a few at a time, with a bar
@@ -134,7 +135,28 @@ local function stage_ground(player, ctx, budget)
     return true
   end
   local timer = helpers.create_profiler()
-  local done = shared.ground_step(surface(), ctx.ground, budget == math.huge and math.huge or GROUND_PER_STEP)
+  local done
+  if budget == math.huge then
+    done = shared.ground_step(surface(), ctx.ground, math.huge)
+  else
+    -- (an opening in steps asks for the chunks and lets the game generate them beside the game, then lays what remains at once: generating
+    -- them in the step, at 7 to 8 ms a chunk, held each step up for some 200 ms)
+    local lab_surface = surface()
+    if not ctx.ground.asked then
+      ctx.ground.asked = true
+      for _, chunk in ipairs(ctx.ground.chunks) do
+        lab_surface.request_to_generate_chunks({ x = chunk[1] * 32 + 16, y = chunk[2] * 32 + 16 }, 0)
+      end
+    end
+    local waiting = 0
+    for _, chunk in ipairs(ctx.ground.chunks) do
+      if not lab_surface.is_chunk_generated(chunk) then
+        waiting = waiting + 1
+      end
+    end
+    ctx.ground.index = #ctx.ground.chunks - waiting
+    done = waiting == 0 and shared.ground_step(lab_surface, ctx.ground, math.huge)
+  end
   timer.stop()
   shared.timing({ "", "living-blueprints: opening, the ground: ", timer })
   if done then
@@ -592,7 +614,9 @@ function lab.open_step(player, ctx, budget)
     return true, ok, why
   end
   local stage = ctx.stage
+  local timer = perf.stages("opening")
   local ran, done, why = pcall(STAGES[stage], player, ctx, budget or REAL_PER_STEP)
+  timer("stage " .. stage .. " " .. tostring(STAGE_NAMES[stage] and (STAGE_NAMES[stage][1] or STAGE_NAMES[stage]) or ""))
   if not ran then
     -- (a stage that fails ends the opening: its record and its part-built area go, the player's force comes back)
     log("living-blueprints: opening failed in stage " .. stage .. ": " .. tostring(done))

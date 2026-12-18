@@ -776,7 +776,11 @@ def main() -> int:
         game.call("place", "transport-belt", 805.5, 5.5, 0)
         game.call("place", "inserter", 807.5, 5.5, 4)
         tool_state = game.call("tool", "alt", 800, 0, 830, 20)
-        t.check("alt-selecting an area with buildings opens the editor straight away", tool_state["editing"] is True, tool_state)
+        # (at once when the ground of the next editing area was laid ahead, else in a few ticks while the game generates it)
+        opened = t.wait_until(lambda: game.call("lab_state")["open"], 30)
+        t.check("alt-selecting an area with buildings opens the editor, asking nothing", bool(opened), tool_state)
+        ahead = t.wait_until(lambda: game.call("lab_next_slot_ready")["ready"], 60)
+        t.check("meanwhile the ground of the next editing area is laid ahead, so the next new blueprint opens at once", bool(ahead))
         state = game.call("lab_state")
         t.check("the new design is named Design N and is the one being edited",
                 bool(state["open"]) and game.call("links", state["open"])["name"].startswith("Blueprint "), state)

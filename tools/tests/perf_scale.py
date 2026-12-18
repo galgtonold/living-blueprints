@@ -264,6 +264,35 @@ def main() -> int:
         print(f"  {built} ghosts built")
         idle(game, "all placed", idle_ticks)
 
+        print("\nmaking a blueprint of an area")
+        # (a few loose buildings, as a player would select a small build of their own, and the area of a placement)
+        game.call("clear_area", 1200, 1200, 1240, 1230)
+        for i in range(6):
+            game.call("place", "assembling-machine-2", 1203.5 + i * 5, 1203.5, 0, "iron-gear-wheel")
+            game.call("place", "inserter", 1203.5 + i * 5, 1205.5, 0)
+            game.call("place", "wooden-chest", 1203.5 + i * 5, 1206.5, 0)
+        for x in range(1201, 1232):
+            game.call("place", "transport-belt", x + 0.5, 1208.5, 4)
+        first = listed[0]
+        for label, box in (("a few loose buildings", (1200, 1200, 1235, 1212)),
+                           ("the area of a placement", (first["anchor"]["x"], first["anchor"]["y"], first["anchor"]["x"] + 8, first["anchor"]["y"] + 8))):
+            since = mark()
+            timed(game, f"select {label}", "tool", "alt", *box)
+            t.wait_until(lambda: not game.call("lab_opening").get("opening"), 120, 0.5)
+            game.wait_ticks(60)
+            handlers_since(since, f"selecting {label}")
+            with open(LOG, encoding="utf-8", errors="replace") as handle:
+                handle.seek(since)
+                for line in handle.read().splitlines():
+                    found = re.search(r"living-blueprints: (([a-z][^:]*, [^:]*): .*?Duration: ([0-9.]+)ms)", line)
+                    if found and float(found.group(3)) > 2 and not found.group(2).startswith("perf "):
+                        print("      " + found.group(1))
+            timed(game, f"close after selecting {label}", "perf_close")
+            # (a player takes some seconds before the next selection: the ground of the next editing area is laid ahead meanwhile)
+            game.wait_ticks(300)
+        if "--capture-only" in sys.argv:
+            return 0
+
         print("\nparameters of the placed design")
         for value in (10, 40, 5, 1):
             since = mark()

@@ -1280,6 +1280,11 @@ function api.create_design(name, x1, y1, x2, y2)
   return json({ id = id })
 end
 
+-- Whether the ground of the editing area a new design takes is ready (see lab.prepare_next_slot).
+function api.lab_next_slot_ready()
+  return json({ ready = lab.next_slot_ready() })
+end
+
 -- Drives the selection tool's handlers as the player's selection would.
 function api.tool(kind, x1, y1, x2, y2)
   local area = {

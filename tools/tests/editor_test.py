@@ -504,7 +504,19 @@ def main() -> int:
         t.check("a mining drill can be built on empty floor by hand and from a blueprint, and none of the hidden ore lies where one digs",
                 drills == "true,true,0", drills)
         game.run("game.players[1].clear_cursor()")
-        t.check("and it goes again when the hand is empty", t.wait_until(lambda: game.run(floor_ore).strip() == "0", 10), game.run(floor_ore))
+        gone = t.wait_until(lambda: game.run(floor_ore).strip() == "0", 10)
+        where = "" if gone else game.run(
+            "local s = game.surfaces['living-blueprints-lab'] local chunks = {} "
+            "for _, o in pairs(s.find_entities_filtered{name = 'lb-floor-ore', area = {{%s, %s}, {%s, %s}}}) do "
+            "local k = math.floor(o.position.x / 32) .. ':' .. math.floor(o.position.y / 32) chunks[k] = (chunks[k] or 0) + 1 end "
+            "local st = storage and nil local out = {} for k, n in pairs(chunks) do out[#out + 1] = k .. '=' .. n end "
+            "rcon.print(table.concat(out, ' ') .. ' tick ' .. game.tick)" % (rx - 60, ry - 20, rx + 20, ry + 60))
+        state = "" if gone else game.rcon.command(
+            "/c __living-blueprints__ local s = storage.lb.floor_ore local laid = {} for k in pairs(s.laid) do laid[#laid + 1] = k end "
+            "local h = {} for k in pairs(s.holding) do h[#h + 1] = tostring(k) end "
+            "rcon.print('clear ' .. #s.clear .. ' laid ' .. table.concat(laid, ',') .. ' holding ' .. table.concat(h, ',') .. "
+            "' next ' .. tostring(storage.lb.lab.next_slot) .. ' ready ' .. tostring(storage.lb.lab.ground_ready_slot))")
+        t.check("and it goes again when the hand is empty", gone, [game.run(floor_ore), where, state])
         # Pollution over the editing area goes slowly by itself: Clear items takes it away with the items (both start a test afresh), and there is
         # no button of its own for it.
         polluted = ("/sc __living-blueprints__ local lab = package.loaded['__living-blueprints__/runtime/lab.lua'] local s, a = lab.editing_area(game.players[1]) "
