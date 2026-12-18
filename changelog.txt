@@ -1,4 +1,14 @@
 ---------------------------------------------------------------------------------------------------
+Version: 0.1.19
+Date: 2026-12-18
+  Features:
+    - Find copies: a new button in the banner of an opened blueprint searches the world for groups of buildings that match it but were
+      never linked to it, such as copies built from a plain blueprint, turned or flipped ones, ghosts and copies with a few changes.
+      A window lists what was found, best first, with a camera view of each; every copy is framed on the map as the map frames a
+      placement. Tick the copies to keep and link them in one go: they become placements of the blueprint and follow its changes from
+      then on. Linking builds and removes nothing; what differs from the blueprint stays as a change of that placement.
+    - The search runs in the background, a little each tick, with a progress bar, so even a large base keeps running smoothly.
+---------------------------------------------------------------------------------------------------
 Version: 0.1.18
 Date: 2026-12-16
   Bugfixes:
