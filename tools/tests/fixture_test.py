@@ -7,11 +7,11 @@ stack_inserter_gears: stack inserters stack the belt they put onto, and the belt
 gear_side_load: a lane filled where another belt side-loads onto it is named there, not at the end of the belt.
 gear_side_load_singles: single items side-loaded onto a lane of stacks take a slot each.
 
-Usage: python tools/tests/fixture_test.py
+Usage: python tools/tests/fixture_test.py [step ...]   (or python tools/run_all.py fixture_test:gleba_eggs)
 """
 import _paths  # noqa: F401,E402 (tools/ and its folders on the path: see tools/_paths.py)
+import contextlib
 import sys
-from pathlib import Path
 
 import integration_test as t
 import belt_limit_test as bl
@@ -36,19 +36,27 @@ def load(game, name):
     return design
 
 
-def main() -> int:
-    rcon = t.start_server()
-    game = t.Game(rcon)
-    snapshot = None
+# The research the designs were seen in (a game that has everything): the figures change a lot with it, a design that is held back with a hand
+# of 3 works with one of 0 and the other way round. Each step sets what it needs and puts the game's own back afterwards, so the steps run in any
+# order and on any game (run_all hands them out in bundles, see run_all.STEP_SUITES).
+SEEN = {"inserter": 3, "stack_inserter": 11, "belt_stack": 3}
+
+
+@contextlib.contextmanager
+def research(game, levels=None):
+    snapshot = game.call("research_snapshot")
     try:
-        pt.start_client()
-        pt.wait_for_player(game)
-        game.call("ensure_character")
-        # (the figures depend on the research of the editing area: the state the other suites leave is not the one these designs were seen in)
-        # (the research of a game that has everything: how the designs were seen. Kept in the game, so that it holds when the designs are opened;
-        # the figures change a lot with it, a design that is held back with a hand of 3 works with one of 0 and the other way round)
-        snapshot = game.call("research_snapshot")
-        game.call("research_set", {"inserter": 3, "stack_inserter": 11, "belt_stack": 3})
+        if levels:
+            game.call("research_set", levels)
+        yield snapshot
+    finally:
+        game.call("research_restore", snapshot)
+
+
+
+def circuits(game):
+    """Circuit and gear designs: a full lane of circuits, a splitter, stacked and side-loaded gears, a belt of cable between inserters."""
+    with research(game, SEEN):
         load(game, "circuit_belt_loop.txt")
         machines = game.last_flow_report().get("machines", [])
         held = [m for m in machines if m["max"] > 0 and m["crafts"] < m["max"] * 0.95]
@@ -124,10 +132,13 @@ def main() -> int:
         game.call("gui_click", "lb-discard")
         game.call("gui_click", "lb-do-discard")
 
+
+def circuits_own_research(game):
+    """Circuit designs seen with the game's own research: belt ends, cable inserters, a full lane, wiring up undone."""
+    with research(game, None):
         # What could still arrive at the end of a belt that splits to several rows of machines is what the supply brings less what all of them
         # take: 7.5 a second of circuits and of plastic on their lanes, 18 machines that take 3 of each, so 4.5 at every end (each row's end
         # counted as if the others took nothing came to 6.5, and the end past the splitters to the whole 7.5).
-        game.call("research_restore", snapshot)
         load(game, "red_circuit_loop.txt")
         ends = game.call("lab_flow_summary").get("ends", [])
         circuit_ends = [e for e in ends if "electronic-circuit" in (e.get("up_to") or "")]
@@ -180,6 +191,10 @@ def main() -> int:
         game.call("gui_click", "lb-discard")
         game.call("gui_click", "lb-do-discard")
 
+
+def robot_frames_and_acid(game):
+    """A robot frame row's supplies and pipes, and the editing area's permission group; an acid plant piped to a battery plant."""
+    with research(game, None):
         # ---- a robot frame row copied from the editing area: its supplies and infinity pipes come in set as they were
         design = game.call("import_text", (FIXTURES / "robot_frames.txt").read_text().strip())["ids"][-1]
         game.call("lab_open_player", design)
@@ -258,6 +273,10 @@ def main() -> int:
         game.call("gui_click", "lb-discard")
         game.call("gui_click", "lb-do-discard")
 
+
+def purple_science_and_rails(game):
+    """Purple science held back by furnaces; rail makers held back by their output inserters (no hand bonus)."""
+    with research(game, None):
         # ---- purple science with one furnace maker for twelve science makers: the science names the furnaces, not the rails it also waits for; the
         # rail makers, which make more than is used, are told they do as much as is used, not that their belt ends in a dead end
         load(game, "purple_science_furnaces.txt")
@@ -296,10 +315,13 @@ def main() -> int:
         causes = game.call("root_causes", machines)
         t.check("the report's biggest problem is the rail inserters", causes and causes[0]["kind"] == "inserter_out"
                 and causes[0]["item"] == "rail", causes)
-        game.call("research_set", {"inserter": 3, "stack_inserter": 11, "belt_stack": 3})
         game.call("gui_click", "lb-discard")
         game.call("gui_click", "lb-do-discard")
 
+
+def gleba_bacteria(game):
+    """Copper bacteria past three furnaces on Gleba: what the furnaces smelt and wait for, and where the bacteria spoil."""
+    with research(game, SEEN):
         # ---- copper bacteria (Gleba) past three furnaces on a long snake of belt, a filter splitter taking the spoilage off to a nutrients machine:
         # the furnaces are told they smelt copper ore, the bacteria spoil into it on the way, and how many more bacteria machines it would take
         # to keep the furnaces busy is a handful (it read 8000115: the spoil point's own speed counted as what was lacked)
@@ -334,39 +356,47 @@ def main() -> int:
         game.call("gui_click", "lb-discard")
         game.call("gui_click", "lb-do-discard")
 
-        # ---- biochambers (Gleba), which burn nutrients: nutrients spoil, so one that nothing brings them to is not fuelled by hand and does
-        # not run (it read 100 %); one that gets them back from what it makes runs, as if filled once; eggs handed over on the ground go round
-        # the egg biochamber's loop; and eggs a supply belt holds that are taken faster than they hatch never hatch (they were said to)
-        def biochambers(fixture, others="pentapod-egg"):
-            design = game.call("import_text", (FIXTURES / fixture).read_text().strip())["ids"][-1]
-            game.call("lab_open_player", design)
-            t.wait_until(lambda: bl.figured(game), 30)
-            game.call("lab_set_surface", "gleba")
-            # (opened where it is built for Nauvis first, which cannot keep the recipes: set again where they can be, the west one nutrients)
-            game.run("local list = game.surfaces['living-blueprints-lab'].find_entities_filtered{name = 'biochamber'} "
-                     "table.sort(list, function(a, b) return a.position.x < b.position.x end) "
-                     "for i, e in ipairs(list) do e.set_recipe(i == 1 and 'nutrients-from-yumako-mash' or '%s') end" % others)
-            # (until the figures of the recipes just set are in, not stale: within half a second of the last job a change is only marked, and the
-            # job begins later, so a wait for "no job" alone took the figures of before - under a busy machine the eggs in the chest hatched at 0/s. Not "has machines": the chest of eggs has none, and the wait ran out each time)
-            game.call("flow_refresh_now")
 
-            def fresh():
-                report = game.last_flow_report()
-                debug = report.get("debug") or {}
-                return debug.get("done") and not debug.get("job") and not debug.get("stale") and report
+# ---- biochambers (Gleba), which burn nutrients: nutrients spoil, so one that nothing brings them to is not fuelled by hand and does
+# not run (it read 100 %); one that gets them back from what it makes runs, as if filled once; eggs handed over on the ground go round
+# the egg biochamber's loop; and eggs a supply belt holds that are taken faster than they hatch never hatch (they were said to)
+def biochambers(game, fixture, others="pentapod-egg"):
+    design = game.call("import_text", (FIXTURES / fixture).read_text().strip())["ids"][-1]
+    game.call("lab_open_player", design)
+    t.wait_until(lambda: bl.figured(game), 30)
+    game.call("lab_set_surface", "gleba")
+    # (opened where it is built for Nauvis first, which cannot keep the recipes: set again where they can be, the west one nutrients)
+    game.run("local list = game.surfaces['living-blueprints-lab'].find_entities_filtered{name = 'biochamber'} "
+             "table.sort(list, function(a, b) return a.position.x < b.position.x end) "
+             "for i, e in ipairs(list) do e.set_recipe(i == 1 and 'nutrients-from-yumako-mash' or '%s') end" % others)
+    # (until the figures of the recipes just set are in, not stale: within half a second of the last job a change is only marked, and the
+    # job begins later, so a wait for "no job" alone took the figures of before - under a busy machine the eggs in the chest hatched at 0/s. Not "has machines": the chest of eggs has none, and the wait ran out each time)
+    game.call("flow_refresh_now")
 
-            report = t.wait_until(fresh, 300)
-            t.check(f"the figures of {fixture} with its recipes set are worked out", bool(report), game.last_flow_report().get("debug"))
-            return report or game.last_flow_report()
+    def fresh():
+        report = game.last_flow_report()
+        debug = report.get("debug") or {}
+        return debug.get("done") and not debug.get("job") and not debug.get("stale") and report
 
-        def by_recipe(report, recipe):
-            return [m for m in report.get("machines", []) if m.get("recipe") == recipe]
+    report = t.wait_until(fresh, 300)
+    t.check(f"the figures of {fixture} with its recipes set are worked out", bool(report),
+            report or (str(game.call("flow_last_report"))[:300], game.call("lab_state"), game.rcon.command(
+                "/sc __living-blueprints__ local l = storage.lb.lab local o = l.open[1] rcon.print(serpent.line({open = o and {id = o.definition_id, "
+                "origin = o.origin} or false, next_slot = l.next_slot, ready = l.ground_ready_slot, surface = game.players[1].surface.name}, {nocode = true}))").strip()))
+    return report or game.last_flow_report()
 
-        def done():
-            game.call("gui_click", "lb-discard")
-            game.call("gui_click", "lb-do-discard")
+def by_recipe(report, recipe):
+    return [m for m in report.get("machines", []) if m.get("recipe") == recipe]
 
-        report = biochambers("biochamber_no_nutrients.txt")
+def done(game):
+    game.call("gui_click", "lb-discard")
+    game.call("gui_click", "lb-do-discard")
+
+
+def gleba_nutrients(game):
+    """Biochambers burning nutrients: none brought, mash spoiling inside, nutrients fed back, eggs handed over on the ground."""
+    with research(game, SEEN):
+        report = biochambers(game, "biochamber_no_nutrients.txt")
         made = by_recipe(report, "nutrients-from-yumako-mash")
         t.check("a biochamber that nothing brings nutrients to does not run", len(made) == 1 and made[0]["crafts"] == 0, made)
         why = game.rcon.command("/sc __living-blueprints__ local open = storage.lb.lab.open[1] local out = {} "
@@ -377,24 +407,29 @@ def main() -> int:
                                   "remote.call('living-blueprints', 'flow_hover') "
                                   "rcon.print(tostring(p.gui.screen['lb-flow-why'] ~= nil))").strip()
         t.check("which shows under the machine while the mouse is over it", shown == "true", shown)
-        done()
-        report = biochambers("biochamber_mash_spoils_inside.txt")
+        done(game)
+        report = biochambers(game, "biochamber_mash_spoils_inside.txt")
         inside = [p for p in report.get("spoiling") or [] if p.get("item") == "yumako-mash" and not p.get("at_end")]
         rate = sum(p.get("rate") or 0 for p in inside)
         print(f"   mash spoiling inside the stopped biochamber: {rate:.4f}/s")
         # (measured: its inserter keeps 8 mash in it, two crafts; they spoil together every 3 minutes, its output inserter takes the spoilage and
         # 8 more are put in: 0.044 a second, as long as the belt past it brings mash)
         t.check("the mash a stopped biochamber holds spoils in it and is put in again, 8 every 3 minutes", 0.035 < rate < 0.055, inside)
-        done()
-        report = biochambers("biochamber_nutrient_loop.txt")
+        done(game)
+        report = biochambers(game, "biochamber_nutrient_loop.txt")
         made = by_recipe(report, "nutrients-from-yumako-mash")
         t.check("one that gets its nutrients back from what it makes runs, as if filled once", len(made) == 1 and made[0]["crafts"] > 0, made)
-        done()
-        report = biochambers("biochamber_egg_loop.txt")
+        done(game)
+        report = biochambers(game, "biochamber_egg_loop.txt")
         eggs = by_recipe(report, "pentapod-egg")
         t.check("eggs put down on the ground and picked up again go round the egg biochamber's loop", len(eggs) == 1 and eggs[0]["crafts"] > 0, eggs)
-        done()
-        report = biochambers("biochamber_egg_supply.txt")
+        done(game)
+
+
+def gleba_eggs(game):
+    """Eggs and nutrients that spoil: eggs on a supply belt and in a full chest, nutrients on a ring, a biochamber feeding its own fuel back."""
+    with research(game, SEEN):
+        report = biochambers(game, "biochamber_egg_supply.txt")
         hatching = [p for p in report.get("spoiling") or [] if p.get("hatches")]
         rate = sum(p.get("rate") or 0 for p in hatching)
         print(f"   eggs hatching at the supply belt's end: {rate:.4f}/s")
@@ -402,38 +437,42 @@ def main() -> int:
         # with a small hand, and hatch one after another - but only those, not all the belt holds, which it takes faster than they hatch)
         t.check("eggs a small-handed inserter never reaches at the front of the belt hatch, the others are taken in time",
                 0.001 < rate < 0.008, hatching)
-        done()
-        report = biochambers("spoil/chest_eggs.txt")
+        done(game)
+        report = biochambers(game, "spoil/chest_eggs.txt")
         inside = [p for p in report.get("spoiling") or [] if p.get("hatches") and not p.get("at_end")]
         rate = sum(p.get("rate") or 0 for p in inside)
         print(f"   eggs hatching in a full chest: {rate:.3f}/s")
         # (a chest is filled and emptied at one slot: the other 31 stacks of 20 stand, hatch and are filled again, 620 over 15 minutes;
         # measured over whole hours, about 0.6 a second)
         t.check("the eggs standing in a full chest hatch, all its slots but the one they go through", 0.5 < rate < 0.8, inside)
-        done()
-        report = biochambers("spoil/nutrient_ring.txt", "nutrients-from-yumako-mash")
+        done(game)
+        report = biochambers(game, "spoil/nutrient_ring.txt", "nutrients-from-yumako-mash")
         ring = [p for p in report.get("spoiling") or [] if p.get("item") == "nutrients" and not p.get("at_end") and not p.get("in_machine")]
         rate = sum(p.get("rate") or 0 for p in ring)
         print(f"   nutrients spoiling on a ring four biochambers burn from: {rate:.3f}/s")
         # (they go round until a chamber takes them or they spoil. Set up as tools/flow/spoil_validation.py does, the game spoiled 0.354 a second over
         # an hour, the figures 0.36; as this test sets it up the figures read 0.28)
         t.check("nutrients going round a ring of belt spoil on it, as many as are not burnt in time", 0.22 < rate < 0.45, report.get("spoiling"))
-        done()
-        report = biochambers("biochamber_nutrient_inserter.txt")
+        done(game)
+        report = biochambers(game, "biochamber_nutrient_inserter.txt")
         kinds = {m.get("recipe"): (m.get("diagnosis") or {}) for m in report.get("machines", [])}
         maker, eggs = kinds.get("nutrients-from-yumako-mash", {}), kinds.get("pentapod-egg", {})
         t.check("a nutrients biochamber that feeds its own fuel back is held back by its output inserter, not by nutrients",
                 maker.get("kind") == "inserter" and maker.get("out"), maker)
         t.check("and the egg biochamber that waits for its nutrients is pointed at that same inserter",
                 eggs.get("kind") == "inserter" and eggs.get("theirs") and eggs.get("at") == maker.get("at"), eggs)
-        done()
-    finally:
-        if snapshot:
-            game.call("research_restore", snapshot)
-        rcon.close()
-        t.stop_server()
-        pt.stop_client()
+        done(game)
 
+
+STEPS = [circuits, circuits_own_research, robot_frames_and_acid, purple_science_and_rails, gleba_bacteria, gleba_nutrients, gleba_eggs]
+# (every step opens designs in the editing area: all need the joined player)
+PLAYER_STEPS = {step.__name__ for step in STEPS}
+
+
+def main() -> int:
+    with pt.joined_game() as game:
+        game.call("ensure_character")
+        pt.run_steps(game, STEPS)
     return t.summary()
 
 

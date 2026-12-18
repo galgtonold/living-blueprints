@@ -5,8 +5,10 @@ suites run back to back against the same game instead of restarting it for each 
 test module is unchanged; the runner only stands in for its server, client and shutdown calls.
 The unit tests (tests/run_core_tests.py, no game) run beside them, with the checks of the texts.
 
-Usage: python tools/run_all.py                  every suite (do this once before handing over)
-       python tools/run_all.py ux_test gui_test  only these suites, while iterating
+Usage: python tools/run_all.py                  every suite (before a release)
+       python tools/run_all.py ux_test gui_test  only these suites: the ones picked for a change
+       python tools/run_all.py --texts ...      also the text checks (glossary, game terms) and the unit tests, which run
+                                                with every suite anyway
        python tools/run_all.py --changed          only the suites that cover the files changed since
                                                   the last fully green run (all of them for a file
                                                   with no entry in AFFECTS)
@@ -25,6 +27,7 @@ import importlib
 import json
 import os
 import pathlib
+import re
 import subprocess
 import sys
 import time
@@ -584,7 +587,7 @@ def option(argv, name, default):
 # The suites made of steps (a module-level STEPS, run by player_test.run_steps): the queue hands out their steps, a few at a time, to whichever game
 # is free, so a long one is spread over the games (flow_test alone took 250 to 320 s while the others were done in about 200). Each step builds
 # what it needs, in a place of its own.
-STEP_SUITES = {"flow_test", "freshness_test"}
+STEP_SUITES = {"flow_test", "freshness_test", "fixture_test"}
 # Steps shorter than this go to a game together, up to about this long: each unit costs a few seconds of setting up (reset_all and so on).
 BUNDLE_SECONDS = 40
 
@@ -792,6 +795,39 @@ def run_parallel(suites, count, argv) -> dict:
     return total
 
 
+# The checks that failed in each of the last full runs (HISTORY_RUNS of them): what a failure of any run is set against, to tell a new one from
+# one that comes and goes. Written by every full run, green or not.
+HISTORY = t.ITEST / "check_history.json"
+HISTORY_RUNS = 10
+
+
+def check_name(label: str) -> str:
+    """A failure's check, without the game it ran on ("[t2] name")."""
+    return re.sub(r"^\[[^\]]*\] ", "", label)
+
+
+def load_history() -> list:
+    try:
+        return json.loads(HISTORY.read_text(encoding="utf-8")).get("runs", [])
+    except (OSError, ValueError):
+        return []
+
+
+def history_note(label: str, runs: list) -> str:
+    """Whether a failed check is new (it passed in every full run kept) or one that failed before, and how often."""
+    if not runs:
+        return "(no full run recorded yet)"
+    times = sum(check_name(label) in run["failed"] for run in runs)
+    if not times:
+        return f"(NEW: passed in all of the last {len(runs)} full runs)"
+    return f"(known: failed in {times} of the last {len(runs)} full runs)"
+
+
+def record_history(runs: list, failed: list) -> None:
+    runs = (runs + [{"date": time.strftime("%Y-%m-%d %H:%M"), "failed": sorted({check_name(label) for label in failed})}])[-HISTORY_RUNS:]
+    HISTORY.write_text(json.dumps({"runs": runs}, indent=1), encoding="utf-8")
+
+
 def main() -> int:
     argv = sys.argv[1:]
     if "--list" in argv:
@@ -812,7 +848,9 @@ def main() -> int:
     # The texts: one word for one thing (docs/ui/glossary.md), and the game's own words where we name its things and its interface. Started
     # first and run beside the suites: they need no game, and game_terms_test takes over two minutes.
     # And the unit tests (tests/run_core_tests.py: under a second), so a failing one is seen with every run.
-    checkers = [] if worker else [
+    # (only with every suite, or asked for with --texts: game_terms_test alone made a run of one 21-second part take 7 minutes)
+    texts = suites == list(SUITES) or "--texts" in argv
+    checkers = [] if worker or not texts else [
         (path.name, subprocess.Popen([sys.executable, str(path)], stdout=subprocess.PIPE,
                                      stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace"))
         for path in (_paths.ROOT / "tests" / "run_core_tests.py", _paths.TOOLS / "tests" / "glossary_test.py",
@@ -839,10 +877,13 @@ def main() -> int:
     # Only a run of every suite, with no failures, moves the baseline that --changed compares against.
     if suites == list(SUITES) and result["game_up"] and not failures:
         GREEN.write_text(json.dumps(file_hashes()))
-    if count > 1 and result["failed"]:
-        print("\nFailed:")
+    runs = load_history()
+    if result["failed"]:
+        print("\nFailed, set against the last full runs (.itest/check_history.json):")
         for label in result["failed"]:
-            print(f"  {label[:200]}")
+            print(f"  {label[:200]}  {history_note(label, runs)}")
+    if suites == list(SUITES) and result["game_up"]:
+        record_history(runs, result["failed"])
     if result.get("again"):
         print("\nPut back in the queue after the client was dropped, and run again:")
         for label in result["again"]:

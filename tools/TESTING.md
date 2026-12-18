@@ -4,7 +4,7 @@ There are four layers, from fast to realistic. Use the lightest one that answers
 
 | Layer | Command | What it checks |
 |---|---|---|
-| Unit tests | `python tests/run_core_tests.py` (also first in every `run_all.py`) | Under a second, no game: `core/` (diff, expand, flow solver, params), the runtime modules that need no game (`tests/test_runtime.lua`), and what `runtime/flow/flow_graph.lua` reads from a stand-in world (`tests/test_flow_world.lua` on `tests/fake_world.lua`: belts, supplies, splitters, inserters, machines) |
+| Unit tests | `python tests/run_core_tests.py` (also in every full `run_all.py`, or with `--texts`) | Under a second, no game: `core/` (diff, expand, flow solver, params), the runtime modules that need no game (`tests/test_runtime.lua`), and what `runtime/flow/flow_graph.lua` reads from a stand-in world (`tests/test_flow_world.lua` on `tests/fake_world.lua`: belts, supplies, splitters, inserters, machines) |
 | Game tests | `python tools/run_all.py` | One headless server and one joined client; the whole mod through its test interface |
 | Play game | `python tools/play_game.py` | A Space Age game for long playtesting in one persistent save (`.itest/play/play.zip`): no enemies, resources at their maximum, instance `g`. `--stop` saves and stops, `--save` saves, `--new` starts a fresh world |
 | Sample game | `python tools/demo_game.py` | A windowed game to play by hand, with two tracked copies of a design. The built world is saved to `.itest/fixtures/` and loaded next time (about 30 s instead of 70 s); `--rebuild` builds it again, `--sandbox` also copies it to `tools/sandbox/saves/sample.zip` |
@@ -37,7 +37,12 @@ blueprint) still needs the game tests.
 - A suite's frame comes from the harness: `with pt.joined_game() as game:` (a server of the instance with the client joined, closed
   afterwards; `run_all.py` keeps its shared ones), checks with `t.check(...)`, and `return t.summary()` at the end. Shared helpers live there
   too (`game.add_part`, `game.last_flow_report`, `pt.stop_client`); the Lua of the offline flow tools comes from `tools/lib/lua_bridge.py`.
-- While iterating, run only what you touched; run everything once before handing over:
+- Long suites are made of steps that run alone (`STEPS` in the suite, run by `player_test.run_steps`, listed in `run_all.STEP_SUITES`):
+  `python tools/run_all.py fixture_test:gleba_eggs` runs one in about 20 s plus the game's start. A suite stops within seconds when its
+  client drops (`integration_test.client_gone`, under run_all), and an opening or save of the editing area that is refused is printed where it
+  happens (`   note: lab_open_player(...) was refused: ...`). Each full run records the checks that failed in `.itest/check_history.json`
+  (the last 10 runs), and every run marks a failure NEW or known against it.
+- For a change, run the tests made for it (its own checks, the suites or parts that exercise it, a probe); the full set runs before a release:
   `python tools/run_all.py ux_test gui_test` (named suites), `python tools/run_all.py --changed`
   (the suites covering the files changed since the last fully green run, via the `AFFECTS` table in
   `run_all.py`; a file not in the table runs everything), `--list` shows the table.

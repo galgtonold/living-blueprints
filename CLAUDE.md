@@ -3,9 +3,10 @@
 ## Testing: do only what is needed
 Full guide: `tools/TESTING.md`. The short version:
 
-- While iterating run only the suites you touched: `python tools/run_all.py ux_test gui_test`, or
-  `python tools/run_all.py --changed` (suites covering files changed since the last fully green run).
-  Run everything once (`python tools/run_all.py`, about 5 to 7 minutes on four games at once; `--jobs=1` runs them on one) before handing over. Per-suite times: `.itest/timings.json`.
+- For a change, pick and run only the tests made for it: new or existing checks of what the change does, the parts of suites that
+  exercise it (`python tools/run_all.py ux_test gui_test`), or a short probe. Not the whole set, and not by habit.
+  The full set (`python tools/run_all.py`) runs before a release, with time to fix what it finds; check the machine's load first
+  (`--jobs=2` while the play game runs). Per-suite times: `.itest/timings.json`.
 - Rebuild with `python tools/build.py`, then leave the sample game running (`python tools/demo_game.py`,
   about 30 s from the saved world; `--rebuild` if the sample changed).
 - In tests wait for state with `t.wait_until(...)`; for "nothing changed" checks use `game.wait_ticks(90)`. Never `time.sleep`.

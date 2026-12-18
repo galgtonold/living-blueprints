@@ -144,12 +144,30 @@ def wait_until(condition, timeout: float = 15.0, interval: float = 0.1):
     """Polls until condition() returns a value, so a step continues as soon as the game has caught up. (Every tenth of a second: a quarter
     left each of the some hundred waits of a full run an eighth of a second late on average)"""
     deadline = time.time() + timeout
+    looked = time.time()
     while time.time() < deadline:
         value = condition()
         if value:
             return value
+        # (a client dropped while a step waits for state the player makes: said within seconds, not after every remaining wait has run out -
+        # a dropped client once left fixture_test waiting out 300 s per check for half an hour. Only under run_all, whose client never leaves)
+        if time.time() - looked > 3:
+            looked = time.time()
+            client_gone("wait_until")
         time.sleep(interval)
     return condition()
+
+
+# (the game of the running suite, set by Game(): for wait_until, which is given only a condition)
+_GAME = None
+
+
+def client_gone(where: str) -> None:
+    """Raises ClientLost when run_all's client (LB_CLIENT_EXPECTED) is no longer joined."""
+    if _GAME is None or os.environ.get("LB_CLIENT_EXPECTED") != "1" or INSTANCE == "p" or os.environ.get("LB_HEADLESS") == "1":
+        return
+    if _GAME.rcon.command("/c rcon.print(tostring(#game.connected_players))").strip() == "0":
+        raise ClientLost(f"{where}: the client is no longer joined; the server has paused (was the test client too slow for the game speed?)")
 
 
 def stop_server() -> None:
@@ -166,7 +184,9 @@ class ClientLost(RuntimeError):
 
 class Game:
     def __init__(self, rcon: Rcon):
+        global _GAME
         self.rcon = rcon
+        _GAME = self
 
     def call(self, function: str, *args):
         rendered = "".join(", " + lua_value(arg) for arg in args)
@@ -177,9 +197,16 @@ class Game:
         if text.startswith("LUA_ERROR"):
             raise RuntimeError(f"{function} failed in Lua: {text}")
         try:
-            return normalise(json.loads(text))
+            result = normalise(json.loads(text))
         except json.JSONDecodeError as error:
             raise RuntimeError(f"{function} returned non-JSON: {text!r}") from error
+        # (an opening or save of the editing area that was refused is said where it happens, with its reason: most steps call them without
+        # looking at the answer, and a refusal showed only as a check further on that waited out its time for figures that never came. A
+        # refusal because the client is gone ends the step at once)
+        if function.startswith("lab_") and isinstance(result, dict) and result.get("ok") is False:
+            client_gone(function)
+            print(f"   note: {function}{tuple(args)!r} was refused: {result.get('error')!r}", flush=True)
+        return result
 
     def run(self, lua: str) -> str:
         return self.rcon.command(f"/c {lua}")
