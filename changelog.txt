@@ -1,4 +1,15 @@
 ---------------------------------------------------------------------------------------------------
+Version: 0.1.20
+Date: 2026-12-19
+  Bugfixes:
+    - Making a living blueprint of an area no longer holds the game up: it took about two seconds in a base of some ninety placements,
+      now a few hundredths. The ground of the next editing area is laid ahead in the background; one made within seconds of the last
+      opens in steps with a bar.
+    - Moving the grid of a held blueprint with absolute snapping (Shift and a direction) is kept: the blueprint snaps at the new
+      position the next time it is taken, as a plain blueprint of the game's library does. It went back to the old position.
+    - In the icon view of the window, clicking a blueprint with another in the hand swaps them and takes the clicked one up, also
+      with a full inventory: the hand kept the first one.
+---------------------------------------------------------------------------------------------------
 Version: 0.1.19
 Date: 2026-12-18
   Features:
