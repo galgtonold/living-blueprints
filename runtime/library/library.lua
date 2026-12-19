@@ -977,21 +977,50 @@ end
 
 -- A player changed a blueprint with Factorio's own dialog (name, description, icons, grid): when it is the
 -- whole blueprint of one design, the design takes the new settings, so both stay the same.
-function library.take_native_settings(player)
-  local stack = player.cursor_stack
+-- The design a held blueprint is the whole of (each of its parts tagged with it, all of them there), with its entities; nil for any other.
+local function whole_design(stack)
   if not (stack and stack.valid_for_read and stack.is_blueprint and stack.is_blueprint_setup()) then
-    return false
+    return nil
   end
   local entities = stack.get_blueprint_entities()
   local first = entities and entities[1] and entities[1].tags
   local design = first and first.lb_def
   if not design or first.lb_total ~= #entities or not definitions()[design] or library.foreign(first) then
-    return false
+    return nil
   end
   for _, entity in ipairs(entities) do
     if not (entity.tags and entity.tags.lb_def == design) then
-      return false
+      return nil
     end
+  end
+  return design, entities
+end
+
+-- The grid a blueprint of a design snaps to, as the design keeps it (false for none): in absolute snapping, where the design's origin lies in a
+-- cell of the world's grid.
+local function snap_of(stack, design, entities)
+  local grid = stack.blueprint_snap_to_grid
+  local snap = grid and { x = grid.x, y = grid.y, absolute = stack.blueprint_absolute_snapping or false } or nil
+  if snap and snap.absolute then
+    local rel = stack.blueprint_position_relative_to_grid
+    snap.rx, snap.ry = rel and rel.x or 0, rel and rel.y or 0
+    -- (the blueprint starts at the design's corner, see grid_corner: its position on the grid is turned back into the design's origin's)
+    local ok, elements = pcall(expand.local_elements, definitions(), design)
+    local entity = entities[1]
+    local element = ok and elements and elements[entity.tags.lb_el]
+    if element then
+      local corner_x, corner_y = element.position.x - entity.position.x, element.position.y - entity.position.y
+      snap.rx, snap.ry = (snap.rx - corner_x) % snap.x, (snap.ry - corner_y) % snap.y
+    end
+  end
+  return snap or false
+end
+
+function library.take_native_settings(player)
+  local stack = player.cursor_stack
+  local design, entities = whole_design(stack)
+  if not design then
+    return false
   end
   local meta = {}
   local label = stack.label
@@ -1023,22 +1052,26 @@ function library.take_native_settings(player)
     end
   end
   meta.icons = icons
-  local grid = stack.blueprint_snap_to_grid
-  local snap = grid and { x = grid.x, y = grid.y, absolute = stack.blueprint_absolute_snapping or false } or nil
-  if snap and snap.absolute then
-    local rel = stack.blueprint_position_relative_to_grid
-    snap.rx, snap.ry = rel and rel.x or 0, rel and rel.y or 0
-    -- (the blueprint starts at the design's corner, see grid_corner: its position on the grid is turned back into the design's origin's)
-    local ok, elements = pcall(expand.local_elements, definitions(), design)
-    local entity = entities[1]
-    local element = ok and elements and elements[entity.tags.lb_el]
-    if element then
-      local corner_x, corner_y = element.position.x - entity.position.x, element.position.y - entity.position.y
-      snap.rx, snap.ry = (snap.rx - corner_x) % snap.x, (snap.ry - corner_y) % snap.y
-    end
-  end
-  meta.snap = snap or false
+  meta.snap = snap_of(stack, design, entities)
   library.set_meta(design, meta)
+  return true
+end
+
+-- A player moved the grid of the blueprint they hold (the game's "move blueprint absolute grid", Shift and a direction): the design keeps the
+-- new position, as a blueprint of the game's own library does. Whether it changed.
+function library.take_grid_position(player)
+  local stack = player.cursor_stack
+  local design, entities = whole_design(stack)
+  if not design or not stack.blueprint_absolute_snapping then
+    return false
+  end
+  local snap = snap_of(stack, design, entities)
+  local before = definitions()[design].snap
+  if not snap or (before and before.x == snap.x and before.y == snap.y and before.absolute == snap.absolute
+      and (before.rx or 0) == snap.rx and (before.ry or 0) == snap.ry) then
+    return false
+  end
+  library.set_meta(design, { snap = snap })
   return true
 end
 

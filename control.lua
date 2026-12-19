@@ -691,6 +691,17 @@ script.on_event("lb-toggle-window", function(event)
   toggle_window(event.player_index)
 end)
 
+-- Shift and a direction move the grid of the held blueprint: the game moves it after this event, so the design takes the new position in the
+-- next tick (see library.take_grid_position).
+for _, name in ipairs({ "lb-grid-up", "lb-grid-down", "lb-grid-left", "lb-grid-right" }) do
+  script.on_event(name, function(event)
+    if storage.lb then
+      storage.lb.grid_moved = storage.lb.grid_moved or {}
+      storage.lb.grid_moved[event.player_index] = true
+    end
+  end)
+end
+
 script.on_event(defines.events.on_player_configured_blueprint, function(event)
   local player = game.get_player(event.player_index)
   if player and player.valid and library.take_native_settings(player) then
@@ -993,6 +1004,16 @@ script.on_event(defines.events.on_tick, function(event)
   -- (each piece guarded on its own: one that fails, every tick, does not stop the ones after it, see perf.step)
   if storage.lb then
     perf.step("supply.tick", supply.tick, event.tick)
+  end
+  if storage.lb and storage.lb.grid_moved then
+    local moved = storage.lb.grid_moved
+    storage.lb.grid_moved = nil
+    for index in pairs(moved) do
+      local player = game.get_player(index)
+      if player and player.valid then
+        perf.step("library.take_grid_position", library.take_grid_position, player)
+      end
+    end
   end
   if storage.lb then
     perf.step("lab.flow_step", lab.flow_step)

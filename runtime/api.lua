@@ -1010,6 +1010,18 @@ function api.mirror_snap(definition_id)
   return json({ x = grid and grid.x, y = grid and grid.y, absolute = stack and stack.blueprint_absolute_snapping })
 end
 
+-- Test stand-in for Shift and a direction on a held blueprint with absolute snapping: the game moves its grid by a tile, then the mod's handler
+-- runs (the custom input marks the player, the next tick takes the position).
+function api.move_held_grid(dx, dy)
+  local stack = game.players[1].cursor_stack
+  local grid, rel = stack.blueprint_snap_to_grid, stack.blueprint_position_relative_to_grid
+  stack.blueprint_position_relative_to_grid = { x = (rel.x + dx) % grid.x, y = (rel.y + dy) % grid.y }
+  storage.lb.grid_moved = storage.lb.grid_moved or {}
+  storage.lb.grid_moved[1] = true
+  local after = stack.blueprint_position_relative_to_grid
+  return json({ x = after.x, y = after.y })
+end
+
 -- Test stand-in for the blueprint dialog: the cursor blueprint gets a new label, description and icon.
 function api.native_edit(label, description, icon_name)
   local stack = game.players[1].cursor_stack

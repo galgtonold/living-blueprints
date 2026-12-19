@@ -449,6 +449,15 @@ data:extend({
     consuming = "none",
     action = "lua",
   },
+  -- Moving the grid of a held blueprint (Shift and a direction): a blueprint of a design keeps the new position (see control.lua).
+  { type = "custom-input", name = "lb-grid-up", key_sequence = "", linked_game_control = "move-blueprint-absolute-grid-up", consuming = "none",
+    action = "lua" },
+  { type = "custom-input", name = "lb-grid-down", key_sequence = "", linked_game_control = "move-blueprint-absolute-grid-down", consuming = "none",
+    action = "lua" },
+  { type = "custom-input", name = "lb-grid-left", key_sequence = "", linked_game_control = "move-blueprint-absolute-grid-left", consuming = "none",
+    action = "lua" },
+  { type = "custom-input", name = "lb-grid-right", key_sequence = "", linked_game_control = "move-blueprint-absolute-grid-right", consuming = "none",
+    action = "lua" },
   -- Mining in the editing area is instant (see the handler in control.lua).
   {
     type = "custom-input",

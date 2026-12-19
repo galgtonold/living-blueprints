@@ -143,6 +143,19 @@ def main() -> int:
         mirror_snap = game.call("mirror_snap", parent)
         t.check("the blueprint carries the grid and absolute snapping",
                 mirror_snap.get("x") == 4 and mirror_snap.get("y") == 2 and mirror_snap.get("absolute") is True, mirror_snap)
+        # Shift and a direction move the grid of the blueprint in hand: the design keeps the new position, so the next one taken has it too (it
+        # went back to the old one).
+        game.run("game.players[1].cursor_stack.clear()")
+        game.call("give", parent)
+        before = game.call("blueprint_grid", parent)["relative"]
+        moved = game.call("move_held_grid", 1, 1)
+        t.wait_until(lambda: game.call("blueprint_grid", parent)["relative"] != before, 5)
+        game.run("game.players[1].cursor_stack.clear()")
+        game.call("give", parent)
+        held = game.run("local g = game.players[1].cursor_stack.blueprint_position_relative_to_grid rcon.print(g.x .. ',' .. g.y)").strip()
+        t.check("moving the grid of the blueprint in hand is kept: the next one taken has the new position",
+                held == f"{moved['x']},{moved['y']}" and game.call("blueprint_grid", parent)["relative"] == moved, (before, moved, held))
+        game.run("game.players[1].cursor_stack.clear()")
 
         # A saved child is taken out of the design by taking its parts out of the editing area (as the right mouse button does), on Save.
         game.call("clear_area", 480, 40, 520, 70)
