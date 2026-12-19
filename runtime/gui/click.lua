@@ -1055,6 +1055,11 @@ local function grid_slot_click(player, folder, key, id, path)
     if slot then
       grid_order.place(folder, hand.key, slot)
     end
+    -- (what the hand holds is only a copy of a blueprint of the list, now in its new slot: emptied, not put in the inventory - with a full one
+    -- the next blueprint was not given, and the hand kept the old one)
+    if player.cursor_stack and player.cursor_stack.valid_for_read then
+      player.cursor_stack.clear()
+    end
     take_up(player, folder, key, id, path)
   else
     take_up(player, folder, key, id, path)
