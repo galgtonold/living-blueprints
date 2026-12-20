@@ -1246,7 +1246,8 @@ function library.name_new(definition_id)
   if not (stored and library.outputs_hook and library.default_name(stored)) then
     return stored and stored.name
   end
-  local ok, outputs = pcall(library.outputs_hook, definition_id, stored.elements or {})
+  -- (by its recipes alone, under an id with no figures kept, as lab.name_from_parts asks: figures kept under this id are of no design of now)
+  local ok, outputs = pcall(library.outputs_hook, "lb-naming", stored.elements or {})
   if not (ok and outputs and outputs[1]) then
     return stored.name
   end

@@ -20,13 +20,21 @@ def stored(game, definition_id, key):
 def main() -> int:
     with pt.joined_game() as game:
         game.call("ensure_character")
+        # (a corner no other suite uses: in the shared game a placement another suite left rebuilds its parts where it stood)
         game.run("game.players[1].clear_cursor()")
+        # (an edit another suite left open in the shared game: a selection would go into it)
+        if game.call("lab_state")["open"]:
+            game.call("discard_player")
+            t.wait_until(lambda: not game.call("lab_state")["open"], 10)
+        game.call("clear_area", 2590, -910, 2710, -850)
+        game.run("local tiles = {} for x = 2590, 2709 do for y = -910, -851 do tiles[#tiles + 1] = {name = 'grass-1', position = {x, y}} end end "
+                 "game.surfaces.nauvis.set_tiles(tiles)")
 
         # ---- selecting an area: named after what it makes, with its icon, as it opens
-        game.call("clear_area", 900, 0, 930, 20)
-        game.call("place", "assembling-machine-1", 905.5, 5.5, 0, "iron-gear-wheel")
-        game.call("place", "inserter", 908.5, 5.5, 4)
-        game.call("tool", "alt", 900, 0, 930, 20)
+        game.call("clear_area", 2600, -900, 2630, -880)
+        game.call("place", "assembling-machine-1", 2605.5, -894.5, 0, "iron-gear-wheel")
+        game.call("place", "inserter", 2608.5, -894.5, 4)
+        game.call("tool", "alt", 2600, -900, 2630, -880)
         opened = t.wait_until(lambda: game.call("lab_state")["open"], 30)
         t.check("selecting an area opens the new blueprint in the editor", bool(opened))
         design = game.call("lab_state")["open"]
@@ -42,8 +50,8 @@ def main() -> int:
         t.wait_until(lambda: not game.call("lab_state")["open"], 10)
 
         # ---- a plain blueprint with absolute snapping placed in the world
-        game.call("clear_area", 960, 0, 1000, 40)
-        game.rcon.command('/c local p = game.players[1] p.teleport({x=970, y=-5}) p.clear_cursor() p.cursor_stack.set_stack{name="blueprint"} '
+        game.call("clear_area", 2660, -900, 2700, -860)
+        game.rcon.command('/c local p = game.players[1] p.teleport({x=2670, y=-905}) p.clear_cursor() p.cursor_stack.set_stack{name="blueprint"} '
                           'local s = p.cursor_stack '
                           's.set_blueprint_entities{{entity_number=1,name="transport-belt",position={x=0.5,y=0.5}},'
                           '{entity_number=2,name="transport-belt",position={x=1.5,y=0.5}},'
@@ -51,7 +59,7 @@ def main() -> int:
                           's.blueprint_snap_to_grid = {x=8, y=6} s.blueprint_absolute_snapping = true '
                           's.blueprint_position_relative_to_grid = {x=3, y=2}')
         before = len(game.call("instances"))
-        game.call("place_from_cursor", 980.5, 10.5, 0)
+        game.call("place_from_cursor", 2680.5, -889.5, 0)
         t.wait_until(lambda: len(game.call("instances")) == before + 1, 6)
         made = game.call("instances")
         t.check("the plain blueprint becomes a tracked blueprint", len(made) == before + 1, made)

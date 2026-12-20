@@ -1,4 +1,15 @@
 ---------------------------------------------------------------------------------------------------
+Version: 0.1.21
+Date: 2026-12-20
+  Changes:
+    - A living blueprint made by selecting an area is named and shown after what its machines make from the start, not "Blueprint 1"
+      until it is changed. The same goes for parts made into a blueprint inside the editor and for plain blueprints without a name
+      that become living ones.
+  Bugfixes:
+    - Once every conflict of a placement is resolved, its alert leaves the alert bar at once instead of staying until it fades. An alert
+      whose number of conflicts changed is replaced rather than shown beside the old one.
+    - A plain blueprint with snap to grid keeps its grid size and absolute snapping when it becomes a living blueprint.
+---------------------------------------------------------------------------------------------------
 Version: 0.1.20
 Date: 2026-12-19
   Bugfixes:
