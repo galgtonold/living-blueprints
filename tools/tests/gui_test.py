@@ -150,6 +150,12 @@ def run_conflicts(game: "t.Game") -> None:
                       "if e.to_be_deconstructed() then n = n + 1 end end rcon.print(n)" % CONFLICT_POS).strip()
     t.check("'Use master' orders the blocking pole removed", marked == "1", marked)
     t.check("the conflict is settled", instance_conflicts(game) == 0, game.call("instance", 1))
+    def no_alerts():
+        text = game.run("local n = 0 for _, by_surface in pairs(game.players[1].get_alerts{type = defines.alert_type.custom}) do "
+                        "for _, list in pairs(by_surface) do n = n + #list end end rcon.print(n)").strip()
+        return text == "0"
+    # (taken away within a second, not left to fade)
+    t.check("its alert is gone from the alert bar at once", t.wait_until(no_alerts, 1.5))
     game.call("destroy_at", "small-electric-pole", CONFLICT_POS[0], CONFLICT_POS[1])
     def built():
         return game.run("rcon.print(#game.surfaces.nauvis.find_entities_filtered{name='inserter', position={%s, %s}, radius=0.5} + #game.surfaces.nauvis.find_entities_filtered{ghost_name='inserter', position={%s, %s}, radius=0.5})" % (CONFLICT_POS + CONFLICT_POS)).strip() == "1"

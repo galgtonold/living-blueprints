@@ -220,6 +220,9 @@ function gui.build_capture(player, area)
   local id = library.next_id()
   lab.capture(player.surface, player.force, id, next_design_name(), area)
   stage("lab.capture")
+  -- (named and shown after what it makes from the start, not "Blueprint N" until it is changed)
+  library.name_new(id)
+  stage("name")
   sharing.claim(id, player)
   -- The area the design was made from is its first placement, so later changes reach it.
   local origin = { x = math.floor(area.left_top.x), y = math.floor(area.left_top.y) }

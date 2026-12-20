@@ -83,8 +83,16 @@ function adopt.begin(event)
       end
     end
   end
+  -- (and its grid: the design made of it snaps as the blueprint did)
+  local snap = nil
+  pcall(function()
+    local grid = holder.blueprint_snap_to_grid
+    if grid and grid.x > 0 and grid.y > 0 then
+      snap = { x = grid.x, y = grid.y, absolute = holder.blueprint_absolute_snapping and true or false }
+    end
+  end)
   pending()[event.player_index] = { tick = game.tick, surface_index = player.surface.index,
-    force = player.force.name, label = label, parts = {}, lab = in_lab or nil }
+    force = player.force.name, label = label, parts = {}, lab = in_lab or nil, snap = snap }
 end
 
 -- How many parts the blueprint the player is building from has, when a build is going on.
@@ -158,6 +166,7 @@ function adopt.extract_in_lab(player, area)
   lab.capture(lab_surface, player.force, id, name, area, function(entry)
     return entry.world and entry.world.valid and not lab.is_test_part(entry.state.name)
   end)
+  name = library.name_new(id) or name
   sharing.claim(id, player)
   if not adopt.nest_in_lab(player, id, name, area, parts) then
     library.remove(id)
@@ -274,7 +283,22 @@ function adopt.resolve(tick)
         end)
         local player = game.get_player(player_index)
         sharing.claim(id, player)
+        -- The grid the blueprint snapped to is the design's: a plain blueprint with snapping made a design without it. In absolute snapping the
+        -- design's origin lies where the placement's corner landed in a cell of the grid (the game put it there).
+        if group.snap then
+          local snap = { x = group.snap.x, y = group.snap.y, absolute = group.snap.absolute }
+          if snap.absolute then
+            local origin = { x = math.floor(area.left_top.x), y = math.floor(area.left_top.y) }
+            snap.rx, snap.ry = origin.x % snap.x, origin.y % snap.y
+          end
+          definition.snap = snap
+          library.set_meta(id, { snap = snap })
+        end
         local existing = next(definition.elements) and same_design(definition)
+        if not existing and next(definition.elements) then
+          -- (an unlabelled blueprint: named after what it makes, as an area made a blueprint is)
+          name = library.name_new(id) or name
+        end
         if existing then
           -- The blueprint is a design we already have: the one made just now is dropped, the old one is used.
           library.remove(id)

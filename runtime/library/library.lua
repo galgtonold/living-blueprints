@@ -1239,6 +1239,38 @@ function library.refresh_auto(definition_id)
   end
 end
 
+-- A design just made of an area is named and shown after what its machines make, by their recipes, at once: it opened in the editor as
+-- "Blueprint 1" with no icon until it was changed or its figures came. One that makes nothing keeps its "Blueprint N". Returns the name.
+function library.name_new(definition_id)
+  local stored = definitions()[definition_id]
+  if not (stored and library.outputs_hook and library.default_name(stored)) then
+    return stored and stored.name
+  end
+  local ok, outputs = pcall(library.outputs_hook, definition_id, stored.elements or {})
+  if not (ok and outputs and outputs[1]) then
+    return stored.name
+  end
+  local name = library.name_from(outputs, definition_id)
+  if name then
+    stored.name, stored.auto_name = name, true
+  end
+  if #(stored.icons or {}) == 0 or stored.auto_icons then
+    for _, output in ipairs(outputs) do
+      if output.type == "fluid" and prototypes.fluid[output.name] or prototypes.item[output.name] then
+        stored.icons, stored.auto_icons = { { type = output.type, name = output.name } }, true
+        break
+      end
+    end
+  end
+  -- (changed where it is stored, as library.write would leave it, without copying every part of a large area a second time)
+  storage.lb.library_epoch = (storage.lb.library_epoch or 0) + 1
+  storage.lb.write_epochs = storage.lb.write_epochs or {}
+  storage.lb.write_epochs[definition_id] = storage.lb.library_epoch
+  refresh_mirrors_holding(definition_id)
+  library.mark_changed(definition_id)
+  return stored.name
+end
+
 -- (the token of this save in blueprint tags: see library/save_token.lua)
 library.save_token = save_token.get
 -- Whether a blueprint's tags are not this save's design: another save's token, or the uuid of another design under the same id (an older copy of

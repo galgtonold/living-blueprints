@@ -1772,6 +1772,8 @@ script.on_nth_tick(RESOLVE_INTERVAL, function()
   -- Alerts fade after a few seconds, so those that still hold are raised again.
   if game.tick % (RESOLVE_INTERVAL * 2) == 0 then
     perf.measure("30: alerts", alerts.refresh)
+  else
+    perf.measure("30: alerts cleared", alerts.clear_resolved)
   end
   -- The panel lists the children waiting to be added; it is drawn again when that list changed.
   for _, player in pairs(game.connected_players) do
