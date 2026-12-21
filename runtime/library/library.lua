@@ -1352,6 +1352,11 @@ function library.create(definition_id, name)
   if library.exists(definition_id) then
     error("definition already exists: " .. definition_id)
   end
+  -- (figures kept under this id are of no design of now: one removed before, whose id came round again - the tests start the library anew -
+  -- named a new gear design "Electronic circuit")
+  if storage.lb.summaries then
+    storage.lb.summaries[definition_id] = nil
+  end
   library.write(model.new_definition(definition_id, name))
 end
 

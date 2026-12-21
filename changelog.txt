@@ -1,4 +1,16 @@
 ---------------------------------------------------------------------------------------------------
+Version: 0.1.22
+Date: 2026-12-21
+  Changes:
+    - Solar panels count what they make on average over the day and night of the planet (70 % of their peak on Nauvis, all of it on a
+      space platform), in the production report and in the editor, where their peak is shown as the most they make.
+    - Pasting a living blueprint over its own buildings that are not linked links them again as a placement.
+  Bugfixes:
+    - The production report counts the power a living blueprint makes even when it was never opened in the editor: a solar field
+      showed only what its roboport uses.
+    - Pasting a plain blueprint again where it was pasted before (Shift, then Ctrl+Shift once the obstacles are gone) no longer makes
+      small new blueprints of the parts that were in the way the first time.
+---------------------------------------------------------------------------------------------------
 Version: 0.1.21
 Date: 2026-12-20
   Changes:

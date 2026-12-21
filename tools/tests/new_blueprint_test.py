@@ -40,7 +40,8 @@ def main() -> int:
         design = game.call("lab_state")["open"]
         name = game.call("links", design)["name"] if design else ""
         t.check("it is named after what it makes from the start, not Blueprint N",
-                "gear" in name.lower() and not name.startswith("Blueprint"), name)
+                "gear" in name.lower() and not name.startswith("Blueprint"),
+                (name, design, game.call("definition", design).get("elements") if design else None, game.call("lab_state")))
         icons = stored(game, design, "icons") if design else []
         t.check("and shown with the item it makes", isinstance(icons, list) and len(icons) == 1 and icons[0].get("name") == "iron-gear-wheel", icons)
         meta = game.call("lab_meta_now")
