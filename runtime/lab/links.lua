@@ -45,6 +45,7 @@ local function link_elements(open, link, definitions)
   local ok, elements = pcall(expand.instance_elements, definitions, link.definition, {
     position = { x = open.origin.x + link.position.x, y = open.origin.y + link.position.y },
     rotation = link.rotation or 0,
+    mirror = link.mirror or nil,
   })
   return ok and elements or nil
 end
@@ -61,6 +62,9 @@ local function moved_link(open, link_id, link)
   end
   copy.position = { x = moved.x, y = moved.y }
   copy.rotation = moved.rotation or link.rotation
+  if moved.mirror ~= nil then
+    copy.mirror = moved.mirror or nil
+  end
   copy.loop = moved.loop or link.loop
   return copy
 end
@@ -385,7 +389,7 @@ function lab.restore_links(player, keys, moved_from)
     if before and kind == "p" then
       for _, link in ipairs(open.links or {}) do
         if link.id == tonumber(id) then
-          link.position, link.rotation, link.loop = before.position, before.rotation, before.loop
+          link.position, link.rotation, link.mirror, link.loop = before.position, before.rotation, before.mirror, before.loop
         end
       end
     elseif before then
@@ -399,7 +403,7 @@ function lab.restore_links(player, keys, moved_from)
       remove_child_parts(open, key)
       local overrides = lab.link_overrides(player, fields.data)
       lab.draw_child_plan(player, fields.definition, { x = open.origin.x + fields.position.x, y = open.origin.y + fields.position.y },
-        fields.rotation or 0, key, overrides, fields.data and fields.data.part_overrides)
+        fields.rotation or 0, key, overrides, fields.data and fields.data.part_overrides, fields.mirror)
       open.child_values = open.child_values or {}
       open.child_values[key] = lab.child_values_key(overrides)
       open.seen_links = open.seen_links or {}
@@ -488,8 +492,11 @@ local function paste_turn(player, tick)
   local flipped = false
   if paste.flip_horizontal and paste.flip_vertical then
     turns = turns + 2
-  elseif paste.flip_horizontal or paste.flip_vertical then
+  elseif paste.flip_horizontal then
     flipped = true
+  elseif paste.flip_vertical then
+    -- (top to bottom is left to right and a half turn, see expand.transform_position)
+    flipped, turns = true, turns + 2
   end
   return turns % 4, flipped
 end
@@ -498,12 +505,17 @@ end
 -- south). Gives a copy; the loop itself is left as it is.
 local LOOP_WAYS = { "east", "south", "west", "north" }
 local LOOP_WAY_INDEX = { east = 1, south = 2, west = 3, north = 4 }
-local function turned_loop(loop, turns)
-  if not loop or turns == 0 then
+local MIRRORED_WAY = { east = "west", west = "east" }
+local function turned_loop(loop, turns, flipped)
+  if not loop or (turns == 0 and not flipped) then
     return loop
   end
   local copy = lab.copy_value(loop)
   local function turn(way)
+    -- (flipped left to right first, then turned, as the paste was)
+    if flipped then
+      way = MIRRORED_WAY[way] or way
+    end
     local index = LOOP_WAY_INDEX[way]
     return index and LOOP_WAYS[(index - 1 + turns) % 4 + 1] or way
   end
@@ -516,7 +528,7 @@ end
 
 -- A part pasted in the editing area that was copied from a design inside: when the whole design was cut, it is that
 -- design again, moved (its place, values and conditions stay); when it was copied whole, a copy of the link is made.
--- The design inside is turned as the blueprint was when it was pasted. Returns what was done: "moved", "copied", "refused" (pasted flipped: see
+-- The design inside is turned as the blueprint was when it was pasted. Returns what was done: "moved", "copied", "refused" (no longer given: a flipped paste flips the design inside; see
 -- below), or nil.
 function lab.adopt_pasted_child(player, entity, tags, tick)
   local open = state_root().open[player.index]
@@ -535,14 +547,7 @@ function lab.adopt_pasted_child(player, entity, tags, tick)
       return nil -- some of the original is still there: not a whole cut
     end
     local turns, flipped = paste_turn(player, tick)
-    if flipped then
-      -- Flipped one way it is refused, as a blueprint placed flipped is (see placements/nesting.lua): a link is turned but never flipped (only a whole
-      -- placement is, see expand.child_transform), so the design inside would be saved the wrong way round, and its parts that do not stand where
-      -- the design inside has them would be taken for parts taken away.
-      record = { tick = tick, key = key, kind = "refused" }
-      open.paste_links[key] = record
-      player.print({ "", { "lb.prefix" }, " ", { "lb.reason-flipped" } }, { color = { r = 0.98, g = 0.66, b = 0.22 } })
-    else
+    do
       -- A link dropped between the cut and the paste (its parts were gone) comes back.
       if not lab.link_fields(player, ref) then
         if kind == "p" and open.dropped_links and open.dropped_links[key] then
@@ -557,17 +562,21 @@ function lab.adopt_pasted_child(player, entity, tags, tick)
       if not fields then
         return nil
       end
-      -- Where the link stands now and how it is turned. The blueprint was turned `turns` quarter turns about some point, then moved: a part that
-      -- stood at `was` is now at `now`, so every point p of the old place is now at now + turn(p - was), the link's place too, and the link is
-      -- turned as much more (the parts of a design inside stand at its place plus its turn of their own places, see expand.child_transform).
+      -- Where the link stands now, how it is turned and whether it is flipped. The blueprint was flipped (left to right) or not, then turned `turns`
+      -- quarter turns about some point, then moved: a part that stood at `was` is now at `now`, so every point p of the old place is now at
+      -- now + turn(flip(p - was)), the link's place too, and the link is turned and flipped with it as a design inside is in a placement turned and
+      -- flipped so (see expand.child_transform).
       local was = { x = tags.lb_x, y = tags.lb_y }
       local now = { x = entity.position.x - open.origin.x, y = entity.position.y - open.origin.y }
-      local offset = expand.rotate_position({ x = fields.position.x - was.x, y = fields.position.y - was.y }, turns)
+      local offset = expand.transform_position({ x = fields.position.x - was.x, y = fields.position.y - was.y },
+        { rotation = turns, mirror = flipped })
       local position = { x = now.x + offset.x, y = now.y + offset.y }
-      local rotation = ((fields.rotation or 0) + turns) % 4
+      local placed = expand.child_transform({ position = { x = 0, y = 0 }, rotation = fields.rotation or 0, mirror = fields.mirror },
+        { position = { x = 0, y = 0 }, rotation = turns, mirror = flipped })
+      local rotation, mirror = placed.rotation, placed.mirror or nil
       if copy then
         -- A copy of the link: another design inside with the same values, laid where the parts were pasted.
-        if not lab.add_pending_link(player, fields.definition, position.x, position.y, rotation) then
+        if not lab.add_pending_link(player, fields.definition, position.x, position.y, rotation, mirror) then
           return nil
         end
         local added = open.links[#open.links]
@@ -591,20 +600,21 @@ function lab.adopt_pasted_child(player, entity, tags, tick)
           if loop.grid then
             loop.grid.id = fresh("g" .. fields.loop.grid.id, "grid")
           end
-          added.loop = turned_loop(loop, turns)
+          added.loop = turned_loop(loop, turns, flipped)
         end
         record = { tick = tick, key = "p:" .. added.id, kind = "copied" }
       else
         -- (where it stood before this paste is kept with the removal of the cut, so Ctrl+Z puts it back there: see lab.restore_links)
         local before
         if kind == "p" then
-          before = { position = fields.data.position, rotation = fields.data.rotation, loop = fields.data.loop }
-          fields.data.position, fields.data.rotation = position, rotation
-          fields.data.loop = turned_loop(fields.data.loop, turns)
+          before = { position = fields.data.position, rotation = fields.data.rotation, mirror = fields.data.mirror, loop = fields.data.loop }
+          fields.data.position, fields.data.rotation, fields.data.mirror = position, rotation, mirror
+          fields.data.loop = turned_loop(fields.data.loop, turns, flipped)
         else
           open.link_moves = open.link_moves or {}
           before = { link_move = open.link_moves[id] }
-          open.link_moves[id] = { x = position.x, y = position.y, rotation = rotation, loop = turned_loop(fields.loop, turns) }
+          open.link_moves[id] = { x = position.x, y = position.y, rotation = rotation, mirror = mirror or false,
+            loop = turned_loop(fields.loop, turns, flipped) }
         end
         local groups = removal_groups(open, player)
         for index = #(groups or {}), 1, -1 do

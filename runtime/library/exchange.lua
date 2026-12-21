@@ -115,7 +115,7 @@ local function meta_of(id, entities)
   end
   for link_id, link in pairs(definition.children or {}) do
     meta.links[#meta.links + 1] = { id = link_id, child = exchange.uuid_of(link.definition),
-      x = link.position.x - left, y = link.position.y - top, rotation = link.rotation or 0, loop = link.loop,
+      x = link.position.x - left, y = link.position.y - top, rotation = link.rotation or 0, mirror = link.mirror or nil, loop = link.loop,
       params = link.params, when = link.when, design_param = link.design_param, part_overrides = link.part_overrides }
   end
   table.sort(meta.links, function(a, b)
@@ -610,7 +610,7 @@ local function sanitize_meta(meta)
       end
     end
     clean.links[#clean.links + 1] = { id = link.id, child = link.child, x = link.x, y = link.y,
-      rotation = type(link.rotation) == "number" and link.rotation or 0, loop = clean_loop(link.loop), params = values,
+      rotation = type(link.rotation) == "number" and link.rotation or 0, mirror = link.mirror == true or nil, loop = clean_loop(link.loop), params = values,
       when = when or nil, design_param = type(link.design_param) == "string" and link.design_param or nil, part_overrides = part_overrides }
   end
   for _, part in ipairs(plain_table(meta.tests) or {}) do
@@ -864,7 +864,7 @@ local function attach(definition, item, resolve)
   for _, link in ipairs(item.meta.links or {}) do
     local child = resolve(link.child)
     if child and child ~= definition.id then
-      definition.children[link.id] = { definition = child, rotation = link.rotation,
+      definition.children[link.id] = { definition = child, rotation = link.rotation, mirror = link.mirror or nil,
         position = { x = link.x + item.left, y = link.y + item.top }, loop = link.loop,
         params = link.params, when = link.when, design_param = link.design_param, part_overrides = link.part_overrides }
     end

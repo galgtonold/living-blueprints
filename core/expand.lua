@@ -94,12 +94,13 @@ function expand.transform_position(position, transform)
   return rotate_position(transform.mirror and mirror_position(position) or position, transform.rotation or 0)
 end
 
--- The transform of a design inside, from its link and the transform of the design it is in: flipped as that one is, and turned by its link the
--- other way when it is (a flip turns a turn round).
+-- The transform of a design inside, from its link and the transform of the design it is in: turned by its link the other way when that one is
+-- flipped (a flip turns a turn round), and flipped when one of the two is (a link can be flipped too: two flips are none).
 function expand.child_transform(link, transform)
   local offset = expand.transform_position(link.position, transform)
   local turn = transform.mirror and ((transform.rotation or 0) - (link.rotation or 0)) or ((transform.rotation or 0) + (link.rotation or 0))
-  return { position = { x = offset.x + transform.position.x, y = offset.y + transform.position.y }, rotation = turn % 4, mirror = transform.mirror }
+  local mirror = (transform.mirror and true or false) ~= (link.mirror and true or false)
+  return { position = { x = offset.x + transform.position.x, y = offset.y + transform.position.y }, rotation = turn % 4, mirror = mirror or nil }
 end
 
 -- The direction a part has once its placement is turned (and flipped). A part that cannot turn (a chest, a pole) keeps its direction: the game

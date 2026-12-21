@@ -108,7 +108,8 @@ local function child_boxes(session)
     local anchor = { x = session.origin.x + link.position.x, y = session.origin.y + link.position.y }
     -- (around the parts it has here: not those this design took away of it. One with none left has no box: it stood as an empty box with
     -- its name, over nothing)
-    local ok, placed = pcall(expand.instance_elements, definitions, link.definition, { position = anchor, rotation = link.rotation or 0 })
+    local ok, placed = pcall(expand.instance_elements, definitions, link.definition, { position = anchor, rotation = link.rotation or 0,
+      mirror = link.mirror or nil })
     if ok and link.part_overrides then
       for element_id in pairs(placed) do
         local changed = link.part_overrides[element_id]
@@ -118,7 +119,7 @@ local function child_boxes(session)
       end
     end
     local left, top, right, bottom = map.tile_box_for(definitions, { definition = link.definition, anchor = anchor,
-      rotation = link.rotation or 0 }, ok and placed or nil)
+      rotation = link.rotation or 0, mirror = link.mirror or nil }, ok and placed or nil)
     if left then
       -- A design a parameter picks says so: which parameter, after its name.
       local driver = link.design_param
@@ -135,7 +136,7 @@ local function child_boxes(session)
       local box = { name = driver_name and (child.name .. "  ← " .. driver_name) or child.name, definition = link.definition, left = left - OUT, top = top - OUT, right = right + OUT, bottom = bottom + OUT,
         link = saved_id, pending = pending_id, members = { { link = saved_id, pending = pending_id } }, driven = driver_name ~= nil,
         -- (where each copy stands: its markers are drawn there, see draw_children)
-        places = { { definition = link.definition, anchor = anchor, rotation = link.rotation or 0 } } }
+        places = { { definition = link.definition, anchor = anchor, rotation = link.rotation or 0, mirror = link.mirror or nil } } }
       local loop = link.loop
       -- (the rows of a grid of copies are one object too)
       local key = loop and (loop.grid and ("g" .. loop.grid.id) or loop.id)
@@ -977,12 +978,12 @@ function lab.update_outlines()
       local stamp = tostring(library.epoch()) .. "|" .. removed
       local moves = {}
       for link_id, moved in pairs(session.link_moves or {}) do
-        moves[#moves + 1] = tostring(link_id) .. "," .. moved.x .. "," .. moved.y .. "," .. tostring(moved.rotation)
+        moves[#moves + 1] = tostring(link_id) .. "," .. moved.x .. "," .. moved.y .. "," .. tostring(moved.rotation) .. "," .. tostring(moved.mirror)
       end
       table.sort(moves)
       stamp = stamp .. "|m" .. table.concat(moves, ";")
       for _, link in ipairs(session.links or {}) do
-        stamp = stamp .. "|" .. tostring(link.id) .. "," .. link.position.x .. "," .. link.position.y .. "," .. tostring(link.rotation)
+        stamp = stamp .. "|" .. tostring(link.id) .. "," .. link.position.x .. "," .. link.position.y .. "," .. tostring(link.rotation) .. tostring(link.mirror)
           .. "," .. shared.canonical.of(link.loop or {}) .. "," .. tostring(link.design_param)
       end
       local boxes, child_key

@@ -2016,7 +2016,7 @@ function lab.link_fields(player, ref)
         link.params = link.params or {}
         link.when = link.when or {}
         return { data = link, loop = link.loop, definition = link.definition, ref = ref, key = "p:" .. link.id,
-          position = link.position, rotation = link.rotation }
+          position = link.position, rotation = link.rotation, mirror = link.mirror or nil }
       end
     end
     return nil
@@ -2036,7 +2036,8 @@ function lab.link_fields(player, ref)
   -- (cut and pasted in this edit: where and how turned it was pasted, see lab.adopt_pasted_child)
   local moved = open.link_moves and open.link_moves[ref.link]
   return { data = edit, loop = moved and moved.loop or link.loop, definition = link.definition, ref = ref, key = "s:" .. ref.link,
-    position = moved or link.position, rotation = moved and moved.rotation or link.rotation }
+    position = moved or link.position, rotation = moved and moved.rotation or link.rotation,
+    mirror = (moved and moved.mirror ~= nil) and (moved.mirror or nil) or (link.mirror or nil) }
 end
 
 -- Every link of the design being edited (saved and waiting) with its fields.
@@ -2110,7 +2111,7 @@ function lab.refresh_children(player)
       open.child_values[fields.key] = key
       lab.remove_child_parts(open, fields.key)
       lab.draw_child_plan(player, fields.definition, { x = open.origin.x + fields.position.x, y = open.origin.y + fields.position.y },
-        fields.rotation or 0, fields.key, overrides, fields.data and fields.data.part_overrides)
+        fields.rotation or 0, fields.key, overrides, fields.data and fields.data.part_overrides, fields.mirror)
       drawn = drawn + 1
     end
   end
@@ -2125,7 +2126,7 @@ function lab.redraw_inside(open, player, definition_id)
     if fields.position and (fields.definition == definition_id or shared.sync.depends_on(definitions, fields.definition, definition_id)) then
       lab.remove_child_parts(open, fields.key)
       lab.draw_child_plan(player, fields.definition, { x = open.origin.x + fields.position.x, y = open.origin.y + fields.position.y },
-        fields.rotation or 0, fields.key, lab.link_overrides(player, fields.data), fields.data and fields.data.part_overrides)
+        fields.rotation or 0, fields.key, lab.link_overrides(player, fields.data), fields.data and fields.data.part_overrides, fields.mirror)
     end
   end
 end

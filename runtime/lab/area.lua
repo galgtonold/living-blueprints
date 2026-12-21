@@ -422,9 +422,10 @@ function lab.extent(definition_id)
 end
 
 -- Draws a child design as its plan (ghosts) in the editing area, with its own origin at the world position `anchor`
--- and turned by `rotation` quarter turns, the way the design's own blueprint would be placed.
-function lab.draw_child_plan(player, child_id, anchor, rotation, key, overrides, part_overrides)
+-- and turned by `rotation` quarter turns (flipped left to right first when `mirror`), the way the design's own blueprint would be placed.
+function lab.draw_child_plan(player, child_id, anchor, rotation, key, overrides, part_overrides, mirror)
   rotation = rotation or 0
+  local turn = { rotation = rotation, mirror = mirror or nil }
   local ok, contents = pcall(expand.local_elements, library.read_all(), child_id, overrides)
   local left, top, right, bottom = math.huge, math.huge, -math.huge, -math.huge
   for _, element_state in pairs(ok and contents or {}) do
@@ -434,15 +435,15 @@ function lab.draw_child_plan(player, child_id, anchor, rotation, key, overrides,
   if left == math.huge then
     return
   end
-  local centre = expand.rotate_position({ x = (left + right) / 2, y = (top + bottom) / 2 }, rotation)
+  local centre = expand.transform_position({ x = (left + right) / 2, y = (top + bottom) / 2 }, turn)
   -- The design's parts go before the editing area's test parts (supplies, infinity pipes and chests, power interfaces, loaders): one in the way is
   -- taken away, so that every part of the design stands (wiring up puts what is needed back). Other buildings are left: the plan is built over them
   -- as the game builds a blueprint.
   -- (the editor's surface, not the player's: one who looks at another surface through the remote view has that as theirs)
   local lab_surface = surface()
   for _, element_state in pairs(contents) do
-    local at = expand.rotate_position(element_state.position, rotation)
-    local half_x, half_y = world.half_extents({ name = element_state.name, direction = expand.placed_direction(element_state, rotation) })
+    local at = expand.transform_position(element_state.position, turn)
+    local half_x, half_y = world.half_extents({ name = element_state.name, direction = expand.placed_direction(element_state, rotation, mirror) })
     local x, y = anchor.x + at.x, anchor.y + at.y
     for _, found in pairs(lab_surface.find_entities_filtered({ area = { { x - half_x + 0.05, y - half_y + 0.05 }, { x + half_x - 0.05, y + half_y - 0.05 } }, type = "resource", invert = true })) do
       local name = found.type == "entity-ghost" and found.ghost_name or found.name
@@ -452,7 +453,8 @@ function lab.draw_child_plan(player, child_id, anchor, rotation, key, overrides,
     end
   end
   storage.lb.suppress_tracking = game.tick
-  local child_stack = overrides and library.stack_with_values(child_id, overrides) or library.stack(child_id)
+  -- (flipped, it is built from a blueprint of the design flipped: the game's build_blueprint has no flip of its own)
+  local child_stack = (overrides or mirror) and library.stack_with_values(child_id, overrides, mirror) or library.stack(child_id)
   if not child_stack then
     return
   end
@@ -463,7 +465,7 @@ function lab.draw_child_plan(player, child_id, anchor, rotation, key, overrides,
   local ok_built, built = lab.build_aligned(child_stack, { surface = lab_surface, force = player.force,
     position = { x = anchor.x + centre.x, y = anchor.y + centre.y }, direction = rotation * 4, build_mode = defines.build_mode.forced,
     raise_built = false }, ok and contents or nil, function(element)
-    local at = expand.rotate_position(element.position, rotation)
+    local at = expand.transform_position(element.position, turn)
     return { x = anchor.x + at.x, y = anchor.y + at.y }
   end)
   -- What the design containing it changed of its parts (see expand.lua, part_overrides): turned, or made another of the same size, as it was saved.

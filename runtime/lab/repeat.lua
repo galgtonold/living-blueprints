@@ -97,7 +97,7 @@ function lab.set_loop(player, ref, direction, count, gap, rows, row_gap, row_dir
   if not base then
     return 0
   end
-  local child_id, rotation = base.definition, base.rotation or 0
+  local child_id, rotation, mirror = base.definition, base.rotation or 0, base.mirror or nil
   local left, top, right, bottom = lab.extent(child_id)
   if not left then
     return 0
@@ -121,6 +121,9 @@ function lab.set_loop(player, ref, direction, count, gap, rows, row_gap, row_dir
   -- (turned as it was pasted, too)
   if moved and moved.rotation then
     rotation = moved.rotation
+  end
+  if moved and moved.mirror ~= nil then
+    mirror = moved.mirror or nil
   end
   -- A loop laid again keeps what the parameters say about it: its count, its conditions and what its copies take from them
   -- (for a saved loop, what was chosen in this session).
@@ -156,7 +159,8 @@ function lab.set_loop(player, ref, direction, count, gap, rows, row_gap, row_dir
   rows = math.max(1, math.min(rows or 1, 100))
   -- The copies are spaced by the extent of the design along the direction, turned like the first copy.
   local corners = {
-    expand.rotate_position({ x = left, y = top }, rotation), expand.rotate_position({ x = right, y = bottom }, rotation),
+    expand.transform_position({ x = left, y = top }, { rotation = rotation, mirror = mirror }),
+    expand.transform_position({ x = right, y = bottom }, { rotation = rotation, mirror = mirror }),
   }
   local min_x, max_x = math.min(corners[1].x, corners[2].x), math.max(corners[1].x, corners[2].x)
   local min_y, max_y = math.min(corners[1].y, corners[2].y), math.max(corners[1].y, corners[2].y)
@@ -228,7 +232,7 @@ function lab.set_loop(player, ref, direction, count, gap, rows, row_gap, row_dir
           or not inside_outline({ x = position.x + max_x, y = position.y + max_y }, size, lead) then
         break
       end
-      if lab.add_pending_link(player, child_id, position.x, position.y, rotation) then
+      if lab.add_pending_link(player, child_id, position.x, position.y, rotation, mirror) then
         local link = open.links[#open.links]
         if carry then
           link.params, link.when, link.design_param = deep(carry.params), deep(carry.when), carry.design_param
@@ -241,7 +245,7 @@ function lab.set_loop(player, ref, direction, count, gap, rows, row_gap, row_dir
             step = { x = row_vector.x * row_pitch, y = row_vector.y * row_pitch }, rows_param = rows_param or nil }
         end
         lab.draw_child_plan(player, child_id, { x = open.origin.x + position.x, y = open.origin.y + position.y }, rotation,
-          "p:" .. link.id, nil, link.part_overrides)
+          "p:" .. link.id, nil, link.part_overrides, mirror)
         added = added + 1
         added_in_row[row] = added_in_row[row] + 1
       end
@@ -310,7 +314,7 @@ function lab.follow_loop_counts(player, values)
 end
 
 -- Records a design placed in the lab as a child of the open design. Applied on Save only.
-function lab.add_pending_link(player, child_id, x, y, rotation)
+function lab.add_pending_link(player, child_id, x, y, rotation, mirror)
   local open = state_root().open[player.index]
   if not open or child_id == open.definition then
     -- A design cannot contain itself, directly or otherwise.
@@ -320,7 +324,7 @@ function lab.add_pending_link(player, child_id, x, y, rotation)
   -- A fixed id, so a Remove click always names the child it was drawn for, even after others were removed.
   open.link_counter = (open.link_counter or 0) + 1
   open.links[#open.links + 1] = { id = open.link_counter, definition = child_id,
-    position = { x = x, y = y }, rotation = rotation % 4 }
+    position = { x = x, y = y }, rotation = rotation % 4, mirror = mirror or nil }
   -- (It is drawn with the design's own defaults; see lab.refresh_children.)
   open.child_values = open.child_values or {}
   open.child_values["p:" .. open.link_counter] = ""

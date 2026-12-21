@@ -617,13 +617,17 @@ function api.undo_top_as_undone()
   return json({ gone = nesting.undone(player, actions), tagged = tagged })
 end
 
-function api.lab_place_child(parent_id, child_id, x, y)
+function api.lab_place_child(parent_id, child_id, x, y, flip_horizontal)
   local player = game.players[1]
   local slot = storage.lb.lab.slots[parent_id]
   local position = { x = slot.x + x, y = slot.y + y }
   player.teleport({ x = position.x - 2, y = position.y }, game.surfaces["living-blueprints-lab"])
   console.dispatch("lb-give", player, child_id)
-  player.build_from_cursor({ position = position, direction = defines.direction.north })
+  -- (flipped, as a player flips the blueprint in the hand: the pre-build event that tells the editing area so only comes from real input)
+  if flip_horizontal then
+    lab.pre_build({ player_index = player.index, position = position, direction = 0, tick = game.tick, flip_horizontal = true }, true)
+  end
+  player.build_from_cursor({ position = position, direction = defines.direction.north, flip_horizontal = flip_horizontal or nil })
   player.clear_cursor()
   return json({ pending = lab.pending_link_count(player) })
 end
@@ -632,7 +636,7 @@ end
 function api.lab_pending_now()
   local positions = {}
   for _, link in ipairs(lab.pending_links(game.players[1])) do
-    positions[#positions + 1] = { x = link.position.x, y = link.position.y }
+    positions[#positions + 1] = { x = link.position.x, y = link.position.y, rotation = link.rotation, mirror = link.mirror or false }
   end
   return json({ pending = lab.pending_link_count(game.players[1]), positions = positions })
 end

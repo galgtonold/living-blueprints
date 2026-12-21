@@ -177,4 +177,31 @@ return function(check, assert_equal)
     assert_equal(definitions.arm.elements.reach.settings.pickup_position[1], -2)
     assert_equal(next(expand.instance_elements(definitions, "arm", { position = { x = 0, y = 0 }, rotation = 1 }).plain.settings), nil)
   end)
+
+  check("flip: a design inside put in flipped stands as a flipped placement of it would, and flipped again in a flipped parent stands unflipped", function()
+    local definitions = {
+      cell = { id = "cell", name = "cell", version = 1, children = {}, elements = {
+        arm = { name = "inserter", quality = "normal", direction = 4, position = { x = 1.5, y = 0.5 }, settings = {} },
+        box = { name = "wooden-chest", quality = "normal", direction = 0, position = { x = 3.5, y = 2.5 }, settings = {} },
+      } },
+      row = { id = "row", name = "row", version = 1, elements = {}, children = {
+        f = { definition = "cell", position = { x = 10, y = 4 }, rotation = 1, mirror = true },
+      } },
+    }
+    local function spots(list, prefix)
+      local out = {}
+      for _, id in ipairs({ "arm", "box" }) do
+        local part = list[(prefix or "") .. id]
+        out[#out + 1] = id .. "@" .. part.position.x .. "," .. part.position.y .. " d" .. tostring(part.direction)
+      end
+      return table.concat(out, " ")
+    end
+    local inside = expand.local_elements(definitions, "row")
+    local alone = expand.instance_elements(definitions, "cell", { position = { x = 10, y = 4 }, rotation = 1, mirror = true })
+    assert_equal(spots(inside, "f/"), spots(alone), "a flipped link places its parts as a flipped placement does")
+    -- (the parent placed flipped too: the two flips undo each other, and the link's turn goes the other way)
+    local both = expand.instance_elements(definitions, "row", { position = { x = 0, y = 0 }, rotation = 0, mirror = true })
+    local plain = expand.instance_elements(definitions, "cell", { position = { x = -10, y = 4 }, rotation = 3 })
+    assert_equal(spots(both, "f/"), spots(plain), "a flipped link in a flipped parent stands unflipped")
+  end)
 end

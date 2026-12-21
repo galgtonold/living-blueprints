@@ -644,7 +644,7 @@ function lab.pre_build(event, remember_only)
     local turns = (event.direction or 0) / 4
     -- (one record for each player: two players pasting in their edits in the same moments do not take each other's)
     storage.lb.pastes = storage.lb.pastes or {}
-    -- (and how the blueprint was turned and flipped: a design inside cut or copied with it is turned with it, or refused flipped, see
+    -- (and how the blueprint was turned and flipped: a design inside cut or copied with it is turned and flipped with it, see
     -- lab.adopt_pasted_child)
     local paste = { tick = event.tick, entries = {}, direction = event.direction or 0, flip_horizontal = event.flip_horizontal or nil,
       flip_vertical = event.flip_vertical or nil }

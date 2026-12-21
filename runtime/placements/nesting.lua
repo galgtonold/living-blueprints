@@ -14,7 +14,7 @@ local expand = require("core.expand")
 local nesting = {}
 
 -- Links child_id into parent_id. Returns the sync summary and the link id, or nil and a reason.
-function nesting.link(parent_id, child_id, x, y, rotation)
+function nesting.link(parent_id, child_id, x, y, rotation, mirror)
   if parent_id == child_id then
     return nil, { "lb.reason-self" }
   end
@@ -41,6 +41,7 @@ function nesting.link(parent_id, child_id, x, y, rotation)
     definition = child_id,
     position = { x = x, y = y },
     rotation = (rotation or 0) % 4,
+    mirror = mirror or nil,
   }
   updated.version = updated.version + 1
   library.write(updated)
@@ -100,7 +101,7 @@ function nesting.resolve_lab_placements()
       if link.definition == entry.definition then
         local anchor = { x = origin.x + link.position.x, y = origin.y + link.position.y }
         local placed = expand.instance_elements(definitions, entry.definition,
-          { position = anchor, rotation = link.rotation })[entry.element_id]
+          { position = anchor, rotation = link.rotation, mirror = link.mirror })[entry.element_id]
         if placed and math.abs(placed.position.x - entry.position.x) < 0.01
           and math.abs(placed.position.y - entry.position.y) < 0.01 then
           return true
@@ -149,25 +150,10 @@ function nesting.resolve_lab_placements()
         outcomes[#outcomes + 1] = { player_index = cluster.player_index, ok = ok, message = message }
         goto next_cluster
       end
-      -- A design inside is placed turned, not flipped: a flipped one is refused (its ghosts taken away) rather than put in the wrong way round.
-      if cluster.mirror then
-        for _, member in ipairs(cluster.members) do
-          local placed = pending[member].entity
-          if placed and placed.valid and placed.type == "entity-ghost" then
-            placed.destroy()
-          end
-        end
-        message = { "lb.reason-flipped" }
-        if player then
-          player.print({ "", { "lb.prefix" }, " ", message }, { color = { r = 0.98, g = 0.66, b = 0.22 } })
-        end
-        outcomes[#outcomes + 1] = { player_index = cluster.player_index, ok = false, message = message }
-        goto next_cluster
-      end
       -- The link is held in the editing session and only applied on Save, so Cancel drops it.
       local origin = lab.origin_of(parent)
       local added = lab.add_pending_link(player, cluster.definition,
-        cluster.anchor.x - origin.x, cluster.anchor.y - origin.y, cluster.rotation)
+        cluster.anchor.x - origin.x, cluster.anchor.y - origin.y, cluster.rotation, cluster.mirror)
       local child = library.read(cluster.definition)
       if added then
         -- The ghosts the player placed become real parts of the child, remembered under the new link.

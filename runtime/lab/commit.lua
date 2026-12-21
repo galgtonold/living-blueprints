@@ -117,6 +117,7 @@ local function stage_prepare(player, ctx)
       definition = link.definition,
       position = { x = link.position.x, y = link.position.y },
       rotation = link.rotation,
+      mirror = link.mirror or nil,
       loop = link.loop,
       params = next(link.params or {}) ~= nil and link.params or nil,
       when = link.when and #link.when > 0 and link.when or nil,
@@ -133,6 +134,9 @@ local function stage_prepare(player, ctx)
       -- (and turned as it was pasted, its loop going on the turned way: else it was looked for the old way round, and nearly all its parts were
       -- taken for parts taken away)
       link.rotation = moved.rotation or link.rotation
+      if moved.mirror ~= nil then
+        link.mirror = moved.mirror or nil
+      end
       link.loop = moved.loop and lab.copy_value(moved.loop) or link.loop
     end
   end

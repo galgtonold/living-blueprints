@@ -294,14 +294,21 @@ library.grid_corner = grid_corner
 
 -- Rebuilds one mirror from the expanded elements. Skips definitions whose
 -- expansion fails (for example a link to a missing definition).
-local function refresh_mirror(definition_id, editing, overrides)
+local function refresh_mirror(definition_id, editing, overrides, flipped)
   local stored = definitions()[definition_id]
   if not stored then
     return
   end
   -- The mirror a player gets holds the design as its defaults make it; the one the editing area is built from holds
-  -- everything the design has, whatever its conditions say.
-  local ok, elements = pcall(expand.local_elements, definitions(), definition_id, overrides, editing)
+  -- everything the design has, whatever its conditions say. One with values (`overrides`) can also be of the design flipped left to right, as a
+  -- design inside that is flipped is drawn in the editing area (see lab.draw_child_plan).
+  local ok, elements
+  if flipped then
+    ok, elements = pcall(expand.instance_elements, definitions(), definition_id,
+      { position = { x = 0, y = 0 }, rotation = 0, mirror = true, params = overrides })
+  else
+    ok, elements = pcall(expand.local_elements, definitions(), definition_id, overrides, editing)
+  end
   if not ok then
     return
   end
@@ -381,8 +388,9 @@ local function refresh_mirror(definition_id, editing, overrides)
     }, world.element_tags(definition_id, element_id))
     entities[index].position = { x = entities[index].position.x - corner.x, y = entities[index].position.y - corner.y }
   end
-  -- The design's trains come along in its blueprint (the placement itself never builds or compares them).
-  for _, train in ipairs(stored.trains or {}) do
+  -- The design's trains come along in its blueprint (the placement itself never builds or compares them). (Not in one flipped: they are not
+  -- turned or flipped with the rest.)
+  for _, train in ipairs(not flipped and stored.trains or {}) do
     local train_entity = {}
     for key, value in pairs(train) do
       train_entity[key] = value
@@ -429,7 +437,9 @@ local function refresh_mirror(definition_id, editing, overrides)
     if #(stored.tiles or {}) > 0 then
       local tiles = {}
       for _, tile in ipairs(stored.tiles) do
-        tiles[#tiles + 1] = { name = tile.name, position = { x = tile.x - corner.x, y = tile.y - corner.y } }
+        -- (a tile is named by its top left corner: flipped, the tile from x to x + 1 lies from -x - 1 to -x)
+        local x = flipped and (-tile.x - 1) or tile.x
+        tiles[#tiles + 1] = { name = tile.name, position = { x = x - corner.x, y = tile.y - corner.y } }
       end
       stack.set_blueprint_tiles(tiles)
     end
@@ -571,8 +581,8 @@ function library.restore_mirror(definition_id)
 end
 
 -- The blueprint of a design as it is with these values for its parameters ({ [parameter id] = value }), made now.
-function library.stack_with_values(definition_id, overrides)
-  refresh_mirror(definition_id, false, overrides or {})
+function library.stack_with_values(definition_id, overrides, flipped)
+  refresh_mirror(definition_id, false, overrides or {}, flipped)
   local inventory = value_mirrors()[definition_id]
   return inventory and inventory[1]
 end
@@ -645,7 +655,8 @@ local function relayout_loops(changed_id)
       end)
       local first = members[1]
       local rotation = first.rotation or 0
-      local corners = { expand.rotate_position({ x = left, y = top }, rotation), expand.rotate_position({ x = right, y = bottom }, rotation) }
+      local turn = { rotation = rotation, mirror = first.mirror or nil }
+      local corners = { expand.transform_position({ x = left, y = top }, turn), expand.transform_position({ x = right, y = bottom }, turn) }
       local min_x, max_x = math.min(corners[1].x, corners[2].x), math.max(corners[1].x, corners[2].x)
       local min_y, max_y = math.min(corners[1].y, corners[2].y), math.max(corners[1].y, corners[2].y)
       local direction = DIRECTION_VECTORS[first.loop.direction]
