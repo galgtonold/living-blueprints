@@ -25,6 +25,7 @@ local world = require("runtime.placements.world")
 local variants = require("runtime.flow.variants")
 local lab_shared = require("runtime.lab.shared")
 local production = require("runtime.flow.production")
+local compat = require("runtime.parts.compat")
 variants.connect(lab, lab_shared)
 -- (every handler registered below is timed when profiling is on, see runtime/base/perf.lua)
 local script = perf.timed(script)
@@ -1005,6 +1006,10 @@ script.on_event(defines.events.on_tick, function(event)
   if storage.lb then
     perf.step("supply.tick", supply.tick, event.tick)
   end
+  -- (Factorissimo: what was inside a factory building of a design, put inside once the building has its floor, see compat.factory_built)
+  if storage.lb and storage.lb.factory_fills then
+    perf.step("compat.tick", compat.tick)
+  end
   if storage.lb and storage.lb.grid_moved then
     local moved = storage.lb.grid_moved
     storage.lb.grid_moved = nil
@@ -1385,6 +1390,7 @@ script.on_event(defines.events.on_built_entity, function(event)
     supply.apply_settings(event.entity, pasted.lb_supply)
   end
   track(event.entity, tags_of(event.entity, event.tags), event.tick, event.player_index, event.stack)
+  compat.factory_built(event.entity, event.tags)
   adopt.note(event)
   mark_changed(event.entity)
   -- Editing has unlimited items: what a build used is given back.
@@ -1443,6 +1449,7 @@ end)
 
 script.on_event(defines.events.on_robot_built_entity, function(event)
   supply.register(event.entity)
+  compat.factory_built(event.entity, event.tags)
   track(event.entity, tags_of(event.entity, event.tags), event.tick)
   mark_changed(event.entity)
   carry_bindings(event.entity)
@@ -1454,10 +1461,16 @@ script.on_event(defines.events.script_raised_built, function(event)
   end
   supply.register(event.entity)
   track(event.entity, tags_of(event.entity), event.tick)
+  compat.factory_built(event.entity, event.tags)
   mark_changed(event.entity)
   if not upgrading_in_lab then
     carry_bindings(event.entity)
   end
+end)
+
+-- A part revived by a script with the tags of its plan (the editing area tells the mod a part comes from so, see lab/build.lua tell_other_mod).
+script.on_event(defines.events.script_raised_revive, function(event)
+  compat.factory_built(event.entity, event.tags)
 end)
 
 for _, removed in ipairs({ defines.events.on_player_mined_entity, defines.events.on_robot_mined_entity,

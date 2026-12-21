@@ -54,13 +54,149 @@ local function miniloader_tags(entity)
   return { ml_config = config }
 end
 
+-- Factorissimo: a factory building has a floor of its own (another surface) with what was built inside. Factorissimo's own blueprints carry only
+-- the factory's id (tag `id`), and copy what stands inside that factory when the building is placed; a factory picked up into an item is moved
+-- out of the item instead (script/factory-buildings.lua, handle_factory_placed). A design is kept for long and placed many times, so it keeps
+-- what is inside itself: a blueprint of the floor, as a string (tag FACTORY_CONTENTS), made as Factorissimo makes its copies
+-- (script/blueprint.lua, copy_entity_ghosts: two anchors 60 tiles either side of the middle, pasted at the middle less one). It is pasted
+-- inside once the building is built and Factorissimo has made its floor (see compat.factory_built and compat.tick). Its `id` is left out.
+local FACTORY_CONTENTS = "lb-factory-contents"
+compat.FACTORY_CONTENTS = FACTORY_CONTENTS
+local FACTORY_REACH = 60
+local FACTORY_DEPTH = 4
+
+local function factorissimo()
+  return script.active_mods["factorissimo-2-notnotmelon"] ~= nil and remote.interfaces["factorissimo"] ~= nil
+end
+
+local factory_names = {}
+local function is_factory(name)
+  local known = factory_names[name]
+  if known == nil then
+    local ok, has = pcall(remote.call, "factorissimo", "has_layout", name)
+    known = ok and has == true
+    factory_names[name] = known
+  end
+  return known
+end
+
+local function factory_of(entity)
+  local ok, factory = pcall(remote.call, "factorissimo", "get_factory_by_building", entity)
+  if ok and factory and factory.inside_surface and factory.inside_surface.valid and factory.inside_x and factory.inside_y then
+    return factory
+  end
+  return nil
+end
+
+-- What stands inside the factory of `building`, as a blueprint string (factories inside it with what is inside them in turn), or nil when
+-- nothing does.
+local function factory_contents(building, depth)
+  local factory = factory_of(building)
+  if not factory then
+    return nil
+  end
+  local surface, force = factory.inside_surface, building.force
+  local x, y = factory.inside_x, factory.inside_y
+  local ok_anchors, first, second = pcall(function()
+    return surface.create_entity({ name = "factory-blueprint-anchor", position = { x - FACTORY_REACH, y - FACTORY_REACH }, force = force }),
+      surface.create_entity({ name = "factory-blueprint-anchor", position = { x + FACTORY_REACH, y + FACTORY_REACH }, force = force })
+  end)
+  if not (ok_anchors and first and second) then
+    return nil
+  end
+  local inventory = game.create_inventory(1)
+  inventory.insert({ name = "blueprint", count = 1 })
+  local stack = inventory[1]
+  local text
+  pcall(function()
+    local mapping = stack.create_blueprint({ surface = surface, force = force, area = { first.position, second.position },
+      always_include_tiles = true, include_trains = true, include_station_names = true })
+    -- (more than the two anchors: something stands inside)
+    local parts = 0
+    for index, entity in pairs(mapping) do
+      if entity.valid and entity.name ~= "factory-blueprint-anchor" then
+        parts = parts + 1
+        if depth < FACTORY_DEPTH and is_factory(entity.name) then
+          local inner = factory_contents(entity, depth + 1)
+          if inner then
+            stack.set_blueprint_entity_tag(index, FACTORY_CONTENTS, inner)
+          end
+        end
+      end
+    end
+    if parts > 0 then
+      text = stack.export_stack()
+    end
+  end)
+  inventory.destroy()
+  first.destroy()
+  second.destroy()
+  return text
+end
+
+local function factorissimo_tags(entity)
+  if not (factorissimo() and is_factory(entity.name)) then
+    return nil
+  end
+  local contents = factory_contents(entity, 1)
+  return contents and { [FACTORY_CONTENTS] = contents } or nil
+end
+
 -- The tags another mod would give a part standing in the world in a player's blueprint, or nil.
 function compat.tags_of(entity)
   if not (entity and entity.valid) or entity.type == "entity-ghost" then
     return nil
   end
   local ok, tags = pcall(miniloader_tags, entity)
+  if ok and tags then
+    return tags
+  end
+  ok, tags = pcall(factorissimo_tags, entity)
   return ok and tags or nil
+end
+
+-- A part built with the tags of its plan (`tags`): a factory building that has what was inside it with it has it put inside, once
+-- Factorissimo has made its floor (it does so when it hears of the building, before or after this mod: see compat.tick).
+function compat.factory_built(entity, tags)
+  if not (tags and type(tags[FACTORY_CONTENTS]) == "string" and entity and entity.valid and entity.type ~= "entity-ghost") then
+    return
+  end
+  if not (factorissimo() and is_factory(entity.name)) then
+    return
+  end
+  storage.lb.factory_fills = storage.lb.factory_fills or {}
+  table.insert(storage.lb.factory_fills, { entity = entity, contents = tags[FACTORY_CONTENTS], until_tick = game.tick + 600 })
+end
+
+-- Puts what was inside into the factories built since (see compat.factory_built), as Factorissimo pastes its copies (forced, as ghosts where
+-- nobody builds them; told to the mods, so a factory inside gets its floor and what is inside it in turn). Into the fog of war too: the new floor
+-- is not charted yet (Factorissimo waits four seconds for its hidden radar), and a build that skips the fog put nothing there.
+function compat.tick()
+  local list = storage.lb.factory_fills
+  if not list then
+    return
+  end
+  local left = {}
+  for _, fill in ipairs(list) do
+    local entity = fill.entity
+    local factory = entity and entity.valid and factory_of(entity)
+    if factory then
+      local inventory = game.create_inventory(1)
+      inventory.insert({ name = "blueprint", count = 1 })
+      local stack = inventory[1]
+      pcall(function()
+        if stack.import_stack(fill.contents) == 0 then
+          stack.build_blueprint({ surface = factory.inside_surface, force = entity.force,
+            position = { factory.inside_x - 1, factory.inside_y - 1 }, build_mode = defines.build_mode.forced, skip_fog_of_war = false,
+            raise_built = true })
+        end
+      end)
+      inventory.destroy()
+    elseif entity and entity.valid and game.tick < fill.until_tick then
+      left[#left + 1] = fill
+    end
+  end
+  storage.lb.factory_fills = #left > 0 and left or nil
 end
 
 return compat
