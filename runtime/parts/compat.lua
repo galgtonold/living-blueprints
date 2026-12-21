@@ -3,6 +3,7 @@
 -- A mod writes them in on_player_setup_blueprint, which only a player's own blueprint raises; for the parts the mod reads out of the world, they
 -- are made here from what stands there.
 local compat = {}
+local state = require("runtime.base.state")
 
 -- Miniloader Redux: a miniloader is an inserter the player sees, with a hidden loader of the same name and a postfix under it that does the work
 -- ("-l", "-turbo-l", "-turbo-lf-l": turbo mode, and its lane filter mode, one filter for each lane). The mode lives in the mod's own storage, and
@@ -153,6 +154,67 @@ function compat.tags_of(entity)
   end
   ok, tags = pcall(factorissimo_tags, entity)
   return ok and tags or nil
+end
+
+-- What stands inside the factory buildings among `elements` (a design's parts, { [id] = state }), from what each keeps of its inside (`tags_of(id)`
+-- gives a part's kept tags, see world.element_tags), factories inside those with theirs: { [id] = state }, for the production figures (the editing
+-- area does not run what is inside a factory, so these count at full speed). Each factory's inside is put far away from the rest and from the
+-- others, so a beacon inside reaches only what is inside with it. Factorissimo's own parts (its floor's pole, its anchors) are left out.
+local inside_kept = { count = 0, by_text = {} }
+local function decode(text)
+  local found = inside_kept.by_text[text]
+  if found then
+    return found
+  end
+  found = {}
+  local inventory = game.create_inventory(1)
+  inventory.insert({ name = "blueprint", count = 1 })
+  local stack = inventory[1]
+  pcall(function()
+    if stack.import_stack(text) == 0 then
+      found = stack.get_blueprint_entities() or {}
+    end
+  end)
+  inventory.destroy()
+  if inside_kept.count > 200 then
+    inside_kept = { count = 0, by_text = {} }
+  end
+  inside_kept.by_text[text] = found
+  inside_kept.count = inside_kept.count + 1
+  return found
+end
+
+function compat.inside_elements(elements, tags_of)
+  local result, made = nil, 0
+  local function add(prefix, text, depth)
+    made = made + 1
+    local shift = made * 100000
+    for index, entity in ipairs(decode(text)) do
+      if not string.find(entity.name, "^factory%-") then
+        local part = state.from_blueprint_entity(entity)
+        part.position = { x = part.position.x + shift, y = part.position.y }
+        result = result or {}
+        result[prefix .. "#" .. index] = part
+        local inner = entity.tags and entity.tags[FACTORY_CONTENTS]
+        if type(inner) == "string" and depth < FACTORY_DEPTH then
+          add(prefix .. "#" .. index .. "/", inner, depth + 1)
+        end
+      end
+    end
+  end
+  if not factorissimo() then
+    return nil
+  end
+  for element_id, element_state in pairs(elements) do
+    if is_factory(element_state.name) then
+      local tags = tags_of(element_id)
+      local text = tags and tags[FACTORY_CONTENTS]
+      if type(text) == "string" then
+        add("inside:" .. element_id, text, 1)
+      end
+    end
+  end
+  return result
 end
 
 -- A part built with the tags of its plan (`tags`): a factory building that has what was inside it with it has it put inside, once

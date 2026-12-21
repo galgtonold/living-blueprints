@@ -10,6 +10,8 @@ local rates = require("runtime.flow.rates")
 local flow_graph = require("runtime.flow.flow_graph")
 local variants = require("runtime.flow.variants")
 local item_key = require("runtime.base.item_key")
+local compat = require("runtime.parts.compat")
+local world = require("runtime.placements.world")
 
 local production = {}
 
@@ -343,7 +345,23 @@ local function figures_of(definitions, instance, base_key)
   local figures = kept_figures.by_key[key]
   if not figures then
     local ok, elements = pcall(expand.local_elements, definitions, instance.definition, instance.params)
+    -- (Factorissimo: what is inside its factory buildings counts too, at full speed - see compat.inside_elements. Kept apart as well, to be added
+    -- to the editor's figures, which do not have it)
+    local inside = ok and compat.inside_elements(elements, function(element_id)
+      return world.element_tags(instance.definition, element_id)
+    end) or nil
+    if inside then
+      local all = {}
+      for id, part in pairs(elements) do
+        all[id] = part
+      end
+      for id, part in pairs(inside) do
+        all[id] = part
+      end
+      elements = all
+    end
     figures = ok and rates.of_elements(elements, game.forces[force_name]) or { produced = {}, consumed = {}, machines = 0, power = 0, parts = {} }
+    figures.inside = inside and rates.of_elements(inside, game.forces[force_name]) or nil
     kept_figures.by_key[key] = figures
     kept_figures.count = (kept_figures.count or 0) + 1
   end
@@ -421,12 +439,32 @@ function production.totals(surface_index)
         local produced, consumed, unknown
         if measured then
           produced, consumed, unknown = flows_of_summary(summary)
+          -- (what is inside factory buildings, which the editor does not run: at full speed, on top)
+          local inside = figures.inside
+          if inside then
+            local more_made, more_used = flows_of_figures(inside)
+            for key, rate in pairs(more_made) do
+              produced[key] = (produced[key] or 0) + rate
+            end
+            for key, rate in pairs(more_used) do
+              consumed[key] = (consumed[key] or 0) + rate
+            end
+            -- (netted: plates the rest makes and the inside uses are made less, not made and used)
+            for key, made in pairs(produced) do
+              local used = consumed[key]
+              if used then
+                local net = made - used
+                produced[key] = net > 1e-6 and net or nil
+                consumed[key] = net < -1e-6 and -net or nil
+              end
+            end
+          end
         else
           produced, consumed, unknown = flows_of_figures(figures)
         end
         design = { figures = figures, flows = { produced = produced, consumed = consumed, unknown = unknown }, source = measured and "editor" or "full",
           -- (electric power, watts: what the editor worked out it uses and makes, else its machines at full speed and nothing made)
-          power_used = measured and summary.uses or figures.power or 0, power_made = summary and summary.power_made or nil,
+          power_used = measured and ((summary.uses or 0) + (figures.inside and figures.inside.power or 0)) or figures.power or 0, power_made = summary and summary.power_made or nil,
           caps = measured and summary.caps or nil }
         per_design[base_key] = design
       end

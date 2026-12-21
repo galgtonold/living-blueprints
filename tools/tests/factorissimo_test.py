@@ -84,6 +84,12 @@ def main() -> int:
         t.check("the placed factory building is a placement with nothing in conflict (Factorissimo's own parts around it are not taken for others)",
                 placement and len(placement) == 1 and game.call("instance", placement[0]["id"])["conflicts"] == [],
                 placement and game.call("instance", placement[0]["id"]))
+        # The production report counts what is inside: the machine makes gears from plates (at its full speed, one gear a second).
+        report = game.call("production")
+        gears = sum(rate for key, rate in (report.get("produced") or {}).items() if "iron-gear-wheel" in key)
+        plates = sum(rate for key, rate in (report.get("consumed") or {}).items() if "iron-plate" in key)
+        t.check("the production report counts the machine inside the factory: gears made, plates used",
+                abs(gears - 1.0) < 0.05 and abs(plates - 2.0) < 0.1 and report.get("machines", 0) >= 1, report)
         game.run("game.players[1].clear_cursor()")
 
         # ---- opened in the editor: its factory building has what is inside, and saving keeps it
@@ -107,6 +113,11 @@ def main() -> int:
         lua(game, "for _, g in pairs(game.surfaces.nauvis.find_entities_filtered{area = {{55, 25}, {90, 60}}, type = 'entity-ghost'}) do g.revive{raise_revive = true} end")
         again = t.wait_until(lambda: factory_at(game, 70.5, 40.5), 10)
         got = again and t.wait_until(lambda: inside(game, again) or None, 15)
+        def gears_made():
+            report = game.call("production")
+            return sum(rate for key, rate in (report.get("produced") or {}).items() if "iron-gear-wheel" in key)
+        t.check("saved from the editor, the report still counts what is inside (both placements)",
+                bool(t.wait_until(lambda: abs(gears_made() - 2.0) < 0.1, 6)), game.call("production"))
         t.check("saved from the editor, it still builds what is inside", got and sorted(n.replace("ghost:", "") for n in got) == ["assembling-machine-1", "wooden-chest"],
                 got)
         game.run("game.players[1].clear_cursor()")
