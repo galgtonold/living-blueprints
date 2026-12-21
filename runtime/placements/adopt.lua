@@ -6,6 +6,8 @@ local lab = require("runtime.lab")
 local world = require("runtime.placements.world")
 local canonical = require("core.canonical")
 local sharing = require("runtime.library.sharing")
+local copies = require("runtime.placements.copies")
+local map = require("runtime.placements.map")
 
 local adopt = {}
 
@@ -43,10 +45,26 @@ function adopt.begin(event)
   pcall(function()
     copied = player.cursor_stack_temporary == true
   end)
+  local in_lab = player.surface.name == lab.surface_name()
+  -- The whole blueprint of one design (the mod's, which it puts in the hand as a temporary one), pasted outside the editing area: looked at again
+  -- once the paste settled, see adopt.relink.
+  if holder and count >= 2 and not in_lab then
+    pcall(function()
+      local design = holder.get_blueprint_entity_tag(1, "lb_def")
+      if design and holder.get_blueprint_entity_tag(1, "lb_total") == count and library.peek(design) then
+        storage.lb.relink = storage.lb.relink or {}
+        local list = storage.lb.relink
+        -- (a drag pastes many times: only the first few of a moment are kept)
+        if #list < 32 then
+          list[#list + 1] = { design = design, tick = game.tick, surface_index = player.surface.index, force = player.force.name,
+            position = { x = event.position.x, y = event.position.y }, player_index = player.index }
+        end
+      end
+    end)
+  end
   if copied then
     return
   end
-  local in_lab = player.surface.name == lab.surface_name()
   -- In the editing area a plain blueprint always nests: it becomes a design inside the open one.
   if not in_lab and not enabled(player) then
     return
@@ -92,7 +110,8 @@ function adopt.begin(event)
     end
   end)
   pending()[event.player_index] = { tick = game.tick, surface_index = player.surface.index,
-    force = player.force.name, label = label, parts = {}, lab = in_lab or nil, snap = snap }
+    force = player.force.name, label = label, parts = {}, lab = in_lab or nil, snap = snap, count = count,
+    position = event.position and { x = event.position.x, y = event.position.y } or nil }
 end
 
 -- How many parts the blueprint the player is building from has, when a build is going on.
@@ -239,6 +258,84 @@ local function same_design(definition)
   return nil
 end
 
+-- The pastes of a design's blueprint (see adopt.begin) that made no placement, once settled: where its buildings stood there already, the game
+-- built nothing and no part came as a placement. A copy of it found about the spot is made a placement, as Find copies links one: pasting a
+-- blueprint over its own buildings links them again. Returns the placements made.
+function adopt.relink(tick)
+  local list = storage.lb.relink
+  if not (list and #list > 0) then
+    return {}
+  end
+  local made, kept = {}, {}
+  for _, paste in ipairs(list) do
+    if paste.tick + SETTLE_TICKS > tick then
+      kept[#kept + 1] = paste
+    else
+      local surface = game.surfaces[paste.surface_index]
+      local force = game.forces[paste.force]
+      if surface and force and library.peek(paste.design) then
+        local ok, match = pcall(copies.match_at, paste.design, surface, force, paste.position)
+        if ok and match and not instances.find(paste.design, match.anchor, match.rotation, paste.surface_index, match.mirror) then
+          local instance = copies.link(match, paste.design, paste.force)
+          if instance then
+            made[#made + 1] = instance
+          end
+        elseif not ok then
+          log("living-blueprints: a pasted blueprint could not be linked to the buildings under it: " .. tostring(match))
+        end
+      end
+    end
+  end
+  storage.lb.relink = kept
+  return made
+end
+
+-- Whether every part gathered stands where a part of the same kind of one placement is (as that placement has it): a blueprint pasted again over its
+-- placement, which builds only what was in the way the first time. Such parts are the placement's, not a new design.
+local function on_placements(surface_index, parts, from)
+  local spots = {}
+  for _, part in ipairs(parts) do
+    spots[part.name .. "@" .. part.entity.position.x .. "," .. part.entity.position.y] = false
+  end
+  local left, top, right, bottom = math.huge, math.huge, -math.huge, -math.huge
+  for _, part in ipairs(parts) do
+    local position = part.entity.position
+    left, top = math.min(left, position.x), math.min(top, position.y)
+    right, bottom = math.max(right, position.x), math.max(bottom, position.y)
+  end
+  local definitions = library.peek_all()
+  for _, instance in pairs(instances.all()) do
+    -- (a placement of the design made of this very blueprint, pasted again where it was pasted then: what was in the way the first time, now
+    -- built, belongs to that placement too - though the design was made without it)
+    local made_from = definitions[instance.definition] and definitions[instance.definition].adopted_from
+    if from and from.position and made_from and made_from.offset and instance.surface_index == surface_index and made_from.count == from.count
+        and (made_from.label or "") == (from.label or "") and (instance.rotation or 0) == 0 and not instance.mirror
+        and math.abs(instance.anchor.x + made_from.offset.x - from.position.x) <= 1
+        and math.abs(instance.anchor.y + made_from.offset.y - from.position.y) <= 1 then
+      return true
+    end
+  end
+  for _, instance in pairs(instances.all()) do
+    if instance.surface_index == surface_index then
+      local box_left, box_top, box_right, box_bottom = map.box_for(definitions, instance)
+      if box_left and box_left <= right + 1 and left - 1 <= box_right and box_top <= bottom + 1 and top - 1 <= box_bottom then
+        for _, element_state in pairs(instance.base or {}) do
+          local key = element_state.name .. "@" .. element_state.position.x .. "," .. element_state.position.y
+          if spots[key] == false then
+            spots[key] = true
+          end
+        end
+      end
+    end
+  end
+  for _, found in pairs(spots) do
+    if not found then
+      return false
+    end
+  end
+  return true
+end
+
 -- Makes designs of the placements that have settled. Returns how many were made.
 function adopt.resolve(tick)
   local made = 0
@@ -265,6 +362,11 @@ function adopt.resolve(tick)
         end
       end
       local area, parts = box_of(group_parts)
+      -- (pasted again over a placement of it, outside the editing area: what it built is that placement's, made no design of its own - pasting a
+      -- solar field again with obstacles in the way the first time made a small design of the few panels that were left over)
+      if surface and area and not group.lab and on_placements(group.surface_index, parts, { count = group.count, label = group.label, position = group.position }) then
+        area = nil
+      end
       if surface and area and #parts >= 2 and area.right_bottom.x - area.left_top.x <= 300
         and area.right_bottom.y - area.left_top.y <= 300 then
         local wanted = {}
@@ -285,6 +387,13 @@ function adopt.resolve(tick)
         sharing.claim(id, player)
         -- The grid the blueprint snapped to is the design's: a plain blueprint with snapping made a design without it. In absolute snapping the
         -- design's origin lies where the placement's corner landed in a cell of the grid (the game put it there).
+        -- (the blueprint it was made of, by its name and size: pasted again over its placement, it makes no second design, see on_placements)
+        if group.count and not group.lab then
+          -- (and where it was pasted, from the placement's corner)
+          definition.adopted_from = { count = group.count, label = group.label, offset = group.position
+            and { x = group.position.x - area.left_top.x, y = group.position.y - area.left_top.y } or nil }
+          library.peek(id).adopted_from = definition.adopted_from
+        end
         if group.snap then
           local snap = { x = group.snap.x, y = group.snap.y, absolute = group.snap.absolute }
           if snap.absolute then

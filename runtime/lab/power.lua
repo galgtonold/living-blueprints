@@ -5,10 +5,11 @@
 -- Over each interface the group's figures are drawn, like those at the ends of belts: what it uses and what it makes, and what it would at most.
 -- Uses: for a machine the flow figures know, its share of the time running times its working power, plus what it draws standing (a machine
 -- with modules uses more or less, as the game has it); an inserter as busy as the machine it serves; the rest (beacons, radars, lamps...) at full.
--- Makes: a generator at full, as much as the steam the boilers can heat lets it (all of it from an infinity pipe of steam); solar panels at their
--- peak (the editing area has no night).
+-- Makes: a generator at full, as much as the steam the boilers can heat lets it (all of it from an infinity pipe of steam); solar panels on average
+-- over the day and night of the place the design is built for (the editing area has no night: their peak is the most they make).
 local shared = require("runtime.lab.shared")
 local lab = shared.lab
+local rates = require("runtime.flow.rates")
 
 local INTERFACE = "electric-energy-interface"
 -- How much the interface holds, kept at half (see lab.keep_grids) so it can always give and take: a second of 2 GW either way.
@@ -204,6 +205,7 @@ function lab.power_figures(lab_surface, area, machines)
   end
   local result = { groups = {}, generators = {} }
   local by_segment = {}
+  local daylight = rates.daylight_at(storage.lb.lab_location)
   for _, entry in pairs(lab.power_groups(lab_surface, area)) do
     if entry.interface then
       local figures = { x = entry.interface.position.x, y = entry.interface.position.y, uses = 0, uses_max = 0, makes = 0, makes_max = 0 }
@@ -220,7 +222,12 @@ function lab.power_figures(lab_surface, area, machines)
           list.most = list.most + most
         elseif PRODUCERS[entity.type] then
           local most = max_output(entity)
-          figures.makes, figures.makes_max = figures.makes + most, figures.makes_max + most
+          -- (a solar panel: on average over the day and night of the place the design is built for, its peak only as the most)
+          local average = most
+          if entity.type == "solar-panel" then
+            average = most * daylight
+          end
+          figures.makes, figures.makes_max = figures.makes + average, figures.makes_max + most
         else
           local active, drain = consumption(entity)
           local share = share_of(entity)

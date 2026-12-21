@@ -1115,7 +1115,8 @@ function api.pre_build(x, y, direction)
   return json({ ok = true })
 end
 
-function api.place_from_cursor(x, y, direction, flip_horizontal, flip_vertical)
+-- (`build_mode`: "forced" as with Shift, ghosts where something is in the way; "superforced" as with Ctrl+Shift)
+function api.place_from_cursor(x, y, direction, flip_horizontal, flip_vertical, build_mode)
   local player = game.players[1]
   -- The pre-build event only comes from real input, so it is fed to the handlers here.
   local event = { player_index = 1, position = { x = x, y = y }, direction = direction or 0, tick = game.tick,
@@ -1128,6 +1129,7 @@ function api.place_from_cursor(x, y, direction, flip_horizontal, flip_vertical)
     direction = direction or defines.direction.north,
     flip_horizontal = flip_horizontal or nil,
     flip_vertical = flip_vertical or nil,
+    build_mode = build_mode and defines.build_mode[build_mode] or nil,
   })
   return json({ built = built })
 end
@@ -2068,7 +2070,7 @@ function api.production(surface_name)
   for _, entry in ipairs(production.surfaces()) do
     surfaces[#surfaces + 1] = { name = entry.name, count = entry.count }
   end
-  return json({ produced = totals.produced, consumed = totals.consumed, machines = totals.machines, power = totals.power,
+  return json({ produced = totals.produced, consumed = totals.consumed, machines = totals.machines, power = totals.power, power_made = totals.power_made,
     placements = totals.placements, designs = #totals.designs, surfaces = surfaces })
 end
 

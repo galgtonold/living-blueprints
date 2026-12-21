@@ -429,4 +429,65 @@ function rates.activity(surface, area)
   return working, total
 end
 
+-- How much of its peak a solar panel makes on average over a day of `surface` (a LuaSurface, or nil for a planet's usual day): full by day, none
+-- by night, the dusk and the dawn halfway - 70 % on a usual day. A space platform, or a surface that is always day, has no night.
+function rates.daylight(surface)
+  local dusk, evening, morning, dawn = 0.25, 0.45, 0.55, 0.75
+  local always = false
+  if surface then
+    pcall(function()
+      always = surface.always_day or surface.platform ~= nil
+      dusk, evening, morning, dawn = surface.dusk, surface.evening, surface.morning, surface.dawn
+    end)
+  end
+  if always then
+    return 1
+  end
+  local share = dusk + (1 - dawn) + (evening - dusk) / 2 + (dawn - morning) / 2
+  return (share == share and share > 0 and share <= 1) and share or 0.7
+end
+
+-- The same for a place a design is built for, by name ("nauvis", "vulcanus", "space-platform"): its surface where the game has one, else a usual
+-- day (the editing area itself has no night, see lab/power.lua).
+function rates.daylight_at(location)
+  if location == "space-platform" then
+    return 1
+  end
+  return rates.daylight(game.surfaces[location or "nauvis"])
+end
+
+-- What the producers among a design's parts (counted by name, see of_elements) make on average on `surface` (a LuaSurface, or nil for Nauvis),
+-- watts: solar panels by the sun there (stronger on Vulcanus, a hundredth on Aquilo) over its day and night; generators, steam turbines and
+-- fusion generators at their most, as the machines of these figures run at full speed.
+local MAKERS = { ["solar-panel"] = true, generator = true, ["burner-generator"] = true, ["fusion-generator"] = true }
+function rates.power_made(parts, surface)
+  local made = 0
+  for name, count in pairs(parts or {}) do
+    local prototype = prototypes.entity[name]
+    if prototype and MAKERS[prototype.type] then
+      local most = 0
+      pcall(function()
+        most = (prototype.get_max_power_output("normal") or 0) * 60
+      end)
+      if most <= 0 then
+        pcall(function()
+          most = (prototype.get_max_energy_production("normal") or 0) * 60
+        end)
+      end
+      if prototype.type == "solar-panel" then
+        local sun, multiplier = 100, 1
+        pcall(function()
+          sun = surface and surface.get_property("solar-power") or 100
+          multiplier = surface and surface.solar_power_multiplier or 1
+        end)
+        most = most * sun / 100 * multiplier * rates.daylight(surface)
+      end
+      if most == most and most < 1e15 then
+        made = made + most * count
+      end
+    end
+  end
+  return made
+end
+
 return rates

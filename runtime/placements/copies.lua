@@ -712,6 +712,52 @@ function copies.explain(definition_id, surface, force, area)
   return top
 end
 
+-- A blueprint of the design pasted at `position` over buildings that are a copy of it already: the game builds nothing where the same building
+-- stands, so no part of the paste came as a placement of it. The best copy about that spot (the design in every orientation, put on each part of
+-- its rarest kind nearby), as a match for copies.link, when it is alike enough and not on a placement's buildings already; else nil.
+function copies.match_at(definition_id, surface, force, position)
+  local shapes = copies.shapes(definition_id)
+  local definitions = library.peek_all()
+  local counter = { cost = 0 }
+  local best = nil
+  for index, shape in ipairs(shapes) do
+    if #shape.parts >= 2 then
+      local counts = {}
+      for _, part in ipairs(shape.parts) do
+        counts[part.name] = (counts[part.name] or 0) + 1
+      end
+      local rare = shape.parts[1]
+      for _, part in ipairs(shape.parts) do
+        if counts[part.name] < counts[rare.name] or (counts[part.name] == counts[rare.name] and part.weight > rare.weight) then
+          rare = part
+        end
+      end
+      -- (the paste's position is the middle of the blueprint, or a corner of it with snapping: the design's box from there either way)
+      local reach = math.max(shape.box.right - shape.box.left, shape.box.bottom - shape.box.top) + 2
+      local area = { { position.x - reach, position.y - reach }, { position.x + reach, position.y + reach } }
+      local found = surface.find_entities_filtered({ area = area, name = rare.name, force = force })
+      for _, entity in ipairs(found) do
+        local anchor = { x = entity.position.x - rare.x, y = entity.position.y - rare.y }
+        if aligned(anchor.x) and aligned(anchor.y) and (not rare.facing or (entity.direction or 0) == rare.direction) then
+          anchor.x, anchor.y = math.floor(anchor.x + 0.5), math.floor(anchor.y + 0.5)
+          local score, missing, different = score_at(surface, force, shape, anchor, counter)
+          if score and (not best or score > best.score) then
+            local orientation = ORIENTATIONS[index]
+            local box = shape.box
+            local match = { surface_index = surface.index, anchor = anchor, rotation = orientation.rotation, mirror = orientation.mirror,
+              score = score, missing = missing, different = different,
+              box = { left = anchor.x + box.left, top = anchor.y + box.top, right = anchor.x + box.right, bottom = anchor.y + box.bottom } }
+            if not on_placement(match, shape, definitions, counter) then
+              best = match
+            end
+          end
+        end
+      end
+    end
+  end
+  return best
+end
+
 -- Makes a copy found a placement of the design. What differs there stays as it is: the placement starts out as the design, so a part that is
 -- missing counts as removed there and a part that differs as changed there (see core/diff.lua), and nothing is built or taken away.
 function copies.link(match, definition_id, force_name)

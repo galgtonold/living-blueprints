@@ -26,8 +26,8 @@ def main() -> int:
         if game.call("lab_state")["open"]:
             game.call("discard_player")
             t.wait_until(lambda: not game.call("lab_state")["open"], 10)
-        game.call("clear_area", 2590, -910, 2710, -850)
-        game.run("local tiles = {} for x = 2590, 2709 do for y = -910, -851 do tiles[#tiles + 1] = {name = 'grass-1', position = {x, y}} end end "
+        game.call("clear_area", 2590, -910, 2710, -760)
+        game.run("local tiles = {} for x = 2590, 2709 do for y = -910, -761 do tiles[#tiles + 1] = {name = 'grass-1', position = {x, y}} end end "
                  "game.surfaces.nauvis.set_tiles(tiles)")
 
         # ---- selecting an area: named after what it makes, with its icon, as it opens
@@ -72,6 +72,94 @@ def main() -> int:
                 and snap.get("rx") == int(anchor["x"]) % 8 and snap.get("ry") == int(anchor["y"]) % 6, (snap, anchor))
         mirror = game.call("mirror_snap", adopted) if adopted else {}
         t.check("its blueprint snaps the same way", mirror.get("x") == 8 and mirror.get("y") == 6 and mirror.get("absolute") is True, mirror)
+        game.run("game.players[1].clear_cursor()")
+
+        # ---- solar power in the production report: made even when never opened in the editor, on average over the day
+        game.call("clear_area", 2600, -840, 2640, -820)
+        for x in range(2601, 2619, 3):
+            game.call("place", "solar-panel", x + 0.5, -835.5, 0)
+        game.call("place", "substation", 2610, -832, 0)
+        day = json.loads(game.run("local s = game.surfaces.nauvis rcon.print(helpers.table_to_json({dusk = s.dusk, evening = s.evening, "
+                                  "morning = s.morning, dawn = s.dawn, always = s.always_day, sun = s.get_property('solar-power'), "
+                                  "mult = s.solar_power_multiplier}))").strip())
+        share = 1 if day["always"] else day["dusk"] + (1 - day["dawn"]) + (day["evening"] - day["dusk"]) / 2 + (day["dawn"] - day["morning"]) / 2
+        expected = 6 * 60000 * day["sun"] / 100 * day["mult"] * share
+        before = game.call("production").get("power_made", 0)
+        game.call("capture", "solarcell", 2600, -840, 2625, -830)
+        game.call("track", "solarcell", 2600, -840, 0)
+        after = game.call("production").get("power_made", 0)
+        t.check("a solar field never opened in the editor counts what its panels make, over the day and night",
+                abs((after - before) - expected) < 1, (after - before, expected, day))
+        game.call("lab_open_player", "solarcell")
+        game.call("lab_ensure_power")
+        groups = [g for g in game.call("lab_power")["groups"] if g["makes_max"] > 0]
+        t.check("in the editor its panels make that average, their peak the most", len(groups) == 1
+                and abs(groups[0]["makes_max"] - 6 * 60000 * day["sun"] / 100) < 1
+                and abs(groups[0]["makes"] - groups[0]["makes_max"] * share) < 1, (groups, share))
+        game.call("discard_player")
+        t.wait_until(lambda: not game.call("lab_state")["open"], 10)
+
+        # ---- a plain blueprint pasted again (Shift) over its placement, after what was in the way is gone, makes no second blueprint
+        game.call("clear_area", 2600, -810, 2640, -770)
+        game.run("game.players[1].teleport({x=2610, y=-790})")
+        game.rcon.command('/c local p = game.players[1] p.clear_cursor() p.cursor_stack.set_stack{name="blueprint"} local s = p.cursor_stack '
+                          's.label = "Strip" s.set_blueprint_entities{{entity_number=1,name="transport-belt",position={x=0.5,y=0.5}},'
+                          '{entity_number=2,name="transport-belt",position={x=1.5,y=0.5}},{entity_number=3,name="transport-belt",position={x=2.5,y=0.5}},'
+                          '{entity_number=4,name="inserter",position={x=4.5,y=0.5}},{entity_number=5,name="inserter",position={x=5.5,y=0.5}}}')
+        def design_count():
+            return int(game.run("__living-blueprints__ local n = 0 for _ in pairs(storage.lb.definitions) do n = n + 1 end rcon.print(n)").strip())
+        # (where the inserters land: a trial paste 20 tiles further down, with linking off, taken away again)
+        game.rcon.command("/sc __living-blueprints__ game.players[1].mod_settings['lb-adopt-blueprints'] = { value = false }")
+        game.call("place_from_cursor", 2610.5, -780.5, 0, False, False, "forced")
+        spots = json.loads(game.run("local list = {} for _, g in pairs(game.surfaces.nauvis.find_entities_filtered{area={{2600,-790},{2640,-770}}, "
+                                    "ghost_name='inserter'}) do list[#list + 1] = {g.position.x, g.position.y} end "
+                                    "rcon.print(helpers.table_to_json(list))").strip())
+        game.call("clear_area", 2600, -790, 2640, -770)
+        game.rcon.command("/sc __living-blueprints__ game.players[1].mod_settings['lb-adopt-blueprints'] = { value = true }")
+        t.check("the trial paste shows where the inserters go", len(spots) == 2, spots)
+        for x, y in spots:
+            game.run("game.surfaces.nauvis.create_entity{name='stone-wall', position={%s, %s}, force='neutral'}" % (x, y - 20))
+        placements, designs = len(game.call("instances")), design_count()
+        game.call("place_from_cursor", 2610.5, -800.5, 0, False, False, "forced")
+        t.wait_until(lambda: len(game.call("instances")) == placements + 1, 6)
+        t.check("pasted with the inserters' spots in the way, it becomes a blueprint with a placement",
+                len(game.call("instances")) == placements + 1 and design_count() == designs + 1, (game.call("instances"), design_count()))
+        game.run("for _, e in pairs(game.surfaces.nauvis.find_entities_filtered{area={{2600,-810},{2640,-790}}, name='stone-wall'}) do e.destroy() end")
+        game.call("place_from_cursor", 2610.5, -800.5, 0, False, False, "forced")
+        made = game.run("rcon.print(#game.surfaces.nauvis.find_entities_filtered{area={{2600,-810},{2640,-790}}, ghost_name='inserter'})").strip()
+        game.wait_ticks(90)
+        t.check("pasting it again over its placement makes no blueprint of what was in the way before", design_count() == designs + 1
+                and made == "2", (design_count(), designs + 1, made))
+        t.check("and no second placement", len(game.call("instances")) == placements + 1, game.call("instances"))
+        game.run("game.players[1].clear_cursor()")
+
+        # ---- a living blueprint pasted over its own buildings, which are no placement: they are linked again
+        game.call("clear_area", 2650, -840, 2700, -790)
+        game.run("game.players[1].teleport({x=2660, y=-842})")
+        game.call("place", "assembling-machine-1", 2655.5, -835.5, 0, "iron-gear-wheel")
+        game.call("place", "inserter", 2658.5, -835.5, 4)
+        game.call("place", "wooden-chest", 2659.5, -835.5, 0)
+        game.call("capture", "relinked", 2653, -838, 2661, -833)
+        game.call("give", "relinked")
+        # (where a paste at a point puts the design: pasted once on open ground, then that placement and its buildings taken away again)
+        before = {i["id"] for i in game.call("instances")}
+        game.run("game.players[1].teleport({x=2680, y=-820})")
+        game.call("place_from_cursor", 2680.5, -815.5, 0)
+        t.wait_until(lambda: len(game.call("instances")) > len(before), 6)
+        trial = [i for i in game.call("instances") if i["id"] not in before]
+        t.check("the blueprint pasted on open ground is a placement", len(trial) == 1, trial)
+        if len(trial) == 1:
+            offset = (2680.5 - trial[0]["anchor"]["x"], -815.5 - trial[0]["anchor"]["y"])
+            game.call("drop_instance", trial[0]["id"])
+            game.call("clear_area", 2665, -825, 2700, -800)
+            game.call("give", "relinked")
+            game.run("game.players[1].teleport({x=2660, y=-842})")
+            count = len(game.call("instances"))
+            game.call("place_from_cursor", 2653 + offset[0], -838 + offset[1], 0)
+            t.wait_until(lambda: len(game.call("instances")) == count + 1, 6)
+            linked = [i for i in game.call("instances") if i["definition"] == "relinked"]
+            t.check("pasted over its own buildings, they become a placement of it", len(linked) == 1
+                    and linked[0]["anchor"] == {"x": 2653, "y": -838} and linked[0]["conflicts"] == 0, linked)
         game.run("game.players[1].clear_cursor()")
 
     return t.summary()

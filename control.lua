@@ -1815,6 +1815,15 @@ script.on_nth_tick(RESOLVE_INTERVAL, function()
   if perf.measure("30: adopt", adopt.resolve, game.tick) > 0 then
     map.refresh()
   end
+  -- (a design's blueprint pasted over its own buildings, which the game built nothing of: they are linked as a placement)
+  local relinked = perf.measure("30: relink", adopt.relink, game.tick)
+  if #relinked > 0 then
+    local ids = {}
+    for _, instance in ipairs(relinked) do
+      ids[#ids + 1] = instance.id
+    end
+    map.refresh(ids)
+  end
   -- (a player's first plain blueprint that was linked: what that means, once)
   local explain = storage.lb.adopt_explain
   if explain and next(explain) then

@@ -426,7 +426,7 @@ function production.totals(surface_index)
         end
         design = { figures = figures, flows = { produced = produced, consumed = consumed, unknown = unknown }, source = measured and "editor" or "full",
           -- (electric power, watts: what the editor worked out it uses and makes, else its machines at full speed and nothing made)
-          power_used = measured and summary.uses or figures.power or 0, power_made = summary and summary.power_made or 0,
+          power_used = measured and summary.uses or figures.power or 0, power_made = summary and summary.power_made or nil,
           caps = measured and summary.caps or nil }
         per_design[base_key] = design
       end
@@ -438,10 +438,17 @@ function production.totals(surface_index)
       if not entry then
         entry = { key = key, id = instance.definition, name = definition.name, count = 0, figures = design.figures,
           flows = production.translate_flows(design.flows, translation, design.caps), source = design.source, label = translation and translation.label or nil,
-          power_used = design.power_used, power_made = design.power_made }
+          power_used = design.power_used, power_made = 0, made_total = 0 }
         per_design[key .. "|entry"] = entry
         result.designs[#result.designs + 1] = entry
       end
+      -- (power made: what the editor worked out, else what its generators and solar panels make where this placement stands - a design never
+      -- opened in the editor made nothing at all, a field of solar panels counted only its roboport's use)
+      local made = design.power_made
+      if made == nil then
+        made = rates.power_made(design.figures.parts, game.surfaces[instance.surface_index])
+      end
+      entry.made_total = entry.made_total + made
       entry.count = entry.count + 1
       result.placements = result.placements + 1
       if #instance.conflicts > 0 then
@@ -450,6 +457,8 @@ function production.totals(surface_index)
     end
   end
   for _, entry in ipairs(result.designs) do
+    entry.power_made = entry.count > 0 and entry.made_total / entry.count or 0
+    entry.made_total = nil
     for key, rate in pairs(entry.flows.produced) do
       result.produced[key] = (result.produced[key] or 0) + rate * entry.count
     end
