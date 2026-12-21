@@ -1,4 +1,13 @@
 ---------------------------------------------------------------------------------------------------
+Version: 0.1.23
+Date: 2026-12-21
+  Changes:
+    - A flipped blueprint can be put inside another one: placed flipped in the editor, pasted flipped there, or found flipped in a
+      plain blueprint that becomes a living one. It stays flipped when the outer blueprint is placed, flipped or shared.
+    - Factorissimo: a factory building in a living blueprint keeps what is built inside it, and a placement builds that inside the
+      new factory building, nested factory buildings included.
+    - Factorissimo: the production report counts the machines inside factory buildings, assuming they run at full speed.
+---------------------------------------------------------------------------------------------------
 Version: 0.1.22
 Date: 2026-12-21
   Changes:
