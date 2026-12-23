@@ -396,6 +396,10 @@ def done(game):
 def gleba_nutrients(game):
     """Biochambers burning nutrients: none brought, mash spoiling inside, nutrients fed back, eggs handed over on the ground."""
     with research(game, SEEN):
+        # (the words for the mouse are kept while the machine status is switched on: switched on here, not left to a part run before this one
+        # in the same game, as the parts now run on their own too)
+        if game.rcon.command("/sc __living-blueprints__ rcon.print(tostring(storage.lb.efficiency_view and storage.lb.efficiency_view[1] or false))").strip() != "true":
+            game.call("gui_click", "lb-efficiency")
         report = biochambers(game, "biochamber_no_nutrients.txt")
         made = by_recipe(report, "nutrients-from-yumako-mash")
         t.check("a biochamber that nothing brings nutrients to does not run", len(made) == 1 and made[0]["crafts"] == 0, made)
