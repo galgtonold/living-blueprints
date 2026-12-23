@@ -209,12 +209,14 @@ def main() -> int:
         game.call("gui_click", "lb-discard")
         game.call("gui_click", "lb-do-discard")
 
-        # The player is on the editor force while editing; everything is researched there.
+        # The player is on the editor force while editing; everything is unlocked there, but nothing researched (the game would give the
+        # player achievements for that research: Tech maniac, Research with each science pack).
         game.call("lab_open_player", parent)
         t.check("editing puts the player on the editor force",
                 game.run("rcon.print(game.players[1].force.name)").strip() == "lb-editor")
-        researched = game.run("rcon.print(tostring(game.forces['lb-editor'].technologies['rocket-silo'].researched))").strip()
-        t.check("everything is researched for the editor force", researched == "true", researched)
+        unlocked = game.run("local f = game.forces['lb-editor'] local n = 0 for _, t in pairs(f.technologies) do if t.researched then n = n + 1 end end "
+                            "rcon.print(tostring(f.recipes['rocket-silo'].enabled) .. ',' .. tostring(f.recipes['processing-unit'].enabled) .. ',' .. n)").strip()
+        t.check("everything is unlocked for the editor force, with no technology researched", unlocked == "true,true,0", unlocked)
         # Test parts stay with the design, apart from its parts, and are left out of its blueprint.
         game.call("lab_place", parent, "infinity-chest", 12.5, 12.5, 0)
         game.call("lab_place", parent, "electric-energy-interface", 14.5, 12.5, 0)
@@ -222,6 +224,14 @@ def main() -> int:
         game.call("lab_commit_player")
         t.check("leaving the editing area gives the player their own force back",
                 game.run("rcon.print(game.players[1].force.name)").strip() == "player")
+        # A game from before: its editor force has everything researched. Its research is undone once, and everything is unlocked again.
+        game.run("__living-blueprints__ game.forces['lb-editor'].research_all_technologies() "
+                 "storage.lb.editor_unresearched, storage.lb.research_done, storage.lb.research_queue = nil, nil, nil rcon.print('ok')")
+        state = lambda: game.run("__living-blueprints__ local f = game.forces['lb-editor'] local n = 0 for _, t in pairs(f.technologies) do "
+                                 "if t.researched then n = n + 1 end end rcon.print(tostring(storage.lb.research_done) .. ',' .. n .. ',' .. "
+                                 "tostring(f.recipes['rocket-silo'].enabled) .. ',' .. tostring(f.is_friend(game.forces.player)))").strip()
+        t.check("an editor force researched before has its research undone, and keeps everything unlocked and its friends",
+                t.wait_until(lambda: state() == "true,0,true,true", 30), state())
         stored = game.rcon.command("/c __living-blueprints__ local d = storage.lb.definitions['%s'] local n = {} "
                               "for _, e in pairs(d.elements) do n[#n+1] = e.name end rcon.print(#(d.tests or {}) .. ' ' .. table.concat(n, ','))"
                               % parent).strip()

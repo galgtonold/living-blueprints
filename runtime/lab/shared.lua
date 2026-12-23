@@ -127,26 +127,109 @@ function shared.research_safely(force)
   end
 end
 
+-- The editor force gets what every technology gives without any being researched: the game gives the players of a force achievements for its
+-- research (Tech maniac for all of it, "Research with" a science pack for each technology), and a player is moved to the editor force for an edit,
+-- so researching there gave them to players who had not earned them. What a technology unlocks is set on the force directly instead.
+-- (what a technology switches on, as the force property that holds it)
+local SWITCHES = {
+  ["unlock-circuit-network"] = "circuit_network_enabled", ["mining-with-fluid"] = "mining_with_fluid",
+  ["rail-planner-allow-elevated-rails"] = "rail_planner_allow_elevated_rails", ["rail-support-on-deep-oil-ocean"] = "rail_support_on_deep_oil_ocean",
+  ["cliff-deconstruction-enabled"] = "cliff_deconstruction_enabled", ["vehicle-logistics"] = "vehicle_logistics",
+  ["create-ghost-on-entity-death"] = "create_ghost_on_entity_death", ["character-logistic-requests"] = "character_logistic_requests",
+}
+-- (bonuses that technologies add up, as the force property that holds them; those the figures use are set again from the game's force or the
+-- research window afterwards, see lab.apply_research_settings)
+local BONUSES = {
+  ["character-inventory-slots-bonus"] = "character_inventory_slots_bonus", ["character-mining-speed"] = "manual_mining_speed_modifier",
+  ["character-crafting-speed"] = "manual_crafting_speed_modifier", ["character-reach-distance"] = "character_reach_distance_bonus",
+  ["character-build-distance"] = "character_build_distance_bonus", ["character-item-drop-distance"] = "character_item_drop_distance_bonus",
+  ["character-resource-reach-distance"] = "character_resource_reach_distance_bonus",
+  ["character-item-pickup-distance"] = "character_item_pickup_distance_bonus", ["character-loot-pickup-distance"] = "character_loot_pickup_distance_bonus",
+  ["character-health-bonus"] = "character_health_bonus", ["worker-robot-speed"] = "worker_robots_speed_modifier",
+  ["worker-robot-storage"] = "worker_robots_storage_bonus", ["worker-robot-battery"] = "worker_robots_battery_modifier",
+  ["laboratory-speed"] = "laboratory_speed_modifier", ["laboratory-productivity"] = "laboratory_productivity_bonus",
+  ["maximum-following-robots-count"] = "maximum_following_robot_count", ["inserter-stack-size-bonus"] = "inserter_stack_size_bonus",
+  ["bulk-inserter-capacity-bonus"] = "bulk_inserter_capacity_bonus", ["mining-drill-productivity-bonus"] = "mining_drill_productivity_bonus",
+  ["belt-stack-size-bonus"] = "belt_stack_size_bonus", ["train-braking-force-bonus"] = "train_braking_force_bonus",
+}
+
+-- What one technology unlocks, on the force (its bonuses are added up in `totals`, set once all are counted).
+local function unlock_technology(force, technology, totals)
+  for _, effect in pairs(technology.effects or {}) do
+    local kind = effect.type
+    pcall(function()
+      if kind == "unlock-recipe" then
+        local recipe = force.recipes[effect.recipe]
+        if recipe then
+          recipe.enabled = true
+        end
+      elseif kind == "unlock-quality" then
+        force.unlock_quality(effect.quality)
+      elseif kind == "unlock-space-location" then
+        force.unlock_space_location(effect.space_location)
+      elseif kind == "unlock-space-platforms" then
+        force.unlock_space_platforms()
+      elseif SWITCHES[kind] then
+        force[SWITCHES[kind]] = true
+      elseif BONUSES[kind] and type(effect.modifier) == "number" then
+        totals[kind] = (totals[kind] or 0) + effect.modifier
+      end
+    end)
+  end
+end
+
+-- The technologies whose effects the editor force gets, in a fixed order (every machine of a multiplayer game does the same steps).
+local function technology_names()
+  local names = {}
+  for name in pairs(prototypes.technology) do
+    if not ENDS_THE_GAME[name] then
+      names[#names + 1] = name
+    end
+  end
+  table.sort(names)
+  return names
+end
+
+-- A game from before this was done has its editor force researched: reset once, its research undone (with what it gave, given again after).
+local function undo_old_research(editor)
+  if storage.lb.editor_unresearched then
+    return
+  end
+  storage.lb.editor_unresearched = true
+  for _, technology in pairs(editor.technologies) do
+    if technology.researched then
+      editor.reset()
+      -- (friends with the players' forces again: the reset undid that too)
+      editor_force()
+      return
+    end
+  end
+end
+
+local function finish_unlocking(editor, totals)
+  for kind, total in pairs(totals) do
+    pcall(function()
+      editor[BONUSES[kind]] = total
+    end)
+  end
+end
+
 local function research_everything(editor)
-  -- Researching all of a big modpack's technologies takes most of a second, so it is done once: the work is spread over the first ticks of the game
-  -- (lab.background_research) and, when an edit is opened before that is done, finished here. What stays unresearched after it (infinite
-  -- technologies) is counted, so that a game with nothing new in it skips this.
-  local left = technologies_left(editor)
-  if #left > 0 and #left ~= (storage.lb.research_left or -1) then
-    local needs_care = false
-    for name in pairs(ENDS_THE_GAME) do
-      if editor.technologies[name] then
-        needs_care = true
+  -- Going through all of a big modpack's technologies takes a while, so it is done once: the work is spread over the first ticks of the game
+  -- (lab.background_research) and, when an edit is opened before that is done, finished here.
+  local root = storage.lb
+  if root.research_done ~= true then
+    undo_old_research(editor)
+    local names = root.research_queue or technology_names()
+    local totals = root.research_totals or {}
+    for index = root.research_queue and root.research_next or 1, #names do
+      local technology = prototypes.technology[names[index]]
+      if technology then
+        unlock_technology(editor, technology, totals)
       end
     end
-    if needs_care then
-      for _, name in ipairs(left) do
-        editor.technologies[name].researched = true
-      end
-    else
-      editor.research_all_technologies()
-    end
-    storage.lb.research_left = #technologies_left(editor)
+    finish_unlocking(editor, totals)
+    root.research_done, root.research_queue, root.research_totals = true, nil, nil
   end
   allow_belt_stacks(editor)
   -- (what the player set by hand in the research window, if anything, replaces what that gave)
@@ -157,40 +240,37 @@ end
 
 -- The same work a few technologies at a time (a tick each of the first ticks after a game starts, or a mod changes), so that opening an edit
 -- never has to do it all at once. Only plain data goes in storage, so every machine of a multiplayer game does the same steps.
-local RESEARCH_PER_TICK = 3
+local RESEARCH_PER_TICK = 20
 function lab.background_research()
   local root = storage.lb
   if not root or root.research_done == true or game.tick < 120 then
     return
   end
   if not root.research_queue then
-    local editor = editor_force()
-    root.research_queue = technologies_left(editor)
+    undo_old_research(editor_force())
+    root.research_queue = technology_names()
     root.research_next = 1
-    if #root.research_queue == 0 then
-      root.research_left = 0
-      root.research_done, root.research_queue = true, nil
-      return
-    end
+    root.research_totals = {}
   end
   local editor = game.forces[EDITOR_FORCE]
   -- (the editor's force merged away or deleted since the queue was made, by /lb-before-removal or another mod: made anew with the next edit)
   if not (editor and editor.valid) then
-    root.research_queue = nil
+    root.research_queue, root.research_totals = nil, nil
     return
   end
   local queue = root.research_queue
   local last = math.min(#queue, root.research_next + RESEARCH_PER_TICK - 1)
   for index = root.research_next, last do
-    local technology = editor.technologies[queue[index]]
+    local technology = prototypes.technology[queue[index]]
     if technology then
-      technology.researched = true
+      unlock_technology(editor, technology, root.research_totals)
     end
   end
   root.research_next = last + 1
   if last >= #queue then
-    root.research_left = #technologies_left(editor)
-    root.research_done, root.research_queue = true, nil
+    finish_unlocking(editor, root.research_totals)
+    allow_belt_stacks(editor)
+    root.research_done, root.research_queue, root.research_totals = true, nil, nil
   end
 end
 

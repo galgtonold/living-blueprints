@@ -1526,7 +1526,12 @@ script.on_event(defines.events.on_research_reversed, research_changed)
 local function research_reset(event)
   local force = event.force
   local editor = game.forces[lab_shared.EDITOR_FORCE]
-  if not (force and force.valid) or (editor and force == editor) then
+  if not (force and force.valid) then
+    return
+  end
+  -- (the editor force's own effects reset, by a mod or a command: what it unlocks without research is given again, see lab.background_research)
+  if editor and force == editor then
+    storage.lb.research_done, storage.lb.research_queue, storage.lb.research_totals = nil, nil, nil
     return
   end
   storage.lb.research_epoch = (storage.lb.research_epoch or 0) + 1
