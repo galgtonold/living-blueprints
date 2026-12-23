@@ -750,6 +750,10 @@ for _, size in ipairs(hit_sizes) do
   })
 end
 
+-- The mod's own tool-button icons, drawn as the game's are (tools/media/draw_icons.py): the earlier versions of a blueprint.
+data:extend({ { type = "sprite", name = "lb-history", filename = "__living-blueprints__/graphics/icons/history.png", size = 64, scale = 0.5,
+  flags = { "gui-icon" } } })
+
 -- The "?" of the title bars, as the game's own frame buttons have their icons: white, black when hovered.
 for _, name in ipairs({ "help-white", "help-black" }) do
   data:extend({ { type = "sprite", name = "lb-" .. name, filename = "__living-blueprints__/graphics/icons/" .. name .. ".png", size = 64, scale = 0.5,

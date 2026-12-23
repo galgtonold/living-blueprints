@@ -29,7 +29,7 @@ def main() -> int:
         t.check("the player opens the design", game.call("lab_open_player", parent).get("ok") is True)
         game.call("rebuild_banner")
         picked = game.call("icon_pick", 1, "iron-plate")
-        t.check("the icon preview shows the chosen icon, and the action buttons sit apart from the pen",
+        t.check("the icon preview shows the chosen icon, and the action buttons sit in a row of their own below the name",
                 picked.get("icons") == 1 and picked.get("pushed") is True, picked)
         game.call("icon_pick", 2, "copper-plate")
         game.call("icon_pick", 3, "iron-gear-wheel")

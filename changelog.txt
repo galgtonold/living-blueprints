@@ -2,10 +2,12 @@
 Version: 0.1.26
 Date: 2026-12-23
   Features:
-    - Earlier versions of a blueprint: each save keeps the blueprint as it was before (the last 20 of each). The clock button in the
+    - Earlier versions of a blueprint: each save keeps the blueprint as it was before (the last 20 of each). The history button in the
       editor lists them, with when and by whom they were saved and how many parts they have, and restores one: the blueprint and its
       placements change to it, and the blueprint as it was stays in the list, so a restore can be undone the same way. The game's own
       undo cannot reach back that far: it is emptied whenever you go into the editor or out of it.
+  Changes:
+    - The editor's buttons for the blueprint as a whole sit in a row of their own below its name, so a long name has room.
 ---------------------------------------------------------------------------------------------------
 Version: 0.1.25
 Date: 2026-12-23

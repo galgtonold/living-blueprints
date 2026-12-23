@@ -3751,7 +3751,7 @@ function api.versions_restore(definition_id, index)
   gui.versions_restore_asked(player, { definition = definition_id, index = index })
   local asked = player.gui.screen["lb-confirm"] ~= nil
   gui.versions_restore(player, { definition = definition_id, index = index })
-  return json({ asked = asked, open = lab.open_for(player), sprite = helpers.is_valid_sprite_path("utility/clock") })
+  return json({ asked = asked, open = lab.open_for(player), sprite = helpers.is_valid_sprite_path("lb-history") })
 end
 
 -- (for tests) the newest item of the player's undo queue: how many items, and the tag of the window's marker on it.
@@ -3949,7 +3949,7 @@ function api.merge_part_click(instance_id, pick)
 end
 
 -- Chooses an icon in a slot of the editing panel, as the player does; says how many icons the preview draws and
--- whether the editor's action buttons sit at the right of the pen.
+-- whether the editor's action buttons sit in their own row, apart from the name and its pen.
 function api.icon_pick(slot, name)
   local player = game.players[1]
   local frame = player.gui.screen["lb-banner"]
@@ -3965,7 +3965,8 @@ function api.icon_pick(slot, name)
     count = count + #child.children
   end
   local filler = shared_find(frame, "lb-actions-filler")
-  return json({ icons = count, pushed = filler ~= nil and filler.parent.children[1].type == "label" })
+  local pen = shared_find(frame, "lb-meta-name-edit")
+  return json({ icons = count, pushed = filler ~= nil and pen ~= nil and filler.parent ~= pen.parent })
 end
 
 -- Turns the infinity pipe at a place, as R over it does; says its new name and what it joins.

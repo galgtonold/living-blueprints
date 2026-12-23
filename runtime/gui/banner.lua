@@ -161,11 +161,16 @@ function gui.build_banner(player)
       arrow.style.font_color = shared.TONE.muted
     end
   end
-  local strip = inset.add({ type = "frame", style = "subheader_frame" })
+  -- The name has the first row to itself (with the pen); what is done with the design sits in a row below it, so neither crowds the other.
+  local open_id = lab.open_for(player)
+  local strip = inset.add({ type = "frame", style = "subheader_frame", direction = "vertical" })
   strip.style.horizontally_stretchable = true
-  strip.style.height = 36
+  strip.style.height = open_id and 64 or 36
+  local rows = strip.add({ type = "flow", direction = "vertical" })
+  rows.style.vertical_spacing = 2
+  rows.style.horizontally_stretchable = true
   local renaming = storage.lb.renaming_meta and storage.lb.renaming_meta[player.index]
-  local name_row = strip.add({ type = "flow", direction = "horizontal" })
+  local name_row = rows.add({ type = "flow", name = "lb-name-row", direction = "horizontal" })
   name_row.style.vertical_align = "center"
   name_row.style.horizontally_stretchable = true
   if renaming then
@@ -176,7 +181,7 @@ function gui.build_banner(player)
     name_field.select_all()
     tool_button(name_row, "lb-meta-name-ok", "utility/check_mark", { "lb.meta-name-ok" })
   else
-    -- (a long name is shortened, the whole of it is in the tooltip: the buttons at the right must stay inside the panel)
+    -- (a long name is shortened, the whole of it is in the tooltip)
     -- (with the design's icons in front, as the game shows a blueprint's: chosen ones, or the one it gets from what it makes)
     local icons = ""
     for _, icon in ipairs(meta.icons or {}) do
@@ -185,9 +190,7 @@ function gui.build_banner(player)
         icons = icons .. "[" .. kind .. "=" .. icon.name .. "]"
       end
     end
-    -- (the name is cut to leave room for the buttons at the right: one more, the share button with several players, takes about 4 letters)
-    local open_id = lab.open_for(player)
-    local limit = not open_id and 18 or (sharing.enforced() and sharing.owner(open_id) ~= nil) and 10 or 14
+    local limit = 30
     local name_label = name_row.add({ type = "label", caption = (icons ~= "" and icons .. " " or "") .. short(meta.name or "", limit),
       style = "subheader_caption_label" })
     if #(meta.name or "") > limit then
@@ -196,34 +199,37 @@ function gui.build_banner(player)
     local pen = tool_button(name_row, "lb-meta-name-edit", "utility/rename_icon", { "lb.meta-name-edit" })
     pen.style.size = 22
     pen.style.padding = 1
-    -- What is done with the design as a whole sits at the right, set apart from the pen, as the game does.
-    if open_id then
-      local push = name_row.add({ type = "empty-widget", name = "lb-actions-filler" })
-      push.style.horizontally_stretchable = true
-      -- Parameters: what a placement of the design can choose; they are made and bound in their own window.
-      -- (green, as the game's own confirming tool buttons are)
-      name_row.add({ type = "sprite-button", name = "lb-params-open", sprite = "item/parameter-0", style = "tool_button_green",
-        tooltip = { "", { "lb.pm-edit-tip" }, "\n", gui.params_summary(player) } })
-      tool_button(name_row, "lb-tree", "item/blueprint-book", { "lb.tree-tip" }, { definition = open_id })
-      -- With several players: whether the others see the design (a shared one is the force's, a private one only yours).
-      if sharing.enforced() and sharing.owner(open_id) ~= nil then
-        local is_shared = sharing.is_shared(open_id)
-        local mine = sharing.owner(open_id) == player.index
-        local button = name_row.add({ type = "sprite-button", name = "lb-share", sprite = "utility/player_force_icon", style = is_shared and "tool_button_green" or "tool_button",
-          tooltip = mine and (is_shared and { "lb.share-on-tip" } or { "lb.share-off-tip" }) or { "lb.share-not-owner-tip", sharing.owner_name(open_id) },
-          tags = { definition = open_id } })
-        button.enabled = mine
-      end
-      -- (copies of it built in the world without being placements of it: found, shown, and linked one by one, see gui/copies.lua)
-      tool_button(name_row, "lb-find-copies", "utility/search_icon", { "lb.copies-find-tip" }, { definition = open_id })
-      -- (the versions it had before its saves, to go back to one: see gui/versions.lua)
-      tool_button(name_row, "lb-versions", "utility/clock", { "lb.versions-tip" }, { definition = open_id })
-      tool_button(name_row, "lb-duplicate", "utility/copy", { "lb.duplicate" }, { definition = open_id })
-      tool_button(name_row, "lb-export", "utility/export", { "lb.export-one" }, { definition = open_id })
-      -- Taking the design out of the library: the red trash can, as the game has it for a blueprint.
-      name_row.add({ type = "sprite-button", name = "lb-delete-editing", sprite = "utility/trash", style = "tool_button_red",
-        tooltip = { "lb.delete-design-tip" } })
+  end
+  if open_id then
+    local actions = rows.add({ type = "flow", name = "lb-actions-row", direction = "horizontal" })
+    actions.style.vertical_align = "center"
+    actions.style.horizontally_stretchable = true
+    -- At the left what is in the design and who sees it; at the right what is done with the design as a whole, the trash can last.
+    -- Parameters: what a placement of the design can choose; they are made and bound in their own window.
+    -- (green, as the game's own confirming tool buttons are)
+    actions.add({ type = "sprite-button", name = "lb-params-open", sprite = "item/parameter-0", style = "tool_button_green",
+      tooltip = { "", { "lb.pm-edit-tip" }, "\n", gui.params_summary(player) } })
+    tool_button(actions, "lb-tree", "item/blueprint-book", { "lb.tree-tip" }, { definition = open_id })
+    -- With several players: whether the others see the design (a shared one is the force's, a private one only yours).
+    if sharing.enforced() and sharing.owner(open_id) ~= nil then
+      local is_shared = sharing.is_shared(open_id)
+      local mine = sharing.owner(open_id) == player.index
+      local button = actions.add({ type = "sprite-button", name = "lb-share", sprite = "utility/player_force_icon", style = is_shared and "tool_button_green" or "tool_button",
+        tooltip = mine and (is_shared and { "lb.share-on-tip" } or { "lb.share-off-tip" }) or { "lb.share-not-owner-tip", sharing.owner_name(open_id) },
+        tags = { definition = open_id } })
+      button.enabled = mine
     end
+    local push = actions.add({ type = "empty-widget", name = "lb-actions-filler" })
+    push.style.horizontally_stretchable = true
+    -- (copies of it built in the world without being placements of it: found, shown, and linked one by one, see gui/copies.lua)
+    tool_button(actions, "lb-find-copies", "utility/search_icon", { "lb.copies-find-tip" }, { definition = open_id })
+    -- (the versions it had before its saves, to go back to one: see gui/versions.lua)
+    tool_button(actions, "lb-versions", "lb-history", { "lb.versions-tip" }, { definition = open_id })
+    tool_button(actions, "lb-duplicate", "utility/copy", { "lb.duplicate" }, { definition = open_id })
+    tool_button(actions, "lb-export", "utility/export", { "lb.export-one" }, { definition = open_id })
+    -- Taking the design out of the library: the red trash can, as the game has it for a blueprint.
+    actions.add({ type = "sprite-button", name = "lb-delete-editing", sprite = "utility/trash", style = "tool_button_red",
+      tooltip = { "lb.delete-design-tip" } })
   end
 
   local scroll = inset.add({ type = "scroll-pane", style = "naked_scroll_pane", horizontal_scroll_policy = "never" })
