@@ -263,12 +263,42 @@ local function resolve_part(instance, element_id, choice, batch, item)
     for _, entry in ipairs(world.scan_ghosts(surface, force, area)) do
       entries[#entries + 1] = entry
     end
+    local own_building
     for _, entry in ipairs(entries) do
       local is_own_version = same_point(entry.state.position, master.position)
         and same_part(entry.state.name, master.name)
       if is_own_version or world.overlaps(master, entry.state) then
         old[#old + 1] = entry.world
+        if is_own_version and entry.state.name == master.name and entry.state.quality == master.quality and not entry.state.ghost
+            and entry.world and entry.world.valid and entry.world.type ~= "entity-ghost" then
+          own_building = entry.world
+        end
       end
+    end
+    -- The player's version is the very building the design has there, differing only in its settings or the way it faces: changed in place,
+    -- as a placement does with such a change (see sync), not taken down and built again.
+    if own_building and #old == 1 and not own_building.to_be_deconstructed()
+        and (own_building.direction == (master.direction or defines.direction.north) or pcall(function()
+          own_building.direction = master.direction or defines.direction.north
+          assert(own_building.direction == (master.direction or defines.direction.north))
+        end))
+        and world.apply_settings(surface, force, instance.definition, element_id, master) then
+      old = {}
+      if instance.pending then
+        instance.pending[element_id] = nil
+      end
+      instance.base[element_id] = master
+      local remaining = {}
+      for _, item in ipairs(instance.conflicts) do
+        if item.element_id ~= element_id then
+          remaining[#remaining + 1] = item
+        end
+      end
+      instance.conflicts = remaining
+      if not batch then
+        map.refresh()
+      end
+      return { ok = true }
     end
     -- (what is ordered removed already is not in a capture: the part waits for it all the same, rather than being refused for it)
     if #old > 0 or world.removal_pending(surface, force, master) then

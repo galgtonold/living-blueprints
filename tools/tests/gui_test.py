@@ -626,7 +626,14 @@ def run_splitter_pictures(game: "t.Game") -> None:
     t.check("the pictures of the visual merge show each splitter's priorities: the blueprint's, the world's, and the result of the choice (the blueprint's at first)",
             shown == "none/left right/none none/left", (shown, visual))
     game.call("gui_click", "lb-merge-part-cancel")
-    game.call("gui_click", "lb-resolve-all-local", {"instance": instance["id"], "choice": "local"})
+    # The blueprint's choice for a part that differs only in its settings: the splitter is changed where it stands, not ordered taken down.
+    game.call("gui_click", "lb-resolve-all-master", {"instance": instance["id"], "choice": "master"})
+    after = game.run("local s = game.surfaces.nauvis local n = 0 for _, e in pairs(s.find_entities_filtered{area=%s}) do "
+                     "if e.name == 'entity-ghost' or e.to_be_deconstructed() then n = n + 1 end end "
+                     "local sp = s.find_entities_filtered{name='splitter', area=%s}[1] "
+                     "rcon.print(sp.splitter_input_priority .. '/' .. sp.splitter_output_priority .. ' ' .. n)" % (area, area)).strip()
+    t.check("resolved with the blueprint's choice, the splitter takes its settings in place, with nothing ordered taken down or built",
+            after == "none/left 0" and game.call("instance_conflicts", instance["id"]) == [], (after, game.call("instance_conflicts", instance["id"])))
 
 
 # The parts in their order. Each sets up what it needs when it runs alone (`LB_ONLY=run_conflicts,run_production`): the example cell placed,
