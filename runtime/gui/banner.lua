@@ -185,16 +185,18 @@ function gui.build_banner(player)
         icons = icons .. "[" .. kind .. "=" .. icon.name .. "]"
       end
     end
-    local name_label = name_row.add({ type = "label", caption = (icons ~= "" and icons .. " " or "") .. short(meta.name or "", 18),
+    -- (the name is cut to leave room for the buttons at the right: one more, the share button with several players, takes about 4 letters)
+    local open_id = lab.open_for(player)
+    local limit = not open_id and 18 or (sharing.enforced() and sharing.owner(open_id) ~= nil) and 10 or 14
+    local name_label = name_row.add({ type = "label", caption = (icons ~= "" and icons .. " " or "") .. short(meta.name or "", limit),
       style = "subheader_caption_label" })
-    if #(meta.name or "") > 18 then
+    if #(meta.name or "") > limit then
       name_label.tooltip = meta.name
     end
     local pen = tool_button(name_row, "lb-meta-name-edit", "utility/rename_icon", { "lb.meta-name-edit" })
     pen.style.size = 22
     pen.style.padding = 1
     -- What is done with the design as a whole sits at the right, set apart from the pen, as the game does.
-    local open_id = lab.open_for(player)
     if open_id then
       local push = name_row.add({ type = "empty-widget", name = "lb-actions-filler" })
       push.style.horizontally_stretchable = true
