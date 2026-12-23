@@ -1,4 +1,12 @@
 ---------------------------------------------------------------------------------------------------
+Version: 0.1.25
+Date: 2026-12-23
+  Changes:
+    - In the editor, the quick bar hands out modules and other items too, the same way the item picker does, not only buildings.
+  Bugfixes:
+    - A machine whose recipe needs no fluid (an assembling machine making gear wheels, say) was taken away again when its blueprint was
+      placed flipped top to bottom.
+---------------------------------------------------------------------------------------------------
 Version: 0.1.24
 Date: 2026-12-23
   Changes:
