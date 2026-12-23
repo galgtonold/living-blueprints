@@ -430,9 +430,12 @@ function gui.hotbar_pressed(player, slot)
   end)
   local filter = ok and entry and entry.filter
   local name = filter and (type(filter) == "table" and filter.name or filter)
+  local quality = type(filter) == "table" and filter.quality or nil
+  quality = quality and (type(quality) == "string" and quality or quality.name) or nil
   local item = name and prototypes.item[name]
-  if item and (item.place_result or item.place_as_tile_result) then
-    ghost_in_hand(player, name)
+  -- (anything the item picker hands out as well: buildings and tiles as ghosts, modules and other items as a stack, see ghost_in_hand)
+  if item and is_pickable(item) then
+    ghost_in_hand(player, name, quality)
   end
 end
 

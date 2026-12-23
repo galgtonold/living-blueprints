@@ -111,6 +111,11 @@ def main() -> int:
         pressed = game.call("hotbar_press", 3, "stone-furnace")
         t.check("a quick bar item that is not in the inventory is in the hand as a ghost", pressed.get("ghost") == "stone-furnace", pressed)
         game.run("game.players[1].clear_cursor()")
+        # (a module as well, as the item picker hands it out: not only things that are built)
+        pressed = game.call("hotbar_press", 4, "speed-module")
+        t.check("a quick bar module that is not in the inventory is in the hand, as from the item picker",
+                "speed-module" in (pressed.get("ghost"), pressed.get("stack")), pressed)
+        game.run("game.players[1].clear_cursor()")
 
         # ---- the item picker (E) holds the game's own chooser
         game.call("picker_open")

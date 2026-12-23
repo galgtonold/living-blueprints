@@ -1946,7 +1946,8 @@ function api.hotbar_press(slot, item)
   player.set_active_quick_bar_page(1, 1)
   gui.hotbar_pressed(player, slot)
   local ghost = player.cursor_ghost
-  return json({ ghost = ghost and (ghost.name.name or ghost.name) or nil })
+  local stack = player.cursor_stack
+  return json({ ghost = ghost and (ghost.name.name or ghost.name) or nil, stack = stack and stack.valid_for_read and stack.name or nil })
 end
 
 -- The components list of the editing panel as the editing area has it now: { name, count } for each kind of part.
