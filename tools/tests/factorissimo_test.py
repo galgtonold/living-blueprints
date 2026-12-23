@@ -68,6 +68,20 @@ def main() -> int:
                   "s.create_entity{name = 'wooden-chest', position = {%s, %s}, force = 'player', raise_built = true}"
             % (json.dumps(source["surface"]), source["x"] - 3.5, source["y"] - 3.5, source["x"] + 2.5, source["y"] + 2.5))
         t.check("with a machine and a chest inside", inside(game, source) == ["assembling-machine-1", "wooden-chest"], inside(game, source))
+        # A port joined by a chest outside and one inside (w1: outside at -4.5, -2.5 from the building, inside at -15.5, -9.5 from the floor's
+        # middle), set to move items inwards every 180 ticks (its settings, which Factorissimo keeps by port and kind).
+        lua(game, "game.surfaces.nauvis.create_entity{name = 'iron-chest', position = {16, 18}, force = 'player', raise_built = true} "
+                  "game.surfaces[%s].create_entity{name = 'iron-chest', position = {%s, %s}, force = 'player', raise_built = true}"
+            % (json.dumps(source["surface"]), source["x"] - 15.5, source["y"] - 9.5))
+        # (Factorissimo's storage is read and set in its own Lua state)
+        fs = lambda code: game.rcon.command("/sc __factorissimo-2-notnotmelon__ local out = nil " + code + " rcon.print(helpers.table_to_json({ v = out }))")
+        port = lambda fid: (lambda v: v.get("v") if isinstance(v, dict) else None)(json.loads(fs(
+            "local f = storage.factories[%d] local s = f and f.connection_settings and f.connection_settings.w1 "
+            "out = s and s.chest and {mode = s.chest.mode, delay = s.chest.delay} or nil" % fid).strip() or "{}"))
+        joined = t.wait_until(lambda: port(source["id"]), 10)
+        fs("local s = storage.factories[%d].connection_settings.w1.chest s.mode = 1 s.delay = 180" % source["id"])
+        t.check("the port between the chests is joined, and set inwards every 180 ticks", port(source["id"]) == {"mode": 1, "delay": 180},
+                (joined, port(source["id"])))
         game.call("capture", "fsfactory", 10, 10, 31, 31)
         game.run("game.players[1].teleport({x=60, y=5})")
         game.call("give", "fsfactory")
@@ -78,8 +92,10 @@ def main() -> int:
         t.check("placed, the blueprint builds a factory building", bool(copy), (placed, copy))
         if copy:
             got = t.wait_until(lambda: inside(game, copy) or None, 15)
-            t.check("and the machine and the chest inside it", got and sorted(n.replace("ghost:", "") for n in got) == ["assembling-machine-1", "wooden-chest"],
+            t.check("and the machine and the chest inside it", got and {"assembling-machine-1", "wooden-chest"} <= {n.replace("ghost:", "") for n in got},
                     got)
+            t.check("and its port keeps its settings: inwards, every 180 ticks", t.wait_until(lambda: port(copy["id"]) == {"mode": 1, "delay": 180}, 10),
+                    port(copy["id"]))
         placement = t.wait_until(lambda: [i for i in game.call("instances") if i["definition"] == "fsfactory"], 6)
         t.check("the placed factory building is a placement with nothing in conflict (Factorissimo's own parts around it are not taken for others)",
                 placement and len(placement) == 1 and game.call("instance", placement[0]["id"])["conflicts"] == [],
@@ -103,7 +119,7 @@ def main() -> int:
         t.check("its factory building stands in the editor with a floor of its own", bool(in_lab), in_lab)
         if in_lab:
             got = t.wait_until(lambda: inside(game, in_lab) or None, 10)
-            t.check("with the machine and the chest inside", got and sorted(n.replace("ghost:", "") for n in got) == ["assembling-machine-1", "wooden-chest"],
+            t.check("with the machine and the chest inside", got and {"assembling-machine-1", "wooden-chest"} <= {n.replace("ghost:", "") for n in got},
                     got)
         saved = game.call("lab_commit_player")
         t.check("saved", "error" not in saved, saved)
@@ -118,7 +134,7 @@ def main() -> int:
             return sum(rate for key, rate in (report.get("produced") or {}).items() if "iron-gear-wheel" in key)
         t.check("saved from the editor, the report still counts what is inside (both placements)",
                 bool(t.wait_until(lambda: abs(gears_made() - 2.0) < 0.1, 6)), game.call("production"))
-        t.check("saved from the editor, it still builds what is inside", got and sorted(n.replace("ghost:", "") for n in got) == ["assembling-machine-1", "wooden-chest"],
+        t.check("saved from the editor, it still builds what is inside", got and {"assembling-machine-1", "wooden-chest"} <= {n.replace("ghost:", "") for n in got},
                 got)
         game.run("game.players[1].clear_cursor()")
 

@@ -114,8 +114,24 @@ local function factory_contents(building, depth)
       always_include_tiles = true, include_trains = true, include_station_names = true })
     -- (more than the two anchors: something stands inside)
     local parts = 0
+    -- The settings of the factory's ports (Factorissimo keeps them on the indicators inside, by port and kind, and gives them as the
+    -- indicator's tags in a blueprint a player makes: its on_built takes them back from the ghost, as from ours)
+    local indicators = {}
+    for cid, indicator in pairs(factory.connection_indicators or {}) do
+      if indicator.valid then
+        indicators[indicator.unit_number] = cid
+      end
+    end
     for index, entity in pairs(mapping) do
-      if entity.valid and entity.name ~= "factory-blueprint-anchor" then
+      local cid = entity.valid and indicators[entity.unit_number]
+      local ctype = cid and entity.name:match("^factory%-connection%-indicator%-(.-)%-")
+      local settings = ctype and factory.connection_settings and factory.connection_settings[cid] and factory.connection_settings[cid][ctype]
+      for key, value in pairs(type(settings) == "table" and settings or {}) do
+        stack.set_blueprint_entity_tag(index, key, value)
+      end
+    end
+    for index, entity in pairs(mapping) do
+      if entity.valid and entity.name ~= "factory-blueprint-anchor" and not indicators[entity.unit_number] then
         parts = parts + 1
         if depth < FACTORY_DEPTH and is_factory(entity.name) then
           local inner = factory_contents(entity, depth + 1)

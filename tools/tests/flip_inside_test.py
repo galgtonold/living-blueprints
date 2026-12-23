@@ -120,6 +120,43 @@ def main() -> int:
                     len(links) == 1 and links[0]["mirror"] is False and len(game.call("definition", "flparent")["elements"]) == 1,
                     (links, game.call("definition", "flparent")))
         game.call("clear_area", *AREA)
+        if game.call("lab_state")["open"]:
+            game.call("discard_player")
+            t.wait_until(lambda: not game.call("lab_state")["open"], 10)
+
+        # A blueprint inside with a train: flipped, its train comes along on the flipped rails (it was left out).
+        game.run("local s = game.surfaces.nauvis local f = game.forces.player "
+                 "for i = 0, 6 do s.create_entity{name='straight-rail', position={x=2751, y=-899+i*2}, direction=defines.direction.north, force=f} end "
+                 "s.create_entity{name='inserter', position={x=2755.5, y=-898.5}, direction=defines.direction.east, force=f} "
+                 "s.create_entity{name='locomotive', position={x=2751, y=-894}, orientation=0, force=f}")
+        game.call("capture", "fltrain", 2748, -902, 2758, -884)
+        t.check("a blueprint with rails and a train is made", game.call("definition", "fltrain")["trains"] == 1, game.call("definition", "fltrain"))
+        game.run("for _, e in pairs(game.surfaces.nauvis.find_entities_filtered{type='locomotive'}) do e.destroy() end")
+        game.call("clear_area", *AREA)
+        game.call("create_definition", "fltparent")
+        t.check("its outer blueprint opens", game.call("lab_open_player", "fltparent").get("ok") is True)
+        game.call("lab_place", "fltparent", "small-electric-pole", 5.5, 5.5, 0)
+        game.call("lab_place_child", "fltparent", "fltrain", 20, 20, True)
+        t.wait_until(lambda: game.call("lab_pending_now")["pending"] >= 1)
+        lab = game.call("lab_entities", "fltparent")
+        loco = [e for e in lab if e["name"] == "locomotive"]
+        rails = sorted({e["x"] for e in lab if e["name"] == "straight-rail"})
+        arm = [e for e in lab if e["name"] == "inserter"]
+        t.check("placed flipped, its train stands on its rails, which are on the inserter's other side now",
+                len(loco) == 1 and len(rails) == 1 and abs(loco[0]["x"] - rails[0]) < 0.01 and arm and rails[0] > arm[0]["x"],
+                (loco, rails, arm))
+        game.call("lab_commit_player")
+        flipped_trains = game.call("definition", "fltparent")["trains"]
+        # (the same blueprint put in unflipped, for what the outer one keeps of its train)
+        game.call("create_definition", "fltparent2")
+        game.call("lab_open_player", "fltparent2")
+        game.call("lab_place", "fltparent2", "small-electric-pole", 5.5, 5.5, 0)
+        game.call("lab_place_child", "fltparent2", "fltrain", 20, 20)
+        t.wait_until(lambda: game.call("lab_pending_now")["pending"] >= 1)
+        game.call("lab_commit_player")
+        t.check("and the outer blueprint keeps the train as it does with the one inside unflipped",
+                flipped_trains == game.call("definition", "fltparent2")["trains"], (flipped_trains, game.call("definition", "fltparent2")))
+        game.run("for _, e in pairs(game.surfaces['living-blueprints-lab'].find_entities_filtered{type='locomotive'}) do e.destroy() end")
     return t.summary()
 
 

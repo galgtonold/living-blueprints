@@ -388,9 +388,9 @@ local function refresh_mirror(definition_id, editing, overrides, flipped)
     }, world.element_tags(definition_id, element_id))
     entities[index].position = { x = entities[index].position.x - corner.x, y = entities[index].position.y - corner.y }
   end
-  -- The design's trains come along in its blueprint (the placement itself never builds or compares them). (Not in one flipped: they are not
-  -- turned or flipped with the rest.)
-  for _, train in ipairs(not flipped and stored.trains or {}) do
+  -- The design's trains come along in its blueprint (the placement itself never builds or compares them). Flipped, each is flipped with the
+  -- rails: x to -x, and its orientation (0 north, a quarter east, turning clockwise) to the other side.
+  for _, train in ipairs(stored.trains or {}) do
     local train_entity = {}
     for key, value in pairs(train) do
       train_entity[key] = value
@@ -405,7 +405,11 @@ local function refresh_mirror(definition_id, editing, overrides, flipped)
       end
     end
     if train_entity.position then
-      train_entity.position = { x = train_entity.position.x - corner.x, y = train_entity.position.y - corner.y }
+      local x = flipped and -train_entity.position.x or train_entity.position.x
+      train_entity.position = { x = x - corner.x, y = train_entity.position.y - corner.y }
+    end
+    if flipped and type(train_entity.orientation) == "number" then
+      train_entity.orientation = (1 - train_entity.orientation) % 1
     end
     entities[#entities + 1] = train_entity
   end
