@@ -1058,7 +1058,9 @@ function sync.instance(instance_id, definitions, region, with_tiles)
     elseif action.op == "replace" then
       local old = world_entities[element_id]
       local current = locals[element_id]
-      local target = master[element_id]
+      -- (what the plan builds: the design's part, or it with what the player changed of it kept, see diff.merge; the base is the design's part
+      -- either way, see the base updates below)
+      local target = action.state or master[element_id]
       local marked = destroyed_ghost[element_id] and marked_at(surface, force, target)
       if marked and marked.valid and marked.direction == (target.direction or defines.direction.north) then
         -- A plan put over a building ordered removed, and the design went back to that building: the removal is called off instead

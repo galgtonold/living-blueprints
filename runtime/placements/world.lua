@@ -469,6 +469,22 @@ function world.apply_settings(surface, force, definition_id, element_id, element
   return ok
 end
 
+-- Gives a building standing on a surface of the mod's own (a picture of the merge window) the settings of a state, as a blueprint of it pasted
+-- over it does: a splitter's priorities and filter, an inserter's filters, a machine's recipe, whatever the blueprint keeps. Tells no one.
+function world.paste_settings(surface, force, element_state)
+  local stack = scratch()
+  if not pcall(stack.set_blueprint_entities, { state.to_blueprint_entity(element_state, 1, {}) }) then
+    return false
+  end
+  storage.lb.suppress_tracking = game.tick
+  local ok = pcall(function()
+    stack.build_blueprint({ surface = surface, force = force, position = element_state.position, build_mode = defines.build_mode.normal,
+      raise_built = false })
+  end)
+  storage.lb.suppress_tracking = nil
+  return ok
+end
+
 -- Builds one element as a real building with its settings, telling no one (no mod hears of it, nothing is tracked): for the copies of designs the
 -- mod builds out of sight to work out their figures (see flow/variants.lua). Returns the entity or nil.
 function world.build_quietly(surface, force, element_state)

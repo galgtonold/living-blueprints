@@ -594,9 +594,44 @@ def run_upgrades(game: "t.Game") -> None:
     t.check("and the module the design added is asked for", after.split()[2] != "0" or after.split()[3] == "1", after)
 
 
+def run_splitter_pictures(game: "t.Game") -> None:
+    """The pictures of the visual merge show a splitter's settings (its priorities), as alt mode does in the game: two splitters that differ
+    only in their priority looked the same in them."""
+    game.call("clear_area", 50, 40, 100, 80)
+    game.call("place", "splitter", 56, 45.5, 0)
+    game.run("game.surfaces.nauvis.find_entity('splitter', {56, 45.5}).splitter_input_priority = 'left' rcon.print('ok')")
+    game.call("capture", "scell", 54, 44, 58, 47)
+    game.call("clear_area", 50, 40, 60, 50)
+    game.call("give", "scell")
+    game.call("place_from_cursor", 80, 60.5, 0)
+    instance = t.wait_until(lambda: [i for i in game.call("instances") if i["definition"] == "scell"])[0]
+    area = "{{70, 50}, {90, 70}}"
+    game.run("for _, g in pairs(game.surfaces.nauvis.find_entities_filtered{name='entity-ghost', area=%s}) do g.revive{raise_revive=true} end" % area)
+    game.call("sync_instance", instance["id"])
+    # (the same setting changed both ways: the player's input on the right, the blueprint's output on the left and its input on none)
+    game.run("game.surfaces.nauvis.find_entities_filtered{name='splitter', area=%s}[1].splitter_input_priority = 'right'" % area)
+    game.call("sync_instance", instance["id"])
+    splitter = [e for e in game.call("definition", "scell")["elements"] if e["name"] == "splitter"][0]
+    game.call("edit_definition", "scell", {"op": "replace", "element_id": splitter["id"], "name": "splitter", "x": splitter["x"], "y": splitter["y"],
+                                           "direction": 0, "settings": {"input_priority": "none", "output_priority": "left"}})
+    t.wait_until(lambda: game.call("instance_conflicts", instance["id"]) or None, 6)
+    game.run("game.players[1].teleport({x=80, y=64})")
+    visual = game.call("merge_part_click", instance["id"], False)
+    shown = game.run("local f = game.players[1].gui.screen['lb-merge-part'] local function find(e, n) if e.name == n then return e end "
+                     "for _, c in pairs(e.children) do local r = find(c, n) if r then return r end end end local out = {} "
+                     "for view = 1, 3 do local c = find(f, 'lb-merge-view-' .. view) "
+                     "local s = game.surfaces[c.surface_index].find_entities_filtered{name='splitter', position=c.position, radius=8}[1] "
+                     "out[view] = s and (s.splitter_input_priority .. '/' .. s.splitter_output_priority) or 'none' end "
+                     "rcon.print(table.concat(out, ' '))").strip()
+    t.check("the pictures of the visual merge show each splitter's priorities: the blueprint's, the world's, and the result of the choice (the blueprint's at first)",
+            shown == "none/left right/none none/left", (shown, visual))
+    game.call("gui_click", "lb-merge-part-cancel")
+    game.call("gui_click", "lb-resolve-all-local", {"instance": instance["id"], "choice": "local"})
+
+
 # The parts in their order. Each sets up what it needs when it runs alone (`LB_ONLY=run_conflicts,run_production`): the example cell placed,
 # the main window open. Run all together, they follow one another on the same cell as before.
-PARTS = (run_start, run_conflicts, run_show, run_design_list, run_list_folders, run_flow_limit, run_search_enter, run_click_race, run_alt_marks, run_production, run_undo_close, run_upgrades, run_replaced_turned)
+PARTS = (run_start, run_conflicts, run_show, run_design_list, run_list_folders, run_flow_limit, run_search_enter, run_click_race, run_alt_marks, run_production, run_undo_close, run_upgrades, run_replaced_turned, run_splitter_pictures)
 
 
 def main() -> int:

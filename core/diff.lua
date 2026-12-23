@@ -64,6 +64,79 @@ function diff.change_of(before, now)
   return nil
 end
 
+-- A part both the design and the player changed, where they changed different things of it: the design one setting of a splitter (its output
+-- priority), the player another (its input priority). The part as the design has it with what the player changed kept, or nil when they changed
+-- the same thing differently, or the part itself (another building, quality or place). Settings are compared one by one, the rest of the state
+-- (its direction, a recipe) as a whole each.
+local SAME_PART = { name = true, quality = true, position = true, ghost = true }
+local function sig(value)
+  return type(value) == "table" and canonical.of(value) or tostring(value)
+end
+local function merge_value(base, master, world)
+  local b, m, w = sig(base), sig(master), sig(world)
+  if m == b or m == w then
+    return true, world
+  elseif w == b then
+    return true, master
+  end
+  return false
+end
+function diff.merge(base, master, world)
+  if not (base and master and world) or base.name ~= master.name or base.name ~= world.name
+      or sig(base.quality) ~= sig(master.quality) or sig(base.quality) ~= sig(world.quality) then
+    return nil
+  end
+  for _, state in ipairs({ master, world }) do
+    if not (base.position and state.position) or not close(base.position.x, state.position.x) or not close(base.position.y, state.position.y) then
+      return nil
+    end
+  end
+  local merged = {}
+  for key, value in pairs(master) do
+    merged[key] = value
+  end
+  local keys = {}
+  for _, state in ipairs({ base, master, world }) do
+    for key in pairs(state) do
+      if not SAME_PART[key] then
+        keys[key] = true
+      end
+    end
+  end
+  for key in pairs(keys) do
+    local b, m, w = base[key], master[key], world[key]
+    if key == "direction" then
+      b, m, w = b or 0, m or 0, w or 0
+    end
+    if key == "settings" and (type(b) == "table" or b == nil) and (type(m) == "table" or m == nil) and (type(w) == "table" or w == nil)
+        and (m ~= nil or w ~= nil) then
+      -- (one setting at a time)
+      b, m, w = b or {}, m or {}, w or {}
+      local settings, names = {}, {}
+      for _, map in ipairs({ b, m, w }) do
+        for name in pairs(map) do
+          names[name] = true
+        end
+      end
+      for name in pairs(names) do
+        local ok, value = merge_value(b[name], m[name], w[name])
+        if not ok then
+          return nil
+        end
+        settings[name] = value
+      end
+      merged.settings = next(settings) ~= nil and settings or (master.settings and {} or nil)
+    else
+      local ok, value = merge_value(b, m, w)
+      if not ok then
+        return nil
+      end
+      merged[key] = value
+    end
+  end
+  return merged
+end
+
 local function default_overlaps(a, b)
   return a.name == b.name and a.position.x == b.position.x and a.position.y == b.position.y
 end
@@ -174,7 +247,16 @@ function diff.plan(input, options)
       elseif local_is_master() then
         plan.base_updates[element_id] = master_signature()
       else
-        conflict(element_id, "changed in both master and world", "changed_both")
+        -- (changed on both sides, but different things of it: what the design changed is applied, what the player changed is kept, and the part
+        -- stands as the player's change from then on)
+        local merged = base_state and diff.merge(base_state, master_state, local_state)
+        if merged then
+          plan.actions[#plan.actions + 1] = { op = "replace", element_id = element_id, state = merged }
+          vacated[element_id] = true
+          plan.base_updates[element_id] = master_signature()
+        else
+          conflict(element_id, "changed in both master and world", "changed_both")
+        end
       end
 
     elseif has_base and master_state and not local_state then

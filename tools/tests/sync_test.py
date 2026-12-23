@@ -117,6 +117,23 @@ def scenario_replace_and_block(game: t.Game):
     t.check("no inserter appears where the pole stands",
           entity_at(entities, "inserter", 103.5, 3.5) is None, entities)
 
+    # A splitter whose input priority the player cleared, and whose output priority the design set: different settings of it, both kept.
+    game.call("clear_area", 130, 0, 140, 10)
+    game.call("place", "splitter", 135, 5.5, 0)
+    splitter_at = "game.surfaces.nauvis.find_entity('splitter', {135, 5.5})"
+    game.run("%s.splitter_input_priority = 'left' rcon.print('ok')" % splitter_at)
+    game.call("capture", "cell3", 130, 0, 140, 10)
+    instance = game.call("track", "cell3", 130, 0, 0)["instance"]
+    splitter = [e for e in game.call("definition", "cell3")["elements"] if e["name"] == "splitter"][0]
+    game.run("%s.splitter_input_priority = 'none' rcon.print('ok')" % splitter_at)
+    game.call("edit_definition", "cell3", {"op": "replace", "element_id": splitter["id"], "name": "splitter",
+                                           "x": splitter["x"], "y": splitter["y"], "direction": 0,
+                                           "settings": {"input_priority": "left", "output_priority": "right"}})
+    state = game.call("instance", instance)
+    priorities = game.run("local s = %s rcon.print(s.splitter_input_priority .. ',' .. s.splitter_output_priority)" % splitter_at).strip()
+    t.check("design and player change different settings of a splitter: both kept, no conflict",
+            state["conflicts"] == [] and priorities == "none,right", {"state": state, "priorities": priorities})
+
 
 def scenario_lab(game: t.Game):
     game.call("clear_area", 200, 0, 215, 15)

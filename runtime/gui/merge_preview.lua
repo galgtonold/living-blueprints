@@ -1,5 +1,7 @@
 -- The pictures of the visual merge: a scratch surface where a few buildings are set up as the design has them, as the
 -- world has them and as the merge would leave them, each in a spot of its own for a camera to look at.
+local world = require("runtime.placements.world")
+
 local preview = {}
 
 local NAME = "lb-merge-view"
@@ -138,16 +140,22 @@ function preview.draw(player, view, states, center, source, reach)
           marks[#marks + 1] = rendering.draw_rectangle({ color = { r = 1, g = 0.6, b = 0.1, a = 0.95 }, width = 3, filled = false,
             left_top = box.left_top, right_bottom = box.right_bottom, surface = scratch, players = { player } })
         end
+        -- Its settings, all that the blueprint keeps (a splitter's priorities and filter, an inserter's filters, a recipe), so that the pictures
+        -- show them as the game's alt mode does: two splitters that differ only in their priority looked the same in all three. (Before it is
+        -- made inoperable: a blueprint pasted over a building that cannot be opened changes nothing.)
+        if element_state.settings and next(element_state.settings) then
+          local ok = world.paste_settings(scratch, player.force, element_state)
+          local recipe = element_state.settings.recipe
+          if not ok and recipe and entity.valid and entity.set_recipe then
+            pcall(function() entity.set_recipe(recipe) end)
+          end
+        end
         entity.destructible = false
         if not element_state.ghost then
           -- Standing still, but with its power full: the pictures show no warning about missing electricity.
           pcall(function() entity.disabled_by_script = true end)
           pcall(function() entity.operable = false end)
           pcall(function() entity.energy = 1e12 end)
-        end
-        local recipe = element_state.settings and element_state.settings.recipe
-        if recipe and entity.set_recipe then
-          pcall(function() entity.set_recipe(recipe) end)
         end
       end
     end)

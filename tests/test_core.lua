@@ -112,6 +112,40 @@ check("master and player both changed the same belt differently: conflict", func
   assert_equal(plan.base_updates.belt, base.belt, "base must stay until resolved")
 end)
 
+check("master and player changed different settings of a splitter: both kept, no conflict", function()
+  local function splitter(input, output, direction)
+    local s = state("splitter", 0.5, 0, direction or 0)
+    s.settings = { input_priority = input, output_priority = output }
+    return s
+  end
+  local base_state = splitter("left", "none")
+  local master_state = splitter("left", "right")
+  local player_state = splitter("none", "none")
+  local plan = diff.plan({
+    base = base_from({ sp = base_state }), base_states = { sp = base_state }, base_sig = sig,
+    locals = { sp = player_state }, extras = {}, master = { sp = master_state },
+  })
+  assert_equal(#plan.conflicts, 0)
+  assert_equal(count_ops(plan, "replace"), 1)
+  local merged = plan.actions[1].state
+  assert_equal(merged.settings.input_priority, "none", "the player's change is kept")
+  assert_equal(merged.settings.output_priority, "right", "the design's change is applied")
+  assert_equal(plan.base_updates.sp, sig(master_state))
+  -- (the same setting changed differently: still a conflict; a direction changed on one side and a setting on the other: merged)
+  local clash = diff.plan({
+    base = base_from({ sp = base_state }), base_states = { sp = base_state }, base_sig = sig,
+    locals = { sp = splitter("right", "none") }, extras = {}, master = { sp = splitter("none", "none") },
+  })
+  assert_equal(#clash.conflicts, 1)
+  local turned = diff.plan({
+    base = base_from({ sp = base_state }), base_states = { sp = base_state }, base_sig = sig,
+    locals = { sp = splitter("left", "none", 4) }, extras = {}, master = { sp = master_state },
+  })
+  assert_equal(#turned.conflicts, 0)
+  assert_equal(turned.actions[1].state.direction, 4)
+  assert_equal(turned.actions[1].state.settings.output_priority, "right")
+end)
+
 check("player added a power pole outside any master footprint: preserved", function()
   local base = base_from({ belt = belt })
   local pole = state("small-electric-pole", 20, 20)
