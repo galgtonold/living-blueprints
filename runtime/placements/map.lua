@@ -843,7 +843,8 @@ local MACHINE_TYPES = { ["assembling-machine"] = true, furnace = true, ["mining-
 function map.hide_info(player, kind)
   storage.lb.map_info = storage.lb.map_info or {}
   local shown = storage.lb.map_info[player.index]
-  if shown and (kind == nil or shown.kind == kind) then
+  -- (with no kind, a window left without its record goes too: one is added under the same name next)
+  if (shown and (kind == nil or shown.kind == kind)) or (kind == nil and player.gui.screen[INFO]) then
     local frame = player.gui.screen[INFO]
     if frame then
       frame.destroy()
@@ -1133,8 +1134,9 @@ function map.hover(player, pointed)
       map.show_info(player, button.tags.instance, "hover", HINTS[button.action], { x = button.left, y = button.bottom })
       return
     elseif button and button.action == "lb-open-def" then
-      -- (the button that opens the design carries the design, not the placement: the hint alone)
-      map.hide_info(player, "hover")
+      -- (the button that opens the design carries the design, not the placement: the hint alone, in place of any window shown, as
+      -- map.show_info does: a window a click on a name opened was left, and the hint was added beside it under the same name, an error)
+      map.hide_info(player)
       local frame = player.gui.screen.add({ type = "frame", name = INFO, direction = "vertical", style = "tooltip_frame" })
       frame.ignored_by_interaction = true
       frame.add({ type = "label", caption = { "lb-map.map-hint-edit" } })

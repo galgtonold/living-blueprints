@@ -1808,6 +1808,19 @@ def run_name_tip(game):
     state = game.call("click_state", edit["x"], edit["y"])
     game.call("point_at")
     t.check("with a hint showing, a click on the button is still the button's", state["button"] == "lb-open-def" and state["dialog"] is False, state)
+    # With the window a click on the name opened still showing, pointing at the edit button shows its hint in its place (it was added beside the
+    # window under the same name, an error).
+    plate = game.call("map_button_of", "tipwide", "lb-map-name")
+    game.call("map_click", plate.get("x", 0), plate.get("y", 0))
+    opened = tips_of()
+    try:
+        game.call("point_at", edit["x"], edit["y"])
+        pointed = tips_of()
+    except Exception as error:  # noqa: BLE001 (an error in the mod is what is checked)
+        pointed = {"error": str(error)}
+    game.call("point_at")
+    t.check("with a clicked window open, pointing at the edit button shows its hint in place of the window",
+            "click" in opened and "hover" in pointed and "map-hint-edit" in pointed["hover"]["lines"][0], (opened, pointed))
     # On the map zoomed out, a click on the name shows it too.
     game.run("game.players[1].set_controller{type=defines.controllers.remote, position={x=1180, y=3}}")
     game.run("game.players[1].zoom = 0.2")
