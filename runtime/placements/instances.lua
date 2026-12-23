@@ -241,7 +241,9 @@ function instances.cluster(definitions, pending, skip)
               local other_rotated = expand.transform_position(other_state.position, transform)
               local other_anchor = { x = other.position.x - other_rotated.x, y = other.position.y - other_rotated.y }
               local expected_direction = expand.placed_direction(other_state, rotation, mirror)
-              if same_point(other_anchor, anchor) and expected_direction == other.direction then
+              -- (a machine whose recipe needs none of its pipes has no direction: the game turns its ghost with a turned blueprint but not
+              -- with a flipped one, see core/expand.lua)
+              if same_point(other_anchor, anchor) and (expected_direction == other.direction or expand.ignores_direction(other_state)) then
                 members[#members + 1] = other_index
               end
             end

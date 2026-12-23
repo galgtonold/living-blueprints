@@ -83,6 +83,14 @@ expand.can_mirror = function()
   return false
 end
 
+-- Whether a part has no direction of its own as it is set: the game builds a machine with pipe connections that its recipe needs none of
+-- (an assembling machine 2 making gear wheels) facing north, whatever way the blueprint is turned or flipped (it turns its ghost, but leaves it
+-- north when the blueprint is flipped, and the blueprint of it says no direction). The runtime replaces this with a check against the game's
+-- prototypes and recipes.
+expand.ignores_direction = function()
+  return false
+end
+
 -- A placement can be flipped as well as turned (the player flips a blueprint before placing it): flipped left to right first, then turned. A flip
 -- top to bottom is the same as one left to right and a half turn.
 local function mirror_position(position)
@@ -108,6 +116,9 @@ end
 function expand.placed_direction(state, quarter_turns, mirror)
   if not expand.is_rotatable(state.name) then
     return state.direction
+  end
+  if expand.ignores_direction(state) then
+    return 0
   end
   local direction = state.direction or 0
   local kind = expand.part_type(state.name)

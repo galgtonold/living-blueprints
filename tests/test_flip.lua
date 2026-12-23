@@ -137,6 +137,23 @@ return function(check, assert_equal)
     assert(ok, err)
   end)
 
+  check("flip: a machine whose recipe needs none of its pipes faces north however its placement lies, as the game builds it", function()
+    local ignores = expand.ignores_direction
+    expand.ignores_direction = function(element_state)
+      return element_state.name == "assembling-machine-2" and element_state.settings.recipe == "iron-gear-wheel"
+    end
+    local ok, err = pcall(function()
+      local gears = { name = "assembling-machine-2", direction = 0, settings = { recipe = "iron-gear-wheel" } }
+      local water = { name = "assembling-machine-2", direction = 0, settings = { recipe = "water-barrel" } }
+      -- (top to bottom: flipped and turned half round; the game leaves the one making gear wheels north, and turns the other half round)
+      assert_equal(expand.placed_direction(gears, 2, true), 0, "gears top to bottom")
+      assert_equal(expand.placed_direction(gears, 1, false), 0, "gears turned")
+      assert_equal(expand.placed_direction(water, 2, true), 8, "water barrels top to bottom")
+    end)
+    expand.ignores_direction = ignores
+    assert(ok, err)
+  end)
+
   check("flip: a flipped placement of track, signal and stop expands to the directions the game builds", function()
     local definitions = { yard = { id = "yard", name = "yard", version = 1, children = {}, elements = {
       track = { name = "straight-rail", quality = "normal", direction = 0, position = { x = 1, y = 1 }, settings = {} },

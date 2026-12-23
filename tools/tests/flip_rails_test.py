@@ -88,6 +88,10 @@ def ghosts(game, at):
 def main() -> int:
     with pt.joined_game() as game:
         game.call("ensure_character")
+        # (the map there made first, then grass laid over it: grass laid on ground not yet generated was water again once the game made it,
+        # and the game built nothing of the flipped blueprint there)
+        game.run("local s = game.surfaces.nauvis for x = %d, %d, 32 do for y = %d, %d, 32 do s.request_to_generate_chunks({x, y}, 0) end end "
+                 "s.force_generate_chunk_requests()" % (X0 - 10, X0 + 272, Y0 - 10, Y0 + 112))
         game.run("local t = {} for x = %d, %d do for y = %d, %d do t[#t+1] = {name='grass-1', position={x, y}} end end "
                  "game.surfaces.nauvis.set_tiles(t)" % (X0 - 10, X0 + 240, Y0 - 10, Y0 + 80))
         game.call("clear_area", X0 - 10, Y0 - 10, X0 + 240, Y0 + 80)

@@ -98,6 +98,45 @@ expand.can_mirror = function(name)
   return how_it_turns(name).mirror
 end
 
+-- A machine with pipe connections set to a recipe that needs none of them has no direction: the game builds it facing north (measured: an
+-- assembling machine 2 or 3, a foundry, a biochamber, an electromagnetic or cryogenic plant). A chemical plant or a refinery keeps its pipes
+-- whatever the recipe, but has no recipe without fluids; one without a recipe keeps its direction as well, so a part without one is left as it is.
+local recipe_fluids = {}
+expand.ignores_direction = function(element_state)
+  local settings = element_state and element_state.settings
+  local recipe = settings and settings.recipe
+  if type(recipe) ~= "string" then
+    return false
+  end
+  local known = how_it_turns(element_state.name)
+  if known.pipes == nil then
+    local ok, prototype = pcall(function()
+      return prototypes.entity[element_state.name]
+    end)
+    local boxes = ok and prototype and prototype.type == "assembling-machine" and prototype_flag(prototype, "fluidbox_prototypes")
+    known.pipes = boxes ~= nil and boxes ~= false and #boxes > 0
+  end
+  if not known.pipes then
+    return false
+  end
+  if recipe_fluids[recipe] == nil then
+    local prototype = prototypes.recipe[recipe]
+    local uses = false
+    for _, list in ipairs(prototype and { prototype.ingredients, prototype.products } or {}) do
+      for _, entry in pairs(list) do
+        uses = uses or entry.type == "fluid"
+      end
+    end
+    -- (a recipe the game does not know is taken as one with fluids: its machine keeps its direction, as before)
+    if prototype then
+      recipe_fluids[recipe] = uses
+    else
+      recipe_fluids[recipe] = true
+    end
+  end
+  return not recipe_fluids[recipe]
+end
+
 -- Changes in the world (a building placed, mined or destroyed) queue the placements they touch for a
 -- check, so a conflict appears and goes away without anyone pressing Recheck.
 -- What is never a part of a placement: trees and rocks felled, corpses and remnants, ore, and what other forces build or lose (biters' nests and
