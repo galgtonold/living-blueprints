@@ -679,6 +679,7 @@ function api.reset_all()
   storage.lb.definitions = {}
   storage.lb.mirrors = {}
   storage.lb.id_counter = 0
+  storage.lb.versions, storage.lb.versions_cost, storage.lb.versions_budget = nil, nil, nil
   -- (the ids are given out again: what was worked out from the old designs must not be taken for the new ones)
   storage.lb.library_epoch = (storage.lb.library_epoch or 0) + 1
   storage.lb.library_reset = storage.lb.library_epoch
@@ -3708,6 +3709,49 @@ function api.infinity_set(slot, item, sink)
   shared_find(frame, "lb-inf-mode").switch_state = sink and "right" or "left"
   infinity.changed(player, button)
   return json({ filters = player.opened.infinity_container_filters })
+end
+
+-- (for tests) the earlier versions of a design (see runtime/library/versions.lua), newest first, and what is kept in all.
+function api.versions_of(definition_id)
+  return json({ list = library.versions_of(definition_id), stats = library.versions.stats() })
+end
+
+-- (for tests) a smaller budget of parts for all versions together, or nil for the usual one.
+function api.versions_budget(value)
+  library.versions.set_budget(value)
+  return json({ stats = library.versions.stats() })
+end
+
+-- (for tests) whether two versions of a design (indexes, or "now" for the design itself) hold the same table for a part: what keeps many versions
+-- small. Gives how many parts they share and how many each has.
+function api.versions_shared(definition_id, a, b)
+  local function pick(which)
+    return which == "now" and library.peek(definition_id) or library.version(definition_id, which)
+  end
+  local first, second = pick(a), pick(b)
+  if not (first and second) then
+    return json({ error = "missing" })
+  end
+  local shared_count, first_count, second_count = 0, 0, 0
+  for id, element in pairs(first.elements or {}) do
+    first_count = first_count + 1
+    if rawequal(second.elements and second.elements[id], element) then
+      shared_count = shared_count + 1
+    end
+  end
+  for _ in pairs(second.elements or {}) do
+    second_count = second_count + 1
+  end
+  return json({ shared = shared_count, first = first_count, second = second_count })
+end
+
+-- (for tests) a version's Restore button and the question's answer, as the player gives them.
+function api.versions_restore(definition_id, index)
+  local player = game.players[1]
+  gui.versions_restore_asked(player, { definition = definition_id, index = index })
+  local asked = player.gui.screen["lb-confirm"] ~= nil
+  gui.versions_restore(player, { definition = definition_id, index = index })
+  return json({ asked = asked, open = lab.open_for(player), sprite = helpers.is_valid_sprite_path("utility/clock") })
 end
 
 -- (for tests) the newest item of the player's undo queue: how many items, and the tag of the window's marker on it.

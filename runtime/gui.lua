@@ -18,5 +18,6 @@ require("runtime.gui.dashboard")
 require("runtime.gui.params")
 require("runtime.gui.help")
 require("runtime.gui.copies")
+require("runtime.gui.versions")
 
 return shared.gui

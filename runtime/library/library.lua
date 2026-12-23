@@ -19,6 +19,7 @@ local sharing = require("runtime.library.sharing")
 local world = require("runtime.placements.world")
 local save_token = require("runtime.library.save_token")
 local folders = require("runtime.library.folders")
+local versions = require("runtime.library.versions")
 
 local library = {}
 
@@ -701,15 +702,24 @@ local function relayout_loops(changed_id)
   end
 end
 
-function library.write(definition)
+-- `keep`: what was stored is kept as a version of the design, if what it is changed (a save, an import that replaced it, a version brought back:
+-- see runtime/library/versions.lua); true, or the index of the player who did it.
+function library.write(definition, keep)
   -- (every design has its uuid from its first write on: its blueprints carry it, see library.foreign)
   -- (a copy read before the design had its uuid - a save in steps, an undo, the undoing of a nesting - keeps the one stored since: given a second
   -- one, the design's own blueprints counted as another save's)
+  local previous = definitions()[definition.id]
   if not definition.uuid then
-    local stored = definitions()[definition.id]
-    definition.uuid = stored and stored.uuid or save_token.new_uuid()
+    definition.uuid = previous and previous.uuid or save_token.new_uuid()
   end
-  definitions()[definition.id] = copy(definition)
+  local stored = copy(definition)
+  definitions()[definition.id] = stored
+  if keep and previous then
+    versions.record(previous, stored, type(keep) == "number" and keep or nil, definitions())
+  elseif previous then
+    -- (not a version, but its versions are put together from the parts it has: see versions.carry)
+    versions.carry(previous, stored)
+  end
   storage.lb.library_epoch = (storage.lb.library_epoch or 0) + 1
   -- (and when this design was written last: see library.reach_stamp)
   storage.lb.write_epochs = storage.lb.write_epochs or {}
@@ -1372,6 +1382,7 @@ function library.create(definition_id, name)
   if storage.lb.summaries then
     storage.lb.summaries[definition_id] = nil
   end
+  versions.forget(definition_id)
   library.write(model.new_definition(definition_id, name))
 end
 
@@ -1406,6 +1417,15 @@ function library.remove(definition_id)
 end
 
 library.extent = extent_of
+
+-- Earlier versions of a design (see runtime/library/versions.lua), newest first, and one of them as it was stored (not to be changed).
+function library.versions_of(definition_id)
+  return versions.of(definition_id, definitions()[definition_id])
+end
+function library.version(definition_id, index)
+  return versions.get(definition_id, index, definitions()[definition_id])
+end
+library.versions = versions
 
 -- Other mods' tags kept with a part (see state.foreign_tags), for what is built of it: by the design and the part's id, "link/part" (and deeper)
 -- for a part of a design inside, followed along the links to the design it belongs to. Nil when it has none.

@@ -1297,7 +1297,8 @@ local function run(stack, options)
       if not fits or #problems > 0 then
         report.blocked = report.blocked + 1
       else
-        library.write(incoming)
+        -- (what it was is kept as a version of it, as at a save)
+        library.write(incoming, true)
         replaced[#replaced + 1] = incoming.id
         report.replaced = report.replaced + 1
         -- (what it was, for taking the import back)

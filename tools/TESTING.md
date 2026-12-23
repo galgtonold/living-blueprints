@@ -339,6 +339,13 @@ are the stutters. Results go to `.itest/perf_scale.json`; to compare two version
 
 `python tools/tests/simulation_test.py` (not part of `run_all.py`: the scene takes over the scenario's tick handler) runs the tips-and-tricks simulation `simulations/linked-copies.lua` in a test game, with its camera, cursor and test player stood in for, and checks the scene: three copies, the chest added to the blueprint planned and built in every copy, taken out again, and the loop. How it looks can only be seen in the game's Tips and tricks window.
 
+`python tools/tests/versions_test.py` (part of `run_all.py`) checks the earlier versions of a blueprint (`runtime/library/versions.lua`): a save keeps
+one, a save without changes and a rename do not, unchanged parts are shared, a restore rebuilds the editor and the placement follows, a restore is
+undone by the next older one, at most twenty a blueprint, the budget drops those of deleted blueprints first, and a version holding a deleted
+blueprint is refused. What versions cost was measured with `.itest/probe/versions_cost.py` (2026-12-23, a design of 10000 parts): keeping a version
+adds about 35 ms to a save's write, which takes about 1 s for that design anyway; twenty versions of ten changed parts each add 24 kB to the save,
+the whole budget (50000 parts of their own) at most about 270 kB.
+
 `python tools/tests/exchange_test.py` (part of `run_all.py`) imports designs again: up to date, new, and the three decisions of a conflict, with a
 placement of the design that is replaced; `tests/test_fingerprint.lua` (in `python tests/run_core_tests.py`) checks the content comparison itself.
 

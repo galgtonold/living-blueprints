@@ -825,7 +825,8 @@ local function stage_check(player, ctx)
 end
 
 local function stage_write(player, ctx)
-  library.write(ctx.definition)
+  -- (what it was is kept as a version of it: see runtime/library/versions.lua)
+  library.write(ctx.definition, player.valid and player.index > 0 and player.index or true)
   -- (options of choice parameters renamed in this edit: renamed in the placements' choices too, see lab.apply_option_renames)
   local open = state_root().open[player.index]
   if open and open.option_renames then
@@ -1052,6 +1053,62 @@ function lab.capture(surface_ref, force, definition_id, name, area, keep)
   library.write(definition)
   stage("write")
   return definition
+end
+
+-- Brings back an earlier version of the design the player is editing (see runtime/library/versions.lua): it is stored as the design, as a save
+-- stores it (what the design was until now becomes a version in its turn, so this too can be taken back), its placements follow, and the edit is
+-- built again from it, the player standing where they were. What the edit had that was not saved is gone. The design keeps its name, icons and
+-- folder. Not while another player is in the edit, nor while it is being saved or opened. Returns true, or nil and the reason.
+function lab.restore_version(player, index)
+  local root = state_root()
+  local open = root.open[player.index]
+  local definition_id = open and open.definition
+  if not definition_id then
+    return nil, { "lb.versions-not-editing" }
+  end
+  if lab.others_present(player) then
+    return nil, { "lb.reason-someone-else" }
+  end
+  if (root.committing and root.committing[player.index]) or (root.opening and root.opening[player.index]) then
+    return nil, { "lb.reason-save-first" }
+  end
+  local version = library.version(definition_id, index)
+  local current = library.peek(definition_id)
+  if not (version and current) then
+    return nil, { "lb.versions-gone" }
+  end
+  local candidate = {}
+  for key, value in pairs(version) do
+    if not library.versions.META[key] then
+      candidate[key] = value
+    end
+  end
+  for key in pairs(library.versions.META) do
+    candidate[key] = current[key]
+  end
+  candidate.version = (current.version or 1) + 1
+  -- (not when a design inside it is gone since, or one that would hold itself; and a design that holds this one must still open)
+  local all = looked_at()
+  all[definition_id] = candidate
+  if #model.validate(all, definition_id) > 0 then
+    return nil, { "lb.versions-broken" }
+  end
+  for container_id in pairs(all) do
+    if container_id ~= definition_id and sync.depends_on(all, container_id, definition_id) and beyond_outline(container_id, all) then
+      return nil, { "lb.versions-broken" }
+    end
+  end
+  library.write(candidate, player.index)
+  if sharing.is_shared(definition_id) then
+    sharing.share(definition_id)
+  end
+  sync.definition_changed(definition_id, SYNC_BUDGET)
+  library.refresh_auto(definition_id)
+  if not lab.rebuild_session(open, { player.index }) then
+    return nil, { "lb.versions-reopen-failed" }
+  end
+  lab.refresh_containers(definition_id)
+  return true
 end
 
 -- Drops a save that is under way (the player left). A save whose design is stored already is finished first (the area is emptied, the placements

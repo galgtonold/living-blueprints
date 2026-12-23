@@ -341,7 +341,8 @@ function shared.restore(player, kind, data)
         end
         candidate[saved.id] = saved
         if #model.validate(candidate, saved.id) == 0 then
-          library.write(deep_copy(saved))
+          -- (the import that is taken back is kept as a version, as at a save)
+          library.write(deep_copy(saved), player.index)
           local ok, err = pcall(sync.definition_changed, saved.id)
           if not ok then
             log("living-blueprints: bringing placements up to date after taking an import back failed: " .. tostring(err))

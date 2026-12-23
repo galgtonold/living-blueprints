@@ -116,6 +116,20 @@ HANDLERS["lb-copies-close"] = function(player)
   close_window(player, shared.COPIES)
 end
 
+-- The earlier versions of the open blueprint (gui/versions.lua).
+HANDLERS["lb-versions"] = function(player)
+  gui.open_versions(player)
+end
+PREFIX_HANDLERS[#PREFIX_HANDLERS + 1] = { "lb-versions-restore-", function(player, element, tags)
+  gui.versions_restore_asked(player, tags)
+end }
+HANDLERS["lb-do-restoreversion"] = function(player, element, tags)
+  gui.versions_restore(player, tags)
+end
+HANDLERS["lb-versions-close"] = function(player)
+  close_window(player, shared.VERSIONS)
+end
+
 HANDLERS["lb-adopt-ok"] = function(player)
   gui.adopt_answered(player, true)
 end
