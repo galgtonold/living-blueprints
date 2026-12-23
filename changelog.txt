@@ -1,4 +1,20 @@
 ---------------------------------------------------------------------------------------------------
+Version: 0.1.24
+Date: 2026-12-23
+  Changes:
+    - A building changed both in a living blueprint and in a placement, in different settings (say the blueprint set a splitter's output
+      priority and you cleared its input priority), keeps both changes, with no conflict.
+    - Resolving a conflict with the blueprint's version changes a building that differs only in its settings or the way it faces where it
+      stands, rather than ordering it taken down and built again.
+    - The pictures of the conflict window show every setting of the buildings in alt mode (splitter priorities and filters, inserter
+      filters and the like), not only recipes.
+    - Flipped blueprints inside another one keep their trains.
+    - Factorissimo: the settings of a factory building's ports (chest direction and timing and the like) are kept with what is inside.
+  Bugfixes:
+    - Opening the editor no longer earns research achievements (Tech maniac, Research with a science pack): the editor no longer
+      researches technologies, it unlocks what they give directly. Achievements already earned stay.
+    - Pointing at a placement's edit button while its clicked window was open raised an error.
+---------------------------------------------------------------------------------------------------
 Version: 0.1.23
 Date: 2026-12-21
   Changes:
