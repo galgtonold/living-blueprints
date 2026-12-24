@@ -165,14 +165,20 @@ function gui.build_banner(player)
   local open_id = lab.open_for(player)
   local strip = inset.add({ type = "frame", style = "subheader_frame", direction = "vertical" })
   strip.style.horizontally_stretchable = true
-  strip.style.height = open_id and 64 or 36
+  -- (two rows: the same space above, between and below them; one row keeps the game's own subheader)
+  if open_id then
+    strip.style.height = 68
+    strip.style.top_padding = 4
+    strip.style.bottom_padding = 4
+  end
   local rows = strip.add({ type = "flow", direction = "vertical" })
-  rows.style.vertical_spacing = 2
+  rows.style.vertical_spacing = 4
   rows.style.horizontally_stretchable = true
   local renaming = storage.lb.renaming_meta and storage.lb.renaming_meta[player.index]
   local name_row = rows.add({ type = "flow", name = "lb-name-row", direction = "horizontal" })
   name_row.style.vertical_align = "center"
   name_row.style.horizontally_stretchable = true
+  name_row.style.height = 24
   if renaming then
     -- (with the game's icon button, as in its own blueprint window: icons go into the name as rich text)
     local name_field = name_row.add({ type = "textfield", name = "lb-meta-name", text = meta.name or "", icon_selector = true })
@@ -190,9 +196,14 @@ function gui.build_banner(player)
         icons = icons .. "[" .. kind .. "=" .. icon.name .. "]"
       end
     end
-    local limit = 30
+    -- (about 40 letters fit beside the pen, an icon takes the room of 3; a name of wide letters is cut at the panel's edge)
+    local _, icon_count = icons:gsub("%[", "")
+    local limit = math.max(12, 40 - 3 * icon_count)
     local name_label = name_row.add({ type = "label", caption = (icons ~= "" and icons .. " " or "") .. short(meta.name or "", limit),
       style = "subheader_caption_label" })
+    -- (its left edge in line with the buttons below it)
+    name_label.style.left_padding = 2
+    name_label.style.maximal_width = shared.PANEL_WIDTH - 70
     if #(meta.name or "") > limit then
       name_label.tooltip = meta.name
     end
