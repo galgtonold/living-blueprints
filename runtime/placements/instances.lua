@@ -174,6 +174,70 @@ function instances.find(definition_id, anchor, rotation, surface_index, mirror)
   return nil
 end
 
+-- The tiles a part stands on (by its size, turned as it stands), as "x,y" keys, given to `each`.
+local function each_tile(part, each)
+  local prototype = part.name and prototypes.entity[part.name]
+  if not (prototype and part.position) then
+    return
+  end
+  local width, height = prototype.tile_width or 1, prototype.tile_height or 1
+  if (part.direction or 0) % 8 == 4 then
+    width, height = height, width
+  end
+  local left, top = math.floor(part.position.x - width / 2 + 0.5), math.floor(part.position.y - height / 2 + 0.5)
+  for x = left, left + width - 1 do
+    for y = top, top + height - 1 do
+      if each(x .. "," .. y) then
+        return true
+      end
+    end
+  end
+end
+
+-- The placements a player's new placement was pasted over: its own design put down again where it stood, turned or moved (any of its parts on a
+-- part of the new one), or another design more than half of whose parts stand where the new one has parts. They are let go, as the X on their
+-- name does (the buildings stay); else their names stayed on as they were before, over the new placement, and they waited for parts that the new
+-- one had taken the place of.
+local function pasted_over(placement)
+  local tiles = {}
+  local left, top, right, bottom = math.huge, math.huge, -math.huge, -math.huge
+  for _, part in pairs(placement.base or {}) do
+    each_tile(part, function(key)
+      tiles[key] = true
+    end)
+    if part.position then
+      left, top = math.min(left, part.position.x), math.min(top, part.position.y)
+      right, bottom = math.max(right, part.position.x), math.max(bottom, part.position.y)
+    end
+  end
+  local function on_tiles(key)
+    return tiles[key]
+  end
+  -- (the boxes the map keeps of the placements, see map.lua: one far from the new placement is not looked at part by part; one of them can be from
+  -- before its design grew a little, so a margin)
+  local boxes = storage.lb.map_boxes and storage.lb.map_boxes.by or {}
+  local function far(other)
+    local box = boxes[other.id]
+    return box and box.left and (box.left > right + 8 or box.right < left - 8 or box.top > bottom + 8 or box.bottom < top - 8)
+  end
+  local found = {}
+  for id, other in pairs(registry()) do
+    if id ~= placement.id and other.surface_index == placement.surface_index and other.base and not far(other) then
+      local parts, under = 0, 0
+      for _, part in pairs(other.base) do
+        parts = parts + 1
+        if each_tile(part, on_tiles) then
+          under = under + 1
+        end
+      end
+      if under > 0 and (other.definition == placement.definition or under * 2 > parts) then
+        found[#found + 1] = other
+      end
+    end
+  end
+  return found
+end
+
 -- Pending placements, collected in events and resolved on a later tick.
 function instances.note_placement(definition_id, element_id, entity, tick, player_index)
   storage.lb.pending = storage.lb.pending or {}
@@ -279,14 +343,14 @@ function instances.resolve_pending()
   local pending = storage.lb.pending or {}
   storage.lb.pending = {}
   if #pending == 0 then
-    return {}, {}
+    return {}, {}, {}
   end
 
   -- (the stored designs as they are, for looking at: copying them, every 30 ticks while robots built a large placement, was tens of
   -- milliseconds each time. A placement made here gets copies: its parts are kept in it and must not share tables with the design.)
   local definitions = library.peek_all()
   local copies = nil
-  local created, owners = {}, {}
+  local created, owners, replaced = {}, {}, {}
 
   -- An entry already explained by a tracked instance (e.g. a ghost built later) is skipped. A fix spreading to a hundred placements has robots build
   -- many of their parts in the same moments: each part is checked against what its placement had built there (in the world's positions, nothing to
@@ -391,11 +455,21 @@ function instances.resolve_pending()
         -- (made from what was just put down: it stands in the world, so taking all of it away again lets go of it, see sync.instance)
         created[#created].seen = true
         owners[#created] = cluster.player_index
+        if cluster.player_index then
+          -- (the paste made a placement of its own: it was no paste over buildings standing already, which adopt.relink links)
+          local first = pending[cluster.members[1]]
+          storage.lb.paste_made = storage.lb.paste_made or {}
+          storage.lb.paste_made[cluster.player_index] = math.max(storage.lb.paste_made[cluster.player_index] or 0, first and first.tick or game.tick)
+          for _, other in ipairs(pasted_over(created[#created])) do
+            replaced[#replaced + 1] = other
+            instances.remove(other.id)
+          end
+        end
       end
     end
     ::skip_cluster::
   end
-  return created, owners
+  return created, owners, replaced
 end
 
 return instances

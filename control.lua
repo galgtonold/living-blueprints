@@ -1846,14 +1846,23 @@ script.on_nth_tick(RESOLVE_INTERVAL, function()
   -- The orange box around an editing area follows what is placed in it. Kept in this handler, since
   -- Factorio keeps one handler per interval.
   perf.measure("30: update_outlines", lab.update_outlines)
-  local made, owners = perf.measure("30: resolve_pending", instances.resolve_pending)
+  local made, owners, replaced = perf.measure("30: resolve_pending", instances.resolve_pending)
+  -- (placements a new one was pasted over are let go: what they still waited for is taken back, and the map drawn again without their names)
+  for _, instance in ipairs(replaced or {}) do
+    sync.cancel_waiting(instance)
+  end
+  if replaced and #replaced > 0 then
+    map.refresh()
+  end
   if #made > 0 then
     -- (only the new placements are drawn: the others are as they were)
     local ids = {}
     for _, instance in ipairs(made) do
       ids[#ids + 1] = instance.id
     end
-    perf.measure("30: map refresh", map.refresh, ids)
+    if not (replaced and #replaced > 0) then
+      perf.measure("30: map refresh", map.refresh, ids)
+    end
     -- A design with parameters asks for their values when it is placed.
     for index, instance in ipairs(made) do
       local owner = owners[index] and game.get_player(owners[index])

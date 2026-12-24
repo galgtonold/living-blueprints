@@ -163,6 +163,40 @@ def main() -> int:
                     and linked[0]["anchor"] == {"x": 2653, "y": -838} and linked[0]["conflicts"] == 0, linked)
         game.run("game.players[1].clear_cursor()")
 
+        # ---- its blueprint turned and pasted over a placement: the turned one is the placement, the one it was pasted over is let go (its name
+        # stayed on as it was turned before, over the new one; and its buildings, still standing while they waited to be removed, were linked again)
+        game.call("clear_area", 2700, -860, 2760, -800)
+        game.run("game.players[1].teleport({x=2730, y=-845})")
+        game.call("place", "transport-belt", 2711.5, -835.5, 0)
+        game.call("place", "transport-belt", 2711.5, -834.5, 0)
+        game.call("place", "inserter", 2713.5, -833.5, 4)
+        game.call("place", "assembling-machine-1", 2716.5, -833.5, 0, "iron-gear-wheel")
+        game.call("place", "wooden-chest", 2719.5, -835.5, 0)
+        game.call("capture", "turned", 2711, -836, 2721, -831)
+        game.call("clear_area", 2700, -860, 2760, -800)
+        revive = "for _, g in pairs(game.surfaces.nauvis.find_entities_filtered{area={{2700,-860},{2760,-800}}, type='entity-ghost'}) do g.revive() end"
+        of_turned = lambda: [i for i in game.call("instances") if i["definition"] == "turned"]  # noqa: E731
+        game.call("give", "turned")
+        game.call("place_from_cursor", 2730, -835, 0)
+        t.wait_until(lambda: len(of_turned()) == 1, 6)
+        game.run(revive)
+        first = of_turned()
+        game.call("give", "turned")
+        game.call("place_from_cursor", 2730, -835, 4, False, False, "superforced")
+        t.wait_until(lambda: [i["id"] for i in of_turned()] != [i["id"] for i in first], 6)
+        game.wait_ticks(90)
+        game.run("for _, e in pairs(game.surfaces.nauvis.find_entities_filtered{area={{2700,-860},{2760,-800}}, to_be_deconstructed=true}) do "
+                 "e.destroy{raise_destroy=true} end " + revive)
+        game.wait_ticks(90)
+        game.run("game.players[1].clear_cursor()")
+        now = of_turned()
+        t.check("pasted turned over its placement, the turned one is the only placement there", len(first) == 1 and len(now) == 1
+                and now[0]["id"] != first[0]["id"] and now[0]["anchor"] != first[0]["anchor"], (first, now))
+        names = game.run("local n = 0 for _, r in pairs(rendering.get_all_objects('living-blueprints')) do if r.type == 'text' and r.render_mode == 'game' "
+                         "and type(r.text) == 'table' and r.text[1] == 'lb-map.map-name' and r.target.position.x > 2700 and r.target.position.x < 2760 "
+                         "and r.target.position.y > -860 and r.target.position.y < -800 then n = n + 1 end end rcon.print(tostring(n))").strip()
+        t.check("... with one name over it, not also the old one's as it was turned before", names == "1", names)
+
     return t.summary()
 
 

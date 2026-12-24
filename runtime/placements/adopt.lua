@@ -273,7 +273,10 @@ function adopt.relink(tick)
     else
       local surface = game.surfaces[paste.surface_index]
       local force = game.forces[paste.force]
-      if surface and force and library.peek(paste.design) then
+      -- (a paste that made a placement of its own is not one over the design's buildings: its blueprint turned and put down over the placement it
+      -- was taken from would else link the old buildings again, as they were turned before, beside the new placement)
+      local made_own = storage.lb.paste_made and paste.player_index and (storage.lb.paste_made[paste.player_index] or -1) >= paste.tick
+      if surface and force and library.peek(paste.design) and not made_own then
         local ok, match = pcall(copies.match_at, paste.design, surface, force, paste.position)
         if ok and match and not instances.find(paste.design, match.anchor, match.rotation, paste.surface_index, match.mirror) then
           local instance = copies.link(match, paste.design, paste.force)
