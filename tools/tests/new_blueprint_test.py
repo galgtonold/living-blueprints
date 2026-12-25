@@ -197,6 +197,39 @@ def main() -> int:
                          "and r.target.position.y > -860 and r.target.position.y < -800 then n = n + 1 end end rcon.print(tostring(n))").strip()
         t.check("... with one name over it, not also the old one's as it was turned before", names == "1", names)
 
+        # ---- pasted turned, with machines that have no pipes (an assembling machine 1; Krastorio 2's furnaces): their ghosts turn, but robots
+        # build them facing north. Each one built was taken as a placement of its own, at a place of its own (a report with Companion Drones)
+        area = "{{2770,-860},{2850,-800}}"
+        game.call("clear_area", 2770, -860, 2850, -800)
+        game.run("game.players[1].teleport({x=2810, y=-845})")
+        game.call("place", "transport-belt", 2781.5, -835.5, 0)
+        game.call("place", "transport-belt", 2781.5, -834.5, 0)
+        game.call("place", "assembling-machine-1", 2784.5, -834.5, 0, "iron-gear-wheel")
+        game.call("place", "assembling-machine-1", 2787.5, -834.5, 0, "iron-gear-wheel")
+        game.call("place", "wooden-chest", 2789.5, -835.5, 0)
+        game.call("capture", "pipeless", 2781, -836, 2791, -832)
+        game.call("clear_area", 2770, -860, 2850, -800)
+        of_pipeless = lambda: [i for i in game.call("instances") if i["definition"] == "pipeless"]  # noqa: E731
+        for x, direction in ((2800, 4), (2825, 8)):
+            game.call("give", "pipeless")
+            game.call("place_from_cursor", x, -835, direction)
+            game.wait_ticks(30)
+        game.run("game.players[1].clear_cursor()")
+        t.wait_until(lambda: len(of_pipeless()) == 2, 6)
+        game.run("local s, f = game.surfaces.nauvis, game.players[1].force "
+                 "local r = s.create_entity{name='roboport', position={x=2812, y=-820}, force=f} "
+                 "s.create_entity{name='electric-energy-interface', position={x=2816, y=-820}, force=f} "
+                 "s.create_entity{name='medium-electric-pole', position={x=2814.5, y=-821.5}, force=f} "
+                 "r.insert{name='construction-robot', count=50} "
+                 "local c = s.create_entity{name='storage-chest', position={x=2812.5, y=-815.5}, force=f} "
+                 "for _, n in pairs({'assembling-machine-1', 'transport-belt', 'wooden-chest'}) do c.insert{name=n, count=20} end")
+        ghosts = "rcon.print(tostring(#game.surfaces.nauvis.find_entities_filtered{area=%s, type='entity-ghost'}))" % area
+        t.wait_until(lambda: game.run(ghosts).strip() == "0", 60)
+        game.wait_ticks(90)
+        built = of_pipeless()
+        t.check("pasted turned, its machines without pipes built by robots: still one placement each, none wrong", len(built) == 2
+                and all(i["conflicts"] == 0 for i in built), built)
+
     return t.summary()
 
 

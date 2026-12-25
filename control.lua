@@ -98,6 +98,26 @@ expand.can_mirror = function(name)
   return how_it_turns(name).mirror
 end
 
+-- A crafting machine without any pipes (an assembling machine 1, a furnace that Krastorio 2 makes an assembling machine needing a recipe): its
+-- ghost turns with the blueprint, but robots (and other mods' drones) build it facing north, whatever its recipe (measured). The ghost's
+-- direction still tells a turned placement from a flipped one, so only a built one facing north is let off (see instances.cluster).
+local pipeless = {}
+expand.built_facing_north = function(name)
+  local known = pipeless[name or ""]
+  if known == nil then
+    local ok, prototype = pcall(function()
+      return prototypes.entity[name]
+    end)
+    known = false
+    if ok and prototype and (prototype.type == "assembling-machine" or prototype.type == "furnace") then
+      local boxes = prototype_flag(prototype, "fluidbox_prototypes")
+      known = not (boxes and #boxes > 0)
+    end
+    pipeless[name or ""] = known
+  end
+  return known
+end
+
 -- A machine with pipe connections set to a recipe that needs none of them has no direction: the game builds it facing north (measured: an
 -- assembling machine 2 or 3, a foundry, a biochamber, an electromagnetic or cryogenic plant). A chemical plant or a refinery keeps its pipes
 -- whatever the recipe, but has no recipe without fluids; one without a recipe keeps its direction as well, so a part without one is left as it is.

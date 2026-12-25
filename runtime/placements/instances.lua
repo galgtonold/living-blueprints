@@ -247,6 +247,7 @@ function instances.note_placement(definition_id, element_id, entity, tick, playe
     element_id = element_id,
     position = { x = entity.position.x, y = entity.position.y },
     direction = entity.direction,
+    ghost = entity.type == "entity-ghost" or nil,
     surface_index = entity.surface.index,
     force = entity.force.name,
     tick = tick,
@@ -292,13 +293,13 @@ function instances.cluster(definitions, pending, skip)
     if local_state and not assigned[index] then
       -- (turned four ways, and flipped as well: a flipped blueprint is a flip left to right and a turn, see core/expand.lua. Unflipped first, so a
       -- design that looks the same flipped is taken as it is.)
-      local best_rotation, best_members, best_anchor, best_mirror = nil, nil, nil, nil
+      local best_rotation, best_members, best_anchor, best_mirror, best_exact = nil, nil, nil, nil, 0
       for _, mirror in ipairs({ false, true }) do
         for rotation = 0, 3 do
           local transform = { rotation = rotation, mirror = mirror }
           local rotated = expand.transform_position(local_state.position, transform)
           local anchor = { x = entry.position.x - rotated.x, y = entry.position.y - rotated.y }
-          local members = {}
+          local members, exact = {}, 0
           for other_index, other in ipairs(pending) do
             local other_state = element_state(other.definition, other.element_id)
             if other_state and not assigned[other_index] and other.definition == entry.definition then
@@ -307,13 +308,18 @@ function instances.cluster(definitions, pending, skip)
               local expected_direction = expand.placed_direction(other_state, rotation, mirror)
               -- (a machine whose recipe needs none of its pipes has no direction: the game turns its ghost with a turned blueprint but not
               -- with a flipped one, see core/expand.lua)
-              if same_point(other_anchor, anchor) and (expected_direction == other.direction or expand.ignores_direction(other_state)) then
+              if same_point(other_anchor, anchor) and expand.direction_fits(other_state, expected_direction, other.direction, other.ghost) then
                 members[#members + 1] = other_index
+                if expected_direction == other.direction then
+                  exact = exact + 1
+                end
               end
             end
           end
-          if not best_members or #members > #best_members then
-            best_rotation, best_members, best_anchor, best_mirror = rotation, members, anchor, mirror
+          -- (as many either way: the way more of them face as it says wins. A machine without pipes built facing north fits any way, and
+          -- a flipped one, as an editing area builds it, would otherwise be taken as turned half round)
+          if not best_members or #members > #best_members or (#members == #best_members and exact > best_exact) then
+            best_rotation, best_members, best_anchor, best_mirror, best_exact = rotation, members, anchor, mirror, exact
           end
         end
       end
@@ -381,7 +387,8 @@ function instances.resolve_pending()
         end
         local parts = parts_of(instance)
         local placed = parts and parts[entry.element_id]
-        if placed and same_point(placed.position, entry.position) and placed.direction == entry.direction then
+        -- (a machine without pipes stands facing north once robots built it, see expand.direction_fits)
+        if placed and same_point(placed.position, entry.position) and expand.direction_fits(placed, placed.direction, entry.direction, entry.ghost) then
           return true
         end
       end

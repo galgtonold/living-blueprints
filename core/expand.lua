@@ -91,6 +91,21 @@ expand.ignores_direction = function()
   return false
 end
 
+-- Whether a part is built facing north by robots whatever way its ghost faces (a crafting machine without pipes). The runtime replaces this with a
+-- check against the game's prototypes.
+expand.built_facing_north = function()
+  return false
+end
+
+-- Whether a part found facing `actual` fits a part of a placement that should face `expected`: the same direction, a part with no direction of its
+-- own as set, or one that robots build facing north and that stands built so (a ghost of it still has to face the way the placement turns it).
+function expand.direction_fits(state, expected, actual, is_ghost)
+  if expected == actual or expand.ignores_direction(state) then
+    return true
+  end
+  return not is_ghost and (actual or 0) == 0 and expand.built_facing_north(state.name)
+end
+
 -- A placement can be flipped as well as turned (the player flips a blueprint before placing it): flipped left to right first, then turned. A flip
 -- top to bottom is the same as one left to right and a half turn.
 local function mirror_position(position)

@@ -1,4 +1,11 @@
 ---------------------------------------------------------------------------------------------------
+Version: 0.1.27
+Date: 2026-12-25
+  Bugfixes:
+    - A blueprint pasted turned, with machines that have no pipes (an assembling machine 1, or furnaces that Krastorio 2 makes machines
+      needing a recipe), got a new placement, with its own frame and name, for each such machine robots or drones built: they build those
+      machines facing north, not turned with the blueprint. Each paste is one placement again.
+---------------------------------------------------------------------------------------------------
 Version: 0.1.26
 Date: 2026-12-24
   Features:
