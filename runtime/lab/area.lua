@@ -132,7 +132,7 @@ end
 function lab.locations()
   local list = { { name = "nauvis", caption = { "space-location-name.nauvis" } } }
   for name, location in pairs(prototypes.space_location) do
-    if name ~= "nauvis" and location.type == "planet" and location.surface_properties then
+    if name ~= "nauvis" and location.type == "planet" and location.surface_properties and not location.hidden then
       list[#list + 1] = { name = name, caption = { "space-location-name." .. name } }
     end
   end
@@ -171,6 +171,89 @@ function lab.apply_location(name)
     end
     pcall(lab_surface.set_property, property_name, value)
   end
+end
+
+-- The conditions of a place (as lab.apply_location gives them to the editing area), by property name.
+local function location_properties(name)
+  local properties
+  if name == "space-platform" and prototypes.surface and prototypes.surface["space-platform"] then
+    properties = prototypes.surface["space-platform"].surface_properties
+  else
+    local location = prototypes.space_location[name or "nauvis"]
+    properties = location and location.surface_properties
+  end
+  local all = {}
+  for property_name, property in pairs(prototypes.surface_property) do
+    local value = properties and properties[property_name]
+    if value == nil then
+      value = property.default_value
+    end
+    all[property_name] = value
+  end
+  return all
+end
+
+local function lightning_planets()
+  local data = prototypes.mod_data and prototypes.mod_data["lb-lightning-planets"]
+  local set = {}
+  for _, name in ipairs(data and data.data and data.data.names or {}) do
+    set[name] = true
+  end
+  return set
+end
+
+-- Whether a building can be built at a place: its surface conditions are met there, and a lightning attractor's place has lightning. (The editing
+-- area builds anything anywhere, see lab.is_direct_part, and has lightning wherever it is set: this is the place's own rule.)
+local function fits(prototype, name, lightning)
+  if prototype.type == "lightning-attractor" and next(lightning) and not lightning[name] then
+    return false
+  end
+  local ok, conditions = pcall(function() return prototype.surface_conditions end)
+  if not (ok and conditions and #conditions > 0) then
+    return true
+  end
+  local properties = location_properties(name)
+  for _, condition in pairs(conditions) do
+    local value = properties[condition.property]
+    if value == nil or (condition.min and value < condition.min) or (condition.max and value > condition.max) then
+      return false
+    end
+  end
+  return true
+end
+
+-- Where a building that cannot be built where the editing area is set could be (nil when it can be built there, or nowhere): the first place of
+-- the panel's list that fits it.
+function lab.location_for(prototype)
+  if not prototype then
+    return nil
+  end
+  local lightning = lightning_planets()
+  local current = storage.lb.lab_location or "nauvis"
+  if fits(prototype, current, lightning) then
+    return nil
+  end
+  for _, place in ipairs(lab.locations()) do
+    if fits(prototype, place.name, lightning) then
+      return place
+    end
+  end
+  return nil
+end
+
+-- A building put down in the editing area that can only be built somewhere else (a thruster, only on a space platform; a lightning rod, only
+-- where there is lightning): the design is set to be built there, as if chosen in the panel, and the player is told.
+function lab.follow_building(player, prototype)
+  local open = state_root().open[player.index]
+  local place = open and open.meta and lab.location_for(prototype)
+  if not place then
+    return
+  end
+  lab.set_location(player, place.name)
+  -- (the panel of the one who built it is built again too: its choice of place was not made there)
+  open.meta_by = nil
+  pcall(player.create_local_flying_text, { text = { "lb.location-followed", prototype.localised_name, place.caption },
+    create_at_cursor = true })
 end
 
 -- How far the editing area of a design for a space platform reaches to the left of and above its corner, where the stand-in for the hub snaps to

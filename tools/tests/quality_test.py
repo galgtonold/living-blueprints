@@ -359,6 +359,29 @@ def main() -> int:
         t.check("and its blueprint has the platform's hub where the stand-in stood", blueprint["entities"].get("space-platform-hub") == 1, blueprint)
         game.call("lab_set_surface", "nauvis")
 
+        # ---- a lightning rod can be planned (the editing area has lightning that never strikes), and placing a building that can only be built
+        # in one place sets the blueprint to be built there: a lightning rod for Fulgora, a thruster for a space platform; any other keeps it
+        game.call("create_definition", "zapcell")
+        game.call("lab_open_player", "zapcell")
+        game.call("lab_set_surface", "nauvis")
+        rod = game.call("lab_build_from_cursor", "zapcell", "lightning-rod", 4.5, 4.5, 0)
+        where = game.call("lab_location_for", "assembling-machine-1")
+        t.check("a lightning rod can be built in the editing area, and sets a Nauvis blueprint to be built on Fulgora",
+                rod["placed"] and where["location"] == "fulgora", (rod, where))
+        game.call("lab_build_from_cursor", "zapcell", "assembling-machine-1", 10.5, 10.5, 0)
+        where = game.call("lab_location_for", "assembling-machine-1")
+        t.check("a building that can be built anywhere leaves it on Fulgora", where["location"] == "fulgora", where)
+        # (a build from the hand that the game refuses, as it does a thruster on Fulgora, raises no pre-build event when a script builds it:
+        # the event a player's click raises is sent here, as in ux_test)
+        zap = game.call("lab_origin", "zapcell")
+        game.rcon.command('/c local p = game.players[1] p.clear_cursor() p.cursor_stack.set_stack{name="thruster",count=1}')
+        game.call("pre_build", zap["x"] + 20.5, zap["y"] + 20.5, 0)
+        game.rcon.command('/c game.players[1].clear_cursor()')
+        where = game.call("lab_location_for", "assembling-machine-1")
+        t.check("a thruster sets it to a space platform", where["location"] == "space-platform", where)
+        game.call("lab_commit_player")
+        game.call("lab_set_surface", "nauvis")
+
         # ---- a platform design that can be built on a real space platform: its blueprint is measured from the hub, the floor is one piece with no
         # holes, an asteroid collector at the edge keeps its open space in front, and every part of it can be planned on a platform at its hub
         def platform_design(name, collector_direction, raise_built="true"):

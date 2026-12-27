@@ -356,6 +356,10 @@ back. It is the real-input check that runs on the host itself (it takes the host
 the sandbox, which runs Factorio here (checked 2026-12-01: it draws through the Microsoft Remote Display Adapter; an early attempt on
 2026-11-08 failed with "Failed to enumerate adapter output").
 
+With no monitor attached (the PC used remotely), every windowed client fails the same way ("Failed to enumerate adapter output", "no
+player joined the server"): DirectX finds no output. `LB_CLIENT_OPENGL=1` starts the test client and the play game with `--force-opengl`, which draws
+all the same (checked 2026-12-27: quality_test green that way).
+
 `python tools/tests/mp_share_test.py` (not part of `run_all.py`: two windowed games) joins two players, with names of their own, to one server and
 drives both over rcon (the `mp_*` functions of the test interface take the player's index): private and shared designs, sharing with the designs
 inside, placements that are the force's, editing together (joining a working copy, Close by one and by the last, moving freely through sub-designs and the trail, "close all", Save while another player stays, following another player, back and forward through the history, the frames of the other players' views, a question before leaving a design with unsaved changes also when others are in it, a name changed in one panel shown in the other, a player who leaves the game while two edit), a player who leaves while editing alone, a player who comes back, importing from a book in

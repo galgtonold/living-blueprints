@@ -258,9 +258,32 @@ function lab.floor_ore_step()
   end
 end
 
+-- The editing area belongs to the hidden planet that has lightning (see data-final-fixes.lua), so lightning attractors can be built there; also a
+-- surface made before that planet was.
+local function tie_to_planet(lab_surface)
+  if storage.lb.lab_planet_tied then
+    return
+  end
+  storage.lb.lab_planet_tied = true
+  local planet = game.planets and game.planets["lb-editing-area"]
+  if planet and not planet.surface and not lab_surface.planet then
+    -- (the conditions of the place the editing area is set to stay as they are)
+    local kept = {}
+    for name in pairs(prototypes.surface_property) do
+      local ok, value = pcall(lab_surface.get_property, name)
+      kept[name] = ok and value or nil
+    end
+    pcall(planet.associate_surface, lab_surface)
+    for name, value in pairs(kept) do
+      pcall(lab_surface.set_property, name, value)
+    end
+  end
+end
+
 local function surface()
   local existing = game.surfaces[SURFACE_NAME]
   if existing then
+    tie_to_planet(existing)
     -- It is always day in the editing area, also on a surface made before that was set.
     if not existing.always_day then
       existing.always_day = true
@@ -289,6 +312,7 @@ local function surface()
     created.always_day = true
   end)
   hide_from_surface_list(created)
+  tie_to_planet(created)
   return created
 end
 

@@ -2711,6 +2711,16 @@ function api.lab_set_surface(name)
     places = #lab.locations() })
 end
 
+-- (for tests) where a building would set the design being edited to be built when put down there (nil: where it is set now), and whether the
+-- editing area could have it built by the game itself there.
+function api.lab_location_for(name, x, y)
+  local place = lab.location_for(prototypes.entity[name])
+  local surface = game.surfaces["living-blueprints-lab"]
+  return json({ place = place and place.name or nil, location = storage.lb.lab_location or "nauvis",
+    planet = surface and surface.planet and surface.planet.name or nil,
+    can_place = surface and x and surface.can_place_entity({ name = name, position = { x, y }, force = "player" }) or nil })
+end
+
 function api.lab_flow_dump(name)
   local surface, area = lab.editing_area(game.players[1])
   helpers.write_file(name or "lab_flow_dump.lua", flow_graph.dump(surface, box_of(area)), false)

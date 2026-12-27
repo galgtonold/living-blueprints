@@ -705,6 +705,10 @@ function lab.pre_build(event, remember_only)
       quality = ok and ghost and ghost.quality
     end
     local place = item and item.place_result
+    if place and not remember_only then
+      -- (a building that can only be built somewhere else sets the design to be built there)
+      lab.follow_building(player, place)
+    end
     if place then
       -- Where the game builds the part itself (ore under the drill, a shore for the pump) it does so, with the way it
       -- turns the part to fit; only the rest is built here.

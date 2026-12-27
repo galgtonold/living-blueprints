@@ -1,4 +1,13 @@
 ---------------------------------------------------------------------------------------------------
+Version: 0.1.28
+Date: 2026-12-26
+  Features:
+    - Placing a building in the editor that can only be built in one place switches the blueprint to be built there: a lightning rod or
+      collector to Fulgora, a thruster or an asteroid collector to a space platform. A short note says so.
+  Bugfixes:
+    - Lightning rods and lightning collectors can be built in the editor, also for a blueprint built for Fulgora: the game builds them only
+      where there is lightning. The editor now has lightning that never strikes.
+---------------------------------------------------------------------------------------------------
 Version: 0.1.27
 Date: 2026-12-25
   Bugfixes:

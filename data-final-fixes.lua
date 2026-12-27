@@ -74,6 +74,40 @@ do
   end
 end
 
+-- Lightning attractors are built only on a surface with lightning, which only a planet's own surface has: the editing area, a surface of its own,
+-- has none, and a lightning rod could not be planned there even for Fulgora. So it is tied to a hidden planet of its own (see lab/ground.lua) that
+-- has a planet's lightning, but never strikes: nothing in the editing area is hit, and its lightning attractors are only there to be planned.
+-- (Only when some planet has lightning: Space Age's Fulgora, or a mod's.)
+do
+  local names = {}
+  for name, planet in pairs(data.raw["planet"] or {}) do
+    if planet.lightning_properties then
+      names[#names + 1] = name
+    end
+  end
+  table.sort(names)
+  local source = names[1] and data.raw["planet"][names[1]]
+  if source then
+    local lightning = table.deepcopy(source.lightning_properties)
+    lightning.lightnings_per_chunk_per_tick = 0
+    data:extend({ {
+      type = "planet",
+      name = "lb-editing-area",
+      icon = source.icon,
+      icons = table.deepcopy(source.icons),
+      icon_size = source.icon_size,
+      hidden = true,
+      hidden_in_factoriopedia = true,
+      distance = 0,
+      orientation = 0,
+      draw_orbit = false,
+      lightning_properties = lightning,
+    } })
+  end
+  -- (the planets with lightning, for the editor: a lightning attractor built in the editing area sets it to one of them, see lab.location_for)
+  data:extend({ { type = "mod-data", name = "lb-lightning-planets", data = { names = names } } })
+end
+
 -- What needs water, ground or empty space to be built (an offshore pump, an asteroid collector, a thruster, a rail ramp) can be built on the editing
 -- area's floor: the floor's tiles have a layer of their own, and every rule of what tiles a part needs takes that layer too. The cursor and a
 -- blueprint then show the part green there, as it is built (the editing area made it directly, past the rules, and the hand showed it red).

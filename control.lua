@@ -360,6 +360,8 @@ script.on_configuration_changed(function()
   ensure_buttons()
   -- (new technologies may have come with a mod change: the research of everything is looked at again)
   storage.lb.research_done, storage.lb.research_queue, storage.lb.research_left = nil, nil, nil
+  -- (a mod change may have brought the hidden planet with lightning the editing area belongs to: see lab/ground.lua)
+  storage.lb.lab_planet_tied = nil
   -- (and the editing area's permission groups made like their players' own again: see lab.refresh_key_groups)
   lab.refresh_key_groups()
   library.fill_auto_icons()

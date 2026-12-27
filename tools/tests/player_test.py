@@ -132,7 +132,10 @@ def start_client() -> None:
                                f"127.0.0.1:{t.GAME_PORT}", "--mod-directory", str(t.MODS)]
                               # (a window of a set size, for pictures that look the same every time: tools/media/showcase.py)
                               + (["--window-size", os.environ["LB_WINDOW_SIZE"]] if os.environ.get("LB_WINDOW_SIZE") else [])
-                              + (["--disable-audio"] if lean else []), env=env)
+                              + (["--disable-audio"] if lean else [])
+                              # With no monitor attached (the PC used remotely), DirectX finds no output and the window never opens
+                              # ("Failed to enumerate adapter output"); OpenGL draws all the same.
+                              + (["--force-opengl"] if os.environ.get("LB_CLIENT_OPENGL") == "1" else []), env=env)
     CLIENT_PID.write_text(str(client.pid))
 
 
