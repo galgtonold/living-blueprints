@@ -90,6 +90,9 @@ do
   if source then
     local lightning = table.deepcopy(source.lightning_properties)
     lightning.lightnings_per_chunk_per_tick = 0
+    -- (and marks nothing as endangered by lightning: the game draws that warning on every unprotected building of a surface with lightning, and
+    -- the editing area would show it on every building of every blueprint, also one for Nauvis)
+    lightning.lightning_warning_icon = { filename = "__core__/graphics/empty.png", size = 1 }
     data:extend({ {
       type = "planet",
       name = "lb-editing-area",

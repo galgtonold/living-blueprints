@@ -1,4 +1,10 @@
 ---------------------------------------------------------------------------------------------------
+Version: 0.1.30
+Date: 2026-12-28
+  Bugfixes:
+    - Buildings in the editor are no longer marked as endangered by lightning (since 0.1.28, with Space Age every building of every blueprint
+      showed the warning, also on blueprints for Nauvis).
+---------------------------------------------------------------------------------------------------
 Version: 0.1.29
 Date: 2026-12-28
   Bugfixes:
