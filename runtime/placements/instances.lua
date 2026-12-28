@@ -262,6 +262,32 @@ local function same_point(a, b)
 end
 instances.same_point = same_point
 
+-- The upgrade group of a kind of building (a fast inserter stands where an inserter was), false for none. (Kept by name, not saved: the
+-- prototypes are the same on every machine.)
+local groups = {}
+function instances.replace_group(name)
+  local group = groups[name]
+  if group == nil then
+    local prototype = prototypes.entity[name]
+    group = prototype and prototype.fast_replaceable_group or false
+    if group == "" then
+      group = false
+    end
+    groups[name] = group
+  end
+  return group
+end
+
+-- Two entity names are the same part when they are equal, or when they are in one upgrade group (an upgraded belt or pole is still the same
+-- placement).
+function instances.same_part(name_a, name_b)
+  if name_a == name_b then
+    return true
+  end
+  local group = instances.replace_group(name_a)
+  return group ~= false and group == instances.replace_group(name_b)
+end
+
 -- Expanded element states for a definition, cached per call.
 -- A placement of a design that no longer exists (or a copy from another save) has no
 -- expansion; it is skipped rather than raising an error in the periodic handler.

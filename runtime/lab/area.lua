@@ -148,6 +148,34 @@ function lab.locations()
   return list
 end
 
+-- The conditions of a place, by property name, with the game's default for each it does not set (an unknown place, one whose mod is gone, has
+-- Nauvis's). The same for every call: kept by name.
+local properties_by_place = {}
+local function location_properties(name)
+  name = name or "nauvis"
+  local found = properties_by_place[name]
+  if found then
+    return found
+  end
+  local properties
+  if name == "space-platform" and prototypes.surface and prototypes.surface["space-platform"] then
+    properties = prototypes.surface["space-platform"].surface_properties
+  else
+    local location = prototypes.space_location[name] or prototypes.space_location["nauvis"]
+    properties = location and location.surface_properties
+  end
+  found = {}
+  for property_name, property in pairs(prototypes.surface_property) do
+    local value = properties and properties[property_name]
+    if value == nil then
+      value = property.default_value
+    end
+    found[property_name] = value
+  end
+  properties_by_place[name] = found
+  return found
+end
+
 -- The editing area takes the conditions of the place a design is built for (gravity, pressure, magnetic field, day and night...): a recipe or a
 -- building that is only allowed there works there. (The editing area is one for all designs: the one opened last decides.)
 function lab.apply_location(name)
@@ -157,40 +185,9 @@ function lab.apply_location(name)
   end
   -- (kept: a shoreline pump built now pumps what that place's seas hold, see supply.location_fluid)
   storage.lb.lab_location = name or "nauvis"
-  local properties
-  if name == "space-platform" and prototypes.surface and prototypes.surface["space-platform"] then
-    properties = prototypes.surface["space-platform"].surface_properties
-  else
-    local location = prototypes.space_location[name or "nauvis"] or prototypes.space_location["nauvis"]
-    properties = location and location.surface_properties
-  end
-  for property_name, property in pairs(prototypes.surface_property) do
-    local value = properties and properties[property_name]
-    if value == nil then
-      value = property.default_value
-    end
+  for property_name, value in pairs(location_properties(name)) do
     pcall(lab_surface.set_property, property_name, value)
   end
-end
-
--- The conditions of a place (as lab.apply_location gives them to the editing area), by property name.
-local function location_properties(name)
-  local properties
-  if name == "space-platform" and prototypes.surface and prototypes.surface["space-platform"] then
-    properties = prototypes.surface["space-platform"].surface_properties
-  else
-    local location = prototypes.space_location[name or "nauvis"]
-    properties = location and location.surface_properties
-  end
-  local all = {}
-  for property_name, property in pairs(prototypes.surface_property) do
-    local value = properties and properties[property_name]
-    if value == nil then
-      value = property.default_value
-    end
-    all[property_name] = value
-  end
-  return all
 end
 
 local function lightning_planets()
@@ -530,7 +527,7 @@ function lab.draw_child_plan(player, child_id, anchor, rotation, key, overrides,
     local x, y = anchor.x + at.x, anchor.y + at.y
     for _, found in pairs(lab_surface.find_entities_filtered({ area = { { x - half_x + 0.05, y - half_y + 0.05 }, { x + half_x - 0.05, y + half_y - 0.05 } }, type = "resource", invert = true })) do
       local name = found.type == "entity-ghost" and found.ghost_name or found.name
-      if found.valid and TEST_SET[name] and found.force.name ~= "lb-preview" then
+      if found.valid and TEST_SET[name] and found.force.name ~= shared.PREVIEW_FORCE then
         found.destroy()
       end
     end

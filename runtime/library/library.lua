@@ -269,10 +269,14 @@ end
 -- blueprint's 0, 0, so the game's grid cell lies around the parts as the editing area shows it (the game draws the cell from the blueprint's 0, 0),
 -- and the blueprint's position on the grid is 0, 0 when the cell starts at the design's corner. Even, when the design has rails (they lie on a grid of
 -- two tiles).
-local RAIL_TYPES = { ["straight-rail"] = true, ["curved-rail-a"] = true, ["curved-rail-b"] = true, ["half-diagonal-rail"] = true,
-  ["legacy-straight-rail"] = true, ["legacy-curved-rail"] = true, ["elevated-straight-rail"] = true, ["elevated-curved-rail-a"] = true,
-  ["elevated-curved-rail-b"] = true, ["elevated-half-diagonal-rail"] = true, ["rail-ramp"] = true, ["rail-support"] = true, ["train-stop"] = true,
-  ["rail-signal"] = true, ["rail-chain-signal"] = true }
+-- (the types that lie on the grid of two tiles, as a set and as a list for find_entities_filtered: see also lab/outline.lua)
+library.RAIL_TYPE_LIST = { "straight-rail", "curved-rail-a", "curved-rail-b", "half-diagonal-rail", "legacy-straight-rail", "legacy-curved-rail",
+  "train-stop", "rail-signal", "rail-chain-signal", "elevated-straight-rail", "elevated-curved-rail-a", "elevated-curved-rail-b",
+  "elevated-half-diagonal-rail", "rail-ramp", "rail-support" }
+local RAIL_TYPES = {}
+for _, name in ipairs(library.RAIL_TYPE_LIST) do
+  RAIL_TYPES[name] = true
+end
 
 local function grid_corner(elements)
   local left, top, rails = math.huge, math.huge, false

@@ -1023,12 +1023,12 @@ local function show(player, open, surface, result, provisional)
   end
   -- Over each interface of a group of poles: what the group uses and makes (see lab/power.lua), and on each generator how much of the time it runs.
   local _, power_area = lab.editing_area(player)
-  local ok_power, power = pcall(lab.power_figures, surface, power_area, result.machines)
+  local ok_power, power = perf.try("power figures", lab.power_figures, surface, power_area, result.machines)
   power = ok_power and power or { groups = {}, generators = {} }
   open.flow_report.power = power
   -- (kept for the map, see map.show_info, for the design as it is saved: by Save, or when the edit is left with nothing changed, see
   -- lab.keep_flow_summary. Whether anything was changed is not asked here: reading the whole area for it took a sixth of a second.)
-  local ok_summary, summary = pcall(flow_summary, surface, power_area, result, power, open.origin)
+  local ok_summary, summary = perf.try("flow summary", flow_summary, surface, power_area, result, power, open.origin)
   if ok_summary and summary then
     open.flow_summary = summary
     lab.name_from_figures(player, open, summary)
@@ -1522,7 +1522,7 @@ function lab.refresh_flow(player)
   open.flow_count, open.flow_signature, open.flow_last = count, sign, game.tick
   -- (a design with no name of its own is named after what its machines make at once, before the figures come: see lab.name_from_parts)
   if changed then
-    pcall(lab.name_from_parts, player)
+    perf.try("naming by parts", lab.name_from_parts, player)
   end
   local slice = units_per_tick()
   if slice <= 0 then

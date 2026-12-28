@@ -20,11 +20,7 @@ local function split(text)
   return parts
 end
 
-local function same_point(a, b)
-  return math.abs(a.x - b.x) < 0.01 and math.abs(a.y - b.y) < 0.01
-end
-
-local same_part = sync.same_part
+local same_point, same_part = instances.same_point, instances.same_part
 
 -- Accepts plain text or a localised string.
 local function say(player, text)

@@ -103,10 +103,8 @@ function rates.of_area(surface, area)
         local cycles = (entity.prototype.mining_speed or 0.5) * (1 + (ok_speed and speed_bonus or 0)) / mineable.mining_time
         local bonus = entity.productivity_bonus or 0
         for _, product in pairs(mineable.products or {}) do
-          local chance = product.probability or 1
-          local amount = (product.amount or (((product.amount_min or 1) + (product.amount_max or 1)) / 2)) * chance
           local key = key_of(product)
-          net[key] = (net[key] or 0) + amount * (1 + bonus) * cycles
+          net[key] = (net[key] or 0) + flow_graph.product_amount(product, bonus) * cycles
         end
         if mineable.required_fluid and (mineable.fluid_amount or 0) > 0 then
           local key = "fluid/" .. mineable.required_fluid
@@ -137,9 +135,7 @@ function rates.of_area(surface, area)
             bonus_speed = bonus_speed + (base_effect.speed or 0)
             bonus_productivity = bonus_productivity + (base_effect.productivity or 0)
           end
-          local ok_research, research = pcall(function() return entity.force.recipes[recipe.name].productivity_bonus end)
-          local ok_cap, cap = pcall(function() return recipe.maximum_productivity end)
-          bonus_productivity = math.min(bonus_productivity + (ok_research and research or 0), (ok_cap and cap) or 3)
+          bonus_productivity = flow_graph.capped_productivity(bonus_productivity, entity.force, recipe)
           speed, productivity = base * math.max(0.2, 1 + bonus_speed), bonus_productivity
         else
           -- (its own productivity and the force's research for the recipe, as the flow figures count it)
@@ -360,10 +356,8 @@ function rates.of_elements(elements, force)
           local cycles = (prototype.mining_speed or 0.5) * math.max(0.2, 1 + speed) / mineable.mining_time
           local bonus = productivity + (force and force.mining_drill_productivity_bonus or 0)
           for _, product in pairs(mineable.products or {}) do
-            local chance = product.probability or 1
-            local amount = (product.amount or (((product.amount_min or 1) + (product.amount_max or 1)) / 2)) * chance
             local key = product.type == "fluid" and ("fluid/" .. product.name) or ("item/" .. item_key.of(product.name, "normal"))
-            produced[key] = (produced[key] or 0) + amount * (1 + bonus) * cycles
+            produced[key] = (produced[key] or 0) + flow_graph.product_amount(product, bonus) * cycles
           end
           if mineable.required_fluid and (mineable.fluid_amount or 0) > 0 then
             local key = "fluid/" .. mineable.required_fluid
@@ -379,13 +373,7 @@ function rates.of_elements(elements, force)
           end)
           local crafts = (ok_speed and base or 1) * (1 + speed) / recipe.energy
           machines = machines + 1
-          local researched = 0
-          if force then
-            local ok_research, bonus = pcall(function() return force.recipes[recipe_name].productivity_bonus end)
-            researched = ok_research and bonus or 0
-          end
-          local ok_cap, cap = pcall(function() return recipe.maximum_productivity end)
-          local productivity = math.min(productivity + researched, (ok_cap and cap) or 3)
+          local productivity = flow_graph.capped_productivity(productivity, force, recipe)
           -- (the recipe's quality: its ingredients are of it, and its products of it or better, as its quality modules give: see item_key.spread)
           local recipe_quality = item_key.quality_name(element_state.settings.recipe_quality)
           local function keyed(entry, quality_of)

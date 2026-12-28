@@ -507,7 +507,7 @@ local function draw_one(player, definitions, instance)
           end
           if text then
             plate(left, label_y - 0.5, left + width, label_y + 0.5, true, false)
-            -- (the plate is a place to click, and to point at: the full name is shown, see map.show_name)
+            -- (the plate is a place to click, and to point at: the full name is shown, see the lb-map-name action)
             name_area(left, label_y - 0.5, left + width, label_y + 0.5, "game")
             draw_for(player, rendering.draw_text, {
               text = text, surface = surface, target = { x = left + 0.35, y = label_y },

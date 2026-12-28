@@ -68,29 +68,7 @@ local function weight_of(name)
   return WEIGHT[kind_of(name) or ""] or 2
 end
 
--- The upgrade group of a kind of building (a fast inserter stands where an inserter was): the same part, upgraded. (Not saved: the prototypes
--- are the same on every machine.)
-local groups = {}
-local function group_of(name)
-  local group = groups[name]
-  if group == nil then
-    local prototype = prototypes.entity[name]
-    group = prototype and prototype.fast_replaceable_group or false
-    if group == "" then
-      group = false
-    end
-    groups[name] = group
-  end
-  return group
-end
-
-local function same_part(wanted, found)
-  if wanted == found then
-    return true
-  end
-  local group = group_of(wanted)
-  return group ~= false and group == group_of(found)
-end
+local group_of, same_part = instances.replace_group, instances.same_part
 
 -- The other kinds of a part's upgrade group, looked for where the part itself is not.
 local others_cache = {}

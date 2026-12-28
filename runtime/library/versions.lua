@@ -87,11 +87,6 @@ local function forget(id)
 end
 versions.forget = forget
 
-function versions.forget_all()
-  storage.lb.versions = nil
-  storage.lb.versions_cost = nil
-end
-
 -- Whether a list of versions still belongs to a design that exists (an id given out again, after a design was deleted, is another design).
 local function belongs(id, list, definitions)
   local current = definitions[id]

@@ -3,7 +3,7 @@
 local speeds = {}
 for name, prototype in pairs(data.raw["inserter"] or {}) do
   -- (and its own reach, where it picks up and drops as it stands: one whose spots were moved, by Bob's Adjustable Inserters, swings a longer or
-  -- shorter way, see flow_graph.reach_factor)
+  -- shorter way, see inserter_rate in runtime/flow/flow_graph.lua)
   speeds[name] = { rotation = prototype.rotation_speed, extension = prototype.extension_speed, pickup = prototype.pickup_position,
     insert = prototype.insert_position }
 end
@@ -102,6 +102,8 @@ do
       orientation = 0,
       draw_orbit = false,
       lightning_properties = lightning,
+      -- (and Nauvis's pollution: a surface's pollutant is its planet's, and with none the editing area took no pollution at all)
+      pollutant_type = data.raw["planet"]["nauvis"] and data.raw["planet"]["nauvis"].pollutant_type or nil,
     } })
   end
   -- (the planets with lightning, for the editor: a lightning attractor built in the editing area sets it to one of them, see lab.location_for)

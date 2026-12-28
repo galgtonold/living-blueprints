@@ -7,7 +7,7 @@ local lab = shared.lab
 -- drill is placed by hand or from a blueprint (a drill made by script, or a ghost revived, needs none), so it is laid over an editing area only
 -- while a player there holds a drill, or a blueprint or book with one, and taken away again afterwards. (Under every tile all the time, a
 -- hundred thousand of them in an area, every look at the area went through them: the game ran at a third of its speed with an area open.)
-local FLOOR_ORE = "lb-floor-ore"
+local FLOOR_ORE = shared.supply.FLOOR_ORE
 -- (chunks cleared of it a step, every other tick: a chunk takes about a millisecond)
 local CLEAR_CHUNKS = 2
 
@@ -288,7 +288,11 @@ local function surface()
     if not existing.always_day then
       existing.always_day = true
     end
-    hide_from_surface_list(existing)
+    -- (hidden once: this is asked for dozens of times a second, and a force made later hides it as it is made, see on_force_created)
+    if not storage.lb.lab_hidden then
+      hide_from_surface_list(existing)
+      storage.lb.lab_hidden = true
+    end
     forget_floor_ore(existing)
     return existing
   end

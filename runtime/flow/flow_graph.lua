@@ -3,9 +3,10 @@
 --
 -- What it understands: belts (straight, curved, side-loaded), undergrounds, splitters (priority, filter, two inputs), the mod's supplies
 -- (an item at a rate on a lane) and drains, inserters between a belt and a machine, loaders (as inserters as fast as their belt), machines
--- with a recipe (speed and productivity from modules and beacons), chests (also infinity chests), requester chests fed by robots, loops. What it
--- leaves out, and says so in `notes`:
--- fluids, power, circuit conditions, trains, mining, a side-load onto an underground belt, an inserter at a splitter.
+-- with a recipe (speed and productivity from modules and beacons), drills, fluid networks, heat, burner fuel, chests (also infinity chests),
+-- requester chests fed by robots (as instant and unlimited), items that spoil on their way, loops. What it leaves out, and says so in `notes`:
+-- an inserter between two belts or at a supply, a drill that drops on something it does not know, the fluids of a machine it cannot place in
+-- a network, a splitter filter with no side; circuit conditions and trains are not read at all.
 local flow = require("core.flow")
 local freshness = require("core.freshness")
 local item_key = require("runtime.base.item_key")
@@ -80,7 +81,11 @@ local function crossing_seconds(st, segment)
 end
 
 -- (the supplies: the belt tile, and the underground one that stands in for the other half of an underground belt, see parts/supply.lua)
-local IS_SUPPLY = { ["lb-supply"] = true, ["lb-supply-underground"] = true }
+-- (a set, as it is asked for every belt tile read)
+local IS_SUPPLY = {}
+for _, name in ipairs(supply.NAMES) do
+  IS_SUPPLY[name] = true
+end
 local CRAFTERS = { ["assembling-machine"] = true, furnace = true, ["rocket-silo"] = true }
 -- A rocket silo builds the parts of a rocket and launches it as soon as it is whole: the parts go into the rocket, nothing comes out. It builds the
 -- next rocket's parts while one goes up, but a rocket goes up at most every 27 seconds or so (the launch, the doors, the next rocket rising: 2.2
@@ -344,16 +349,6 @@ local function moved_spots(inserter, record)
     end
   end
   return own, pickup, drop
-end
-
--- How much faster (above 1) or slower an inserter moves than with its own reach, chest to chest, when its pickup and drop spots were moved (Bob's
--- Adjustable Inserters): the measured rates are for its own reach. 1 for one that picks up and drops where it was made to.
-function flow_graph.reach_factor(inserter, record)
-  local own, pickup, drop = moved_spots(inserter, record)
-  if not own then
-    return 1
-  end
-  return swing_ticks(own.pickup, own.insert, own.rotation, own.extension) / swing_ticks(pickup, drop, own.rotation, own.extension)
 end
 
 -- (one way of the swing from a belt: the inserter grabs an item coming along the belt a little before it reaches the pickup spot, up to `back` of a
@@ -993,7 +988,7 @@ function flow_graph.product_amount(product, bonus)
     chance = chance * math.max(0, (product.shared_probability.max or 1) - (product.shared_probability.min or 0))
   end
   -- (2.1: a fraction of one more on average, what recycling gives: a gear, two plates, gives 0 and half of one more)
-  local amount = ((product.amount or ((product.amount_min + product.amount_max) / 2)) + (product.extra_count_fraction or 0)) * chance
+  local amount = ((product.amount or (((product.amount_min or 1) + (product.amount_max or 1)) / 2)) + (product.extra_count_fraction or 0)) * chance
   local ignored = math.min(amount, (product.ignored_by_productivity or 0) * chance)
   return (amount - ignored) * (1 + (bonus or 0)) + ignored
 end
@@ -1001,13 +996,14 @@ end
 -- A machine's productivity for a recipe: its own (modules, beacons) and the force's research for the recipe, which the game adds to it and the
 -- machine does not report; together no more than the recipe allows.
 function flow_graph.productivity_of(entity, recipe)
-  local bonus = entity.productivity_bonus or 0
-  local ok_research, research = pcall(function() return entity.force.recipes[recipe.name].productivity_bonus end)
-  if ok_research and research then
-    local ok_cap, cap = pcall(function() return recipe.maximum_productivity end)
-    bonus = math.min(bonus + research, (ok_cap and cap) or 3)
-  end
-  return bonus
+  return flow_graph.capped_productivity(entity.productivity_bonus or 0, entity.force, recipe)
+end
+
+-- A productivity bonus with the force's research for the recipe added, no more than the recipe allows (3, +300 %, unless it says otherwise).
+function flow_graph.capped_productivity(bonus, force, recipe)
+  local ok_research, research = pcall(function() return force.recipes[recipe.name].productivity_bonus end)
+  local ok_cap, cap = pcall(function() return recipe.maximum_productivity end)
+  return math.min(bonus + (ok_research and research or 0), (ok_cap and cap) or 3)
 end
 
 -- What one craft of a recipe takes and gives, by item key: the ingredients at the recipe's quality, the products spread over the qualities the
@@ -1917,9 +1913,7 @@ local function machine_phases(st)
             st.fluid_out[drill.unit_number] = product.name
             fluid = true
           else
-            local chance = product.probability or 1
-            local amount = (product.amount or (((product.amount_min or 1) + (product.amount_max or 1)) / 2)) * chance
-            outputs[product.name] = (outputs[product.name] or 0) + weight * amount * (1 + (drill.productivity_bonus or 0))
+            outputs[product.name] = (outputs[product.name] or 0) + weight * flow_graph.product_amount(product, drill.productivity_bonus or 0)
           end
         end
       end
@@ -4137,7 +4131,7 @@ function flow_graph.guess_recipes(built, options)
   if #built.pending == 0 then
     return nil
   end
-  local ok, solution = pcall(flow.solve, built.graph, options)
+  local ok, solution = perf.try("furnace recipe guessing", flow.solve, built.graph, options)
   if not ok then
     return nil
   end
@@ -4728,11 +4722,11 @@ function flow_graph.reader(surface, area, options)
           if storage.lb and storage.lb.dump_spoil_rounds then
             helpers.write_file("guess_round_" .. (rounds + 1) .. "_" .. spoil_rounds .. ".lua", flow_graph.dump_built(built), false)
           end
-          local ok, job = pcall(flow.job, built.graph, quick)
+          local ok, job = perf.try("furnace recipe guessing", flow.job, built.graph, quick)
           guessing = ok and job or false
         end
         if guessing then
-          local ok, done = pcall(guessing.run, guessing, budget == math.huge and math.huge or (solve_budget or budget))
+          local ok, done = perf.try("furnace recipe guessing", guessing.run, guessing, budget == math.huge and math.huge or (solve_budget or budget))
           if ok and not done then
             return false
           end
@@ -4772,12 +4766,12 @@ function flow_graph.reader(surface, area, options)
           if storage.lb and storage.lb.dump_spoil_rounds then
             helpers.write_file("spoil_round_" .. (spoil_rounds + 1) .. ".lua", flow_graph.dump_built(built), false)
           end
-          local ok, job = pcall(flow.job, built.graph, quick)
+          local ok, job = perf.try("spoil solving", flow.job, built.graph, quick)
           spoil_job = ok and job or false
         end
       end
       if spoil_job then
-        local ok, done = pcall(spoil_job.run, spoil_job, budget == math.huge and math.huge or (solve_budget or budget))
+        local ok, done = perf.try("spoil solving", spoil_job.run, spoil_job, budget == math.huge and math.huge or (solve_budget or budget))
         if ok and not done then
           return false
         end

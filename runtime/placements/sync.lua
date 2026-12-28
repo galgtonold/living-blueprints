@@ -26,21 +26,7 @@ local function bounding_area(states)
   return { left_top = { x = left - MARGIN, y = top - MARGIN }, right_bottom = { x = right + MARGIN, y = bottom + MARGIN } }
 end
 
-local function same_point(a, b)
-  return math.abs(a.x - b.x) < 0.01 and math.abs(a.y - b.y) < 0.01
-end
-
--- Two entity names are the same part when they are equal, or when they are in one
--- fast-replace group (an upgraded belt or pole is still the same placement).
-local function same_part(name_a, name_b)
-  if name_a == name_b then
-    return true
-  end
-  local ok, group_a, group_b = pcall(function()
-    return prototypes.entity[name_a].fast_replaceable_group, prototypes.entity[name_b].fast_replaceable_group
-  end)
-  return ok and group_a ~= nil and group_a == group_b
-end
+local same_point, same_part = instances.same_point, instances.same_part
 
 -- What a placed part is, leaving out whether it stands as a ghost: the text two parts are compared by.
 local function plain(state_value)

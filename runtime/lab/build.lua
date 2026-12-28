@@ -2,6 +2,8 @@ local shared = require("runtime.lab.shared")
 local lab, state_root, surface, insert_plans = shared.lab, shared.state_root, shared.surface, shared.insert_plans
 local library = shared.library
 local flow_graph = require("runtime.flow.flow_graph")
+local perf = require("runtime.base.perf")
+local scratch = require("runtime.base.scratch")
 
 -- Modules (and fuel) a ghost asks for are put into the building at once: nobody would deliver them here.
 local function deliver_requests(entity, requests)
@@ -408,8 +410,14 @@ function lab.force_paste(player, position, direction)
     return false
   end
   -- (with a platform's hub: it goes down at the design's corner, as on a platform at 0, 0, and the rest where it stands from the hub)
-  local ok_hub, on_hub = pcall(lab.paste_on_hub, player, direction)
-  if ok_hub and on_hub then
+  -- (an error there is recorded, and the blueprint is not pasted a second time: part of it may stand already)
+  local finished = false
+  local on_hub = perf.step("pasting onto the hub", function()
+    local result = lab.paste_on_hub(player, direction)
+    finished = true
+    return result
+  end)
+  if on_hub or not finished then
     return true
   end
   return pcall(player.build_from_cursor, { position = position, direction = direction, build_mode = defines.build_mode.forced })
@@ -474,97 +482,94 @@ function lab.paste_on_hub(player, direction)
     put_hub()
     return true
   end
-  local inventory = game.create_inventory(1)
-  local stack = inventory[1]
-  stack.set_stack({ name = "blueprint", count = 1 })
-  local ok = pcall(stack.set_blueprint_entities, others)
-  if not ok then
-    inventory.destroy()
-    return false
-  end
-  local turns = (direction or 0) / 4
-  local function from_hub(entity)
-    local dx, dy = entity.position.x - hub.position.x, entity.position.y - hub.position.y
-    for _ = 1, turns do
-      dx, dy = -dy, dx
+  -- (in a blueprint of its own, taken away again however this ends)
+  return scratch.with_blueprint(function(stack)
+    local ok = pcall(stack.set_blueprint_entities, others)
+    if not ok then
+      return false
     end
-    return { x = corner.x + dx, y = corner.y + dy }
-  end
-  -- (a script's blueprint makes no plans where there is no gravity, as on a platform: the editing area has some while it is built; the parts
-  -- that are only built without it are put in directly after)
-  local function build(at, trial)
-    local gravity = lab_surface.get_property("gravity")
-    if gravity == 0 then
-      pcall(lab_surface.set_property, "gravity", 1)
-    end
-    local ok_build, made = pcall(stack.build_blueprint, { surface = lab_surface, force = player.force, position = at, direction = direction,
-      build_mode = defines.build_mode.forced, raise_built = not trial })
-    pcall(lab_surface.set_property, "gravity", gravity)
-    return ok_build and made or {}
-  end
-  -- (the game builds a blueprint only where the force has seen the map: it is measured where the player is, by whole pairs of tiles from the
-  -- corner, so it lies on the grid the same way)
-  local near = { x = corner.x + math.floor((player.position.x - corner.x) / 2) * 2, y = corner.y + math.floor((player.position.y - corner.y) / 2) * 2 }
-  -- (where the game puts a blueprint is its middle: built once where nothing stands in the way (not on the hub at the corner, which is put in
-  -- after), the shift to where its parts belong is measured, and it is built there)
-  local best
-  for _, step in ipairs({ { 0, 0 }, { 16, 0 }, { 0, 16 }, { -16, 0 }, { 0, -16 }, { 24, 24 } }) do
-    local offset = { near.x - corner.x + step[1], near.y - corner.y + step[2] }
-    local at = { x = corner.x + offset[1], y = corner.y + offset[2] }
-    local trial = build(at, true)
-    -- (the parts carry no ids here: each ghost is matched with every part of its name, and the shift most of them agree on is the one)
-    local votes = lab.shift_votes()
-    for index, ghost in ipairs(trial) do
-      if index > 30 then
-        break
+    local turns = (direction or 0) / 4
+    local function from_hub(entity)
+      local dx, dy = entity.position.x - hub.position.x, entity.position.y - hub.position.y
+      for _ = 1, turns do
+        dx, dy = -dy, dx
       end
-      if ghost.valid and ghost.type == "entity-ghost" then
-        for _, entity in ipairs(others) do
-          if entity.name == ghost.ghost_name then
-            local want = from_hub(entity)
-            votes.add(ghost.position.x - (want.x + offset[1]), ghost.position.y - (want.y + offset[2]))
+      return { x = corner.x + dx, y = corner.y + dy }
+    end
+    -- (a script's blueprint makes no plans where there is no gravity, as on a platform: the editing area has some while it is built; the parts
+    -- that are only built without it are put in directly after)
+    local function build(at, trial)
+      local gravity = lab_surface.get_property("gravity")
+      if gravity == 0 then
+        pcall(lab_surface.set_property, "gravity", 1)
+      end
+      local ok_build, made = pcall(stack.build_blueprint, { surface = lab_surface, force = player.force, position = at, direction = direction,
+        build_mode = defines.build_mode.forced, raise_built = not trial })
+      pcall(lab_surface.set_property, "gravity", gravity)
+      return ok_build and made or {}
+    end
+    -- (the game builds a blueprint only where the force has seen the map: it is measured where the player is, by whole pairs of tiles from the
+    -- corner, so it lies on the grid the same way)
+    local near = { x = corner.x + math.floor((player.position.x - corner.x) / 2) * 2, y = corner.y + math.floor((player.position.y - corner.y) / 2) * 2 }
+    -- (where the game puts a blueprint is its middle: built once where nothing stands in the way (not on the hub at the corner, which is put in
+    -- after), the shift to where its parts belong is measured, and it is built there)
+    local best
+    for _, step in ipairs({ { 0, 0 }, { 16, 0 }, { 0, 16 }, { -16, 0 }, { 0, -16 }, { 24, 24 } }) do
+      local offset = { near.x - corner.x + step[1], near.y - corner.y + step[2] }
+      local at = { x = corner.x + offset[1], y = corner.y + offset[2] }
+      local trial = build(at, true)
+      -- (the parts carry no ids here: each ghost is matched with every part of its name, and the shift most of them agree on is the one)
+      local votes = lab.shift_votes()
+      for index, ghost in ipairs(trial) do
+        if index > 30 then
+          break
+        end
+        if ghost.valid and ghost.type == "entity-ghost" then
+          for _, entity in ipairs(others) do
+            if entity.name == ghost.ghost_name then
+              local want = from_hub(entity)
+              votes.add(ghost.position.x - (want.x + offset[1]), ghost.position.y - (want.y + offset[2]))
+            end
           end
         end
       end
-    end
-    best = votes.best
-    lab.destroy_all(trial)
-    if best then
-      break
-    end
-  end
-  if not best then
-    -- (nothing could be built to measure by: pasted as the game would, forced)
-    inventory.destroy()
-    return false
-  end
-  local made = build({ x = corner.x - best.x, y = corner.y - best.y })
-  put_hub()
-  local planned = {}
-  for _, ghost in pairs(made) do
-    if ghost.valid and ghost.type == "entity-ghost" then
-      planned[ghost.ghost_name .. "@" .. ghost.position.x .. "," .. ghost.position.y] = true
-    end
-  end
-  for _, entity in ipairs(others) do
-    local at = from_hub(entity)
-    if not planned[entity.name .. "@" .. at.x .. "," .. at.y] and direct_part(prototypes.entity[entity.name]) then
-      local direct = direct_build(player, entity.name, at, ((entity.direction or 0) + (direction or 0)) % 16, entity.quality)
-      if direct and direct.valid then
-        made[#made + 1] = direct
+      best = votes.best
+      lab.destroy_all(trial)
+      if best then
+        break
       end
     end
-  end
-  inventory.destroy()
-  for _, ghost in pairs(made) do
-    if ghost.valid and (ghost.type == "entity-ghost" or ghost.type == "tile-ghost") then
-      local real = lab.realise(player.index, ghost)
-      if real and real.valid and real.type ~= "entity-ghost" then
-        pcall(lab.grow_for_built, real)
+    if not best then
+      -- (nothing could be built to measure by: pasted as the game would, forced)
+      return false
+    end
+    local made = build({ x = corner.x - best.x, y = corner.y - best.y })
+    put_hub()
+    local planned = {}
+    for _, ghost in pairs(made) do
+      if ghost.valid and ghost.type == "entity-ghost" then
+        planned[ghost.ghost_name .. "@" .. ghost.position.x .. "," .. ghost.position.y] = true
       end
     end
-  end
-  return true
+    for _, entity in ipairs(others) do
+      local at = from_hub(entity)
+      if not planned[entity.name .. "@" .. at.x .. "," .. at.y] and direct_part(prototypes.entity[entity.name]) then
+        local direct = direct_build(player, entity.name, at, ((entity.direction or 0) + (direction or 0)) % 16, entity.quality)
+        if direct and direct.valid then
+          made[#made + 1] = direct
+        end
+      end
+    end
+    for _, ghost in pairs(made) do
+      if ghost.valid and (ghost.type == "entity-ghost" or ghost.type == "tile-ghost") then
+        local real = lab.realise(player.index, ghost)
+        if real and real.valid and real.type ~= "entity-ghost" then
+          pcall(lab.grow_for_built, real)
+        end
+      end
+    end
+    return true
+  end)
 end
 
 -- Whether the hand holds a drill or a pump (as an item or as a ghost): the game does not even try to build those where
@@ -705,15 +710,16 @@ function lab.pre_build(event, remember_only)
       quality = ok and ghost and ghost.quality
     end
     local place = item and item.place_result
-    if place and not remember_only then
-      -- (a building that can only be built somewhere else sets the design to be built there)
-      lab.follow_building(player, place)
-    end
     if place then
       -- Where the game builds the part itself (ore under the drill, a shore for the pump) it does so, with the way it
-      -- turns the part to fit; only the rest is built here.
+      -- turns the part to fit; only the rest is built here. (Asked before the place is followed below: the game decided by where the editing
+      -- area was set when the click came, and a thruster that only fits once it is set to a platform would otherwise be built by nobody.)
       local direction = event.direction or 0
       local ok, natively = pcall(player.can_build_from_cursor, { position = event.position, direction = direction })
+      -- (a building that can only be built somewhere else sets the design to be built there)
+      if not remember_only then
+        lab.follow_building(player, place)
+      end
       if not (ok and natively) then
         made[#made + 1] = direct_build(player, place.name, event.position, direction, quality)
       end

@@ -235,7 +235,7 @@ function gui.build_banner(player)
     -- (copies of it built in the world without being placements of it: found, shown, and linked one by one, see gui/copies.lua)
     tool_button(actions, "lb-find-copies", "utility/search_icon", { "lb.copies-find-tip" }, { definition = open_id })
     -- (the versions it had before its saves, to go back to one: see gui/versions.lua)
-    tool_button(actions, "lb-versions", "lb-history", { "lb.versions-tip" }, { definition = open_id })
+    tool_button(actions, "lb-versions-open", "lb-history", { "lb.versions-tip" }, { definition = open_id })
     tool_button(actions, "lb-duplicate", "utility/copy", { "lb.duplicate" }, { definition = open_id })
     tool_button(actions, "lb-export", "utility/export", { "lb.export-one" }, { definition = open_id })
     -- Taking the design out of the library: the red trash can, as the game has it for a blueprint.

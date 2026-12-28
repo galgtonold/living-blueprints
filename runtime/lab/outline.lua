@@ -1,4 +1,5 @@
 local shared = require("runtime.lab.shared")
+local PREVIEW_FORCE = shared.PREVIEW_FORCE
 local perf = require("runtime.base.perf")
 local hits = require("runtime.gui.hits")
 local richname = require("runtime.library.richname")
@@ -39,7 +40,7 @@ local function content_box(lab_surface, origin)
     -- Ambient creatures and loose items are not part of the design, so they do not stretch the box.
     if entity.valid and entity.type ~= "character" and entity.type ~= "item-entity" and entity.type ~= "fish"
         and not TEST_SET[entity.name] and entity.name:sub(1, 7) ~= "lb-hit-" and not (entity.type == "entity-ghost" and TEST_SET[entity.ghost_name])
-        and entity.force.name ~= "lb-preview" then
+        and entity.force.name ~= PREVIEW_FORCE then
       -- The entity's own footprint (its collision box, in map coordinates), so a belt does not get the room a three-tile machine needs.
       local ok, box = pcall(function()
         return entity.bounding_box
@@ -373,8 +374,7 @@ local function snap_of(session)
   return nil
 end
 
-local RAIL_TYPES = { "straight-rail", "curved-rail-a", "curved-rail-b", "half-diagonal-rail", "legacy-straight-rail", "legacy-curved-rail",
-  "train-stop", "rail-signal", "rail-chain-signal", "elevated-straight-rail", "elevated-curved-rail-a", "elevated-curved-rail-b", "elevated-half-diagonal-rail", "rail-ramp", "rail-support" }
+local RAIL_TYPES = shared.library.RAIL_TYPE_LIST
 
 -- The words on the buttons of the snapping grid, in English: how wide each button is drawn (the text itself is the locale's, lb.<key>).
 local SNAP_WORDS = { ["snap-on"] = "Snap to grid", ["snap-fit"] = "Fit", ["snap-click-corner"] = "click the corner…", ["snap-set-corner"] = "Set corner",
@@ -384,7 +384,6 @@ local SNAP_WORDS = { ["snap-on"] = "Snap to grid", ["snap-fit"] = "Fit", ["snap-
 -- (lb-preview, a friend of the editor's force so that it sees them): saving and the blueprints made there leave them out,
 -- the box and the wiring look past them, and building over them is allowed (a ghost of another force is no obstacle). At most this many parts in all.
 local GHOST_LIMIT = 2400
-local PREVIEW_FORCE = "lb-preview"
 
 local function preview_force()
   local force = game.forces[PREVIEW_FORCE]

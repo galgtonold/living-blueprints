@@ -3,6 +3,7 @@
 -- A scene runs while a player has its page open (`help_scenes.watch`), a step every few ticks; what it is at is kept in storage, so every
 -- machine of a multiplayer game shows the same.
 local help_scenes = {}
+local perf = require("runtime.base.perf")
 
 -- (named with the version of the scenes: when they change, the surface of the old ones is removed and they are built again)
 local SURFACE = "lb-help-scenes-3"
@@ -344,7 +345,7 @@ function help_scenes.tick()
   for scene in pairs(watched) do
     if state.built[scene] then
       -- (a step that fails stops that scene, not the others: see watch)
-      if not pcall(step, scene) then
+      if not perf.try("help scene", step, scene) then
         state.built[scene] = nil
         for index, watching in pairs(state.viewers) do
           if watching == scene then

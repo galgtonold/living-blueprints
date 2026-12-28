@@ -523,6 +523,8 @@ function shared.timing(message)
   end
 end
 shared.EDITOR_FORCE = EDITOR_FORCE
+-- (the force of the ghost copies around a design, see lab/outline.lua and world.strip_preview)
+shared.PREVIEW_FORCE = "lb-preview"
 shared.editor_force = editor_force
 shared.research_everything = research_everything
 shared.TEST_SET = TEST_SET

@@ -1,4 +1,21 @@
 ---------------------------------------------------------------------------------------------------
+Version: 0.1.29
+Date: 2026-12-28
+  Bugfixes:
+    - A thruster placed in the editor while its blueprint was set to a planet was not built (since 0.1.28): it is built, and the blueprint is
+      set to a space platform.
+    - The editor holds pollution again (since 0.1.28 it took none), and Clear items takes it away.
+    - Escape on the window of a placement's values keeps the names typed there, as its close button does; Escape on the main window ends a
+      filtered view, as Close does.
+    - Escape closes the versions window.
+    - Clicking the versions window itself no longer opens it again.
+    - Pasting onto a platform's hub that fails part-way is recorded in the log, and the blueprint is not pasted a second time.
+  Changes:
+    - Errors in the figures, the furnace recipe guessing and naming by parts are written to the log instead of being passed over silently.
+    - The editor is hidden from the surface list once instead of at every look at it, and the map's boxes are drawn again at most once each
+      half second.
+    - What drills mine counts 2.1's product chances and extra amounts, as recipes already did (a mod's ore with such products).
+---------------------------------------------------------------------------------------------------
 Version: 0.1.28
 Date: 2026-12-27
   Features:

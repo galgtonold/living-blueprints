@@ -5,6 +5,7 @@
 -- the recipes of the machines in the box, an item parameter the filters and requests that name its value, a belt tier
 -- the belts, and so on; a yes/no parameter or a choice makes the parts in the box exist only under a condition.
 local shared = require("runtime.lab.shared")
+local perf = require("runtime.base.perf")
 local library, world, lab, state_root, surface = shared.library, shared.world, shared.lab, shared.state_root, shared.surface
 local params = require("core.params")
 local instances_module = require("runtime.placements.instances")
@@ -2230,7 +2231,7 @@ function lab.apply_option_renames(definition_id, renames)
       stored.version = (stored.version or 1) + 1
       library.write(stored)
       -- (its placements hand on the renamed value from now on)
-      pcall(shared.sync.definition_changed, other_id)
+      perf.try("placements of a renamed value", shared.sync.definition_changed, other_id)
     end
   end
 end

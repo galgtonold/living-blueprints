@@ -5,6 +5,7 @@
 local library = require("runtime.library.library")
 local words = require("runtime.base.words")
 local perf = require("runtime.base.perf")
+local scratch = require("runtime.base.scratch")
 local lab = require("runtime.lab")
 local world = require("runtime.placements.world")
 local state = require("runtime.base.state")
@@ -230,17 +231,14 @@ function exchange.export_string(ids)
   if #list == 0 then
     return nil
   end
-  local inventory = game.create_inventory(1)
-  local text
-  if #list == 1 and #ids == 1 and not (library.peek(list[1]).group or ""):find("%S") then
-    inventory[1].set_stack({ name = "blueprint", count = 1 })
-    put_blueprint(inventory[1], list[1])
-  else
-    fill_book(inventory[1], list, "Living Blueprints")
-  end
-  text = inventory[1].export_stack()
-  inventory.destroy()
-  return text
+  return scratch.with_blueprint(function(stack)
+    if #list == 1 and #ids == 1 and not (library.peek(list[1]).group or ""):find("%S") then
+      put_blueprint(stack, list[1])
+    else
+      fill_book(stack, list, "Living Blueprints")
+    end
+    return stack.export_stack()
+  end)
 end
 
 -- Puts a book of the designs in the player's hand, to be dropped in the blueprint library.

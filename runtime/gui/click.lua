@@ -1,4 +1,5 @@
 local shared = require("runtime.gui.shared")
+local perf = require("runtime.base.perf")
 local instances, library, commands, lab, map = shared.instances, shared.library, shared.commands, shared.lab, shared.map
 local sync, wire, exchange, gui, counted = shared.sync, shared.wire, shared.exchange, shared.gui, shared.counted
 local sharing = require("runtime.library.sharing")
@@ -16,18 +17,28 @@ local grid_order = require("runtime.library.grid_order")
 
 -- Closes one of the stacked windows. When it was the one Escape would close, Escape goes back to the window
 -- beneath it; a merge window also ends its session.
+-- What closing a window ends, whichever way it is closed (its X, a button, Escape in control.lua): typed renames are kept, a merge or a
+-- search for copies ends, the main window's filter ends.
+function gui.closing(player, window)
+  if window == shared.PARAMS_EDITOR then
+    gui.params_window_closed(player)
+  elseif window == shared.PARAMS_VALUES then
+    gui.params_values_closed(player)
+  elseif window == shared.MERGE_PART then
+    gui.merge_part_close(player)
+  elseif window == shared.COPIES then
+    gui.copies_close(player)
+  elseif window == MERGE and storage.lb.merge then
+    storage.lb.merge[player.index] = nil
+  elseif window == FRAME and storage.lb.filter then
+    storage.lb.filter[player.index] = nil
+  end
+end
+
 local function close_window(player, window)
   local was_top = storage.lb.top and storage.lb.top[player.index] == window
-  if window == shared.MERGE_PART then
-    gui.merge_part_close(player)
-  end
-  if window == shared.COPIES then
-    gui.copies_close(player)
-  end
+  gui.closing(player, window)
   destroy(player, window)
-  if window == MERGE and storage.lb.merge then
-    storage.lb.merge[player.index] = nil
-  end
   if was_top then
     storage.lb.top[player.index] = nil
     gui.restore_under(player)
@@ -40,16 +51,8 @@ local PREFIX_HANDLERS = {}
 
 local function on_toggle(player, element, tags, name)
   if player.gui.screen[FRAME] then
-    -- Closes the way the Close button does: the filter ends, and Escape goes back to what was beneath.
-    local was_top = storage.lb.top and storage.lb.top[player.index] == FRAME
-    destroy(player, FRAME)
-    if storage.lb.filter then
-      storage.lb.filter[player.index] = nil
-    end
-    if was_top then
-      storage.lb.top[player.index] = nil
-      gui.restore_under(player)
-    end
+    -- (closes the way the Close button does: the filter ends, and Escape goes back to what was beneath)
+    close_window(player, FRAME)
   else
     gui.build(player)
   end
@@ -57,17 +60,7 @@ end
 HANDLERS[TOGGLE] = on_toggle
 
 local function on_close(player, element, tags, name)
-  local window = tags.window or FRAME
-  if window == shared.PARAMS_EDITOR then
-    gui.params_window_closed(player)
-  elseif window == shared.PARAMS_VALUES then
-    gui.params_values_closed(player)
-  end
-  close_window(player, window)
-  -- Closing the main window ends a filtered view, so it does not carry over to the next opening.
-  if window == FRAME and storage.lb.filter then
-    storage.lb.filter[player.index] = nil
-  end
+  close_window(player, tags.window or FRAME)
 end
 HANDLERS["lb-close-window"] = on_close
 
@@ -117,7 +110,7 @@ HANDLERS["lb-copies-close"] = function(player)
 end
 
 -- The earlier versions of the open blueprint (gui/versions.lua).
-HANDLERS["lb-versions"] = function(player)
+HANDLERS["lb-versions-open"] = function(player)
   gui.open_versions(player)
 end
 PREFIX_HANDLERS[#PREFIX_HANDLERS + 1] = { "lb-versions-restore-", function(player, element, tags)
@@ -452,9 +445,6 @@ local function on_clear_items(player, element, tags, name)
   say(player, "msg-cleared-items", lab.clear_items(player))
 end
 HANDLERS["lb-clear-items"] = on_clear_items
-HANDLERS["lb-area-export"] = function(player)
-  gui.open_area_export(player)
-end
 
 local function on_exchange(player, element, tags, name)
   gui.build_exchange(player, nil)
@@ -1465,7 +1455,7 @@ local function on_commit(player, element, tags, name)
     storage.lb.leaving[player.index] = nil
   end
   -- (a design still called "Design 2" is named after what it makes before it is asked about: see lab.name_from_parts)
-  pcall(lab.name_from_parts, player)
+  perf.try("naming by parts", lab.name_from_parts, player)
   local meta = lab.meta(player)
   local typed = meta and (meta.name or ""):match("^%s*(.-)%s*$")
   if typed and (typed == "" or name_taken(typed, lab.open_for(player))) then

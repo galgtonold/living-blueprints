@@ -126,7 +126,6 @@ local function dump(element, into)
   return into
 end
 
-gui.dump_window = dump
 
 -- Builds the tab shown in the main window again when what it shows has changed, and leaves it alone when it has not (so that nothing is lost under the
 -- player's hands: a drag, a scroll, a typed search, and no flicker either). The tabs not shown are emptied, to be built when chosen again.

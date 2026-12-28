@@ -362,6 +362,8 @@ script.on_configuration_changed(function()
   storage.lb.research_done, storage.lb.research_queue, storage.lb.research_left = nil, nil, nil
   -- (a mod change may have brought the hidden planet with lightning the editing area belongs to: see lab/ground.lua)
   storage.lb.lab_planet_tied = nil
+  -- (and hidden from every force's list of surfaces again, see lab/ground.lua)
+  storage.lb.lab_hidden = nil
   -- (and the editing area's permission groups made like their players' own again: see lab.refresh_key_groups)
   lab.refresh_key_groups()
   library.fill_auto_icons()
@@ -1022,8 +1024,8 @@ local CLOSABLE = { ["lb-frame"] = true, ["lb-panel"] = true,
   ["lb-confirm"] = true, ["lb-merge"] = true, ["lb-merge-part"] = true, ["lb-supply-window"] = true, ["lb-pipe-window"] = true, ["lb-belt-end-window"] = true,
   ["lb-picker"] = true, ["lb-repeat"] = true, ["lb-exchange-window"] = true, ["lb-tree-window"] = true,
   ["lb-folder-edit"] = true, ["lb-params"] = true, ["lb-pp"] = true, ["lb-research"] = true, ["lb-dashboard"] = true,
-  ["lb-adopt-explain"] = true, ["lb-help"] = true, ["lb-area-export"] = true, ["lb-folder-window"] = true, ["lb-dpick"] = true,
-  ["lb-copies"] = true }
+  ["lb-adopt-explain"] = true, ["lb-help"] = true, ["lb-folder-window"] = true, ["lb-dpick"] = true,
+  ["lb-copies"] = true, ["lb-versions"] = true }
 -- Which game control was pressed this tick (see gui.key_pressed in gui/picker.lua): E in the editing area is the item picker's.
 for key in pairs({ library = true, inventory = true, escape = true }) do
   script.on_event("lb-key-" .. key, function(event)
@@ -1060,7 +1062,8 @@ local function opened_by_other_window(player_index, tick)
   return nil
 end
 
--- Decides what closed the editing panel: Escape discards, another window just takes over for a while.
+-- Every tick: the supplies, Factorissimo's fills, what closed the editing panel (Escape discards, another window just takes over for a while), and
+-- the other short steps below.
 script.on_event(defines.events.on_tick, function(event)
   -- Every tick: a belt moves its items on in a tick or two, and a supply served less often leaves gaps on the fastest ones.
   -- (each piece guarded on its own: one that fails, every tick, does not stop the ones after it, see perf.step)
@@ -1216,19 +1219,10 @@ script.on_event(defines.events.on_gui_closed, function(event)
     return
   end
   if element and element.valid and CLOSABLE[element.name] and top == element.name then
-    if element.name == "lb-merge" and storage.lb.merge then
-      storage.lb.merge[event.player_index] = nil
+    -- (what closing it ends, as its close button does; the visual merge's own close has taken its window away already)
+    if lab_player then
+      gui.closing(lab_player, element.name)
     end
-    if element.name == "lb-merge-part" then
-      gui.merge_part_close(game.get_player(event.player_index))
-    end
-    if element.name == "lb-copies" then
-      gui.copies_close(game.get_player(event.player_index))
-    end
-    if element.name == "lb-params" and lab_player then
-      gui.params_window_closed(lab_player)
-    end
-    -- (the visual merge's own close has taken its window away already)
     if element.valid then
       element.destroy()
     end
@@ -1868,22 +1862,20 @@ script.on_nth_tick(RESOLVE_INTERVAL, function()
   -- The orange box around an editing area follows what is placed in it. Kept in this handler, since
   -- Factorio keeps one handler per interval.
   perf.measure("30: update_outlines", lab.update_outlines)
+  -- (the map is drawn again once, at the end: all of it when anything asks for that, else the placements asked for)
+  local redraw_all, redraw = false, {}
   local made, owners, replaced = perf.measure("30: resolve_pending", instances.resolve_pending)
   -- (placements a new one was pasted over are let go: what they still waited for is taken back, and the map drawn again without their names)
   for _, instance in ipairs(replaced or {}) do
     sync.cancel_waiting(instance)
   end
   if replaced and #replaced > 0 then
-    map.refresh()
+    redraw_all = true
   end
   if #made > 0 then
     -- (only the new placements are drawn: the others are as they were)
-    local ids = {}
     for _, instance in ipairs(made) do
-      ids[#ids + 1] = instance.id
-    end
-    if not (replaced and #replaced > 0) then
-      perf.measure("30: map refresh", map.refresh, ids)
+      redraw[#redraw + 1] = instance.id
     end
     -- A design with parameters asks for their values when it is placed.
     for index, instance in ipairs(made) do
@@ -1901,16 +1893,12 @@ script.on_nth_tick(RESOLVE_INTERVAL, function()
     end
   end
   if perf.measure("30: adopt", adopt.resolve, game.tick) > 0 then
-    map.refresh()
+    redraw_all = true
   end
   -- (a design's blueprint pasted over its own buildings, which the game built nothing of: they are linked as a placement)
   local relinked = perf.measure("30: relink", adopt.relink, game.tick)
-  if #relinked > 0 then
-    local ids = {}
-    for _, instance in ipairs(relinked) do
-      ids[#ids + 1] = instance.id
-    end
-    map.refresh(ids)
+  for _, instance in ipairs(relinked) do
+    redraw[#redraw + 1] = instance.id
   end
   -- (a player's first plain blueprint that was linked: what that means, once)
   local explain = storage.lb.adopt_explain
@@ -1925,7 +1913,7 @@ script.on_nth_tick(RESOLVE_INTERVAL, function()
   end
   local outcomes = perf.measure("30: nesting", nesting.resolve_lab_placements)
   if #outcomes > 0 then
-    map.refresh()
+    redraw_all = true
     -- Refresh the editing banner, so its count of waiting child designs is current.
     for _, outcome in ipairs(outcomes) do
       local player = outcome.player_index and game.get_player(outcome.player_index)
@@ -1933,6 +1921,11 @@ script.on_nth_tick(RESOLVE_INTERVAL, function()
         gui.build_banner(player)
       end
     end
+  end
+  if redraw_all then
+    perf.measure("30: map refresh", map.refresh)
+  elseif #redraw > 0 then
+    perf.measure("30: map refresh", map.refresh, redraw)
   end
 end)
 
@@ -2373,9 +2366,8 @@ script.on_nth_tick(60, function()
   end
 end)
 
--- A placement that shows conflicts is looked at again every few seconds: a conflict often settles by itself
--- (a part moved into a sub-design, a removal that has happened), and it should not wait for the full sweep.
--- The placements in conflict are looked at again now and then (what was in the way may be gone): they are put in the sweep's queue, which checks a few
+-- A placement that shows conflicts is looked at again: a conflict often settles by itself (a part moved into a sub-design, a removal that has
+-- happened), and it should not wait for the full sweep. The placements in conflict are looked at again now and then (what was in the way may be gone): they are put in the sweep's queue, which checks a few
 -- at a time. (Checked all at once here, a few large ones held one tick up for tens of milliseconds every five seconds.) Every half minute only: what
 -- is removed from a part's tile makes its placement be checked at once (see queue_changed); this is for what goes unnoticed.
 script.on_nth_tick(1800, function()

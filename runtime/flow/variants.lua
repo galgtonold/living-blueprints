@@ -385,9 +385,9 @@ end
 
 local function finish(state, job, target, result)
   return perf.measure("variants.finish", function()
-  local ok_power, power = pcall(lab.power_figures, target, job.area, result.machines)
+  local ok_power, power = perf.try("power figures", lab.power_figures, target, job.area, result.machines)
   power = ok_power and power or { groups = {}, generators = {} }
-  local ok, summary = pcall(lab.flow_summary, target, job.area, result, power)
+  local ok, summary = perf.try("flow summary", lab.flow_summary, target, job.area, result, power)
   if ok and summary then
     summary.values = true
     remember(state, job.key, summary)

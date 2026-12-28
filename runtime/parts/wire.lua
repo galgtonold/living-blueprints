@@ -1560,7 +1560,7 @@ local function scan(player, ctx)
   end
   stage("products")
   -- Requester (and buffer) chests that feed a machine by an inserter: they are to ask for what the machine needs, and are kept filled with it in the
-  -- editing area (see supply.fill_requesters), except what something of the design puts into a provider chest: the design's own robots
+  -- editing area (see supply.set_requester_fill), except what something of the design puts into a provider chest: the design's own robots
   -- bring that.
   local provided = {}
   local function logistic_mode(entity)

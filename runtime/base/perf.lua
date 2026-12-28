@@ -78,6 +78,24 @@ function perf.step(label, fn, ...)
   report_error(label, results[2])
 end
 
+-- As pcall, for the mod's own code where a failure leaves out one piece and the rest goes on (a figure, a guess, a name): the error is written to
+-- the log and recorded as perf.step's are (the tests' strict mode raises it), but not told to the players. Gives true and the results, or false
+-- and the message.
+function perf.try(label, fn, ...)
+  if not storage.lb or storage.lb.strict then
+    return true, fn(...)
+  end
+  local results = table.pack(xpcall(fn, debug.traceback, ...))
+  if results[1] then
+    return table.unpack(results, 1, results.n)
+  end
+  log({ "", "living-blueprints: error in ", label, ": ", tostring(results[2]) })
+  storage.lb.errors = storage.lb.errors or {}
+  local last = storage.lb.errors[label]
+  storage.lb.errors[label] = { tick = game.tick, count = (last and last.count or 0) + 1, message = tostring(results[2]):sub(1, 500) }
+  return false, results[2]
+end
+
 -- What wakes the mod from its rest after /lb-before-removal (see guarded): its own window and shortcut, and a click or change on one of its own
 -- elements. Not any click in the world or any key (Escape, the map click, which every press of the mouse button raises): those came while the
 -- admin saved the game to remove the mod, and woke it again.
