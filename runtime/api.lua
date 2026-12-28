@@ -2,6 +2,7 @@
 -- and available to other mods. Functions return JSON strings so they can be
 -- printed over RCON.
 local library = require("runtime.library.library")
+local store = require("runtime.base.store")
 local hits = require("runtime.gui.hits")
 local folders = require("runtime.library.folders")
 local instances = require("runtime.placements.instances")
@@ -685,11 +686,11 @@ function api.reset_all()
   storage.lb.library_reset = storage.lb.library_epoch
   storage.lb.map_boxes = nil
   storage.lb.element_counter = 0
-  storage.lb.next_instance = 1
-  storage.lb.instances = {}
+  storage.lb.next_instance = nil
+  storage.lb.instances = nil
   storage.lb.detached = {}
-  storage.lb.pending = {}
-  storage.lb.render = {}
+  storage.lb.pending = nil
+  storage.lb.render = nil
   storage.lb.render_by = {}
   storage.lb.drawn_amber = nil
   storage.lb.drawn_box = nil
@@ -697,11 +698,7 @@ function api.reset_all()
   storage.lb.lab = nil
   storage.lb.lab_pending = {}
   storage.lb.overlay = {}
-  storage.lb.panel = {}
-  storage.lb.top = {}
-  storage.lb.stack = {}
-  storage.lb.tabs = {}
-  storage.lb.filter = {}
+  storage.lb.panel, storage.lb.top, storage.lb.stack, storage.lb.tabs, storage.lb.filter = nil, nil, nil, nil, nil
   -- (the windows' own state: a test game reused from an earlier run kept its folder and search in the list, and the visual merge's, and the
   -- next run's checks then met that run's leftovers)
   for _, key in ipairs({ "design_view", "nav", "merge", "merge_part", "merge_part_alt", "merge_part_location", "next_conflict", "folder_pick",
@@ -713,7 +710,8 @@ function api.reset_all()
   storage.lb.sweep_background = nil
   storage.lb.sweep_changed = nil
   storage.lb.suppress_tracking = false
-  storage.lb.lab_pending = {}
+  -- (and what was cleared made again as a new game has it, see runtime/base/store.lua)
+  store.ensure()
   local lab_surface = game.surfaces["living-blueprints-lab"]
   if lab_surface then
     for _, entity in pairs(lab_surface.find_entities_filtered({ name = "lb-floor-ore", invert = true })) do

@@ -2,6 +2,7 @@ local shared = require("runtime.gui.shared")
 local perf = require("runtime.base.perf")
 local words = require("runtime.base.words")
 local instances, library, commands, lab, map, sync = shared.instances, shared.library, shared.commands, shared.lab, shared.map, shared.sync
+local conflicts = shared.conflicts
 local gui, MERGE, FRAME, BANNER = shared.gui, shared.MERGE, shared.FRAME, shared.BANNER
 local entity_caption, say, open_window, destroy, find_named, title_bar = shared.entity_caption, shared.say, shared.open_window, shared.destroy, shared.find_named, shared.title_bar
 local dialog_content, dialog_footer, ask = shared.dialog_content, shared.dialog_footer, shared.ask
@@ -448,7 +449,7 @@ local function resolve_all(player, instance_id, choice)
   for _, item in ipairs(items) do
     if item.element_id then
       total = total + 1
-      local result = commands.resolve_element(instance_id, item.element_id, choice, batch)
+      local result = conflicts.resolve_element(instance_id, item.element_id, choice, batch)
       if result.ok then
         done = done + 1
       else

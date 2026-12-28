@@ -97,6 +97,229 @@ function gui.meta_surface_selected(player, element)
   end
 end
 
+-- The panel's sections about the blueprint itself: its icons, group, place, description and grid (see gui.build_banner).
+local function meta_sections(scroll, player, meta)
+  -- Icon: a large preview of the first icon, and the four slots in their recessed container.
+  local icon_section = section(scroll, { "lb.meta-icons" })
+  local icon_row = shared.row(icon_section)
+  local preview = icon_row.add({ type = "frame", name = "lb-meta-icon-preview", style = "deep_frame_in_shallow_frame" })
+  gui.fill_icon_preview(preview, meta.icons)
+  local container = icon_row.add({ type = "frame", style = "slot_button_deep_frame" })
+  local slots = container.add({ type = "flow", direction = "horizontal" })
+  slots.style.horizontal_spacing = 0
+  for slot = 1, 4 do
+    local icon = meta.icons and meta.icons[slot]
+    local button = slots.add({
+      type = "choose-elem-button",
+      name = "lb-meta-icon-" .. slot,
+      elem_type = "signal",
+      style = "slot_button",
+    })
+    if icon then
+      button.elem_value = { type = icon.type, name = icon.name }
+    end
+  end
+
+  -- Group: designs of one group are listed together.
+  local group_section = section(scroll, { "lb.group-label" })
+  local group_row = shared.row(group_section)
+  local folder_path = folders.clean(meta.group)
+  local folder_label = group_row.add({ type = "label", name = "lb-meta-group-label",
+    caption = folder_path ~= "" and folder_path or { "lb.group-none" }, tooltip = { "lb.group-hint" } })
+  folder_label.style.horizontally_stretchable = true
+  if folder_path == "" then
+    folder_label.style.font_color = shared.TONE.muted
+  end
+  group_row.add({ type = "button", name = "lb-meta-group-pick", caption = { "lb.folder-choose" } })
+
+  -- Where the design is built: the editing area takes that place's conditions (gravity, pressure...), so what can only be made there (space science
+  -- on a platform, say) is made there.
+  local places = lab.locations()
+  if #places > 1 then
+    local where_section = section(scroll, { "lb.meta-surface" })
+    local items, chosen = {}, 1
+    for index, place in ipairs(places) do
+      items[#items + 1] = place.caption
+      if place.name == (meta.surface or "nauvis") then
+        chosen = index
+      end
+    end
+    local dropdown = where_section.add({ type = "drop-down", name = "lb-meta-surface", items = items, selected_index = chosen,
+      tooltip = { "lb.meta-surface-tip" } })
+    dropdown.style.width = 220
+  end
+
+  -- Description
+  local description_section = section(scroll, { "lb.meta-description" })
+  local description = description_section.add({ type = "text-box", name = "lb-meta-desc", text = meta.description or "",
+    style = "edit_blueprint_description_textbox" })
+  description.style.horizontally_stretchable = true
+  description.style.height = 90
+
+  -- Snap to grid, laid out as in the blueprint dialog.
+  local snap = meta.snap or {}
+  local snapping = snap.x ~= nil and snap.x > 0
+  local snap_section = section(scroll)
+  snap_section.add({ type = "checkbox", name = "lb-meta-snap", caption = { "lb.meta-snap" }, state = snapping,
+    style = "caption_checkbox" })
+  do
+    -- As in the blueprint dialog: each option is a line with its label on the left and its fields on the right.
+    local function line_in(top)
+      local line = snap_section.add({ type = "flow", direction = "horizontal" })
+      line.style.vertical_align = "center"
+      line.style.top_margin = top or 4
+      line.style.horizontal_spacing = 8
+      return line
+    end
+    local function field(parent, name, value, enabled)
+      local box = parent.add({ type = "textfield", name = name, text = tostring(value), numeric = true, allow_negative = true })
+      box.style.width = 44
+      box.style.horizontal_align = "center"
+      box.enabled = enabled
+      return box
+    end
+    local function labelled(parent, caption, enabled)
+      local label = parent.add({ type = "label", caption = caption })
+      -- (the caption of a field that is off is grey, as the game's grey_label; the field itself is disabled)
+      if not enabled then
+        label.style.font_color = shared.TONE.muted
+      end
+      return label
+    end
+    -- The captions in front of the fields have one width, so the fields of every row line up in two columns.
+    local function column_label(parent, caption, enabled)
+      local label = labelled(parent, caption, enabled)
+      label.style.width = 50
+      label.style.horizontal_align = "right"
+      return label
+    end
+    local absolute = snap.absolute or false
+    local size = line_in(1)
+    labelled(size, { "lb.meta-grid-size" }, snapping).tooltip = { "lb.meta-grid-size-tip" }
+    shared.filler(size)
+    column_label(size, { "lb.meta-width" }, snapping)
+    field(size, "lb-meta-snap-x", snap.x or 1, snapping)
+    column_label(size, { "lb.meta-height" }, snapping)
+    field(size, "lb-meta-snap-y", snap.y or 1, snapping)
+    local position = line_in(1)
+    labelled(position, { "lb.meta-grid-position" }, snapping and absolute).tooltip = { "lb.meta-grid-position-tip" }
+    shared.filler(position)
+    column_label(position, "X:", snapping and absolute)
+    field(position, "lb-meta-rel-x", snap.rx or 0, snapping and absolute)
+    column_label(position, "Y:", snapping and absolute)
+    field(position, "lb-meta-rel-y", snap.ry or 0, snapping and absolute)
+    local function radio(name, state, label, tooltip)
+      local line = line_in(4)
+      local button = line.add({ type = "radiobutton", name = name, state = state, caption = label, tooltip = tooltip })
+      button.enabled = snapping
+      return line
+    end
+    local absolute_line = radio("lb-meta-mode-absolute", absolute, { "lb.meta-absolute" }, { "lb.meta-absolute-tip" })
+    -- As in the blueprint dialog the absolute row has its own X and Y; the game keeps one offset, so they show and
+    -- change the same numbers as the Grid position row.
+    shared.filler(absolute_line)
+    column_label(absolute_line, "X:", snapping and absolute)
+    field(absolute_line, "lb-meta-abs-x", snap.rx or 0, snapping and absolute)
+    column_label(absolute_line, "Y:", snapping and absolute)
+    field(absolute_line, "lb-meta-abs-y", snap.ry or 0, snapping and absolute)
+    radio("lb-meta-mode-relative", not absolute, { "lb.meta-relative" }, { "lb.meta-relative-tip" })
+  end
+
+end
+
+-- The panel's sections about what the blueprint is made of: its components and the blueprints inside it.
+local function contents_sections(scroll, player, definition_id, stage)
+  -- Components: what the design is made of, as native item slots with their counts. They follow the editing area.
+  local component_section = section(scroll, { "lb.meta-components" })
+  local component_frame = component_section.add({ type = "frame", style = "slot_button_deep_frame" })
+  local component_table = component_frame.add({ type = "table", name = "lb-components-table", column_count = 8 })
+  component_table.style.horizontal_spacing = 0
+  component_table.style.vertical_spacing = 0
+  storage.lb.components_key = storage.lb.components_key or {}
+  storage.lb.components_key[player.index] = nil
+  stage("top")
+  gui.update_components(player)
+  stage("components")
+
+  -- Designs inside this one, as an overview: each design once, with how many times it is placed. Taking one
+  -- out is done on its box in the editing area.
+  local counts, order = {}, {}
+  local function count(definition_id)
+    if not counts[definition_id] then
+      counts[definition_id] = 0
+      order[#order + 1] = definition_id
+    end
+    counts[definition_id] = counts[definition_id] + 1
+  end
+  for _, entry in ipairs(lab.live_children(player)) do
+    count(entry.link.definition)
+  end
+  for _, link in ipairs(lab.pending_links(player)) do
+    count(link.definition)
+  end
+  if #order > 0 then
+    local contains = section(scroll, { "lb.meta-contains" })
+    for _, definition_id in ipairs(order) do
+      local child = library.read(definition_id)
+      local line = shared.row(contains)
+      -- (a design here is what it is in the list: hovering shows its blueprint, a click gets it, a right click edits it)
+      shared.design_slot(line, definition_id, child, 40)
+      line.add({ type = "label", caption = short(child and child.name or "?", 24), tooltip = child and child.name })
+      muted(line.add({ type = "label", caption = { "", "×", counts[definition_id] } }))
+    end
+  end
+end
+
+-- The panel's section of what the blueprint makes and needs, in the unit the player chose.
+local function rates_section(scroll, player)
+  -- What the design makes and needs, from the machines in it.
+  local rate_section = section(scroll)
+  local rate_head = rate_section.add({ type = "flow", direction = "horizontal" })
+  rate_head.style.vertical_align = "center"
+  rate_head.add({ type = "label", caption = { "lb.meta-rates" }, style = "caption_label" })
+  shared.filler(rate_head)
+  -- The unit, one of three; the chosen one is pressed in.
+  local unit = storage.lb.rate_unit and storage.lb.rate_unit[player.index] or "second"
+  for _, choice in ipairs({ { "second", "lb.unit-second" }, { "minute", "lb.unit-minute" }, { "hour", "lb.unit-hour" } }) do
+    local button = rate_head.add({ type = "button", name = "lb-rate-unit-" .. choice[1], caption = { choice[2] },
+      style = "tool_button", tags = { unit = choice[1] }, toggled = unit == choice[1] })
+    button.style.minimal_width = 40
+    button.style.horizontal_align = "center"
+  end
+  rate_section.add({ type = "flow", name = "lb-rates-body", direction = "vertical" })
+  storage.lb.rates_key = storage.lb.rates_key or {}
+  storage.lb.rates_key[player.index] = nil
+end
+
+-- Where the focus goes once the panel is drawn: to another window of the editing area that is open over it, to a part's own window, or to the
+-- panel itself.
+local function settle_focus(player, banner)
+  local top = storage.lb.top and storage.lb.top[player.index]
+  local over = top and top ~= BANNER and player.gui.screen[top]
+  if over and over.valid and over.visible then
+    local stack = storage.lb.stack and storage.lb.stack[player.index]
+    local beneath = false
+    for _, name in ipairs(stack or {}) do
+      beneath = beneath or name == BANNER
+    end
+    if stack and not beneath then
+      table.insert(stack, 1, BANNER)
+    end
+    if player.opened == nil then
+      storage.lb.switching = player.index
+      player.opened = over
+      storage.lb.switching = nil
+    end
+  elseif player.opened_gui_type == defines.gui_type.entity and player.opened then
+    -- (a part's own window is open in the editing area, its parameters beside it: it stays open. Taking the focus here closed it a moment after
+    -- it opened, whenever a change drew the panel again. The banner takes Escape back when it is closed, see on_gui_closed)
+    storage.lb.top = storage.lb.top or {}
+    storage.lb.top[player.index] = BANNER
+  else
+    open_window(player, banner)
+  end
+end
+
 function gui.build_banner(player)
   local stage = perf.stages("the panel")
   destroy(player, BANNER)
@@ -249,189 +472,10 @@ function gui.build_banner(player)
   scroll.style.maximal_height = math.floor(player.display_resolution.height / (player.display_scale or 1) * 0.62)
   scroll.style.padding = 8
 
-  -- Icon: a large preview of the first icon, and the four slots in their recessed container.
-  local icon_section = section(scroll, { "lb.meta-icons" })
-  local icon_row = shared.row(icon_section)
-  local preview = icon_row.add({ type = "frame", name = "lb-meta-icon-preview", style = "deep_frame_in_shallow_frame" })
-  gui.fill_icon_preview(preview, meta.icons)
-  local container = icon_row.add({ type = "frame", style = "slot_button_deep_frame" })
-  local slots = container.add({ type = "flow", direction = "horizontal" })
-  slots.style.horizontal_spacing = 0
-  for slot = 1, 4 do
-    local icon = meta.icons and meta.icons[slot]
-    local button = slots.add({
-      type = "choose-elem-button",
-      name = "lb-meta-icon-" .. slot,
-      elem_type = "signal",
-      style = "slot_button",
-    })
-    if icon then
-      button.elem_value = { type = icon.type, name = icon.name }
-    end
-  end
+  meta_sections(scroll, player, meta)
+  contents_sections(scroll, player, definition_id, stage)
 
-  -- Group: designs of one group are listed together.
-  local group_section = section(scroll, { "lb.group-label" })
-  local group_row = shared.row(group_section)
-  local folder_path = folders.clean(meta.group)
-  local folder_label = group_row.add({ type = "label", name = "lb-meta-group-label",
-    caption = folder_path ~= "" and folder_path or { "lb.group-none" }, tooltip = { "lb.group-hint" } })
-  folder_label.style.horizontally_stretchable = true
-  if folder_path == "" then
-    folder_label.style.font_color = shared.TONE.muted
-  end
-  group_row.add({ type = "button", name = "lb-meta-group-pick", caption = { "lb.folder-choose" } })
-
-  -- Where the design is built: the editing area takes that place's conditions (gravity, pressure...), so what can only be made there (space science
-  -- on a platform, say) is made there.
-  local places = lab.locations()
-  if #places > 1 then
-    local where_section = section(scroll, { "lb.meta-surface" })
-    local items, chosen = {}, 1
-    for index, place in ipairs(places) do
-      items[#items + 1] = place.caption
-      if place.name == (meta.surface or "nauvis") then
-        chosen = index
-      end
-    end
-    local dropdown = where_section.add({ type = "drop-down", name = "lb-meta-surface", items = items, selected_index = chosen,
-      tooltip = { "lb.meta-surface-tip" } })
-    dropdown.style.width = 220
-  end
-
-  -- Description
-  local description_section = section(scroll, { "lb.meta-description" })
-  local description = description_section.add({ type = "text-box", name = "lb-meta-desc", text = meta.description or "",
-    style = "edit_blueprint_description_textbox" })
-  description.style.horizontally_stretchable = true
-  description.style.height = 90
-
-  -- Snap to grid, laid out as in the blueprint dialog.
-  local snap = meta.snap or {}
-  local snapping = snap.x ~= nil and snap.x > 0
-  local snap_section = section(scroll)
-  snap_section.add({ type = "checkbox", name = "lb-meta-snap", caption = { "lb.meta-snap" }, state = snapping,
-    style = "caption_checkbox" })
-  do
-    -- As in the blueprint dialog: each option is a line with its label on the left and its fields on the right.
-    local function line_in(top)
-      local line = snap_section.add({ type = "flow", direction = "horizontal" })
-      line.style.vertical_align = "center"
-      line.style.top_margin = top or 4
-      line.style.horizontal_spacing = 8
-      return line
-    end
-    local function field(parent, name, value, enabled)
-      local box = parent.add({ type = "textfield", name = name, text = tostring(value), numeric = true, allow_negative = true })
-      box.style.width = 44
-      box.style.horizontal_align = "center"
-      box.enabled = enabled
-      return box
-    end
-    local function labelled(parent, caption, enabled)
-      local label = parent.add({ type = "label", caption = caption })
-      -- (the caption of a field that is off is grey, as the game's grey_label; the field itself is disabled)
-      if not enabled then
-        label.style.font_color = shared.TONE.muted
-      end
-      return label
-    end
-    -- The captions in front of the fields have one width, so the fields of every row line up in two columns.
-    local function column_label(parent, caption, enabled)
-      local label = labelled(parent, caption, enabled)
-      label.style.width = 50
-      label.style.horizontal_align = "right"
-      return label
-    end
-    local absolute = snap.absolute or false
-    local size = line_in(1)
-    labelled(size, { "lb.meta-grid-size" }, snapping).tooltip = { "lb.meta-grid-size-tip" }
-    shared.filler(size)
-    column_label(size, { "lb.meta-width" }, snapping)
-    field(size, "lb-meta-snap-x", snap.x or 1, snapping)
-    column_label(size, { "lb.meta-height" }, snapping)
-    field(size, "lb-meta-snap-y", snap.y or 1, snapping)
-    local position = line_in(1)
-    labelled(position, { "lb.meta-grid-position" }, snapping and absolute).tooltip = { "lb.meta-grid-position-tip" }
-    shared.filler(position)
-    column_label(position, "X:", snapping and absolute)
-    field(position, "lb-meta-rel-x", snap.rx or 0, snapping and absolute)
-    column_label(position, "Y:", snapping and absolute)
-    field(position, "lb-meta-rel-y", snap.ry or 0, snapping and absolute)
-    local function radio(name, state, label, tooltip)
-      local line = line_in(4)
-      local button = line.add({ type = "radiobutton", name = name, state = state, caption = label, tooltip = tooltip })
-      button.enabled = snapping
-      return line
-    end
-    local absolute_line = radio("lb-meta-mode-absolute", absolute, { "lb.meta-absolute" }, { "lb.meta-absolute-tip" })
-    -- As in the blueprint dialog the absolute row has its own X and Y; the game keeps one offset, so they show and
-    -- change the same numbers as the Grid position row.
-    shared.filler(absolute_line)
-    column_label(absolute_line, "X:", snapping and absolute)
-    field(absolute_line, "lb-meta-abs-x", snap.rx or 0, snapping and absolute)
-    column_label(absolute_line, "Y:", snapping and absolute)
-    field(absolute_line, "lb-meta-abs-y", snap.ry or 0, snapping and absolute)
-    radio("lb-meta-mode-relative", not absolute, { "lb.meta-relative" }, { "lb.meta-relative-tip" })
-  end
-
-  -- Components: what the design is made of, as native item slots with their counts. They follow the editing area.
-  local component_section = section(scroll, { "lb.meta-components" })
-  local component_frame = component_section.add({ type = "frame", style = "slot_button_deep_frame" })
-  local component_table = component_frame.add({ type = "table", name = "lb-components-table", column_count = 8 })
-  component_table.style.horizontal_spacing = 0
-  component_table.style.vertical_spacing = 0
-  storage.lb.components_key = storage.lb.components_key or {}
-  storage.lb.components_key[player.index] = nil
-  stage("top")
-  gui.update_components(player)
-  stage("components")
-
-  -- Designs inside this one, as an overview: each design once, with how many times it is placed. Taking one
-  -- out is done on its box in the editing area.
-  local counts, order = {}, {}
-  local function count(definition_id)
-    if not counts[definition_id] then
-      counts[definition_id] = 0
-      order[#order + 1] = definition_id
-    end
-    counts[definition_id] = counts[definition_id] + 1
-  end
-  for _, entry in ipairs(lab.live_children(player)) do
-    count(entry.link.definition)
-  end
-  for _, link in ipairs(lab.pending_links(player)) do
-    count(link.definition)
-  end
-  if #order > 0 then
-    local contains = section(scroll, { "lb.meta-contains" })
-    for _, definition_id in ipairs(order) do
-      local child = library.read(definition_id)
-      local line = shared.row(contains)
-      -- (a design here is what it is in the list: hovering shows its blueprint, a click gets it, a right click edits it)
-      shared.design_slot(line, definition_id, child, 40)
-      line.add({ type = "label", caption = short(child and child.name or "?", 24), tooltip = child and child.name })
-      muted(line.add({ type = "label", caption = { "", "×", counts[definition_id] } }))
-    end
-  end
-
-  -- What the design makes and needs, from the machines in it.
-  local rate_section = section(scroll)
-  local rate_head = rate_section.add({ type = "flow", direction = "horizontal" })
-  rate_head.style.vertical_align = "center"
-  rate_head.add({ type = "label", caption = { "lb.meta-rates" }, style = "caption_label" })
-  shared.filler(rate_head)
-  -- The unit, one of three; the chosen one is pressed in.
-  local unit = storage.lb.rate_unit and storage.lb.rate_unit[player.index] or "second"
-  for _, choice in ipairs({ { "second", "lb.unit-second" }, { "minute", "lb.unit-minute" }, { "hour", "lb.unit-hour" } }) do
-    local button = rate_head.add({ type = "button", name = "lb-rate-unit-" .. choice[1], caption = { choice[2] },
-      style = "tool_button", tags = { unit = choice[1] }, toggled = unit == choice[1] })
-    button.style.minimal_width = 40
-    button.style.horizontal_align = "center"
-  end
-  rate_section.add({ type = "flow", name = "lb-rates-body", direction = "vertical" })
-  storage.lb.rates_key = storage.lb.rates_key or {}
-  storage.lb.rates_key[player.index] = nil
+  rates_section(scroll, player)
   stage("children")
   gui.update_rates(player)
 
@@ -441,30 +485,7 @@ function gui.build_banner(player)
   gui.refresh_name_validity(player)
   -- (drawn again while another window of the editing area is the one open over it, the parameters say: it stays beneath that one, so Escape
   -- still closes that window and not the edit. Taking the focus here closed the parameters window's place: Escape then left the editing area)
-  local top = storage.lb.top and storage.lb.top[player.index]
-  local over = top and top ~= BANNER and player.gui.screen[top]
-  if over and over.valid and over.visible then
-    local stack = storage.lb.stack and storage.lb.stack[player.index]
-    local beneath = false
-    for _, name in ipairs(stack or {}) do
-      beneath = beneath or name == BANNER
-    end
-    if stack and not beneath then
-      table.insert(stack, 1, BANNER)
-    end
-    if player.opened == nil then
-      storage.lb.switching = player.index
-      player.opened = over
-      storage.lb.switching = nil
-    end
-  elseif player.opened_gui_type == defines.gui_type.entity and player.opened then
-    -- (a part's own window is open in the editing area, its parameters beside it: it stays open. Taking the focus here closed it a moment after
-    -- it opened, whenever a change drew the panel again. The banner takes Escape back when it is closed, see on_gui_closed)
-    storage.lb.top = storage.lb.top or {}
-    storage.lb.top[player.index] = BANNER
-  else
-    open_window(player, banner)
-  end
+  settle_focus(player, banner)
   stage("rates")
   gui.build_toolbar(player)
   stage("toolbar")

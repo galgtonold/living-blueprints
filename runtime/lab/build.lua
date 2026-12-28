@@ -975,6 +975,51 @@ local function far_source(lab_surface, force, pole, limits)
   return nil
 end
 
+-- A rocket that is ready goes up in the editing area once it is full (nobody is there to send it, and its next one is built only after), so
+-- what the silo does can be followed as the figures say it: full by weight, or, with nothing loaded into it for five seconds, a rocket of no
+-- cargo. (Sent up as soon as it was ready, it went with a few of the 2000 iron sticks it was to lift.)
+function lab.launch_ready_rockets()
+  local surface = game.surfaces[lab.surface_name()]
+  storage.lb.silo_ready = storage.lb.silo_ready or {}
+  local ready_since = storage.lb.silo_ready
+  local present = {}
+  for _, silo in pairs(surface and surface.find_entities_filtered({ type = "rocket-silo" }) or {}) do
+    local unit = silo.unit_number
+    present[unit] = true
+    if silo.rocket_silo_status == defines.rocket_silo_status.rocket_ready then
+      local cargo = silo.get_inventory(defines.inventory.rocket_silo_rocket)
+      local count = cargo and cargo.get_item_count() or 0
+      local seen = ready_since[unit]
+      if not seen or seen.count ~= count then
+        seen = { tick = game.tick, count = count }
+        ready_since[unit] = seen
+      end
+      local full = cargo ~= nil and cargo.max_weight ~= nil and cargo.max_weight > 0 and cargo.weight >= cargo.max_weight * 0.999
+      if not full and cargo and count > 0 then
+        -- (or none of what it holds fits any more)
+        full = true
+        for _, stack in ipairs(cargo.get_contents()) do
+          if cargo.get_insertable_count({ name = stack.name, quality = stack.quality }) > 0 then
+            full = false
+          end
+        end
+      end
+      if full or game.tick - seen.tick >= 300 then
+        pcall(silo.launch_rocket)
+        ready_since[unit] = nil
+      end
+    else
+      ready_since[unit] = nil
+    end
+  end
+  -- (and what was noted of silos that are gone: the edit they stood in ended)
+  for unit in pairs(ready_since) do
+    if not present[unit] then
+      ready_since[unit] = nil
+    end
+  end
+end
+
 -- Labs in the editing area use their science packs as the figures say (see flow_graph's labs): the editor's force has researched everything, so a
 -- lab there never researches and would only fill up. Once a second each lab with power takes one of each pack it has been given for every unit
 -- of research it does at its speed (a unit of the seconds the setting gives); without one of them it waits, as a lab waits for a pack the

@@ -395,7 +395,7 @@ check("two parts replaced side by side, both changed by the player: each new par
 end)
 
 check("keeping a turned inserter the design replaced: the new part counts as taken, the old one stands as the player's version of it", function()
-  -- What resolving with Mine stores (see commands.resolve_element): the old id forgotten, the new id's base the design's part. The inserter that
+  -- What resolving with Mine stores (see conflicts.resolve_element): the old id forgotten, the new id's base the design's part. The inserter that
   -- stands there is matched to the new id by its place (the two are of one kind): kept as the player's change, no conflict, nothing built.
   local fast = state("fast-inserter", 1.5, 0.5, 4)
   local plan = replaced_plan({ new = fast }, { new = state("inserter", 1.5, 0.5, 8) }, { new = fast })

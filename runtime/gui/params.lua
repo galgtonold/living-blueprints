@@ -1682,261 +1682,6 @@ function gui.params_after_repeat(player, ref, at)
 end
 
 -- ---------------------------------------------------------------------------------------------------------------------
--- The values window of a placement
-
-local function value_control(row, param, value, tags, owner_id)
-  local kind = param.type
-  local name = "lb-pp-value"
-  if kind == "signal" then
-    local button = row.add({ type = "choose-elem-button", name = name, elem_type = "signal", tags = tags })
-    button.elem_value = signal_of(value)
-    row.add({ type = "label", caption = signal_text(value) })
-  elseif kind == "recipe" or kind == "item" or kind == "fluid" or kind == "quality" then
-    local button = row.add({ type = "choose-elem-button", name = name, elem_type = kind, tags = tags,
-      elem_filters = kind == "recipe" and recipe_filters(param) or nil })
-    button.elem_value = value
-    -- (the name beside the button: a picture alone is read only by hovering it)
-    row.add({ type = "label", caption = value and prototypes[kind] and prototypes[kind][value] and prototypes[kind][value].localised_name or { "lb.pm-nothing" } })
-  elseif kind == "entity" then
-    local candidates = library.entity_candidates(param)
-    local button = row.add({ type = "choose-elem-button", name = name, elem_type = "entity", entity = value, tags = tags,
-      elem_filters = #candidates > 0 and { { filter = "name", name = candidates } } or nil })
-    button.elem_value = value
-    row.add({ type = "label", caption = value and prototypes.entity[value] and prototypes.entity[value].localised_name or { "lb.pm-nothing" } })
-  elseif kind == "number" then
-    local low, high = param.min, param.max
-    if low and high and high > low and (high - low) <= 100000 then
-      muted(row.add({ type = "label", caption = tostring(low) }))
-      local slider = row.add({ type = "slider", name = "lb-pp-slider", minimum_value = low, maximum_value = high,
-        value = value, value_step = param.integer and 1 or (high - low) / 100, discrete_slider = param.integer == true,
-        tags = tags })
-      slider.style.width = 160
-      muted(row.add({ type = "label", caption = tostring(high) }))
-    end
-    local field = number_field(row, "lb-pp-number", value, 70, tags, not param.integer)
-    field.text = tostring(value)
-  elseif kind == "boolean" then
-    row.add({ type = "checkbox", name = "lb-pp-bool", state = value == true, tags = tags })
-  elseif kind == "choice" then
-    local dropdown = row.add({ type = "drop-down", name = "lb-pp-choice", items = #(param.options or {}) > 0 and param.options or { "" },
-      selected_index = index_of(param.options or {}, value) or 1, tags = tags })
-    dropdown.style.width = 140
-  elseif kind == "design" then
-    local ids, names = design_choices(param.options, owner_id, game.get_player(row.player_index))
-    local dropdown = row.add({ type = "drop-down", name = "lb-pp-design", items = #names > 0 and names or { "" },
-      selected_index = index_of(ids, value) or 1, tags = { param = param.id, ids = ids } })
-    dropdown.style.width = 220
-  end
-end
-
--- What the window says about the placement: whether it follows the values, and any value a design inside cannot take
--- (it keeps its own, so nothing would show otherwise).
-local function show_status(frame, instance)
-  local status = find_named(frame, "lb-pp-status")[1]
-  if status then
-    local conflicts = #instance.conflicts
-    status.caption = conflicts > 0 and { "lb.pp-conflicts", conflicts } or { "lb.pp-in-sync" }
-    status.style.font_color = conflicts > 0 and shared.TONE.warn or shared.TONE.ok
-  end
-  local problems = find_named(frame, "lb-pp-problems")[1]
-  if problems then
-    problems.clear()
-    local definitions = library.peek_all()
-    local list = parametrize.mismatches(instance)
-    for index, item in ipairs(list) do
-      if index > 3 then
-        muted(problems.add({ type = "label", caption = { "lb.pp-problem-more", #list - 3 } }))
-        break
-      end
-      local parent_param = params.find(definitions[item.design], item.parent_param)
-      local child = definitions[item.child]
-      local line = problems.add({ type = "label", name = "lb-pp-problem-" .. index, caption = { "lb.pp-problem", parent_param and parent_param.name or "?",
-        shared.value_text(item.value), child and child.name or "?", item.child_param, shared.value_text(item.taken) } })
-      line.style.single_line = false
-      line.style.maximal_width = 400
-      line.style.font_color = shared.TONE.error
-    end
-  end
-end
-
-function gui.fill_instance_params(player, instance_id)
-  local frame = player.gui.screen[VALUES]
-  local body = frame and find_named(frame, "lb-pp-body")[1]
-  local instance = instances.get(instance_id)
-  if not (body and instance) then
-    return
-  end
-  body.clear()
-  local definition, values = parametrize.values(instance)
-  if not definition then
-    return
-  end
-  -- One line for each parameter, in columns: its name, what it is now, and a button that takes it back to the default when it differs from it.
-  for _, param in ipairs(definition.params or {}) do
-    local label = body.add({ type = "label", caption = param.name, tooltip = { "lb.ptype-" .. param.type } })
-    label.style.font = "default-semibold"
-    label.style.minimal_width = 120
-    label.style.maximal_width = 200
-    label.style.top_margin = 2
-    local row = row_in(body, 8)
-    row.style.minimal_height = 40
-    local tags = { param = param.id }
-    local changed = instance.params and instance.params[param.id] ~= nil and instance.params[param.id] ~= param.default
-    if params.derived(param) then
-      -- (a design worked out by rules or a formula is shown by its name, not its id)
-      local shown = values[param.id]
-      local picked = param.type == "design" and type(shown) == "string" and library.peek(shown)
-      row.add({ type = "label", name = "lb-pp-derived", caption = picked and picked.name or shared.value_text(shown), tags = tags })
-      muted(row.add({ type = "label", caption = (param.formula and param.formula ~= "") and { "lb.pp-derived", param.formula } or { "lb.pp-by-rules" } }))
-      changed = false
-    else
-      value_control(row, param, values[param.id], tags, instance.definition)
-    end
-    if changed then
-      -- (in a flow of its own: the buttons share a name, which is unique only within a parent)
-      row_in(body, 0).add({ type = "sprite-button", name = "lb-pp-reset-one", style = "mini_button_aligned_to_text_vertically_when_centered", sprite = "utility/reset",
-        tooltip = { "lb.pp-reset-one", short_value(param) }, tags = tags })
-    else
-      body.add({ type = "empty-widget" }).style.width = 16
-    end
-  end
-  show_status(frame, instance)
-end
-
--- While a slider is being dragged the controls are not built again (that would take the slider out of the player's hand and
--- it would jump back): only the number beside it, the worked-out values and the status are brought up to date.
-function gui.refresh_instance_values(player, instance_id)
-  local frame = player.gui.screen[VALUES]
-  local instance = instances.get(instance_id)
-  if not (frame and instance) then
-    return
-  end
-  local _, values = parametrize.values(instance)
-  for _, field in ipairs(find_named(frame, "lb-pp-number")) do
-    local value = values[field.tags.param]
-    if value ~= nil and tonumber(field.text) ~= value then
-      field.text = tostring(value)
-    end
-  end
-  for _, label in ipairs(find_named(frame, "lb-pp-derived")) do
-    local value = values[label.tags.param]
-    if value ~= nil then
-      label.caption = tostring(value)
-    end
-  end
-  show_status(frame, instance)
-end
-
-function gui.open_instance_params(player, instance_id)
-  local instance = instances.get(instance_id)
-  local definition = instance and library.read(instance.definition)
-  if not (definition and params.has(definition)) then
-    return
-  end
-  destroy(player, VALUES)
-  local frame = player.gui.screen.add({ type = "frame", name = VALUES, direction = "vertical", tags = { instance = instance_id } })
-  frame.auto_center = true
-  title_bar(frame, { "lb.pp-title", definition.name })
-  open_window(player, frame)
-  local inner = dialog_content(frame)
-  inner.style.minimal_width = 440
-  local body = inner.add({ type = "table", name = "lb-pp-body", column_count = 3 })
-  body.style.horizontal_spacing = 16
-  body.style.vertical_spacing = 4
-  body.style.column_alignments[3] = "center"
-  -- What is chosen here is seen on this placement first; this button then gives every other placement of the design the same. Taking the
-  -- design's own values back is an action beside it, not the window's way out (that is the close button of its title bar, docs/gui-design.md rule 5).
-  local actions = inner.add({ type = "flow", direction = "horizontal" })
-  actions.style.top_margin = 8
-  actions.style.horizontal_spacing = 8
-  actions.add({ type = "button", name = "lb-pp-all", caption = { "lb.pp-all" }, tooltip = { "lb.pp-all-tip" } })
-  shared.filler(actions)
-  actions.add({ type = "button", name = "lb-pp-reset", caption = { "lb.pp-reset" } })
-  local status = inner.add({ type = "label", name = "lb-pp-status" })
-  status.style.top_margin = 4
-  inner.add({ type = "flow", name = "lb-pp-problems", direction = "vertical" })
-  gui.fill_instance_params(player, instance_id)
-end
-
--- A placement was just made: the window of its values opens, when its design has parameters.
-function gui.params_placed(player, instance)
-  if player and player.valid and player.mod_settings["lb-ask-params"].value and parametrize.has_params(instance)
-      and library.asks_values(instance.definition) then
-    gui.open_instance_params(player, instance.id)
-  end
-end
-
-local function instance_of_values_window(player)
-  local frame = player.gui.screen[VALUES]
-  return frame and frame.tags and frame.tags.instance, frame
-end
-
--- A value was changed in the window of a placement: it is applied to this placement at once. A slider being dragged
--- changes its value many times a second, and each change puts the placement in sync again: such a change is made at most
--- every DRAG_GAP ticks, and the last one when the dragging pauses (see gui.flush_param_drags).
-local DRAG_GAP = 15
-local DRAG_PAUSE = 5
-
-local function apply_now(player, instance_id, param_id, value, dragging)
-  parametrize.set(instance_id, { [param_id] = value })
-  -- (a placement belongs to everyone: a design its parameter names is everyone's too)
-  if type(value) == "string" and library.exists(value) then
-    shared.sharing.share(value)
-  end
-  if dragging then
-    gui.refresh_instance_values(player, instance_id)
-  else
-    gui.refresh_open()
-    gui.fill_instance_params(player, instance_id)
-  end
-end
-
-local function apply_value(player, param_id, value, dragging)
-  local instance_id = instance_of_values_window(player)
-  local instance = instance_id and instances.get(instance_id)
-  if not instance then
-    return
-  end
-  if not dragging then
-    local drags = storage.lb.param_drags
-    if drags then
-      drags[player.index] = nil
-    end
-    apply_now(player, instance_id, param_id, value, false)
-    return
-  end
-  storage.lb.param_drags = storage.lb.param_drags or {}
-  local drag = storage.lb.param_drags[player.index] or { applied = -DRAG_GAP }
-  storage.lb.param_drags[player.index] = drag
-  drag.instance, drag.param, drag.value, drag.changed = instance_id, param_id, value, game.tick
-  if game.tick - drag.applied >= DRAG_GAP then
-    drag.applied, drag.waiting = game.tick, false
-    apply_now(player, instance_id, param_id, value, true)
-  else
-    drag.waiting = true
-  end
-end
-
--- The last value of a slider that stopped moving is applied, and the windows that show placements are redrawn once.
-function gui.flush_param_drags(tick)
-  for player_index, drag in pairs(storage.lb.param_drags or {}) do
-    if tick - drag.changed >= DRAG_PAUSE then
-      storage.lb.param_drags[player_index] = nil
-      local player = game.get_player(player_index)
-      if player and player.valid and instances.get(drag.instance) then
-        if drag.waiting then
-          parametrize.set(drag.instance, { [drag.param] = drag.value })
-          if player.gui.screen[VALUES] then
-            gui.refresh_instance_values(player, drag.instance)
-          end
-        end
-        gui.refresh_open()
-      end
-    end
-  end
-end
-
--- ---------------------------------------------------------------------------------------------------------------------
 -- Events
 
 local function param_of(player, element)
@@ -2062,7 +1807,7 @@ function gui.params_confirmed(player, element)
   if name == "lb-pp-number" then
     local number = tonumber(element.text)
     if number ~= nil then
-      apply_value(player, element.tags.param, number)
+      shared.params_values.apply_value(player, element.tags.param, number)
     end
     return true
   end
@@ -2105,7 +1850,7 @@ function gui.params_elem(player, element)
     chosen = signal_value(chosen)
   end
   if name == "lb-pp-value" then
-    apply_value(player, element.tags.param, chosen)
+    shared.params_values.apply_value(player, element.tags.param, chosen)
     return true
   end
   if name == "lb-pm-allowed" then
@@ -2192,7 +1937,7 @@ end
 function gui.params_checked(player, element)
   local name = element.name
   if name == "lb-pp-bool" then
-    apply_value(player, element.tags.param, element.state)
+    shared.params_values.apply_value(player, element.tags.param, element.state)
     return true
   elseif name == "lb-pm-ask" then
     local open_meta = lab.meta(player)
@@ -2223,7 +1968,7 @@ end
 function gui.params_slider(player, element)
   if element.name == "lb-pp-slider" then
     local param = (function()
-      local instance_id = instance_of_values_window(player)
+      local instance_id = shared.params_values.instance_of_values_window(player)
       local instance = instance_id and instances.get(instance_id)
       return instance and params.find(library.read(instance.definition), element.tags.param)
     end)()
@@ -2231,7 +1976,7 @@ function gui.params_slider(player, element)
     if param and param.integer then
       value = math.floor(value + 0.5)
     end
-    apply_value(player, element.tags.param, value, true)
+    shared.params_values.apply_value(player, element.tags.param, value, true)
     return true
   end
   return false
@@ -2246,14 +1991,14 @@ function gui.params_selected(player, element)
   elseif name == "lb-ps-fill-recipe" then
     return true
   elseif name == "lb-pp-choice" then
-    local instance = instances.get(instance_of_values_window(player))
+    local instance = instances.get(shared.params_values.instance_of_values_window(player))
     local param = instance and params.find(library.read(instance.definition), tags.param)
     if param and param.options then
-      apply_value(player, tags.param, param.options[index])
+      shared.params_values.apply_value(player, tags.param, param.options[index])
     end
     return true
   elseif name == "lb-pp-design" then
-    apply_value(player, tags.param, tags.ids[index])
+    shared.params_values.apply_value(player, tags.param, tags.ids[index])
     return true
   elseif name == "lb-pm-repeat-dir" then
     ui_state(player).repeat_dir = index
@@ -2415,282 +2160,332 @@ function gui.params_values_closed(player)
   finish_renames(player)
 end
 
-function gui.params_click(player, element)
-  local name, tags = element.name, element.tags or {}
-  if name == "lb-pm-add-open" or name:sub(1, 10) == "lb-pm-add-" then
-    local kind = name == "lb-pm-add-open" and "number" or name:sub(11)
-    local param = lab.add_param(player, kind, kind)
-    -- A new parameter is set up at once.
-    lab.session_ui(player).detail = param and { kind = "param", id = param.id } or nil
+-- The buttons of the parameters editor ("lb-pm-") and of a placement's values window ("lb-pp-"), by name; names that end in a key of their own
+-- (the kind of a new parameter, a step of the path to a design) by the start of the name, in PARAMS_CLICK_PREFIX.
+local PARAMS_CLICK = {}
+local PARAMS_CLICK_PREFIX = {}
+PARAMS_CLICK["lb-pm-add-open"] = function(player, element, name, tags)
+  local kind = name == "lb-pm-add-open" and "number" or name:sub(11)
+  local param = lab.add_param(player, kind, kind)
+  -- A new parameter is set up at once.
+  lab.session_ui(player).detail = param and { kind = "param", id = param.id } or nil
+  gui.refresh_params_editor(player)
+end
+PARAMS_CLICK_PREFIX["lb-pm-add-"] = PARAMS_CLICK["lb-pm-add-open"]
+PARAMS_CLICK["lb-pm-remove"] = function(player, element, name, tags)
+  local before = lab.snapshot_params(player)
+  lab.remove_param(player, tags.param)
+  if before then
+    shared.offer_undo(player, { "lb.undo-param-removed" }, "params", before)
+  end
+  local detail = lab.session_ui(player).detail
+  if detail and detail.kind == "param" and detail.id == tags.param then
+    lab.session_ui(player).detail = nil
+  end
+  gui.refresh_params_editor(player)
+end
+PARAMS_CLICK["lb-pm-edit"] = function(player, element, name, tags)
+  gui.show_params_detail(player, { kind = "param", id = tags.param })
+end
+PARAMS_CLICK["lb-pm-goto-param"] = PARAMS_CLICK["lb-pm-edit"]
+PARAMS_CLICK["lb-pm-link-edit"] = function(player, element, name, tags)
+  gui.show_params_detail(player, { kind = "link", loop = tags.loop, link = tags.link, pending = tags.pending })
+end
+PARAMS_CLICK["lb-pm-goto-link"] = PARAMS_CLICK["lb-pm-link-edit"]
+PARAMS_CLICK["lb-pm-back"] = function(player, element, name, tags)
+  finish_renames(player)
+  gui.show_params_detail(player, nil)
+end
+PARAMS_CLICK["lb-pm-allowed-clear"] = function(player, element, name, tags)
+  local param = param_of(player, element)
+  if param then
+    param.options = nil
     gui.refresh_params_editor(player)
-  elseif name == "lb-pm-remove" then
-    local before = lab.snapshot_params(player)
-    lab.remove_param(player, tags.param)
-    if before then
-      shared.offer_undo(player, { "lb.undo-param-removed" }, "params", before)
+  end
+end
+PARAMS_CLICK["lb-pm-repeat"] = function(player, element, name, tags)
+  local direction = tags.direction or lab.REPEAT_DIRECTIONS[ui_state(player).repeat_dir or 1]
+  gui.build_repeat(player, { link = tags.link, pending = tags.pending }, direction)
+end
+PARAMS_CLICK["lb-pm-cond-add"] = function(player, element, name, tags)
+  local list = lab.params(player)
+  local candidates = {}
+  for _, candidate in ipairs(condition_params(list)) do
+    if candidate.id ~= tags.param then
+      candidates[#candidates + 1] = candidate
     end
-    local detail = lab.session_ui(player).detail
-    if detail and detail.kind == "param" and detail.id == tags.param then
-      lab.session_ui(player).detail = nil
-    end
-    gui.refresh_params_editor(player)
-  elseif name == "lb-pm-edit" or name == "lb-pm-goto-param" then
-    gui.show_params_detail(player, { kind = "param", id = tags.param })
-  elseif name == "lb-pm-link-edit" or name == "lb-pm-goto-link" then
-    gui.show_params_detail(player, { kind = "link", loop = tags.loop, link = tags.link, pending = tags.pending })
-  elseif name == "lb-pm-back" then
-    finish_renames(player)
-    gui.show_params_detail(player, nil)
-  elseif name == "lb-pm-allowed-clear" then
-    local param = param_of(player, element)
-    if param then
-      param.options = nil
-      gui.refresh_params_editor(player)
-    end
-  elseif name == "lb-pm-repeat" then
-    local direction = tags.direction or lab.REPEAT_DIRECTIONS[ui_state(player).repeat_dir or 1]
-    gui.build_repeat(player, { link = tags.link, pending = tags.pending }, direction)
-  elseif name == "lb-pm-cond-add" or name == "lb-pm-cond-del" then
-    local list = lab.params(player)
-    local candidates = {}
-    for _, candidate in ipairs(condition_params(list)) do
-      if candidate.id ~= tags.param then
-        candidates[#candidates + 1] = candidate
+  end
+  if #candidates > 0 then
+    each_conditions(player, tags, function(when)
+      if name == "lb-pm-cond-add" then
+        when[#when + 1] = default_condition(candidates[1])
+      else
+        table.remove(when, tags.index)
+      end
+    end)
+  end
+  gui.refresh_params_editor(player)
+end
+PARAMS_CLICK["lb-pm-cond-del"] = PARAMS_CLICK["lb-pm-cond-add"]
+PARAMS_CLICK["lb-pm-rule-add"] = function(player, element, name, tags)
+  local param = param_of(player, element)
+  if param then
+    if name == "lb-pm-rule-add" then
+      local first
+      for _, candidate in ipairs(condition_params(lab.params(player))) do
+        first = first or (candidate.id ~= param.id and candidate or nil)
+      end
+      if first then
+        param.rules = param.rules or {}
+        param.rules[#param.rules + 1] = { when = { default_condition(first) }, value = param.default }
+      end
+    else
+      table.remove(param.rules or {}, tags.rule)
+      if param.rules and #param.rules == 0 then
+        param.rules = nil
       end
     end
-    if #candidates > 0 then
-      each_conditions(player, tags, function(when)
-        if name == "lb-pm-cond-add" then
-          when[#when + 1] = default_condition(candidates[1])
-        else
-          table.remove(when, tags.index)
-        end
-      end)
+  end
+  gui.refresh_params_editor(player)
+end
+PARAMS_CLICK["lb-pm-rule-del"] = PARAMS_CLICK["lb-pm-rule-add"]
+PARAMS_CLICK["lb-pm-options-ok"] = function(player, element, name, tags)
+  local frame = player.gui.screen[EDITOR]
+  local field = frame and find_named(frame, "lb-pm-options")[1]
+  if field then
+    gui.params_confirmed(player, field)
+  end
+end
+PARAMS_CLICK["lb-pm-design-release"] = function(player, element, name, tags)
+  -- The designs inside that this parameter picks go back to the design they were placed as.
+  local before = lab.snapshot_params(player)
+  for _, link in ipairs(lab.link_fields_all(player)) do
+    if link.data.design_param == tags.param then
+      link.data.design_param = nil
     end
-    gui.refresh_params_editor(player)
-  elseif name == "lb-pm-rule-add" or name == "lb-pm-rule-del" then
-    local param = param_of(player, element)
+  end
+  if before then
+    shared.offer_undo(player, { "lb.undo-param-released" }, "params", before)
+  end
+  redraw_boxes(player)
+  gui.refresh_params_editor(player)
+end
+PARAMS_CLICK["lb-pm-pick-design"] = function(player, element, name, tags)
+  build_design_picker(player, { param = tags.param, rule = tags.rule }, "")
+end
+PARAMS_CLICK["lb-pm-dp-go"] = function(player, element, name, tags)
+  local pick = storage.lb.design_pick and storage.lb.design_pick[player.index]
+  if pick then
+    build_design_picker(player, pick.target, tags.path)
+  end
+end
+PARAMS_CLICK_PREFIX["lb-pm-dp-crumb-"] = PARAMS_CLICK["lb-pm-dp-go"]
+PARAMS_CLICK["lb-pm-dp-pick"] = function(player, element, name, tags)
+  local pick = storage.lb.design_pick and storage.lb.design_pick[player.index]
+  if pick then
+    local param
+    for _, candidate in ipairs(lab.open_for(player) and lab.params(player) or {}) do
+      if candidate.id == pick.target.param then
+        param = candidate
+      end
+    end
     if param then
-      if name == "lb-pm-rule-add" then
-        local first
-        for _, candidate in ipairs(condition_params(lab.params(player))) do
-          first = first or (candidate.id ~= param.id and candidate or nil)
-        end
-        if first then
-          param.rules = param.rules or {}
-          param.rules[#param.rules + 1] = { when = { default_condition(first) }, value = param.default }
+      if pick.target.rule then
+        local rule = param.rules and param.rules[pick.target.rule]
+        if rule then
+          rule.value = tags.id
         end
       else
-        table.remove(param.rules or {}, tags.rule)
-        if param.rules and #param.rules == 0 then
-          param.rules = nil
-        end
+        lab.update_param(player, param.id, "default", tags.id)
       end
+    end
+    destroy(player, DESIGN_PICK)
+    -- (the window below it comes back to the front)
+    if storage.lb.top and storage.lb.top[player.index] == DESIGN_PICK then
+      storage.lb.top[player.index] = nil
+      gui.restore_under(player)
     end
     gui.refresh_params_editor(player)
-  elseif name == "lb-pm-options-ok" then
-    local frame = player.gui.screen[EDITOR]
-    local field = frame and find_named(frame, "lb-pm-options")[1]
-    if field then
-      gui.params_confirmed(player, field)
-    end
-  elseif name == "lb-pm-design-release" then
-    -- The designs inside that this parameter picks go back to the design they were placed as.
-    local before = lab.snapshot_params(player)
-    for _, link in ipairs(lab.link_fields_all(player)) do
-      if link.data.design_param == tags.param then
-        link.data.design_param = nil
+  end
+end
+PARAMS_CLICK["lb-pm-design-place"] = function(player, element, name, tags)
+  -- The design goes into the hand: wherever the player puts it, it is the one this parameter picks (see lab.add_pending_link).
+  local param = param_of(player, element)
+  local open = param and lab.open_for(player) and storage.lb.lab.open[player.index]
+  if param and param.default and open then
+    open.arm_design = { definition = param.default, param = param.id }
+    player.cursor_stack.set_stack(library.stack(param.default))
+    -- (gone when put away, not left in the inventory)
+    pcall(function()
+      player.cursor_stack_temporary = true
+    end)
+    shared.notify(player, { "lb.design-place-armed" })
+  end
+end
+PARAMS_CLICK["lb-pm-count-new"] = function(player, element, name, tags)
+  local fields = lab.link_fields(player, { link = tags.link, pending = tags.pending })
+  local param = fields and lab.add_param(player, "number", "count")
+  if param then
+    param.default = tags.count or 1
+    each_in_loop(player, fields, function(member)
+      if member.ref.pending then
+        member.loop.count_param = param.id
+      else
+        member.data.count_param = param.id
       end
-    end
-    if before then
-      shared.offer_undo(player, { "lb.undo-param-released" }, "params", before)
-    end
-    redraw_boxes(player)
-    gui.refresh_params_editor(player)
-  elseif name == "lb-pm-pick-design" then
-    build_design_picker(player, { param = tags.param, rule = tags.rule }, "")
-  elseif name == "lb-pm-dp-go" or name:sub(1, 15) == "lb-pm-dp-crumb-" then
-    local pick = storage.lb.design_pick and storage.lb.design_pick[player.index]
-    if pick then
-      build_design_picker(player, pick.target, tags.path)
-    end
-  elseif name == "lb-pm-dp-pick" then
-    local pick = storage.lb.design_pick and storage.lb.design_pick[player.index]
-    if pick then
-      local param
-      for _, candidate in ipairs(lab.open_for(player) and lab.params(player) or {}) do
-        if candidate.id == pick.target.param then
-          param = candidate
+    end)
+  end
+  gui.refresh_params_editor(player)
+end
+PARAMS_CLICK["lb-pm-rows-new"] = function(player, element, name, tags)
+  local fields = lab.link_fields(player, { link = tags.link, pending = tags.pending })
+  local param = fields and lab.add_param(player, "number", "rows")
+  if param then
+    param.default = tags.count or 1
+    each_in_loop(player, fields, function(member)
+      if member.ref.pending then
+        if member.loop and member.loop.grid then
+          member.loop.grid.rows_param = param.id
         end
+      else
+        member.data.rows_param = param.id
       end
-      if param then
-        if pick.target.rule then
-          local rule = param.rules and param.rules[pick.target.rule]
-          if rule then
-            rule.value = tags.id
+    end)
+  end
+  gui.refresh_params_editor(player)
+end
+PARAMS_CLICK["lb-pm-unrepeat"] = function(player, element, name, tags)
+  local fields = lab.link_fields(player, { link = tags.link, pending = tags.pending })
+  if fields then
+    each_in_loop(player, fields, function(member)
+      if member.ref.pending then
+        if member.loop then
+          member.loop.count_param = nil
+          if member.loop.grid then
+            member.loop.grid.rows_param = nil
           end
-        else
-          lab.update_param(player, param.id, "default", tags.id)
         end
+      else
+        member.data.count_param = nil
+        member.data.rows_param = nil
       end
-      destroy(player, DESIGN_PICK)
-      -- (the window below it comes back to the front)
-      if storage.lb.top and storage.lb.top[player.index] == DESIGN_PICK then
-        storage.lb.top[player.index] = nil
-        gui.restore_under(player)
-      end
-      gui.refresh_params_editor(player)
-    end
-  elseif name == "lb-pm-design-place" then
-    -- The design goes into the hand: wherever the player puts it, it is the one this parameter picks (see lab.add_pending_link).
-    local param = param_of(player, element)
-    local open = param and lab.open_for(player) and storage.lb.lab.open[player.index]
-    if param and param.default and open then
-      open.arm_design = { definition = param.default, param = param.id }
-      player.cursor_stack.set_stack(library.stack(param.default))
-      -- (gone when put away, not left in the inventory)
-      pcall(function()
-        player.cursor_stack_temporary = true
-      end)
-      shared.notify(player, { "lb.design-place-armed" })
-    end
-  elseif name == "lb-pm-count-new" then
-    local fields = lab.link_fields(player, { link = tags.link, pending = tags.pending })
-    local param = fields and lab.add_param(player, "number", "count")
-    if param then
-      param.default = tags.count or 1
-      each_in_loop(player, fields, function(member)
-        if member.ref.pending then
-          member.loop.count_param = param.id
-        else
-          member.data.count_param = param.id
-        end
-      end)
-    end
-    gui.refresh_params_editor(player)
-  elseif name == "lb-pm-rows-new" then
-    local fields = lab.link_fields(player, { link = tags.link, pending = tags.pending })
-    local param = fields and lab.add_param(player, "number", "rows")
-    if param then
-      param.default = tags.count or 1
-      each_in_loop(player, fields, function(member)
-        if member.ref.pending then
-          if member.loop and member.loop.grid then
-            member.loop.grid.rows_param = param.id
-          end
-        else
-          member.data.rows_param = param.id
-        end
-      end)
-    end
-    gui.refresh_params_editor(player)
-  elseif name == "lb-pm-unrepeat" then
-    local fields = lab.link_fields(player, { link = tags.link, pending = tags.pending })
-    if fields then
-      each_in_loop(player, fields, function(member)
-        if member.ref.pending then
-          if member.loop then
-            member.loop.count_param = nil
-            if member.loop.grid then
-              member.loop.grid.rows_param = nil
-            end
-          end
-        else
-          member.data.count_param = nil
-          member.data.rows_param = nil
-        end
-      end)
-      lab.set_loop(player, { link = tags.link, pending = tags.pending }, tags.direction or "east", 1, tags.gap or 0)
-    end
-    gui.build_banner(player)
-    gui.params_after_repeat(player, { link = tags.link, pending = tags.pending }, fields and { position = fields.position, definition = fields.definition })
-  elseif name == "lb-pm-forward" or name == "lb-pm-forward-all" then
-    local fields = lab.link_fields(player, { link = tags.link, pending = tags.pending })
-    local child = fields and library.read(fields.definition)
-    if child then
-      for _, child_param in ipairs(child.params or {}) do
-        local bound = fields.data.params and fields.data.params[child_param.id]
-        if (name == "lb-pm-forward-all" or child_param.id == tags.child) and not bound
-            and not params.derived(child_param) then
-          local param = lab.forward_param(player, child_param)
-          each_in_loop(player, fields, function(member)
-            member.data.params = member.data.params or {}
-            member.data.params[child_param.id] = { param = param.id }
-          end)
-        end
+    end)
+    lab.set_loop(player, { link = tags.link, pending = tags.pending }, tags.direction or "east", 1, tags.gap or 0)
+  end
+  gui.build_banner(player)
+  gui.params_after_repeat(player, { link = tags.link, pending = tags.pending }, fields and { position = fields.position, definition = fields.definition })
+end
+PARAMS_CLICK["lb-pm-forward"] = function(player, element, name, tags)
+  local fields = lab.link_fields(player, { link = tags.link, pending = tags.pending })
+  local child = fields and library.read(fields.definition)
+  if child then
+    for _, child_param in ipairs(child.params or {}) do
+      local bound = fields.data.params and fields.data.params[child_param.id]
+      if (name == "lb-pm-forward-all" or child_param.id == tags.child) and not bound
+          and not params.derived(child_param) then
+        local param = lab.forward_param(player, child_param)
+        each_in_loop(player, fields, function(member)
+          member.data.params = member.data.params or {}
+          member.data.params[child_param.id] = { param = param.id }
+        end)
       end
     end
-    gui.refresh_params_editor(player)
-  elseif name == "lb-pm-bind-done" then
-    -- Putting the tool away is what ends binding (check_binding_ended brings the window back).
-    player.clear_cursor()
-    if lab.armed_binding(player) then
-      gui.check_binding_ended(player)
-    end
-  elseif name == "lb-pm-release" then
-    local before = lab.snapshot_params(player)
-    lab.release_param(player, tags.param)
-    if before then
-      shared.offer_undo(player, { "lb.undo-param-released" }, "params", before)
-    end
-    gui.refresh_params_editor(player)
-  elseif name == "lb-pm-bind" then
-    local param = param_of(player, element)
-    if not param then
+  end
+  gui.refresh_params_editor(player)
+end
+PARAMS_CLICK["lb-pm-forward-all"] = PARAMS_CLICK["lb-pm-forward"]
+PARAMS_CLICK["lb-pm-bind-done"] = function(player, element, name, tags)
+  -- Putting the tool away is what ends binding (check_binding_ended brings the window back).
+  player.clear_cursor()
+  if lab.armed_binding(player) then
+    gui.check_binding_ended(player)
+  end
+end
+PARAMS_CLICK["lb-pm-release"] = function(player, element, name, tags)
+  local before = lab.snapshot_params(player)
+  lab.release_param(player, tags.param)
+  if before then
+    shared.offer_undo(player, { "lb.undo-param-released" }, "params", before)
+  end
+  gui.refresh_params_editor(player)
+end
+PARAMS_CLICK["lb-pm-bind"] = function(player, element, name, tags)
+  local param = param_of(player, element)
+  if not param then
+    return
+  end
+  local state = ui_state(player)
+  local condition = state.cond[param.id]
+  if (param.type == "boolean" or param.type == "choice") and not condition then
+    condition = param.type == "boolean" and { op = "truthy" } or { op = "==", value = (param.options or {})[1] }
+  end
+  lab.arm_binding(player, param.id, condition)
+  finish_renames(player)
+  local frame = player.gui.screen[EDITOR]
+  if frame then
+    frame.destroy()
+  end
+  storage.lb.top[player.index] = nil
+  gui.restore_under(player)
+  gui.show_bind_strip(player, param)
+end
+PARAMS_CLICK["lb-pp-reset"] = function(player, element, name, tags)
+  local instance_id = shared.params_values.instance_of_values_window(player)
+  if instance_id then
+    local instance = instances.get(instance_id)
+    if not instance then
       return
     end
-    local state = ui_state(player)
-    local condition = state.cond[param.id]
-    if (param.type == "boolean" or param.type == "choice") and not condition then
-      condition = param.type == "boolean" and { op = "truthy" } or { op = "==", value = (param.options or {})[1] }
-    end
-    lab.arm_binding(player, param.id, condition)
-    finish_renames(player)
-    local frame = player.gui.screen[EDITOR]
-    if frame then
-      frame.destroy()
-    end
-    storage.lb.top[player.index] = nil
-    gui.restore_under(player)
-    gui.show_bind_strip(player, param)
-  elseif name == "lb-pp-reset" then
-    local instance_id = instance_of_values_window(player)
-    if instance_id then
-      local instance = instances.get(instance_id)
-      if not instance then
-        return
+    parametrize.reset(instance_id)
+    gui.refresh_open()
+    gui.fill_instance_params(player, instance_id)
+  end
+end
+PARAMS_CLICK["lb-pp-reset-one"] = function(player, element, name, tags)
+  -- One value back to its default: the placement keeps the others it chose.
+  local instance_id = shared.params_values.instance_of_values_window(player)
+  local instance = instance_id and instances.get(instance_id)
+  if instance then
+    local kept = {}
+    for id, value in pairs(instance.params or {}) do
+      if id ~= tags.param then
+        kept[id] = value
       end
-      parametrize.reset(instance_id)
-      gui.refresh_open()
-      gui.fill_instance_params(player, instance_id)
     end
-  elseif name == "lb-pp-reset-one" then
-    -- One value back to its default: the placement keeps the others it chose.
-    local instance_id = instance_of_values_window(player)
-    local instance = instance_id and instances.get(instance_id)
-    if instance then
-      local kept = {}
-      for id, value in pairs(instance.params or {}) do
-        if id ~= tags.param then
-          kept[id] = value
-        end
+    parametrize.set(instance_id, kept, true)
+    gui.refresh_open()
+    gui.fill_instance_params(player, instance_id)
+  end
+end
+PARAMS_CLICK["lb-pp-all"] = function(player, element, name, tags)
+  local instance_id = shared.params_values.instance_of_values_window(player)
+  local count = instance_id and parametrize.copy_to_others(instance_id)
+  if count then
+    gui.refresh_open()
+    gui.fill_instance_params(player, instance_id)
+    shared.notify(player, { "lb.pp-all-done", count })
+  end
+end
+PARAMS_CLICK["lb-pp-open"] = function(player, element, name, tags)
+  gui.open_instance_params(player, tags.instance)
+end
+PARAMS_CLICK["lb-params-open"] = function(player, element, name, tags)
+  gui.open_params_editor(player)
+end
+
+function gui.params_click(player, element)
+  local name, tags = element.name, element.tags or {}
+  local handler = PARAMS_CLICK[name]
+  if not handler then
+    for prefix, prefixed in pairs(PARAMS_CLICK_PREFIX) do
+      if name:sub(1, #prefix) == prefix then
+        handler = prefixed
+        break
       end
-      parametrize.set(instance_id, kept, true)
-      gui.refresh_open()
-      gui.fill_instance_params(player, instance_id)
     end
-  elseif name == "lb-pp-all" then
-    local instance_id = instance_of_values_window(player)
-    local count = instance_id and parametrize.copy_to_others(instance_id)
-    if count then
-      gui.refresh_open()
-      gui.fill_instance_params(player, instance_id)
-      shared.notify(player, { "lb.pp-all-done", count })
-    end
-  elseif name == "lb-pp-open" then
-    gui.open_instance_params(player, tags.instance)
-  elseif name == "lb-params-open" then
-    gui.open_params_editor(player)
+  end
+  if handler then
+    handler(player, element, name, tags)
   end
 end
 
@@ -2706,192 +2501,5 @@ function gui.add_ingredient_params(player, id, units)
   gui.update_bind_strip(player)
 end
 
--- ---------------------------------------------------------------------------------------------------------------------
--- The panel beside a part's own window in the editor: each setting the part has, what it holds, and the parameter that sets it
-
-local PART_PANEL = "lb-part-params"
--- (the game's windows a part can have: the panel is anchored to each that the part's kind may use, and shows beside the one that opens)
-local function part_guis(entity)
-  local names = { (entity.type:gsub("%-", "_")) .. "_gui" }
-  if entity.type == "logistic-container" then
-    names[#names + 1] = "container_gui"
-    names[#names + 1] = "logistic_gui"
-  end
-  local found = {}
-  for _, name in ipairs(names) do
-    if defines.relative_gui_type[name] then
-      found[#found + 1] = defines.relative_gui_type[name]
-    end
-  end
-  return found
-end
-
-local function close_part_panels(player)
-  local old = {}
-  for _, child in pairs(player.gui.relative.children) do
-    if child.name:sub(1, #PART_PANEL) == PART_PANEL then
-      old[#old + 1] = child
-    end
-  end
-  for _, child in ipairs(old) do
-    child.destroy()
-  end
-end
-
-local function part_panel(frame, player, entity)
-  local list = lab.params(player) or {}
-  local inner = frame.add({ type = "frame", style = "inside_shallow_frame", direction = "vertical" })
-  local header = inner.add({ type = "frame", style = "subheader_frame" })
-  header.style.horizontally_stretchable = true
-  header.add({ type = "label", style = "subheader_caption_label", caption = { "lb.ps-heading" } })
-  local body = inner.add({ type = "flow", direction = "vertical" })
-  body.style.padding = 8
-  body.style.vertical_spacing = 6
-  local grid = body.add({ type = "table", name = "lb-ps-grid", column_count = 3 })
-  grid.style.horizontal_spacing = 8
-  grid.style.vertical_spacing = 2
-  grid.style.column_alignments[1] = "left"
-  for _, row in ipairs(lab.part_settings(player, entity)) do
-    grid.add({ type = "label", caption = row.label })
-    -- (what the part holds now, not what its parameter says: a setting that does not take it shows so. An item, fluid or recipe as the game
-    -- shows one, in a slot, named when hovered; a number as it is)
-    local value = row.value
-    local cell = grid.add({ type = "flow", direction = "horizontal" })
-    cell.style.width = 56
-    cell.style.horizontal_align = "center"
-    if row.kind == "number" then
-      local shown = cell.add({ type = "label", caption = value == nil and "–" or tostring(value) })
-      if value == nil then
-        muted(shown)
-      end
-    elseif row.read_kind == "signal" then
-      local sprite = signal_sprite(value)
-      local signal = signal_of(value)
-      cell.add({ type = "sprite-button", style = "slot_button", sprite = sprite,
-        elem_tooltip = sprite and signal and { type = "signal", signal_type = signal.type, name = signal.name } or nil,
-        tooltip = (not sprite) and { "lb.pm-nothing" } or nil }).style.size = 32
-    else
-      local sprite = (value ~= nil and value ~= "") and (row.kind .. "/" .. tostring(value)) or nil
-      local valid = sprite and helpers.is_valid_sprite_path(sprite)
-      cell.add({ type = "sprite-button", style = "slot_button", sprite = valid and sprite or nil,
-        elem_tooltip = valid and { type = row.kind, name = value } or nil,
-        tooltip = (not valid) and { "lb.pm-nothing" } or nil }).style.size = 32
-    end
-    local items, ids, selected = { { "lb.ps-none" } }, {}, 1
-    for _, param in ipairs(list) do
-      -- (a circuit signal: a parameter of its kind, or a signal parameter)
-      if param.type == row.kind or (row.signal and param.type == "signal") then
-        items[#items + 1] = param.name
-        ids[#ids + 1] = param.id
-        if param.id == row.param then
-          selected = #items
-        end
-      end
-    end
-    -- (each in a flow of its own: names are unique within a parent)
-    local dropdown = grid.add({ type = "flow" }).add({ type = "drop-down", name = "lb-ps-param", items = items, selected_index = selected,
-      tags = { unit = entity.unit_number, path = row.path, ids = ids }, tooltip = { "lb.ps-param-tip" } })
-    dropdown.style.width = 150
-  end
-  -- A requester chest of a mall: its slots ask for what a recipe parameter's recipe needs, through parameters of their own.
-  if lab.is_requester(entity) then
-    local recipes, names = {}, {}
-    for _, param in ipairs(list) do
-      if param.type == "recipe" then
-        recipes[#recipes + 1] = param.id
-        names[#names + 1] = param.name
-      end
-    end
-    if #recipes > 0 then
-      body.add({ type = "line" }).style.top_margin = 4
-      local row = body.add({ type = "flow", direction = "horizontal" })
-      row.style.vertical_align = "center"
-      row.style.horizontal_spacing = 8
-      row.add({ type = "label", caption = { "lb.ps-fill-of" } })
-      local which = row.add({ type = "drop-down", name = "lb-ps-fill-recipe", items = names, selected_index = 1, tags = { ids = recipes } })
-      which.style.width = 150
-      row.add({ type = "button", name = "lb-ps-fill", caption = { "lb.ps-fill" }, tooltip = { "lb.ps-fill-tip" },
-        tags = { unit = entity.unit_number } })
-    end
-  end
-  local hint = muted(body.add({ type = "label", caption = { "lb.ps-hint" } }))
-  hint.style.single_line = false
-  hint.style.maximal_width = 340
-end
-
--- Opens the panel beside a part's window, in the editing area of a blueprint (anywhere else it is closed).
-function gui.open_part_params(player, entity)
-  close_part_panels(player)
-  if not (entity and entity.valid and entity.unit_number and lab.open_for(player) and entity.surface.name == lab.surface_name()) then
-    return
-  end
-  -- (only once the blueprint has parameters: before, there is nothing to pick)
-  if #(lab.params(player) or {}) == 0 then
-    return
-  end
-  for index, gui_type in ipairs(part_guis(entity)) do
-    local frame = player.gui.relative.add({ type = "frame", name = PART_PANEL .. index, direction = "vertical", caption = { "lb.ps-title" },
-      anchor = { gui = gui_type, position = defines.relative_gui_position.right, names = { entity.name } } })
-    part_panel(frame, player, entity)
-  end
-end
-
--- The part whose window is open, if it is the one a panel's element is about.
-local function part_of(player, tags)
-  local entity = player.opened
-  if player.opened_gui_type == defines.gui_type.entity and entity and entity.valid and entity.unit_number == tags.unit then
-    return entity
-  end
-  return nil
-end
-
--- A part's window is open in the editing area (looked at a few times a second): what is changed in it while it is open (a combinator's constant,
--- a request, a recipe) is taken at once, as when the window is closed (see lab.part_changed): a bound setting sets its parameter, a worked-out
--- one is put back. The panel beside it shows it.
-function gui.watch_part(player)
-  local entity = player.opened_gui_type == defines.gui_type.entity and player.opened or nil
-  storage.lb.watched_part = storage.lb.watched_part or {}
-  local watched = storage.lb.watched_part
-  if not (entity and entity.valid and entity.unit_number and lab.open_for(player) and entity.surface.name == lab.surface_name()) then
-    watched[player.index] = nil
-    return
-  end
-  local text = lab.part_state_text(entity)
-  local last = watched[player.index]
-  if last and last.unit == entity.unit_number and last.text ~= text then
-    lab.part_changed(entity)
-    if entity.valid then
-      gui.open_part_params(player, entity)
-      text = lab.part_state_text(entity)
-    end
-  end
-  watched[player.index] = { unit = entity.unit_number, text = text }
-end
-
-function gui.part_param_selected(player, element)
-  local tags = element.tags or {}
-  local entity = part_of(player, tags)
-  if not entity then
-    return
-  end
-  local before = lab.snapshot_params(player)
-  local id = (tags.ids or {})[element.selected_index - 1]
-  if lab.set_part_binding(player, entity, tags.path, id) then
-    shared.offer_undo(player, { id and "lb.undo-param-bound" or "lb.undo-param-released" }, "params", before)
-  end
-  gui.open_part_params(player, entity)
-  gui.refresh_params_editor(player)
-end
-
-function gui.part_fill_clicked(player, element)
-  local tags = element.tags or {}
-  local entity = part_of(player, tags)
-  local which = element.parent and element.parent["lb-ps-fill-recipe"]
-  local id = which and (which.tags.ids or {})[which.selected_index]
-  if entity and id then
-    gui.add_ingredient_params(player, id, { entity.unit_number })
-    gui.open_part_params(player, entity)
-  end
-end
-
-shared.PARAMS_EDITOR, shared.PARAMS_VALUES = EDITOR, VALUES
+-- (what the values window (gui/params_values.lua) and the part panel (gui/part_params.lua) use of this module)
+shared.params_ui = { VALUES = VALUES, EDITOR = EDITOR, recipe_filters = recipe_filters, index_of = index_of, design_choices = design_choices, number_field = number_field, signal_of = signal_of, signal_sprite = signal_sprite, signal_text = signal_text, short_value = short_value, field = field }

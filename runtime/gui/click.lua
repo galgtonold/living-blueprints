@@ -1,6 +1,7 @@
 local shared = require("runtime.gui.shared")
 local perf = require("runtime.base.perf")
 local instances, library, commands, lab, map = shared.instances, shared.library, shared.commands, shared.lab, shared.map
+local conflicts = shared.conflicts
 local sync, wire, exchange, gui, counted = shared.sync, shared.wire, shared.exchange, shared.gui, shared.counted
 local sharing = require("runtime.library.sharing")
 local delete_blocker, name_taken, MERGE, TOGGLE, FRAME = shared.delete_blocker, shared.name_taken, shared.MERGE, shared.TOGGLE, shared.FRAME
@@ -239,7 +240,7 @@ local function on_merge_apply(player, element, tags, name)
   local done = 0
   if session then
     -- (the map drawn again once, below)
-    done = commands.resolve_choices(session.instance, session.choices)
+    done = conflicts.resolve_choices(session.instance, session.choices)
   end
   close_window(player, MERGE)
   map.refresh()
@@ -253,7 +254,7 @@ HANDLERS["lb-merge-apply"] = on_merge_apply
 
 local function on_keep_local(player, element, tags, name)
   local choice = tags.choice
-  local result = commands.resolve_element(tags.instance, tags.element, choice)
+  local result = conflicts.resolve_element(tags.instance, tags.element, choice)
   map.refresh()
   if result.ok then
     say(player, result.pending and "msg-rebuilding" or "msg-resolved")

@@ -1,5 +1,6 @@
 local shared = require("runtime.gui.shared")
 local instances, library, commands, map, gui, expand, world = shared.instances, shared.library, shared.commands, shared.map, shared.gui, shared.expand, shared.world
+local conflicts = shared.conflicts
 local open_window, destroy, find_named, title_bar, entity_caption = shared.open_window, shared.destroy, shared.find_named, shared.title_bar, shared.entity_caption
 local dialog_content, dialog_footer, plain = shared.dialog_content, shared.dialog_footer, shared.plain
 local preview = require("runtime.gui.merge_preview")
@@ -470,7 +471,7 @@ function gui.merge_part_apply(player, advance)
   end
   if session then
     -- (the map drawn again once, below)
-    local _, failed = commands.resolve_choices(session.instance, session.choices)
+    local _, failed = conflicts.resolve_choices(session.instance, session.choices)
     -- (a choice that could not be carried out says why, instead of nothing happening)
     for _, result in ipairs(failed) do
       shared.print(player, { "lb." .. (result.key or "msg-could-not-build"), result.detail or "" }, "error")
