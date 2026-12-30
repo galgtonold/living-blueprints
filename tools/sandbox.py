@@ -21,6 +21,7 @@ A new game waits behind the freeplay welcome tip until Tab is pressed; that firs
 the map, in which case a second Tab closes it. Screenshots are 2032x1111.
 """
 import pathlib
+import json
 import shutil
 import subprocess
 import sys
@@ -119,9 +120,11 @@ def lua(code):
 
 
 def stage_mod():
-    source = ROOT / "dist" / "2.1" / "living-blueprints_0.1.0"
+    # (the build of the version info.json has now, see tools/build.py)
+    name = "living-blueprints_" + json.loads((ROOT / "info.json").read_text(encoding="utf-8"))["version"] + ".zip"
     shutil.rmtree(MODS, ignore_errors=True)
-    shutil.copytree(source, MODS / "living-blueprints_0.1.0")
+    MODS.mkdir(parents=True)
+    shutil.copyfile(ROOT / "dist" / "2.1" / name, MODS / name)
     # Small test-only mods that set a game up for a picture (tools/sandbox/extra_mods).
     extra = ROOT / "tools" / "sandbox" / "extra_mods"
     if extra.exists():
