@@ -15,6 +15,8 @@ local sync = require("runtime.placements.sync")
 local sharing = require("runtime.library.sharing")
 local expand = require("core.expand")
 local core_params = require("core.params")
+local plain_params = require("core.plain_params")
+local plain_blueprint = require("runtime.library.plain_blueprint")
 
 local exchange = {}
 
@@ -376,6 +378,17 @@ local function clean_sets(list)
     -- (the map of a part of the belt family: names to names, or none)
     if set.kind ~= nil and type(set.kind) ~= "string" then
       return false
+    end
+    -- (what else a slot says, for when it is made again: see params.apply_sets)
+    if set.base ~= nil then
+      if type(set.base) ~= "table" then
+        return false
+      end
+      for key, value in pairs(set.base) do
+        if type(key) ~= "string" or not is_scalar(value) then
+          return false
+        end
+      end
     end
     if set.map ~= nil then
       if type(set.map) ~= "table" then
@@ -798,6 +811,14 @@ local function design_from(stack, path, context)
   if #imported_tests > 0 then
     definition.tests = imported_tests
   end
+  -- (the game's own parameters of a plain blueprint become the design's; nothing was chosen, so those that stand for no item yet start empty)
+  local parameters = not meta and plain_blueprint.parameters(stack)
+  local translated = parameters and plain_blueprint.translate(parameters, definition.elements)
+  if translated then
+    definition.elements = plain_params.emptied(translated, definition.elements)
+    definition.params, definition.bindings, definition.param_counter = translated.params, translated.bindings, #translated.params
+    context.notes[#context.notes + 1] = { name = name, notes = translated.notes }
+  end
   definition.tiles = {}
   for _, tile in ipairs(tiles) do
     definition.tiles[#definition.tiles + 1] = { name = tile.name, x = tile.position.x + shift_x, y = tile.position.y + shift_y }
@@ -904,7 +925,7 @@ local function as_imported(definition_id, here)
     if #found == 0 then
       return
     end
-    local context = { imported = {}, links = {}, pending = {}, order = {}, names = {} }
+    local context = { imported = {}, links = {}, pending = {}, order = {}, names = {}, notes = {} }
     local id = design_from(found[1].stack, found[1].path, context)
     if id and context.links[1] then
       attach(context.pending[id], context.links[1], function(uuid)
@@ -1078,7 +1099,7 @@ local function run(stack, options)
   local found = {}
   collect(stack, found)
   stage("finding the blueprints")
-  local context = { imported = {}, links = {}, pending = {}, order = {}, names = {} }
+  local context = { imported = {}, links = {}, pending = {}, order = {}, names = {}, notes = {} }
   for _, entry in ipairs(found) do
     design_from(entry.stack, entry.path, context)
   end
@@ -1318,6 +1339,9 @@ local function run(stack, options)
   end
   stage("bringing placements up to date")
   report.created, report.replaced_ids = created, replaced
+  for _, entry in ipairs(context.notes) do
+    plain_blueprint.tell(options.player, entry.name, entry.notes)
+  end
   return created, nil, report
 end
 

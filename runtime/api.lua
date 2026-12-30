@@ -1183,6 +1183,37 @@ function api.pending_link_ids()
   return json(ids)
 end
 
+-- Places the plain blueprint `text` with the game's own parameters filled in: the hand holds it with its stand-ins when the build begins, and what
+-- is built is `chosen`, as the game does once its window of choices is confirmed.
+function api.place_chosen(text, chosen, x, y, direction)
+  local player = game.players[1]
+  player.clear_cursor()
+  player.cursor_stack.set_stack({ name = "blueprint" })
+  player.cursor_stack.import_stack(text)
+  local event = { player_index = 1, position = { x = x, y = y }, direction = direction or 0, tick = game.tick,
+    flip_horizontal = false, flip_vertical = false }
+  adopt.begin(event)
+  local in_lab = player.surface.name == lab.surface_name()
+  local direct = lab.pre_build(event, not in_lab)
+  -- (built from the item, not from the hand: that raises the pre-build event once more, with the choices already in the hand)
+  player.cursor_stack.import_stack(chosen)
+  for _, entity in ipairs(in_lab and direct or {}) do
+    adopt.note({ player_index = 1, entity = entity, tick = game.tick })
+  end
+  for _, ghost in ipairs(player.cursor_stack.build_blueprint({ surface = player.surface, force = player.force, position = { x = x, y = y },
+    direction = direction or 0, build_mode = defines.build_mode.normal, player_index = 1 }) or {}) do
+    if ghost.valid then
+      adopt.note({ player_index = 1, entity = ghost, tick = game.tick })
+      if in_lab then
+        lab.note_paste_ghost(ghost, game.tick, 1)
+        lab.realise(1, ghost)
+      end
+    end
+  end
+  player.clear_cursor()
+  return json({ ok = true })
+end
+
 function api.paste_held(x, y)
   local player = game.players[1]
   local event = { player_index = 1, position = { x = x, y = y }, direction = 0, tick = game.tick }
@@ -3413,8 +3444,14 @@ function api.delete_blocker(definition_id)
 end
 
 -- What a design makes with the given parameter values, as a sorted list of "name:recipe@x,y".
-function api.params_expand(definition_id, overrides)
+function api.params_expand(definition_id, overrides, whole)
   local list = {}
+  if whole then
+    for _, element_state in pairs(expand_core.local_elements(library.read_all(), definition_id, overrides)) do
+      list[#list + 1] = element_state
+    end
+    return json(list)
+  end
   for _, element_state in pairs(expand_core.local_elements(library.read_all(), definition_id, overrides)) do
     list[#list + 1] = string.format("%s:%s@%g,%g", element_state.name, tostring(element_state.settings and element_state.settings.recipe or ""),
       element_state.position.x, element_state.position.y)

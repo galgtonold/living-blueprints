@@ -55,10 +55,12 @@ function instances.of_definition(definition_id)
 end
 
 -- Creates an instance whose base is the definition's current expansion.
-function instances.register(definitions, definition_id, surface, force_name, anchor, rotation, mirror)
+-- (`values`: what its parameters are, where they differ from the defaults)
+function instances.register(definitions, definition_id, surface, force_name, anchor, rotation, mirror, values)
   local id = storage.lb.next_instance
   storage.lb.next_instance = id + 1
-  local base = expand.instance_elements(definitions, definition_id, { position = anchor, rotation = rotation, mirror = mirror or nil })
+  local base = expand.instance_elements(definitions, definition_id, { position = anchor, rotation = rotation, mirror = mirror or nil,
+    params = values })
   local instance = {
     id = id,
     definition = definition_id,
@@ -68,6 +70,7 @@ function instances.register(definitions, definition_id, surface, force_name, anc
     rotation = rotation,
     -- (placed from a flipped blueprint: see core/expand.lua)
     mirror = mirror or nil,
+    params = values,
     base = base,
     conflicts = {},
   }

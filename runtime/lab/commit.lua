@@ -1018,7 +1018,8 @@ end
 
 -- Creates a definition from an area of the world the player chooses.
 -- `keep`, when given, is asked about each captured entry and drops those it answers false for.
-function lab.capture(surface_ref, force, definition_id, name, area, keep)
+-- `finish`, when given, is called with the definition before it is written.
+function lab.capture(surface_ref, force, definition_id, name, area, keep, finish)
   local origin = { x = math.floor(area.left_top.x), y = math.floor(area.left_top.y) }
   local elements = {}
   local stage = perf.stages("making a design of an area")
@@ -1050,6 +1051,9 @@ function lab.capture(surface_ref, force, definition_id, name, area, keep)
   stage("tiles")
   definition.trains = world.capture_trains(surface_ref, force, area, origin)
   stage("trains")
+  if finish then
+    finish(definition)
+  end
   library.write(definition)
   stage("write")
   return definition

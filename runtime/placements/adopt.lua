@@ -8,6 +8,10 @@ local canonical = require("core.canonical")
 local sharing = require("runtime.library.sharing")
 local copies = require("runtime.placements.copies")
 local map = require("runtime.placements.map")
+local params = require("core.params")
+local expand = require("core.expand")
+local plain_params = require("core.plain_params")
+local plain_blueprint = require("runtime.library.plain_blueprint")
 
 local adopt = {}
 
@@ -112,6 +116,14 @@ function adopt.begin(event)
   pending()[event.player_index] = { tick = game.tick, surface_index = player.surface.index,
     force = player.force.name, label = label, parts = {}, lab = in_lab or nil, snap = snap, count = count,
     position = event.position and { x = event.position.x, y = event.position.y } or nil }
+  -- The game's own parameters: the hand still holds the blueprint with its stand-ins here, while what is built has what the player chose.
+  local parameters = plain_blueprint.parameters(holder)
+  if parameters then
+    local group = pending()[event.player_index]
+    group.parameters, group.entities = parameters, holder.get_blueprint_entities()
+    group.turns = math.floor((event.direction or 0) / 4)
+    group.flip_x, group.flip_y = event.flip_horizontal or nil, event.flip_vertical or nil
+  end
 end
 
 -- How many parts the blueprint the player is building from has, when a build is going on.
@@ -195,15 +207,15 @@ function adopt.extract_in_lab(player, area)
 end
 
 -- A blueprint pasted into the editing area: its buildings are replaced by the new design's plan, which
--- is added as a child of the open design when it is saved.
-function adopt.nest_in_lab(player, id, name, area, parts)
+-- is added as a child of the open design when it is saved. `values`: what it is given for its parameters.
+function adopt.nest_in_lab(player, id, name, area, parts, values)
   local parent = lab.open_for(player)
   if not parent then
     return false
   end
   local origin = lab.origin_of(parent)
   local anchor = { x = math.floor(area.left_top.x), y = math.floor(area.left_top.y) }
-  if not lab.add_pending_link(player, id, anchor.x - origin.x, anchor.y - origin.y, 0) then
+  if not lab.add_pending_link(player, id, anchor.x - origin.x, anchor.y - origin.y, 0, nil, values) then
     return false
   end
   for _, part in ipairs(parts) do
@@ -213,7 +225,7 @@ function adopt.nest_in_lab(player, id, name, area, parts)
   end
   -- The child is drawn as its plan, the way a design's own blueprint would be placed.
   local pending = lab.pending_links(player)
-  lab.draw_child_plan(player, id, anchor, 0, "p:" .. pending[#pending].id)
+  lab.draw_child_plan(player, id, anchor, 0, "p:" .. pending[#pending].id, values)
   -- (undoing the paste takes it away again, see lab.tag_undo)
   lab.tag_undo(player, pending[#pending].id)
   pcall(function()
@@ -339,6 +351,50 @@ local function on_placements(surface_index, parts, from)
   return true
 end
 
+-- The game's parameters of the blueprint a group was built from, made the design's own (see core/plain_params.lua), with the values the player
+-- chose as they stand in what was built. Returns the names of those that are not worked out as in the game.
+local function take_parameters(group, definition)
+  local states = plain_blueprint.states(group.entities or {})
+  local translated = plain_blueprint.translate(group.parameters, states)
+  if not translated then
+    return nil
+  end
+  local match = plain_params.match(states, definition.elements, group.turns, group.flip_x, group.flip_y)
+  local bindings, built = {}, {}
+  for index, binding in pairs(translated.bindings) do
+    local element_id = match[index]
+    if element_id then
+      bindings[element_id] = binding
+      built[index] = definition.elements[element_id]
+    end
+  end
+  plain_params.settle(translated, built)
+  definition.params, definition.param_counter = translated.params, #translated.params
+  definition.bindings = next(bindings) and bindings or nil
+  return translated.notes
+end
+
+-- The design made of the same plain blueprint before, and the values it needs to be what was built now (none where they are its defaults): the
+-- blueprint placed again with other choices is another placement of it. Nil when there is none, or when it was changed since.
+local function same_plain(definition, signature)
+  local wanted
+  for id, other in pairs(library.peek_all()) do
+    if id ~= definition.id and other.adopted_from and other.adopted_from.parameters == signature and next(other.children or {}) == nil then
+      local chosen = {}
+      for _, param in ipairs(definition.params) do
+        chosen[param.id] = param.default
+      end
+      local values = params.sanitize(other, chosen, library.peek_all())
+      local ok, parts = pcall(expand.local_elements, library.peek_all(), id, values)
+      wanted = wanted or content_key(definition)
+      if ok and content_key({ elements = parts }) == wanted then
+        return other, next(values) and values or nil
+      end
+    end
+  end
+  return nil
+end
+
 -- Makes designs of the placements that have settled. Returns how many were made.
 function adopt.resolve(tick)
   local made = 0
@@ -378,6 +434,7 @@ function adopt.resolve(tick)
         end
         local id = library.next_id()
         local name = library.unused_name(group.label ~= nil and group.label ~= "" and group.label or "Blueprint")
+        local notes
         local definition = lab.capture(surface, game.forces[group.force], id, name, area, function(entry)
           local found = entry.world
           if not (found and found.valid) then
@@ -385,6 +442,8 @@ function adopt.resolve(tick)
           end
           local found_name = found.type == "entity-ghost" and found.ghost_name or found.name
           return wanted[found_name .. "@" .. found.position.x .. "," .. found.position.y]
+        end, group.parameters and function(captured)
+          notes = take_parameters(group, captured)
         end)
         local player = game.get_player(player_index)
         sharing.claim(id, player)
@@ -406,7 +465,17 @@ function adopt.resolve(tick)
           definition.snap = snap
           library.set_meta(id, { snap = snap })
         end
-        local existing = next(definition.elements) and same_design(definition)
+        local existing, values
+        if notes and next(definition.elements) then
+          -- (known by its parameters and their stand-ins, not by what was chosen this time)
+          local signature = plain_blueprint.signature(group.parameters, group.count)
+          existing, values = same_plain(definition, signature)
+          definition.adopted_from = definition.adopted_from or {}
+          definition.adopted_from.parameters = signature
+          library.peek(id).adopted_from = definition.adopted_from
+        elseif next(definition.elements) then
+          existing = same_design(definition)
+        end
         if not existing and next(definition.elements) then
           -- (an unlabelled blueprint: named after what it makes, as an area made a blueprint is)
           name = library.name_new(id) or name
@@ -419,12 +488,12 @@ function adopt.resolve(tick)
         end
         if next(definition.elements) and group.lab then
           made = made + 1
-          if not (player and adopt.nest_in_lab(player, id, name, area, parts)) and not existing then
+          if not (player and adopt.nest_in_lab(player, id, name, area, parts, values)) and not existing then
             library.remove(id)
           end
         elseif next(definition.elements) then
           local origin = { x = area.left_top.x, y = area.left_top.y }
-          instances.register(library.read_all(), id, surface, group.force, origin, 0).seen = true
+          instances.register(library.read_all(), id, surface, group.force, origin, 0, nil, values).seen = true
           made = made + 1
           if player then
             -- (the first time for a player: what happened, and how to turn it off, in a window; see gui.explain_adopted)
@@ -442,6 +511,9 @@ function adopt.resolve(tick)
           end
         else
           library.remove(id)
+        end
+        if not existing then
+          plain_blueprint.tell(player, name, notes)
         end
       end
     end

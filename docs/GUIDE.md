@@ -30,7 +30,9 @@ Quality and Elevated Rails are optional.
   buildings. The blueprint opens in the editor straight away, named after what it makes; rename it with the pen. A name you type is kept.
 - **From scratch:** the "+" in the Blueprints tab starts an empty blueprint.
 - **By placing a plain blueprint:** one of the game's own blueprints becomes a Living Blueprint when you place it (setting
-  "Link every plain blueprint I place"). Copy and paste of loose buildings never does.
+  "Link every plain blueprint I place"). Copy and paste of loose buildings never does. The game's own **parameters** come along: what you
+  chose when placing it becomes the default, and placing it again with other choices adds a placement with those values. Imported, the
+  parameters that stand for no item yet start empty.
 
 ## The editor
 Open a blueprint with its pencil (window, map box or panel). You stand on a checkered floor with the blueprint's own parts;
@@ -113,7 +115,7 @@ parts are replaced, added or ordered removed, and what you changed by hand where
 **Making them** (the editor panel: the Parameters button next to the name opens the parameters window; add a parameter with the button of its kind):
 - Add a parameter of a type and give it a short name. Numbers have limits, whole numbers, and an optional **formula**
   worked out from the other parameters by name (`count * 2`, `if(fast, 4, 2)`; + - * / % ^, comparisons, and, or,
-  not, min, max, floor, ceil, round, abs, sqrt).
+  not, min, max, floor, ceil, round, abs, sqrt, log2, sign).
 - Items, fluids and recipes can be worked out by a formula too. **Depends on** offers what the game's own blueprint
   parameters do: item or fluid **ingredient of** / **product of** another parameter, the nth one
   (`item_ingredient(recipe, 2)`); a recipe can be named, or an item by the recipe that makes it. Formulas also know

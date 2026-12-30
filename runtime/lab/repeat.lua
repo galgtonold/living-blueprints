@@ -313,8 +313,9 @@ function lab.follow_loop_counts(player, values)
   return laid
 end
 
--- Records a design placed in the lab as a child of the open design. Applied on Save only.
-function lab.add_pending_link(player, child_id, x, y, rotation, mirror)
+-- Records a design placed in the lab as a child of the open design. Applied on Save only. `values`: what it is given for its parameters, where
+-- that is not its default ({ [id] = value }).
+function lab.add_pending_link(player, child_id, x, y, rotation, mirror, values)
   local open = state_root().open[player.index]
   if not open or child_id == open.definition then
     -- A design cannot contain itself, directly or otherwise.
@@ -328,6 +329,14 @@ function lab.add_pending_link(player, child_id, x, y, rotation, mirror)
   -- (It is drawn with the design's own defaults; see lab.refresh_children.)
   open.child_values = open.child_values or {}
   open.child_values["p:" .. open.link_counter] = ""
+  if values and next(values) then
+    local given = {}
+    for id, value in pairs(values) do
+      given[id] = { value = value }
+    end
+    open.links[#open.links].params = given
+    open.child_values["p:" .. open.link_counter] = lab.child_values_key(values)
+  end
   open.dirty = true
   -- A design taken into the hand from a design parameter (its "Place it"): the one placed is the one that parameter picks.
   local armed = open.arm_design

@@ -612,7 +612,10 @@ function lab.show_values(player, all, only)
       if state then
         local differs = false
         for _, set in ipairs(sets) do
-          differs = differs or not holds(set, params.read_set(state, set), values[set.param])
+          local have = params.read_set(state, set)
+          -- (a machine that has no recipe yet, of a plain blueprint imported with its parameters, gets the one chosen now)
+          differs = differs or not holds(set, have, values[set.param])
+            or (have == nil and set.path == "settings.recipe" and values[set.param] ~= "")
         end
         if differs then
           state = params.apply_sets(state, sets, values)

@@ -73,6 +73,9 @@ end
 local FUNCTIONS = {
   min = math.min, max = math.max, floor = math.floor, ceil = math.ceil, abs = math.abs, sqrt = math.sqrt,
   round = function(x) return math.floor(x + 0.5) end,
+  -- (the two the game's own blueprint formulas have besides)
+  log2 = function(x) return math.log(x) / math.log(2) end,
+  sign = function(x) return x > 0 and 1 or (x < 0 and -1 or 0) end,
 }
 
 -- What a formula knows of the game's recipes and items, plugged in by the runtime (see runtime/library/library.lua), as the game's own blueprint
@@ -408,7 +411,7 @@ end
 
 -- A name usable in formulas: letters, digits and underscores, not starting with a digit.
 local RESERVED = { ["and"] = true, ["or"] = true, ["not"] = true, ["if"] = true, ["true"] = true, ["false"] = true,
-  min = true, max = true, floor = true, ceil = true, round = true, abs = true, sqrt = true }
+  min = true, max = true, floor = true, ceil = true, round = true, abs = true, sqrt = true, log2 = true, sign = true }
 for name in pairs(NAME_FUNCTIONS) do
   RESERVED[name] = true
 end
@@ -801,7 +804,18 @@ function params.apply_sets(state, sets, values)
             if segments[index - 1] == "filters" then
               next_holder.quality, next_holder.comparator = "normal", "="
             end
-            holder[#holder + 1] = next_holder
+            -- (what else the slot said when it was bound: the amount asked for, see core/plain_params.lua)
+            if index == #segments - 1 then
+              for key, held in pairs(type(binding.base) == "table" and binding.base or {}) do
+                next_holder[key] = held
+              end
+            end
+            -- (in the order of the slots, as the game lists them)
+            local place = #holder + 1
+            while place > 1 and type(holder[place - 1]) == "table" and (holder[place - 1].index or 0) > next_holder.index do
+              place = place - 1
+            end
+            table.insert(holder, place, next_holder)
           else
             next_holder = {}
             holder[segment] = next_holder
@@ -821,7 +835,10 @@ function params.apply_sets(state, sets, values)
         end
       -- (a quality that is not written down is normal, and is put in: a building or recipe of normal quality has none)
       -- (an amount or constant of 0 is not written down: it is put in, where what holds it is there)
-      elseif type(holder) == "table" and (holder[last] ~= nil or last == "quality" or last == "recipe_quality" or making or ZERO_LEAVES[last]) then
+      elseif type(holder) == "table" and value == "" and last == "recipe" then
+        holder.recipe, holder.recipe_quality = nil, nil
+      -- (a machine with no recipe yet takes the parameter's)
+      elseif type(holder) == "table" and (holder[last] ~= nil or last == "recipe" or last == "quality" or last == "recipe_quality" or making or ZERO_LEAVES[last]) then
         holder[last] = value
         -- (a signal's kind goes with the parameter's: an item is written without one, as the game does)
         if last == "name" and binding.kind == "signal" then
