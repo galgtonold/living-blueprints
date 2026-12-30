@@ -1,6 +1,6 @@
 ---------------------------------------------------------------------------------------------------
 Version: 0.1.31
-Date: 2026-12-30
+Date: 2026-12-31
   Features:
     - The parameters of a plain blueprint come along when it becomes a Living Blueprint: placed in the world, pasted into the editor or
       imported. What was chosen when placing it stays with the placement and can be changed later; placed again with other choices, it is
